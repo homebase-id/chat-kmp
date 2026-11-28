@@ -21,6 +21,7 @@ import id.homebase.api.coroutines.supervisedScope
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -51,6 +52,8 @@ class DriveSync internal constructor(
     // to /peer/$ownerOdinId/...). Rows still land under the local-user [identityId] — the community
     // driveId is a globally-unique GUID so it can never collide with own-drive rows.
     private val ownerOdinId: OdinId? = null,
+    // False while the manager is paused: a sync asked for then comes from a stale snapshot.
+    private val running: () -> Boolean = { true },
 ) {
     // Background work is Network and DB bound, so using IO
     private val scope = scope ?: supervisedScope("drive-sync")
@@ -107,20 +110,25 @@ class DriveSync internal constructor(
     /** Epoch-ms when the last sync round finished, or 0 if none has this session. */
     fun lastStoppedAtMs(): Long = lastStoppedAt.value
 
-    // Logout and unmount: a late report would reload data the services just let go of.
-    @kotlin.concurrent.Volatile private var silenced = false
+    @kotlin.concurrent.Volatile private var closed = false
 
-    /** [report]: a paused round says what it got; a logout's or an unmount's says nothing. */
-    fun cancel(report: Boolean = true) {
+    /** Pauses: the round in flight reports Cancelled, and the drive syncs again when asked. */
+    fun cancel() {
         killroy.value = false
-        if (!report) silenced = true
         job?.cancel()
+    }
+
+    /** For logout and unmount: no round starts or reports again, or it would reload data the services let go of. */
+    fun close() {
+        closed = true
+        cancel()
     }
 
     // sync() spawn a thread unless it's already working. Returns a pointer to the
     // Job created, or null if another job was already running. You can check if a
     // job is running by calling isJobRunning()
     fun sync(): Job? {
+        if (closed) return null
         if (!mutex.tryLock()) {
             killroy.value = true // Atomic
             return null
@@ -149,6 +157,7 @@ class DriveSync internal constructor(
      * Synchronizing while the collection round trip is in flight.
      */
     internal suspend fun beginBatchedRound(): BatchedRound? {
+        if (closed) return null
         if (!mutex.tryLock()) {
             killroy.value = true // Atomic
             return null
@@ -171,16 +180,17 @@ class DriveSync internal constructor(
         return newJob
     }
 
-    private fun launchRound(prefetched: QueryBatchResponse?, startedEmitted: Boolean = false): Job = scope.launch {
+    // ATOMIC: a round cancelled before it starts still reaches its finally, or the lock is never released.
+    private fun launchRound(prefetched: QueryBatchResponse?, startedEmitted: Boolean = false): Job = scope.launch(start = CoroutineStart.ATOMIC) {
         try {
-            runRound(prefetched, startedEmitted)
+            if (!closed) runRound(prefetched, startedEmitted)
         } finally {
             job = null
             syncing.value = false
             lastStoppedAt.value = UnixTimeUtc().milliseconds
             mutex.unlock()
-            // Also after a cancelled round: a sync asked for while it wrote its last batch would be lost.
-            if (killroy.value) {
+            // Also after a failed or cancelled round: a sync asked for meanwhile would be lost, with no timer behind it.
+            if (killroy.value && !closed && running()) {
                 Logger.i("DriveSync: killroy triggered recursive sync for drive $driveId")
                 sync()
             }
@@ -213,7 +223,6 @@ class DriveSync internal constructor(
     // One Stopped per round, sent after the batch still being written: a reload before it lands would miss it.
     private suspend fun runRound(prefetched: QueryBatchResponse?, startedEmitted: Boolean) {
         val round = Round()
-        silenced = false
         try {
             performSync(round, prefetched, startedEmitted)
         } catch (e: CancellationException) {
@@ -222,11 +231,11 @@ class DriveSync internal constructor(
                 round.result = BackendEvent.DriveResult.Cancelled
                 throw e
             }
-            killroy.value = false
             round.result = BackendEvent.DriveResult.Aborted("Sync was cut off: ${e.message}", FailureKind.Network)
+        } catch (e: LocalWriteFailed) {
+            round.result = dbWriteFailed(e.cause)
         } catch (e: Exception) {
             Logger.e("DriveSync: round on $driveId failed: ${e.message}")
-            killroy.value = false
             round.result = BackendEvent.DriveResult.Aborted("Sync failed: ${e.message}", FailureKind.of(e))
         } finally {
             withContext(NonCancellable) {
@@ -240,9 +249,11 @@ class DriveSync internal constructor(
             }
             val result = round.result ?: BackendEvent.DriveResult.Completed
             if (result == BackendEvent.DriveResult.Completed) Logger.d("Drive $driveId synchronized with ${round.totalCount} records read.")
-            if (!silenced) eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, round.totalCount, result))
+            if (!closed) eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, round.totalCount, result))
         }
     }
+
+    private class LocalWriteFailed(override val cause: Exception) : Exception(cause)
 
     private fun dbWriteFailed(e: Exception): BackendEvent.DriveResult {
         Logger.e("DriveSync: DB write failed for drive $driveId: ${e.message}")
@@ -380,7 +391,6 @@ class DriveSync internal constructor(
                     else
                         "Non-transient error (${e::class.simpleName}): ${e.message}"
                     Logger.e("Drive $driveId sync failed ($cursorInfo): $reason")
-                    killroy.value = false // don't retry on terminal failure; reconnect will re-sync
                     round.result = BackendEvent.DriveResult.Aborted("Sync failed: $reason", FailureKind.of(e))
                     break
                 }
@@ -449,12 +459,18 @@ class DriveSync internal constructor(
                 if (results.isNotEmpty()) {
                     // cursor = null: do NOT clobber the windowed drive cursor —
                     // performBaseUpsert persists any non-null cursor to CursorStorage.
-                    fileHeaderProcessor.baseUpsertEntryZapZap(
-                        identityId = identityId,
-                        driveId = driveId,
-                        fileHeaders = results,
-                        cursor = null
-                    )
+                    try {
+                        fileHeaderProcessor.baseUpsertEntryZapZap(
+                            identityId = identityId,
+                            driveId = driveId,
+                            fileHeaders = results,
+                            cursor = null
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        throw LocalWriteFailed(e)
+                    }
                     runningTotal += results.size
                     eventBus.emit(BackendEvent.DriveEvent.Progress(driveId, runningTotal))
                 }

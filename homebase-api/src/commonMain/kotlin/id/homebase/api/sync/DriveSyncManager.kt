@@ -131,8 +131,10 @@ class DriveSyncManager(
                                 it.copy(state = DriveState.Completed(totalCount = event.totalCount))
                             }
                         }
-                        // pause() already showed it: a late one could land on a new round of the same drive.
-                        is BackendEvent.DriveResult.Cancelled -> Unit
+                        // A paused round: a Started handled after pause() would otherwise leave it Synchronizing.
+                        is BackendEvent.DriveResult.Cancelled -> updateState(event.driveId) {
+                            if (it.state is DriveState.Synchronizing) it.copy(state = DriveState.Completed(totalCount = event.totalCount)) else it
+                        }
                         // No timer retry: a reconnect, a peer coming online, the foreground or a refresh syncs it again.
                         is BackendEvent.DriveResult.Aborted -> {
                             Logger.w(tag = "DriveSync") { "drive ${event.driveId} failed (${r.reason}): ${r.errorMessage}" }
@@ -147,8 +149,8 @@ class DriveSyncManager(
                             scope.launch { unmountDrive(event.driveId) }
                         }
                     }
-                    // A peer's WebSocket is back, so its owner is: our own reconnect already runs syncAll.
-                    is BackendEvent.ConnectionOnline -> if (_isRunning) scope.launch { syncAllFailed(remoteOnly = true) }
+                    // Our own reconnect runs syncAll already.
+                    is BackendEvent.PeerOnline -> if (_isRunning) scope.launch { syncAllFailed(owner = event.ownerOdinId) }
                     else -> Unit
                 }
             }
@@ -363,9 +365,9 @@ class DriveSyncManager(
     )
 
     /** Syncs again each drive whose last round failed in a way that clears up by itself: for a reconnect or the foreground. */
-    suspend fun syncAllFailed(remoteOnly: Boolean = false) {
+    suspend fun syncAllFailed(owner: OdinId? = null) {
         if (!_isRunning) return
-        val failedIds = drivesToSyncAgain(_driveStatuses.value, remoteOnly)
+        val failedIds = drivesToSyncAgain(_driveStatuses.value, owner)
 
         val jobs = driveSyncsMutex.withLock { failedIds.mapNotNull { driveSyncs[it] } }
             .mapNotNull { it.sync() }
@@ -427,7 +429,7 @@ class DriveSyncManager(
             snapshot
         }
 
-        old.values.forEach { it.cancel(report = false) }
+        old.values.forEach { it.close() }
         _driveStatuses.update { emptyMap() }
     }
 
@@ -487,6 +489,7 @@ class DriveSyncManager(
                     expectFreshCursor = freshLogin,
                     policy = driveSyncPolicies[driveId] ?: DriveSyncPolicy(),
                     ownerOdinId = ownerOdinId,
+                    running = { _isRunning },
                 )
             } catch (e: CancellationException) {
                 // Don't swallow cancellation — let the caller's scope tear down cleanly.
@@ -525,7 +528,7 @@ class DriveSyncManager(
             driveSyncs = driveSyncs - driveId
             s
         } ?: return
-        sync.cancel()
+        sync.close()
         _driveStatuses.update { it - driveId }
         Logger.i(tag = "DriveSync") { "unmountDrive($driveId)" }
     }
@@ -562,6 +565,7 @@ class DriveSyncManager(
     }
 }
 
-internal fun drivesToSyncAgain(statuses: Map<Uuid, DriveStatus>, remoteOnly: Boolean): Set<Uuid> = statuses
-    .filter { (_, status) -> (status.state as? DriveState.Failed)?.reason?.clearsUpByItself == true && (!remoteOnly || status.isRemote) }
+/** [owner]: only that peer's drives, for its WebSocket coming online; null for every drive. */
+internal fun drivesToSyncAgain(statuses: Map<Uuid, DriveStatus>, owner: OdinId?): Set<Uuid> = statuses
+    .filter { (_, status) -> (status.state as? DriveState.Failed)?.reason?.clearsUpByItself == true && (owner == null || status.ownerOdinId == owner) }
     .keys

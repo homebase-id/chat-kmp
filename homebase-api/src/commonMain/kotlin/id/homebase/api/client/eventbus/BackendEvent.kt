@@ -253,6 +253,8 @@ sealed interface BackendEvent {
     // We go online / offline when the websocket listener is connected / disconnected
     data object Connecting : BackendEvent
     data object ConnectionOnline : BackendEvent
+    /** A community owner's peer WebSocket handshook: its host is reachable again. Sent with [ConnectionOnline]. */
+    data class PeerOnline(val ownerOdinId: OdinId) : BackendEvent
     data object ConnectionOffline : BackendEvent
 
     /** The device's own server's STUN URLs, sent in every `deviceHandshakeSuccess`. Use all of them as given. */

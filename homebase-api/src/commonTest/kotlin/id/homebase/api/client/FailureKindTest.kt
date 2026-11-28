@@ -26,6 +26,15 @@ class FailureKindTest {
     fun aCauseIsReadThroughTheExceptionsThatWrapIt() {
         assertEquals(FailureKind.SessionExpired, FailureKind.of(IllegalStateException("wrapped", UnauthorizedException())))
         assertEquals(FailureKind.NoDriveKey, FailureKind.of(RuntimeException(FileDecryptionException.NoDriveKey(Uuid.random()))))
+        assertEquals(FailureKind.Server, FailureKind.of(IllegalStateException("wrapped", ServerException(503, null, null))))
+    }
+
+    @Test
+    fun aCauseChainThatLoopsIsReadToItsEnd() {
+        val a = Looped()
+        a.next = RuntimeException("b", a)
+
+        assertEquals(FailureKind.Other, FailureKind.of(a))
     }
 
     @Test
@@ -33,4 +42,9 @@ class FailureKindTest {
         assertTrue(FailureKind.Network.clearsUpByItself && FailureKind.Server.clearsUpByItself)
         assertFalse(FailureKind.entries.filter { it != FailureKind.Network && it != FailureKind.Server }.any { it.clearsUpByItself })
     }
+}
+
+private class Looped : Exception("a") {
+    var next: Throwable? = null
+    override val cause: Throwable? get() = next
 }

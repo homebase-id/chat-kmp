@@ -668,8 +668,8 @@ class AuthConnectionCoordinator(
         wsClient?.isInForeground = foreground
         // #1108: close the WS when backgrounded on a push-capable platform; reconnect on foreground.
         scope.launch { applyWsHold() }
-        // Desktop and web keep the WebSocket open, so no reconnect syncs a drive that failed on a server error.
-        if (foreground) scope.launch { driveSyncManager.syncAllFailed() }
+        // With the WebSocket kept open (desktop, web) no reconnect syncs a drive that failed on a server error.
+        if (foreground && isOnline.value) scope.launch { driveSyncManager.syncAllFailed() }
     }
 
     /** Keeps the notify WS up while backgrounded on a push-capable platform; held until every reason is released. */

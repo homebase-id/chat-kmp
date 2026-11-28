@@ -29,8 +29,18 @@ enum class FailureKind {
             e.isRecoverablePermissionFailure() -> PermissionDenied
             e.isStorageFull() -> StorageFull
             e.isTransientNetworkFailure() -> Network
-            e is ServerException && (e.status >= 500 || e.status == 408 || e.status == 429) -> Server
+            e.causes().any { it is ServerException && (it.status >= 500 || it.status == 408 || it.status == 429) } -> Server
             else -> Other
         }
+    }
+}
+
+/** [this] and its causes, each once: a cause chain can loop. */
+fun Throwable.causes(): Sequence<Throwable> = sequence {
+    val seen = HashSet<Throwable>()
+    var cur: Throwable? = this@causes
+    while (cur != null && seen.add(cur)) {
+        yield(cur)
+        cur = cur.cause
     }
 }

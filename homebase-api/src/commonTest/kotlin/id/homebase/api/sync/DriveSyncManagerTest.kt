@@ -19,6 +19,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import id.homebase.api.client.FailureKind
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -162,17 +166,50 @@ class DriveSyncManagerTest {
     @Test
     fun onlyFailuresThatClearUpByThemselvesSyncAgainAndAPeerComingOnlineOnlyItsDrives() {
         val owner = OdinId("owner.dotyou.cloud")
-        fun failed(reason: FailureKind, remote: Boolean) =
-            DriveStatus(Uuid.random(), "d", DriveState.Failed("x", reason), ownerOdinId = owner.takeIf { remote })
-        val peerAway = failed(FailureKind.Network, remote = true)
-        val peerDiskFull = failed(FailureKind.LocalDatabase, remote = true)
-        val ownServerError = failed(FailureKind.Server, remote = false)
-        val ownSignedOut = failed(FailureKind.SessionExpired, remote = false)
+        val otherOwner = OdinId("other.dotyou.cloud")
+        fun failed(reason: FailureKind, by: OdinId?) =
+            DriveStatus(Uuid.random(), "d", DriveState.Failed("x", reason), ownerOdinId = by)
+        val peerAway = failed(FailureKind.Network, owner)
+        val otherPeerAway = failed(FailureKind.Network, otherOwner)
+        val peerDiskFull = failed(FailureKind.LocalDatabase, owner)
+        val ownServerError = failed(FailureKind.Server, null)
+        val ownSignedOut = failed(FailureKind.SessionExpired, null)
         val ok = DriveStatus(Uuid.random(), "d", DriveState.Completed(), ownerOdinId = owner)
-        val statuses = listOf(peerAway, peerDiskFull, ownServerError, ownSignedOut, ok).associateBy { it.driveId }
+        val statuses = listOf(peerAway, otherPeerAway, peerDiskFull, ownServerError, ownSignedOut, ok).associateBy { it.driveId }
 
-        assertEquals(setOf(peerAway.driveId), drivesToSyncAgain(statuses, remoteOnly = true), "a peer's WebSocket: its drives")
-        assertEquals(setOf(peerAway.driveId, ownServerError.driveId), drivesToSyncAgain(statuses, remoteOnly = false), "the foreground: all that clear up by themselves")
+        assertEquals(setOf(peerAway.driveId), drivesToSyncAgain(statuses, owner), "a peer's WebSocket: that owner's drives")
+        assertEquals(setOf(peerAway.driveId, otherPeerAway.driveId, ownServerError.driveId), drivesToSyncAgain(statuses, null), "the foreground: all that clear up by themselves")
+    }
+
+    @Test
+    fun aPeerComingOnlineSyncsItsFailedDrivesAgainAndNoOneElses() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val eventBus = EventBus()
+            val credentials = buildCredentials()
+            val engine = MockEngine { respond("", HttpStatusCode.ServiceUnavailable) }
+            val manager = DriveSyncManager(DriveQueryProvider(HttpClient(engine), credentials), credentials, eventBus, backgroundScope, db, emptyMap())
+            val owner = OdinId("owner.dotyou.cloud")
+            val back = Uuid.random()
+            val stillAway = Uuid.random()
+            manager.start()
+            manager.mountDrive(back, "Community", ownerOdinId = owner)
+            manager.mountDrive(stillAway, "Other community", ownerOdinId = OdinId("other.dotyou.cloud"))
+            // The mock engine answers on its own thread: wait in real time for both rounds to fail.
+            withContext(Dispatchers.Default) {
+                withTimeout(10_000) { manager.driveStatuses.first { s -> listOf(back, stillAway).all { s[it]?.state is DriveState.Failed } } }
+            }
+            val started = mutableListOf<Uuid>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Started) started += it.driveId } }
+            runCurrent()
+
+            eventBus.emit(BackendEvent.PeerOnline(owner))
+            runCurrent()
+
+            assertEquals(listOf(back), started)
+            collector.cancel()
+        }
+        db.close()
     }
 
     @Test

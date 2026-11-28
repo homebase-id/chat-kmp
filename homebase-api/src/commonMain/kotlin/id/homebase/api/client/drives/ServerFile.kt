@@ -1,5 +1,6 @@
 package id.homebase.api.client.drives
 
+import id.homebase.api.client.causes
 import id.homebase.api.client.drives.files.DescriptorContentSeal
 import kotlin.coroutines.cancellation.CancellationException
 import co.touchlab.kermit.Logger
@@ -340,4 +341,4 @@ sealed class FileDecryptionException(message: String, cause: Throwable? = null) 
         FileDecryptionException("The file's outside key isn't open to this reader yet")
 }
 
-fun Throwable.isMissingDriveKey(): Boolean = generateSequence(this) { it.cause }.any { it is FileDecryptionException.NoDriveKey }
+fun Throwable.isMissingDriveKey(): Boolean = causes().any { it is FileDecryptionException.NoDriveKey }
