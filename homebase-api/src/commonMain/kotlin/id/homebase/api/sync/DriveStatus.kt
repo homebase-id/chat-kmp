@@ -11,7 +11,7 @@ data class DriveStatus(
     /**
      * Owning identity of this drive when it is hosted on a **peer** (a community owner), or null
      * for the logged-in user's own drives. Lets the fail-soft logic treat remote drives differently:
-     * they are excluded from the global [SyncState] aggregate and retry with exponential backoff so a
+     * they are excluded from the global [SyncState] aggregate, and sync again when a peer comes online, so a
      * single offline owner can never make the whole app read "sync failed" (see DriveSyncManager).
      */
     val ownerOdinId: OdinId? = null,

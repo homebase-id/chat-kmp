@@ -160,25 +160,19 @@ class DriveSyncManagerTest {
     }
 
     @Test
-    fun aFailedDriveSyncsAgainWhenAWebSocketComesOnline() {
-        val db = DatabaseManager({ createInMemoryDatabase() })
-        runTest {
-            val eventBus = EventBus()
-            val driveId = Uuid.random()
-            val manager = buildManager(db, buildCredentials(), eventBus, backgroundScope, mapOf(driveId to "Drive"))
-            manager.start()
-            runCurrent()
-            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Aborted("owner away", FailureKind.Network)))
-            runCurrent()
-            assertIs<DriveState.Failed>(manager.driveStatuses.value[driveId]?.state)
+    fun onlyFailuresThatClearUpByThemselvesSyncAgainAndAPeerComingOnlineOnlyItsDrives() {
+        val owner = OdinId("owner.dotyou.cloud")
+        fun failed(reason: FailureKind, remote: Boolean) =
+            DriveStatus(Uuid.random(), "d", DriveState.Failed("x", reason), ownerOdinId = owner.takeIf { remote })
+        val peerAway = failed(FailureKind.Network, remote = true)
+        val peerDiskFull = failed(FailureKind.LocalDatabase, remote = true)
+        val ownServerError = failed(FailureKind.Server, remote = false)
+        val ownSignedOut = failed(FailureKind.SessionExpired, remote = false)
+        val ok = DriveStatus(Uuid.random(), "d", DriveState.Completed(), ownerOdinId = owner)
+        val statuses = listOf(peerAway, peerDiskFull, ownServerError, ownSignedOut, ok).associateBy { it.driveId }
 
-            // A peer's (or our own) WebSocket handshake: the owner may be back.
-            eventBus.emit(BackendEvent.ConnectionOnline)
-            runCurrent()
-
-            assertIs<DriveState.Synchronizing>(manager.driveStatuses.value[driveId]?.state)
-        }
-        db.close()
+        assertEquals(setOf(peerAway.driveId), drivesToSyncAgain(statuses, remoteOnly = true), "a peer's WebSocket: its drives")
+        assertEquals(setOf(peerAway.driveId, ownServerError.driveId), drivesToSyncAgain(statuses, remoteOnly = false), "the foreground: all that clear up by themselves")
     }
 
     @Test

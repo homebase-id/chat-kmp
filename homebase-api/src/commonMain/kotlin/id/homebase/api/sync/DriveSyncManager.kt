@@ -131,10 +131,8 @@ class DriveSyncManager(
                                 it.copy(state = DriveState.Completed(totalCount = event.totalCount))
                             }
                         }
-                        // Nothing failed: a paused round shows what it got.
-                        is BackendEvent.DriveResult.Cancelled -> updateState(event.driveId) {
-                            if (it.state is DriveState.Synchronizing) it.copy(state = DriveState.Completed(totalCount = event.totalCount)) else it
-                        }
+                        // pause() already showed it: a late one could land on a new round of the same drive.
+                        is BackendEvent.DriveResult.Cancelled -> Unit
                         // No timer retry: a reconnect, a peer coming online, the foreground or a refresh syncs it again.
                         is BackendEvent.DriveResult.Aborted -> {
                             Logger.w(tag = "DriveSync") { "drive ${event.driveId} failed (${r.reason}): ${r.errorMessage}" }
@@ -149,8 +147,8 @@ class DriveSyncManager(
                             scope.launch { unmountDrive(event.driveId) }
                         }
                     }
-                    // Our own or a peer's WebSocket is back: a drive that failed on its owner being away can sync now.
-                    is BackendEvent.ConnectionOnline -> if (_isRunning) scope.launch { syncAllFailed() }
+                    // A peer's WebSocket is back, so its owner is: our own reconnect already runs syncAll.
+                    is BackendEvent.ConnectionOnline -> if (_isRunning) scope.launch { syncAllFailed(remoteOnly = true) }
                     else -> Unit
                 }
             }
@@ -364,12 +362,10 @@ class DriveSyncManager(
         hasMoreRows = hasMoreRows,
     )
 
-    /** Syncs again every drive whose last round failed: for the events that may have cleared it (a reconnect, the foreground). */
-    suspend fun syncAllFailed() {
+    /** Syncs again each drive whose last round failed in a way that clears up by itself: for a reconnect or the foreground. */
+    suspend fun syncAllFailed(remoteOnly: Boolean = false) {
         if (!_isRunning) return
-        val failedIds = _driveStatuses.value
-            .filter { (_, status) -> status.state is DriveState.Failed }
-            .keys
+        val failedIds = drivesToSyncAgain(_driveStatuses.value, remoteOnly)
 
         val jobs = driveSyncsMutex.withLock { failedIds.mapNotNull { driveSyncs[it] } }
             .mapNotNull { it.sync() }
@@ -431,7 +427,7 @@ class DriveSyncManager(
             snapshot
         }
 
-        old.values.forEach { it.cancel() }
+        old.values.forEach { it.cancel(report = false) }
         _driveStatuses.update { emptyMap() }
     }
 
@@ -565,3 +561,7 @@ class DriveSyncManager(
         private const val COLLECTION_BUDGET = 1000
     }
 }
+
+internal fun drivesToSyncAgain(statuses: Map<Uuid, DriveStatus>, remoteOnly: Boolean): Set<Uuid> = statuses
+    .filter { (_, status) -> (status.state as? DriveState.Failed)?.reason?.clearsUpByItself == true && (!remoteOnly || status.isRemote) }
+    .keys

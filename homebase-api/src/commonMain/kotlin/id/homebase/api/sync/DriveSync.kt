@@ -8,7 +8,6 @@ import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.FailureKind
-import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
@@ -25,6 +24,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -106,8 +107,13 @@ class DriveSync internal constructor(
     /** Epoch-ms when the last sync round finished, or 0 if none has this session. */
     fun lastStoppedAtMs(): Long = lastStoppedAt.value
 
-    fun cancel() {
+    // Logout and unmount: a late report would reload data the services just let go of.
+    @kotlin.concurrent.Volatile private var silenced = false
+
+    /** [report]: a paused round says what it got; a logout's or an unmount's says nothing. */
+    fun cancel(report: Boolean = true) {
         killroy.value = false
+        if (!report) silenced = true
         job?.cancel()
     }
 
@@ -207,13 +213,20 @@ class DriveSync internal constructor(
     // One Stopped per round, sent after the batch still being written: a reload before it lands would miss it.
     private suspend fun runRound(prefetched: QueryBatchResponse?, startedEmitted: Boolean) {
         val round = Round()
+        silenced = false
         try {
             performSync(round, prefetched, startedEmitted)
         } catch (e: CancellationException) {
-            round.result = BackendEvent.DriveResult.Cancelled
-            throw e
+            // One the round didn't ask for (its HTTP client closed) is a failure, so the drive syncs again.
+            if (!currentCoroutineContext().isActive) {
+                round.result = BackendEvent.DriveResult.Cancelled
+                throw e
+            }
+            killroy.value = false
+            round.result = BackendEvent.DriveResult.Aborted("Sync was cut off: ${e.message}", FailureKind.Network)
         } catch (e: Exception) {
             Logger.e("DriveSync: round on $driveId failed: ${e.message}")
+            killroy.value = false
             round.result = BackendEvent.DriveResult.Aborted("Sync failed: ${e.message}", FailureKind.of(e))
         } finally {
             withContext(NonCancellable) {
@@ -227,7 +240,7 @@ class DriveSync internal constructor(
             }
             val result = round.result ?: BackendEvent.DriveResult.Completed
             if (result == BackendEvent.DriveResult.Completed) Logger.d("Drive $driveId synchronized with ${round.totalCount} records read.")
-            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, round.totalCount, result))
+            if (!silenced) eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, round.totalCount, result))
         }
     }
 
@@ -351,7 +364,10 @@ class DriveSync internal constructor(
                     round.result = BackendEvent.DriveResult.PermissionDenied
                     break
                 } catch (e: Exception) {
-                    val isTransientNetworkError = e.isTransientNetworkFailure()
+                    // Only a connection cut mid-read is worth retrying at once; an offline device fails now.
+                    val isTransientNetworkError = e::class.simpleName == "SocketException" ||
+                        e.message?.contains("Software caused connection abort") == true ||
+                        e.message?.contains("Connection reset") == true
                     if (isTransientNetworkError && retryCount < maxRetries) {
                         retryCount++
                         Logger.w("Network abort on drive $driveId, retrying (attempt $retryCount/$maxRetries): ${e.message}")

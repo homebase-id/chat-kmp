@@ -133,6 +133,7 @@ class DriveSyncTest {
 
     private suspend fun TestScope.stoppedAfterOneRound(
         cancelMidway: Boolean = false,
+        report: Boolean = true,
         respond: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
     ): List<BackendEvent.DriveEvent.Stopped> {
         val db = DatabaseManager({ createInMemoryDatabase() })
@@ -144,7 +145,7 @@ class DriveSyncTest {
             val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Stopped && it.driveId == driveId) stopped += it } }
             val round = sync.sync()
             runCurrent()
-            if (cancelMidway) sync.cancel()
+            if (cancelMidway) sync.cancel(report)
             round?.join()
             runCurrent()
             collector.cancel()
@@ -175,6 +176,13 @@ class DriveSyncTest {
         val stopped = stoppedAfterOneRound(cancelMidway = true) { awaitCancellation() }
 
         assertEquals(listOf<BackendEvent.DriveResult>(BackendEvent.DriveResult.Cancelled), stopped.map { it.result })
+    }
+
+    @Test
+    fun aRoundStoppedByALogoutReportsNothing() = runTest {
+        val stopped = stoppedAfterOneRound(cancelMidway = true, report = false) { awaitCancellation() }
+
+        assertEquals(emptyList(), stopped, "a late report would reload the old identity's data")
     }
 
     @Test
