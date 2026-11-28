@@ -63,7 +63,6 @@ class DriveSyncManager(
     private var driveSyncs: Map<Uuid, DriveSync> = emptyMap()
     private val driveSyncsMutex = Mutex()
 
-
     @kotlin.concurrent.Volatile private var _isRunning = false
 
     /**
@@ -132,11 +131,11 @@ class DriveSyncManager(
                                 it.copy(state = DriveState.Completed(totalCount = event.totalCount))
                             }
                         }
-                        // Nothing failed: a paused round shows what it got, and nothing retries.
+                        // Nothing failed: a paused round shows what it got.
                         is BackendEvent.DriveResult.Cancelled -> updateState(event.driveId) {
                             if (it.state is DriveState.Synchronizing) it.copy(state = DriveState.Completed(totalCount = event.totalCount)) else it
                         }
-                        // No timer retry: the next reconnect, foreground, refresh or change on the drive syncs it again.
+                        // No timer retry: a reconnect, a peer coming online, the foreground or a refresh syncs it again.
                         is BackendEvent.DriveResult.Aborted -> {
                             Logger.w(tag = "DriveSync") { "drive ${event.driveId} failed (${r.reason}): ${r.errorMessage}" }
                             updateState(event.driveId) {
@@ -150,6 +149,8 @@ class DriveSyncManager(
                             scope.launch { unmountDrive(event.driveId) }
                         }
                     }
+                    // Our own or a peer's WebSocket is back: a drive that failed on its owner being away can sync now.
+                    is BackendEvent.ConnectionOnline -> if (_isRunning) scope.launch { syncAllFailed() }
                     else -> Unit
                 }
             }
@@ -363,7 +364,9 @@ class DriveSyncManager(
         hasMoreRows = hasMoreRows,
     )
 
+    /** Syncs again every drive whose last round failed: for the events that may have cleared it (a reconnect, the foreground). */
     suspend fun syncAllFailed() {
+        if (!_isRunning) return
         val failedIds = _driveStatuses.value
             .filter { (_, status) -> status.state is DriveState.Failed }
             .keys

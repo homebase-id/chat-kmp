@@ -1,5 +1,6 @@
 package id.homebase.api.client.eventbus
 
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.websockets.CircleDefinitionChangeType
 import id.homebase.api.client.websockets.ConnectionChangeType
@@ -12,8 +13,8 @@ import kotlin.uuid.Uuid
 
 sealed interface BackendEvent {
     /**
-     * Termination reason for a DriveSync round. Independent of `totalCount` —
-     * `Aborted` and `PermissionDenied` may still carry `totalCount > 0` because
+     * Termination reason for a DriveSync round, sent once per round. Independent of `totalCount` —
+     * any result but `Completed` may still carry `totalCount > 0` because
      * earlier batches' DB writes commit before any later batch can fail.
      * Consumers that just want "did any data land in DriveMainIndex this round"
      * should gate on `totalCount > 0` alone, NOT on result == Completed.
@@ -21,30 +22,15 @@ sealed interface BackendEvent {
     sealed interface DriveResult {
         /** Sync walked the cursor all the way to HEAD without error. */
         data object Completed : DriveResult
-        /** Paused, stopped or unmounted mid-round: nothing failed, nothing retries; what landed is in `totalCount`. */
+        /** Paused, stopped or unmounted mid-round: nothing failed. */
         data object Cancelled : DriveResult
-        /** Sync stopped early; [reason] says who can fix it. Some earlier batches may already have landed. */
+        /** Sync stopped early; [reason] says who can fix it. */
         data class Aborted(
             val errorMessage: String,
-            val reason: DriveFailure = DriveFailure.Other,
+            val reason: FailureKind = FailureKind.Other,
         ) : DriveResult
         /** Server returned 403 Forbidden — drive is unmounted for this session; no retry. */
         data object PermissionDenied : DriveResult
-    }
-
-    /** Why a drive's sync round failed, by who can fix it. */
-    enum class DriveFailure {
-        /** Offline, timeout, DNS: it clears up by itself. */
-        Network,
-        /** A 5xx from the server: it clears up by itself. */
-        Server,
-        /** A 401: only a sign-in again fixes it. */
-        SessionExpired,
-        /** A zero-knowledge drive this device holds no key for: only a sign-in again fixes it. */
-        NoDriveKey,
-        /** The local database couldn't be written: the user frees space. */
-        LocalDatabase,
-        Other,
     }
 
     sealed interface SyncAllResult {

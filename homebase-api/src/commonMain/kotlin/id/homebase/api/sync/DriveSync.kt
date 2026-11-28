@@ -7,9 +7,7 @@ import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.ForbiddenException
-import id.homebase.api.client.ServerException
-import id.homebase.api.client.UnauthorizedException
-import id.homebase.api.client.drives.isMissingDriveKey
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
@@ -169,16 +167,17 @@ class DriveSync internal constructor(
 
     private fun launchRound(prefetched: QueryBatchResponse?, startedEmitted: Boolean = false): Job = scope.launch {
         try {
-            performSync(prefetched, startedEmitted)
+            runRound(prefetched, startedEmitted)
         } finally {
             job = null
             syncing.value = false
             lastStoppedAt.value = UnixTimeUtc().milliseconds
             mutex.unlock()
-        }
-        if (killroy.value) {
-            Logger.i("DriveSync: killroy triggered recursive sync for drive $driveId")
-            sync()
+            // Also after a cancelled round: a sync asked for while it wrote its last batch would be lost.
+            if (killroy.value) {
+                Logger.i("DriveSync: killroy triggered recursive sync for drive $driveId")
+                sync()
+            }
         }
     }
 
@@ -206,19 +205,22 @@ class DriveSync internal constructor(
     }
 
     // One Stopped per round, sent after the batch still being written: a reload before it lands would miss it.
-    private suspend fun performSync(prefetched: QueryBatchResponse? = null, startedEmitted: Boolean = false) {
+    private suspend fun runRound(prefetched: QueryBatchResponse?, startedEmitted: Boolean) {
         val round = Round()
         try {
-            crawl(round, prefetched, startedEmitted)
+            performSync(round, prefetched, startedEmitted)
         } catch (e: CancellationException) {
             round.result = BackendEvent.DriveResult.Cancelled
             throw e
+        } catch (e: Exception) {
+            Logger.e("DriveSync: round on $driveId failed: ${e.message}")
+            round.result = BackendEvent.DriveResult.Aborted("Sync failed: ${e.message}", FailureKind.of(e))
         } finally {
             withContext(NonCancellable) {
                 try {
                     round.pendingDbJob?.await()
                 } catch (e: CancellationException) {
-                    throw e
+                    // The batch was cancelled with its scope: there's still a round to report.
                 } catch (e: Exception) {
                     if (round.result == null) round.result = dbWriteFailed(e)
                 }
@@ -231,10 +233,10 @@ class DriveSync internal constructor(
 
     private fun dbWriteFailed(e: Exception): BackendEvent.DriveResult {
         Logger.e("DriveSync: DB write failed for drive $driveId: ${e.message}")
-        return BackendEvent.DriveResult.Aborted("DB write failed: ${e.message ?: "unknown error"}", BackendEvent.DriveFailure.LocalDatabase)
+        return BackendEvent.DriveResult.Aborted("DB write failed: ${e.message ?: "unknown error"}", FailureKind.LocalDatabase)
     }
 
-    private suspend fun crawl(round: Round, prefetched: QueryBatchResponse?, startedEmitted: Boolean) {
+    private suspend fun performSync(round: Round, prefetched: QueryBatchResponse?, startedEmitted: Boolean) {
         var totalCount by round::totalCount
         var queryBatchResponse: QueryBatchResponse? = null
         var pendingDbJob by round::pendingDbJob
@@ -303,7 +305,6 @@ class DriveSync internal constructor(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        pendingDbJob = null
                         round.result = dbWriteFailed(e)
                         return
                     }
@@ -364,7 +365,7 @@ class DriveSync internal constructor(
                         "Non-transient error (${e::class.simpleName}): ${e.message}"
                     Logger.e("Drive $driveId sync failed ($cursorInfo): $reason")
                     killroy.value = false // don't retry on terminal failure; reconnect will re-sync
-                    round.result = BackendEvent.DriveResult.Aborted("Sync failed: $reason", driveFailureOf(e))
+                    round.result = BackendEvent.DriveResult.Aborted("Sync failed: $reason", FailureKind.of(e))
                     break
                 }
             }
@@ -448,12 +449,4 @@ class DriveSync internal constructor(
         Logger.i("DriveSync: initial queries done on $driveId, $runningTotal records")
         return runningTotal
     }
-}
-
-internal fun driveFailureOf(e: Throwable): BackendEvent.DriveFailure = when {
-    e.isMissingDriveKey() -> BackendEvent.DriveFailure.NoDriveKey
-    e is UnauthorizedException -> BackendEvent.DriveFailure.SessionExpired
-    e.isTransientNetworkFailure() -> BackendEvent.DriveFailure.Network
-    e is ServerException -> BackendEvent.DriveFailure.Server
-    else -> BackendEvent.DriveFailure.Other
 }

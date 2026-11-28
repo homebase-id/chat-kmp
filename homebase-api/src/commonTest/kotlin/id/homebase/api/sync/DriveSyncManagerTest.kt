@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import id.homebase.api.client.FailureKind
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -104,11 +105,11 @@ class DriveSyncManagerTest {
             manager.start()
 
             // Emit a Failed event directly (simulating what DriveSync emits after a real failure)
-            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Aborted("simulated network error", BackendEvent.DriveFailure.Network)))
+            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Aborted("simulated network error", FailureKind.Network)))
             advanceTimeBy(1)
 
             assertEquals(
-                DriveState.Failed("simulated network error", BackendEvent.DriveFailure.Network),
+                DriveState.Failed("simulated network error", FailureKind.Network),
                 manager.driveStatuses.value[driveId]?.state
             )
 
@@ -156,6 +157,28 @@ class DriveSyncManagerTest {
             )
         )
         return credentialsManager
+    }
+
+    @Test
+    fun aFailedDriveSyncsAgainWhenAWebSocketComesOnline() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            val manager = buildManager(db, buildCredentials(), eventBus, backgroundScope, mapOf(driveId to "Drive"))
+            manager.start()
+            runCurrent()
+            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Aborted("owner away", FailureKind.Network)))
+            runCurrent()
+            assertIs<DriveState.Failed>(manager.driveStatuses.value[driveId]?.state)
+
+            // A peer's (or our own) WebSocket handshake: the owner may be back.
+            eventBus.emit(BackendEvent.ConnectionOnline)
+            runCurrent()
+
+            assertIs<DriveState.Synchronizing>(manager.driveStatuses.value[driveId]?.state)
+        }
+        db.close()
     }
 
     @Test
