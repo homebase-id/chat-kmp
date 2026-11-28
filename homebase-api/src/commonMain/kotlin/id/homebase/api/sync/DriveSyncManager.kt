@@ -255,7 +255,7 @@ class DriveSyncManager(
                 sync.sync()
                 continue
             }
-            val round = sync.beginBatchedRound() ?: continue // busy → killroy set, as today
+            val round = sync.beginBatchedRound() ?: continue // busy (killroy set), paused or closed
             rounds += BatchedDrive(driveId, sync, round)
         }
         if (rounds.isEmpty()) return

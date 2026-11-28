@@ -284,7 +284,10 @@ class DriveSyncTest {
         runTest {
             val requested = CompletableDeferred<Unit>()
             var running = true
-            val sync = buildSync(db, MockEngine { requested.complete(Unit); awaitCancellation() }, EventBus(), backgroundScope, Uuid.random(), running = { running })
+            val eventBus = EventBus()
+            val sync = buildSync(db, MockEngine { requested.complete(Unit); awaitCancellation() }, eventBus, backgroundScope, Uuid.random(), running = { running })
+            var started = 0
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Started) started++ } }
 
             val round = sync.sync()
             realWait { requested.await() }
@@ -292,9 +295,32 @@ class DriveSyncTest {
             sync.cancel()
             sync.sync() // from a snapshot taken before the pause
             round?.join()
+            runCurrent()
 
-            assertFalse(sync.isJobRunning(), "no round started after the paused one")
+            assertEquals(1, started, "no round started after the paused one")
             assertEquals(null, sync.sync(), "nor by a sync asked for while paused")
+            collector.cancel()
+        }
+        db.close()
+    }
+
+    @Test
+    fun aBatchedRoundSkippedAtLaunchStillEndsItsStarted() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            val sync = buildSync(db, MockEngine { respond(emptyOkBody(), HttpStatusCode.OK) }, eventBus, backgroundScope, driveId)
+            val events = mutableListOf<BackendEvent>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent) events += it } }
+
+            val begun = assertNotNull(sync.beginBatchedRound())
+            sync.cancel() // the WebSocket dropped during the collection round trip
+            sync.resumeBatchedRound(begun, null).join()
+            runCurrent()
+
+            assertEquals(listOf<BackendEvent>(BackendEvent.DriveEvent.Started(driveId), BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Cancelled)), events)
+            collector.cancel()
         }
         db.close()
     }

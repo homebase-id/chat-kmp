@@ -74,7 +74,7 @@ class DriveSync internal constructor(
     // would race the sync's DB writes) should read this.
     private val syncing = atomic(false)
 
-    // Epoch-ms when the last sync round finished (performSync's finally). 0 = no
+    // Epoch-ms when the last sync round finished (launchRound's finally). 0 = no
     // round has completed this session. Consumers gate "is the drive quiet yet"
     // on this together with [syncing] (e.g. the lastRead flush waits a short
     // window after a round so the post-Stopped reload has reconciled).
@@ -128,7 +128,7 @@ class DriveSync internal constructor(
     }
 
     // sync() spawn a thread unless it's already working. Returns a pointer to the
-    // Job created, or null if another job was already running. You can check if a
+    // Job created, or null if the drive is closed, paused or already syncing. You can check if a
     // job is running by calling isJobRunning()
     fun sync(): Job? {
         if (closed || !running()) return null
@@ -144,7 +144,7 @@ class DriveSync internal constructor(
     internal val isRemote: Boolean get() = ownerOdinId != null
 
     /** Witness that [beginBatchedRound] holds the sync lock; must be handed back to [resumeBatchedRound]. */
-    internal class BatchedRound(val request: QueryBatchRequest?)
+    internal class BatchedRound(val request: QueryBatchRequest?, val cancelsAtBegin: Int)
 
     /**
      * Batched-round entry: takes the sync lock and returns this round's page-1 request so
@@ -165,10 +165,11 @@ class DriveSync internal constructor(
             return null
         }
         syncing.value = true // Atomic
+        val cancelsAtBegin = cancels.value
         eventBus.emit(BackendEvent.DriveEvent.Started(driveId))
         val prefetchable = cursor != null ||
             (policy.fullSyncWindow == null && policy.initialQueries.isEmpty())
-        return BatchedRound(if (prefetchable) buildPageRequest() else null)
+        return BatchedRound(if (prefetchable) buildPageRequest() else null, cancelsAtBegin)
     }
 
     /**
@@ -176,41 +177,39 @@ class DriveSync internal constructor(
      * given. `prefetched = null` runs a plain per-drive round — that IS the fallback for a failed
      * or missing collection section.
      */
-    internal fun resumeBatchedRound(@Suppress("UNUSED_PARAMETER") round: BatchedRound, prefetched: QueryBatchResponse?): Job =
-        launchRound(prefetched, startedEmitted = true)
+    internal fun resumeBatchedRound(round: BatchedRound, prefetched: QueryBatchResponse?): Job =
+        launchRound(prefetched, startedEmitted = true, cancelsAtLaunch = round.cancelsAtBegin)
 
     // ATOMIC: a round cancelled before it starts still reaches its finally, or the lock is never released.
     // The round sets job itself: set after launch, it could overwrite the next round's.
-    private fun launchRound(prefetched: QueryBatchResponse?, startedEmitted: Boolean = false): Job {
-        val cancelsAtLaunch = cancels.value
-        return scope.launch(start = CoroutineStart.ATOMIC) {
+    private fun launchRound(prefetched: QueryBatchResponse?, startedEmitted: Boolean = false, cancelsAtLaunch: Int = cancels.value): Job =
+        scope.launch(start = CoroutineStart.ATOMIC) {
             val me = coroutineContext[Job]
             job = me
             var result: BackendEvent.DriveResult? = null
             try {
                 if (!closed && running() && cancels.value == cancelsAtLaunch) result = runRound(prefetched, startedEmitted)
+                // syncAll's Started went out: without a Stopped the drive would stay Synchronizing.
+                else if (startedEmitted && !closed) eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Cancelled))
             } finally {
                 if (job === me) job = null
+                // Before the unlock: after it, killroy may already be the next round's.
+                if (!runsAgainAfter(result)) killroy.value = false
                 syncing.value = false
                 lastStoppedAt.value = UnixTimeUtc().milliseconds
                 mutex.unlock()
-                afterRound(result)
+                if (killroy.value && !closed && running()) {
+                    Logger.i("DriveSync: killroy triggered recursive sync for drive $driveId")
+                    sync()
+                }
             }
         }
-    }
 
     // A sync asked for during the round runs once after it, as no timer would; not after a failure that won't clear up.
-    private fun afterRound(result: BackendEvent.DriveResult?) {
-        val runAgain = when (result) {
-            is BackendEvent.DriveResult.Aborted -> result.reason.clearsUpByItself
-            BackendEvent.DriveResult.PermissionDenied -> false
-            else -> true
-        }
-        if (!runAgain) killroy.value = false
-        if (killroy.value && !closed && running()) {
-            Logger.i("DriveSync: killroy triggered recursive sync for drive $driveId")
-            sync()
-        }
+    private fun runsAgainAfter(result: BackendEvent.DriveResult?) = when (result) {
+        is BackendEvent.DriveResult.Aborted -> result.reason.clearsUpByItself
+        BackendEvent.DriveResult.PermissionDenied -> false
+        else -> true
     }
 
     // The single request shape for a sync page — the per-drive loop and the batched section are

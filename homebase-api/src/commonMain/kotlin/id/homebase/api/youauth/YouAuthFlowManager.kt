@@ -480,8 +480,7 @@ class YouAuthFlowManager(
         }
 
         // Tear down background work that reads credentials BEFORE nulling them.
-        // Cancels in-flight DriveSync jobs and empties driveSyncs so the retry
-        // scheduler in DriveSyncManager.init can't schedule new work against
+        // Closes every DriveSync and empties driveSyncs so no round starts against
         // cleared credentials (was a source of uncaught
         // IllegalStateException: No active credentials set). stop() is idempotent;
         // AuthConnectionCoordinator.disconnect() will call it again when the
