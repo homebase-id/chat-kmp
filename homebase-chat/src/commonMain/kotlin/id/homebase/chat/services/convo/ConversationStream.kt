@@ -1455,7 +1455,8 @@ class ConversationStream(
     }
 
     private fun noteChatSyncRound(result: BackendEvent.DriveResult, reloadFollows: Boolean) {
-        initialLoad.syncRoundFinished(result is BackendEvent.DriveResult.Completed)
+        // A paused round says nothing about the first sync: it stays pending, not failed.
+        if (result !is BackendEvent.DriveResult.Cancelled) initialLoad.syncRoundFinished(result is BackendEvent.DriveResult.Completed)
         if (!reloadFollows) _conversations.update(initialLoad::settle)
     }
 

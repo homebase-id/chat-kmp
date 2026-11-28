@@ -21,16 +21,30 @@ sealed interface BackendEvent {
     sealed interface DriveResult {
         /** Sync walked the cursor all the way to HEAD without error. */
         data object Completed : DriveResult
-        /**
-         * Sync stopped early because of a DB write error or a network error
-         * that exceeded retries. Some earlier batches may already have landed
-         * (see `Stopped.totalCount`).
-         */
+        /** Paused, stopped or unmounted mid-round: nothing failed, nothing retries; what landed is in `totalCount`. */
+        data object Cancelled : DriveResult
+        /** Sync stopped early; [reason] says who can fix it. Some earlier batches may already have landed. */
         data class Aborted(
-            val errorMessage: String
+            val errorMessage: String,
+            val reason: DriveFailure = DriveFailure.Other,
         ) : DriveResult
         /** Server returned 403 Forbidden — drive is unmounted for this session; no retry. */
         data object PermissionDenied : DriveResult
+    }
+
+    /** Why a drive's sync round failed, by who can fix it. */
+    enum class DriveFailure {
+        /** Offline, timeout, DNS: it clears up by itself. */
+        Network,
+        /** A 5xx from the server: it clears up by itself. */
+        Server,
+        /** A 401: only a sign-in again fixes it. */
+        SessionExpired,
+        /** A zero-knowledge drive this device holds no key for: only a sign-in again fixes it. */
+        NoDriveKey,
+        /** The local database couldn't be written: the user frees space. */
+        LocalDatabase,
+        Other,
     }
 
     sealed interface SyncAllResult {

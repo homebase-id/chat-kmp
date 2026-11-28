@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -64,10 +63,6 @@ class DriveSyncManager(
     private var driveSyncs: Map<Uuid, DriveSync> = emptyMap()
     private val driveSyncsMutex = Mutex()
 
-    // Per-remote-drive consecutive-failure counter driving the exponential retry backoff. Only the
-    // single eventBus-collector coroutine touches this (read+write in the Stopped handler), so a
-    // plain map is safe without a lock. Reset to 0 (entry removed) on a Completed round or unmount.
-    private val remoteRetryAttempts = mutableMapOf<Uuid, Int>()
 
     @kotlin.concurrent.Volatile private var _isRunning = false
 
@@ -133,37 +128,19 @@ class DriveSyncManager(
                     }
                     is BackendEvent.DriveEvent.Stopped -> when (val r = event.result) {
                         is BackendEvent.DriveResult.Completed -> {
-                            // A clean round resets the remote backoff ladder — the owner is reachable
-                            // again, so the next failure should start from the floor, not the ceiling.
-                            remoteRetryAttempts.remove(event.driveId)
                             updateState(event.driveId) {
                                 it.copy(state = DriveState.Completed(totalCount = event.totalCount))
                             }
                         }
+                        // Nothing failed: a paused round shows what it got, and nothing retries.
+                        is BackendEvent.DriveResult.Cancelled -> updateState(event.driveId) {
+                            if (it.state is DriveState.Synchronizing) it.copy(state = DriveState.Completed(totalCount = event.totalCount)) else it
+                        }
+                        // No timer retry: the next reconnect, foreground, refresh or change on the drive syncs it again.
                         is BackendEvent.DriveResult.Aborted -> {
+                            Logger.w(tag = "DriveSync") { "drive ${event.driveId} failed (${r.reason}): ${r.errorMessage}" }
                             updateState(event.driveId) {
-                                it.copy(state = DriveState.Failed(r.errorMessage))
-                            }
-                            // Remote (owner-hosted) drives back off exponentially so an offline owner
-                            // is not polled every second forever; own drives keep the flat 1s retry.
-                            // Reads/writes of remoteRetryAttempts are confined to this single-collector
-                            // coroutine, so the plain map needs no extra lock.
-                            val isRemote = _driveStatuses.value[event.driveId]?.isRemote == true
-                            val delayMs = if (isRemote) {
-                                val attempt = (remoteRetryAttempts[event.driveId] ?: 0) + 1
-                                remoteRetryAttempts[event.driveId] = attempt
-                                nextRemoteBackoffMs(attempt)
-                            } else {
-                                1000L
-                            }
-                            Logger.w(tag = "DriveSync") {
-                                "drive ${event.driveId} failed: ${r.errorMessage}, scheduling retry in ${delayMs}ms" +
-                                    if (isRemote) " (remote, attempt ${remoteRetryAttempts[event.driveId]})" else ""
-                            }
-                            scope.launch {
-                                delay(delayMs)
-                                Logger.i(tag = "DriveSync") { "retrying drive ${event.driveId}" }
-                                driveSyncsMutex.withLock { driveSyncs[event.driveId] }?.sync()
+                                it.copy(state = DriveState.Failed(r.errorMessage, r.reason))
                             }
                         }
                         is BackendEvent.DriveResult.PermissionDenied -> {
@@ -177,18 +154,6 @@ class DriveSyncManager(
                 }
             }
         }
-    }
-
-    /**
-     * Exponential backoff (capped) for a remote drive's nth consecutive failed sync round: 1s, 2s,
-     * 4s, … up to [REMOTE_RETRY_CEILING_MS]. [attempt] is 1-based.
-     */
-    private fun nextRemoteBackoffMs(attempt: Int): Long {
-        // shl on a 1-based attempt: attempt 1 -> 1s, 2 -> 2s, 3 -> 4s … Guard the shift so a long
-        // outage can't overflow into a negative/huge delay before the coerce clamps it.
-        val exp = (attempt - 1).coerceIn(0, 16)
-        val raw = REMOTE_RETRY_BASE_MS shl exp
-        return raw.coerceIn(REMOTE_RETRY_BASE_MS, REMOTE_RETRY_CEILING_MS)
     }
 
     private fun updateState(driveId: Uuid, transform: (DriveStatus) -> DriveStatus) {
@@ -562,7 +527,6 @@ class DriveSyncManager(
             s
         } ?: return
         sync.cancel()
-        remoteRetryAttempts.remove(driveId)
         _driveStatuses.update { it - driveId }
         Logger.i(tag = "DriveSync") { "unmountDrive($driveId)" }
     }
@@ -596,10 +560,5 @@ class DriveSyncManager(
         /** Global record budget for the syncAll collection call — greedy in-order fill server-side.
          *  1000 is the server's clamp ceiling; asking for more would be silently reduced. */
         private const val COLLECTION_BUDGET = 1000
-
-        /** Floor of the remote-drive retry backoff (first failure waits this long). */
-        private const val REMOTE_RETRY_BASE_MS = 1_000L
-        /** Ceiling of the remote-drive retry backoff — an offline owner is polled at most this often. */
-        private const val REMOTE_RETRY_CEILING_MS = 60_000L
     }
 }

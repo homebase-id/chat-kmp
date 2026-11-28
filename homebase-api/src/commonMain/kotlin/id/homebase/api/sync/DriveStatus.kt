@@ -1,5 +1,6 @@
 package id.homebase.api.sync
 
+import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import kotlin.uuid.Uuid
 
@@ -23,7 +24,7 @@ sealed interface DriveState {
     data object Initialized                          : DriveState
     data class  Synchronizing(val count: Int = 0)   : DriveState
     data class  Completed(val totalCount: Int = 0)  : DriveState
-    data class  Failed(val message: String)          : DriveState
+    data class  Failed(val message: String, val reason: BackendEvent.DriveFailure = BackendEvent.DriveFailure.Other) : DriveState
 }
 
 sealed interface SyncState {

@@ -7,6 +7,10 @@ import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.ForbiddenException
+import id.homebase.api.client.ServerException
+import id.homebase.api.client.UnauthorizedException
+import id.homebase.api.client.drives.isMissingDriveKey
+import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
@@ -18,15 +22,18 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.api.coroutines.supervisedScope
 import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import id.homebase.api.common.time.UnixTimeUtc
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.time.measureTimedValue
 import kotlin.uuid.Uuid
 
@@ -192,10 +199,45 @@ class DriveSync internal constructor(
         )
     )
 
-    private suspend fun performSync(prefetched: QueryBatchResponse? = null, startedEmitted: Boolean = false) {
+    private class Round {
         var totalCount = 0
-        var queryBatchResponse: QueryBatchResponse? = null
         var pendingDbJob: Deferred<Unit>? = null
+        var result: BackendEvent.DriveResult? = null
+    }
+
+    // One Stopped per round, sent after the batch still being written: a reload before it lands would miss it.
+    private suspend fun performSync(prefetched: QueryBatchResponse? = null, startedEmitted: Boolean = false) {
+        val round = Round()
+        try {
+            crawl(round, prefetched, startedEmitted)
+        } catch (e: CancellationException) {
+            round.result = BackendEvent.DriveResult.Cancelled
+            throw e
+        } finally {
+            withContext(NonCancellable) {
+                try {
+                    round.pendingDbJob?.await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (round.result == null) round.result = dbWriteFailed(e)
+                }
+            }
+            val result = round.result ?: BackendEvent.DriveResult.Completed
+            if (result == BackendEvent.DriveResult.Completed) Logger.d("Drive $driveId synchronized with ${round.totalCount} records read.")
+            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, round.totalCount, result))
+        }
+    }
+
+    private fun dbWriteFailed(e: Exception): BackendEvent.DriveResult {
+        Logger.e("DriveSync: DB write failed for drive $driveId: ${e.message}")
+        return BackendEvent.DriveResult.Aborted("DB write failed: ${e.message ?: "unknown error"}", BackendEvent.DriveFailure.LocalDatabase)
+    }
+
+    private suspend fun crawl(round: Round, prefetched: QueryBatchResponse?, startedEmitted: Boolean) {
+        var totalCount by round::totalCount
+        var queryBatchResponse: QueryBatchResponse? = null
+        var pendingDbJob by round::pendingDbJob
         var pendingPrefetch = prefetched
 
         if (!startedEmitted) eventBus.emit(BackendEvent.DriveEvent.Started(driveId))
@@ -258,14 +300,11 @@ class DriveSync internal constructor(
                     try {
                         pendingDbJob?.await()
                         pendingDbJob = null
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        Logger.e("DriveSync: DB write failed for drive $driveId, stopping sync: ${e.message}")
-                        eventBus.emit(
-                            BackendEvent.DriveEvent.Stopped(
-                                driveId, totalCount,
-                                BackendEvent.DriveResult.Aborted("DB write failed: ${e.message ?: "unknown error"}")
-                            )
-                        )
+                        pendingDbJob = null
+                        round.result = dbWriteFailed(e)
                         return
                     }
 
@@ -303,17 +342,15 @@ class DriveSync internal constructor(
                     if (!queryBatchResponse.hasMoreRows)
                         break
                     retryCount = 0
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: ForbiddenException) {
                     Logger.w("DriveSync: drive $driveId returned 403 Forbidden — unmounting for this session")
                     killroy.value = false
-                    eventBus.emit(
-                        BackendEvent.DriveEvent.Stopped(driveId, totalCount, BackendEvent.DriveResult.PermissionDenied)
-                    )
+                    round.result = BackendEvent.DriveResult.PermissionDenied
                     break
                 } catch (e: Exception) {
-                    val isTransientNetworkError = e::class.simpleName == "SocketException" ||
-                        e.message?.contains("Software caused connection abort") == true ||
-                        e.message?.contains("Connection reset") == true
+                    val isTransientNetworkError = e.isTransientNetworkFailure()
                     if (isTransientNetworkError && retryCount < maxRetries) {
                         retryCount++
                         Logger.w("Network abort on drive $driveId, retrying (attempt $retryCount/$maxRetries): ${e.message}")
@@ -327,13 +364,7 @@ class DriveSync internal constructor(
                         "Non-transient error (${e::class.simpleName}): ${e.message}"
                     Logger.e("Drive $driveId sync failed ($cursorInfo): $reason")
                     killroy.value = false // don't retry on terminal failure; reconnect will re-sync
-                    eventBus.emit(
-                        BackendEvent.DriveEvent.Stopped(
-                            driveId,
-                            totalCount,
-                            BackendEvent.DriveResult.Aborted("Sync failed: $reason")
-                        )
-                    )
+                    round.result = BackendEvent.DriveResult.Aborted("Sync failed: $reason", driveFailureOf(e))
                     break
                 }
             }
@@ -350,17 +381,6 @@ class DriveSync internal constructor(
             }
         }
 
-        try {
-            pendingDbJob?.await()
-            if (totalCount > 0) {
-                Logger.d("DriveSync: all DB writes complete for drive $driveId ($totalCount total records)")
-            }
-            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, totalCount, BackendEvent.DriveResult.Completed))
-            Logger.d("Drive $driveId synchronized with $totalCount records read.")
-        } catch (e: Exception) {
-            Logger.e("Sync failed due to DB error: ${e.message}")
-            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, totalCount, BackendEvent.DriveResult.Aborted(e.message ?: "DB upsert failed")))
-        }
     }
 
     /**
@@ -398,6 +418,8 @@ class DriveSync internal constructor(
                 val response = try {
                     killroy.value = false // Atomic
                     driveQueryProvider.queryBatch(driveId, request, skipUnreadable = true)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Logger.w("DriveSync: initial query on $driveId failed, continuing to windowed crawl: ${e.message}")
                     return runningTotal
@@ -426,4 +448,12 @@ class DriveSync internal constructor(
         Logger.i("DriveSync: initial queries done on $driveId, $runningTotal records")
         return runningTotal
     }
+}
+
+internal fun driveFailureOf(e: Throwable): BackendEvent.DriveFailure = when {
+    e.isMissingDriveKey() -> BackendEvent.DriveFailure.NoDriveKey
+    e is UnauthorizedException -> BackendEvent.DriveFailure.SessionExpired
+    e.isTransientNetworkFailure() -> BackendEvent.DriveFailure.Network
+    e is ServerException -> BackendEvent.DriveFailure.Server
+    else -> BackendEvent.DriveFailure.Other
 }

@@ -72,7 +72,7 @@ class DriveSyncManagerTest {
     }
 
     @Test
-    fun failedDriveAutoRetriesSyncAfterOneSecond() {
+    fun aFailedDriveIsNotRetriedOnATimerButOnTheNextSyncAll() {
         val db = DatabaseManager({ createInMemoryDatabase() })
 
         runTest {
@@ -104,19 +104,22 @@ class DriveSyncManagerTest {
             manager.start()
 
             // Emit a Failed event directly (simulating what DriveSync emits after a real failure)
-            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Aborted("simulated network error")))
+            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Aborted("simulated network error", BackendEvent.DriveFailure.Network)))
             advanceTimeBy(1)
 
             assertEquals(
-                DriveState.Failed("simulated network error"),
+                DriveState.Failed("simulated network error", BackendEvent.DriveFailure.Network),
                 manager.driveStatuses.value[driveId]?.state
             )
 
-            // Advance past the 1-second retry delay and drain pending coroutines
-            advanceTimeBy(1000)
+            // No polling: a minute later nothing has retried it.
+            advanceTimeBy(60_000)
             runCurrent()
+            assertIs<DriveState.Failed>(manager.driveStatuses.value[driveId]?.state)
 
-            // sync() was called — performSync() emits DriveEvent.Started, transitioning to Synchronizing
+            // The next natural trigger (a reconnect's syncAll) does.
+            backgroundScope.launch { manager.syncAll() }
+            runCurrent()
             assertIs<DriveState.Synchronizing>(manager.driveStatuses.value[driveId]?.state)
         }
 

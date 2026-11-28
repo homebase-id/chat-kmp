@@ -126,6 +126,67 @@ class DriveSyncTest {
         db.close()
     }
 
+    /** Every Stopped the round sent for [driveId]. */
+    private suspend fun kotlinx.coroutines.test.TestScope.stoppedAfterOneRound(status: HttpStatusCode): List<BackendEvent.DriveEvent.Stopped> {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        try {
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            val sync = buildSync(db, MockEngine { respond("", status) }, eventBus, backgroundScope, driveId)
+            val stopped = mutableListOf<BackendEvent.DriveEvent.Stopped>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Stopped && it.driveId == driveId) stopped += it } }
+            sync.sync()?.join()
+            runCurrent()
+            collector.cancel()
+            return stopped
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun aRoundThatFailsReportsOnceWithoutATrailingCompleted() = runTest {
+        for (status in listOf(HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized, HttpStatusCode.ServiceUnavailable)) {
+            val stopped = stoppedAfterOneRound(status)
+            assertEquals(1, stopped.size, "$status: one report per round, got ${stopped.map { it.result }}")
+            assertFalse(stopped.single().result is BackendEvent.DriveResult.Completed, "$status")
+        }
+    }
+
+    @Test
+    fun aFailedRoundSaysWhoCanFixIt() = runTest {
+        assertEquals(BackendEvent.DriveFailure.SessionExpired, (stoppedAfterOneRound(HttpStatusCode.Unauthorized).single().result as BackendEvent.DriveResult.Aborted).reason)
+        assertEquals(BackendEvent.DriveFailure.Server, (stoppedAfterOneRound(HttpStatusCode.ServiceUnavailable).single().result as BackendEvent.DriveResult.Aborted).reason)
+    }
+
+    @Test
+    fun aRoundCancelledMidwayReportsCancelledNotAFailure() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            val sync = buildSync(db, MockEngine { kotlinx.coroutines.awaitCancellation() }, eventBus, backgroundScope, driveId)
+            val stopped = mutableListOf<BackendEvent.DriveEvent.Stopped>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Stopped && it.driveId == driveId) stopped += it } }
+
+            val round = sync.sync()
+            runCurrent()
+            sync.cancel()
+            round?.join()
+            runCurrent()
+
+            assertEquals(listOf<BackendEvent.DriveResult>(BackendEvent.DriveResult.Cancelled), stopped.map { it.result })
+            collector.cancel()
+        }
+        db.close()
+    }
+
+    @Test
+    fun aMissingDriveKeyIsItsOwnReason() {
+        assertEquals(BackendEvent.DriveFailure.NoDriveKey, driveFailureOf(id.homebase.api.client.drives.FileDecryptionException.NoDriveKey(Uuid.random())))
+        assertEquals(BackendEvent.DriveFailure.Network, driveFailureOf(id.homebase.api.client.NetworkException(kotlinx.io.IOException("no route"))))
+    }
+
     @Test
     fun forbiddenResponseDoesNotTriggerRetry() {
         val db = DatabaseManager({ createInMemoryDatabase() })
