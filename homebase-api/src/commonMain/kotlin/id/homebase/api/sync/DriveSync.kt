@@ -8,6 +8,7 @@ import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.FailureKind
+import id.homebase.api.client.causes
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
@@ -260,7 +261,8 @@ class DriveSync internal constructor(
                 } catch (e: CancellationException) {
                     // The batch was cancelled with its scope: there's still a round to report.
                 } catch (e: Exception) {
-                    if (round.result == null) round.result = dbWriteFailed(e)
+                    // A full disk is what the user has to fix, whatever else the round hit; a 403 still unmounts.
+                    if (round.result != BackendEvent.DriveResult.PermissionDenied) round.result = dbWriteFailed(e)
                 }
             }
             result = round.result ?: BackendEvent.DriveResult.Completed
@@ -346,6 +348,7 @@ class DriveSync internal constructor(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        pendingDbJob = null
                         round.result = dbWriteFailed(e)
                         return
                     }
@@ -393,9 +396,11 @@ class DriveSync internal constructor(
                     break
                 } catch (e: Exception) {
                     // Only a connection cut mid-read is worth retrying at once; an offline device fails now.
-                    val isTransientNetworkError = e::class.simpleName == "SocketException" ||
-                        e.message?.contains("Software caused connection abort") == true ||
-                        e.message?.contains("Connection reset") == true
+                    val isTransientNetworkError = e.causes().any {
+                        it::class.simpleName == "SocketException" ||
+                            it.message?.contains("Software caused connection abort") == true ||
+                            it.message?.contains("Connection reset") == true
+                    }
                     if (isTransientNetworkError && retryCount < maxRetries) {
                         retryCount++
                         Logger.w("Network abort on drive $driveId, retrying (attempt $retryCount/$maxRetries): ${e.message}")

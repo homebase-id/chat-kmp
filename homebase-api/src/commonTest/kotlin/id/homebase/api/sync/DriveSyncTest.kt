@@ -195,6 +195,7 @@ class DriveSyncTest {
             val sync = buildSync(db, MockEngine { requests++; respond(emptyOkBody(), HttpStatusCode.OK) }, eventBus, backgroundScope, driveId)
             val stopped = mutableListOf<BackendEvent.DriveEvent.Stopped>()
             val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Stopped) stopped += it } }
+            runCurrent()
 
             // Logout during syncAll's collection round trip: the lock is held, no job yet.
             val begun = assertNotNull(sync.beginBatchedRound())
@@ -313,6 +314,7 @@ class DriveSyncTest {
             val sync = buildSync(db, MockEngine { respond(emptyOkBody(), HttpStatusCode.OK) }, eventBus, backgroundScope, driveId)
             val events = mutableListOf<BackendEvent>()
             val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent) events += it } }
+            runCurrent()
 
             val begun = assertNotNull(sync.beginBatchedRound())
             sync.cancel() // the WebSocket dropped during the collection round trip
@@ -320,6 +322,31 @@ class DriveSyncTest {
             runCurrent()
 
             assertEquals(listOf<BackendEvent>(BackendEvent.DriveEvent.Started(driveId), BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Cancelled)), events)
+            collector.cancel()
+        }
+        db.close()
+    }
+
+    @Test
+    fun aConnectionCutMidReadIsRetriedInTheRoundAlsoWhenWrapped() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            var requests = 0
+            val engine = MockEngine {
+                if (++requests == 1) throw id.homebase.api.client.NetworkException(SocketException("Broken pipe"))
+                respond(emptyOkBody(), HttpStatusCode.OK)
+            }
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            val sync = buildSync(db, engine, eventBus, backgroundScope, driveId)
+            val stopped = mutableListOf<BackendEvent.DriveResult>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Stopped) stopped += it.result } }
+            runCurrent()
+
+            sync.sync()?.join()
+            runCurrent()
+
+            assertEquals(listOf<BackendEvent.DriveResult>(BackendEvent.DriveResult.Completed), stopped)
             collector.cancel()
         }
         db.close()
@@ -606,3 +633,6 @@ class DriveSyncTest {
         db.close()
     }
 }
+
+// Named as the platform's: the in-round retry matches a connection cut by class name.
+private class SocketException(message: String) : kotlinx.io.IOException(message)
