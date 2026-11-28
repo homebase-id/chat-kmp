@@ -63,8 +63,9 @@ currently-unreachable owner is fine.
 
 What still needs hardening for remote drives:
 - **No timer retries** (#2776). A drive that failed in a way that clears up by itself (`FailureKind.Network`
-  or `Server`) syncs again on an event: a peer's WebSocket coming online (`ConnectionOnline`, peer drives),
-  our own reconnect's `syncAll`, or the app coming to the foreground (`syncAllFailed`).
+  or `Server`, including the owner's server being down over peer) syncs again on an event: a peer's
+  WebSocket coming online (`PeerOnline(owner)`, that owner's drives), our own reconnect's `syncAll`, or the
+  app coming to the foreground (`syncAllFailed`).
 - **Don't pollute the global sync state.** A remote failure currently flips the aggregate `syncState`
   and emits `SyncAllStopped(Failure)` (`:61-83`) — one offline community would make the whole app read
   "sync failed." Exclude remote/community drives from the global indicator; surface their health as a

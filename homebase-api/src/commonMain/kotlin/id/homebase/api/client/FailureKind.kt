@@ -6,7 +6,7 @@ import id.homebase.api.client.drives.isMissingDriveKey
 enum class FailureKind {
     /** Offline, a timeout, DNS: it clears up by itself. */
     Network,
-    /** A 5xx, a 408 or a 429: it clears up by itself. */
+    /** A 5xx, a 408 or a 429, or a peer owner's server down: it clears up by itself. */
     Server,
     /** A 401: only a sign-in again fixes it. */
     SessionExpired,
@@ -23,6 +23,12 @@ enum class FailureKind {
     val clearsUpByItself: Boolean get() = this == Network || this == Server
 
     companion object {
+        private val remoteServerDown = setOf(
+            OdinClientErrorCode.RemoteServerReturnedInternalServerError,
+            OdinClientErrorCode.RemoteServerReturnedUnavailable,
+            OdinClientErrorCode.RemoteServerOfflineOrUnavailable,
+        )
+
         fun of(e: Throwable): FailureKind = when {
             e.isMissingDriveKey() -> NoDriveKey
             e.isUnauthorized() -> SessionExpired
@@ -30,6 +36,8 @@ enum class FailureKind {
             e.isStorageFull() -> StorageFull
             e.isTransientNetworkFailure() -> Network
             e.causes().any { it is ServerException && (it.status >= 500 || it.status == 408 || it.status == 429) } -> Server
+            // Over peer, our host answers 400 for the owner's server being down.
+            e.causes().any { it is ClientException && it.errorCode in remoteServerDown } -> Server
             else -> Other
         }
     }

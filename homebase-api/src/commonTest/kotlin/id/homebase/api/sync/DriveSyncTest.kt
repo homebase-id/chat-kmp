@@ -250,6 +250,35 @@ class DriveSyncTest {
     }
 
     @Test
+    fun aRoundThatFailedInAWayThatWontClearUpIsNotRunAgainForARequestMadeDuringIt() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val first = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            val engine = MockEngine {
+                if (first.complete(Unit)) gate.await()
+                respond("", HttpStatusCode.Unauthorized)
+            }
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            val sync = buildSync(db, engine, eventBus, backgroundScope, driveId)
+            val started = mutableListOf<Uuid>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Started) started += it.driveId } }
+
+            val round = sync.sync()
+            realWait { first.await() }
+            sync.sync() // a file event mid-round
+            gate.complete(Unit)
+            round?.join()
+            runCurrent()
+
+            assertEquals(listOf(driveId), started, "a 401 only clears up with a sign-in")
+            collector.cancel()
+        }
+        db.close()
+    }
+
+    @Test
     fun aSyncAskedForWhilePausedDoesNotStartARound() {
         val db = DatabaseManager({ createInMemoryDatabase() })
         runTest {
@@ -265,6 +294,7 @@ class DriveSyncTest {
             round?.join()
 
             assertFalse(sync.isJobRunning(), "no round started after the paused one")
+            assertEquals(null, sync.sync(), "nor by a sync asked for while paused")
         }
         db.close()
     }

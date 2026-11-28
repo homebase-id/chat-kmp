@@ -20,6 +20,8 @@ class FailureKindTest {
         assertEquals(FailureKind.PermissionDenied, FailureKind.of(ForbiddenException()))
         assertEquals(FailureKind.NoDriveKey, FailureKind.of(FileDecryptionException.NoDriveKey(Uuid.random())))
         assertEquals(FailureKind.Other, FailureKind.of(IllegalStateException("a bug")))
+        assertEquals(FailureKind.Server, FailureKind.of(ClientException(400, OdinClientErrorCode.RemoteServerReturnedUnavailable, "peer owner down", null, ProblemDetails())), "over peer, the owner's server down")
+        assertEquals(FailureKind.Other, FailureKind.of(ClientException(400, OdinClientErrorCode.UnhandledScenario, "bad request", null, ProblemDetails())))
     }
 
     @Test
