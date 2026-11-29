@@ -2487,6 +2487,10 @@
     <string name="photobase_status_paused_sign_in">På pause: log ind igen for at tage backup til dit private Photos-drev</string>
     <string name="photobase_sign_in_again_title">Log ind igen for at tage backup af dine billeder</string>
     <string name="photobase_sign_in_again_body">Dit Photos-drev er privat, og denne enhed skal logge ind én gang til for at få nøglen. Intet på denne enhed bliver slettet.</string>
+    <string name="drive_sync_sign_in_again_title">Log ind igen for at fortsætte synkroniseringen</string>
+    <string name="drive_sync_sign_in_again_body">Denne enhed kan ikke synkronisere med din identitet, før du logger ind igen. Intet på denne enhed bliver slettet.</string>
+    <string name="drive_sync_free_up_space_title">Kunne ikke gemme på denne enhed</string>
+    <string name="drive_sync_free_up_space_body">Denne enhed kunne ikke gemme det nye fra din identitet. Hvis der mangler plads, så frigør lidt, og prøv igen.</string>
     <string name="webdrop_settings_open">Åbn WebDrop</string>
     <string name="calls_settings_open">Åbn Opkald</string>
     <string name="location_settings_open">Åbn Lokation</string>

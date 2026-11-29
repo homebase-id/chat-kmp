@@ -146,7 +146,13 @@ class DriveSyncManager(
                             Logger.w(tag = "DriveSync") {
                                 "drive ${event.driveId} denied (403) — unmounting for this session"
                             }
-                            scope.launch { unmountDrive(event.driveId) }
+                            // A peer owner's 403 says nothing about this app's grants.
+                            val own = _driveStatuses.value[event.driveId]?.isRemote == false
+                            scope.launch {
+                                unmountDrive(event.driveId)
+                                // As the socket's 403: the extend-permissions dialog checks the grants again.
+                                if (own) eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)"))
+                            }
                         }
                     }
                     // Our own reconnect runs syncAll already.

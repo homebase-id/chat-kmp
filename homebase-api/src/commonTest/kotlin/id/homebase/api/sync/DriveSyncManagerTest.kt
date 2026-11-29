@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.runTest
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.sync.database.CursorStorage
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -418,6 +419,47 @@ class DriveSyncManagerTest {
             advanceTimeBy(1001)
             runCurrent()
             assertTrue(manager.driveStatuses.value.isEmpty())
+        }
+        db.close()
+    }
+
+    @Test
+    fun permissionDeniedAsksForTheGrantAgain() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            val manager = buildManager(db, buildCredentials(), eventBus, backgroundScope, mapOf(driveId to "Drive"))
+            manager.start()
+            val asked = mutableListOf<BackendEvent.DriveAuthorizationFailed>()
+            backgroundScope.launch { eventBus.events.filterIsInstance<BackendEvent.DriveAuthorizationFailed>().collect { asked += it } }
+            runCurrent()
+
+            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.PermissionDenied))
+            runCurrent()
+
+            assertEquals(1, asked.size)
+        }
+        db.close()
+    }
+
+    @Test
+    fun aPeerOwnersDenialDoesNotAskForThisAppsGrants() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val eventBus = EventBus()
+            val peerDrive = Uuid.random()
+            val manager = buildManager(db, buildCredentials(), eventBus, backgroundScope, emptyMap())
+            manager.mountDrive(peerDrive, "Community", OdinId("frodo.dotyou.cloud"))
+            val asked = mutableListOf<BackendEvent.DriveAuthorizationFailed>()
+            backgroundScope.launch { eventBus.events.filterIsInstance<BackendEvent.DriveAuthorizationFailed>().collect { asked += it } }
+            runCurrent()
+
+            eventBus.emit(BackendEvent.DriveEvent.Stopped(peerDrive, 0, BackendEvent.DriveResult.PermissionDenied))
+            runCurrent()
+
+            assertTrue(asked.isEmpty())
+            assertFalse(manager.driveStatuses.value.containsKey(peerDrive))
         }
         db.close()
     }

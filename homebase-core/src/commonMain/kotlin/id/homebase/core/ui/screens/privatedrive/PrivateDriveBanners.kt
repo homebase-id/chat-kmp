@@ -11,7 +11,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -25,9 +24,11 @@ import id.homebase.core.auth.BrowserLauncher
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.ui.auth.rememberAuthBrowserLauncher
+import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.resources.MR
 import id.homebase.resources.sign_in_again_button
 import id.homebase.resources.sign_in_again_continue
+import id.homebase.resources.sign_in_again_failed
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -73,11 +74,12 @@ fun PrivateDriveBanners(
         MakePrivateBanner(text = stringResource(makePrivateText), onClick = onMakePrivate)
     }
     if (state.needsSignIn) {
-        SignInAgainBanner(
+        SignInAgainPrompt(
             title = stringResource(signInTitle),
             body = stringResource(signInBody),
-            blocked = signIn.blockedUrl != null,
-            onSignIn = { signIn.blockedUrl?.let(signIn::open) ?: onSignInAgain() },
+            failed = false,
+            signIn = signIn,
+            onSignInAgain = onSignInAgain,
         )
     }
 }
@@ -102,27 +104,31 @@ private fun MakePrivateBanner(text: String, onClick: () -> Unit) {
     }
 }
 
+/** The sign-in-again banner, with the line saying it [failed] to start. */
 @Composable
-internal fun SignInAgainBanner(title: String, body: String, blocked: Boolean, onSignIn: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = MaterialTheme.shapes.medium,
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(imageVector = Icons.Outlined.Lock, contentDescription = null)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleSmall)
-                Text(text = body, style = MaterialTheme.typography.bodySmall)
-            }
-            TextButton(onClick = onSignIn) {
-                Text(stringResource(if (blocked) MR.string.sign_in_again_continue else MR.string.sign_in_again_button))
-            }
+fun SignInAgainPrompt(
+    title: String,
+    body: String,
+    failed: Boolean,
+    signIn: SignInAgainLauncher,
+    onSignInAgain: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        PromptBanner(
+            icon = Icons.Outlined.Lock,
+            title = title,
+            body = body,
+            action = stringResource(if (signIn.blockedUrl != null) MR.string.sign_in_again_continue else MR.string.sign_in_again_button),
+            onAction = { signIn.blockedUrl?.let(signIn::open) ?: onSignInAgain() },
+        )
+        if (failed) {
+            Text(
+                stringResource(MR.string.sign_in_again_failed),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
         }
     }
 }
