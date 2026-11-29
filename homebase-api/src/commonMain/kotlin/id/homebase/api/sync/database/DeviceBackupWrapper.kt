@@ -43,26 +43,14 @@ class DeviceBackupWrapper(
     suspend fun selectInStates(states: Collection<Long>): List<DeviceBackupAsset> =
         databaseManager.readValue("deviceBackup.selectInStates") { assets.selectInStates(states).executeAsList() }
 
-    suspend fun countByState(): Map<Long, Long> =
-        databaseManager.readValue("deviceBackup.countByState") {
-            assets.countByState().executeAsList().associate { it.state to it.COUNT }
-        }
+    suspend fun statusByState(): List<StatusByState> =
+        databaseManager.readValue("deviceBackup.statusByState") { assets.statusByState().executeAsList() }
 
     suspend fun countInStates(states: List<Long>): Long =
         databaseManager.readValue("deviceBackup.countInStates") { assets.countInStates(states).executeAsOne() }
 
     suspend fun countSending(states: List<Long>, retrying: String): Long =
         databaseManager.readValue("deviceBackup.countSending") { assets.countSending(states, retrying).executeAsOne() }
-
-    suspend fun bytesByState(): Map<Long, Long> =
-        databaseManager.readValue("deviceBackup.bytesByState") {
-            assets.bytesByState().executeAsList().associate { it.state to it.bytes }
-        }
-
-    suspend fun unknownSizeByState(): Map<Long, Long> =
-        databaseManager.readValue("deviceBackup.unknownSizeByState") {
-            assets.unknownSizeByState().executeAsList().associate { it.state to it.COUNT }
-        }
 
     suspend fun selectFailures(state: Long, limit: Long): List<SelectFailures> =
         databaseManager.readValue("deviceBackup.selectFailures") { assets.selectFailures(state, limit).executeAsList() }

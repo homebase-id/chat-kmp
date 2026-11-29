@@ -352,15 +352,17 @@ class BackupLedger(
 
     suspend fun handedOffCount(): Long = store.countInStates(listOf(BackupState.Queued.code, BackupState.Uploading.code))
 
+    suspend fun uploadingCount(): Long = store.countInStates(listOf(BackupState.Uploading.code))
+
     suspend fun sendingCount(): Long = store.countSending(IN_OUTBOX, OUTBOX_RETRYING)
 
     suspend fun counts(): LedgerCounts {
-        val byState = store.countByState()
-        fun count(state: BackupState) = byState[state.code] ?: 0
-        val bytes = store.bytesByState()
-        val unknown = store.unknownSizeByState()
-        fun bytes(states: List<BackupState>): Long? =
-            if (states.any { (unknown[it.code] ?: 0) > 0 }) null else states.sumOf { bytes[it.code] ?: 0 }
+        val totals = store.statusByState().associateBy { it.state }
+        fun count(state: BackupState) = totals[state.code]?.assets ?: 0
+        fun bytes(states: List<BackupState>): Long? {
+            val rows = states.mapNotNull { totals[it.code] }
+            return if (rows.any { it.unknownSizes > 0 }) null else rows.sumOf { it.bytes }
+        }
         return LedgerCounts(
             pending = count(BackupState.New) + count(BackupState.Hashed),
             inOutbox = count(BackupState.Queued),
