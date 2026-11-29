@@ -355,10 +355,10 @@ class BackupLedger(
     suspend fun sendingCount(): Long = store.countSending(IN_OUTBOX, OUTBOX_RETRYING)
 
     suspend fun counts(): LedgerCounts {
-        val byState = store.countByState()
-        fun count(state: BackupState) = byState[state.code] ?: 0
-        val bytes = store.bytesByState()
-        val unknown = store.unknownSizeByState()
+        val totals = store.statusByState().associateBy { it.state }
+        fun count(state: BackupState) = totals[state.code]?.assets ?: 0
+        val bytes = totals.mapValues { it.value.bytes }
+        val unknown = totals.mapValues { it.value.unknownSizes }
         fun bytes(states: List<BackupState>): Long? =
             if (states.any { (unknown[it.code] ?: 0) > 0 }) null else states.sumOf { bytes[it.code] ?: 0 }
         return LedgerCounts(

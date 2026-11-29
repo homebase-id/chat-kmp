@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS DeviceBackupAsset(
 
 CREATE INDEX IF NOT EXISTS idx_device_backup_due ON DeviceBackupAsset(state, nextAttemptAt);
 CREATE INDEX IF NOT EXISTS idx_device_backup_unique ON DeviceBackupAsset(uniqueId);
+-- Covers statusByState: the status counts read the index alone, not 40,000 rows, as it refreshes during a run.
+CREATE INDEX IF NOT EXISTS idx_device_backup_state_size ON DeviceBackupAsset(state, size);
 
 -- A prepare that started and never ended: the process died in it, most likely in native code.
 CREATE TABLE IF NOT EXISTS DeviceBackupPrepareStart(
@@ -94,20 +96,17 @@ SELECT * FROM DeviceBackupAsset WHERE uniqueId = ?;
 selectInStates:
 SELECT * FROM DeviceBackupAsset WHERE state IN ?;
 
-countByState:
-SELECT state, COUNT(*) FROM DeviceBackupAsset GROUP BY state;
+-- size 0 is not yet known (iOS lists none).
+statusByState:
+SELECT state, COUNT(*) AS assets, CAST(COALESCE(SUM(size), 0) AS INTEGER) AS bytes,
+       CAST(COALESCE(SUM(size = 0), 0) AS INTEGER) AS unknownSizes
+FROM DeviceBackupAsset GROUP BY state;
 
 countInStates:
 SELECT COUNT(*) FROM DeviceBackupAsset WHERE state IN ?;
 
 countSending:
 SELECT COUNT(*) FROM DeviceBackupAsset WHERE state IN :states AND (lastError IS NULL OR lastError != :retrying);
-
-bytesByState:
-SELECT state, CAST(COALESCE(SUM(size), 0) AS INTEGER) AS bytes FROM DeviceBackupAsset GROUP BY state;
-
-unknownSizeByState:
-SELECT state, COUNT(*) FROM DeviceBackupAsset WHERE size = 0 GROUP BY state;
 
 selectFailures:
 SELECT deviceAssetId, lastError FROM DeviceBackupAsset WHERE state = :state ORDER BY createdAt DESC LIMIT :limit;
