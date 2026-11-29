@@ -837,7 +837,7 @@ class OdinWebSocketClient(
     // exclude it on the next (re)connect. On the first attempt the server may still
     // close the connection after the error; in that case the normal reconnect loop
     // fires and the second attempt succeeds without the rejected drive (~1 s delay).
-    // The set resets when a new OdinWebSocketClient is created (i.e. on re-auth).
+    // The set resets when a new OdinWebSocketClient is created: on re-auth, or when the grant check finds the drive granted again.
     //
     // We emit DriveAuthorizationFailed so the UI can offer the user a chance to
     // extend permissions via the owner console.

@@ -525,7 +525,7 @@ class DriveSyncManager(
 
     /**
      * Removes a drive from active sync for the current session. Does NOT modify [DriveRegistry] —
-     * the drive is mounted again once its grant is back, or on the next app startup. Use this for
+     * the grant check after the owner console's return mounts it again once its grant is back, as does the next app startup. Use this for
      * session-level permission failures (403) so the sync indicator clears without altering user configuration.
      */
     suspend fun unmountDrive(driveId: Uuid) {

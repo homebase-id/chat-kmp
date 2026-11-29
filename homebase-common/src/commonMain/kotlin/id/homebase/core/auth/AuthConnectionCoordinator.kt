@@ -307,7 +307,7 @@ class AuthConnectionCoordinator(
                 // grantedDriveIds is null) and reconcile in the background — see
                 // [scheduleGrantReconcile], kicked after connect(). The rare "in registry but grant
                 // revoked" drive is pruned then (and is also self-healed reactively by the DriveSync
-                // 403 unmount + the WS unauthorizedDriveIds drop).
+                // 403 unmount + the WS excludedDriveIds drop).
 
                 // Pre-mount the granted optional drives so they're in driveSyncs when
                 // onConnected fires start() + syncAll(). mountDrive() defers the network kick
@@ -911,7 +911,8 @@ class AuthConnectionCoordinator(
 
     /**
      * Resolve read grants in the background, prune any *live* optional drive we've lost the grant for,
-     * and mount again any own drive that has its grant back. Never gates startup. Cancel-and-relaunch so
+     * and mount again any own drive that has its grant back (run at sign-in, on the first foreground and on
+     * the return from the owner console). Never gates startup. Cancel-and-relaunch so
      * a foreground reopen after a dead-network cold start retries with a fresh fetch. Both use
      * `persist = false`: the persisted DriveRegistry stays as it is.
      */
@@ -930,17 +931,16 @@ class AuthConnectionCoordinator(
                 unmountDrive(driveId, persist = false)
             }
             // A 403 unmounts a drive for the session; granting it again in the owner console brings it back here.
-            val remount = drivesToRemount(mandatorySyncDrives, driveRegistry.loadDrives(), active, granted)
-            for (drive in remount) {
+            // The socket also leaves out a drive its handshake refused until a new socket starts, mounted or not.
+            var newSocket = wsClient?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true
+            for (drive in drivesToRemount(mandatorySyncDrives, driveRegistry.loadDrives(), active, granted)) {
                 // Turned off while this ran: the registry is the user's word.
                 if (drive !in mandatorySyncDrives && !driveRegistry.hasDrive(drive.drive.alias)) continue
                 Logger.i(tag = "AuthLifecycle") { "AuthCC: read grant back — mounting ${drive.label} (${drive.drive.alias}) again" }
-                mountDrive(drive, persist = false)
+                // Not mountDrive(): the grants were just read, and its own read would outlive this job.
+                if (driveSyncManager.mountDrive(drive.drive.alias, drive.label)) newSocket = true
             }
-            // The socket leaves out a drive its handshake 403'd until a new socket starts, even one still mounted.
-            if (remount.isEmpty() && wsClient?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
-                refreshWsSubscription.trigger()
-            }
+            if (newSocket) refreshWsSubscription.trigger()
         }
     }
 
@@ -1061,7 +1061,7 @@ internal fun normalizeDriveId(driveId: String): String = driveId.lowercase().rep
 internal fun drivesToPrune(active: Set<Uuid>, mandatory: Set<Uuid>, granted: Set<String>): List<Uuid> =
     active.filter { it !in mandatory && normalizeDriveId(it.toString()) !in granted }
 
-/** Own drives only: a peer owner's drives come back with their owner. */
+/** Own drives only: a peer owner's 403 opens no dialog, so no grant comes back here; it returns on the next start. */
 internal fun drivesToRemount(
     mandatory: List<LabeledDrive>,
     registered: List<LabeledDrive>,
