@@ -370,7 +370,14 @@ class NotificationService(
         })
 
         notificationBackend.setLogger { message -> Logger.d(tag = "KMPNotifier") { message } }
-        // KMPNotifier doesn't replay a token delivered before this listener attached (iOS before the first unlock).
+    }
+
+    /**
+     * Tells the server the current token: once per signed-in foreground session, not on every background wake (a new
+     * token registers on its own). Also covers a token KMPNotifier delivered before [startListening] attached, which
+     * it doesn't replay (iOS before the first unlock).
+     */
+    fun registerCurrentToken() {
         scope.launch { getToken()?.let(::registerToken) }
     }
 

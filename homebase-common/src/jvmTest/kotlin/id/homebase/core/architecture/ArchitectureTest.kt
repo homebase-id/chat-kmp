@@ -207,7 +207,7 @@ class ArchitectureTest {
                     "driveRegistry.bootstrap(deferServerReconcile = true) unconditionally (issue #1231). " +
                     "A bare bootstrap() or a conditional argument blocks login on a server round-trip; " +
                     "`headless` in particular cannot distinguish a launcher launch from an FCM wake at " +
-                    "this point. Callers needing the authoritative set use awaitRegistryReconcile()."
+                    "this point. The server half runs on a foreground start only (scheduleRegistryReconcile)."
             ) { file ->
                 file.text.contains(Regex("""bootstrap\s*\((?!\s*deferServerReconcile\s*=\s*true\s*\))"""))
             }

@@ -85,6 +85,30 @@ class AndroidBackupTriggersTest {
     }
 
     @Test
+    fun rearmingWithTheSameSettingsLeavesThePeriodicWorkAloneAndANewSettingUpdatesIt() {
+        fun periodic() = WorkManager.getInstance(context).getWorkInfosForUniqueWork("photobase-periodic").get().single()
+        triggers.rearm(settings)
+        triggers.rearm(settings)
+        assertEquals(0, periodic().generation)
+
+        triggers.rearm(settings.copy(wifiOnly = false))
+
+        assertEquals(1, periodic().generation)
+        assertEquals(NetworkType.CONNECTED, periodic().constraints.requiredNetworkType)
+    }
+
+    @Test
+    fun periodicWorkCancelledBehindItsBackIsEnqueuedAgain() {
+        triggers.rearm(settings)
+        WorkManager.getInstance(context).cancelUniqueWork("photobase-periodic").result.get()
+
+        triggers.rearm(settings)
+
+        val periodic = WorkManager.getInstance(context).getWorkInfosForUniqueWork("photobase-periodic").get()
+        assertTrue(periodic.any { !it.state.isFinished })
+    }
+
+    @Test
     fun turningBackupOffStopsTheWatch() {
         triggers.rearm(settings)
 

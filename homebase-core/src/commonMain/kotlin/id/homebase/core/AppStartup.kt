@@ -1,6 +1,7 @@
 package id.homebase.core
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.file.StartupCacheSweep
 import id.homebase.api.sync.database.DatabaseDriverFactory
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.DriveSyncManager
@@ -11,9 +12,14 @@ import id.homebase.core.crash.CrashReporting
 import id.homebase.core.location.tracking.LocationTrackingCoordinator
 import id.homebase.core.logging.StartupLogger
 import id.homebase.core.notifications.NotificationService
+import id.homebase.core.startup.ForegroundSession
 import id.homebase.core.util.PlatformInfo
 import chat_kmp.homebase_common.BuildConfig
 import id.homebase.core.di.allModules
+import kotlin.time.Clock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.koin.dsl.KoinAppDeclaration
 import org.koin.mp.KoinPlatformTools
 import kotlin.time.TimeSource
@@ -26,6 +32,7 @@ object AppStartup {
     private val database = DatabaseStartGate()
     private var started = false
     private val afterStart = mutableListOf<() -> Unit>()
+    private val processStartEpochMs = Clock.System.now().toEpochMilliseconds()
 
     val isDatabaseOpen: Boolean get() = database.isOpen
 
@@ -44,6 +51,13 @@ object AppStartup {
         )
         val info = koin.get<PlatformInfo>()
         StartupLogger.logAppStartupInfo(info.versionName, info.versionCode, BuildConfig.APP_BUILD_TIME)
+        val sweep = koin.get<StartupCacheSweep>()
+        CoroutineScope(Dispatchers.Default).launch { sweep.sweepPlaintextTemps(processStartEpochMs) }
+        // After the startup header: it may log the post-mortem of the process before.
+        koin.get<ForegroundSession>().apply {
+            oncePerProcess("cache sweep") { sweep.sweepUntracked(processStartEpochMs) }
+            start()
+        }
     }
 
     /** False while the database can't be read yet: the platform tries again when that may have changed. */
@@ -75,7 +89,9 @@ object AppStartup {
 
     // Ends headless mode where the OS starts processes without UI (Android, iOS); elsewhere it only builds AuthCC.
     fun promoteToForeground() = whenDatabaseOpen {
-        KoinPlatformTools.defaultContext().get().get<AuthConnectionCoordinator>().promoteToForeground()
+        val koin = KoinPlatformTools.defaultContext().get()
+        koin.get<ForegroundSession>().onFirstScreen()
+        koin.get<AuthConnectionCoordinator>().promoteToForeground()
     }
 
     private fun opener(factory: DatabaseDriverFactory): suspend () -> Unit {

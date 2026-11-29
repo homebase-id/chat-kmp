@@ -283,14 +283,8 @@ class AuthConnectionCoordinator(
                 // Resolve the cross-device registry from the local index and never block on
                 // the server here — everything below (WS connect, profile load) used to queue
                 // behind that round-trip on every login, warm restores included.
-                // [scheduleRegistryReconcile] does the server half afterwards; whoever needs
-                // the authoritative set waits for it via [awaitRegistryReconcile].
-                //
-                // Do NOT reintroduce a `headless`-style condition here to decide whether to
-                // block: on Android `headless` is true for an ordinary launcher launch too
-                // (startsHeadless = supportsBackgroundWake) and is only corrected by
-                // promoteToForeground() a few hundred ms later, so it cannot tell a
-                // background wake from a user-visible cold start at this point.
+                // [scheduleRegistryReconcile] does the server half afterwards, on a foreground start
+                // only (promoteToForeground replays it for a launch that began headless).
                 // Unconditional: BG sync's syncAll() needs the drive list.
                 val initialDrives = driveRegistry.bootstrap(deferServerReconcile = true)
                 // Resolve which optional drives this app token can actually READ before mounting
@@ -326,10 +320,8 @@ class AuthConnectionCoordinator(
                 lastAuthenticatedDrives = initialDrives
 
                 if (headless) {
-                    // Still kick the reconcile: a background wake's syncAll() may be the only
-                    // pass a drive activated on another device gets, and BackgroundSyncOrchestrator
-                    // awaits this job before syncing.
-                    scheduleRegistryReconcile(initialDrives)
+                    // No registry fetch on a background wake: a drive activated on another device is found on the
+                    // next foreground start (promoteToForeground reconciles).
                     Logger.i(tag = "AuthLifecycle") {
                         "AuthCC: Authenticated branch — mode=headless " +
                             "deferred=[onPostAuthenticated, connect, driveRegistry.start, loadProfile]"
@@ -951,9 +943,7 @@ class AuthConnectionCoordinator(
      * device. Uses the same `persist = false` path as the cross-device registry observer,
      * so a discovery here is indistinguishable downstream from one the chat-drive sync made.
      *
-     * Discovered drives are appended to [lastAuthenticatedDrives] because
-     * [promoteToForeground] replays `connect()` from it — without that, a drive found during
-     * a headless wake would be mounted but missing from the WebSocket subscription.
+     * Foreground starts only: a background wake leaves it to the next one.
      *
      * Cancelled in [disconnect] so a reconcile still in flight at logout can't mount drives
      * into a dead session.
@@ -970,14 +960,8 @@ class AuthConnectionCoordinator(
     }
 
     /**
-     * Wait for the in-flight [scheduleRegistryReconcile] to finish, so a caller that genuinely
-     * needs the server-authoritative drive set gets it.
-     *
-     * This is the seam that replaced blocking the whole connect sequence on the registry fetch.
-     * The distinction "is a user waiting on this?" cannot be made inside [onAuthStateChanged] —
-     * on Android [headless] is true for an ordinary launcher launch as well as an FCM wake, and
-     * is only corrected once [promoteToForeground] runs. The one component that knows
-     * unambiguously is the background sync itself, so it asks rather than being told.
+     * Wait for an in-flight [scheduleRegistryReconcile] to finish, so a sync sees a drive activated on another
+     * device. Only a foreground start reconciles: on a background wake there is nothing to wait for.
      */
     suspend fun awaitRegistryReconcile() {
         registryReconcileJob?.join()

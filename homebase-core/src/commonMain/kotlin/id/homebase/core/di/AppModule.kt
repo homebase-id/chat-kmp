@@ -4,6 +4,7 @@ package id.homebase.core.di
 
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
+import id.homebase.core.startup.ForegroundSession
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.common.time.UnixTimeUtc
@@ -803,6 +804,8 @@ val appModule = module {
             // have no push path. Same capability that governs headless cold-wake.
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
             onPostAuthenticated = {
+                // First: a reset below that throws must not leave the server without this device's token.
+                get<NotificationService>().registerCurrentToken()
                 // Live Relay receive store: resolve it FIRST and independent of the other services
                 // so its app-lifetime init{} collector is guaranteed up — a throw in a later
                 // location reset() below can't prevent the consumer from existing when relay packets
@@ -1262,6 +1265,7 @@ val appModule = module {
         )
     }
 
+    single { ForegroundSession(heartbeat = getOrNull()) }
     viewModelOf(::AppViewModel)
     viewModelOf(::AppLoadingViewModel)
     viewModel { CallViewModel(get<CallService>()) }
