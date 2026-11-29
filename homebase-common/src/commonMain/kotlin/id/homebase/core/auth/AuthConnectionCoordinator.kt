@@ -95,6 +95,7 @@ class AuthConnectionCoordinator(
             }
         }
     )
+    @Volatile
     private var wsClient: OdinWebSocketClient? = null
 
     private val wsHolds = WebSocketHolds()
@@ -307,7 +308,7 @@ class AuthConnectionCoordinator(
                 // grantedDriveIds is null) and reconcile in the background — see
                 // [scheduleGrantReconcile], kicked after connect(). The rare "in registry but grant
                 // revoked" drive is pruned then (and is also self-healed reactively by the DriveSync
-                // 403 unmount + the WS unauthorizedDriveIds drop).
+                // 403 unmount + the WS excludedDriveIds drop).
 
                 // Pre-mount the granted optional drives so they're in driveSyncs when
                 // onConnected fires start() + syncAll(). mountDrive() defers the network kick
@@ -814,13 +815,14 @@ class AuthConnectionCoordinator(
      *
      * Intended for user-initiated removals and for the Chat-drive observer's unmount
      * callback (which passes `persist = false` because the change originated elsewhere).
-     * The 403/PermissionDenied auto-unmount in [DriveSyncManager] bypasses this path on
-     * purpose — re-subscribing would just get rejected again, and we do NOT want to
-     * propagate a permission-denied condition as a registry list mutation to other devices.
+     * The 403/PermissionDenied auto-unmount goes straight to [DriveSyncManager.denyDrive],
+     * bypassing this path on purpose — re-subscribing would just get rejected again, and we do NOT
+     * want to propagate a permission-denied condition as a registry list mutation to other devices.
+     * [denied] is for the grant check's prune: recorded like a 403, so a grant given back mounts it again.
      */
-    suspend fun unmountDrive(driveId: Uuid, persist: Boolean = true) {
+    suspend fun unmountDrive(driveId: Uuid, persist: Boolean = true, denied: Boolean = false) {
         if (persist) driveRegistry.removeDrive(driveId)
-        driveSyncManager.unmountDrive(driveId)
+        if (denied) driveSyncManager.denyDrive(driveId) else driveSyncManager.unmountDrive(driveId)
         val peer = peerOwnersMutex.withLock { peerDriveOwners.remove(driveId) }
         if (peer != null) {
             // Peer drive: tear down its per-owner websocket rather than reconnecting the own-host one.
@@ -910,11 +912,11 @@ class AuthConnectionCoordinator(
     }
 
     /**
-     * Resolve read grants in the background and prune any *live* optional drive we've lost the
-     * grant for. Never gates startup. Cancel-and-relaunch so a foreground reopen after a
-     * dead-network cold start retries with a fresh fetch. Pruning uses [unmountDrive] with
-     * `persist = false` — it stops DriveSync + rebuilds the WS subscription filtered, but leaves the
-     * persisted DriveRegistry intact (the drive re-mounts on a later startup if the grant returns).
+     * Resolve read grants in the background, prune any *live* optional drive we've lost the grant for,
+     * and mount again a drive a 403 took down this session once its grant is back (run at sign-in, on the
+     * first foreground and on the return from the owner console). Never gates startup. Cancel-and-relaunch so
+     * a foreground reopen after a dead-network cold start retries with a fresh fetch. Both use
+     * `persist = false`: the persisted DriveRegistry stays as it is.
      */
     private fun scheduleGrantReconcile() {
         grantReconcileJob?.cancel()
@@ -922,12 +924,23 @@ class AuthConnectionCoordinator(
             refreshGrantedDriveIds()
             val granted = grantedDriveIds ?: return@launch // grants unknown → prune nothing
             val mandatory = mandatorySyncDrives.mapTo(HashSet()) { it.drive.alias }
-            val toPrune = drivesToPrune(driveSyncManager.driveStatuses.value.keys, mandatory, granted)
+            val active = driveSyncManager.driveStatuses.value.keys
+            val toPrune = drivesToPrune(active, mandatory, granted)
             for (driveId in toPrune) {
                 Logger.w(tag = "AuthLifecycle") {
                     "AuthCC: read grant revoked — pruning drive $driveId from the live session"
                 }
-                unmountDrive(driveId, persist = false)
+                unmountDrive(driveId, persist = false, denied = true)
+            }
+            // A drive a 403 took down comes back once its grant does, as from the extend-permissions dialog.
+            for ((driveId, label) in deniedNowGranted(driveSyncManager.deniedDrives.value, granted)) {
+                Logger.i(tag = "AuthLifecycle") { "AuthCC: read grant back — mounting $label ($driveId) again" }
+                // Not mountDrive(): the grants were just read, and its own read would outlive this job.
+                if (driveSyncManager.mountDrive(driveId, label, onlyIfDenied = true)) refreshWsSubscription.trigger()
+            }
+            // The socket leaves out a drive its handshake refused until a new socket starts, mounted or not.
+            if (wsClient?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
+                refreshWsSubscription.trigger()
             }
         }
     }
@@ -1048,6 +1061,10 @@ internal fun normalizeDriveId(driveId: String): String = driveId.lowercase().rep
  */
 internal fun drivesToPrune(active: Set<Uuid>, mandatory: Set<Uuid>, granted: Set<String>): List<Uuid> =
     active.filter { it !in mandatory && normalizeDriveId(it.toString()) !in granted }
+
+/** The drives a 403 took down ([denied], by id with their labels) whose read grant is back. */
+internal fun deniedNowGranted(denied: Map<Uuid, String>, granted: Set<String>): Map<Uuid, String> =
+    denied.filterKeys { normalizeDriveId(it.toString()) in granted }
 
 /**
  * Whether the notify WebSocket should be kept connected (#1108). Keep it while [foreground]; and on

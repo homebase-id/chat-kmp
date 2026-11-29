@@ -1556,6 +1556,8 @@ val appModule = module {
             forget = {
                 // Locally first: the shared registry is a network write, and its failing mustn't stop the wipe.
                 if (photosMounted()) get<AuthConnectionCoordinator>().unmountDrive(PhotobaseProtocol.DriveAlias, persist = false)
+                // A 403 took it out already: forget that too, or a grant check would mount it again.
+                else get<DriveSyncManager>().unmountDrive(PhotobaseProtocol.DriveAlias)
                 get<PhotoGalleryStore>().forget()
                 get<PhotoGalleries>().forget()
                 get<PhotoAlbumSource>().forget()
