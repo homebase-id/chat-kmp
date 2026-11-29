@@ -45,8 +45,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
@@ -337,7 +340,7 @@ class NotificationService(
         notificationBackend.addListener(object : NotificationListener {
             override fun onNewToken(token: String) {
                 Logger.i(tag = "NotificationService") { "New push token: $token" }
-                registerToken(token)
+                registerToken(token, onlyIfChanged = true)
             }
 
             override fun onPushNotificationWithPayloadData(
@@ -370,15 +373,19 @@ class NotificationService(
         })
 
         notificationBackend.setLogger { message -> Logger.d(tag = "KMPNotifier") { message } }
+        // A token that changed while nothing listened (iOS before the first unlock) isn't replayed: compare, locally.
+        scope.launch {
+            if (authState.first { it !is YouAuthState.Initializing } !is YouAuthState.Authenticated) return@launch
+            getToken()?.let { registerToken(it, onlyIfChanged = true) }
+        }
     }
 
     /**
-     * Tells the server the current token: once per signed-in foreground session, not on every background wake (a new
-     * token registers on its own). Also covers a token KMPNotifier delivered before [startListening] attached, which
-     * it doesn't replay (iOS before the first unlock).
+     * Tells the server the current token once per signed-in foreground session, even unchanged: the server may have
+     * lost it. Everything else registers only a change ([registerToken]'s onlyIfChanged).
      */
     fun registerCurrentToken() {
-        scope.launch { getToken()?.let(::registerToken) }
+        scope.launch { getToken()?.let { registerToken(it, onlyIfChanged = false) } }
     }
 
     @kotlin.concurrent.Volatile
@@ -388,7 +395,7 @@ class NotificationService(
     fun onVoipToken(token: String) {
         voipToken = token
         Logger.i(tag = "NotificationService") { "VoIP token received (${token.length} chars)" }
-        scope.launch { getToken()?.let { registerToken(it) } }
+        scope.launch { getToken()?.let { registerToken(it, onlyIfChanged = true) } }
     }
 
     /**
@@ -397,7 +404,7 @@ class NotificationService(
      */
     fun onNewFcmToken(token: String) {
         Logger.i(tag = "NotificationService") { "New push token (from FCM service): $token" }
-        registerToken(token)
+        registerToken(token, onlyIfChanged = true)
     }
 
     /**
@@ -412,7 +419,8 @@ class NotificationService(
         handleIncomingPayload(data)
     }
 
-    private fun registerToken(token: String) {
+    // iOS reports its tokens on every start (PushKit, Firebase's delegate): onlyIfChanged keeps that off the network.
+    private fun registerToken(token: String, onlyIfChanged: Boolean) {
         scope.launch {
             val maxAttempts = 5
             var attempt = 0
@@ -424,7 +432,7 @@ class NotificationService(
                     return@launch
                 }
                 try {
-                    registerTokenSuspend(token)
+                    registerTokenSuspend(token, onlyIfChanged)
                     return@launch
                 } catch (e: Exception) {
                     attempt++
@@ -446,9 +454,15 @@ class NotificationService(
         }
     }
 
-    private suspend fun registerTokenSuspend(token: String) {
+    // Check, send and store together: iOS's PushKit replay and Firebase's report can arrive at the same moment.
+    private val registering = Mutex()
+
+    private suspend fun registerTokenSuspend(token: String, onlyIfChanged: Boolean = false): Unit = registering.withLock {
         val platformName = Platform.osName
         val friendlyName = "${Platform.osName} | ${Platform.osVersion}"
+        val identity = credentialsManager.getActiveCredentials()?.domain
+        val subscription = "$identity|$token|$voipToken|$friendlyName"
+        if (onlyIfChanged && userPreferences.pushSubscription == subscription) return@withLock
 
         Logger.i(tag = "NotificationService") {
             "Registering token with server... ($friendlyName, voip=${voipToken != null})"
@@ -456,6 +470,7 @@ class NotificationService(
         api.subscribe(
             deviceToken = token, devicePlatform = platformName, friendlyName = friendlyName, voipDeviceToken = voipToken
         )
+        userPreferences.pushSubscription = subscription
         Logger.i(tag = "NotificationService") { "Token registered successfully" }
     }
 

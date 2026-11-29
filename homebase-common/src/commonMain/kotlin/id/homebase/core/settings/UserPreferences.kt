@@ -26,6 +26,11 @@ class UserPreferences(private val settings: Settings) {
     )
     val preferenceState: StateFlow<PreferenceState> = _preferenceState
 
+    /** What the server last accepted as this device's push subscription (NotificationService). */
+    var pushSubscription: String?
+        get() = settings.getStringOrNull("push_subscription")
+        set(value) = if (value == null) settings.remove("push_subscription") else settings.putString("push_subscription", value)
+
     var language: String
         get() = settings.getString("language", "system")
         set(value) = settings.putString("language", value)
