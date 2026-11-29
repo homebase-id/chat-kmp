@@ -48,6 +48,3 @@
 -keep class id.homebase.feed.GlobalCoroutineExceptionHandler { *; }
 # WebRTC — libjingle_peerconnection_so resolves these by name over JNI (FindClass), invisible to R8.
 -keep class org.webrtc.** { *; }
-
-# Route objects' Companion field is read only by kotlinx.serialization's reflective lookup (see Route).
--keepclassmembers class id.homebase.core.ui.navigation.Route$* { public static ** Companion; }

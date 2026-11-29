@@ -4,12 +4,8 @@ import kotlin.jvm.JvmField
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/**
- * Every `data object` route carries `@JvmField val Companion = this`. Navigation looks each route's serializer up
- * by reflection, three times per destination while building the graph and again on every navigation, and
- * kotlinx.serialization asks for a `Companion` field first: an object without one throws and catches
- * NoSuchFieldException each time, with the deep Compose stack filled in. RouteSerializerLookupTest keeps it so.
- */
+// Companion = this on each object route: navigation's reflective serializer lookup tries a static Companion first and
+// throws without one (RouteSerializerLookupTest).
 @Serializable
 sealed class Route {
 
