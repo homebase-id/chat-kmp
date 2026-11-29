@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -24,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,8 +52,11 @@ import id.homebase.photobase.backup.backupIndicatorOf
 import id.homebase.resources.MR
 import id.homebase.resources.moments_detail_shared_with_more
 import id.homebase.resources.photobase_backup_albums
+import id.homebase.resources.photobase_backup_dialog_cancel
 import id.homebase.resources.photobase_backup_now
 import id.homebase.resources.photobase_check_missing
+import id.homebase.resources.photobase_check_missing_desc
+import id.homebase.resources.photobase_check_missing_start
 import id.homebase.resources.photobase_status_all_backed_up
 import id.homebase.resources.photobase_status_backed_up
 import id.homebase.resources.photobase_status_failures
@@ -92,6 +97,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val onAction = viewModel::onAction
     var showAlbums by remember { mutableStateOf(false) }
+    var confirmCheckMissing by remember { mutableStateOf(false) }
     // Names are needed only for albums chosen by id; the camera roll says so itself.
     val albumIds = uiState.settings.albumIds
     val enabled = uiState.settings.enabled
@@ -106,7 +112,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                     if (enabled) {
                         OverflowMenu { item ->
                             item(MR.string.photobase_check_missing, Icons.Outlined.CloudSync, !uiState.status.isRunning) {
-                                onAction(BackupSettingsUiAction.RecheckDriveAndBackUp)
+                                confirmCheckMissing = true
                             }
                         }
                     }
@@ -148,6 +154,23 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                 },
             )
         }
+    }
+    // It queues the whole library for another look: one stray tap shouldn't start that.
+    if (confirmCheckMissing) {
+        AlertDialog(
+            onDismissRequest = { confirmCheckMissing = false },
+            title = { Text(stringResource(MR.string.photobase_check_missing)) },
+            text = { Text(stringResource(MR.string.photobase_check_missing_desc)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmCheckMissing = false
+                    onAction(BackupSettingsUiAction.RecheckDriveAndBackUp)
+                }) { Text(stringResource(MR.string.photobase_check_missing_start)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmCheckMissing = false }) { Text(stringResource(MR.string.photobase_backup_dialog_cancel)) }
+            },
+        )
     }
     if (showAlbums) {
         BackupAlbumsDialog(albumIds, uiState.albums) {

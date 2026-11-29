@@ -53,6 +53,13 @@ fun BackupIndicatorButton(status: BackupStatus, backupEnabled: Boolean, onClick:
     val indicator = backupIndicatorOf(status, backupEnabled) ?: return
     val color = backupIndicatorColor(indicator)
     val icon = backupIndicatorIcon(indicator)
+    val (label, tag) = when (indicator) {
+        BackupIndicator.Working -> MR.string.photobase_indicator_working to "backupIndicatorWorking"
+        BackupIndicator.UpToDate -> MR.string.photobase_indicator_up_to_date to "backupIndicatorUpToDate"
+        BackupIndicator.Waiting -> MR.string.photobase_indicator_waiting to "backupIndicatorWaiting"
+        BackupIndicator.Paused -> MR.string.photobase_indicator_paused to "backupIndicatorPaused"
+        BackupIndicator.NeedsAttention -> MR.string.photobase_indicator_attention to "backupIndicatorAttention"
+    }
     IconButton(onClick = onClick, modifier = Modifier.testTag("backupIndicator")) {
         when (indicator) {
             BackupIndicator.Working -> Box(contentAlignment = Alignment.Center) {
@@ -64,20 +71,12 @@ fun BackupIndicatorButton(status: BackupStatus, backupEnabled: Boolean, onClick:
                 )
                 Icon(
                     icon,
-                    contentDescription = stringResource(MR.string.photobase_indicator_working),
-                    modifier = Modifier.size(18.dp).testTag("backupIndicatorWorking"),
+                    contentDescription = stringResource(label),
+                    modifier = Modifier.size(18.dp).testTag(tag),
                     tint = color,
                 )
             }
-            else -> {
-                val (label, tag) = when (indicator) {
-                    BackupIndicator.UpToDate -> MR.string.photobase_indicator_up_to_date to "backupIndicatorUpToDate"
-                    BackupIndicator.Waiting -> MR.string.photobase_indicator_waiting to "backupIndicatorWaiting"
-                    BackupIndicator.Paused -> MR.string.photobase_indicator_paused to "backupIndicatorPaused"
-                    else -> MR.string.photobase_indicator_attention to "backupIndicatorAttention"
-                }
-                Icon(icon, contentDescription = stringResource(label), modifier = Modifier.testTag(tag), tint = color)
-            }
+            else -> Icon(icon, contentDescription = stringResource(label), modifier = Modifier.testTag(tag), tint = color)
         }
     }
 }

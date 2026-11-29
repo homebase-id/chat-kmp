@@ -1,5 +1,7 @@
 package id.homebase.photobase.ui
 
+import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
 import id.homebase.api.image.MediaQuality
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -74,7 +76,15 @@ class BackupSettingsViewModel(
             is BackupSettingsUiAction.SetPhotoQuality -> controller.update { it.copy(photoQuality = action.quality) }
             is BackupSettingsUiAction.SetVideoQuality -> controller.update { it.copy(videoQuality = action.quality) }
             BackupSettingsUiAction.LoadAlbums -> viewModelScope.launch {
-                val albums = controller.albums()
+                // Runs when the status screen opens, with or without photo access: a refused read leaves the names out.
+                val albums = try {
+                    controller.albums()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(tag = "BackupSettings", throwable = e) { "albums unavailable" }
+                    return@launch
+                }
                 _uiState.update { it.copy(albums = albums) }
             }
             BackupSettingsUiAction.BackUpNow -> controller.backUpNow()

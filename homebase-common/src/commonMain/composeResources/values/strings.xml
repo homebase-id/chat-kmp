@@ -3410,6 +3410,8 @@
     <string name="photobase_backup_status">Status</string>
     <string name="photobase_backup_now">Back up now</string>
     <string name="photobase_check_missing">Check for missing backups</string>
+    <string name="photobase_check_missing_desc">Every photo and video on this phone is checked against your Homebase again, and any that are missing are backed up. On a big library this takes a while.</string>
+    <string name="photobase_check_missing_start">Check</string>
     <string name="photobase_backup_albums">Albums</string>
     <string name="photobase_backup_photo_quality">Photo quality</string>
     <string name="photobase_backup_video_quality">Video quality</string>

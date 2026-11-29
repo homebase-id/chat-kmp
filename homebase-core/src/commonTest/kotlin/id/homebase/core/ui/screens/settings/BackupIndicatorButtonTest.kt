@@ -34,6 +34,18 @@ class BackupIndicatorButtonTest {
     }
 
     @Test
+    fun workLeftWithNothingStoppingItShowsWaiting() = runComposeUiTest {
+        button(BackupStatus(backedUpCount = 3, pendingCount = 1))
+        onNodeWithTag("backupIndicatorWaiting", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun workLeftWithBackgroundRefreshOffShowsPaused() = runComposeUiTest {
+        button(BackupStatus(backedUpCount = 3, pendingCount = 1, backgroundRefreshOff = true))
+        onNodeWithTag("backupIndicatorPaused", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
     fun aFullDriveShowsTheCaution() = runComposeUiTest {
         button(BackupStatus(pauseReason = BackupPauseReason.StorageFull))
         onNodeWithTag("backupIndicatorAttention", useUnmergedTree = true).assertExists()

@@ -3407,6 +3407,8 @@
     <string name="photobase_backup_status">Status</string>
     <string name="photobase_backup_now">Tag backup nu</string>
     <string name="photobase_check_missing">Find manglende backups</string>
+    <string name="photobase_check_missing_desc">Alle billeder og videoer på denne telefon tjekkes mod din Homebase igen, og dem, der mangler, får taget backup. På et stort bibliotek tager det et stykke tid.</string>
+    <string name="photobase_check_missing_start">Tjek</string>
     <string name="photobase_backup_albums">Albummer</string>
     <string name="photobase_backup_photo_standard_desc">Op til 2048 pixels. Bruger mindst plads.</string>
     <string name="photobase_backup_photo_hd_desc">Op til 4096 pixels. Forbliver skarpt, når du zoomer.</string>
