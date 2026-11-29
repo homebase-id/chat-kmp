@@ -239,16 +239,16 @@ class NotificationService(
     private val hasPush: Boolean = !isDesktop(),
 ) : AppNavigator {
 
-    // Sends one at a time, in order, so what's stored is what the server last applied; held across the network.
-    private val sending = Mutex()
-    // Check, store and clear; never held across the network, so logout's unsubscribe doesn't wait on a send.
-    private val state = Mutex()
+    private val sendInOrder = Mutex()
+    private val stateNotHeldAcrossNetwork = Mutex()
     @kotlin.concurrent.Volatile
     private var acceptedThisProcess: String? = null
     private val registrationsRunning = MutableStateFlow(0)
-    // Bumped by a successful unsubscribe: reports queued or retrying from before it are dropped.
     @kotlin.concurrent.Volatile
-    private var generation = 0
+    private var unsubscribeGeneration = 0
+    // iOS can have no token yet when the foreground asks: the next report then sends it.
+    @kotlin.concurrent.Volatile
+    private var refreshWanted = false
 
     private val pushHandover = object : PushHandoverSteps {
         override val hasPush = this@NotificationService.hasPush
@@ -397,6 +397,7 @@ class NotificationService(
 
     /** Once per process, from the foreground session, even unchanged: the server may have lost it. */
     fun registerCurrentToken() {
+        refreshWanted = true
         launchRegistration { getToken()?.let { registerToken(it, Send.UnlessDoneThisProcess) } }
     }
 
@@ -433,7 +434,7 @@ class NotificationService(
 
     // iOS reports its tokens on every start (PushKit, Firebase's delegate): [Send] decides what reaches the server.
     private fun registerToken(token: String, send: Send) {
-        val since = generation
+        val since = unsubscribeGeneration
         launchRegistration {
             val maxAttempts = 5
             var attempt = 0
@@ -485,31 +486,29 @@ class NotificationService(
         registrationsRunning.first { it == 0 }
     }
 
-    private suspend fun registerTokenSuspend(reported: String, send: Send = Send.Always, since: Int? = null): Unit = sending.withLock {
+    private suspend fun registerTokenSuspend(reported: String, send: Send = Send.Always, since: Int? = null): Unit = sendInOrder.withLock {
         // A report can predate a rotation, or a retry outlive one: send the token that is current now.
         val token = getToken() ?: reported
         val platformName = Platform.osName
         val friendlyName = "${Platform.osName} | ${Platform.osVersion}"
-        // Per sign-in, not per identity: the server keeps a subscription per sign-in, and a new one must register.
+        // The server keeps a subscription per sign-in, not per identity.
         val signIn = credentialsManager.getActiveCredentials()?.let { "${it.domain}#${it.clientAccessToken.hashCode()}" }
-        // PushKit replays the VoIP token a while after start: until then the one registered with this FCM token
-        // stands (a restored backup has a new FCM token, so never another phone's).
+        // Until PushKit replays, the VoIP token last sent with this FCM token (never a restored backup's).
         val voip = voipToken ?: userPreferences.pushVoipToken?.takeIf { it.substringBefore('|') == token }?.substringAfter('|')
         val subscription = "$signIn|$token|$voip|$friendlyName"
-        val sentIn = state.withLock {
-            if (since != null && since != generation) return@withLock null
-            when (send) {
+        val sentIn = stateNotHeldAcrossNetwork.withLock {
+            if (since != null && since != unsubscribeGeneration) return@withLock null
+            when (if (send == Send.IfChanged && refreshWanted) Send.UnlessDoneThisProcess else send) {
                 Send.IfChanged -> if (subscription == userPreferences.pushSubscription) return@withLock null
                 Send.UnlessDoneThisProcess -> if (subscription == acceptedThisProcess) return@withLock null
                 Send.Always -> Unit
             }
-            generation
+            unsubscribeGeneration
         } ?: return@withLock
         Logger.i(tag = "NotificationService") { "Registering token with server... ($friendlyName, voip=${voip != null})" }
         api.subscribe(deviceToken = token, devicePlatform = platformName, friendlyName = friendlyName, voipDeviceToken = voip)
-        state.withLock {
-            // An unsubscribe while this was on the network wins: nothing is recorded as subscribed.
-            if (sentIn != generation) return@withLock
+        stateNotHeldAcrossNetwork.withLock {
+            if (sentIn != unsubscribeGeneration) return@withLock
             userPreferences.pushSubscription = subscription
             if (voip != null) userPreferences.pushVoipToken = "$token|$voip"
             acceptedThisProcess = subscription
@@ -519,8 +518,8 @@ class NotificationService(
 
     private suspend fun unsubscribe() {
         api.unsubscribe()
-        state.withLock {
-            generation++
+        stateNotHeldAcrossNetwork.withLock {
+            unsubscribeGeneration++
             userPreferences.pushSubscription = null
             userPreferences.pushVoipToken = null
             acceptedThisProcess = null

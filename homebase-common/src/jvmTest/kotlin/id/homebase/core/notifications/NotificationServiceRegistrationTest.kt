@@ -33,7 +33,8 @@ class NotificationServiceRegistrationTest {
         override fun addListener(listener: NotificationListener) { this.listener = listener }
         override fun setLogger(log: (String) -> Unit) = Unit
         override fun showLocalNotification(id: Int, title: String, body: String, payloadData: Map<String, String>) = Unit
-        override suspend fun getPushToken(): String = "fcm-token"
+        var token: String? = "fcm-token"
+        override suspend fun getPushToken(): String? = token
         override suspend fun deletePushToken() = Unit
     }
 
@@ -145,5 +146,22 @@ class NotificationServiceRegistrationTest {
         p.service.registerCurrentToken()
 
         assertEquals(2, p.sends())
+    }
+
+    @Test
+    fun aForegroundRefreshAskedBeforeTheTokenExistsIsSentWithTheFirstReport() = runTest {
+        val first = process()
+        first.service.registerCurrentToken()
+        assertEquals(1, first.sends())
+        first.end()
+
+        val next = process()
+        next.backend.token = null // iOS before Firebase has its APNs token
+        next.service.registerCurrentToken()
+        assertEquals(1, next.sends())
+        next.backend.token = "fcm-token"
+        next.backend.listener!!.onNewToken("fcm-token")
+
+        assertEquals(2, next.sends(), "the unchanged report carries the refresh the foreground asked for")
     }
 }
