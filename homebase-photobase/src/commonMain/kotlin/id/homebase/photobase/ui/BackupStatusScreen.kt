@@ -147,7 +147,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                     SettingsRow(
                         icon = Icons.Outlined.PhotoAlbum,
                         title = stringResource(MR.string.photobase_backup_albums),
-                        supportingText = backupAlbumsSummary(albumIds, uiState.albums),
+                        supportingText = backupAlbumsSummary(albumIds, uiState.albums, uiState.cameraCoversAllAlbums),
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.clip(MaterialTheme.shapes.large),
                         action = SettingsRowAction.Navigate {

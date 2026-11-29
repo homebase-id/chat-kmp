@@ -17,8 +17,19 @@ data class AlbumScope(val all: Boolean, val camera: Boolean, val albumIds: Set<S
 /** Everything is backed up: all albums, or the camera roll where it holds every album (iOS). */
 fun AlbumScope.coversAll(cameraCoversAllAlbums: Boolean): Boolean = all || (cameraCoversAllAlbums && camera)
 
-/** The choice after tapping [id] in the picker; never empty. */
-fun toggleBackupAlbum(albumIds: Set<String>, id: String): Set<String> {
+/**
+ * The choice after tapping [id] in the picker; never empty. Where the camera roll holds every album (iOS), Camera and
+ * albums are either/or: an album replaces Camera, and Camera replaces the albums.
+ */
+fun toggleBackupAlbum(albumIds: Set<String>, id: String, cameraCoversAllAlbums: Boolean = false): Set<String> {
+    if (cameraCoversAllAlbums) {
+        val scope = AlbumScope.of(albumIds)
+        return when {
+            id == AlbumScope.CAMERA -> emptySet()
+            scope.camera -> setOf(id)
+            else -> if (id in scope.albumIds) scope.albumIds - id else scope.albumIds + id
+        }
+    }
     val current = albumIds.ifEmpty { setOf(AlbumScope.CAMERA) }
     val next = if (id in current) current - id else current + id
     return if (next == setOf(AlbumScope.CAMERA)) emptySet() else next

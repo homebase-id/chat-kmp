@@ -75,8 +75,9 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   been committed to the ledger. Interrupted callers redo the work rather than skip it.
  * - [albumIds] is read with [AlbumScope.of]: the camera roll, every album, and albums by id, in any mix; empty is
  *   the camera roll. Partial library access returns only what's granted.
- * - [albums] lists what can be chosen beside the camera roll. Android: folders outside `DCIM/`, which the camera roll
- *   is. iOS: the user's albums, leaving out iCloud shared albums (reduced copies, often of other people's photos).
+ * - [albums] lists what can be chosen beside the camera roll. Android 10+: folders outside `DCIM/`, which the camera
+ *   roll is; Android 9 has no folder paths, so the camera roll is the `Camera` folder and the rest of `DCIM/` is listed.
+ *   iOS: the user's albums, leaving out iCloud shared albums (reduced copies, often of other people's photos).
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no
  *   location or metadata removed. An asset that no longer exists throws
  *   [AssetPermanentlyUnavailableException]. A Live Photo returns the still first, then the video.

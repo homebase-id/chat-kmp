@@ -67,7 +67,8 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         val projection = arrayOf(MediaStore.MediaColumns.BUCKET_ID, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
         // The camera roll's own folders are chosen as Camera, not one by one.
         val (camera, cameraArg) = cameraSelection()
-        val selection = "${MediaStore.MediaColumns.IS_PENDING} = 0 AND NOT ($camera)"
+        // A row with no folder path isn't in the camera roll, so it is listed (NOT of NULL would drop it).
+        val selection = "${MediaStore.MediaColumns.IS_PENDING} = 0 AND NOT IFNULL($camera, 0)"
         for (volume in volumes()) {
             for (kind in Kind.entries) {
                 resolver.query(contentUri(volume, kind), projection, selection, arrayOf(cameraArg), null)?.use { cursor ->

@@ -39,7 +39,7 @@ internal fun BackupAlbumsDialog(
 ) {
     var selected by remember { mutableStateOf(albumIds) }
     val scope = AlbumScope.of(selected)
-    val covered = scope.coversAll(cameraCoversAllAlbums)
+    fun toggle(id: String) = toggleBackupAlbum(selected, id, cameraCoversAllAlbums)
     AlertDialog(
         onDismissRequest = { onClose(selected) },
         title = { Text(stringResource(MR.string.photobase_backup_albums)) },
@@ -47,15 +47,18 @@ internal fun BackupAlbumsDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (!cameraCoversAllAlbums) {
                     AlbumRow(stringResource(MR.string.photobase_backup_albums_all), checked = scope.all) {
-                        selected = toggleBackupAlbum(selected, AlbumScope.ALL)
+                        selected = toggle(AlbumScope.ALL)
                     }
                 }
-                AlbumRow(stringResource(MR.string.photobase_backup_albums_default), checked = scope.all || scope.camera, enabled = !scope.all) {
-                    selected = toggleBackupAlbum(selected, AlbumScope.CAMERA)
-                }
+                // Camera alone can't be unticked: the choice is never empty.
+                AlbumRow(
+                    stringResource(MR.string.photobase_backup_albums_default),
+                    checked = scope.all || scope.camera,
+                    enabled = !scope.all && toggle(AlbumScope.CAMERA) != selected,
+                ) { selected = toggle(AlbumScope.CAMERA) }
                 for (album in albums) {
-                    AlbumRow(album.name, checked = covered || album.id in scope.albumIds, enabled = !covered) {
-                        selected = toggleBackupAlbum(selected, album.id)
+                    AlbumRow(album.name, checked = scope.all || album.id in scope.albumIds, enabled = !scope.all) {
+                        selected = toggle(album.id)
                     }
                 }
             }
@@ -75,9 +78,10 @@ private fun AlbumRow(name: String, checked: Boolean, enabled: Boolean = true, on
 }
 
 @Composable
-internal fun backupAlbumsSummary(albumIds: Set<String>, albums: List<DeviceAlbum>): String {
+internal fun backupAlbumsSummary(albumIds: Set<String>, albums: List<DeviceAlbum>, cameraCoversAllAlbums: Boolean): String {
     val scope = AlbumScope.of(albumIds)
     if (scope.all) return stringResource(MR.string.photobase_backup_albums_all)
+    if (scope.coversAll(cameraCoversAllAlbums)) return stringResource(MR.string.photobase_backup_albums_default)
     val camera = if (scope.camera) listOf(stringResource(MR.string.photobase_backup_albums_default)) else emptyList()
     val chosen = scope.albumIds
     val names = albums.filter { it.id in chosen }.map { it.name }

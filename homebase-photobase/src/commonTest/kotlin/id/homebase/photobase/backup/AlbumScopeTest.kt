@@ -43,4 +43,14 @@ class AlbumScopeTest {
         assertFalse(AlbumScope.of(emptySet()).coversAll(cameraCoversAllAlbums = false))
         assertFalse(AlbumScope.of(setOf("scroll")).coversAll(cameraCoversAllAlbums = true))
     }
+
+    @Test
+    fun whereTheCameraRollHoldsEveryAlbumCameraAndAlbumsAreEitherOr() {
+        val onlyScroll = toggleBackupAlbum(emptySet(), "scroll", cameraCoversAllAlbums = true)
+        assertEquals(setOf("scroll"), onlyScroll)
+        assertEquals(setOf("scroll", "trips"), toggleBackupAlbum(onlyScroll, "trips", cameraCoversAllAlbums = true))
+        assertEquals(emptySet(), toggleBackupAlbum(setOf("scroll", "trips"), AlbumScope.CAMERA, cameraCoversAllAlbums = true))
+        assertEquals(emptySet(), toggleBackupAlbum(onlyScroll, "scroll", cameraCoversAllAlbums = true))
+        assertEquals(emptySet(), toggleBackupAlbum(emptySet(), AlbumScope.CAMERA, cameraCoversAllAlbums = true))
+    }
 }
