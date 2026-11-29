@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.PauseCircleOutline
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -26,6 +27,7 @@ import id.homebase.photobase.backup.backupIndicatorOf
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_indicator_attention
 import id.homebase.resources.photobase_indicator_paused
+import id.homebase.resources.photobase_indicator_waiting
 import id.homebase.resources.photobase_indicator_up_to_date
 import id.homebase.resources.photobase_indicator_working
 import org.jetbrains.compose.resources.stringResource
@@ -35,12 +37,13 @@ import org.jetbrains.compose.resources.stringResource
 internal fun backupIndicatorColor(indicator: BackupIndicator?): Color = when (indicator) {
     BackupIndicator.Working, BackupIndicator.UpToDate -> ExtendedColors.Success
     BackupIndicator.NeedsAttention -> LocalHomebaseExtendedColors.current.warning
-    BackupIndicator.Paused, null -> MaterialTheme.colorScheme.onSurfaceVariant
+    BackupIndicator.Waiting, BackupIndicator.Paused, null -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 internal fun backupIndicatorIcon(indicator: BackupIndicator?): ImageVector = when (indicator) {
     BackupIndicator.Working -> Icons.Outlined.CloudUpload
     BackupIndicator.UpToDate -> Icons.Outlined.CloudDone
+    BackupIndicator.Waiting -> Icons.Outlined.Schedule
     BackupIndicator.NeedsAttention -> Icons.Outlined.WarningAmber
     BackupIndicator.Paused, null -> Icons.Outlined.PauseCircleOutline
 }
@@ -70,6 +73,12 @@ fun BackupIndicatorButton(status: BackupStatus, backupEnabled: Boolean, onClick:
                 icon,
                 contentDescription = stringResource(MR.string.photobase_indicator_up_to_date),
                 modifier = Modifier.testTag("backupIndicatorUpToDate"),
+                tint = color,
+            )
+            BackupIndicator.Waiting -> Icon(
+                icon,
+                contentDescription = stringResource(MR.string.photobase_indicator_waiting),
+                modifier = Modifier.testTag("backupIndicatorWaiting"),
                 tint = color,
             )
             BackupIndicator.Paused -> Icon(

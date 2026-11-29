@@ -2,6 +2,24 @@ package id.homebase.photobase.ui
 
 import id.homebase.resources.photobase_status_paused_background_refresh
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.PhotoAlbum
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import id.homebase.core.widget.SettingsRow
+import id.homebase.core.widget.SettingsRowAction
+import id.homebase.resources.photobase_backup_albums
+import id.homebase.resources.photobase_backup_now
+import id.homebase.resources.photobase_check_missing
+import id.homebase.resources.photobase_gallery_more
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -77,9 +95,22 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, banner: @Composable () -> Unit = {}) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val onAction = viewModel::onAction
+    var showAlbums by remember { mutableStateOf(false) }
+    // Names are needed only for albums chosen by id; the camera roll says so itself.
+    val albumIds = uiState.settings.albumIds
+    LaunchedEffect(albumIds) { if (albumIds.isNotEmpty()) onAction(BackupSettingsUiAction.LoadAlbums) }
     Scaffold(
         topBar = {
-            SettingsTopBar(title = stringResource(MR.string.photobase_status_title), onBack = onBack)
+            SettingsTopBar(
+                title = stringResource(MR.string.photobase_status_title),
+                onBack = onBack,
+                actions = {
+                    if (uiState.settings.enabled) {
+                        StatusMenu(enabled = !uiState.status.isRunning) { onAction(BackupSettingsUiAction.RecheckDriveAndBackUp) }
+                    }
+                },
+            )
         },
     ) { innerPadding ->
         Column(
@@ -90,20 +121,74 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                 .verticalScroll(rememberScrollState()),
         ) {
             banner()
-            BackupStatusContent(uiState.status, uiState.settings.enabled) {
-                viewModel.onAction(BackupSettingsUiAction.RetryFailures)
-            }
+            BackupStatusContent(
+                uiState.status,
+                uiState.settings.enabled,
+                onRetry = { onAction(BackupSettingsUiAction.RetryFailures) },
+                controls = {
+                    if (uiState.settings.enabled) {
+                        Button(
+                            onClick = { onAction(BackupSettingsUiAction.BackUpNow) },
+                            enabled = !uiState.status.isRunning,
+                            modifier = Modifier.fillMaxWidth().testTag("backupStatusBackUpNow"),
+                        ) { Text(stringResource(MR.string.photobase_backup_now)) }
+                    }
+                    SettingsRow(
+                        icon = Icons.Outlined.PhotoAlbum,
+                        title = stringResource(MR.string.photobase_backup_albums),
+                        supportingText = backupAlbumsSummary(uiState.settings.albumIds, uiState.albums),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.clip(MaterialTheme.shapes.large),
+                        action = SettingsRowAction.Navigate {
+                            onAction(BackupSettingsUiAction.LoadAlbums)
+                            showAlbums = true
+                        },
+                    )
+                },
+            )
+        }
+    }
+    if (showAlbums) {
+        BackupAlbumsDialog(uiState.settings.albumIds, uiState.albums) {
+            if (it != uiState.settings.albumIds) onAction(BackupSettingsUiAction.SetAlbums(it))
+            showAlbums = false
         }
     }
 }
 
 @Composable
-fun BackupStatusContent(status: BackupStatus, backupEnabled: Boolean, onRetry: () -> Unit) {
+private fun StatusMenu(enabled: Boolean, onCheckMissing: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = stringResource(MR.string.photobase_gallery_more))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(MR.string.photobase_check_missing)) },
+                enabled = enabled,
+                onClick = {
+                    open = false
+                    onCheckMissing()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+fun BackupStatusContent(
+    status: BackupStatus,
+    backupEnabled: Boolean,
+    onRetry: () -> Unit,
+    controls: @Composable ColumnScope.() -> Unit = {},
+) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         StatusHero(status, backupEnabled)
+        controls()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile(status.backedUpCount, stringResource(MR.string.photobase_status_backed_up), Modifier.weight(1f))
             StatTile(status.waitingCount, stringResource(MR.string.photobase_status_pending), Modifier.weight(1f))

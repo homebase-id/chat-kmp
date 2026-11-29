@@ -3406,9 +3406,7 @@
     <string name="photobase_backup_enable_desc">Gem din telefons bibliotek på dit Homebase-drev, krypteret og i fuld kvalitet.</string>
     <string name="photobase_backup_status">Status</string>
     <string name="photobase_backup_now">Tag backup nu</string>
-    <string name="photobase_backup_now_start">Start</string>
-    <string name="photobase_refresh_status">Opdater backupstatus</string>
-    <string name="photobase_refresh_status_desc">Tjekker dit drev for hvert billede og hver video og tager backup af dem, der mangler.</string>
+    <string name="photobase_check_missing">Find manglende backups</string>
     <string name="photobase_backup_albums">Albummer</string>
     <string name="photobase_backup_photo_standard_desc">Op til 2048 pixels. Bruger mindst plads.</string>
     <string name="photobase_backup_photo_hd_desc">Op til 4096 pixels. Forbliver skarpt, når du zoomer.</string>
@@ -3493,6 +3491,7 @@
     <string name="photobase_indicator_working">Tager backup. Åbn backupstatus.</string>
     <string name="photobase_indicator_up_to_date">Backup af alle billeder er taget. Åbn backupstatus.</string>
     <string name="photobase_indicator_paused">Backup på pause. Åbn backupstatus.</string>
+    <string name="photobase_indicator_waiting">Backup venter på næste kørsel. Åbn backupstatus.</string>
     <string name="photobase_indicator_attention">Backup kræver opmærksomhed. Åbn backupstatus.</string>
     <string name="photobase_gallery_empty">Der er ikke taget backup af noget endnu.</string>
     <string name="photobase_scrubber">Rul gennem dine billeder efter dato</string>

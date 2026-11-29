@@ -11,54 +11,34 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
-import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.resources.MR
-import id.homebase.resources.photobase_backup_albums
-import id.homebase.resources.photobase_backup_albums_default
-import id.homebase.resources.photobase_backup_albums_some
 import id.homebase.resources.photobase_backup_charging_only
-import id.homebase.resources.photobase_backup_dialog_cancel
-import id.homebase.resources.photobase_backup_dialog_done
 import id.homebase.resources.photobase_backup_enable
 import id.homebase.resources.photobase_backup_enable_desc
 import id.homebase.resources.photobase_backup_guidance
-import id.homebase.resources.photobase_backup_now
-import id.homebase.resources.photobase_backup_now_start
 import id.homebase.resources.photobase_backup_newest_first
 import id.homebase.resources.photobase_backup_newest_first_desc
 import id.homebase.resources.photobase_backup_only_new
@@ -77,9 +57,6 @@ import id.homebase.resources.photobase_library_limited
 import id.homebase.resources.photobase_library_none
 import id.homebase.resources.photobase_location_allow
 import id.homebase.resources.photobase_location_withheld
-import id.homebase.resources.photobase_refresh_status
-import id.homebase.resources.photobase_refresh_status_desc
-import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val PHONE_MAKER_GUIDE_URL = "https://dontkillmyapp.com/"
@@ -93,8 +70,6 @@ fun BackupSettingsSection(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
     val onAction = viewModel::onAction
-    var showAlbums by remember { mutableStateOf(false) }
-    var showBackUpNow by remember { mutableStateOf(false) }
 
     val rowColor = MaterialTheme.colorScheme.surfaceContainer
     val onPermissionChanged = { onAction(BackupSettingsUiAction.PermissionChanged) }
@@ -121,13 +96,6 @@ fun BackupSettingsSection(
         )
     }
     if (settings.enabled) {
-        OutlinedButton(
-            onClick = { showBackUpNow = true },
-            enabled = !uiState.status.isRunning,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        ) {
-            Text(stringResource(MR.string.photobase_backup_now))
-        }
         TextButton(
             onClick = onOpenKeepOpen,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
@@ -136,20 +104,6 @@ fun BackupSettingsSection(
         }
     }
     RowGroup {
-        SettingsRow(
-            icon = Icons.Outlined.PhotoAlbum,
-            title = stringResource(MR.string.photobase_backup_albums),
-            supportingText = if (settings.albumIds.isEmpty()) {
-                stringResource(MR.string.photobase_backup_albums_default)
-            } else {
-                pluralStringResource(MR.plurals.photobase_backup_albums_some, settings.albumIds.size, settings.albumIds.size)
-            },
-            containerColor = rowColor,
-            action = SettingsRowAction.Navigate {
-                onAction(BackupSettingsUiAction.LoadAlbums)
-                showAlbums = true
-            },
-        )
         SendQualityRows(
             quality = SendQuality(settings.photoQuality, settings.videoQuality),
             onChange = { q ->
@@ -217,49 +171,6 @@ fun BackupSettingsSection(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(16.dp),
     )
-
-    if (showBackUpNow) {
-        BackUpNowDialog(
-            onDismiss = { showBackUpNow = false },
-            onStart = { recheckDrive ->
-                onAction(if (recheckDrive) BackupSettingsUiAction.RecheckDriveAndBackUp else BackupSettingsUiAction.BackUpNow)
-                showBackUpNow = false
-            },
-        )
-    }
-
-    if (showAlbums) {
-        AlbumsDialog(
-            uiState = uiState,
-            onDismiss = { showAlbums = false },
-            onConfirm = {
-                onAction(BackupSettingsUiAction.SetAlbums(it))
-                showAlbums = false
-            },
-        )
-    }
-}
-
-@Composable
-private fun BackUpNowDialog(onDismiss: () -> Unit, onStart: (recheckDrive: Boolean) -> Unit) {
-    var recheckDrive by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(MR.string.photobase_backup_now)) },
-        text = {
-            ListItem(
-                supportingContent = { Text(stringResource(MR.string.photobase_refresh_status_desc)) },
-                trailingContent = { Switch(checked = recheckDrive, onCheckedChange = null) },
-                modifier = Modifier.toggleable(value = recheckDrive, role = Role.Switch) { recheckDrive = it },
-            ) { Text(stringResource(MR.string.photobase_refresh_status)) }
-        },
-        confirmButton = {
-            TextButton(onClick = { onStart(recheckDrive) }) { Text(stringResource(MR.string.photobase_backup_now_start)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(MR.string.photobase_backup_dialog_cancel)) }
-        },
-    )
 }
 
 @Composable
@@ -299,36 +210,3 @@ private fun RowGroup(content: @Composable ColumnScope.() -> Unit) {
         content = content,
     )
 }
-
-@Composable
-private fun AlbumsDialog(uiState: BackupSettingsUiState, onDismiss: () -> Unit, onConfirm: (Set<String>) -> Unit) {
-    var selected by remember { mutableStateOf(uiState.settings.albumIds) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(MR.string.photobase_backup_albums)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                ListItem(
-                    modifier = Modifier.selectable(selected = selected.isEmpty(), role = Role.Checkbox) { selected = emptySet() },
-                    leadingContent = { Checkbox(checked = selected.isEmpty(), onCheckedChange = null) },
-                ) { Text(stringResource(MR.string.photobase_backup_albums_default)) }
-                for (album in uiState.albums) {
-                    val isSelected = album.id in selected
-                    ListItem(
-                        modifier = Modifier.selectable(selected = isSelected, role = Role.Checkbox) {
-                            selected = if (isSelected) selected - album.id else selected + album.id
-                        },
-                        leadingContent = { Checkbox(checked = isSelected, onCheckedChange = null) },
-                    ) { Text(album.name) }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(selected) }) { Text(stringResource(MR.string.photobase_backup_dialog_done)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(MR.string.photobase_backup_dialog_cancel)) }
-        },
-    )
-}
-

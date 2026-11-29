@@ -3409,9 +3409,7 @@
     <string name="photobase_backup_enable_desc">Keep your phone's library on your Homebase drive, encrypted, in full quality.</string>
     <string name="photobase_backup_status">Status</string>
     <string name="photobase_backup_now">Back up now</string>
-    <string name="photobase_backup_now_start">Start</string>
-    <string name="photobase_refresh_status">Refresh backup status</string>
-    <string name="photobase_refresh_status_desc">Checks your drive for every photo and video, and backs up any that are missing.</string>
+    <string name="photobase_check_missing">Check for missing backups</string>
     <string name="photobase_backup_albums">Albums</string>
     <string name="photobase_backup_photo_quality">Photo quality</string>
     <string name="photobase_backup_video_quality">Video quality</string>
@@ -3505,6 +3503,7 @@
     <string name="photobase_indicator_working">Backing up. Open backup status.</string>
     <string name="photobase_indicator_up_to_date">All photos backed up. Open backup status.</string>
     <string name="photobase_indicator_paused">Backup paused. Open backup status.</string>
+    <string name="photobase_indicator_waiting">Backup waiting for its next run. Open backup status.</string>
     <string name="photobase_indicator_attention">Backup needs attention. Open backup status.</string>
     <string name="photobase_gallery_empty">Nothing backed up yet.</string>
     <string name="photobase_scrubber">Scroll through your photos by date</string>
