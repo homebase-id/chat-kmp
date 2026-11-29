@@ -3423,6 +3423,7 @@
     <string name="photobase_backup_video_original_desc">The video exactly as recorded, plus a 1080p copy to play. Uses the most space.</string>
     <string name="photobase_backup_quality_note">Applies to new backups. What is already backed up stays as it is.</string>
     <string name="photobase_backup_albums_default">Camera</string>
+    <string name="photobase_backup_albums_all">All albums</string>
     <string name="photobase_backup_wifi_only">Wi-Fi only</string>
     <string name="photobase_backup_videos_cellular">Videos on cellular</string>
     <string name="photobase_backup_charging_only">Only while charging</string>

@@ -73,8 +73,10 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   don't ask for it.
  * - `newCheckpoint` covers everything returned, and is safe to store only after the result has
  *   been committed to the ledger. Interrupted callers redo the work rather than skip it.
- * - [albumIds] empty means the default scope, the camera roll. Partial library access returns only
- *   what's granted.
+ * - [albumIds] is read with [AlbumScope.of]: the camera roll, every album, and albums by id, in any mix; empty is
+ *   the camera roll. Partial library access returns only what's granted.
+ * - [albums] lists what can be chosen beside the camera roll. Android: folders outside `DCIM/`, which the camera roll
+ *   is. iOS: the user's albums, leaving out iCloud shared albums (reduced copies, often of other people's photos).
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no
  *   location or metadata removed. An asset that no longer exists throws
  *   [AssetPermanentlyUnavailableException]. A Live Photo returns the still first, then the video.
@@ -87,4 +89,7 @@ interface DeviceChangeSource {
     suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset
 
     suspend fun albums(): List<DeviceAlbum>
+
+    /** The camera roll already holds every album (iOS: it is the whole library), so "all albums" adds nothing. */
+    val cameraCoversAllAlbums: Boolean get() = false
 }

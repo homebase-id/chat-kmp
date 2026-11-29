@@ -122,6 +122,8 @@ class PhotoBackupRun(
 
     suspend fun albums(): List<DeviceAlbum> = source.albums()
 
+    val cameraCoversAllAlbums: Boolean get() = source.cameraCoversAllAlbums
+
     suspend fun takeOtherPushWake(gap: Duration): Boolean = ledger.takeOtherPushWake(gap)
 
     suspend fun markWokenInBackground() = ledger.markWokenInBackground()

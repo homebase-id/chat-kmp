@@ -1,0 +1,38 @@
+package id.homebase.photobase.backup
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class AlbumScopeTest {
+    @Test
+    fun nothingChosenIsTheCameraRollAsSavedSettingsMean() {
+        assertEquals(AlbumScope(all = false, camera = true, albumIds = emptySet()), AlbumScope.of(emptySet()))
+    }
+
+    @Test
+    fun theCameraRollAndOtherAlbumsAreChosenTogetherAndEachCanBeUnticked() {
+        val withAlbum = toggleBackupAlbum(emptySet(), "scroll")
+        assertEquals(setOf(AlbumScope.CAMERA, "scroll"), withAlbum)
+        val scope = AlbumScope.of(withAlbum)
+        assertTrue(scope.camera)
+        assertFalse(scope.all)
+        assertEquals(setOf("scroll"), scope.albumIds)
+        assertEquals(setOf("scroll"), toggleBackupAlbum(withAlbum, AlbumScope.CAMERA))
+    }
+
+    @Test
+    fun theChoiceIsNeverEmptyAndTheCameraRollAloneIsStoredAsBefore() {
+        assertEquals(emptySet(), toggleBackupAlbum(setOf("scroll"), "scroll"))
+        assertEquals(emptySet(), toggleBackupAlbum(emptySet(), AlbumScope.CAMERA))
+        assertEquals(emptySet(), toggleBackupAlbum(setOf(AlbumScope.CAMERA, "scroll"), "scroll"))
+    }
+
+    @Test
+    fun allAlbumsCoversEverythingAndUntickingItGivesTheEarlierChoiceBack() {
+        val all = toggleBackupAlbum(setOf("scroll"), AlbumScope.ALL)
+        assertTrue(AlbumScope.of(all).all)
+        assertEquals(setOf("scroll"), toggleBackupAlbum(all, AlbumScope.ALL))
+    }
+}

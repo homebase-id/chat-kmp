@@ -19,6 +19,7 @@ data class BackupSettingsUiState(
     val settings: BackupSettings = BackupSettings(),
     val status: BackupStatus = BackupStatus(),
     val albums: List<DeviceAlbum> = emptyList(),
+    val cameraCoversAllAlbums: Boolean = false,
     val batteryGuidance: BatteryGuidance? = null,
 )
 
@@ -75,7 +76,7 @@ class BackupSettingsViewModel(
             is BackupSettingsUiAction.SetVideoQuality -> controller.update { it.copy(videoQuality = action.quality) }
             BackupSettingsUiAction.LoadAlbums -> viewModelScope.launch {
                 val albums = controller.albums()
-                _uiState.update { it.copy(albums = albums) }
+                _uiState.update { it.copy(albums = albums, cameraCoversAllAlbums = controller.cameraCoversAllAlbums()) }
             }
             BackupSettingsUiAction.BackUpNow -> controller.backUpNow()
             BackupSettingsUiAction.RecheckDriveAndBackUp -> controller.recheckDriveAndBackUp()

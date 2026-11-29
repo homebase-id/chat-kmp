@@ -3418,6 +3418,7 @@
     <string name="photobase_backup_video_original_desc">Videoen præcis som optaget plus en 1080p-kopi til afspilning. Bruger mest plads.</string>
     <string name="photobase_backup_quality_note">Gælder nye backups. Det, der allerede er taget backup af, forbliver som det er.</string>
     <string name="photobase_backup_albums_default">Kamera</string>
+    <string name="photobase_backup_albums_all">Alle albummer</string>
     <string name="photobase_backup_wifi_only">Kun Wi-Fi</string>
     <string name="photobase_backup_videos_cellular">Videoer over mobildata</string>
     <string name="photobase_backup_charging_only">Kun under opladning</string>
