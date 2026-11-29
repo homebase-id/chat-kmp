@@ -3454,8 +3454,8 @@
     <string name="photobase_sign_in_again_body">Your Photos drive is private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
     <string name="drive_sync_sign_in_again_title">Sign in again to keep syncing</string>
     <string name="drive_sync_sign_in_again_body">This device can't sync with your identity until you sign in again. Nothing on this device is deleted.</string>
-    <string name="drive_sync_free_up_space_title">Free up space on this device</string>
-    <string name="drive_sync_free_up_space_body">There's no room to save what's new from your identity. Free up some space, then try again.</string>
+    <string name="drive_sync_free_up_space_title">Couldn't save to this device</string>
+    <string name="drive_sync_free_up_space_body">This device couldn't save what's new from your identity. If it's low on space, free some up, then try again.</string>
     <string name="photobase_status_paused_network">Paused: no network</string>
     <string name="photobase_status_paused_wifi">Paused: waiting for Wi-Fi</string>
     <string name="photobase_status_paused_charging">Paused: waiting for the charger</string>

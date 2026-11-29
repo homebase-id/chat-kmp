@@ -53,12 +53,17 @@ fun computeSyncState(statuses: Map<Uuid, DriveStatus>): SyncState {
 
 enum class SyncPrompt { SignInAgain, FreeUpSpace }
 
-/** Null when no failure needs the user. Remote drives are left out, as in [computeSyncState]. */
-fun syncPrompt(statuses: Map<Uuid, DriveStatus>): SyncPrompt? {
-    val reasons = statuses.values.filterNot { it.isRemote }.mapNotNullTo(HashSet()) { (it.state as? DriveState.Failed)?.reason }
+/**
+ * Null when no failure needs the user. While an own drive syncs again, [previous] stays: a retry or a sign-in
+ * mustn't hide the prompt before it has worked. Remote drives are left out, as in [computeSyncState].
+ */
+fun syncPrompt(statuses: Map<Uuid, DriveStatus>, previous: SyncPrompt? = null): SyncPrompt? {
+    val own = statuses.values.filterNot { it.isRemote }
+    val reasons = own.mapNotNullTo(HashSet()) { (it.state as? DriveState.Failed)?.reason }
     return when {
         FailureKind.SessionExpired in reasons || FailureKind.NoDriveKey in reasons -> SyncPrompt.SignInAgain
         FailureKind.LocalDatabase in reasons -> SyncPrompt.FreeUpSpace
+        own.any { it.state is DriveState.Synchronizing } -> previous
         else -> null
     }
 }

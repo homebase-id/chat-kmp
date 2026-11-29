@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.banner
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,9 +32,12 @@ fun <T : Any> TopBannerHost(value: T?, banner: @Composable (T, Modifier) -> Unit
     val last = remember { mutableStateOf(value) }
     if (value != null) SideEffect { last.value = value }
     val shown = value ?: last.value
+    val visibility = remember { MutableTransitionState(value != null) }.apply { targetState = value != null }
+    // Until the exit ends: the banner pads for the status bar that long, so the content mustn't pad again.
+    val bannerOnScreen = visibility.currentState || visibility.targetState
     Column {
         AnimatedVisibility(
-            visible = value != null,
+            visibleState = visibility,
             enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
             exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
         ) {
@@ -43,7 +47,7 @@ fun <T : Any> TopBannerHost(value: T?, banner: @Composable (T, Modifier) -> Unit
         }
         Box(
             modifier = Modifier.weight(1f).fillMaxSize().then(
-                if (value != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
+                if (bannerOnScreen) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
             ),
         ) {
             content()

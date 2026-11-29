@@ -30,14 +30,20 @@ class DriveSyncPromptViewModel(
 
     init {
         viewModelScope.launch {
-            driveSyncManager.driveStatuses.collect { statuses -> _uiState.update { it.copy(prompt = syncPrompt(statuses)) } }
+            driveSyncManager.driveStatuses.collect { statuses ->
+                _uiState.update {
+                    val prompt = syncPrompt(statuses, it.prompt)
+                    // An earlier sign-in that couldn't start says nothing about a later prompt.
+                    it.copy(prompt = prompt, signInFailed = it.signInFailed && prompt == it.prompt)
+                }
+            }
         }
     }
 
     /** The new token, or the drive key it brings, reconnects and syncs every drive again. */
     fun signInAgain() = signIn.start()
 
-    /** Nothing else retries a failed local write: it doesn't clear up by itself. */
+    /** A failed local write doesn't clear up by itself: only this or the next reconnect tries it again. */
     fun tryAgain() {
         viewModelScope.launch { driveSyncManager.syncAll() }
     }

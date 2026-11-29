@@ -42,4 +42,18 @@ class SyncPromptTest {
     fun aPeerOwnersDriveAsksNothing() {
         assertNull(syncPrompt(statuses(failed(FailureKind.SessionExpired), failed(FailureKind.LocalDatabase), owner = OdinId("frodo.dotyou.cloud"))))
     }
+
+    @Test
+    fun aPromptStaysWhileItsDrivesSyncAgainAndGoesOnceTheyHave() {
+        val syncing = statuses(DriveState.Synchronizing(), DriveState.Completed())
+        assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(syncing, previous = SyncPrompt.FreeUpSpace))
+        assertNull(syncPrompt(statuses(DriveState.Completed()), previous = SyncPrompt.FreeUpSpace))
+        assertNull(syncPrompt(syncing, previous = null))
+    }
+
+    @Test
+    fun aPeerOwnersDriveSyncingDoesNotKeepAPrompt() {
+        val peerSyncing = statuses(DriveState.Synchronizing(), owner = OdinId("frodo.dotyou.cloud")) + statuses(DriveState.Completed())
+        assertNull(syncPrompt(peerSyncing, previous = SyncPrompt.SignInAgain))
+    }
 }

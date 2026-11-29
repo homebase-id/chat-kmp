@@ -444,6 +444,27 @@ class DriveSyncManagerTest {
     }
 
     @Test
+    fun aPeerOwnersDenialDoesNotAskForThisAppsGrants() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val eventBus = EventBus()
+            val peerDrive = Uuid.random()
+            val manager = buildManager(db, buildCredentials(), eventBus, backgroundScope, emptyMap())
+            manager.mountDrive(peerDrive, "Community", OdinId("frodo.dotyou.cloud"))
+            val asked = mutableListOf<BackendEvent.DriveAuthorizationFailed>()
+            backgroundScope.launch { eventBus.events.filterIsInstance<BackendEvent.DriveAuthorizationFailed>().collect { asked += it } }
+            runCurrent()
+
+            eventBus.emit(BackendEvent.DriveEvent.Stopped(peerDrive, 0, BackendEvent.DriveResult.PermissionDenied))
+            runCurrent()
+
+            assertTrue(asked.isEmpty())
+            assertFalse(manager.driveStatuses.value.containsKey(peerDrive))
+        }
+        db.close()
+    }
+
+    @Test
     fun permissionDeniedDoesNotMarkOtherDrivesAsFailed() {
         val db = DatabaseManager({ createInMemoryDatabase() })
         runTest {
