@@ -8,11 +8,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
-/**
- * Locks the background grant-reconcile prune set (#1079): given the live optional drives and the
- * freshly-resolved read grants, decide which live drives to unmount. Mandatory drives are never
- * pruned; grant comparison is hyphen/case-insensitive (normalized).
- */
 class GrantReconcileTest {
 
     private val chat = Uuid.random()

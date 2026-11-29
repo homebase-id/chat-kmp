@@ -922,7 +922,8 @@ class AuthConnectionCoordinator(
             refreshGrantedDriveIds()
             val granted = grantedDriveIds ?: return@launch // grants unknown → prune nothing
             val mandatory = mandatorySyncDrives.mapTo(HashSet()) { it.drive.alias }
-            val toPrune = drivesToPrune(driveSyncManager.driveStatuses.value.keys, mandatory, granted)
+            val active = driveSyncManager.driveStatuses.value.keys
+            val toPrune = drivesToPrune(active, mandatory, granted)
             for (driveId in toPrune) {
                 Logger.w(tag = "AuthLifecycle") {
                     "AuthCC: read grant revoked — pruning drive $driveId from the live session"
@@ -930,7 +931,6 @@ class AuthConnectionCoordinator(
                 unmountDrive(driveId, persist = false)
             }
             // A 403 unmounts a drive for the session; granting it again in the owner console brings it back here.
-            val active = driveSyncManager.driveStatuses.value.keys
             for (drive in drivesToRemount(mandatorySyncDrives, driveRegistry.loadDrives(), active, granted)) {
                 Logger.i(tag = "AuthLifecycle") { "AuthCC: read grant back — mounting ${drive.label} (${drive.drive.alias}) again" }
                 mountDrive(drive, persist = false)
@@ -1055,10 +1055,7 @@ internal fun normalizeDriveId(driveId: String): String = driveId.lowercase().rep
 internal fun drivesToPrune(active: Set<Uuid>, mandatory: Set<Uuid>, granted: Set<String>): List<Uuid> =
     active.filter { it !in mandatory && normalizeDriveId(it.toString()) !in granted }
 
-/**
- * The own drives to mount again after a grant check: a [mandatory] drive that isn't [active], and a
- * [registered] one that isn't but is [granted]. Only a 403 leaves them so; peer owners' drives come back with their owner.
- */
+/** Own drives only: a peer owner's drives come back with their owner. */
 internal fun drivesToRemount(
     mandatory: List<LabeledDrive>,
     registered: List<LabeledDrive>,
