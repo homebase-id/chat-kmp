@@ -116,17 +116,15 @@ android {
             signingConfig = signingConfigs.getByName("dev")
         }
 
-        // Release code (R8, not debuggable) on the debug app's id and key: installs over a signed-in debug app,
-        // so phone measurements aren't run under the debuggable interpreter.
+        // Release code on the debug app's id and key, so it installs over a signed-in debug app (see OPTIMIZE.md).
         create("benchmark") {
+            initWith(getByName("release"))
             applicationIdSuffix = ".debug"
             matchingFallbacks += listOf("release")
-            isMinifyEnabled = !project.hasProperty("recordProfile")
-            isShrinkResources = !project.hasProperty("recordProfile")
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            // Recording a baseline profile needs source names, so no R8.
+            val recordProfile = project.hasProperty("recordProfile")
+            isMinifyEnabled = !recordProfile
+            isShrinkResources = !recordProfile
             signingConfig = signingConfigs.getByName("debug")
             configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> { mappingFileUploadEnabled = false }
         }

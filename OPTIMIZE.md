@@ -90,6 +90,34 @@ HASHER_BENCH=1 ./gradlew :homebase-api:wasmJsBrowserTest --tests '*HasherThrough
   for a read slot, `sql` is SQLite, `mapper` is row mapping and JSON.
 - `SlowMessageFetch` when a conversation's fetch plus mapping takes over 200 ms.
 
+### Release code on an Android phone (benchmark build)
+
+The debug build is debuggable, so it runs interpreted: a background start cost 13.3 CPU-s on the Pixel 5 there and
+1.6 s in release code. Measure on the `benchmark` build type instead: release code (R8, not debuggable, profileable)
+on the debug app's id and key, so it installs over a signed-in debug app and keeps its data. Its logs are in logcat;
+`run-as` doesn't work on it. Install it the way Play does, so only the baseline profile is compiled:
+
+```bash
+./gradlew androidApp:assembleBenchmark
+adb install -r androidApp/build/outputs/apk/benchmark/androidApp-benchmark.apk
+adb shell cmd package compile --reset id.homebase.feed.debug
+adb shell am broadcast -a androidx.profileinstaller.action.INSTALL_PROFILE \
+  id.homebase.feed.debug/androidx.profileinstaller.ProfileInstallReceiver
+adb shell cmd package compile -m speed-profile -f id.homebase.feed.debug
+```
+
+`simpleperf record --app id.homebase.feed.debug` profiles it. R8 merges lambda classes, so a lambda's name in a
+profile can belong to another class: check what runs under it.
+
+**Re-recording the baseline profile** (`androidApp/src/main/baseline-prof.txt`), about once a release, since each
+recording adds about 11 MB of text to git history: build with `-PrecordProfile` (no R8, so the profile has source
+names), install it as above, `adb shell cmd package compile --reset id.homebase.feed.debug`, then use the app: cold
+starts, switching tabs, scrolling the Photos grid, opening a conversation, and background wakes left alive about a
+minute each (`cmd jobscheduler run -f`). Finish with
+`adb shell cmd package dump-profiles --dump-classes-and-methods id.homebase.feed.debug` and copy
+`/data/misc/profman/id.homebase.feed.debug-primary.prof.txt` over the file. Keep the library lines: dropping the
+androidx ones cost about 40 ms of cold start.
+
 ### Media on a phone
 
 Video compression, segmenting, hashing, reading a photo's or video's metadata and stripping it are measured in
