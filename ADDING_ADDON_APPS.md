@@ -193,8 +193,9 @@ WebSocket reconnect (~500ms) so real-time push arrives without an app restart. T
 
 If `DriveSyncManager` receives a `BackendEvent.DriveResult.PermissionDenied` event (emitted by
 `DriveSync` when the server returns 403), it calls `unmountDrive()` automatically. This clears the
-sync indicator without touching `DriveRegistry` — the drive will be attempted again on the next
-startup, which is intentional (session-only unmount, not a permanent removal).
+sync indicator without touching `DriveRegistry`, and opens the extend-permissions dialog. When the
+user grants the access again, the grant check on the owner console's return mounts the drive again;
+otherwise it is attempted again on the next startup (session-only unmount, not a permanent removal).
 
 ---
 

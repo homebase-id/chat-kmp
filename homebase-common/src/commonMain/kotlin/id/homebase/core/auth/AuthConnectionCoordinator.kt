@@ -911,8 +911,8 @@ class AuthConnectionCoordinator(
 
     /**
      * Resolve read grants in the background, prune any *live* optional drive we've lost the grant for,
-     * and mount again any own drive that has its grant back (run at sign-in, on the first foreground and on
-     * the return from the owner console). Never gates startup. Cancel-and-relaunch so
+     * and mount again a drive a 403 took down this session once its grant is back (run at sign-in, on the
+     * first foreground and on the return from the owner console). Never gates startup. Cancel-and-relaunch so
      * a foreground reopen after a dead-network cold start retries with a fresh fetch. Both use
      * `persist = false`: the persisted DriveRegistry stays as it is.
      */
@@ -930,17 +930,16 @@ class AuthConnectionCoordinator(
                 }
                 unmountDrive(driveId, persist = false)
             }
-            // A 403 unmounts a drive for the session; granting it again in the owner console brings it back here.
-            // The socket also leaves out a drive its handshake refused until a new socket starts, mounted or not.
-            var newSocket = wsClient?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true
-            for (drive in drivesToRemount(mandatorySyncDrives, driveRegistry.loadDrives(), active, granted)) {
-                // Turned off while this ran: the registry is the user's word.
-                if (drive !in mandatorySyncDrives && !driveRegistry.hasDrive(drive.drive.alias)) continue
-                Logger.i(tag = "AuthLifecycle") { "AuthCC: read grant back — mounting ${drive.label} (${drive.drive.alias}) again" }
+            // A drive a 403 took down comes back once its grant does, as from the extend-permissions dialog.
+            for ((driveId, label) in deniedNowGranted(driveSyncManager.deniedDrives.value, granted)) {
+                Logger.i(tag = "AuthLifecycle") { "AuthCC: read grant back — mounting $label ($driveId) again" }
                 // Not mountDrive(): the grants were just read, and its own read would outlive this job.
-                if (driveSyncManager.mountDrive(drive.drive.alias, drive.label)) newSocket = true
+                if (driveSyncManager.mountDrive(driveId, label)) refreshWsSubscription.trigger()
             }
-            if (newSocket) refreshWsSubscription.trigger()
+            // The socket leaves out a drive its handshake refused until a new socket starts, mounted or not.
+            if (wsClient?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
+                refreshWsSubscription.trigger()
+            }
         }
     }
 
@@ -1061,16 +1060,9 @@ internal fun normalizeDriveId(driveId: String): String = driveId.lowercase().rep
 internal fun drivesToPrune(active: Set<Uuid>, mandatory: Set<Uuid>, granted: Set<String>): List<Uuid> =
     active.filter { it !in mandatory && normalizeDriveId(it.toString()) !in granted }
 
-/** Own drives only: a peer owner's 403 opens no dialog, so no grant comes back here; it returns on the next start. */
-internal fun drivesToRemount(
-    mandatory: List<LabeledDrive>,
-    registered: List<LabeledDrive>,
-    active: Set<Uuid>,
-    granted: Set<String>,
-): List<LabeledDrive> =
-    (mandatory + registered.filter { it.ownerOdinId == null })
-        .filter { it.drive.alias !in active && normalizeDriveId(it.drive.alias.toString()) in granted }
-        .distinctBy { it.drive.alias }
+/** The drives a 403 took down ([denied], by id with their labels) whose read grant is back. */
+internal fun deniedNowGranted(denied: Map<Uuid, String>, granted: Set<String>): Map<Uuid, String> =
+    denied.filterKeys { normalizeDriveId(it.toString()) in granted }
 
 /**
  * Whether the notify WebSocket should be kept connected (#1108). Keep it while [foreground]; and on

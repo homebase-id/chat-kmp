@@ -78,6 +78,11 @@ class DriveSyncManager(
     private val _driveStatuses = MutableStateFlow<Map<Uuid, DriveStatus>>(emptyMap())
     val driveStatuses: StateFlow<Map<Uuid, DriveStatus>> = _driveStatuses.asStateFlow()
 
+    private val _deniedDrives = MutableStateFlow<Map<Uuid, String>>(emptyMap())
+
+    /** Own drives a 403 unmounted this session, by id with their labels, until mounted again or unmounted on purpose. */
+    val deniedDrives: StateFlow<Map<Uuid, String>> = _deniedDrives.asStateFlow()
+
     val syncState: StateFlow<SyncState> = _driveStatuses
         .map { computeSyncState(it) }
         .stateIn(scope, SharingStarted.Eagerly, SyncState.Idle)
@@ -147,11 +152,14 @@ class DriveSyncManager(
                                 "drive ${event.driveId} denied (403) — unmounting for this session"
                             }
                             // A peer owner's 403 says nothing about this app's grants.
-                            val own = _driveStatuses.value[event.driveId]?.isRemote == false
+                            val own = _driveStatuses.value[event.driveId]?.takeUnless { it.isRemote }
                             scope.launch {
                                 unmountDrive(event.driveId)
-                                // As the socket's 403: the extend-permissions dialog checks the grants again.
-                                if (own) eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)"))
+                                if (own != null) {
+                                    _deniedDrives.update { it + (event.driveId to own.label) }
+                                    // As the socket's 403: the extend-permissions dialog checks the grants again.
+                                    eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)"))
+                                }
                             }
                         }
                     }
@@ -437,6 +445,7 @@ class DriveSyncManager(
 
         old.values.forEach { it.close() }
         _driveStatuses.update { emptyMap() }
+        _deniedDrives.value = emptyMap()
     }
 
     /**
@@ -517,6 +526,8 @@ class DriveSyncManager(
             it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId))
         }
 
+        _deniedDrives.update { it - driveId }
+
         // Defer the network kick if the manager isn't running yet — start()'s
         // catch-up loop will pick it up when isRunning flips true.
         if (_isRunning) sync.sync()
@@ -525,10 +536,12 @@ class DriveSyncManager(
 
     /**
      * Removes a drive from active sync for the current session. Does NOT modify [DriveRegistry] —
-     * the grant check after the owner console's return mounts it again once its grant is back, as does the next app startup. Use this for
+     * a 403'd drive is in [deniedDrives] until the owner console's return finds its grant back, or the next app startup. Use this for
      * session-level permission failures (403) so the sync indicator clears without altering user configuration.
      */
     suspend fun unmountDrive(driveId: Uuid) {
+        // Taken down on purpose (turned off, uninstalled), or by a 403 that records it again right after.
+        _deniedDrives.update { it - driveId }
         val sync = driveSyncsMutex.withLock {
             val s = driveSyncs[driveId]
             driveSyncs = driveSyncs - driveId

@@ -439,6 +439,32 @@ class DriveSyncManagerTest {
             runCurrent()
 
             assertEquals(1, asked.size)
+            assertEquals(mapOf(driveId to "Drive"), manager.deniedDrives.value)
+        }
+        db.close()
+    }
+
+    @Test
+    fun aDeniedDriveIsForgottenOnceMountedAgainUnmountedOnPurposeOrStopped() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val eventBus = EventBus()
+            val a = Uuid.random()
+            val b = Uuid.random()
+            val c = Uuid.random()
+            val manager = buildManager(db, buildCredentials(), eventBus, backgroundScope, mapOf(a to "A", b to "B", c to "C"))
+            manager.start()
+            runCurrent()
+            for (id in listOf(a, b, c)) eventBus.emit(BackendEvent.DriveEvent.Stopped(id, 0, BackendEvent.DriveResult.PermissionDenied))
+            runCurrent()
+            assertEquals(setOf(a, b, c), manager.deniedDrives.value.keys)
+
+            manager.mountDrive(a, "A")
+            manager.unmountDrive(b)
+            assertEquals(setOf(c), manager.deniedDrives.value.keys)
+
+            manager.stop()
+            assertTrue(manager.deniedDrives.value.isEmpty())
         }
         db.close()
     }
@@ -459,6 +485,7 @@ class DriveSyncManagerTest {
             runCurrent()
 
             assertTrue(asked.isEmpty())
+            assertTrue(manager.deniedDrives.value.isEmpty())
             assertFalse(manager.driveStatuses.value.containsKey(peerDrive))
         }
         db.close()
