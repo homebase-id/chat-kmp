@@ -352,6 +352,8 @@ class BackupLedger(
 
     suspend fun handedOffCount(): Long = store.countInStates(listOf(BackupState.Queued.code, BackupState.Uploading.code))
 
+    suspend fun uploadingCount(): Long = store.countInStates(listOf(BackupState.Uploading.code))
+
     suspend fun sendingCount(): Long = store.countSending(IN_OUTBOX, OUTBOX_RETRYING)
 
     suspend fun counts(): LedgerCounts {

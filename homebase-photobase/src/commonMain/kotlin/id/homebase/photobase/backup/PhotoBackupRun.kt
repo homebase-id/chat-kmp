@@ -661,7 +661,7 @@ class PhotoBackupRun(
         if (budget.isExpired) return results.unsettled.value.isEmpty()
         val waitForSends = request.isInteractive && uploader.outlivesProcess
         return withTimeoutOrNull(budget.remaining) {
-            while (results.unsettled.value.isNotEmpty() || (waitForSends && ledger.counts().uploading > 0)) {
+            while (results.unsettled.value.isNotEmpty() || (waitForSends && ledger.uploadingCount() > 0)) {
                 if (!awaitActivity()) return@withTimeoutOrNull false
             }
             true
