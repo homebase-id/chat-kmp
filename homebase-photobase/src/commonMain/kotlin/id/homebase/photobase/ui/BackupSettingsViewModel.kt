@@ -19,6 +19,7 @@ data class BackupSettingsUiState(
     val settings: BackupSettings = BackupSettings(),
     val status: BackupStatus = BackupStatus(),
     val albums: List<DeviceAlbum> = emptyList(),
+    val cameraCoversAllAlbums: Boolean = false,
     val batteryGuidance: BatteryGuidance? = null,
 )
 
@@ -44,7 +45,7 @@ class BackupSettingsViewModel(
     private val clock: Clock = Clock.System,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
-        BackupSettingsUiState(batteryGuidance = controller.batteryGuidance()),
+        BackupSettingsUiState(batteryGuidance = controller.batteryGuidance(), cameraCoversAllAlbums = controller.cameraCoversAllAlbums()),
     )
     val uiState: StateFlow<BackupSettingsUiState> = _uiState.asStateFlow()
 

@@ -210,6 +210,8 @@ class PhotoBackupController(
 
     suspend fun albums(): List<DeviceAlbum> = run?.albums().orEmpty()
 
+    fun cameraCoversAllAlbums(): Boolean = run?.cameraCoversAllAlbums ?: false
+
     /** Runs before logout wipes anything: nothing here may outlive the identity. */
     suspend fun onBeforeLogout(hasSession: Boolean = true) {
         afterKeyJob?.cancel()

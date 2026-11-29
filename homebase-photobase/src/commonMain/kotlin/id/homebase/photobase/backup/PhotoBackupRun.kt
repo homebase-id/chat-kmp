@@ -122,6 +122,8 @@ class PhotoBackupRun(
 
     suspend fun albums(): List<DeviceAlbum> = source.albums()
 
+    val cameraCoversAllAlbums: Boolean get() = source.cameraCoversAllAlbums
+
     suspend fun takeOtherPushWake(gap: Duration): Boolean = ledger.takeOtherPushWake(gap)
 
     suspend fun markWokenInBackground() = ledger.markWokenInBackground()
@@ -188,7 +190,7 @@ class PhotoBackupRun(
             Logger.d(tag = TAG) { "${request.trigger}: backup is stopping" }
             return BackupRunOutcome.AlreadyRunning
         }
-        _status.update { it.copy(isRunning = true) }
+        _status.update { it.copy(isRunning = true, userRunGoing = request.trigger == BackupTrigger.UserRequested) }
         val timings = BackupTimings()
         val started = TimeSource.Monotonic.markNow()
         return try {
@@ -221,7 +223,7 @@ class PhotoBackupRun(
             hasher.forgetAll()
             Logger.i(tag = TAG) { "timing trigger=${request.trigger} total=${started.elapsedNow().inWholeMilliseconds}ms ${timings.summary()}" }
             activeJob = null
-            _status.update { it.copy(isRunning = false) }
+            _status.update { it.copy(isRunning = false, userRunGoing = false) }
             mutex.unlock()
         }
     }
