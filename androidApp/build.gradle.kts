@@ -116,6 +116,21 @@ android {
             signingConfig = signingConfigs.getByName("dev")
         }
 
+        // Release code (R8, not debuggable) on the debug app's id and key: installs over a signed-in debug app,
+        // so phone measurements aren't run under the debuggable interpreter.
+        create("benchmark") {
+            applicationIdSuffix = ".debug"
+            matchingFallbacks += listOf("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            signingConfig = signingConfigs.getByName("debug")
+            configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> { mappingFileUploadEnabled = false }
+        }
+
         debug {
             applicationIdSuffix = ".debug"
             isMinifyEnabled = false
