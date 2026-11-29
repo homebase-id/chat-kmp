@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -24,6 +25,8 @@ class PhotoBackupController(
     private val results: BackupOutboxResults,
     private val triggers: BackupTriggers?,
     private val scope: CoroutineScope,
+    // Opening the app shows the first screens first; leaving within it cancels the run before it starts.
+    private val foregroundRunDelay: Duration = Duration.ZERO,
 ) {
     private var foregroundJob: Job? = null
     // Waits out a run under way when the key arrived; leaving the app, a logout or a new sign-in drops it.
@@ -54,6 +57,7 @@ class PhotoBackupController(
             return
         }
         foregroundJob = scope.launch {
+            delay(foregroundRunDelay)
             launch { pushSchedule.ensure(adoptSharedInterval()) }
             val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
             run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))

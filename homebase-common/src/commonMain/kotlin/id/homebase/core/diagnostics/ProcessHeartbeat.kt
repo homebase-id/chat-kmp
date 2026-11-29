@@ -63,10 +63,10 @@ class ProcessHeartbeat(
     @Volatile
     private var foreground = false
 
-    private val previous: Heartbeat? = decodeHeartbeat(read())
+    private var previous: Heartbeat? = decodeHeartbeat(read())
 
-    /** The line to log about the previous process, or `null` if it ended cleanly. */
-    fun postMortem(): String? = renderProcessDeathMessage(previous, nowEpochMs())
+    /** The line to log about the previous process, or `null` if it ended cleanly. Once per process: a watchdog starts each time the app is shown. */
+    fun postMortem(): String? = renderProcessDeathMessage(previous, nowEpochMs()).also { previous = null }
 
     fun setForeground(value: Boolean) {
         foreground = value

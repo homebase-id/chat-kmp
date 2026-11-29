@@ -116,7 +116,12 @@ class CacheSweeperTest {
     }
 
     @Test
-    fun sweepUntracked_deletes_untrackedEntries_keeps_trackedAndForeign() {
+    fun sweepUntracked_deletes_untrackedEntries_keeps_trackedAndForeign() = sweepsUntracked(measureSizes = true)
+
+    @Test
+    fun startupSweepWithoutSizesDeletesAndKeepsTheSameEntries() = sweepsUntracked(measureSizes = false)
+
+    private fun sweepsUntracked(measureSizes: Boolean) {
         val fs = FakeFileSystem()
         val cacheDir = "/data/data/id.homebase.test/cache"
         fs.createDirectories(cacheDir.toPath())
@@ -135,7 +140,7 @@ class CacheSweeperTest {
         fs.createDirectories("$cacheDir/WebView".toPath())
         fs.write("$cacheDir/WebView/cookies.bin".toPath()) { write(ByteArray(8)) }
 
-        val report = CacheAudit.audit(cacheDir, fs)
+        val report = CacheAudit.audit(cacheDir, fs, measureSizes)
         CacheSweeper.sweepUntracked(report, fs)
 
         assertFalse(

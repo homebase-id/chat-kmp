@@ -75,7 +75,7 @@ class MainThreadWatchdog(
 ) {
     // Own thread by default: on Dispatchers.Default the loop shares its pool with the work a
     // wedge would exhaust, so it could go silent exactly when it is needed.
-    private val workDispatcher: CoroutineDispatcher = workDispatcher ?: createWatchdogDispatcher()
+    private val workDispatcher: CoroutineDispatcher = workDispatcher ?: sharedWatchdogDispatcher
     private val scope = CoroutineScope(SupervisorJob() + this.workDispatcher)
     private val timeOrigin = TimeSource.Monotonic.markNow()
     private fun nowMs(): Long = timeOrigin.elapsedNow().inWholeMilliseconds
@@ -234,6 +234,10 @@ class MainThreadWatchdog(
 
     companion object {
         private const val TAG = "MainThreadWatchdog"
+
+        // One thread per process: Android starts a watchdog each time the app becomes visible, and stop() can't
+        // close a thread another watchdog may run on.
+        private val sharedWatchdogDispatcher by lazy { createWatchdogDispatcher() }
     }
 }
 

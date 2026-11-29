@@ -32,8 +32,8 @@ object CacheSweeper {
      * tracked Coil cache or a foreign directory. Best-effort; per-entry
      * failures are logged by [safeDeleteRecursively] and don't stop the sweep.
      */
-    fun sweepUntracked(report: CacheAudit.Report, fileSystem: FileSystem = systemFileSystem) {
-        Logger.i(tag = TAG) {
+    fun sweepUntracked(report: CacheAudit.Report, fileSystem: FileSystem = systemFileSystem, olderThanEpochMs: Long? = null) {
+        if (report.measured) Logger.i(tag = TAG) {
             "sweepUntracked: cacheDir=${report.cacheDirPath} " +
                 "totalEntries=${report.entries.size} " +
                 "deleting=${report.untrackedBytes} bytes (untracked) " +
@@ -41,8 +41,8 @@ object CacheSweeper {
                 "keepingForeign=${report.foreignBytes} bytes (not ours)"
         }
         val before = report.totalBytes
-        for (e in report.entries) act(e, decide(e, SweepMode.UNTRACKED), report.cacheDirPath, fileSystem)
-        logCompletion("sweepUntracked", report.cacheDirPath, before, fileSystem)
+        for (e in report.entries) act(e, decide(e, SweepMode.UNTRACKED), report, fileSystem, olderThanEpochMs)
+        if (report.measured) logCompletion("sweepUntracked", report.cacheDirPath, before, fileSystem)
     }
 
     /**
@@ -58,7 +58,7 @@ object CacheSweeper {
                 "keepingForeign=${report.foreignBytes} bytes (not ours)"
         }
         val before = report.totalBytes
-        for (e in report.entries) act(e, decide(e, SweepMode.ALL), report.cacheDirPath, fileSystem)
+        for (e in report.entries) act(e, decide(e, SweepMode.ALL), report, fileSystem)
         logCompletion("sweepAll", report.cacheDirPath, before, fileSystem)
     }
 
@@ -90,18 +90,20 @@ object CacheSweeper {
         return "${rounded}MB"
     }
 
-    private fun act(e: CacheAudit.Entry, action: SweepAction, baseDir: String, fileSystem: FileSystem) {
-        val line = "${e.name}${if (e.isDirectory) "/" else ""} — ${e.sizeBytes} bytes [${e.label}]"
+    private fun act(e: CacheAudit.Entry, action: SweepAction, report: CacheAudit.Report, fileSystem: FileSystem, olderThanEpochMs: Long? = null) {
+        val baseDir = report.cacheDirPath
+        val size = if (report.measured || !e.isDirectory) " — ${e.sizeBytes} bytes" else ""
+        val line = "${e.name}${if (e.isDirectory) "/" else ""}$size [${e.label}]"
         when (action) {
             SweepAction.ORPHAN_COIL_DELETE -> {
                 // Orphan coil dir means something bypassed our configured ImageLoader
                 // (we set .diskCache(null)). Logged loudly so the regression is visible.
                 Logger.e(tag = TAG) { "ORPHAN COIL DISK CACHE DETECTED — deleting $line" }
-                safeDeleteRecursively(baseDir, e.name, fileSystem)
+                safeDeleteRecursively(baseDir, e.name, fileSystem, olderThanEpochMs)
             }
             SweepAction.DELETE -> {
                 Logger.i(tag = TAG) { "deleting $line" }
-                safeDeleteRecursively(baseDir, e.name, fileSystem)
+                safeDeleteRecursively(baseDir, e.name, fileSystem, olderThanEpochMs)
             }
             SweepAction.KEEP ->
                 if (e.foreign) Logger.i(tag = TAG) { "leaving  $line — not ours" }

@@ -34,10 +34,12 @@ import kotlin.time.toJavaDuration
 class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
     private val workManager get() = WorkManager.getInstance(context)
     private val jobScheduler get() = context.getSystemService(JobScheduler::class.java)
+    private val prefs get() = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     override fun rearm(settings: BackupSettings) {
         if (!settings.enabled) {
             ALL_WORK.forEach(workManager::cancelUniqueWork)
+            prefs.edit().remove(ARMED_KEY).apply()
             jobScheduler.cancel(USER_INITIATED_JOB_ID)
             jobScheduler.cancel(LIBRARY_WATCH_JOB_ID)
             cancelBackupStuckNotification(context)
@@ -53,7 +55,11 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
             .setInputData(triggerData(BackupTrigger.Periodic))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, FIRST_RETRY.inWholeMinutes, TimeUnit.MINUTES)
             .build()
-        workManager.enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.UPDATE, periodic)
+        // UPDATE reschedules both jobs, and rearm runs at every process start: only a change of settings pays for it.
+        // KEEP still enqueues the work if it is missing.
+        val armed = "$ARMED_SHAPE|${settings.wifiOnly}|${settings.chargingOnly}"
+        val policy = if (prefs.getString(ARMED_KEY, null) == armed) ExistingPeriodicWorkPolicy.KEEP else ExistingPeriodicWorkPolicy.UPDATE
+        workManager.enqueueUniquePeriodicWork(PERIODIC_WORK, policy, periodic)
         val overnight = PeriodicWorkRequestBuilder<PhotoBackupWorker>(OVERNIGHT_PERIOD.toJavaDuration())
             .setConstraints(
                 Constraints.Builder()
@@ -64,7 +70,8 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
             )
             .setInputData(triggerData(BackupTrigger.Overnight))
             .build()
-        workManager.enqueueUniquePeriodicWork(OVERNIGHT_WORK, ExistingPeriodicWorkPolicy.UPDATE, overnight)
+        workManager.enqueueUniquePeriodicWork(OVERNIGHT_WORK, policy, overnight)
+        if (policy == ExistingPeriodicWorkPolicy.UPDATE) prefs.edit().putString(ARMED_KEY, armed).apply()
     }
 
     private fun triggerData(trigger: BackupTrigger) = workDataOf(PhotoBackupWorker.KEY_TRIGGER to trigger.name)
@@ -166,6 +173,10 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         const val LIBRARY_WATCH_JOB_ID = 72012
         const val MEDIA_CHANGED_WORK = "photobase-media-changed"
         const val PERIODIC_WORK = "photobase-periodic"
+        private const val PREFS = "photobase-triggers"
+        private const val ARMED_KEY = "periodic-armed"
+        // Bump when either periodic request changes beyond these settings, or KEEP holds on to the old one.
+        private const val ARMED_SHAPE = 1
         const val OVERNIGHT_WORK = "photobase-overnight"
         const val PUSH_WORK = "photobase-push"
         const val USER_REQUESTED_WORK = "photobase-user-requested"

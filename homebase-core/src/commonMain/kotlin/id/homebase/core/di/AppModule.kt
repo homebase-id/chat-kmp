@@ -4,6 +4,8 @@ package id.homebase.core.di
 
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
+import id.homebase.core.diagnostics.VisibleWatchdog
+import id.homebase.core.startup.DeferredForegroundWork
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.common.time.UnixTimeUtc
@@ -912,6 +914,7 @@ val appModule = module {
                 get<FeedPreferences>().reset()
                 get<DeveloperPreferences>().reload()
                 get<PhotoBackupEntry>().onPostAuthenticated()
+                get<NotificationService>().registerCurrentToken()
                 get<PhotobasePreferences>().reset()
                 // Contact Book: re-seed prefs + reload the contact list for the new
                 // identity (singletons survive logout — clear stale in-memory state).
@@ -1262,6 +1265,8 @@ val appModule = module {
         )
     }
 
+    single { DeferredForegroundWork() }
+    single { VisibleWatchdog(getOrNull()) }
     viewModelOf(::AppViewModel)
     viewModelOf(::AppLoadingViewModel)
     viewModel { CallViewModel(get<CallService>()) }
@@ -1838,7 +1843,10 @@ private fun Scope.photoBackupController(): PhotoBackupController {
         )
     }
     val configFile = PhotobaseConfigFile(get())
-    val controller = PhotoBackupController(run, settings, BackupPushSchedule(get(), get(), now), configFile, results, platform?.triggers, scope)
+    val controller = PhotoBackupController(
+        run, settings, BackupPushSchedule(get(), get(), now), configFile, results, platform?.triggers, scope,
+        foregroundRunDelay = 10.seconds,
+    )
     // A sign-in again brings the key in a later grant read, after the foreground run already paused for it.
     scope.launch {
         ZkKeyStore.lockedDrives.map { PhotobaseProtocol.DriveAlias in it }.distinctUntilChanged().drop(1)

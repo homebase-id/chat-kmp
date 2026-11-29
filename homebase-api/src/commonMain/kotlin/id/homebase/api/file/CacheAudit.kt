@@ -108,14 +108,16 @@ object CacheAudit {
         /** Bytes in [Entry.foreign] entries: non-owned directories and all loose files (never swept). */
         val foreignBytes: Long,
         val totalBytes: Long,
+        /** False when directories weren't sized: every byte count above leaves them out. */
+        val measured: Boolean = true,
     )
 
     /**
      * Enumerate the immediate children of [cacheDirPath], recursively sizing
-     * each. Never throws — a missing cache directory yields an empty report, and
-     * a per-entry failure is logged and skipped.
+     * each unless [measureSizes] is false (directories then report 0 bytes). Never throws — a missing cache
+     * directory yields an empty report, and a per-entry failure is logged and skipped.
      */
-    fun audit(cacheDirPath: String, fileSystem: FileSystem = systemFileSystem): Report {
+    fun audit(cacheDirPath: String, fileSystem: FileSystem = systemFileSystem, measureSizes: Boolean = true): Report {
         val dir = cacheDirPath.toPath()
         if (!fileSystem.exists(dir)) {
             return Report(cacheDirPath, emptyList(), 0L, 0L, 0L, 0L)
@@ -133,7 +135,7 @@ object CacheAudit {
             try {
                 val meta = fileSystem.metadata(child)
                 val isDir = meta.isDirectory
-                val size = if (isDir) fileSystem.directorySizeBytes(child) else (meta.size ?: 0L)
+                val size = if (!isDir) meta.size ?: 0L else if (measureSizes) fileSystem.directorySizeBytes(child) else 0L
                 val name = child.name
                 entries.add(
                     Entry(
@@ -172,35 +174,8 @@ object CacheAudit {
             untrackedBytes = untracked,
             foreignBytes = foreign,
             totalBytes = known + untracked + foreign,
+            measured = measureSizes,
         )
-    }
-
-    /** Emit [report] to the log under tag [TAG]. */
-    fun logReport(report: Report) {
-        Logger.i(tag = TAG) {
-            "cacheDir=${report.cacheDirPath} total=${report.totalBytes} " +
-                "known=${report.knownBytes} untracked=${report.untrackedBytes} " +
-                "foreign=${report.foreignBytes} " +
-                "entries=${report.entries.size}"
-        }
-        for (e in report.entries) {
-            val origin = when {
-                e.foreign -> "foreign"
-                e.known -> "tracked"
-                else -> "untracked"
-            }
-            val line = "  ${e.name}${if (e.isDirectory) "/" else ""} — ${e.sizeBytes} bytes " +
-                "[$origin: ${e.label}]"
-            // Untracked entries over the threshold are the ones worth chasing —
-            // log them at WARN so they stand out in an `adb logcat` capture.
-            // Tracked Coil caches and foreign dirs are never WARN-worthy
-            // here: we don't (and won't) sweep them.
-            if (!e.known && !e.foreign && e.sizeBytes >= LOUD_THRESHOLD_BYTES) {
-                Logger.w(tag = TAG) { line }
-            } else {
-                Logger.i(tag = TAG) { line }
-            }
-        }
     }
 
     /**
@@ -244,8 +219,4 @@ object CacheAudit {
 
     private const val TAG = "CacheAudit"
 
-    /** Untracked entries at or above this size are logged at WARN. */
-    // Delegates to the render/export boundary (#845): "large enough to be loud
-    // about" and "too large to render/cache" are deliberately the same number.
-    private val LOUD_THRESHOLD_BYTES = id.homebase.api.client.PayloadSizePolicy.RENDER_LIMIT_BYTES
 }

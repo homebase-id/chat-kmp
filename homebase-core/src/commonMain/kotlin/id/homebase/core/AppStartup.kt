@@ -1,6 +1,7 @@
 package id.homebase.core
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.file.StartupCacheSweep
 import id.homebase.api.sync.database.DatabaseDriverFactory
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.DriveSyncManager
@@ -8,12 +9,16 @@ import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.crash.CrashReporting
+import id.homebase.core.diagnostics.VisibleWatchdog
 import id.homebase.core.location.tracking.LocationTrackingCoordinator
 import id.homebase.core.logging.StartupLogger
 import id.homebase.core.notifications.NotificationService
+import id.homebase.core.startup.DeferredForegroundWork
 import id.homebase.core.util.PlatformInfo
 import chat_kmp.homebase_common.BuildConfig
 import id.homebase.core.di.allModules
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import org.koin.dsl.KoinAppDeclaration
 import org.koin.mp.KoinPlatformTools
 import kotlin.time.TimeSource
@@ -26,6 +31,8 @@ object AppStartup {
     private val database = DatabaseStartGate()
     private var started = false
     private val afterStart = mutableListOf<() -> Unit>()
+    private val processStartEpochMs = Clock.System.now().toEpochMilliseconds()
+    private var cacheSweepScheduled = false
 
     val isDatabaseOpen: Boolean get() = database.isOpen
 
@@ -73,9 +80,18 @@ object AppStartup {
         if (started) block() else afterStart += block
     }
 
-    // Ends headless mode where the OS starts processes without UI (Android, iOS); elsewhere it only builds AuthCC.
+    // Ends headless mode where the OS starts processes without UI (Android, iOS), and runs what only a foreground start needs.
     fun promoteToForeground() = whenDatabaseOpen {
-        KoinPlatformTools.defaultContext().get().get<AuthConnectionCoordinator>().promoteToForeground()
+        val koin = KoinPlatformTools.defaultContext().get()
+        koin.get<AuthConnectionCoordinator>().promoteToForeground()
+        // Before the first composition, so a freeze while opening is caught; AppViewModel keeps it in step after that.
+        koin.get<VisibleWatchdog>().onVisible()
+        if (!cacheSweepScheduled) {
+            cacheSweepScheduled = true
+            koin.get<DeferredForegroundWork>().after(5.seconds, "cache sweep") {
+                koin.get<StartupCacheSweep>().sweep(processStartEpochMs)
+            }
+        }
     }
 
     private fun opener(factory: DatabaseDriverFactory): suspend () -> Unit {

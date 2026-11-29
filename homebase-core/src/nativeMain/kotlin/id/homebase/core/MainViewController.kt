@@ -20,7 +20,6 @@ import androidx.compose.ui.window.ComposeUIViewController
 import chat_kmp.homebase_common.BuildConfig
 import co.touchlab.kermit.Logger
 import id.homebase.api.sync.database.DatabaseDriverFactory
-import id.homebase.core.diagnostics.MainThreadWatchdog
 import id.homebase.core.diagnostics.ProcessHeartbeat
 import id.homebase.core.diagnostics.installGpuTextDiagnostics
 import id.homebase.core.diagnostics.installIosMemoryDiagnostics
@@ -31,8 +30,10 @@ import id.homebase.core.logging.setErrorCollectionEnabled
 import id.homebase.core.logging.setupIOSCrashHandler
 import id.homebase.core.location.tracking.observeAppForeground
 import id.homebase.core.notifications.NotificationEntry
+import id.homebase.core.notifications.NotificationService
 import id.homebase.core.settings.UserPreferencesHelper
 import id.homebase.core.share.IncomingLinks
+import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import kotlinx.cinterop.ExperimentalForeignApi
 import androidx.compose.runtime.mutableStateOf
@@ -155,21 +156,18 @@ private fun initializeBeforeDatabase() {
     Logger.i(tag = "TextRendering") { "initializeApp() started" }
 
     val koinMark = kotlin.time.TimeSource.Monotonic.markNow()
-    AppStartup.startKoin()
+    // The heartbeat is the cross-process half of the watchdog (VisibleWatchdog): a freeze the user force-quits out of
+    // can only be reported by the NEXT launch, and the foreground flag keeps a routine OS suspension from looking like
+    // one (#1491).
+    val heartbeat = ProcessHeartbeat(Path(getLogDirectory(), "heartbeat"))
+    AppStartup.startKoin { modules(module { single { heartbeat } }) }
     Logger.i(tag = "TextRendering") { "Koin init: ${koinMark.elapsedNow().inWholeMilliseconds}ms" }
 
     // Configure Crashlytics based on user preference
     // Note: Koin must be initialized before accessing UserPreferences
     setErrorCollectionEnabled(UserPreferencesHelper.errorCollectionEnabled)
 
-    // Detect main-thread stalls and log them to homebase.log. On iOS the stack itself can't be
-    // captured from a background thread, but the "stalled for Nms" breadcrumb is still recorded.
-    // The heartbeat is the cross-process half: a freeze the user force-quits out of can only be
-    // reported by the NEXT launch, and the foreground flag is what keeps a routine OS suspension
-    // from looking like one (#1491).
-    val heartbeat = ProcessHeartbeat(Path(getLogDirectory(), "heartbeat"))
     observeAppForeground { heartbeat.setForeground(it) }
-    MainThreadWatchdog(heartbeat = heartbeat).start()
 
     // Memory context attached to a MainThreadWatchdog stall breadcrumb (see MemoryDiagnostics).
     installIosMemoryDiagnostics()
@@ -188,6 +186,8 @@ private fun initializeAfterDatabase(startMark: kotlin.time.TimeSource.Monotonic.
     protectedDataObserver = null
 
     id.homebase.core.calling.startAppleCallCoordinator()
+    // iOS still registers on background launches too; moving it to the foreground only is listed for later.
+    KoinPlatformTools.defaultContext().get().get<NotificationService>().registerCurrentToken()
 
     Logger.i(tag = "TextRendering") { "initializeApp() total: ${startMark.elapsedNow().inWholeMilliseconds}ms" }
 }

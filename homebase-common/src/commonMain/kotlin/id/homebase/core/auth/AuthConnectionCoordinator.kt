@@ -326,10 +326,8 @@ class AuthConnectionCoordinator(
                 lastAuthenticatedDrives = initialDrives
 
                 if (headless) {
-                    // Still kick the reconcile: a background wake's syncAll() may be the only
-                    // pass a drive activated on another device gets, and BackgroundSyncOrchestrator
-                    // awaits this job before syncing.
-                    scheduleRegistryReconcile(initialDrives)
+                    // No registry fetch on a background wake: a drive activated on another device is found on the
+                    // next foreground start (promoteToForeground reconciles).
                     Logger.i(tag = "AuthLifecycle") {
                         "AuthCC: Authenticated branch — mode=headless " +
                             "deferred=[onPostAuthenticated, connect, driveRegistry.start, loadProfile]"
@@ -970,14 +968,8 @@ class AuthConnectionCoordinator(
     }
 
     /**
-     * Wait for the in-flight [scheduleRegistryReconcile] to finish, so a caller that genuinely
-     * needs the server-authoritative drive set gets it.
-     *
-     * This is the seam that replaced blocking the whole connect sequence on the registry fetch.
-     * The distinction "is a user waiting on this?" cannot be made inside [onAuthStateChanged] —
-     * on Android [headless] is true for an ordinary launcher launch as well as an FCM wake, and
-     * is only corrected once [promoteToForeground] runs. The one component that knows
-     * unambiguously is the background sync itself, so it asks rather than being told.
+     * Wait for an in-flight [scheduleRegistryReconcile] to finish, so a sync sees a drive activated on another
+     * device. Only a foreground start reconciles: on a background wake there is nothing to wait for.
      */
     suspend fun awaitRegistryReconcile() {
         registryReconcileJob?.join()

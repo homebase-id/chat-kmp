@@ -7,9 +7,10 @@ import okio.FileSystem
 fun sweepViewOnceTemps(
     cacheDirPath: String,
     fileSystem: FileSystem = systemFileSystem,
+    olderThanEpochMs: Long? = null,
 ): Boolean {
     val scratchRoot = AppCacheDirs.scratchRoot(cacheDirPath)
-    val deleted = safeDeleteRecursively(scratchRoot, AppCacheDirs.VIEW_ONCE, fileSystem)
+    val deleted = safeDeleteRecursively(scratchRoot, AppCacheDirs.VIEW_ONCE, fileSystem, olderThanEpochMs)
     if (deleted) Logger.i(tag = "ViewOnceTemp") { "swept $scratchRoot/${AppCacheDirs.VIEW_ONCE} (cleartext view-once temps)" }
     return deleted
 }
