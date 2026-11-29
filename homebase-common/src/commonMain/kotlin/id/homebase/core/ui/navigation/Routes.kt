@@ -1,34 +1,41 @@
 package id.homebase.core.ui.navigation
 
+import kotlin.jvm.JvmField
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+/**
+ * Every `data object` route carries `@JvmField val Companion = this`. Navigation looks each route's serializer up
+ * by reflection, three times per destination while building the graph and again on every navigation, and
+ * kotlinx.serialization asks for a `Companion` field first: an object without one throws and catches
+ * NoSuchFieldException each time, with the deep Compose stack filled in. RouteSerializerLookupTest keeps it so.
+ */
 @Serializable
 sealed class Route {
 
     @Serializable
     @SerialName("app-loading")
-    data object AppLoading : Route()
+    data object AppLoading : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("login")
-    data object Login : Route()
+    data object Login : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("home")
-    data object Home : Route()
+    data object Home : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("settings")
-    data object Settings : Route()
+    data object Settings : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("profile-avatar-edit")
-    data object ProfileAvatarEdit : Route()
+    data object ProfileAvatarEdit : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("profile-card")
-    data object ProfileCard : Route()
+    data object ProfileCard : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("profile-card-editor")
@@ -36,11 +43,11 @@ sealed class Route {
 
     @Serializable
     @SerialName("create-conversation")
-    data object CreateConversation : Route()
+    data object CreateConversation : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("create-conversation-select-members")
-    data object CreateConversationSelectMembers : Route()
+    data object CreateConversationSelectMembers : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("create-conversation-group")
@@ -53,11 +60,11 @@ sealed class Route {
 
     @Serializable
     @SerialName("archived-conversations")
-    data object ArchivedConversations : Route()
+    data object ArchivedConversations : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("conversation")
-    data object ChatList : Route()
+    data object ChatList : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("conversation-settings")
@@ -81,95 +88,95 @@ sealed class Route {
 
     @Serializable
     @SerialName("examples")
-    data object Examples : Route()
+    data object Examples : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("notification-settings")
-    data object NotificationSettings : Route()
+    data object NotificationSettings : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("appearance-settings")
-    data object AppearanceSettings : Route()
+    data object AppearanceSettings : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("help")
-    data object Help : Route()
+    data object Help : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("developer-menu")
-    data object DeveloperMenu : Route()
+    data object DeveloperMenu : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("dev-scheduled-push-test")
-    data object DevScheduledPushTest : Route()
+    data object DevScheduledPushTest : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("dev-call-lab")
-    data object DevCallLab : Route()
+    data object DevCallLab : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("storage-settings")
-    data object StorageSettings : Route()
+    data object StorageSettings : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("account-settings")
-    data object AccountSettings : Route()
+    data object AccountSettings : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("media-settings")
-    data object MediaSettings : Route()
+    data object MediaSettings : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("keyboard-settings")
-    data object KeyboardSettings : Route()
+    data object KeyboardSettings : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("defragmenter")
-    data object Defragmenter : Route()
+    data object Defragmenter : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("email")
-    data object Email : Route()
+    data object Email : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("email-thunderbird")
-    data object EmailThunderbirdSetup : Route()
+    data object EmailThunderbirdSetup : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("email-secrets")
-    data object EmailSecrets : Route()
+    data object EmailSecrets : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("email-mode-switch")
-    data object EmailModeSwitch : Route()
+    data object EmailModeSwitch : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("vault")
-    data object Vault : Route()
+    data object Vault : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("webdrop")
-    data object WebDrop : Route()
+    data object WebDrop : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("filesync")
-    data object Filesync : Route()
+    data object Filesync : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("photobase")
-    data object Photobase : Route()
+    data object Photobase : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("photo-backup-keep-open")
-    data object PhotoBackupKeepOpen : Route()
+    data object PhotoBackupKeepOpen : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("photo-backup-status")
-    data object PhotoBackupStatus : Route()
+    data object PhotoBackupStatus : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("photo-library")
-    data object PhotoLibrary : Route()
+    data object PhotoLibrary : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("photo-gallery")
@@ -178,15 +185,15 @@ sealed class Route {
     // Not a tab: pushed over the screen that needs Filesync, and pops back to it once set up.
     @Serializable
     @SerialName("filesync-setup")
-    data object FilesyncSetup : Route()
+    data object FilesyncSetup : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("filesync-trash")
-    data object FilesyncTrash : Route()
+    data object FilesyncTrash : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("filesync-recent")
-    data object FilesyncRecent : Route()
+    data object FilesyncRecent : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("opened-file")
@@ -205,7 +212,7 @@ sealed class Route {
 
     @Serializable
     @SerialName("contactbook")
-    data object ContactBook : Route()
+    data object ContactBook : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("contactbook-detail")
@@ -220,7 +227,7 @@ sealed class Route {
     /** Contacts that qualify for one of this app's circles but are not in it yet. */
     @Serializable
     @SerialName("contactbook-enrollment-candidates")
-    data object EnrollmentCandidates : Route()
+    data object EnrollmentCandidates : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("contactbook-add")
@@ -231,7 +238,7 @@ sealed class Route {
 
     @Serializable
     @SerialName("feed")
-    data object Feed : Route()
+    data object Feed : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("post_detail")
@@ -239,15 +246,15 @@ sealed class Route {
 
     @Serializable
     @SerialName("post_compose")
-    data object PostCompose : Route()
+    data object PostCompose : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("feed_following")
-    data object Following : Route()
+    data object Following : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("moments")
-    data object Moments : Route()
+    data object Moments : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("moment-detail")
@@ -272,19 +279,19 @@ sealed class Route {
 
     @Serializable
     @SerialName("moment-compose")
-    data object MomentCompose : Route()
+    data object MomentCompose : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("moment-audience")
-    data object MomentAudience : Route()
+    data object MomentAudience : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("create-moment-group")
-    data object CreateMomentGroup : Route()
+    data object CreateMomentGroup : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("apps-settings")
-    data object AppsSettings : Route()
+    data object AppsSettings : Route() { @JvmField val Companion = this }
 
     /** [page] names an `AppsPage` in homebase-core. */
     @Serializable
@@ -293,11 +300,11 @@ sealed class Route {
 
     @Serializable
     @SerialName("location")
-    data object Location : Route()
+    data object Location : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("location-history")
-    data object LocationHistory : Route()
+    data object LocationHistory : Route() { @JvmField val Companion = this }
 
     /** Read-only history viewer for a contact's emergency-retrieved location data
      *  (memory-only store; see EmergencyLocateStore). */
@@ -307,7 +314,7 @@ sealed class Route {
 
     @Serializable
     @SerialName("location-live")
-    data object LocationLive : Route()
+    data object LocationLive : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("location-find-device")
@@ -325,23 +332,23 @@ sealed class Route {
      *  contacts — replaces the old owner-console browser deep link. */
     @Serializable
     @SerialName("location-emergency-contact-add")
-    data object LocationEmergencyContactAdd : Route()
+    data object LocationEmergencyContactAdd : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("location-emergency")
-    data object LocationEmergency : Route()
+    data object LocationEmergency : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("location-history-overview")
-    data object LocationHistoryOverview : Route()
+    data object LocationHistoryOverview : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("location-live-sharing")
-    data object LocationLiveSharing : Route()
+    data object LocationLiveSharing : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("location-settings")
-    data object LocationSettings : Route()
+    data object LocationSettings : Route() { @JvmField val Companion = this }
 
     @Serializable
     @SerialName("crop")
