@@ -147,6 +147,8 @@ class DriveSyncManager(
                                 "drive ${event.driveId} denied (403) — unmounting for this session"
                             }
                             scope.launch { unmountDrive(event.driveId) }
+                            // As the socket's 403: the extend-permissions dialog checks the grants again.
+                            scope.launch { eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)")) }
                         }
                     }
                     // Our own reconnect runs syncAll already.

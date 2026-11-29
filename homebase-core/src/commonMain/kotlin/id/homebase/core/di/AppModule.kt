@@ -258,6 +258,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainViewModel
+import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptViewModel
 import id.homebase.photobase.backup.BackupDrive
 import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.api.client.drives.isMissingDriveKey
@@ -769,6 +770,7 @@ val appModule = module {
         scoped { MomentCreateFlowState() }
         viewModelOf(::MomentComposeViewModel)
         viewModelOf(::PhotosSignInAgainViewModel)
+        viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::MomentAudienceViewModel)
     }
 

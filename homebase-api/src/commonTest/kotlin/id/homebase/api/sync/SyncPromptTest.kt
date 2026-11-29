@@ -1,0 +1,45 @@
+package id.homebase.api.sync
+
+import id.homebase.api.client.FailureKind
+import id.homebase.api.common.OdinId
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.uuid.Uuid
+
+class SyncPromptTest {
+    private fun statuses(vararg states: DriveState, owner: OdinId? = null) =
+        states.associate { state -> Uuid.random().let { it to DriveStatus(it, "Drive", state, owner) } }
+
+    private fun failed(reason: FailureKind) = DriveState.Failed("failed", reason)
+
+    @Test
+    fun anExpiredSessionOrAMissingKeyAsksToSignInAgain() {
+        assertEquals(SyncPrompt.SignInAgain, syncPrompt(statuses(failed(FailureKind.SessionExpired), DriveState.Completed())))
+        assertEquals(SyncPrompt.SignInAgain, syncPrompt(statuses(failed(FailureKind.NoDriveKey))))
+    }
+
+    @Test
+    fun aFailedLocalWriteAsksToFreeUpSpace() {
+        assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(statuses(failed(FailureKind.LocalDatabase), DriveState.Completed())))
+    }
+
+    @Test
+    fun manyDrivesFailingAskOnceAndSigningInComesFirst() {
+        val all = statuses(failed(FailureKind.LocalDatabase), failed(FailureKind.SessionExpired), failed(FailureKind.NoDriveKey))
+        assertEquals(SyncPrompt.SignInAgain, syncPrompt(all))
+    }
+
+    @Test
+    fun whatClearsUpByItselfOrNoOneCanFixAsksNothing() {
+        val kinds = listOf(FailureKind.Network, FailureKind.Server, FailureKind.PermissionDenied, FailureKind.StorageFull, FailureKind.Other)
+        for (kind in kinds) assertNull(syncPrompt(statuses(failed(kind))), "$kind")
+        assertNull(syncPrompt(statuses(DriveState.Completed(), DriveState.Synchronizing(), DriveState.Initialized)))
+        assertNull(syncPrompt(emptyMap()))
+    }
+
+    @Test
+    fun aPeerOwnersDriveAsksNothing() {
+        assertNull(syncPrompt(statuses(failed(FailureKind.SessionExpired), failed(FailureKind.LocalDatabase), owner = OdinId("frodo.dotyou.cloud"))))
+    }
+}

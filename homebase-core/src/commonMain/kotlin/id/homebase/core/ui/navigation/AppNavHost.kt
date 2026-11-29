@@ -267,6 +267,7 @@ import id.homebase.core.ui.screens.vault.note.VaultNoteEditorScreen
 import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import id.homebase.core.ui.screens.vault.onboarding.VaultOnboardingScreen
 import id.homebase.core.ui.screens.storage.StorageFullHost
+import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
 import id.homebase.core.ui.screens.storage.StorageSettingsScreen
 import id.homebase.core.ui.screens.widget.RichTextExample
 import id.homebase.core.vault.VaultPreferences
@@ -1526,7 +1527,7 @@ fun AppNavHost(
                                         } else {
                                             navController.navigate(Route.AccountSettings)
                                         }
-                                    }) {
+                                    }) { DriveSyncPromptHost {
                                         ConversationListScreen(
                                             viewModel = conversationListViewModel,
                                             archivedConversationsViewModel = koinViewModel(),
@@ -1623,7 +1624,7 @@ fun AppNavHost(
                                                 )
                                             },
                                         )
-                                    }
+                                    } }
                                 }
                             }
 

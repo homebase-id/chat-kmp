@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import id.homebase.core.auth.BrowserLauncher
 import id.homebase.core.privatedrive.PrivateDriveOptIn
@@ -103,9 +104,28 @@ private fun MakePrivateBanner(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun SignInAgainBanner(title: String, body: String, blocked: Boolean, onSignIn: () -> Unit) {
+internal fun SignInAgainBanner(title: String, body: String, blocked: Boolean, onSignIn: () -> Unit, modifier: Modifier = Modifier) {
+    PromptBanner(
+        modifier = modifier,
+        icon = Icons.Outlined.Lock,
+        title = title,
+        body = body,
+        action = stringResource(if (blocked) MR.string.sign_in_again_continue else MR.string.sign_in_again_button),
+        onAction = onSignIn,
+    )
+}
+
+@Composable
+internal fun PromptBanner(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    action: String,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         shape = MaterialTheme.shapes.medium,
@@ -115,14 +135,12 @@ internal fun SignInAgainBanner(title: String, body: String, blocked: Boolean, on
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(imageVector = Icons.Outlined.Lock, contentDescription = null)
+            Icon(imageVector = icon, contentDescription = null)
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, style = MaterialTheme.typography.titleSmall)
                 Text(text = body, style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(onClick = onSignIn) {
-                Text(stringResource(if (blocked) MR.string.sign_in_again_continue else MR.string.sign_in_again_button))
-            }
+            TextButton(onClick = onAction) { Text(action) }
         }
     }
 }
