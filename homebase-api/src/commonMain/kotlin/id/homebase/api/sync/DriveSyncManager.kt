@@ -525,8 +525,8 @@ class DriveSyncManager(
 
     /**
      * Removes a drive from active sync for the current session. Does NOT modify [DriveRegistry] —
-     * the drive will be attempted again on the next app startup. Use this for session-level
-     * permission failures (403) so the sync indicator clears without altering user configuration.
+     * the drive is mounted again once its grant is back, or on the next app startup. Use this for
+     * session-level permission failures (403) so the sync indicator clears without altering user configuration.
      */
     suspend fun unmountDrive(driveId: Uuid) {
         val sync = driveSyncsMutex.withLock {

@@ -59,8 +59,14 @@ class GrantReconcileTest {
     fun aGrantedOrMandatoryDriveA403UnmountedIsMountedAgain() {
         val chatDrive = labeled(chat)
         val vault = labeled(granted1)
-        val remount = drivesToRemount(listOf(chatDrive, labeled(contacts)), listOf(vault), active = setOf(contacts), granted = setOf(norm(granted1)))
+        val remount = drivesToRemount(listOf(chatDrive, labeled(contacts)), listOf(vault), active = setOf(contacts), granted = setOf(norm(chat), norm(granted1)))
         assertEquals(listOf(chatDrive, vault), remount)
+    }
+
+    @Test
+    fun aMandatoryDriveStillWithoutItsGrantStaysOut() {
+        // Mounted again, it would only 403 and open the dialog once more.
+        assertTrue(drivesToRemount(listOf(labeled(chat)), emptyList(), active = emptySet(), granted = setOf(norm(granted1))).isEmpty())
     }
 
     @Test

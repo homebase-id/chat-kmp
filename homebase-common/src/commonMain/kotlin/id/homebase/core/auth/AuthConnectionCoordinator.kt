@@ -910,11 +910,10 @@ class AuthConnectionCoordinator(
     }
 
     /**
-     * Resolve read grants in the background and prune any *live* optional drive we've lost the
-     * grant for. Never gates startup. Cancel-and-relaunch so a foreground reopen after a
-     * dead-network cold start retries with a fresh fetch. Pruning uses [unmountDrive] with
-     * `persist = false` — it stops DriveSync + rebuilds the WS subscription filtered, but leaves the
-     * persisted DriveRegistry intact (the drive re-mounts on a later startup if the grant returns).
+     * Resolve read grants in the background, prune any *live* optional drive we've lost the grant for,
+     * and mount again any own drive that has its grant back. Never gates startup. Cancel-and-relaunch so
+     * a foreground reopen after a dead-network cold start retries with a fresh fetch. Both use
+     * `persist = false`: the persisted DriveRegistry stays as it is.
      */
     private fun scheduleGrantReconcile() {
         grantReconcileJob?.cancel()
@@ -931,9 +930,16 @@ class AuthConnectionCoordinator(
                 unmountDrive(driveId, persist = false)
             }
             // A 403 unmounts a drive for the session; granting it again in the owner console brings it back here.
-            for (drive in drivesToRemount(mandatorySyncDrives, driveRegistry.loadDrives(), active, granted)) {
+            val remount = drivesToRemount(mandatorySyncDrives, driveRegistry.loadDrives(), active, granted)
+            for (drive in remount) {
+                // Turned off while this ran: the registry is the user's word.
+                if (drive !in mandatorySyncDrives && !driveRegistry.hasDrive(drive.drive.alias)) continue
                 Logger.i(tag = "AuthLifecycle") { "AuthCC: read grant back — mounting ${drive.label} (${drive.drive.alias}) again" }
                 mountDrive(drive, persist = false)
+            }
+            // The socket leaves out a drive its handshake 403'd until a new socket starts, even one still mounted.
+            if (remount.isEmpty() && wsClient?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
+                refreshWsSubscription.trigger()
             }
         }
     }
@@ -1062,8 +1068,8 @@ internal fun drivesToRemount(
     active: Set<Uuid>,
     granted: Set<String>,
 ): List<LabeledDrive> =
-    (mandatory + registered.filter { it.ownerOdinId == null && normalizeDriveId(it.drive.alias.toString()) in granted })
-        .filter { it.drive.alias !in active }
+    (mandatory + registered.filter { it.ownerOdinId == null })
+        .filter { it.drive.alias !in active && normalizeDriveId(it.drive.alias.toString()) in granted }
         .distinctBy { it.drive.alias }
 
 /**

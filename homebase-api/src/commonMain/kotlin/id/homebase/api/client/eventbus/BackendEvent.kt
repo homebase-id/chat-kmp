@@ -29,7 +29,7 @@ sealed interface BackendEvent {
             val errorMessage: String,
             val reason: FailureKind = FailureKind.Other,
         ) : DriveResult
-        /** Server returned 403 Forbidden — drive is unmounted for this session; no retry. */
+        /** Server returned 403 Forbidden — drive is unmounted until its grant is back; no retry. */
         data object PermissionDenied : DriveResult
     }
 
