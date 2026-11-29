@@ -2,7 +2,6 @@ package id.homebase.core.notifications
 
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.notifications.PushNotificationApi
 import id.homebase.api.common.OdinId
@@ -13,18 +12,15 @@ import id.homebase.core.settings.UserPreferences
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
-import io.ktor.client.request.HttpRequestData
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -41,24 +37,29 @@ class NotificationServiceRegistrationTest {
         override suspend fun deletePushToken() = Unit
     }
 
+    private class Process(val service: NotificationService, val backend: FixedTokenBackend, val scope: CoroutineScope)
+
     private val subscribes = AtomicInteger()
     private val prefs = UserPreferences(InMemorySettings())
-    private val scopes = mutableListOf<CoroutineScope>()
+    private val processes = mutableListOf<Process>()
 
     @AfterTest
-    fun cancel() = scopes.forEach { it.coroutineContext[Job]?.cancel() }
+    fun endProcesses() = processes.forEach { it.scope.cancel() }
 
-    private suspend fun kotlinx.coroutines.test.TestScope.service(authState: YouAuthState = YouAuthState.Unauthenticated): Pair<NotificationService, FixedTokenBackend> {
-        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job()).also { scopes += it }
-        val httpClient = HttpClient(MockEngine { request -> record(request); respondOk() })
+    private suspend fun TestScope.process(authState: YouAuthState = YouAuthState.Unauthenticated): Process {
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val httpClient = HttpClient(MockEngine { request ->
+            if (request.url.encodedPath.contains("/push/subscribe")) subscribes.incrementAndGet()
+            respondOk()
+        })
         val credentials = CredentialsManager().apply {
             setActiveCredentials(ApiCredentials.create(OdinId("frodo.test"), "token", SecureByteArray(ByteArray(16) { 1 })))
         }
         val backend = FixedTokenBackend()
-        return NotificationService(
+        val service = NotificationService(
             api = PushNotificationApi(httpClient, credentials),
             scope = scope,
-            contactInfo = allocateWithoutConstructor(),
+            contactInfo = unusedContactInfo(),
             userPreferences = prefs,
             credentialsManager = credentials,
             pendingNotificationTap = PendingNotificationTap(scope = scope),
@@ -68,62 +69,64 @@ class NotificationServiceRegistrationTest {
             replacedSignIns = emptyFlow(),
             httpClient = httpClient,
             hasPush = true,
-        ) to backend
+        )
+        return Process(service, backend, scope).also { processes += it }
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    private fun record(request: HttpRequestData) {
-        subscribes.incrementAndGet()
+    private suspend fun Process.sends(): Int {
+        service.awaitRegistrations()
+        return subscribes.get()
     }
 
-    // The request goes out on a real IO thread: wait for an expected count, then a little longer for one that shouldn't come.
-    private suspend fun sends(expected: Int): Int = withContext(Dispatchers.Default) {
-        withTimeout(5_000) { while (subscribes.get() < expected) delay(10) }
-        delay(200)
-        subscribes.get()
+    private fun Process.end() = scope.cancel()
+
+    @Test
+    fun withinAProcessOnlyAChangeGoesToTheServer() = runTest {
+        val p = process()
+
+        p.backend.listener!!.onNewToken("fcm-token")
+        assertEquals(1, p.sends(), "a new token registers")
+        p.backend.listener!!.onNewToken("fcm-token")
+        p.service.onVoipToken("voip")
+        p.service.onVoipToken("voip")
+        assertEquals(2, p.sends(), "only the VoIP token's arrival was a change")
+        p.service.registerCurrentToken()
+        assertEquals(2, p.sends(), "the foreground refresh doesn't repeat what this process sent")
     }
 
     @Test
-    fun aTokenReportedAgainUnchangedStaysOffTheNetworkButTheForegroundSessionRefreshesIt() = runTest {
-        val (service, backend) = service()
+    fun aNewProcessKeepsTheVoipTokenUntilPushKitReplaysItAndRefreshesOnce() = runTest {
+        val first = process()
+        first.service.onVoipToken("voip")
+        assertEquals(1, first.sends())
+        first.end()
 
-        backend.listener!!.onNewToken("fcm-token")
-        assertEquals(1, sends(1), "a new token registers")
-        backend.listener!!.onNewToken("fcm-token")
-        service.onVoipToken("voip")
-        service.onVoipToken("voip")
-        assertEquals(2, sends(2), "only the VoIP token's arrival was a change")
-        service.registerCurrentToken()
-        assertEquals(3, sends(3), "the foreground session refreshes it anyway")
+        val next = process()
+        next.backend.listener!!.onNewToken("fcm-token")
+        assertEquals(1, next.sends(), "the unchanged FCM report before PushKit's replay sends nothing")
+        next.service.registerCurrentToken()
+        assertEquals(2, next.sends(), "the foreground session refreshes it once per process")
     }
 
     @Test
-    fun afterARestartTheStoredVoipTokenStandsUntilPushKitReplaysIt() = runTest {
-        val (first, firstBackend) = service()
-        first.onVoipToken("voip")
-        assertEquals(1, sends(1))
-
-        val (_, backend) = service() // a new process: no VoIP token in memory yet
-        backend.listener!!.onNewToken("fcm-token")
-
-        assertEquals(1, sends(1), "the unchanged FCM report before PushKit's replay sends nothing")
-    }
-
-    @Test
-    fun aSignedInStartRegistersOnlyWhenTheTokenChangedSinceTheLastAcceptedOne() = runTest {
+    fun aSignedInStartRegistersOnlyWhenTheSubscriptionChanged() = runTest {
         val signedIn = YouAuthState.Authenticated(OdinId("frodo.test"), "token", "secret")
-        service(signedIn)
-        assertEquals(1, sends(1), "nothing stored yet: the start registers")
+        val first = process(signedIn)
+        assertEquals(1, first.sends(), "nothing stored yet: the start registers")
+        first.end()
 
-        service(signedIn)
-        assertEquals(1, sends(1), "the same token at the next start stays off the network")
+        assertEquals(1, process(signedIn).sends(), "the same subscription at the next start stays off the network")
     }
 
-    private fun allocateWithoutConstructor(): ContactInfoGateway {
-        val unsafeClass = Class.forName("sun.misc.Unsafe")
-        val field = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }
-        val unsafe = field.get(null)
-        return unsafeClass.getMethod("allocateInstance", Class::class.java)
-            .invoke(unsafe, ContactInfoGateway::class.java) as ContactInfoGateway
+    @Test
+    fun afterUnsubscribingTheSameTokenRegistersAgain() = runTest {
+        val p = process()
+        p.backend.listener!!.onNewToken("fcm-token")
+        assertEquals(1, p.sends())
+
+        p.service.deleteToken()
+        p.backend.listener!!.onNewToken("fcm-token")
+
+        assertEquals(2, p.sends())
     }
 }

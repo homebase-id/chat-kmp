@@ -42,11 +42,13 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -236,11 +238,17 @@ class NotificationService(
     private val hasPush: Boolean = !isDesktop(),
 ) : AppNavigator {
 
+    // One registration at a time, check to store, so what is stored is what the server last applied.
+    private val registering = Mutex()
+    @kotlin.concurrent.Volatile
+    private var acceptedThisProcess: String? = null
+    private val registrationsRunning = MutableStateFlow(0)
+
     private val pushHandover = object : PushHandoverSteps {
         override val hasPush = this@NotificationService.hasPush
         override suspend fun pushToken() = getToken()
-        override suspend fun subscribeCurrent(token: String) = registerTokenSuspend(token)
-        override suspend fun unsubscribeCurrent() = api.unsubscribe()
+        override suspend fun subscribeCurrent(token: String) = registerTokenSuspend(token, Send.Always)
+        override suspend fun unsubscribeCurrent() = unsubscribe()
         override suspend fun unsubscribeReplaced(replaced: ApiCredentials) {
             try {
                 PushNotificationApi(httpClient, credentialsFor(replaced)).unsubscribe()
@@ -341,7 +349,7 @@ class NotificationService(
         notificationBackend.addListener(object : NotificationListener {
             override fun onNewToken(token: String) {
                 Logger.i(tag = "NotificationService") { "New push token: $token" }
-                registerToken(token, onlyIfChanged = true)
+                registerToken(token, Send.IfChanged)
             }
 
             override fun onPushNotificationWithPayloadData(
@@ -375,18 +383,15 @@ class NotificationService(
 
         notificationBackend.setLogger { message -> Logger.d(tag = "KMPNotifier") { message } }
         // A token that changed while nothing listened (iOS before the first unlock) isn't replayed: compare, locally.
-        if (hasPush) scope.launch {
-            if (authState.first { it !is YouAuthState.Initializing } !is YouAuthState.Authenticated) return@launch
-            getToken()?.let { registerToken(it, onlyIfChanged = true) }
+        if (hasPush) launchRegistration {
+            if (awaitAuthRestored(authState, 10.seconds) !is YouAuthState.Authenticated) return@launchRegistration
+            getToken()?.let { registerToken(it, Send.IfChanged) }
         }
     }
 
-    /**
-     * Tells the server the current token once per signed-in foreground session, even unchanged: the server may have
-     * lost it. Everything else registers only a change ([registerToken]'s onlyIfChanged).
-     */
+    /** Once per process, from the foreground session, even unchanged: the server may have lost it. */
     fun registerCurrentToken() {
-        scope.launch { getToken()?.let { registerToken(it, onlyIfChanged = false) } }
+        launchRegistration { getToken()?.let { registerToken(it, Send.UnlessDoneThisProcess) } }
     }
 
     @kotlin.concurrent.Volatile
@@ -395,9 +400,8 @@ class NotificationService(
     /** PushKit token from iOS; re-registers the subscription so the server learns it next to the FCM token. */
     fun onVoipToken(token: String) {
         voipToken = token
-        userPreferences.pushVoipToken = token
         Logger.i(tag = "NotificationService") { "VoIP token received (${token.length} chars)" }
-        scope.launch { getToken()?.let { registerToken(it, onlyIfChanged = true) } }
+        launchRegistration { getToken()?.let { registerToken(it, Send.IfChanged) } }
     }
 
     /**
@@ -406,7 +410,7 @@ class NotificationService(
      */
     fun onNewFcmToken(token: String) {
         Logger.i(tag = "NotificationService") { "New push token (from FCM service): $token" }
-        registerToken(token, onlyIfChanged = true)
+        registerToken(token, Send.IfChanged)
     }
 
     /**
@@ -421,9 +425,9 @@ class NotificationService(
         handleIncomingPayload(data)
     }
 
-    // iOS reports its tokens on every start (PushKit, Firebase's delegate): onlyIfChanged keeps that off the network.
-    private fun registerToken(token: String, onlyIfChanged: Boolean) {
-        scope.launch {
+    // iOS reports its tokens on every start (PushKit, Firebase's delegate): only a change goes to the server.
+    private fun registerToken(token: String, send: Send) {
+        launchRegistration {
             val maxAttempts = 5
             var attempt = 0
             while (attempt < maxAttempts) {
@@ -431,11 +435,11 @@ class NotificationService(
                     Logger.i(tag = "NotificationService") {
                         "Not authenticated — skipping token registration"
                     }
-                    return@launch
+                    return@launchRegistration
                 }
                 try {
-                    registerTokenSuspend(token, onlyIfChanged)
-                    return@launch
+                    registerTokenSuspend(token, send)
+                    return@launchRegistration
                 } catch (e: Exception) {
                     attempt++
                     Logger.e(tag = "NotificationService") {
@@ -456,36 +460,50 @@ class NotificationService(
         }
     }
 
-    private val registering = Mutex()
-    @kotlin.concurrent.Volatile
-    private var sending: String? = null
+    private enum class Send { IfChanged, UnlessDoneThisProcess, Always }
 
-    private suspend fun registerTokenSuspend(reported: String, onlyIfChanged: Boolean = false) {
-        // A report can predate a rotation, or a retry can outlive one: always send the token that is current now.
+    private fun launchRegistration(block: suspend () -> Unit) {
+        registrationsRunning.update { it + 1 }
+        scope.launch {
+            try {
+                block()
+            } finally {
+                registrationsRunning.update { it - 1 }
+            }
+        }
+    }
+
+    internal suspend fun awaitRegistrations() {
+        registrationsRunning.first { it == 0 }
+    }
+
+    private suspend fun registerTokenSuspend(reported: String, send: Send = Send.Always): Unit = registering.withLock {
+        // A report can predate a rotation, or a retry outlive one: send the token that is current now.
         val token = getToken() ?: reported
         val platformName = Platform.osName
         val friendlyName = "${Platform.osName} | ${Platform.osVersion}"
         val identity = credentialsManager.getActiveCredentials()?.domain
-        // PushKit replays the VoIP token a while after start: until it does, the last one stands, never none.
-        val voip = voipToken ?: userPreferences.pushVoipToken
+        // PushKit replays the VoIP token a while after start: until then the one registered with this FCM token
+        // stands (a restored backup has a new FCM token, so never another phone's).
+        val voip = voipToken ?: userPreferences.pushVoipToken?.takeIf { it.substringBefore('|') == token }?.substringAfter('|')
         val subscription = "$identity|$token|$voip|$friendlyName"
-        // A send under way with the same subscription counts as done: PushKit and Firebase report at the same moment.
-        val skip = registering.withLock {
-            val known = userPreferences.pushSubscription == subscription || sending == subscription
-            if (!(onlyIfChanged && known)) sending = subscription
-            onlyIfChanged && known
+        when (send) {
+            Send.IfChanged -> if (subscription == userPreferences.pushSubscription) return@withLock
+            Send.UnlessDoneThisProcess -> if (subscription == acceptedThisProcess) return@withLock
+            Send.Always -> Unit
         }
-        if (skip) return
-        try {
-            Logger.i(tag = "NotificationService") {
-                "Registering token with server... ($friendlyName, voip=${voip != null})"
-            }
-            api.subscribe(deviceToken = token, devicePlatform = platformName, friendlyName = friendlyName, voipDeviceToken = voip)
-            registering.withLock { userPreferences.pushSubscription = subscription }
-            Logger.i(tag = "NotificationService") { "Token registered successfully" }
-        } finally {
-            registering.withLock { if (sending == subscription) sending = null }
-        }
+        Logger.i(tag = "NotificationService") { "Registering token with server... ($friendlyName, voip=${voip != null})" }
+        api.subscribe(deviceToken = token, devicePlatform = platformName, friendlyName = friendlyName, voipDeviceToken = voip)
+        userPreferences.pushSubscription = subscription
+        if (voip != null) userPreferences.pushVoipToken = "$token|$voip"
+        acceptedThisProcess = subscription
+        Logger.i(tag = "NotificationService") { "Token registered successfully" }
+    }
+
+    private suspend fun unsubscribe() = registering.withLock {
+        api.unsubscribe()
+        userPreferences.pushSubscription = null
+        acceptedThisProcess = null
     }
 
     /** Parses the raw payload data map and creates a local notification display. */
@@ -872,7 +890,7 @@ class NotificationService(
                 "Subscription verification: TOKEN_MISMATCH — re-registering local token"
             }
             try {
-                registerTokenSuspend(localToken)
+                registerTokenSuspend(localToken, Send.Always)
                 val updatedLocal = getToken()
                 val updated = api.getSubscription()
                 val healedStatus = checkSubscription(updated, updatedLocal)
@@ -920,7 +938,7 @@ class NotificationService(
     suspend fun deleteToken() {
         try {
             Logger.i(tag = "NotificationService") { "Unsubscribing token..." }
-            api.unsubscribe()
+            unsubscribe()
             notificationBackend.deletePushToken()
             Logger.i(tag = "NotificationService") { "Token deleted and unsubscribed" }
         } catch (e: Exception) {
@@ -935,13 +953,13 @@ class NotificationService(
     suspend fun reRegister(): Result<String?> {
         return try {
             Logger.i(tag = "NotificationService") { "Re-registering: unsubscribing old token..." }
-            api.unsubscribe()
+            unsubscribe()
             notificationBackend.deletePushToken()
 
             Logger.i(tag = "NotificationService") { "Re-registering: fetching new token..." }
             val newToken = notificationBackend.getPushToken()
             if (newToken != null) {
-                registerTokenSuspend(newToken)
+                registerTokenSuspend(newToken, Send.Always)
             }
             Result.success(newToken)
         } catch (e: Exception) {
