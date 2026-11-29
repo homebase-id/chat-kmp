@@ -80,7 +80,7 @@ class DriveSyncManager(
 
     private val _deniedDrives = MutableStateFlow<Map<Uuid, String>>(emptyMap())
 
-    /** Own drives a 403 unmounted this session, by id with their labels, until mounted again or unmounted on purpose. */
+    /** Own drives unmounted this session for a missing grant, by id with their labels: until mounted again, unmounted on purpose, or [stop]. */
     val deniedDrives: StateFlow<Map<Uuid, String>> = _deniedDrives.asStateFlow()
 
     val syncState: StateFlow<SyncState> = _driveStatuses
@@ -151,15 +151,9 @@ class DriveSyncManager(
                             Logger.w(tag = "DriveSync") {
                                 "drive ${event.driveId} denied (403) — unmounting for this session"
                             }
-                            // A peer owner's 403 says nothing about this app's grants.
-                            val own = _driveStatuses.value[event.driveId]?.takeUnless { it.isRemote }
                             scope.launch {
-                                unmountDrive(event.driveId)
-                                if (own != null) {
-                                    _deniedDrives.update { it + (event.driveId to own.label) }
-                                    // As the socket's 403: the extend-permissions dialog checks the grants again.
-                                    eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)"))
-                                }
+                                // As the socket's 403: the extend-permissions dialog checks the grants again.
+                                if (denyDrive(event.driveId)) eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)"))
                             }
                         }
                     }
@@ -440,12 +434,12 @@ class DriveSyncManager(
         val old = driveSyncsMutex.withLock {
             val snapshot = driveSyncs
             driveSyncs = emptyMap()
+            _deniedDrives.value = emptyMap()
             snapshot
         }
 
         old.values.forEach { it.close() }
         _driveStatuses.update { emptyMap() }
-        _deniedDrives.value = emptyMap()
     }
 
     /**
@@ -516,6 +510,7 @@ class DriveSyncManager(
                 return false
             }
             driveSyncs = driveSyncs + (driveId to newSync)
+            _deniedDrives.update { it - driveId }
             Logger.i(tag = "DriveSync") {
                 "mountDrive($driveId, $label) registered " +
                     "(driveSyncs.size=$sizeBefore -> ${sizeBefore + 1}, freshLogin=$freshLogin, isRunning=$_isRunning)"
@@ -526,8 +521,6 @@ class DriveSyncManager(
             it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId))
         }
 
-        _deniedDrives.update { it - driveId }
-
         // Defer the network kick if the manager isn't running yet — start()'s
         // catch-up loop will pick it up when isRunning flips true.
         if (_isRunning) sync.sync()
@@ -536,20 +529,33 @@ class DriveSyncManager(
 
     /**
      * Removes a drive from active sync for the current session. Does NOT modify [DriveRegistry] —
-     * a 403'd drive is in [deniedDrives] until the owner console's return finds its grant back, or the next app startup. Use this for
+     * a drive taken down for a missing grant goes through [denyDrive] instead. Use this for
      * session-level permission failures (403) so the sync indicator clears without altering user configuration.
      */
     suspend fun unmountDrive(driveId: Uuid) {
-        // Taken down on purpose (turned off, uninstalled), or by a 403 that records it again right after.
-        _deniedDrives.update { it - driveId }
-        val sync = driveSyncsMutex.withLock {
+        unmount(driveId, denied = false)
+    }
+
+    /**
+     * [unmountDrive] for a missing grant: an own drive is kept in [deniedDrives] so a grant given back mounts it
+     * again. True when it was an own drive this took down; a peer owner's says nothing about this app's grants.
+     */
+    suspend fun denyDrive(driveId: Uuid): Boolean = unmount(driveId, denied = true)
+
+    // Under the lock with the unmount, so a stop() or an unmount on purpose can't land between them and be undone.
+    private suspend fun unmount(driveId: Uuid, denied: Boolean): Boolean {
+        val (sync, own) = driveSyncsMutex.withLock {
             val s = driveSyncs[driveId]
             driveSyncs = driveSyncs - driveId
-            s
-        } ?: return
+            val own = _driveStatuses.value[driveId]?.takeIf { s != null && !it.isRemote }
+            _deniedDrives.update { if (denied && own != null) it + (driveId to own.label) else it - driveId }
+            s to own
+        }
+        sync ?: return false
         sync.close()
         _driveStatuses.update { it - driveId }
-        Logger.i(tag = "DriveSync") { "unmountDrive($driveId)" }
+        Logger.i(tag = "DriveSync") { "unmountDrive($driveId${if (denied) ", denied" else ""})" }
+        return denied && own != null
     }
 
     // Runs under NonCancellable because the typical caller is

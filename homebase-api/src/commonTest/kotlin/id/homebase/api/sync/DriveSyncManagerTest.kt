@@ -465,6 +465,9 @@ class DriveSyncManagerTest {
 
             manager.stop()
             assertTrue(manager.deniedDrives.value.isEmpty())
+            // A 403 handled after the drive was gone (stopped, or turned off) records nothing.
+            assertFalse(manager.denyDrive(c))
+            assertTrue(manager.deniedDrives.value.isEmpty())
         }
         db.close()
     }

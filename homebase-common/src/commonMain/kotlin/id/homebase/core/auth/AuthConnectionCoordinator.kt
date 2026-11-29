@@ -95,6 +95,7 @@ class AuthConnectionCoordinator(
             }
         }
     )
+    @Volatile
     private var wsClient: OdinWebSocketClient? = null
 
     private val wsHolds = WebSocketHolds()
@@ -818,9 +819,10 @@ class AuthConnectionCoordinator(
      * purpose — re-subscribing would just get rejected again, and we do NOT want to
      * propagate a permission-denied condition as a registry list mutation to other devices.
      */
-    suspend fun unmountDrive(driveId: Uuid, persist: Boolean = true) {
+    /** [denied]: taken down for a missing grant, so a grant given back mounts it again. */
+    suspend fun unmountDrive(driveId: Uuid, persist: Boolean = true, denied: Boolean = false) {
         if (persist) driveRegistry.removeDrive(driveId)
-        driveSyncManager.unmountDrive(driveId)
+        if (denied) driveSyncManager.denyDrive(driveId) else driveSyncManager.unmountDrive(driveId)
         val peer = peerOwnersMutex.withLock { peerDriveOwners.remove(driveId) }
         if (peer != null) {
             // Peer drive: tear down its per-owner websocket rather than reconnecting the own-host one.
@@ -928,7 +930,7 @@ class AuthConnectionCoordinator(
                 Logger.w(tag = "AuthLifecycle") {
                     "AuthCC: read grant revoked — pruning drive $driveId from the live session"
                 }
-                unmountDrive(driveId, persist = false)
+                unmountDrive(driveId, persist = false, denied = true)
             }
             // A drive a 403 took down comes back once its grant does, as from the extend-permissions dialog.
             for ((driveId, label) in deniedNowGranted(driveSyncManager.deniedDrives.value, granted)) {
