@@ -29,7 +29,6 @@ import id.homebase.core.logging.LoggerConfig
 import id.homebase.core.logging.setErrorCollectionEnabled
 import id.homebase.core.logging.setupIOSCrashHandler
 import id.homebase.core.notifications.NotificationEntry
-import id.homebase.core.notifications.NotificationService
 import id.homebase.core.settings.UserPreferencesHelper
 import id.homebase.core.share.IncomingLinks
 import org.koin.dsl.module
@@ -182,7 +181,6 @@ private fun initializeAfterDatabase(startMark: kotlin.time.TimeSource.Monotonic.
     protectedDataObserver = null
 
     id.homebase.core.calling.startAppleCallCoordinator()
-    KoinPlatformTools.defaultContext().get().get<NotificationService>().registerCurrentToken()
 
     Logger.i(tag = "TextRendering") { "initializeApp() total: ${startMark.elapsedNow().inWholeMilliseconds}ms" }
 }
