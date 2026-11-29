@@ -36,6 +36,7 @@ import id.homebase.core.ui.navigation.Route
 import id.homebase.core.sync.awaitAuthRestored
 import id.homebase.core.util.Platform
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -243,6 +244,9 @@ class NotificationService(
     @kotlin.concurrent.Volatile
     private var acceptedThisProcess: String? = null
     private val registrationsRunning = MutableStateFlow(0)
+    // Bumped by an unsubscribe: reports queued or retrying from before it are dropped.
+    @kotlin.concurrent.Volatile
+    private var generation = 0
 
     private val pushHandover = object : PushHandoverSteps {
         override val hasPush = this@NotificationService.hasPush
@@ -425,8 +429,9 @@ class NotificationService(
         handleIncomingPayload(data)
     }
 
-    // iOS reports its tokens on every start (PushKit, Firebase's delegate): only a change goes to the server.
+    // iOS reports its tokens on every start (PushKit, Firebase's delegate): [Send] decides what reaches the server.
     private fun registerToken(token: String, send: Send) {
+        val since = generation
         launchRegistration {
             val maxAttempts = 5
             var attempt = 0
@@ -438,7 +443,7 @@ class NotificationService(
                     return@launchRegistration
                 }
                 try {
-                    registerTokenSuspend(token, send)
+                    registerTokenSuspend(token, send, since)
                     return@launchRegistration
                 } catch (e: Exception) {
                     attempt++
@@ -464,7 +469,8 @@ class NotificationService(
 
     private fun launchRegistration(block: suspend () -> Unit) {
         registrationsRunning.update { it + 1 }
-        scope.launch {
+        // ATOMIC: runs to its finally even on a cancelled scope, so the count can't stick.
+        scope.launch(start = CoroutineStart.ATOMIC) {
             try {
                 block()
             } finally {
@@ -477,16 +483,18 @@ class NotificationService(
         registrationsRunning.first { it == 0 }
     }
 
-    private suspend fun registerTokenSuspend(reported: String, send: Send = Send.Always): Unit = registering.withLock {
+    private suspend fun registerTokenSuspend(reported: String, send: Send = Send.Always, since: Int? = null): Unit = registering.withLock {
+        if (since != null && since != generation) return@withLock
         // A report can predate a rotation, or a retry outlive one: send the token that is current now.
         val token = getToken() ?: reported
         val platformName = Platform.osName
         val friendlyName = "${Platform.osName} | ${Platform.osVersion}"
-        val identity = credentialsManager.getActiveCredentials()?.domain
+        // Per sign-in, not per identity: the server keeps a subscription per sign-in, and a new one must register.
+        val signIn = credentialsManager.getActiveCredentials()?.let { "${it.domain}#${it.clientAccessToken.hashCode()}" }
         // PushKit replays the VoIP token a while after start: until then the one registered with this FCM token
         // stands (a restored backup has a new FCM token, so never another phone's).
         val voip = voipToken ?: userPreferences.pushVoipToken?.takeIf { it.substringBefore('|') == token }?.substringAfter('|')
-        val subscription = "$identity|$token|$voip|$friendlyName"
+        val subscription = "$signIn|$token|$voip|$friendlyName"
         when (send) {
             Send.IfChanged -> if (subscription == userPreferences.pushSubscription) return@withLock
             Send.UnlessDoneThisProcess -> if (subscription == acceptedThisProcess) return@withLock
@@ -501,8 +509,10 @@ class NotificationService(
     }
 
     private suspend fun unsubscribe() = registering.withLock {
+        generation++
         api.unsubscribe()
         userPreferences.pushSubscription = null
+        userPreferences.pushVoipToken = null
         acceptedThisProcess = null
     }
 

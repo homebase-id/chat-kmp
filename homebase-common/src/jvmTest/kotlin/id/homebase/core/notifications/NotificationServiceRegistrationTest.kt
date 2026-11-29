@@ -37,7 +37,12 @@ class NotificationServiceRegistrationTest {
         override suspend fun deletePushToken() = Unit
     }
 
-    private class Process(val service: NotificationService, val backend: FixedTokenBackend, val scope: CoroutineScope)
+    private class Process(
+        val service: NotificationService,
+        val backend: FixedTokenBackend,
+        val scope: CoroutineScope,
+        val credentials: CredentialsManager,
+    )
 
     private val subscribes = AtomicInteger()
     private val prefs = UserPreferences(InMemorySettings())
@@ -70,7 +75,7 @@ class NotificationServiceRegistrationTest {
             httpClient = httpClient,
             hasPush = true,
         )
-        return Process(service, backend, scope).also { processes += it }
+        return Process(service, backend, scope, credentials).also { processes += it }
     }
 
     private suspend fun Process.sends(): Int {
@@ -126,6 +131,18 @@ class NotificationServiceRegistrationTest {
 
         p.service.deleteToken()
         p.backend.listener!!.onNewToken("fcm-token")
+
+        assertEquals(2, p.sends())
+    }
+
+    @Test
+    fun aNewSignInToTheSameIdentityRegistersEvenWhenTheOldOneWasNeverUnsubscribed() = runTest {
+        val p = process()
+        p.service.registerCurrentToken()
+        assertEquals(1, p.sends())
+
+        p.credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.test"), "new-sign-in", SecureByteArray(ByteArray(16) { 2 })))
+        p.service.registerCurrentToken()
 
         assertEquals(2, p.sends())
     }
