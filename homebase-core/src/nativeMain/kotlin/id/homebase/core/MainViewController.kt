@@ -28,7 +28,6 @@ import id.homebase.core.crash.CrashReporting
 import id.homebase.core.logging.LoggerConfig
 import id.homebase.core.logging.setErrorCollectionEnabled
 import id.homebase.core.logging.setupIOSCrashHandler
-import id.homebase.core.location.tracking.observeAppForeground
 import id.homebase.core.notifications.NotificationEntry
 import id.homebase.core.notifications.NotificationService
 import id.homebase.core.settings.UserPreferencesHelper
@@ -156,9 +155,7 @@ private fun initializeBeforeDatabase() {
     Logger.i(tag = "TextRendering") { "initializeApp() started" }
 
     val koinMark = kotlin.time.TimeSource.Monotonic.markNow()
-    // The heartbeat is the cross-process half of the watchdog (VisibleWatchdog): a freeze the user force-quits out of
-    // can only be reported by the NEXT launch, and the foreground flag keeps a routine OS suspension from looking like
-    // one (#1491).
+    // Reports a freeze the user force-quit out of on the next launch (#1491); ForegroundSession keeps it in step.
     val heartbeat = ProcessHeartbeat(Path(getLogDirectory(), "heartbeat"))
     AppStartup.startKoin { modules(module { single { heartbeat } }) }
     Logger.i(tag = "TextRendering") { "Koin init: ${koinMark.elapsedNow().inWholeMilliseconds}ms" }
@@ -167,7 +164,6 @@ private fun initializeBeforeDatabase() {
     // Note: Koin must be initialized before accessing UserPreferences
     setErrorCollectionEnabled(UserPreferencesHelper.errorCollectionEnabled)
 
-    observeAppForeground { heartbeat.setForeground(it) }
 
     // Memory context attached to a MainThreadWatchdog stall breadcrumb (see MemoryDiagnostics).
     installIosMemoryDiagnostics()

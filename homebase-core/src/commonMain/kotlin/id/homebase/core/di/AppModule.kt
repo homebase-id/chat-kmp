@@ -4,8 +4,7 @@ package id.homebase.core.di
 
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
-import id.homebase.core.diagnostics.VisibleWatchdog
-import id.homebase.core.startup.DeferredForegroundWork
+import id.homebase.core.startup.ForegroundSession
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.common.time.UnixTimeUtc
@@ -1265,8 +1264,7 @@ val appModule = module {
         )
     }
 
-    single { DeferredForegroundWork() }
-    single { VisibleWatchdog(getOrNull()) }
+    single { ForegroundSession(heartbeat = getOrNull()) }
     viewModelOf(::AppViewModel)
     viewModelOf(::AppLoadingViewModel)
     viewModel { CallViewModel(get<CallService>()) }

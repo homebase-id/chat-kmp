@@ -1,7 +1,5 @@
 package id.homebase.core.ui.navigation
 
-import id.homebase.core.diagnostics.VisibleWatchdog
-import id.homebase.core.startup.DeferredForegroundWork
 import id.homebase.photobase.backup.PhotoBackupEntry
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
@@ -44,8 +42,6 @@ class AppViewModel(
     private val pendingUpgradeManager: PendingUpgradeManager,
     private val conversationStream: ConversationStream,
     private val photoBackup: PhotoBackupEntry,
-    private val deferredWork: DeferredForegroundWork,
-    private val watchdog: VisibleWatchdog,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AppUiState())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
@@ -113,7 +109,6 @@ class AppViewModel(
     /** Called when the app enters RESUMED state. */
     fun onResumed() {
         val took = measureTime {
-            watchdog.onVisible()
             notificationService.isAppInForeground = true
             authConnectionCoordinator.setForeground(true)
             photoBackup.onAppForeground()
@@ -128,8 +123,6 @@ class AppViewModel(
 
     /** Called when the app leaves RESUMED state. */
     fun onPaused() {
-        watchdog.onHidden()
-        deferredWork.dropPending()
         notificationService.isAppInForeground = false
         authConnectionCoordinator.setForeground(false)
         photoBackup.onAppBackground()

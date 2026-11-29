@@ -61,7 +61,6 @@ class BackgroundSyncOrchestrator(
         }
         Logger.i(tag = "BackgroundSync") { "syncIfAuthenticated: WS offline — running background sync" }
         return runCatching {
-            // In the foreground the registry reconcile may still be in flight; a background wake has none.
             authConnectionCoordinator.awaitRegistryReconcile()
             driveSyncManager.start()
 

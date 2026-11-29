@@ -83,8 +83,7 @@
         android:networkSecurityConfig="@xml/network_security_config"
         tools:targetApi="33">
 
-        <!-- Firebase Sessions sent a session over HTTPS on every process start, background wakes included; it only
-             feeds Crashlytics' crash-free statistics, which we don't use. Crash reports don't need it. -->
+        <!-- An HTTPS session per process start, background wakes included, for statistics we don't use. -->
         <meta-data
             android:name="firebase_sessions_enabled"
             android:value="false" />

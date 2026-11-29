@@ -65,7 +65,7 @@ class ProcessHeartbeat(
 
     private var previous: Heartbeat? = decodeHeartbeat(read())
 
-    /** The line to log about the previous process, or `null` if it ended cleanly. Once per process: a watchdog starts each time the app is shown. */
+    /** The line to log about the previous process, or `null` if it ended cleanly; only the first call has it. */
     fun postMortem(): String? = renderProcessDeathMessage(previous, nowEpochMs()).also { previous = null }
 
     fun setForeground(value: Boolean) {

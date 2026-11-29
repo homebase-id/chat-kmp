@@ -58,7 +58,7 @@ object CacheSweeper {
                 "keepingForeign=${report.foreignBytes} bytes (not ours)"
         }
         val before = report.totalBytes
-        for (e in report.entries) act(e, decide(e, SweepMode.ALL), report, fileSystem)
+        for (e in report.entries) act(e, decide(e, SweepMode.ALL), report, fileSystem, olderThanEpochMs = null)
         logCompletion("sweepAll", report.cacheDirPath, before, fileSystem)
     }
 
@@ -90,7 +90,7 @@ object CacheSweeper {
         return "${rounded}MB"
     }
 
-    private fun act(e: CacheAudit.Entry, action: SweepAction, report: CacheAudit.Report, fileSystem: FileSystem, olderThanEpochMs: Long? = null) {
+    private fun act(e: CacheAudit.Entry, action: SweepAction, report: CacheAudit.Report, fileSystem: FileSystem, olderThanEpochMs: Long?) {
         val baseDir = report.cacheDirPath
         val size = if (report.measured || !e.isDirectory) " — ${e.sizeBytes} bytes" else ""
         val line = "${e.name}${if (e.isDirectory) "/" else ""}$size [${e.label}]"
