@@ -27,6 +27,8 @@ data class BackupWork(val isVideo: Boolean, val stage: BackupWorkStage, val perc
 
 data class BackupStatus(
     val isRunning: Boolean = false,
+    /** The run going was started by the user, so asking again would only restart it. */
+    val userRunGoing: Boolean = false,
     val pauseReason: BackupPauseReason? = null,
     val lastSuccessMs: Long? = null,
     /** Not yet backed up, including [queuedCount]. */
@@ -158,3 +160,6 @@ fun largestVideoBytes(settings: BackupSettings, state: DeviceState, interactive:
     interactive -> Long.MAX_VALUE
     else -> MAX_BACKGROUND_VIDEO_BYTES
 }
+
+/** A run the user asks for takes over any other: only their own run going makes asking again pointless. */
+val BackupStatus.canStartBackup: Boolean get() = !userRunGoing

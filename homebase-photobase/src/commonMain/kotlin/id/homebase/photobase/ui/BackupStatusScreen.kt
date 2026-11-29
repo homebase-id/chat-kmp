@@ -48,7 +48,9 @@ import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BackupWork
 import id.homebase.photobase.backup.BackupWorkStage
+import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.photobase.backup.backupIndicatorOf
+import id.homebase.photobase.backup.canStartBackup
 import id.homebase.resources.MR
 import id.homebase.resources.moments_detail_shared_with_more
 import id.homebase.resources.photobase_backup_albums
@@ -101,7 +103,8 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
     // Names are needed only for albums chosen by id; the camera roll says so itself.
     val albumIds = uiState.settings.albumIds
     val enabled = uiState.settings.enabled
-    val chosenById = albumIds.isNotEmpty()
+    // Without photo access there is nothing to name, and asking could raise the system prompt.
+    val chosenById = albumIds.isNotEmpty() && uiState.status.libraryAccess != LibraryAccess.None
     LaunchedEffect(chosenById) { if (chosenById) onAction(BackupSettingsUiAction.LoadAlbums) }
     Scaffold(
         topBar = {
@@ -111,7 +114,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                 actions = {
                     if (enabled) {
                         OverflowMenu { item ->
-                            item(MR.string.photobase_check_missing, Icons.Outlined.CloudSync, !uiState.status.isRunning) {
+                            item(MR.string.photobase_check_missing, Icons.Outlined.CloudSync, uiState.status.canStartBackup) {
                                 confirmCheckMissing = true
                             }
                         }
@@ -136,7 +139,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                     if (enabled) {
                         Button(
                             onClick = { onAction(BackupSettingsUiAction.BackUpNow) },
-                            enabled = !uiState.status.isRunning,
+                            enabled = uiState.status.canStartBackup,
                             modifier = Modifier.fillMaxWidth().testTag("backupStatusBackUpNow"),
                         ) { Text(stringResource(MR.string.photobase_backup_now)) }
                     }
@@ -162,7 +165,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
             title = { Text(stringResource(MR.string.photobase_check_missing)) },
             text = { Text(stringResource(MR.string.photobase_check_missing_desc)) },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = uiState.status.canStartBackup, onClick = {
                     confirmCheckMissing = false
                     onAction(BackupSettingsUiAction.RecheckDriveAndBackUp)
                 }) { Text(stringResource(MR.string.photobase_check_missing_start)) }

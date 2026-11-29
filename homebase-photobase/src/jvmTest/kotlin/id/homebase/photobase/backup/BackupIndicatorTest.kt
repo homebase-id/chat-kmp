@@ -1,6 +1,8 @@
 package id.homebase.photobase.backup
 
 import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
@@ -42,5 +44,12 @@ class BackupIndicatorTest {
     fun backupOffOrSignedOutShowsNothing() {
         assertNull(backupIndicatorOf(done, backupEnabled = false))
         assertNull(backupIndicatorOf(BackupStatus(pauseReason = BackupPauseReason.SignedOut), backupEnabled = true))
+    }
+
+    @Test
+    fun aBackupCanBeAskedForUnlessTheUsersOwnRunIsGoing() {
+        assertTrue(BackupStatus().canStartBackup)
+        assertTrue(BackupStatus(isRunning = true).canStartBackup)
+        assertFalse(BackupStatus(isRunning = true, userRunGoing = true).canStartBackup)
     }
 }

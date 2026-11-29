@@ -61,7 +61,10 @@ private fun AlbumRow(name: String, checked: Boolean, onToggle: () -> Unit) {
 internal fun backupAlbumsSummary(albumIds: Set<String>, albums: List<DeviceAlbum>): String {
     if (albumIds.isEmpty()) return stringResource(MR.string.photobase_backup_albums_default)
     val names = albums.filter { it.id in albumIds }.map { it.name }
-    // Names not loaded yet, or an album gone from the phone: the count is still true.
-    return if (names.size == albumIds.size) names.joinToString(", ")
+    // Names not loaded, an album gone, one unnamed or two alike, or too many to read: the count is still true.
+    val readable = names.size == albumIds.size && names.size <= MAX_NAMES_SHOWN && names.none { it.isBlank() } && names.distinct().size == names.size
+    return if (readable) names.joinToString(", ")
         else pluralStringResource(MR.plurals.photobase_backup_albums_some, albumIds.size, albumIds.size)
 }
+
+private const val MAX_NAMES_SHOWN = 3
