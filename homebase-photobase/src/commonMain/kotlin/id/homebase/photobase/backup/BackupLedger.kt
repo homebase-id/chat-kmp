@@ -357,10 +357,10 @@ class BackupLedger(
     suspend fun counts(): LedgerCounts {
         val totals = store.statusByState().associateBy { it.state }
         fun count(state: BackupState) = totals[state.code]?.assets ?: 0
-        val bytes = totals.mapValues { it.value.bytes }
-        val unknown = totals.mapValues { it.value.unknownSizes }
-        fun bytes(states: List<BackupState>): Long? =
-            if (states.any { (unknown[it.code] ?: 0) > 0 }) null else states.sumOf { bytes[it.code] ?: 0 }
+        fun bytes(states: List<BackupState>): Long? {
+            val rows = states.mapNotNull { totals[it.code] }
+            return if (rows.any { it.unknownSizes > 0 }) null else rows.sumOf { it.bytes }
+        }
         return LedgerCounts(
             pending = count(BackupState.New) + count(BackupState.Hashed),
             inOutbox = count(BackupState.Queued),

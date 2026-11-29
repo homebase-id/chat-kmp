@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS DeviceBackupAsset(
 
 CREATE INDEX IF NOT EXISTS idx_device_backup_due ON DeviceBackupAsset(state, nextAttemptAt);
 CREATE INDEX IF NOT EXISTS idx_device_backup_unique ON DeviceBackupAsset(uniqueId);
--- Covers statusByState: the status counts read the index alone, not 40,000 rows, as it refreshes during a run.
+-- Covers statusByState, so a status refresh reads the index, not the rows.
 CREATE INDEX IF NOT EXISTS idx_device_backup_state_size ON DeviceBackupAsset(state, size);
 
 -- A prepare that started and never ended: the process died in it, most likely in native code.
