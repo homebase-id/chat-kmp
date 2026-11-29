@@ -804,6 +804,8 @@ val appModule = module {
             // have no push path. Same capability that governs headless cold-wake.
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
             onPostAuthenticated = {
+                // First: a reset below that throws must not leave the server without this device's token.
+                get<NotificationService>().registerCurrentToken()
                 // Live Relay receive store: resolve it FIRST and independent of the other services
                 // so its app-lifetime init{} collector is guaranteed up — a throw in a later
                 // location reset() below can't prevent the consumer from existing when relay packets
@@ -913,7 +915,6 @@ val appModule = module {
                 get<FeedPreferences>().reset()
                 get<DeveloperPreferences>().reload()
                 get<PhotoBackupEntry>().onPostAuthenticated()
-                get<NotificationService>().registerCurrentToken()
                 get<PhotobasePreferences>().reset()
                 // Contact Book: re-seed prefs + reload the contact list for the new
                 // identity (singletons survive logout — clear stale in-memory state).
@@ -1841,10 +1842,7 @@ private fun Scope.photoBackupController(): PhotoBackupController {
         )
     }
     val configFile = PhotobaseConfigFile(get())
-    val controller = PhotoBackupController(
-        run, settings, BackupPushSchedule(get(), get(), now), configFile, results, platform?.triggers, scope,
-        foregroundRunDelay = 10.seconds,
-    )
+    val controller = PhotoBackupController(run, settings, BackupPushSchedule(get(), get(), now), configFile, results, platform?.triggers, scope)
     // A sign-in again brings the key in a later grant read, after the foreground run already paused for it.
     scope.launch {
         ZkKeyStore.lockedDrives.map { PhotobaseProtocol.DriveAlias in it }.distinctUntilChanged().drop(1)

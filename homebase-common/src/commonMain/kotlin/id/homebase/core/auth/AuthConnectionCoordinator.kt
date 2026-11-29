@@ -283,14 +283,8 @@ class AuthConnectionCoordinator(
                 // Resolve the cross-device registry from the local index and never block on
                 // the server here — everything below (WS connect, profile load) used to queue
                 // behind that round-trip on every login, warm restores included.
-                // [scheduleRegistryReconcile] does the server half afterwards; whoever needs
-                // the authoritative set waits for it via [awaitRegistryReconcile].
-                //
-                // Do NOT reintroduce a `headless`-style condition here to decide whether to
-                // block: on Android `headless` is true for an ordinary launcher launch too
-                // (startsHeadless = supportsBackgroundWake) and is only corrected by
-                // promoteToForeground() a few hundred ms later, so it cannot tell a
-                // background wake from a user-visible cold start at this point.
+                // [scheduleRegistryReconcile] does the server half afterwards, on a foreground start
+                // only (promoteToForeground replays it for a launch that began headless).
                 // Unconditional: BG sync's syncAll() needs the drive list.
                 val initialDrives = driveRegistry.bootstrap(deferServerReconcile = true)
                 // Resolve which optional drives this app token can actually READ before mounting

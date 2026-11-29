@@ -15,7 +15,7 @@ import kotlin.time.Duration
 
 /**
  * Foreground work nothing waits for: each job runs once its delay has passed, one at a time, off the main thread, so
- * it never competes with the first screens. Jobs still waiting are dropped when the app leaves the foreground.
+ * it never competes with the first screens. Leaving the foreground cancels them, waiting or running.
  */
 class DeferredForegroundWork(dispatcher: CoroutineDispatcher = Dispatchers.Default) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)

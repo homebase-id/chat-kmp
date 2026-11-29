@@ -155,7 +155,7 @@ private fun initializeBeforeDatabase() {
     Logger.i(tag = "TextRendering") { "initializeApp() started" }
 
     val koinMark = kotlin.time.TimeSource.Monotonic.markNow()
-    // Reports a freeze the user force-quit out of on the next launch (#1491); ForegroundSession keeps it in step.
+    // Reports a freeze the user force-quit out of on the next launch; ForegroundSession keeps it in step.
     val heartbeat = ProcessHeartbeat(Path(getLogDirectory(), "heartbeat"))
     AppStartup.startKoin { modules(module { single { heartbeat } }) }
     Logger.i(tag = "TextRendering") { "Koin init: ${koinMark.elapsedNow().inWholeMilliseconds}ms" }

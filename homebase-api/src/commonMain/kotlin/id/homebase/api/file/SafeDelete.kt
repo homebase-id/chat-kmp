@@ -91,7 +91,8 @@ fun safeDeleteRecursively(
     // All guards passed — delete. A missing target is a quiet no-op.
     return try {
         if (!fileSystem.exists(target)) return false
-        if (olderThanEpochMs == null) fileSystem.deleteRecursively(target) else fileSystem.deleteOlderThan(target, olderThanEpochMs)
+        if (olderThanEpochMs != null) return fileSystem.deleteOlderThan(target, olderThanEpochMs)
+        fileSystem.deleteRecursively(target)
         true
     } catch (e: Exception) {
         Logger.e(tag = TAG, throwable = e) { "recursive delete failed for '$target'" }
@@ -99,15 +100,17 @@ fun safeDeleteRecursively(
     }
 }
 
-// Keeps what was written at or after the cutoff: the running process may still be using it.
+// Keeps what was written at or after the cutoff, folders included: the running process may still be using it.
+// True when [path] is gone.
 private fun FileSystem.deleteOlderThan(path: Path, cutoffEpochMs: Long): Boolean {
     val meta = metadataOrNull(path) ?: return true
+    val isNew = (meta.lastModifiedAtMillis ?: cutoffEpochMs) >= cutoffEpochMs
     if (meta.isDirectory) {
         val emptied = list(path).map { deleteOlderThan(it, cutoffEpochMs) }.all { it }
-        if (emptied) delete(path)
-        return emptied
+        if (!emptied || isNew) return false
+    } else if (isNew) {
+        return false
     }
-    if ((meta.lastModifiedAtMillis ?: return false) >= cutoffEpochMs) return false
     delete(path)
     return true
 }

@@ -28,7 +28,7 @@ class AppStartupKoinTest {
     fun nothingBuiltAtKoinStartReachesTheDatabase() {
         val headless = module {
             single<DatabaseManager> { error("built at Koin start, before the database opens") }
-            // The eager cache audit sweeps the cache directory for real.
+            // The process-start sweep deletes for real.
             single<FileOperationsProvider> {
                 object : FileOperationsProvider by JvmFileOperationsProvider() {
                     override fun getCacheDirectory() = cache.toString()

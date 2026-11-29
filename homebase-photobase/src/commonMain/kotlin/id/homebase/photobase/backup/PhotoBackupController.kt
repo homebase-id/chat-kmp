@@ -25,8 +25,6 @@ class PhotoBackupController(
     private val results: BackupOutboxResults,
     private val triggers: BackupTriggers?,
     private val scope: CoroutineScope,
-    // Opening the app shows the first screens first; leaving within it cancels the run before it starts.
-    private val foregroundRunDelay: Duration = Duration.ZERO,
 ) {
     private var foregroundJob: Job? = null
     // Waits out a run under way when the key arrived; leaving the app, a logout or a new sign-in drops it.
@@ -47,7 +45,8 @@ class PhotoBackupController(
     /** Off for sure: stored as off, not a failed read showing the defaults. */
     val isSurelyOff: Boolean get() = !settingsStore.settings.value.enabled && !settingsStore.readFailed
 
-    fun onAppForeground() {
+    /** [runAfter]: opening the app shows its first screens first; leaving before then cancels the run. */
+    fun onAppForeground(runAfter: Duration = Duration.ZERO) {
         inForeground = true
         val run = run ?: return
         if (foregroundJob?.isActive == true) return
@@ -57,7 +56,7 @@ class PhotoBackupController(
             return
         }
         foregroundJob = scope.launch {
-            delay(foregroundRunDelay)
+            delay(runAfter)
             launch { pushSchedule.ensure(adoptSharedInterval()) }
             val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
             run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))

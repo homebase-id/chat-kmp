@@ -33,3 +33,5 @@ internal actual fun createWatchdogDispatcher(): CoroutineDispatcher =
         .asCoroutineDispatcher()
 
 internal actual fun currentThreadName(): String = Thread.currentThread().name.ifBlank { "unnamed" }
+
+actual val mainThreadWatchdogWorks: Boolean = true

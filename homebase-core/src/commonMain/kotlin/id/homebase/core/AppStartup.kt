@@ -17,6 +17,9 @@ import id.homebase.core.util.PlatformInfo
 import chat_kmp.homebase_common.BuildConfig
 import id.homebase.core.di.allModules
 import kotlin.time.Clock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.koin.dsl.KoinAppDeclaration
 import org.koin.mp.KoinPlatformTools
 import kotlin.time.TimeSource
@@ -46,8 +49,10 @@ object AppStartup {
             fetchGrant = { koin.get<SecurityContextProvider>().readSecurityContext() },
             resync = { koin.get<DriveSyncManager>().resyncDriveLater(it) },
         )
+        val sweep = koin.get<StartupCacheSweep>()
+        CoroutineScope(Dispatchers.Default).launch { sweep.sweepPlaintextTemps(processStartEpochMs) }
         koin.get<ForegroundSession>().apply {
-            oncePerProcess("cache sweep") { koin.get<StartupCacheSweep>().sweep(processStartEpochMs) }
+            oncePerProcess("cache sweep") { sweep.sweepUntracked(processStartEpochMs) }
             start()
         }
         val info = koin.get<PlatformInfo>()

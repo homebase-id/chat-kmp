@@ -335,4 +335,29 @@ class CacheSweeperTest {
 
         assertFalse(fs.exists(temp))
     }
+
+    @Test
+    fun withACutoffOnlyWhatEarlierProcessesLeftIsDeleted() {
+        var nowMs = 1_000L
+        val fs = FakeFileSystem(object : kotlin.time.Clock {
+            override fun now() = kotlin.time.Instant.fromEpochMilliseconds(nowMs)
+        })
+        val cacheDir = "/data/data/id.homebase.test/cache"
+        val scratch = "$cacheDir/hb-scratch"
+        fs.createDirectories("$scratch/old-empty".toPath())
+        fs.createDirectories("$scratch/mixed".toPath())
+        fs.write("$scratch/mixed/old.bin".toPath()) { write(ByteArray(8)) }
+        fs.write("$scratch/old.bin".toPath()) { write(ByteArray(8)) }
+        nowMs = 6_000L // this process started at 5_000
+        fs.write("$scratch/mixed/new.bin".toPath()) { write(ByteArray(8)) }
+        fs.createDirectories("$scratch/new-empty".toPath())
+
+        CacheSweeper.sweepUntracked(CacheAudit.audit(cacheDir, fs, measureSizes = false), fs, olderThanEpochMs = 5_000L)
+
+        assertFalse(fs.exists("$scratch/old.bin".toPath()), "an old file goes")
+        assertFalse(fs.exists("$scratch/old-empty".toPath()), "an old empty folder goes")
+        assertFalse(fs.exists("$scratch/mixed/old.bin".toPath()), "an old file goes beside a new one")
+        assertTrue(fs.exists("$scratch/mixed/new.bin".toPath()), "a file this process wrote stays")
+        assertTrue(fs.exists("$scratch/new-empty".toPath()), "a folder this process made stays, even empty")
+    }
 }
