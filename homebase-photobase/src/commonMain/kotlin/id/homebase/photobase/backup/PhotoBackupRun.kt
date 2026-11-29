@@ -3,11 +3,10 @@ package id.homebase.photobase.backup
 import id.homebase.api.video.BackgroundVideoWork
 import id.homebase.api.video.VideoWorkYieldedException
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.NetworkException
 import id.homebase.api.client.drives.isMissingDriveKey
-import id.homebase.api.client.ServerException
 import id.homebase.api.youauth.ZkKeyStore
-import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.sync.database.DeviceBackupAsset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -696,8 +695,7 @@ class PhotoBackupRun(
 
 private class DriveKeyLost : Exception("the Photos drive key is missing")
 
-private fun Exception.isOutage(): Boolean =
-    isTransientNetworkFailure() || (this is ServerException && (status >= 500 || status == 408 || status == 429))
+private fun Exception.isOutage(): Boolean = FailureKind.of(this).clearsUpByItself
 
 /** A background run's one video: the first stage to reach a video takes it, and the others wait for a later run. */
 @OptIn(ExperimentalAtomicApi::class)

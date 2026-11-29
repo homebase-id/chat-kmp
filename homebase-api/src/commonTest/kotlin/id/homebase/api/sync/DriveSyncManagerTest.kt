@@ -17,7 +17,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import id.homebase.api.client.FailureKind
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -72,7 +77,7 @@ class DriveSyncManagerTest {
     }
 
     @Test
-    fun failedDriveAutoRetriesSyncAfterOneSecond() {
+    fun aFailedDriveIsNotRetriedOnATimerButOnTheNextSyncAll() {
         val db = DatabaseManager({ createInMemoryDatabase() })
 
         runTest {
@@ -104,19 +109,22 @@ class DriveSyncManagerTest {
             manager.start()
 
             // Emit a Failed event directly (simulating what DriveSync emits after a real failure)
-            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Aborted("simulated network error")))
+            eventBus.emit(BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Aborted("simulated network error", FailureKind.Network)))
             advanceTimeBy(1)
 
             assertEquals(
-                DriveState.Failed("simulated network error"),
+                DriveState.Failed("simulated network error", FailureKind.Network),
                 manager.driveStatuses.value[driveId]?.state
             )
 
-            // Advance past the 1-second retry delay and drain pending coroutines
-            advanceTimeBy(1000)
+            // No polling: a minute later nothing has retried it.
+            advanceTimeBy(60_000)
             runCurrent()
+            assertIs<DriveState.Failed>(manager.driveStatuses.value[driveId]?.state)
 
-            // sync() was called — performSync() emits DriveEvent.Started, transitioning to Synchronizing
+            // The next natural trigger (a reconnect's syncAll) does.
+            backgroundScope.launch { manager.syncAll() }
+            runCurrent()
             assertIs<DriveState.Synchronizing>(manager.driveStatuses.value[driveId]?.state)
         }
 
@@ -153,6 +161,55 @@ class DriveSyncManagerTest {
             )
         )
         return credentialsManager
+    }
+
+    @Test
+    fun onlyFailuresThatClearUpByThemselvesSyncAgainAndAPeerComingOnlineOnlyItsDrives() {
+        val owner = OdinId("owner.dotyou.cloud")
+        val otherOwner = OdinId("other.dotyou.cloud")
+        fun failed(reason: FailureKind, by: OdinId?) =
+            DriveStatus(Uuid.random(), "d", DriveState.Failed("x", reason), ownerOdinId = by)
+        val peerAway = failed(FailureKind.Network, owner)
+        val otherPeerAway = failed(FailureKind.Network, otherOwner)
+        val peerDiskFull = failed(FailureKind.LocalDatabase, owner)
+        val ownServerError = failed(FailureKind.Server, null)
+        val ownSignedOut = failed(FailureKind.SessionExpired, null)
+        val ok = DriveStatus(Uuid.random(), "d", DriveState.Completed(), ownerOdinId = owner)
+        val statuses = listOf(peerAway, otherPeerAway, peerDiskFull, ownServerError, ownSignedOut, ok).associateBy { it.driveId }
+
+        assertEquals(setOf(peerAway.driveId), drivesToSyncAgain(statuses, owner), "a peer's WebSocket: that owner's drives")
+        assertEquals(setOf(peerAway.driveId, otherPeerAway.driveId, ownServerError.driveId), drivesToSyncAgain(statuses, null), "the foreground: all that clear up by themselves")
+    }
+
+    @Test
+    fun aPeerComingOnlineSyncsItsFailedDrivesAgainAndNoOneElses() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val eventBus = EventBus()
+            val credentials = buildCredentials()
+            val engine = MockEngine { respond("", HttpStatusCode.ServiceUnavailable) }
+            val manager = DriveSyncManager(DriveQueryProvider(HttpClient(engine), credentials), credentials, eventBus, backgroundScope, db, emptyMap())
+            val owner = OdinId("owner.dotyou.cloud")
+            val back = Uuid.random()
+            val stillAway = Uuid.random()
+            manager.start()
+            manager.mountDrive(back, "Community", ownerOdinId = owner)
+            manager.mountDrive(stillAway, "Other community", ownerOdinId = OdinId("other.dotyou.cloud"))
+            // The mock engine answers on its own thread: wait in real time for both rounds to fail.
+            withContext(Dispatchers.Default) {
+                withTimeout(10_000) { manager.driveStatuses.first { s -> listOf(back, stillAway).all { s[it]?.state is DriveState.Failed } } }
+            }
+            val started = mutableListOf<Uuid>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Started) started += it.driveId } }
+            runCurrent()
+
+            eventBus.emit(BackendEvent.PeerOnline(owner))
+            runCurrent()
+
+            assertEquals(listOf(back), started)
+            collector.cancel()
+        }
+        db.close()
     }
 
     @Test

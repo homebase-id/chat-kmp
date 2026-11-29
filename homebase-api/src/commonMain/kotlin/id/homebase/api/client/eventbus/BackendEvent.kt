@@ -1,5 +1,6 @@
 package id.homebase.api.client.eventbus
 
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.websockets.CircleDefinitionChangeType
 import id.homebase.api.client.websockets.ConnectionChangeType
@@ -12,8 +13,8 @@ import kotlin.uuid.Uuid
 
 sealed interface BackendEvent {
     /**
-     * Termination reason for a DriveSync round. Independent of `totalCount` —
-     * `Aborted` and `PermissionDenied` may still carry `totalCount > 0` because
+     * Termination reason for a DriveSync round, sent once per round. Independent of `totalCount` —
+     * any result but `Completed` may still carry `totalCount > 0` because
      * earlier batches' DB writes commit before any later batch can fail.
      * Consumers that just want "did any data land in DriveMainIndex this round"
      * should gate on `totalCount > 0` alone, NOT on result == Completed.
@@ -21,13 +22,12 @@ sealed interface BackendEvent {
     sealed interface DriveResult {
         /** Sync walked the cursor all the way to HEAD without error. */
         data object Completed : DriveResult
-        /**
-         * Sync stopped early because of a DB write error or a network error
-         * that exceeded retries. Some earlier batches may already have landed
-         * (see `Stopped.totalCount`).
-         */
+        /** Paused, stopped or unmounted mid-round: nothing failed. */
+        data object Cancelled : DriveResult
+        /** Sync stopped early; [reason] says who can fix it. */
         data class Aborted(
-            val errorMessage: String
+            val errorMessage: String,
+            val reason: FailureKind = FailureKind.Other,
         ) : DriveResult
         /** Server returned 403 Forbidden — drive is unmounted for this session; no retry. */
         data object PermissionDenied : DriveResult
@@ -253,6 +253,8 @@ sealed interface BackendEvent {
     // We go online / offline when the websocket listener is connected / disconnected
     data object Connecting : BackendEvent
     data object ConnectionOnline : BackendEvent
+    /** A community owner's peer WebSocket handshook: its host is reachable again. Sent with [ConnectionOnline]. */
+    data class PeerOnline(val ownerOdinId: OdinId) : BackendEvent
     data object ConnectionOffline : BackendEvent
 
     /** The device's own server's STUN URLs, sent in every `deviceHandshakeSuccess`. Use all of them as given. */
