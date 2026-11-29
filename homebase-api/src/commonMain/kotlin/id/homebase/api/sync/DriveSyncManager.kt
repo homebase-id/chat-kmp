@@ -459,7 +459,8 @@ class DriveSyncManager(
      *   calls (e.g. from a ViewModel reacting to driveStatuses) must NOT cause
      *   a reconnect, or they will tear down an in-flight WS handshake.
      */
-    suspend fun mountDrive(driveId: Uuid, label: String, ownerOdinId: OdinId? = null): Boolean {
+    /** [onlyIfDenied]: mount only while [driveId] is still in [deniedDrives], checked under the lock, so an unmount on purpose since then wins. */
+    suspend fun mountDrive(driveId: Uuid, label: String, ownerOdinId: OdinId? = null, onlyIfDenied: Boolean = false): Boolean {
         // getActiveCredentials() instead of requireActiveCredentials() — a logout
         // race during add-on activation should be a deferred mount, not a crash.
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: run {
@@ -481,6 +482,7 @@ class DriveSyncManager(
         // alreadyExists race that was previously possible.
         val sync = driveSyncsMutex.withLock {
             val sizeBefore = driveSyncs.size
+            if (onlyIfDenied && driveId !in _deniedDrives.value) return false
             if (driveSyncs.containsKey(driveId)) {
                 Logger.w(tag = "DriveSync") {
                     "mountDrive($driveId, $label) — already mounted, no-op (driveSyncs.size=$sizeBefore)"

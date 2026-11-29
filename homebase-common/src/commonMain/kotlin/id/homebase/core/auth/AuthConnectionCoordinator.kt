@@ -815,10 +815,10 @@ class AuthConnectionCoordinator(
      *
      * Intended for user-initiated removals and for the Chat-drive observer's unmount
      * callback (which passes `persist = false` because the change originated elsewhere).
-     * The 403/PermissionDenied auto-unmount in [DriveSyncManager] bypasses this path on
-     * purpose — re-subscribing would just get rejected again, and we do NOT want to
-     * propagate a permission-denied condition as a registry list mutation to other devices.
-     * [denied]: taken down for a missing grant, so a grant given back mounts it again.
+     * The 403/PermissionDenied auto-unmount goes straight to [DriveSyncManager.denyDrive],
+     * bypassing this path on purpose — re-subscribing would just get rejected again, and we do NOT
+     * want to propagate a permission-denied condition as a registry list mutation to other devices.
+     * [denied] is for the grant check's prune: recorded like a 403, so a grant given back mounts it again.
      */
     suspend fun unmountDrive(driveId: Uuid, persist: Boolean = true, denied: Boolean = false) {
         if (persist) driveRegistry.removeDrive(driveId)
@@ -936,7 +936,7 @@ class AuthConnectionCoordinator(
             for ((driveId, label) in deniedNowGranted(driveSyncManager.deniedDrives.value, granted)) {
                 Logger.i(tag = "AuthLifecycle") { "AuthCC: read grant back — mounting $label ($driveId) again" }
                 // Not mountDrive(): the grants were just read, and its own read would outlive this job.
-                if (driveSyncManager.mountDrive(driveId, label)) refreshWsSubscription.trigger()
+                if (driveSyncManager.mountDrive(driveId, label, onlyIfDenied = true)) refreshWsSubscription.trigger()
             }
             // The socket leaves out a drive its handshake refused until a new socket starts, mounted or not.
             if (wsClient?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {

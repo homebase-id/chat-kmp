@@ -465,11 +465,15 @@ class DriveSyncManagerTest {
             // Denied again once gone (the grant check's prune after the 403): the record stays.
             assertFalse(manager.denyDrive(c))
             assertEquals(mapOf(c to "C"), manager.deniedDrives.value)
+            // The grant check read c as denied, then c was unmounted on purpose: its mount must not win.
+            manager.unmountDrive(c)
+            assertFalse(manager.mountDrive(c, "C", onlyIfDenied = true))
+            assertFalse(manager.driveStatuses.value.containsKey(c))
 
             manager.stop()
             assertTrue(manager.deniedDrives.value.isEmpty())
             // A 403 handled after the drive was gone (stopped, or turned off) records nothing.
-            assertFalse(manager.denyDrive(c))
+            assertFalse(manager.denyDrive(b))
             assertTrue(manager.deniedDrives.value.isEmpty())
         }
         db.close()
