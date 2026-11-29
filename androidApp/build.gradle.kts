@@ -121,8 +121,8 @@ android {
         create("benchmark") {
             applicationIdSuffix = ".debug"
             matchingFallbacks += listOf("release")
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = !project.hasProperty("recordProfile")
+            isShrinkResources = !project.hasProperty("recordProfile")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
