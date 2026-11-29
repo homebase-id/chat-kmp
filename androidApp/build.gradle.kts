@@ -136,6 +136,8 @@ android {
 
         }
     }
+    // The debug app's name and icon, so the benchmark build can't pass for the store app.
+    sourceSets.getByName("benchmark").res.srcDir("src/debug/res")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11

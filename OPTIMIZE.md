@@ -110,13 +110,19 @@ adb shell cmd package compile -m speed-profile -f id.homebase.feed.debug
 profile can belong to another class: check what runs under it.
 
 **Re-recording the baseline profile** (`androidApp/src/main/baseline-prof.txt`), about once a release, since each
-recording adds about 11 MB of text to git history: build with `-PrecordProfile` (no R8, so the profile has source
-names), install it as above, `adb shell cmd package compile --reset id.homebase.feed.debug`, then use the app: cold
-starts, switching tabs, scrolling the Photos grid, opening a conversation, and background wakes left alive about a
-minute each (`cmd jobscheduler run -f`). Finish with
-`adb shell cmd package dump-profiles --dump-classes-and-methods id.homebase.feed.debug` and copy
-`/data/misc/profman/id.homebase.feed.debug-primary.prof.txt` over the file. Keep the library lines: dropping the
-androidx ones cost about 40 ms of cold start.
+recording adds about 11 MB of text to git history:
+
+1. Build with `-PrecordProfile` (no R8, so the profile has source names) and `adb install -r` it.
+2. Launch the app once, then `adb shell cmd package compile --reset id.homebase.feed.debug`. The first launch writes
+   the shipped profile into the app's (once only); the reset clears it, so lines no longer used drop out.
+3. Use the app: cold starts, switching tabs, scrolling the Photos grid, opening a conversation, and background wakes
+   left alive about a minute each. For a wake, send the app home, `adb shell am kill id.homebase.feed.debug`, then
+   `adb shell cmd jobscheduler run -f -n androidx.work.systemjobscheduler id.homebase.feed.debug <id>` with an id of
+   one of its jobs from `adb shell dumpsys jobscheduler | grep "systemjobscheduler:u0a.*id.homebase.feed.debug"`.
+4. `adb shell cmd package dump-profiles --dump-classes-and-methods id.homebase.feed.debug` and copy
+   `/data/misc/profman/id.homebase.feed.debug-primary.prof.txt` over the file.
+
+Keep the library lines: dropping the androidx ones cost about 40 ms of cold start.
 
 ### Media on a phone
 
@@ -555,6 +561,7 @@ decode comes on top. So decodes in which Lanczos reads more than 24 MP run one a
 | 2026-10-26 | iOS encrypts its database: SQLCipher 4.19.0 (Zetetic's `SQLCipher.swift` package in iosApp; the same xcframework, fetched by checksum, for the simulator test binary) replaces the system `libsqlite3`, which ignored `PRAGMA key`. Raw-key mode from the start: a random 32-byte key under the same SecureStorage name as Android and desktop, set first in sqliter's `onCreateConnection` on every connection. An existing plaintext file is checkpointed, copied with `sqlcipher_export` into an encrypted file (plus `user_version`), checked, and renamed over the original; if that fails the plaintext file opens unencrypted and the next launch tries again | Phone cost: next row. `IosDatabaseEncryptionTest` on the iOS simulator: header encrypted, no-key open fails, migrated rows and `user_version` kept | Yes |
 | 2026-10-26 | iOS SQLCipher on the phone (iPhone 15, `iosApp Dev`, debug K/N framework, demo frodo: 8.4 MB, 1,947 `DriveMainIndex` rows, 310 messages, 70 conversations). Before: 004c805e5 plaintext, plus an uncommitted change that moves `QueryBatch`'s JSON decode off the read lane, so `SlowDbRead` counts don't compare; after: this branch installed over it. Medians of 3 cold starts, ms after `APP STARTUP` from `homebase.log` | One-time export on the first launch: DB init 6–7 → 99, `initializeApp` 30–35 → 167. Later launches, before → after: DB init 6–7 → 6–9; `initializeApp` 30–35 → 32–35; `ComposeView` built 374 → 379; `App()` first composition 389 → 394; list data ready (70 items) 429 → 420; `loadBasicConversations` 46–61 → 37–53; WebSocket `drainOnce` 5.5 → 6.1 (8 drains); unread counts 5–6 → 6. Process start → `APP STARTUP` 112–114 after (device syslog; no like-for-like before). The file starts with a random salt, no plaintext strings in the file or WAL, no `-encrypting` left over, the export ran once | Yes |
 | 2026-10-26 | Rich text: one markdown parse per message (`ChatMarkdownParseCache`, LRU 256 keyed by content, default instance via `LocalChatMarkdownParseCache`). Before, a block bubble ran 3 `MarkdownParser` passes per composition entry (`markdownHasBlockElements`, `withChatHardLineBreaks`, mikepenz `rememberMarkdownState`) and an inline bubble 3 (same two, then `buildMarkdownAnnotatedString`), plus `MessageBubbleRaw`'s own `markdownHasBlockElements`: 4 per bubble, all repeated when the LazyColumn recycled the item. After: 1 parse for a body with no paragraph soft breaks, 2 for one with (the promoted text has different offsets, so it is parsed again), once per content for the life of the cache. `ChatMarkdownParseCacheTest` counts the cache's parse seam: 1 across restyle and dispose/re-add. The search-highlight path still strips with its own CommonMark parse (different flavour, active only while searching) | Parse count, not timed on a device | Yes |
+| 2026-11-29 | Android baseline profile for our own code (the APK had only its libraries'), recorded on the Pixel 5 from cold starts, tab switches, Photos grid scrolling, a conversation and background wakes. Benchmark build installed like Play | Background start, no Photos run, CPU in the first 25 s, median of 6: 1.11 → 0.635 s. Cold start first frame about 0.48 s, Photos grid flings 0% janky (p99 12 ms; Google Photos 0.3%, p99 19 ms). Cost: install-time compile 3.5 → 6.6 s, compiled code 10.2 → 25.2 MB on the phone. Without the androidx lines: background start the same, cold start about 40 ms slower | Yes |
 | 2026-11-25 | Display shrink on desktop and iOS with Skia's Mitchell instead of Coil's nearest-neighbour | Looked as jagged by eye; the stripe table in THUMBNAILS.md has it at 69 | No |
 | 2026-11-25 | Display shrink with Skia's linear with mipmaps | Smooth by eye on a photo shrunk about 4×, at half Lanczos' cost. Square 1-pixel stripes: 71 at 1.25×, 73 at 1.97×, 63 at 2.5×, 127 at 3×, 73 at 4.1×, 0 only from 6× | No |
 | 2026-11-25 | Mipmaps only above 24 MP, to bound memory | The photos it catches are shrunk less than 4×, where mipmaps alias; one large decode at a time bounds the memory and keeps Lanczos | No |
