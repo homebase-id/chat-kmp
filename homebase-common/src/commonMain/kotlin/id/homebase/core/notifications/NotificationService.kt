@@ -233,10 +233,11 @@ class NotificationService(
     private val messageResolver: NotificationMessageResolver? = null,
     private val replacedSignIns: Flow<ApiCredentials>,
     private val httpClient: HttpClient,
+    private val hasPush: Boolean = !isDesktop(),
 ) : AppNavigator {
 
     private val pushHandover = object : PushHandoverSteps {
-        override val hasPush = !isDesktop()
+        override val hasPush = this@NotificationService.hasPush
         override suspend fun pushToken() = getToken()
         override suspend fun subscribeCurrent(token: String) = registerTokenSuspend(token)
         override suspend fun unsubscribeCurrent() = api.unsubscribe()
@@ -374,7 +375,7 @@ class NotificationService(
 
         notificationBackend.setLogger { message -> Logger.d(tag = "KMPNotifier") { message } }
         // A token that changed while nothing listened (iOS before the first unlock) isn't replayed: compare, locally.
-        scope.launch {
+        if (hasPush) scope.launch {
             if (authState.first { it !is YouAuthState.Initializing } !is YouAuthState.Authenticated) return@launch
             getToken()?.let { registerToken(it, onlyIfChanged = true) }
         }
@@ -394,6 +395,7 @@ class NotificationService(
     /** PushKit token from iOS; re-registers the subscription so the server learns it next to the FCM token. */
     fun onVoipToken(token: String) {
         voipToken = token
+        userPreferences.pushVoipToken = token
         Logger.i(tag = "NotificationService") { "VoIP token received (${token.length} chars)" }
         scope.launch { getToken()?.let { registerToken(it, onlyIfChanged = true) } }
     }
@@ -454,24 +456,36 @@ class NotificationService(
         }
     }
 
-    // Check, send and store together: iOS's PushKit replay and Firebase's report can arrive at the same moment.
     private val registering = Mutex()
+    @kotlin.concurrent.Volatile
+    private var sending: String? = null
 
-    private suspend fun registerTokenSuspend(token: String, onlyIfChanged: Boolean = false): Unit = registering.withLock {
+    private suspend fun registerTokenSuspend(reported: String, onlyIfChanged: Boolean = false) {
+        // A report can predate a rotation, or a retry can outlive one: always send the token that is current now.
+        val token = getToken() ?: reported
         val platformName = Platform.osName
         val friendlyName = "${Platform.osName} | ${Platform.osVersion}"
         val identity = credentialsManager.getActiveCredentials()?.domain
-        val subscription = "$identity|$token|$voipToken|$friendlyName"
-        if (onlyIfChanged && userPreferences.pushSubscription == subscription) return@withLock
-
-        Logger.i(tag = "NotificationService") {
-            "Registering token with server... ($friendlyName, voip=${voipToken != null})"
+        // PushKit replays the VoIP token a while after start: until it does, the last one stands, never none.
+        val voip = voipToken ?: userPreferences.pushVoipToken
+        val subscription = "$identity|$token|$voip|$friendlyName"
+        // A send under way with the same subscription counts as done: PushKit and Firebase report at the same moment.
+        val skip = registering.withLock {
+            val known = userPreferences.pushSubscription == subscription || sending == subscription
+            if (!(onlyIfChanged && known)) sending = subscription
+            onlyIfChanged && known
         }
-        api.subscribe(
-            deviceToken = token, devicePlatform = platformName, friendlyName = friendlyName, voipDeviceToken = voipToken
-        )
-        userPreferences.pushSubscription = subscription
-        Logger.i(tag = "NotificationService") { "Token registered successfully" }
+        if (skip) return
+        try {
+            Logger.i(tag = "NotificationService") {
+                "Registering token with server... ($friendlyName, voip=${voip != null})"
+            }
+            api.subscribe(deviceToken = token, devicePlatform = platformName, friendlyName = friendlyName, voipDeviceToken = voip)
+            registering.withLock { userPreferences.pushSubscription = subscription }
+            Logger.i(tag = "NotificationService") { "Token registered successfully" }
+        } finally {
+            registering.withLock { if (sending == subscription) sending = null }
+        }
     }
 
     /** Parses the raw payload data map and creates a local notification display. */

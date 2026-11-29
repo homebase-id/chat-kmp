@@ -31,6 +31,11 @@ class UserPreferences(private val settings: Settings) {
         get() = settings.getStringOrNull("push_subscription")
         set(value) = if (value == null) settings.remove("push_subscription") else settings.putString("push_subscription", value)
 
+    /** The last VoIP token PushKit gave, for registrations made before it gives it again in this process. */
+    var pushVoipToken: String?
+        get() = settings.getStringOrNull("push_voip_token")
+        set(value) = if (value == null) settings.remove("push_voip_token") else settings.putString("push_voip_token", value)
+
     var language: String
         get() = settings.getString("language", "system")
         set(value) = settings.putString("language", value)

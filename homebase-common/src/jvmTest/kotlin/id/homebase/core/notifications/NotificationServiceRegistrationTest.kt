@@ -13,8 +13,7 @@ import id.homebase.core.settings.UserPreferences
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import io.ktor.client.request.HttpRequestData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +24,11 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NotificationServiceRegistrationTest {
@@ -37,44 +41,82 @@ class NotificationServiceRegistrationTest {
         override suspend fun deletePushToken() = Unit
     }
 
-    @Test
-    fun aTokenReportedAgainUnchangedStaysOffTheNetworkButTheForegroundSessionRefreshesIt() = runTest {
-        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
-        var subscribes = 0
-        val httpClient = HttpClient(MockEngine { subscribes++; respondOk() })
+    private val subscribes = AtomicInteger()
+    private val prefs = UserPreferences(InMemorySettings())
+    private val scopes = mutableListOf<CoroutineScope>()
+
+    @AfterTest
+    fun cancel() = scopes.forEach { it.coroutineContext[Job]?.cancel() }
+
+    private suspend fun kotlinx.coroutines.test.TestScope.service(authState: YouAuthState = YouAuthState.Unauthenticated): Pair<NotificationService, FixedTokenBackend> {
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job()).also { scopes += it }
+        val httpClient = HttpClient(MockEngine { request -> record(request); respondOk() })
         val credentials = CredentialsManager().apply {
             setActiveCredentials(ApiCredentials.create(OdinId("frodo.test"), "token", SecureByteArray(ByteArray(16) { 1 })))
         }
         val backend = FixedTokenBackend()
-        val service = NotificationService(
+        return NotificationService(
             api = PushNotificationApi(httpClient, credentials),
             scope = scope,
             contactInfo = allocateWithoutConstructor(),
-            userPreferences = UserPreferences(InMemorySettings()),
+            userPreferences = prefs,
             credentialsManager = credentials,
             pendingNotificationTap = PendingNotificationTap(scope = scope),
             notificationBackend = backend,
             eventBus = EventBus(),
-            authState = MutableStateFlow(YouAuthState.Unauthenticated),
+            authState = MutableStateFlow(authState),
             replacedSignIns = emptyFlow(),
             httpClient = httpClient,
-        )
+            hasPush = true,
+        ) to backend
+    }
 
-        // The request goes out on a real IO thread: wait for it, and give a skipped one time to show up.
-        suspend fun settled(): Int = withContext(Dispatchers.Default) {
-            delay(300)
-            subscribes
-        }
+    @Suppress("UNUSED_PARAMETER")
+    private fun record(request: HttpRequestData) {
+        subscribes.incrementAndGet()
+    }
+
+    // The request goes out on a real IO thread: wait for an expected count, then a little longer for one that shouldn't come.
+    private suspend fun sends(expected: Int): Int = withContext(Dispatchers.Default) {
+        withTimeout(5_000) { while (subscribes.get() < expected) delay(10) }
+        delay(200)
+        subscribes.get()
+    }
+
+    @Test
+    fun aTokenReportedAgainUnchangedStaysOffTheNetworkButTheForegroundSessionRefreshesIt() = runTest {
+        val (service, backend) = service()
 
         backend.listener!!.onNewToken("fcm-token")
-        assertEquals(1, settled(), "a new token registers")
+        assertEquals(1, sends(1), "a new token registers")
         backend.listener!!.onNewToken("fcm-token")
         service.onVoipToken("voip")
         service.onVoipToken("voip")
-        assertEquals(2, settled(), "only the VoIP token's arrival was a change")
+        assertEquals(2, sends(2), "only the VoIP token's arrival was a change")
         service.registerCurrentToken()
-        assertEquals(3, settled(), "the foreground session refreshes it anyway")
-        scope.coroutineContext[Job]?.cancel()
+        assertEquals(3, sends(3), "the foreground session refreshes it anyway")
+    }
+
+    @Test
+    fun afterARestartTheStoredVoipTokenStandsUntilPushKitReplaysIt() = runTest {
+        val (first, firstBackend) = service()
+        first.onVoipToken("voip")
+        assertEquals(1, sends(1))
+
+        val (_, backend) = service() // a new process: no VoIP token in memory yet
+        backend.listener!!.onNewToken("fcm-token")
+
+        assertEquals(1, sends(1), "the unchanged FCM report before PushKit's replay sends nothing")
+    }
+
+    @Test
+    fun aSignedInStartRegistersOnlyWhenTheTokenChangedSinceTheLastAcceptedOne() = runTest {
+        val signedIn = YouAuthState.Authenticated(OdinId("frodo.test"), "token", "secret")
+        service(signedIn)
+        assertEquals(1, sends(1), "nothing stored yet: the start registers")
+
+        service(signedIn)
+        assertEquals(1, sends(1), "the same token at the next start stays off the network")
     }
 
     private fun allocateWithoutConstructor(): ContactInfoGateway {
