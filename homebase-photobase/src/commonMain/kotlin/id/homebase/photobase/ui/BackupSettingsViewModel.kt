@@ -45,7 +45,7 @@ class BackupSettingsViewModel(
     private val clock: Clock = Clock.System,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
-        BackupSettingsUiState(batteryGuidance = controller.batteryGuidance()),
+        BackupSettingsUiState(batteryGuidance = controller.batteryGuidance(), cameraCoversAllAlbums = controller.cameraCoversAllAlbums()),
     )
     val uiState: StateFlow<BackupSettingsUiState> = _uiState.asStateFlow()
 
@@ -76,7 +76,7 @@ class BackupSettingsViewModel(
             is BackupSettingsUiAction.SetVideoQuality -> controller.update { it.copy(videoQuality = action.quality) }
             BackupSettingsUiAction.LoadAlbums -> viewModelScope.launch {
                 val albums = controller.albums()
-                _uiState.update { it.copy(albums = albums, cameraCoversAllAlbums = controller.cameraCoversAllAlbums()) }
+                _uiState.update { it.copy(albums = albums) }
             }
             BackupSettingsUiAction.BackUpNow -> controller.backUpNow()
             BackupSettingsUiAction.RecheckDriveAndBackUp -> controller.recheckDriveAndBackUp()

@@ -14,10 +14,12 @@ data class AlbumScope(val all: Boolean, val camera: Boolean, val albumIds: Set<S
     }
 }
 
-/** The choice after tapping [id] in the picker; never empty, which would read as the camera roll anyway. */
+/** Everything is backed up: all albums, or the camera roll where it holds every album (iOS). */
+fun AlbumScope.coversAll(cameraCoversAllAlbums: Boolean): Boolean = all || (cameraCoversAllAlbums && camera)
+
+/** The choice after tapping [id] in the picker; never empty. */
 fun toggleBackupAlbum(albumIds: Set<String>, id: String): Set<String> {
     val current = albumIds.ifEmpty { setOf(AlbumScope.CAMERA) }
     val next = if (id in current) current - id else current + id
-    // The camera roll alone is stored as empty, as settings saved before these choices have it.
     return if (next == setOf(AlbumScope.CAMERA)) emptySet() else next
 }

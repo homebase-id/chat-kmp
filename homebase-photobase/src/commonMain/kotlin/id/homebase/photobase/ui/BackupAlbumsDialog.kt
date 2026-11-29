@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import id.homebase.photobase.backup.AlbumScope
 import id.homebase.photobase.backup.DeviceAlbum
+import id.homebase.photobase.backup.coversAll
 import id.homebase.photobase.backup.toggleBackupAlbum
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_backup_albums
@@ -28,10 +29,7 @@ import id.homebase.resources.photobase_backup_dialog_done
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-/**
- * Ticks are kept however the dialog closes: there is no Cancel to lose them to. Where Camera covers every album (iOS), the
- * albums show as covered while it is ticked, and "All albums" isn't offered.
- */
+/** Ticks are kept however the dialog closes: there is no Cancel to lose them to. */
 @Composable
 internal fun BackupAlbumsDialog(
     albumIds: Set<String>,
@@ -41,7 +39,7 @@ internal fun BackupAlbumsDialog(
 ) {
     var selected by remember { mutableStateOf(albumIds) }
     val scope = AlbumScope.of(selected)
-    val covered = scope.all || (cameraCoversAllAlbums && scope.camera)
+    val covered = scope.coversAll(cameraCoversAllAlbums)
     AlertDialog(
         onDismissRequest = { onClose(selected) },
         title = { Text(stringResource(MR.string.photobase_backup_albums)) },
@@ -81,7 +79,6 @@ internal fun backupAlbumsSummary(albumIds: Set<String>, albums: List<DeviceAlbum
     val scope = AlbumScope.of(albumIds)
     if (scope.all) return stringResource(MR.string.photobase_backup_albums_all)
     val camera = if (scope.camera) listOf(stringResource(MR.string.photobase_backup_albums_default)) else emptyList()
-    if (scope.albumIds.isEmpty()) return camera.joinToString()
     val chosen = scope.albumIds
     val names = albums.filter { it.id in chosen }.map { it.name }
     // Names not loaded, an album gone, one unnamed or two alike, or too many to read: the count is still true.

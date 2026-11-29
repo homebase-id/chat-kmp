@@ -35,4 +35,12 @@ class AlbumScopeTest {
         assertTrue(AlbumScope.of(all).all)
         assertEquals(setOf("scroll"), toggleBackupAlbum(all, AlbumScope.ALL))
     }
+
+    @Test
+    fun allAlbumsCoverEverythingAndTheCameraRollDoesOnlyWhereItHoldsEveryAlbum() {
+        assertTrue(AlbumScope.of(setOf(AlbumScope.ALL)).coversAll(cameraCoversAllAlbums = false))
+        assertTrue(AlbumScope.of(emptySet()).coversAll(cameraCoversAllAlbums = true))
+        assertFalse(AlbumScope.of(emptySet()).coversAll(cameraCoversAllAlbums = false))
+        assertFalse(AlbumScope.of(setOf("scroll")).coversAll(cameraCoversAllAlbums = true))
+    }
 }

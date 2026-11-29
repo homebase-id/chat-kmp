@@ -51,7 +51,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean): DeviceChanges =
         withContext(Dispatchers.Default) {
             val newToken = encode(library.currentChangeToken)
-            val delta = if (AlbumScope.of(albumIds).isWholeLibrary) checkpoint[TOKEN_KEY]?.let(::decode)?.let(::deltaSince) else null
+            val delta = if (AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)) checkpoint[TOKEN_KEY]?.let(::decode)?.let(::deltaSince) else null
             if (delta != null) {
                 DeviceChanges(
                     assets((delta.inserted + delta.updated) - delta.deleted), delta.deleted.toList(), mapOf(TOKEN_KEY to newToken),
@@ -138,7 +138,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
 
     private fun listAll(albumIds: Set<String>): List<DeviceAsset> {
         val scope = AlbumScope.of(albumIds)
-        if (scope.isWholeLibrary) return PHAsset.fetchAssetsWithOptions(null).toDeviceAssets()
+        if (scope.coversAll(cameraCoversAllAlbums)) return PHAsset.fetchAssetsWithOptions(null).toDeviceAssets()
         val albums = PHAssetCollection.fetchAssetCollectionsWithLocalIdentifiers(scope.albumIds.toList(), null)
         val assets = linkedMapOf<String, DeviceAsset>()
         for (index in 0 until albums.count.toInt()) {
@@ -192,6 +192,3 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         const val UNEDITED = 0L
     }
 }
-
-// The camera roll is the whole library on iOS, and every album it lists is part of it.
-private val AlbumScope.isWholeLibrary get() = all || camera
