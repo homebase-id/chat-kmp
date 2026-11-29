@@ -83,7 +83,6 @@ fun backupIndicatorOf(status: BackupStatus, backupEnabled: Boolean): BackupIndic
     // The Outbox carries on with what it was handed after the run ends.
     status.working.isNotEmpty() -> BackupIndicator.Working
     status.isAllBackedUp -> BackupIndicator.UpToDate
-    // Work left and nothing stopping it: the next run takes it, which isn't a pause.
     // With Background App Refresh off (iOS) no background run comes: that is a pause, as the headline says.
     status.pendingCount > 0 -> if (status.backgroundRefreshOff) BackupIndicator.Paused else BackupIndicator.Waiting
     else -> null

@@ -25,7 +25,7 @@ import id.homebase.resources.photobase_backup_dialog_done
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** Ticks are kept however the dialog closes: there is no Cancel to lose them to. No album chosen is the camera roll. */
+/** Ticks are kept however the dialog closes: there is no Cancel to lose them to. */
 @Composable
 internal fun BackupAlbumsDialog(albumIds: Set<String>, albums: List<DeviceAlbum>, onClose: (Set<String>) -> Unit) {
     var selected by remember { mutableStateOf(albumIds) }

@@ -1,26 +1,8 @@
 package id.homebase.photobase.ui
 
-import id.homebase.resources.photobase_status_paused_background_refresh
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.PhotoAlbum
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clip
-import id.homebase.core.widget.SettingsRow
-import id.homebase.core.widget.SettingsRowAction
-import id.homebase.resources.photobase_backup_albums
-import id.homebase.resources.photobase_backup_now
-import id.homebase.resources.photobase_check_missing
-import id.homebase.resources.photobase_gallery_more
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -41,54 +25,65 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.common.util.formatBytes
+import id.homebase.core.util.formatTimestamp
+import id.homebase.core.widget.SettingsRow
+import id.homebase.core.widget.SettingsRowAction
+import id.homebase.core.widget.SettingsTopBar
 import id.homebase.photobase.backup.BackupIndicator
 import id.homebase.photobase.backup.BackupPauseReason
-import id.homebase.photobase.backup.backupIndicatorOf
 import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BackupWork
 import id.homebase.photobase.backup.BackupWorkStage
-import id.homebase.core.widget.SettingsTopBar
-import id.homebase.core.util.formatTimestamp
+import id.homebase.photobase.backup.backupIndicatorOf
 import id.homebase.resources.MR
+import id.homebase.resources.moments_detail_shared_with_more
+import id.homebase.resources.photobase_backup_albums
+import id.homebase.resources.photobase_backup_now
+import id.homebase.resources.photobase_check_missing
+import id.homebase.resources.photobase_status_all_backed_up
 import id.homebase.resources.photobase_status_backed_up
 import id.homebase.resources.photobase_status_failures
 import id.homebase.resources.photobase_status_last_success
 import id.homebase.resources.photobase_status_never
 import id.homebase.resources.photobase_status_paused_auth
-import id.homebase.resources.photobase_status_paused_sign_in
+import id.homebase.resources.photobase_status_paused_background_refresh
 import id.homebase.resources.photobase_status_paused_battery
 import id.homebase.resources.photobase_status_paused_charging
 import id.homebase.resources.photobase_status_paused_library
 import id.homebase.resources.photobase_status_paused_low_power
 import id.homebase.resources.photobase_status_paused_network
 import id.homebase.resources.photobase_status_paused_off
-import id.homebase.resources.photobase_status_paused_storage
 import id.homebase.resources.photobase_status_paused_phone_storage
+import id.homebase.resources.photobase_status_paused_sign_in
+import id.homebase.resources.photobase_status_paused_storage
 import id.homebase.resources.photobase_status_paused_too_hot
 import id.homebase.resources.photobase_status_paused_wifi
 import id.homebase.resources.photobase_status_pending
-import id.homebase.resources.photobase_status_progress
-import id.homebase.resources.photobase_status_size_backed_up
-import id.homebase.resources.photobase_status_size_left
-import id.homebase.resources.photobase_status_retry
-import id.homebase.resources.photobase_status_running
-import id.homebase.resources.photobase_status_title
-import id.homebase.resources.photobase_status_all_backed_up
-import id.homebase.resources.photobase_status_up_to_date
-import id.homebase.resources.photobase_status_uploading
 import id.homebase.resources.photobase_status_percent
 import id.homebase.resources.photobase_status_preparing_photo
 import id.homebase.resources.photobase_status_preparing_video
+import id.homebase.resources.photobase_status_progress
+import id.homebase.resources.photobase_status_retry
+import id.homebase.resources.photobase_status_running
+import id.homebase.resources.photobase_status_size_backed_up
+import id.homebase.resources.photobase_status_size_left
+import id.homebase.resources.photobase_status_title
+import id.homebase.resources.photobase_status_up_to_date
+import id.homebase.resources.photobase_status_uploading
 import id.homebase.resources.photobase_status_uploading_photo
 import id.homebase.resources.photobase_status_uploading_video
-import id.homebase.resources.moments_detail_shared_with_more
 import kotlin.time.Instant
 import org.jetbrains.compose.resources.stringResource
 
@@ -99,15 +94,21 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
     var showAlbums by remember { mutableStateOf(false) }
     // Names are needed only for albums chosen by id; the camera roll says so itself.
     val albumIds = uiState.settings.albumIds
-    LaunchedEffect(albumIds) { if (albumIds.isNotEmpty()) onAction(BackupSettingsUiAction.LoadAlbums) }
+    val enabled = uiState.settings.enabled
+    val chosenById = albumIds.isNotEmpty()
+    LaunchedEffect(chosenById) { if (chosenById) onAction(BackupSettingsUiAction.LoadAlbums) }
     Scaffold(
         topBar = {
             SettingsTopBar(
                 title = stringResource(MR.string.photobase_status_title),
                 onBack = onBack,
                 actions = {
-                    if (uiState.settings.enabled) {
-                        StatusMenu(enabled = !uiState.status.isRunning) { onAction(BackupSettingsUiAction.RecheckDriveAndBackUp) }
+                    if (enabled) {
+                        OverflowMenu { item ->
+                            item(MR.string.photobase_check_missing, Icons.Outlined.CloudSync, !uiState.status.isRunning) {
+                                onAction(BackupSettingsUiAction.RecheckDriveAndBackUp)
+                            }
+                        }
                     }
                 },
             )
@@ -123,10 +124,10 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
             banner()
             BackupStatusContent(
                 uiState.status,
-                uiState.settings.enabled,
+                enabled,
                 onRetry = { onAction(BackupSettingsUiAction.RetryFailures) },
                 controls = {
-                    if (uiState.settings.enabled) {
+                    if (enabled) {
                         Button(
                             onClick = { onAction(BackupSettingsUiAction.BackUpNow) },
                             enabled = !uiState.status.isRunning,
@@ -136,7 +137,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                     SettingsRow(
                         icon = Icons.Outlined.PhotoAlbum,
                         title = stringResource(MR.string.photobase_backup_albums),
-                        supportingText = backupAlbumsSummary(uiState.settings.albumIds, uiState.albums),
+                        supportingText = backupAlbumsSummary(albumIds, uiState.albums),
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.clip(MaterialTheme.shapes.large),
                         action = SettingsRowAction.Navigate {
@@ -149,29 +150,9 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
         }
     }
     if (showAlbums) {
-        BackupAlbumsDialog(uiState.settings.albumIds, uiState.albums) {
-            if (it != uiState.settings.albumIds) onAction(BackupSettingsUiAction.SetAlbums(it))
+        BackupAlbumsDialog(albumIds, uiState.albums) {
+            if (it != albumIds) onAction(BackupSettingsUiAction.SetAlbums(it))
             showAlbums = false
-        }
-    }
-}
-
-@Composable
-private fun StatusMenu(enabled: Boolean, onCheckMissing: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) {
-            Icon(Icons.Default.MoreVert, contentDescription = stringResource(MR.string.photobase_gallery_more))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(MR.string.photobase_check_missing)) },
-                enabled = enabled,
-                onClick = {
-                    open = false
-                    onCheckMissing()
-                },
-            )
         }
     }
 }

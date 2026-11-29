@@ -69,30 +69,15 @@ fun BackupIndicatorButton(status: BackupStatus, backupEnabled: Boolean, onClick:
                     tint = color,
                 )
             }
-            BackupIndicator.UpToDate -> Icon(
-                icon,
-                contentDescription = stringResource(MR.string.photobase_indicator_up_to_date),
-                modifier = Modifier.testTag("backupIndicatorUpToDate"),
-                tint = color,
-            )
-            BackupIndicator.Waiting -> Icon(
-                icon,
-                contentDescription = stringResource(MR.string.photobase_indicator_waiting),
-                modifier = Modifier.testTag("backupIndicatorWaiting"),
-                tint = color,
-            )
-            BackupIndicator.Paused -> Icon(
-                icon,
-                contentDescription = stringResource(MR.string.photobase_indicator_paused),
-                modifier = Modifier.testTag("backupIndicatorPaused"),
-                tint = color,
-            )
-            BackupIndicator.NeedsAttention -> Icon(
-                icon,
-                contentDescription = stringResource(MR.string.photobase_indicator_attention),
-                modifier = Modifier.testTag("backupIndicatorAttention"),
-                tint = color,
-            )
+            else -> {
+                val (label, tag) = when (indicator) {
+                    BackupIndicator.UpToDate -> MR.string.photobase_indicator_up_to_date to "backupIndicatorUpToDate"
+                    BackupIndicator.Waiting -> MR.string.photobase_indicator_waiting to "backupIndicatorWaiting"
+                    BackupIndicator.Paused -> MR.string.photobase_indicator_paused to "backupIndicatorPaused"
+                    else -> MR.string.photobase_indicator_attention to "backupIndicatorAttention"
+                }
+                Icon(icon, contentDescription = stringResource(label), modifier = Modifier.testTag(tag), tint = color)
+            }
         }
     }
 }
