@@ -462,6 +462,9 @@ class DriveSyncManagerTest {
             manager.mountDrive(a, "A")
             manager.unmountDrive(b)
             assertEquals(setOf(c), manager.deniedDrives.value.keys)
+            // Denied again once gone (the grant check's prune after the 403): the record stays.
+            assertFalse(manager.denyDrive(c))
+            assertEquals(mapOf(c to "C"), manager.deniedDrives.value)
 
             manager.stop()
             assertTrue(manager.deniedDrives.value.isEmpty())

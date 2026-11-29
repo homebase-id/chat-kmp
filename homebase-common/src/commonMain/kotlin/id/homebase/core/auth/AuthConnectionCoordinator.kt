@@ -818,8 +818,8 @@ class AuthConnectionCoordinator(
      * The 403/PermissionDenied auto-unmount in [DriveSyncManager] bypasses this path on
      * purpose — re-subscribing would just get rejected again, and we do NOT want to
      * propagate a permission-denied condition as a registry list mutation to other devices.
+     * [denied]: taken down for a missing grant, so a grant given back mounts it again.
      */
-    /** [denied]: taken down for a missing grant, so a grant given back mounts it again. */
     suspend fun unmountDrive(driveId: Uuid, persist: Boolean = true, denied: Boolean = false) {
         if (persist) driveRegistry.removeDrive(driveId)
         if (denied) driveSyncManager.denyDrive(driveId) else driveSyncManager.unmountDrive(driveId)

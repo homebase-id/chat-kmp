@@ -435,11 +435,11 @@ class DriveSyncManager(
             val snapshot = driveSyncs
             driveSyncs = emptyMap()
             _deniedDrives.value = emptyMap()
+            _driveStatuses.value = emptyMap()
             snapshot
         }
 
         old.values.forEach { it.close() }
-        _driveStatuses.update { emptyMap() }
     }
 
     /**
@@ -511,14 +511,14 @@ class DriveSyncManager(
             }
             driveSyncs = driveSyncs + (driveId to newSync)
             _deniedDrives.update { it - driveId }
+            _driveStatuses.update {
+                it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId))
+            }
             Logger.i(tag = "DriveSync") {
                 "mountDrive($driveId, $label) registered " +
                     "(driveSyncs.size=$sizeBefore -> ${sizeBefore + 1}, freshLogin=$freshLogin, isRunning=$_isRunning)"
             }
             newSync
-        }
-        _driveStatuses.update {
-            it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId))
         }
 
         // Defer the network kick if the manager isn't running yet — start()'s
@@ -528,9 +528,8 @@ class DriveSyncManager(
     }
 
     /**
-     * Removes a drive from active sync for the current session. Does NOT modify [DriveRegistry] —
-     * a drive taken down for a missing grant goes through [denyDrive] instead. Use this for
-     * session-level permission failures (403) so the sync indicator clears without altering user configuration.
+     * Removes a drive from active sync for the current session, on purpose, and forgets any denial of it.
+     * Does NOT modify [DriveRegistry]. A drive taken down for a missing grant goes through [denyDrive] instead.
      */
     suspend fun unmountDrive(driveId: Uuid) {
         unmount(driveId, denied = false)
@@ -548,12 +547,19 @@ class DriveSyncManager(
             val s = driveSyncs[driveId]
             driveSyncs = driveSyncs - driveId
             val own = _driveStatuses.value[driveId]?.takeIf { s != null && !it.isRemote }
-            _deniedDrives.update { if (denied && own != null) it + (driveId to own.label) else it - driveId }
+            _deniedDrives.update {
+                when {
+                    !denied -> it - driveId
+                    own != null -> it + (driveId to own.label)
+                    else -> it // Already gone: an earlier denial's record stays.
+                }
+            }
+            // With the sync, or a mount landing between them would lose its status.
+            if (s != null) _driveStatuses.update { it - driveId }
             s to own
         }
         sync ?: return false
         sync.close()
-        _driveStatuses.update { it - driveId }
         Logger.i(tag = "DriveSync") { "unmountDrive($driveId${if (denied) ", denied" else ""})" }
         return denied && own != null
     }
