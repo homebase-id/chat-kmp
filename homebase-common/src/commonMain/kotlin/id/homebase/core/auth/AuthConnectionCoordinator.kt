@@ -929,6 +929,12 @@ class AuthConnectionCoordinator(
                 }
                 unmountDrive(driveId, persist = false)
             }
+            // A 403 unmounts a drive for the session; granting it again in the owner console brings it back here.
+            val active = driveSyncManager.driveStatuses.value.keys
+            for (drive in drivesToRemount(mandatorySyncDrives, driveRegistry.loadDrives(), active, granted)) {
+                Logger.i(tag = "AuthLifecycle") { "AuthCC: read grant back — mounting ${drive.label} (${drive.drive.alias}) again" }
+                mountDrive(drive, persist = false)
+            }
         }
     }
 
@@ -1048,6 +1054,20 @@ internal fun normalizeDriveId(driveId: String): String = driveId.lowercase().rep
  */
 internal fun drivesToPrune(active: Set<Uuid>, mandatory: Set<Uuid>, granted: Set<String>): List<Uuid> =
     active.filter { it !in mandatory && normalizeDriveId(it.toString()) !in granted }
+
+/**
+ * The own drives to mount again after a grant check: a [mandatory] drive that isn't [active], and a
+ * [registered] one that isn't but is [granted]. Only a 403 leaves them so; peer owners' drives come back with their owner.
+ */
+internal fun drivesToRemount(
+    mandatory: List<LabeledDrive>,
+    registered: List<LabeledDrive>,
+    active: Set<Uuid>,
+    granted: Set<String>,
+): List<LabeledDrive> =
+    (mandatory + registered.filter { it.ownerOdinId == null && normalizeDriveId(it.drive.alias.toString()) in granted })
+        .filter { it.drive.alias !in active }
+        .distinctBy { it.drive.alias }
 
 /**
  * Whether the notify WebSocket should be kept connected (#1108). Keep it while [foreground]; and on
