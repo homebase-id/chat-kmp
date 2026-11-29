@@ -102,8 +102,8 @@ object CacheSweeper {
                 safeDeleteRecursively(baseDir, e.name, fileSystem, olderThanEpochMs)
             }
             SweepAction.DELETE -> {
-                Logger.i(tag = TAG) { "deleting $line" }
-                safeDeleteRecursively(baseDir, e.name, fileSystem, olderThanEpochMs)
+                val gone = safeDeleteRecursively(baseDir, e.name, fileSystem, olderThanEpochMs)
+                Logger.i(tag = TAG) { if (gone) "deleted $line" else "kept what this process wrote in $line" }
             }
             SweepAction.KEEP ->
                 if (e.foreign) Logger.i(tag = TAG) { "leaving  $line — not ours" }

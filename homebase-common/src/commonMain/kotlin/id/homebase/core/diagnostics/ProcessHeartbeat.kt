@@ -1,5 +1,7 @@
 package id.homebase.core.diagnostics
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -68,14 +70,18 @@ class ProcessHeartbeat(
     /** The line to log about the previous process, or `null` if it ended cleanly; only the first call has it. */
     fun postMortem(): String? = renderProcessDeathMessage(previous, nowEpochMs()).also { previous = null }
 
-    fun setForeground(value: Boolean) {
+    // The watchdog beats from its own thread: a beat read before going to the background must not land after it.
+    private val writing = SynchronizedObject()
+
+    fun setForeground(value: Boolean) = synchronized(writing) {
         foreground = value
         beat()
     }
 
-    fun beat() {
+    fun beat() = synchronized(writing) {
         val line = encodeHeartbeat(Heartbeat(nowEpochMs(), foreground))
         runCatching { SystemFileSystem.sink(file).buffered().use { it.writeString(line) } }
+        Unit
     }
 
     private fun read(): String? = runCatching {

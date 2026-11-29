@@ -29,7 +29,7 @@ class DeferredForegroundWork(dispatcher: CoroutineDispatcher = Dispatchers.Defau
                     job()
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     Logger.w(tag = TAG, throwable = e) { "$name failed" }
                 }
             }

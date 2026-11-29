@@ -943,9 +943,7 @@ class AuthConnectionCoordinator(
      * device. Uses the same `persist = false` path as the cross-device registry observer,
      * so a discovery here is indistinguishable downstream from one the chat-drive sync made.
      *
-     * Discovered drives are appended to [lastAuthenticatedDrives] because
-     * [promoteToForeground] replays `connect()` from it — without that, a drive found during
-     * a headless wake would be mounted but missing from the WebSocket subscription.
+     * Foreground starts only: a background wake leaves it to the next one.
      *
      * Cancelled in [disconnect] so a reconcile still in flight at logout can't mount drives
      * into a dead session.

@@ -106,12 +106,13 @@ private fun FileSystem.deleteOlderThan(path: Path, cutoffEpochMs: Long): Boolean
     val meta = metadataOrNull(path) ?: return true
     val isNew = (meta.lastModifiedAtMillis ?: cutoffEpochMs) >= cutoffEpochMs
     if (meta.isDirectory) {
-        val emptied = list(path).map { deleteOlderThan(it, cutoffEpochMs) }.all { it }
+        // Another sweep may be in the same tree: a path gone from under this one counts as deleted.
+        val emptied = listOrNull(path).orEmpty().map { deleteOlderThan(it, cutoffEpochMs) }.all { it }
         if (!emptied || isNew) return false
     } else if (isNew) {
         return false
     }
-    delete(path)
+    delete(path, mustExist = false)
     return true
 }
 

@@ -49,14 +49,15 @@ object AppStartup {
             fetchGrant = { koin.get<SecurityContextProvider>().readSecurityContext() },
             resync = { koin.get<DriveSyncManager>().resyncDriveLater(it) },
         )
+        val info = koin.get<PlatformInfo>()
+        StartupLogger.logAppStartupInfo(info.versionName, info.versionCode, BuildConfig.APP_BUILD_TIME)
         val sweep = koin.get<StartupCacheSweep>()
         CoroutineScope(Dispatchers.Default).launch { sweep.sweepPlaintextTemps(processStartEpochMs) }
+        // After the startup header: it may log the post-mortem of the process before.
         koin.get<ForegroundSession>().apply {
             oncePerProcess("cache sweep") { sweep.sweepUntracked(processStartEpochMs) }
             start()
         }
-        val info = koin.get<PlatformInfo>()
-        StartupLogger.logAppStartupInfo(info.versionName, info.versionCode, BuildConfig.APP_BUILD_TIME)
     }
 
     /** False while the database can't be read yet: the platform tries again when that may have changed. */

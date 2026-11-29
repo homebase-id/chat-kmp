@@ -48,6 +48,11 @@ class ForegroundSession(
     private fun onForegroundChanged(foreground: Boolean) {
         if (this.foreground == foreground) return
         this.foreground = foreground
+        // Stopped first, so no beat of the watchdog's lands after the background one.
+        if (!foreground) {
+            watchdog?.stop()
+            watchdog = null
+        }
         heartbeat?.setForeground(foreground)
         if (foreground) {
             if (watchdog == null) watchdog = newWatchdog()?.also { it.start() }
@@ -61,8 +66,6 @@ class ForegroundSession(
                 }
             }
         } else {
-            watchdog?.stop()
-            watchdog = null
             deferred.dropPending()
         }
     }

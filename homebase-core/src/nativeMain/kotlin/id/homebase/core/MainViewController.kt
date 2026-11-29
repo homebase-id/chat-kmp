@@ -182,7 +182,6 @@ private fun initializeAfterDatabase(startMark: kotlin.time.TimeSource.Monotonic.
     protectedDataObserver = null
 
     id.homebase.core.calling.startAppleCallCoordinator()
-    // iOS still registers on background launches too; moving it to the foreground only is listed for later.
     KoinPlatformTools.defaultContext().get().get<NotificationService>().registerCurrentToken()
 
     Logger.i(tag = "TextRendering") { "initializeApp() total: ${startMark.elapsedNow().inWholeMilliseconds}ms" }
