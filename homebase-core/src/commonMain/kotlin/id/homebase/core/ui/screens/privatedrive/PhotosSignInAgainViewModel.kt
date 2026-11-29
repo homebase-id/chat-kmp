@@ -5,12 +5,10 @@ import androidx.lifecycle.viewModelScope
 import id.homebase.core.privatedrive.PhotosPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.session.IdentityScoped
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -21,16 +19,12 @@ class PhotosSignInAgainViewModel(private val optIn: PrivateDriveOptIn) : ViewMod
     private val _uiState = MutableStateFlow(PhotosSignInAgainUiState(needsSignIn = optIn.currentState(PhotosPrivateDrive).needsSignIn))
     val uiState: StateFlow<PhotosSignInAgainUiState> = _uiState.asStateFlow()
 
-    // Opened by the composition showing now, not one from before a rotation; kept until one collects it.
-    private val _openSignIn = Channel<String>(Channel.CONFLATED)
-    val openSignIn: Flow<String> = _openSignIn.receiveAsFlow()
+    private val signIn = SignInAgainAction(optIn, viewModelScope) { failed -> _uiState.update { it.copy(failed = failed) } }
+    val openSignIn: Flow<String> = signIn.open
 
     init {
         viewModelScope.launch { optIn.state(PhotosPrivateDrive).collect { state -> _uiState.update { it.copy(needsSignIn = state.needsSignIn) } } }
     }
 
-    fun signInAgain() {
-        _uiState.update { it.copy(failed = false) }
-        viewModelScope.launch { optIn.signInAgain(open = { _openSignIn.send(it) }, failed = { _uiState.update { it.copy(failed = true) } }) }
-    }
+    fun signInAgain() = signIn.start()
 }

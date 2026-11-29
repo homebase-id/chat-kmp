@@ -14,23 +14,36 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 
-/** Puts [banner] over a tab root's [content] while [visible]; hosts can nest, and only the topmost banner pads for the status bar. */
 @Composable
-fun TopBannerHost(visible: Boolean, banner: @Composable (Modifier) -> Unit, content: @Composable () -> Unit) {
+fun TopBannerHost(visible: Boolean, banner: @Composable (Modifier) -> Unit, content: @Composable () -> Unit) =
+    TopBannerHost(value = Unit.takeIf { visible }, banner = { _, modifier -> banner(modifier) }, content = content)
+
+/** Puts [banner] for [value] over a tab root's [content] while [value] isn't null; hosts nest, and only the topmost banner pads for the status bar. */
+@Composable
+fun <T : Any> TopBannerHost(value: T?, banner: @Composable (T, Modifier) -> Unit, content: @Composable () -> Unit) {
     val motion = MaterialTheme.motionScheme
+    // The last value stays drawn while the banner animates out.
+    val last = remember { mutableStateOf(value) }
+    if (value != null) SideEffect { last.value = value }
+    val shown = value ?: last.value
     Column {
         AnimatedVisibility(
-            visible = visible,
+            visible = value != null,
             enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
             exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
         ) {
-            banner(Modifier.windowInsetsPadding(WindowInsets.statusBars))
+            // Not statusBarsPadding(): outside Android it consumes into a legacy modifier-local
+            // channel the screens' TopAppBars cannot see, so they would re-pad the top inset.
+            shown?.let { banner(it, Modifier.windowInsetsPadding(WindowInsets.statusBars)) }
         }
         Box(
             modifier = Modifier.weight(1f).fillMaxSize().then(
-                if (visible) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
+                if (value != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
             ),
         ) {
             content()

@@ -51,10 +51,9 @@ fun computeSyncState(statuses: Map<Uuid, DriveStatus>): SyncState {
     }
 }
 
-/** What the user must do before their own drives sync again. */
 enum class SyncPrompt { SignInAgain, FreeUpSpace }
 
-/** The prompt for the own drives' failures, or null when none needs the user. Remote drives are left out, as in [computeSyncState]. */
+/** Null when no failure needs the user. Remote drives are left out, as in [computeSyncState]. */
 fun syncPrompt(statuses: Map<Uuid, DriveStatus>): SyncPrompt? {
     val reasons = statuses.values.filterNot { it.isRemote }.mapNotNullTo(HashSet()) { (it.state as? DriveState.Failed)?.reason }
     return when {
