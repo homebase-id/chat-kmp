@@ -16,9 +16,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import id.homebase.photobase.backup.AlbumScope
 import id.homebase.photobase.backup.DeviceAlbum
+import id.homebase.photobase.backup.coversAll
+import id.homebase.photobase.backup.toggleBackupAlbum
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_backup_albums
+import id.homebase.resources.photobase_backup_albums_all
 import id.homebase.resources.photobase_backup_albums_default
 import id.homebase.resources.photobase_backup_albums_some
 import id.homebase.resources.photobase_backup_dialog_done
@@ -27,18 +31,34 @@ import org.jetbrains.compose.resources.stringResource
 
 /** Ticks are kept however the dialog closes: there is no Cancel to lose them to. */
 @Composable
-internal fun BackupAlbumsDialog(albumIds: Set<String>, albums: List<DeviceAlbum>, onClose: (Set<String>) -> Unit) {
+internal fun BackupAlbumsDialog(
+    albumIds: Set<String>,
+    albums: List<DeviceAlbum>,
+    cameraCoversAllAlbums: Boolean,
+    onClose: (Set<String>) -> Unit,
+) {
     var selected by remember { mutableStateOf(albumIds) }
+    val scope = AlbumScope.of(selected)
+    fun toggle(id: String) = toggleBackupAlbum(selected, id, cameraCoversAllAlbums)
     AlertDialog(
         onDismissRequest = { onClose(selected) },
         title = { Text(stringResource(MR.string.photobase_backup_albums)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                AlbumRow(stringResource(MR.string.photobase_backup_albums_default), checked = selected.isEmpty()) { selected = emptySet() }
+                if (!cameraCoversAllAlbums) {
+                    AlbumRow(stringResource(MR.string.photobase_backup_albums_all), checked = scope.all) {
+                        selected = toggle(AlbumScope.ALL)
+                    }
+                }
+                // Camera alone can't be unticked: the choice is never empty.
+                AlbumRow(
+                    stringResource(MR.string.photobase_backup_albums_default),
+                    checked = scope.all || scope.camera,
+                    enabled = !scope.all && toggle(AlbumScope.CAMERA) != selected,
+                ) { selected = toggle(AlbumScope.CAMERA) }
                 for (album in albums) {
-                    val isSelected = album.id in selected
-                    AlbumRow(album.name, checked = isSelected) {
-                        selected = if (isSelected) selected - album.id else selected + album.id
+                    AlbumRow(album.name, checked = scope.all || album.id in scope.albumIds, enabled = !scope.all) {
+                        selected = toggle(album.id)
                     }
                 }
             }
@@ -50,21 +70,25 @@ internal fun BackupAlbumsDialog(albumIds: Set<String>, albums: List<DeviceAlbum>
 }
 
 @Composable
-private fun AlbumRow(name: String, checked: Boolean, onToggle: () -> Unit) {
+private fun AlbumRow(name: String, checked: Boolean, enabled: Boolean = true, onToggle: () -> Unit) {
     ListItem(
-        modifier = Modifier.toggleable(value = checked, role = Role.Checkbox) { onToggle() },
-        leadingContent = { Checkbox(checked = checked, onCheckedChange = null) },
+        modifier = Modifier.toggleable(value = checked, enabled = enabled, role = Role.Checkbox) { onToggle() },
+        leadingContent = { Checkbox(checked = checked, onCheckedChange = null, enabled = enabled) },
     ) { Text(name) }
 }
 
 @Composable
-internal fun backupAlbumsSummary(albumIds: Set<String>, albums: List<DeviceAlbum>): String {
-    if (albumIds.isEmpty()) return stringResource(MR.string.photobase_backup_albums_default)
-    val names = albums.filter { it.id in albumIds }.map { it.name }
+internal fun backupAlbumsSummary(albumIds: Set<String>, albums: List<DeviceAlbum>, cameraCoversAllAlbums: Boolean): String {
+    val scope = AlbumScope.of(albumIds)
+    if (scope.all) return stringResource(MR.string.photobase_backup_albums_all)
+    if (scope.coversAll(cameraCoversAllAlbums)) return stringResource(MR.string.photobase_backup_albums_default)
+    val camera = if (scope.camera) listOf(stringResource(MR.string.photobase_backup_albums_default)) else emptyList()
+    val chosen = scope.albumIds
+    val names = albums.filter { it.id in chosen }.map { it.name }
     // Names not loaded, an album gone, one unnamed or two alike, or too many to read: the count is still true.
-    val readable = names.size == albumIds.size && names.size <= MAX_NAMES_SHOWN && names.none { it.isBlank() } && names.distinct().size == names.size
-    return if (readable) names.joinToString(", ")
-        else pluralStringResource(MR.plurals.photobase_backup_albums_some, albumIds.size, albumIds.size)
+    val readable = names.size == chosen.size && names.size <= MAX_NAMES_SHOWN && names.none { it.isBlank() } && names.distinct().size == names.size
+    val albumsPart = if (readable) names else listOf(pluralStringResource(MR.plurals.photobase_backup_albums_some, chosen.size, chosen.size))
+    return (camera + albumsPart).joinToString(", ")
 }
 
 private const val MAX_NAMES_SHOWN = 3

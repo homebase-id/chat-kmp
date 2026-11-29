@@ -64,10 +64,14 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
 
     override suspend fun albums(): List<DeviceAlbum> = withContext(Dispatchers.IO) {
         val found = linkedMapOf<String, String>()
+        val projection = arrayOf(MediaStore.MediaColumns.BUCKET_ID, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+        // The camera roll's own folders are chosen as Camera, not one by one.
+        val (camera, cameraArg) = cameraSelection()
+        // A row with no folder path isn't in the camera roll, so it is listed (NOT of NULL would drop it).
+        val selection = "${MediaStore.MediaColumns.IS_PENDING} = 0 AND NOT IFNULL($camera, 0)"
         for (volume in volumes()) {
             for (kind in Kind.entries) {
-                val projection = arrayOf(MediaStore.MediaColumns.BUCKET_ID, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
-                resolver.query(contentUri(volume, kind), projection, "${MediaStore.MediaColumns.IS_PENDING} = 0", null, null)?.use { cursor ->
+                resolver.query(contentUri(volume, kind), projection, selection, arrayOf(cameraArg), null)?.use { cursor ->
                     while (cursor.moveToNext()) {
                         val id = cursor.getString(0) ?: continue
                         found.getOrPut(id) { cursor.getString(1).orEmpty() }
@@ -96,16 +100,28 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
     }
 
     private fun scopeSelection(albumIds: Set<String>): Pair<String, List<String>> {
-        if (albumIds.isNotEmpty()) {
-            val marks = albumIds.joinToString(",") { "?" }
-            return "${MediaStore.MediaColumns.BUCKET_ID} IN ($marks)" to albumIds.toList()
+        val scope = AlbumScope.of(albumIds)
+        if (scope.all) return "1" to emptyList()
+        val clauses = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        if (scope.camera) {
+            val (clause, arg) = cameraSelection()
+            clauses += clause
+            args += arg
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" to listOf("$CAMERA_PATH%")
-        } else {
-            "${MediaStore.MediaColumns.BUCKET_DISPLAY_NAME} = ?" to listOf(CAMERA_BUCKET)
+        if (scope.albumIds.isNotEmpty()) {
+            clauses += "${MediaStore.MediaColumns.BUCKET_ID} IN (${scope.albumIds.joinToString(",") { "?" }})"
+            args += scope.albumIds
         }
+        return clauses.joinToString(" OR ", prefix = "(", postfix = ")") to args
     }
+
+    private fun cameraSelection(): Pair<String, String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" to "$CAMERA_PATH%"
+        } else {
+            "${MediaStore.MediaColumns.BUCKET_DISPLAY_NAME} = ?" to CAMERA_BUCKET
+        }
 
     private fun query(
         volume: String,

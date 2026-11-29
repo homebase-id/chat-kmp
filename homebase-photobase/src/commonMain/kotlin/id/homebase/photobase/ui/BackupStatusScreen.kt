@@ -43,6 +43,7 @@ import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsTopBar
+import id.homebase.photobase.backup.AlbumScope
 import id.homebase.photobase.backup.BackupIndicator
 import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.photobase.backup.BackupStatus
@@ -104,7 +105,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
     val albumIds = uiState.settings.albumIds
     val enabled = uiState.settings.enabled
     // Without photo access there is nothing to name, and asking could raise the system prompt.
-    val chosenById = albumIds.isNotEmpty() && uiState.status.libraryAccess != LibraryAccess.None
+    val chosenById = AlbumScope.of(albumIds).albumIds.isNotEmpty() && uiState.status.libraryAccess != LibraryAccess.None
     LaunchedEffect(chosenById) { if (chosenById) onAction(BackupSettingsUiAction.LoadAlbums) }
     Scaffold(
         topBar = {
@@ -146,7 +147,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                     SettingsRow(
                         icon = Icons.Outlined.PhotoAlbum,
                         title = stringResource(MR.string.photobase_backup_albums),
-                        supportingText = backupAlbumsSummary(albumIds, uiState.albums),
+                        supportingText = backupAlbumsSummary(albumIds, uiState.albums, uiState.cameraCoversAllAlbums),
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.clip(MaterialTheme.shapes.large),
                         action = SettingsRowAction.Navigate {
@@ -176,7 +177,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
         )
     }
     if (showAlbums) {
-        BackupAlbumsDialog(albumIds, uiState.albums) {
+        BackupAlbumsDialog(albumIds, uiState.albums, uiState.cameraCoversAllAlbums) {
             if (it != albumIds) onAction(BackupSettingsUiAction.SetAlbums(it))
             showAlbums = false
         }
