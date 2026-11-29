@@ -239,12 +239,14 @@ class NotificationService(
     private val hasPush: Boolean = !isDesktop(),
 ) : AppNavigator {
 
-    // One registration at a time, check to store, so what is stored is what the server last applied.
-    private val registering = Mutex()
+    // Sends one at a time, in order, so what's stored is what the server last applied; held across the network.
+    private val sending = Mutex()
+    // Check, store and clear; never held across the network, so logout's unsubscribe doesn't wait on a send.
+    private val state = Mutex()
     @kotlin.concurrent.Volatile
     private var acceptedThisProcess: String? = null
     private val registrationsRunning = MutableStateFlow(0)
-    // Bumped by an unsubscribe: reports queued or retrying from before it are dropped.
+    // Bumped by a successful unsubscribe: reports queued or retrying from before it are dropped.
     @kotlin.concurrent.Volatile
     private var generation = 0
 
@@ -483,8 +485,7 @@ class NotificationService(
         registrationsRunning.first { it == 0 }
     }
 
-    private suspend fun registerTokenSuspend(reported: String, send: Send = Send.Always, since: Int? = null): Unit = registering.withLock {
-        if (since != null && since != generation) return@withLock
+    private suspend fun registerTokenSuspend(reported: String, send: Send = Send.Always, since: Int? = null): Unit = sending.withLock {
         // A report can predate a rotation, or a retry outlive one: send the token that is current now.
         val token = getToken() ?: reported
         val platformName = Platform.osName
@@ -495,25 +496,35 @@ class NotificationService(
         // stands (a restored backup has a new FCM token, so never another phone's).
         val voip = voipToken ?: userPreferences.pushVoipToken?.takeIf { it.substringBefore('|') == token }?.substringAfter('|')
         val subscription = "$signIn|$token|$voip|$friendlyName"
-        when (send) {
-            Send.IfChanged -> if (subscription == userPreferences.pushSubscription) return@withLock
-            Send.UnlessDoneThisProcess -> if (subscription == acceptedThisProcess) return@withLock
-            Send.Always -> Unit
-        }
+        val sentIn = state.withLock {
+            if (since != null && since != generation) return@withLock null
+            when (send) {
+                Send.IfChanged -> if (subscription == userPreferences.pushSubscription) return@withLock null
+                Send.UnlessDoneThisProcess -> if (subscription == acceptedThisProcess) return@withLock null
+                Send.Always -> Unit
+            }
+            generation
+        } ?: return@withLock
         Logger.i(tag = "NotificationService") { "Registering token with server... ($friendlyName, voip=${voip != null})" }
         api.subscribe(deviceToken = token, devicePlatform = platformName, friendlyName = friendlyName, voipDeviceToken = voip)
-        userPreferences.pushSubscription = subscription
-        if (voip != null) userPreferences.pushVoipToken = "$token|$voip"
-        acceptedThisProcess = subscription
+        state.withLock {
+            // An unsubscribe while this was on the network wins: nothing is recorded as subscribed.
+            if (sentIn != generation) return@withLock
+            userPreferences.pushSubscription = subscription
+            if (voip != null) userPreferences.pushVoipToken = "$token|$voip"
+            acceptedThisProcess = subscription
+        }
         Logger.i(tag = "NotificationService") { "Token registered successfully" }
     }
 
-    private suspend fun unsubscribe() = registering.withLock {
-        generation++
+    private suspend fun unsubscribe() {
         api.unsubscribe()
-        userPreferences.pushSubscription = null
-        userPreferences.pushVoipToken = null
-        acceptedThisProcess = null
+        state.withLock {
+            generation++
+            userPreferences.pushSubscription = null
+            userPreferences.pushVoipToken = null
+            acceptedThisProcess = null
+        }
     }
 
     /** Parses the raw payload data map and creates a local notification display. */
