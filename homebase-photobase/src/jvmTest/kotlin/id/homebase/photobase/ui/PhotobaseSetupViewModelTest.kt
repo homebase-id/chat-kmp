@@ -5,6 +5,8 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.config.getPhotobasePermissionExtensionConfig
+import id.homebase.core.photobase.PhotobaseProtocol
+import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.backup.RecordingTriggers
 import id.homebase.photobase.backup.backupControllerWithoutRun
 import id.homebase.photobase.backup.testDatabase
@@ -13,6 +15,8 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -21,11 +25,15 @@ import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PhotobaseSetupViewModelTest {
     private val db = testDatabase()
+    private val triggers = RecordingTriggers()
     private val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
     private val permissions by lazy { permissions() }
 
@@ -51,17 +59,54 @@ class PhotobaseSetupViewModelTest {
         )
     }
 
-    @Test
-    fun confirmingQualityAtInstallMeansTheBackupSwitchWontAsk() = runTest {
-        val controller = backupControllerWithoutRun(db, RecordingTriggers(), backgroundScope)
+    private fun TestScope.newInstall(): Pair<PhotobaseSetupViewModel, PhotoBackupController> {
+        val controller = backupControllerWithoutRun(db, triggers, backgroundScope)
         controller.update { it.copy(qualityUnconfirmed = true) }
         runCurrent()
-        val viewModel = PhotobaseSetupViewModel(permissions, backup = controller)
+        triggers.armed.clear()
+        return PhotobaseSetupViewModel(permissions, backup = controller) to controller
+    }
+
+    @Test
+    fun continueConfirmsTheQualitiesAndTurnsBackupOnInOneChange() = runTest {
+        val (viewModel, controller) = newInstall()
 
         viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed)
         runCurrent()
 
-        assertTrue(controller.settings.value.qualityConfirmed)
-        assertFalse(controller.settings.value.qualityUnconfirmed)
+        val change = triggers.armed.single()
+        assertTrue(change.enabled)
+        assertTrue(change.qualityConfirmed)
+        assertFalse(change.qualityUnconfirmed)
+        assertEquals(change, controller.settings.value)
+        assertNotNull(db.outbox.selectByUniqueId(PhotobaseProtocol.BackupPushTagId), "off to on scheduled the push")
+    }
+
+    @Test
+    fun continueAsksForTheLibrary() = runTest {
+        val (viewModel, _) = newInstall()
+        val requests = mutableListOf<Unit>()
+        backgroundScope.launch { viewModel.libraryAccessRequests.collect { requests += it } }
+
+        viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed)
+        runCurrent()
+
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun theBackupSwitchAfterContinueDoesNotAsk() = runTest {
+        val (setup, controller) = newInstall()
+        setup.onAction(PhotobaseSetupUiAction.QualityConfirmed)
+        runCurrent()
+        val settings = BackupSettingsViewModel(controller)
+        settings.onAction(BackupSettingsUiAction.SetEnabled(false))
+        runCurrent()
+
+        settings.onAction(BackupSettingsUiAction.SetEnabled(true))
+        runCurrent()
+
+        assertTrue(controller.settings.value.enabled)
+        assertNull(settings.uiState.value.confirmQuality)
     }
 }

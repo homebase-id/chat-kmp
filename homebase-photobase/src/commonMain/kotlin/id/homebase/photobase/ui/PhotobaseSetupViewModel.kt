@@ -8,11 +8,14 @@ import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.photobase.backup.BackupSettings
 import id.homebase.photobase.backup.PhotoBackupController
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -47,6 +50,7 @@ sealed interface PhotobaseSetupUiAction {
     data class SetPhotoQuality(val quality: MediaQuality) : PhotobaseSetupUiAction
     data class SetVideoQuality(val quality: MediaQuality) : PhotobaseSetupUiAction
     data object QualityConfirmed : PhotobaseSetupUiAction
+    data object LibraryAccessChanged : PhotobaseSetupUiAction
 }
 
 /**
@@ -62,6 +66,9 @@ class PhotobaseSetupViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(PhotobaseSetupUiState())
     val uiState: StateFlow<PhotobaseSetupUiState> = _uiState.asStateFlow()
+
+    private val _libraryAccessRequests = Channel<Unit>(Channel.CONFLATED)
+    val libraryAccessRequests: Flow<Unit> = _libraryAccessRequests.receiveAsFlow()
 
     private var setupPaused = false
 
@@ -163,7 +170,15 @@ class PhotobaseSetupViewModel(
             PhotobaseSetupUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
             is PhotobaseSetupUiAction.SetPhotoQuality -> backup?.update { it.copy(photoQuality = action.quality) }
             is PhotobaseSetupUiAction.SetVideoQuality -> backup?.update { it.copy(videoQuality = action.quality) }
-            PhotobaseSetupUiAction.QualityConfirmed -> backup?.update { it.copy(qualityUnconfirmed = false, qualityConfirmed = true) }
+            // Installing Photos is asking for backup; a run before the library grant pauses until it comes.
+            PhotobaseSetupUiAction.QualityConfirmed -> backup?.let { controller ->
+                controller.update { it.copy(qualityUnconfirmed = false, qualityConfirmed = true, enabled = true) }
+                _libraryAccessRequests.trySend(Unit)
+            }
+            PhotobaseSetupUiAction.LibraryAccessChanged -> backup?.let { controller ->
+                controller.onAppForeground()
+                controller.refreshStatus()
+            }
         }
     }
 }
