@@ -10,7 +10,7 @@ class PhotoBackupEntry(controller: () -> PhotoBackupController) {
 
     fun onProcessStart() = guarded { it.onProcessStart() }
 
-    fun onAppForeground() = guarded { it.onAppForeground() }
+    fun onAppForeground(runAfter: Duration = Duration.ZERO) = guarded { it.onAppForeground(runAfter) }
 
     fun onAppBackground() = guarded { it.onAppBackground() }
 

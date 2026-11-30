@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
@@ -99,6 +100,8 @@ class ExtendPermissionViewModel(
             viewModelScope.launch {
                 eventBus.events
                     .filterIsInstance<BackendEvent.DriveAuthorizationFailed>()
+                    // Every drive of a revoked grant 403s in the same round: one check answers them all.
+                    .conflate()
                     .collect { checkPermissions() }
             }
         }

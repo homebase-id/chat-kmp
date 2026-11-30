@@ -151,11 +151,11 @@ class PayloadReaderTest {
     private suspend fun assertAnEditedPayloadIsReadAgain(at: PayloadLocation) {
         val reader = reader()
         served = byteArrayOf(1)
-        reader.bytes(at, key, KeyHeader.empty(), lastModified = 1)
+        reader.bytes(at, key, KeyHeader.empty(), version = 1)
         served = byteArrayOf(2)
 
-        assertContentEquals(byteArrayOf(2), reader.bytes(at, key, KeyHeader.empty(), lastModified = 2)?.bytes)
-        assertContentEquals(byteArrayOf(2), reader.bytes(at, key, KeyHeader.empty(), lastModified = 2)?.bytes, "and keeps it")
+        assertContentEquals(byteArrayOf(2), reader.bytes(at, key, KeyHeader.empty(), version = 2)?.bytes)
+        assertContentEquals(byteArrayOf(2), reader.bytes(at, key, KeyHeader.empty(), version = 2)?.bytes, "and keeps it")
         assertTrue(requests.last().contains("lastModified=2"), "${requests.last()}")
     }
 
@@ -223,6 +223,19 @@ class PayloadReaderTest {
         reader().bytesWithServerKey(own, key)
 
         assertTrue(requests.single().contains("/drives/$driveId/files/$fileId/payload/$key"), "$requests")
+    }
+
+    @Test
+    fun aResendReadsOurPayloadAndThumbAsStored() = runTest {
+        val reader = reader()
+
+        val stored = reader.resendSource()
+        assertContentEquals(body, stored.storedPayloadBytes(driveId, fileId, key))
+        assertContentEquals(body, stored.storedThumbBytes(driveId, fileId, key, width = 320, height = 320, lastModified = null))
+
+        assertEquals(2, requests.size, "$requests")
+        assertTrue(requests[0].endsWith("/drives/$driveId/files/$fileId/payload/$key"), requests[0])
+        assertTrue("/drives/$driveId/files/$fileId/payload/$key/thumb" in requests[1] && "320" in requests[1], requests[1])
     }
 
     @Test

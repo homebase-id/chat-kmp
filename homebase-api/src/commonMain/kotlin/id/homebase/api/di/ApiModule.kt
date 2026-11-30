@@ -52,7 +52,7 @@ import id.homebase.api.client.profile.ProfileProvider
 import id.homebase.api.client.profile.ProfileRepository
 import id.homebase.api.client.profile.PublicProfileProviderCached
 import id.homebase.api.client.upgrade.IdentityUpgradeProvider
-import id.homebase.api.file.StartupCacheAudit
+import id.homebase.api.file.StartupCacheSweep
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.KeyHeaderTransformQueue
 import id.homebase.api.sync.database.OutboxSync
@@ -212,8 +212,5 @@ val apiModule = module {
         StunUrlStore(get(), get<CredentialsManager>().credentialsFlow.map { it?.domain?.domainName }, get<CoroutineScope>())
     }
 
-    // Eager startup task: logs a one-shot breakdown of the cache directory so an
-    // `adb logcat -s CacheAudit:*` capture shows where disk usage is going. The
-    // audit work runs off the main thread (see StartupCacheAudit). Diagnostics only.
-    single(createdAtStart = true) { StartupCacheAudit(get()) }
+    single { StartupCacheSweep(get()) }
 }

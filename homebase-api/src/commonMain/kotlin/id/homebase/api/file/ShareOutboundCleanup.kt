@@ -34,9 +34,10 @@ const val SHARE_OUTBOUND_DIR_NAME: String = "share_outbound"
 fun sweepShareOutbound(
     cacheDirPath: String,
     fileSystem: FileSystem = systemFileSystem,
+    olderThanEpochMs: Long? = null,
 ): Boolean {
     val scratchRoot = AppCacheDirs.scratchRoot(cacheDirPath)
-    val deleted = safeDeleteRecursively(scratchRoot, SHARE_OUTBOUND_DIR_NAME, fileSystem)
+    val deleted = safeDeleteRecursively(scratchRoot, SHARE_OUTBOUND_DIR_NAME, fileSystem, olderThanEpochMs)
     if (deleted) {
         Logger.i(tag = "ShareOutbound") {
             "swept $scratchRoot/$SHARE_OUTBOUND_DIR_NAME (cleartext share temps)"

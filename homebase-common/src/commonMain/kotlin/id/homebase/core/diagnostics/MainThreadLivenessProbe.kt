@@ -64,13 +64,23 @@ internal fun runLivenessProbeLoop(
                 onStalled(nowMs() - postedAtMs)
                 reported = true
             }
-            sleepMs(pollStepMs)
+            if (!sleepOrStop(pollStepMs, sleepMs, isRunning)) return
         }
         if (reported && acked.value) onStalled(nowMs() - postedAtMs)
 
-        sleepMs(pollIntervalMs)
+        if (!sleepOrStop(pollIntervalMs, sleepMs, isRunning)) return
     }
 }
+
+// Stopping interrupts the platform's sleep (Thread.interrupt): that is the stop, not a failure.
+private inline fun sleepOrStop(ms: Long, sleepMs: (Long) -> Unit, isRunning: () -> Boolean): Boolean =
+    try {
+        sleepMs(ms)
+        true
+    } catch (e: Throwable) {
+        if (isRunning()) throw e
+        false
+    }
 
 /**
  * Registers this platform's [MainThreadLivenessProbe.Probe], if it has one. Called once from

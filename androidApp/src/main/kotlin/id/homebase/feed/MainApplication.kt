@@ -23,7 +23,6 @@ import id.homebase.api.storage.SharedPreferences
 import id.homebase.api.sync.database.DatabaseDriverFactory
 import id.homebase.core.AppStartup
 import id.homebase.core.ui.screens.card.resetCardNfcService
-import id.homebase.core.diagnostics.MainThreadWatchdog
 import id.homebase.core.logging.LoggerConfig
 import id.homebase.core.logging.StartupLogger
 import id.homebase.feed.crash.GlobalCrashHandler
@@ -92,10 +91,6 @@ class MainApplication : Application(), KoinComponent {
         val userPreferences = get<UserPreferences>()
         Firebase.crashlytics.isCrashlyticsCollectionEnabled = userPreferences.errorCollectionEnabled
 
-        // Detect main-thread stalls before Android ANRs. Logs the main-thread stack to
-        // homebase.log when a frame budget is exceeded by >4s — gives us a usable trace
-        // ~1s before the OS would kill us at 5s.
-        MainThreadWatchdog().start()
 
         // Provide application context for rich notifications
         RichNotificationDisplayer.initialize(this, smallIconResId = R.mipmap.ic_launcher_monochrome)
@@ -131,7 +126,7 @@ class MainApplication : Application(), KoinComponent {
         // receiving app reads it through the URI grant. Once we're back in
         // foreground, the receiving app has had its read window — we delete
         // the cleartext so it doesn't sit on disk indefinitely.
-        // Cold-start is covered by StartupCacheAudit; this is the bound on
+        // StartupCacheSweep covers what earlier processes left; this is the bound on
         // a same-process share's on-disk lifetime.
         registerShareOutboundForegroundSweep()
 

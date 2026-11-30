@@ -13,3 +13,5 @@ internal actual fun captureProcessTimes(): ProcessTimes? = null
 internal actual fun createWatchdogDispatcher(): CoroutineDispatcher = Dispatchers.Default
 
 internal actual fun currentThreadName(): String = "main"
+
+actual val mainThreadWatchdogWorks: Boolean = false

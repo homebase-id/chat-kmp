@@ -60,4 +60,26 @@ class LivenessProbeLoopTest {
 
         assertEquals(emptyList(), main.reports)
     }
+
+    @Test
+    fun stoppingDuringASleepEndsTheLoopInsteadOfThrowing() {
+        var running = true
+        var sleeps = 0
+        runLivenessProbeLoop(
+            thresholdMs = 4_000,
+            pollIntervalMs = 1_000,
+            isRunning = { running },
+            nowMs = { 0 },
+            sleepMs = {
+                if (++sleeps == 3) {
+                    running = false
+                    throw IllegalStateException("interrupted")
+                }
+            },
+            postToMainThread = { it() },
+            onStalled = {},
+        )
+
+        assertEquals(3, sleeps)
+    }
 }

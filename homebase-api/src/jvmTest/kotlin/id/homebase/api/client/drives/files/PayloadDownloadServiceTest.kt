@@ -6,6 +6,7 @@ import id.homebase.api.client.PayloadTooLargeException
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
+import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.payloadReaderOver
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
@@ -188,6 +189,25 @@ class PayloadDownloadServiceTest {
     }
 
     @Test
+    fun `a kept preview of a payload overwritten in the same millisecond opens the new one`() = runTest {
+        val preview = ExportDestination.UploadTemp("share_", ".mp4")
+        fun video(uid: Long) = PayloadDescriptor(
+            key = key, contentType = "video/mp4", lastModified = 7, uid = uid,
+            descriptorContent = """{"mimeType":"video/mp4","isSegmented":false}""",
+        )
+        val (firstKey, first) = encryptedFixture(50_000)
+        nextHeaders = headersOf(HttpHeaders.ContentLength to listOf("${nextBody.size}"))
+        assertContentEquals(first, File(assertNotNull(service.exportPlayable(driveId, fileId, video(100), firstKey, preview, cache = true))).readBytes())
+
+        // Overwritten under its key (AppendOrOverwrite): a new uid, the same lastModified.
+        val (secondKey, second) = encryptedFixture(50_000)
+        nextHeaders = headersOf(HttpHeaders.ContentLength to listOf("${nextBody.size}"))
+        val reopened = assertNotNull(service.exportPlayable(driveId, fileId, video(200), secondKey, preview, cache = true))
+
+        assertContentEquals(second, File(reopened).readBytes())
+    }
+
+    @Test
     fun `a save uses the copy the player kept, offline too`() = runTest {
         val (keyHeader, plaintext) = encryptedFixture(50_000)
         nextHeaders = headersOf(HttpHeaders.ContentLength to listOf("${nextBody.size}"))
@@ -346,7 +366,7 @@ class PayloadDownloadServiceTest {
         val (keyHeader, plaintext) = encryptedFixture(150_000)
         val received = java.io.ByteArrayOutputStream()
 
-        val found = service.streamVerified(driveId, fileId, key, keyHeader, hashOf(PayloadHashAlgorithm.Blake3, plaintext, keyHeader)) { data ->
+        val found = service.streamVerified(PayloadLocation.Own(driveId, fileId), key, keyHeader, hashOf(PayloadHashAlgorithm.Blake3, plaintext, keyHeader)) { data ->
             data.collect { received.write(it) }
         }
 
@@ -361,7 +381,7 @@ class PayloadDownloadServiceTest {
         var received = 0
 
         assertFailsWith<PayloadDamagedException> {
-            service.streamVerified(driveId, fileId, key, keyHeader, hashOf(PayloadHashAlgorithm.Sha256, otherContent, keyHeader)) { data ->
+            service.streamVerified(PayloadLocation.Own(driveId, fileId), key, keyHeader, hashOf(PayloadHashAlgorithm.Sha256, otherContent, keyHeader)) { data ->
                 data.collect { received += it.size }
             }
         }
@@ -374,7 +394,7 @@ class PayloadDownloadServiceTest {
         nextStatus = HttpStatusCode.NotFound
         var consumed = false
 
-        val found = service.streamVerified(driveId, fileId, key, keyHeader, hashOf(PayloadHashAlgorithm.Blake3, plaintext, keyHeader)) {
+        val found = service.streamVerified(PayloadLocation.Own(driveId, fileId), key, keyHeader, hashOf(PayloadHashAlgorithm.Blake3, plaintext, keyHeader)) {
             consumed = true
         }
 

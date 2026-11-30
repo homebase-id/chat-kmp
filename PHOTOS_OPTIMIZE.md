@@ -182,6 +182,29 @@ read. Through `PhotoDays` it costs 4–7 ms over the raw SQL.
 - **With two new indexes** (`IdxPhotoShelf` + `fileId`, 1.5 s to build; tag-first, 0.12 s) the same shape was
   faster still: big album day counts 62 ms, pages 6.5 ms, Favorites 50 ms. Not built: no new index was the brief.
 
+### 2026-11-29, the backup ledger's status counts, Pixel 5 (Android 14), 40,000-photo ledger
+
+The backup status refreshes at most once a second while someone watches it, and once per run. Each refresh used three
+whole-table aggregates over `DeviceBackupAsset` (`countByState`, `bytesByState`, `unknownSizeByState`). `SUM(size)`
+fetched every row, because the only state index was `(state, nextAttemptAt)`.
+
+| | Before | After: one `statusByState` over `idx_device_backup_state_size (state, size)` |
+|---|---|---|
+| Pixel 5, a status refresh (`SlowDbRead`, which logs reads over 50 ms) | `bytesByState` 120–580 ms, plus `unknownSizeByState` about 110 ms, about every 1.5 s | 3 reads over 50 ms in two minutes (59–68 ms); the rest under 50 ms |
+| JVM, 40,000 rows, median of 15 (`DeviceBackupStatusQueryBench`, `DB_BENCH=1`) | 18.8 ms for the three | 3.3 ms |
+| Pixel 5, first database open after the update (the index is built) | 83–216 ms, usually 90–150 | 402 ms, once |
+
+`DeviceBackupStatusQueryTest` (commonTest, so iOS runs it too) pins the covering-index plan and the same numbers as
+the three queries.
+
+Not tried:
+- **One index `(state, nextAttemptAt, size)` in place of the two.** `CREATE INDEX IF NOT EXISTS` leaves an existing
+  `idx_device_backup_due` as it is, so phones that have it would need a drop-and-rebuild migration. The second
+  index costs a few seconds of writes over a 40,000-photo run.
+- **Running totals kept as rows change state.** Ten statements change `state` or `size`, four of them bulk updates,
+  so it needs triggers and a backfill. Totals can drift, and only a recount repairs them. An index-only scan of
+  40,000 entries is a few milliseconds.
+
 ### Tried for albums, and why not
 
 | Idea | Result |

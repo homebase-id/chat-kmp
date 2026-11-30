@@ -3409,9 +3409,9 @@
     <string name="photobase_backup_enable_desc">Keep your phone's library on your Homebase drive, encrypted, in full quality.</string>
     <string name="photobase_backup_status">Status</string>
     <string name="photobase_backup_now">Back up now</string>
-    <string name="photobase_backup_now_start">Start</string>
-    <string name="photobase_refresh_status">Refresh backup status</string>
-    <string name="photobase_refresh_status_desc">Checks your drive for every photo and video, and backs up any that are missing.</string>
+    <string name="photobase_check_missing">Check for missing backups</string>
+    <string name="photobase_check_missing_desc">Every photo and video on this phone is checked against your Homebase again, and any that are missing are backed up. On a big library this takes a while.</string>
+    <string name="photobase_check_missing_start">Check</string>
     <string name="photobase_backup_albums">Albums</string>
     <string name="photobase_backup_photo_quality">Photo quality</string>
     <string name="photobase_backup_video_quality">Video quality</string>
@@ -3423,6 +3423,7 @@
     <string name="photobase_backup_video_original_desc">The video exactly as recorded, plus a 1080p copy to play. Uses the most space.</string>
     <string name="photobase_backup_quality_note">Applies to new backups. What is already backed up stays as it is.</string>
     <string name="photobase_backup_albums_default">Camera</string>
+    <string name="photobase_backup_albums_all">All albums</string>
     <string name="photobase_backup_wifi_only">Wi-Fi only</string>
     <string name="photobase_backup_videos_cellular">Videos on cellular</string>
     <string name="photobase_backup_charging_only">Only while charging</string>
@@ -3449,6 +3450,13 @@
     <string name="photobase_status_paused_off">Backup is off</string>
     <string name="photobase_status_paused_library">Paused: no access to your photos</string>
     <string name="photobase_status_paused_auth">Paused: signed out</string>
+    <string name="photobase_status_paused_sign_in">Paused: sign in again to back up to your private Photos drive</string>
+    <string name="photobase_sign_in_again_title">Sign in again to back up your photos</string>
+    <string name="photobase_sign_in_again_body">Your Photos drive is private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
+    <string name="drive_sync_sign_in_again_title">Sign in again to keep syncing</string>
+    <string name="drive_sync_sign_in_again_body">This device can't sync with your identity until you sign in again. Nothing on this device is deleted.</string>
+    <string name="drive_sync_free_up_space_title">Couldn't save to this device</string>
+    <string name="drive_sync_free_up_space_body">This device couldn't save what's new from your identity. If it's low on space, free some up, then try again.</string>
     <string name="photobase_status_paused_network">Paused: no network</string>
     <string name="photobase_status_paused_wifi">Paused: waiting for Wi-Fi</string>
     <string name="photobase_status_paused_charging">Paused: waiting for the charger</string>
@@ -3498,6 +3506,7 @@
     <string name="photobase_indicator_working">Backing up. Open backup status.</string>
     <string name="photobase_indicator_up_to_date">All photos backed up. Open backup status.</string>
     <string name="photobase_indicator_paused">Backup paused. Open backup status.</string>
+    <string name="photobase_indicator_waiting">Backup waiting for its next run. Open backup status.</string>
     <string name="photobase_indicator_attention">Backup needs attention. Open backup status.</string>
     <string name="photobase_gallery_empty">Nothing backed up yet.</string>
     <string name="photobase_scrubber">Scroll through your photos by date</string>

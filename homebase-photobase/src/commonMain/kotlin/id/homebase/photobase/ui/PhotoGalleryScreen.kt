@@ -34,12 +34,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material.icons.filled.MoreVert
 import id.homebase.chat.widget.video.VideoPreloadEffect
 import id.homebase.chat.widget.video.toVideoData
-import id.homebase.resources.photobase_gallery_more
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import id.homebase.resources.photobase_gallery_retry
@@ -131,8 +127,6 @@ import id.homebase.resources.photobase_favorite_state
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.NameDialog
-import androidx.compose.ui.graphics.vector.ImageVector
-import org.jetbrains.compose.resources.StringResource
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.ui.text.style.TextOverflow
@@ -627,35 +621,9 @@ private enum class AlbumNaming { New, Rename }
 // Null onRename: the album's name isn't read yet, and both dialogs name it.
 @Composable
 private fun AlbumMenu(enabled: Boolean, onRename: (() -> Unit)?, onDelete: () -> Unit) {
-    GalleryMenu { item ->
+    OverflowMenu { item ->
         item(MR.string.photobase_album_rename, Icons.Outlined.Edit, enabled && onRename != null) { onRename?.invoke() }
         item(MR.string.photobase_album_delete, Icons.Outlined.Delete, enabled && onRename != null, onDelete)
-    }
-}
-
-private typealias MenuItem = @Composable (label: StringResource, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) -> Unit
-
-// Material 3 keeps three actions in the bar; the rest go in a menu, which closes before each runs.
-@Composable
-private fun GalleryMenu(items: @Composable (item: MenuItem) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { menu = true }) {
-            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(MR.string.photobase_gallery_more))
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            items { label, icon, enabled, onClick ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(label)) },
-                    leadingIcon = { Icon(icon, contentDescription = null) },
-                    enabled = enabled,
-                    onClick = {
-                        menu = false
-                        onClick()
-                    },
-                )
-            }
-        }
     }
 }
 
@@ -684,7 +652,7 @@ private fun LibraryTopBar(
                     ),
                 )
             }
-            GalleryMenu { item ->
+            OverflowMenu { item ->
                 item(MR.string.photobase_gallery_refresh, Icons.Outlined.Refresh, !uiState.isSyncing) { onAction(PhotoGalleryUiAction.Refresh) }
                 if (onOpenSettings != null) item(MR.string.settings, Icons.Outlined.Settings, true, onOpenSettings)
             }

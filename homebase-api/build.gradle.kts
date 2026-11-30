@@ -164,6 +164,7 @@ kotlin {
         "id.homebase.api.sync.database.ChatMentionIndexWrapperTest",
         "id.homebase.api.sync.database.ChatReadCountWrapperTest",
         "id.homebase.api.sync.database.CursorSyncTest",
+        "id.homebase.api.sync.database.DeviceBackupStatusQueryTest",
         "id.homebase.api.sync.database.DriveMainIndexCreateOrderTest",
         "id.homebase.api.sync.database.DriveLocalTagIndexTest",
         "id.homebase.api.sync.database.DriveMainIndexTest",

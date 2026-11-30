@@ -3,8 +3,10 @@ package id.homebase.photobase.backup
 import id.homebase.api.video.BackgroundVideoWork
 import id.homebase.api.video.VideoWorkYieldedException
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.ServerException
-import id.homebase.api.client.isTransientNetworkFailure
+import id.homebase.api.client.FailureKind
+import id.homebase.api.client.NetworkException
+import id.homebase.api.client.drives.isMissingDriveKey
+import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.sync.database.DeviceBackupAsset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -71,6 +73,7 @@ class PhotoBackupRun(
     private val auth: BackupAuth,
     private val scheduler: BackupScheduler,
     private val isStorageFull: suspend (interactive: Boolean) -> Boolean,
+    private val drive: BackupDrive = BackupDrive.Ready,
 ) {
     private val mutex = Mutex()
     private val videoPrepare = Mutex()
@@ -118,6 +121,8 @@ class PhotoBackupRun(
     }
 
     suspend fun albums(): List<DeviceAlbum> = source.albums()
+
+    val cameraCoversAllAlbums: Boolean get() = source.cameraCoversAllAlbums
 
     suspend fun takeOtherPushWake(gap: Duration): Boolean = ledger.takeOtherPushWake(gap)
 
@@ -185,7 +190,7 @@ class PhotoBackupRun(
             Logger.d(tag = TAG) { "${request.trigger}: backup is stopping" }
             return BackupRunOutcome.AlreadyRunning
         }
-        _status.update { it.copy(isRunning = true) }
+        _status.update { it.copy(isRunning = true, userRunGoing = request.trigger == BackupTrigger.UserRequested) }
         val timings = BackupTimings()
         val started = TimeSource.Monotonic.markNow()
         return try {
@@ -218,7 +223,7 @@ class PhotoBackupRun(
             hasher.forgetAll()
             Logger.i(tag = TAG) { "timing trigger=${request.trigger} total=${started.elapsedNow().inWholeMilliseconds}ms ${timings.summary()}" }
             activeJob = null
-            _status.update { it.copy(isRunning = false) }
+            _status.update { it.copy(isRunning = false, userRunGoing = false) }
             mutex.unlock()
         }
     }
@@ -318,10 +323,12 @@ class PhotoBackupRun(
             else -> backupPauseReason(current, deviceState, interactive)
                 ?: BackupPauseReason.StorageFull.takeIf { isStorageFull(false) }
         }
-        if (localPause != null) {
+        // Without a ready drive (its key) every photo would be exported, hashed and encrypted only to fail.
+        val pause = localPause ?: drive.notReady
+        if (pause != null) {
             if (!signedIn.await()) return@coroutineScope paused(BackupPauseReason.SignedOut)
             scheduler.rearm(current)
-            return@coroutineScope paused(localPause)
+            return@coroutineScope paused(pause)
         }
 
         // Limited access can grow without the change counters saying so, and a new album scope brings in old assets.
@@ -333,6 +340,7 @@ class PhotoBackupRun(
         }
         if (interactive) ledger.requeueFailed()
         if (request.mayDownloadFromCloud) ledger.clearNotOnDeviceDeferrals()
+        ledger.requeueMissingKey()
         val before = ledger.counts()
 
         // A background run is often stopped within minutes, and a stopped transcode starts over: one video, and only first.
@@ -349,6 +357,11 @@ class PhotoBackupRun(
             hashing.cancelAndJoin()
             return@coroutineScope paused(BackupPauseReason.SignedOut)
         }
+        // What was saved can be out of date; asked only when there is something to send.
+        if (before.unsent > 0) {
+            // A failing network can hold this read for minutes: a short wake is better spent preparing photos.
+            withTimeoutOrNull(minOf(request.budget.remaining, DRIVE_CHECK_LIMIT)) { drive.notReadyNow() }?.let { return@coroutineScope notReady(hashing, it) }
+        }
         scheduler.rearm(current)
         if (isStorageFull(interactive)) {
             hashing.cancelAndJoin()
@@ -360,10 +373,14 @@ class PhotoBackupRun(
         reconcileHandedOff()
         refreshStatus()
 
-        val finished = withTimeoutOrNull(request.budget.remaining) {
-            pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing)
-            true
-        } ?: false
+        val finished = try {
+            withTimeoutOrNull(request.budget.remaining) {
+                pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing)
+                true
+            } ?: false
+        } catch (e: DriveKeyLost) {
+            return@coroutineScope notReady(hashing, BackupPauseReason.NeedsSignIn)
+        }
         uploader.kick()
         val settled = timed(BackupStage.Settle) { awaitUploadsSettled(request) }
 
@@ -388,6 +405,12 @@ class PhotoBackupRun(
             scheduler.continueSoon(settings())
         }
         outcome
+    }
+
+    private suspend fun notReady(hashing: Job, reason: BackupPauseReason): BackupRunOutcome {
+        hashing.cancelAndJoin()
+        scheduler.rearm(settings())
+        return paused(reason)
     }
 
     private suspend fun paused(reason: BackupPauseReason): BackupRunOutcome {
@@ -610,9 +633,14 @@ class PhotoBackupRun(
         } catch (e: VideoWorkYieldedException) {
             ledger.deferForOtherVideoWork(row)
         } catch (e: Exception) {
+            // Every other photo would fail the same way: the run stops, and the photo isn't charged.
+            if (e.isMissingDriveKey()) throw DriveKeyLost()
             Logger.w(tag = TAG, throwable = e) { "asset ${row.deviceAssetId} failed in state ${row.state}" }
+            val reason = e.message ?: e::class.simpleName.orEmpty()
+            // The drive key is read from the server before a photo is locked: its failure says nothing about the photo.
+            if (e is NetworkException || (e is ZkKeyStore.DriveKeysNotRead && (e.cause as? Exception)?.isOutage() == true)) ledger.deferForOutage(listOf(row), reason)
             // A full phone fails the write, not the photo; the watcher pauses the run.
-            if (!probe.state().isPhoneStorageLow) ledger.recordFailure(row, e.message ?: e::class.simpleName.orEmpty())
+            else if (!probe.state().isPhoneStorageLow) ledger.recordFailure(row, reason)
         }
     }
 
@@ -635,7 +663,7 @@ class PhotoBackupRun(
         if (budget.isExpired) return results.unsettled.value.isEmpty()
         val waitForSends = request.isInteractive && uploader.outlivesProcess
         return withTimeoutOrNull(budget.remaining) {
-            while (results.unsettled.value.isNotEmpty() || (waitForSends && ledger.counts().uploading > 0)) {
+            while (results.unsettled.value.isNotEmpty() || (waitForSends && ledger.uploadingCount() > 0)) {
                 if (!awaitActivity()) return@withTimeoutOrNull false
             }
             true
@@ -654,6 +682,7 @@ class PhotoBackupRun(
         private const val HASH_BATCH = 16
         private const val DEDUPE_BATCH = 20
         private const val PREPARE_PARALLELISM = 2
+        private val DRIVE_CHECK_LIMIT = 15.seconds
         private const val MAX_UNFINISHED_PREPARES = 2
         private const val MAX_FAILURES_SHOWN = 20
         private val NO_PROGRESS_LIMIT: Duration = 2.minutes
@@ -666,8 +695,9 @@ class PhotoBackupRun(
     }
 }
 
-private fun Exception.isOutage(): Boolean =
-    isTransientNetworkFailure() || (this is ServerException && (status >= 500 || status == 408 || status == 429))
+private class DriveKeyLost : Exception("the Photos drive key is missing")
+
+private fun Exception.isOutage(): Boolean = FailureKind.of(this).clearsUpByItself
 
 /** A background run's one video: the first stage to reach a video takes it, and the others wait for a later run. */
 @OptIn(ExperimentalAtomicApi::class)
