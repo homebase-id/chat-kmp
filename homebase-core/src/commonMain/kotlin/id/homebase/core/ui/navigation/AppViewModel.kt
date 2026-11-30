@@ -21,6 +21,7 @@ import id.homebase.core.updater.AppUpdates
 import id.homebase.core.updater.canOfferUpdate
 import id.homebase.core.upgrade.PendingUpgradeManager
 import id.homebase.core.upgrade.PendingUpgradeState
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -111,7 +112,7 @@ class AppViewModel(
         val took = measureTime {
             notificationService.isAppInForeground = true
             authConnectionCoordinator.setForeground(true)
-            photoBackup.onAppForeground()
+            photoBackup.onAppForeground(runAfter = 10.seconds)
             refreshData()
             checkForUpdate()
             // Re-assert the real total rather than zeroing: the iOS extension has been counting

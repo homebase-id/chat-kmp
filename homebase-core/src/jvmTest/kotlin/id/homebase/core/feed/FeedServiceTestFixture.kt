@@ -1,5 +1,7 @@
 package id.homebase.core.feed
 
+import id.homebase.core.TestTempDirs
+import id.homebase.core.testPayloadReader
 import id.homebase.upload.ContentHashes
 import app.cash.sqldelight.db.SqlDriver
 import id.homebase.api.client.auth.ApiCredentials
@@ -80,14 +82,10 @@ class FeedTestEnv(
     )
 
     // Over a MockEngine that 500s — only reached by a payload-bearing send's cache seed.
-    val driveFileProvider: DriveFileProvider = run {
-        val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
-        DriveFileProvider(
-            httpClient = http,
-            credentialsManager = credentialsManager,
-            driveCache = DriveFileProviderCached(http, credentialsManager, fileOps),
-        )
-    }
+    private val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
+    private val driveCache = DriveFileProviderCached(http, credentialsManager, fileOps)
+    val driveFileProvider: DriveFileProvider = DriveFileProvider(http, credentialsManager, driveCache)
+    val payloadReader = testPayloadReader(http, credentialsManager, driveCache, fileOps, own = driveFileProvider)
 
     val payloadCacheSeeder = PayloadCacheSeeder(driveFileProvider, fileOps)
 
@@ -154,15 +152,16 @@ internal fun newInMemoryJdbcDriver(): SqlDriver {
 
 private class InMemoryFileOps : FileOperationsProvider {
     private var counter = 0
-    override fun getCacheDirectory(): String = "/tmp/feed-test"
+    private val dir = TestTempDirs.create("feed-test")
+    override fun getCacheDirectory(): String = dir
     override fun openFileInput(path: String): InputProvider = throw UnsupportedOperationException()
     override suspend fun readFileBytes(path: String): ByteArray = ByteArray(0)
     override fun deleteTempFile(path: String): Boolean = true
     override fun getFileSize(path: String): Long = 0L
     override suspend fun writeBytesToTempFile(bytes: ByteArray, prefix: String, suffix: String): String =
-        "/tmp/feed-test/$prefix${counter++}$suffix"
+        "$dir/$prefix${counter++}$suffix"
     override suspend fun writeBytesToShareOutboundFile(bytes: ByteArray, suffix: String): String =
-        "/tmp/feed-test/share${counter++}$suffix"
+        "$dir/share${counter++}$suffix"
     override suspend fun writeStream(path: String, data: Flow<ByteArray>) {}
 }
 

@@ -55,19 +55,36 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         val rowId = parts[2].toLong()
         val base = contentUri(parts[0], kind)
         val uri = ContentUris.withAppendedId(base, rowId)
-        val projection = arrayOf(MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.DISPLAY_NAME)
-        val (contentType, name) = resolver.query(uri, projection, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0).orEmpty() to cursor.getString(1).orEmpty() else null
+        val withFavorites = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        val projection = listOfNotNull(
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+            if (withFavorites) MediaStore.MediaColumns.IS_FAVORITE else null,
+        ).toTypedArray()
+        resolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val folder = cursor.getString(2)?.takeIf { it.isNotBlank() }
+            val facts = LibraryFacts(
+                folder = folder,
+                kinds = if (kind == Kind.Images && folder == SCREENSHOTS_FOLDER) setOf(PhotoKinds.SCREENSHOT) else emptySet(),
+                favorite = if (withFavorites) cursor.getInt(3) == 1 else null,
+            )
+            val primary = ExportedPart(ExportedPartRole.Primary, originalUri(uri).toString(), cursor.getString(0).orEmpty(), isTemporary = false)
+            ExportedAsset(listOf(primary), cursor.getString(1).orEmpty(), facts = facts)
         } ?: throw AssetPermanentlyUnavailableException("asset gone")
-        ExportedAsset(listOf(ExportedPart(ExportedPartRole.Primary, originalUri(uri).toString(), contentType, isTemporary = false)), name)
     }
 
     override suspend fun albums(): List<DeviceAlbum> = withContext(Dispatchers.IO) {
         val found = linkedMapOf<String, String>()
+        val projection = arrayOf(MediaStore.MediaColumns.BUCKET_ID, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+        // The camera roll's own folders are chosen as Camera, not one by one.
+        val (camera, cameraArg) = cameraSelection()
+        // A row with no folder path isn't in the camera roll, so it is listed (NOT of NULL would drop it).
+        val selection = "${MediaStore.MediaColumns.IS_PENDING} = 0 AND NOT IFNULL($camera, 0)"
         for (volume in volumes()) {
             for (kind in Kind.entries) {
-                val projection = arrayOf(MediaStore.MediaColumns.BUCKET_ID, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
-                resolver.query(contentUri(volume, kind), projection, "${MediaStore.MediaColumns.IS_PENDING} = 0", null, null)?.use { cursor ->
+                resolver.query(contentUri(volume, kind), projection, selection, arrayOf(cameraArg), null)?.use { cursor ->
                     while (cursor.moveToNext()) {
                         val id = cursor.getString(0) ?: continue
                         found.getOrPut(id) { cursor.getString(1).orEmpty() }
@@ -96,16 +113,28 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
     }
 
     private fun scopeSelection(albumIds: Set<String>): Pair<String, List<String>> {
-        if (albumIds.isNotEmpty()) {
-            val marks = albumIds.joinToString(",") { "?" }
-            return "${MediaStore.MediaColumns.BUCKET_ID} IN ($marks)" to albumIds.toList()
+        val scope = AlbumScope.of(albumIds)
+        if (scope.all) return "1" to emptyList()
+        val clauses = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        if (scope.camera) {
+            val (clause, arg) = cameraSelection()
+            clauses += clause
+            args += arg
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" to listOf("$CAMERA_PATH%")
-        } else {
-            "${MediaStore.MediaColumns.BUCKET_DISPLAY_NAME} = ?" to listOf(CAMERA_BUCKET)
+        if (scope.albumIds.isNotEmpty()) {
+            clauses += "${MediaStore.MediaColumns.BUCKET_ID} IN (${scope.albumIds.joinToString(",") { "?" }})"
+            args += scope.albumIds
         }
+        return clauses.joinToString(" OR ", prefix = "(", postfix = ")") to args
     }
+
+    private fun cameraSelection(): Pair<String, String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" to "$CAMERA_PATH%"
+        } else {
+            "${MediaStore.MediaColumns.BUCKET_DISPLAY_NAME} = ?" to CAMERA_BUCKET
+        }
 
     private fun query(
         volume: String,
@@ -174,5 +203,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         const val SEPARATOR = "|"
         const val CAMERA_BUCKET = "Camera"
         const val CAMERA_PATH = "DCIM/"
+        // Environment.DIRECTORY_SCREENSHOTS, which needs API 29.
+        const val SCREENSHOTS_FOLDER = "Screenshots"
     }
 }

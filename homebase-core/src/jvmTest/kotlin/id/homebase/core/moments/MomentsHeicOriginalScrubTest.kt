@@ -64,6 +64,7 @@ class MomentsHeicOriginalScrubTest {
             uploadService = env.uploadService,
             fileOps = fileOps,
             driveFileProvider = env.driveFileProvider,
+            payloadReader = env.payloadReader,
             optimisticWriter = env.optimisticWriter,
             credentialsManager = env.credentialsManager,
             dbm = env.databaseManager,
@@ -83,7 +84,7 @@ class MomentsHeicOriginalScrubTest {
         val mediaInfo = picked.toMediaInfo()
         try {
             sender.postMomentAsync(
-                attachments = listOf(picked.toAttachmentInput()),
+                attachments = listOf(picked.toAttachmentInput(fileOps)),
                 description = "",
                 recipients = emptyList(),
                 mediaInfoByAttachment = listOf(mediaInfo),

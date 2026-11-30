@@ -21,6 +21,7 @@ class KoinGraphTest {
             // Parameters a definition passes in by hand rather than resolving from the graph.
             injections = injectedParameters(
                 definition<id.homebase.chat.calling.CallWindowModel>(kotlin.Function1::class),
+                definition<id.homebase.api.video.VideoPreloader>(kotlin.Function1::class),
                 definition<id.homebase.api.sync.database.DatabaseManager>(kotlin.Function0::class),
                 definition<io.ktor.client.HttpClient>(io.ktor.client.engine.HttpClientEngine::class),
                 definition<id.homebase.api.client.contacts.AvatarResolver>(kotlinx.coroutines.flow.StateFlow::class),
@@ -67,6 +68,7 @@ class KoinGraphTest {
                 definition<id.homebase.core.ui.screens.contactbook.ShareContactPickerViewModel>(kotlin.uuid.Uuid::class),
                 definition<id.homebase.core.ui.screens.contactbook.detail.ContactDetailViewModel>(androidx.lifecycle.SavedStateHandle::class),
                 definition<id.homebase.core.ui.screens.location.devices.FindDeviceViewModel>(kotlin.uuid.Uuid::class),
+                definition<id.homebase.core.ui.screens.feed.PostComposeViewModel>(androidx.lifecycle.SavedStateHandle::class),
                 definition<id.homebase.core.ui.screens.feed.PostDetailViewModel>(kotlin.uuid.Uuid::class),
                 definition<id.homebase.core.ui.screens.moments.MomentDetailViewModel>(kotlin.uuid.Uuid::class),
                 definition<id.homebase.core.ui.screens.contactbook.CreateCircleViewModel>(id.homebase.core.ui.screens.contactbook.CircleAccess::class),

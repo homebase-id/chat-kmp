@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -85,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import id.homebase.api.video.VideoCompressionService
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.IdentityAvatar
@@ -92,6 +94,7 @@ import id.homebase.core.feed.services.PostAudience
 import id.homebase.api.file.contentType
 import id.homebase.core.camera.CameraModes
 import id.homebase.core.ui.navigation.LocalPaneCloseGuard
+import id.homebase.core.ui.screens.feed.widget.QuotedPost
 import id.homebase.core.util.rememberCameraManager
 import id.homebase.core.widget.DiscardChangesDialog
 import id.homebase.core.widget.ScreenBackHandler
@@ -107,6 +110,7 @@ import id.homebase.resources.feed_compose_audience_circles_count
 import id.homebase.resources.feed_compose_audience_public
 import id.homebase.resources.feed_compose_camera
 import id.homebase.resources.feed_compose_caption_placeholder
+import id.homebase.resources.feed_compose_caption_placeholder_repost
 import id.homebase.resources.feed_compose_channel
 import id.homebase.resources.feed_compose_circles_empty
 import id.homebase.resources.feed_compose_circles_title
@@ -116,6 +120,7 @@ import id.homebase.resources.feed_compose_remove_attachment
 import id.homebase.resources.feed_compose_title
 import id.homebase.resources.menu_back
 import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.name
 import io.github.vinceglb.filekit.dialogs.FileKitMode
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
@@ -310,14 +315,25 @@ internal fun PostComposeContent(
                     value = state.caption,
                     onValueChange = onCaptionChange,
                     enabled = !state.isPosting,
-                    modifier = Modifier.heightIn(min = if (state.attachments.isEmpty()) 160.dp else 72.dp),
+                    isRepost = state.isRepost,
+                    modifier = Modifier.heightIn(
+                        min = if (state.attachments.isEmpty() && !state.isRepost) 160.dp else 72.dp,
+                    ),
                 )
 
-                if (state.attachments.isNotEmpty()) {
+                if (!state.isRepost && state.attachments.isNotEmpty()) {
                     AttachmentThumbnailRow(
                         attachments = state.attachments,
                         enabled = !state.isPosting,
                         onRemove = onRemoveAttachment,
+                    )
+                }
+
+                state.embeddedPost?.let { embedded ->
+                    QuotedPost(
+                        embedded = embedded,
+                        authorName = null,
+                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
             }
@@ -342,9 +358,14 @@ private fun CaptionField(
     value: String,
     onValueChange: (String) -> Unit,
     enabled: Boolean,
+    isRepost: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+    val placeholder = stringResource(
+        if (isRepost) MR.string.feed_compose_caption_placeholder_repost
+        else MR.string.feed_compose_caption_placeholder,
+    )
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -358,7 +379,7 @@ private fun CaptionField(
             Box {
                 if (value.isEmpty()) {
                     Text(
-                        text = stringResource(MR.string.feed_compose_caption_placeholder),
+                        text = placeholder,
                         style = textStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -392,27 +413,29 @@ private fun ComposerActionBar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilledTonalIconButton(
-                    onClick = onAddMedia,
-                    enabled = !state.isPosting,
-                    shapes = IconButtonDefaults.shapes(),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AddPhotoAlternate,
-                        contentDescription = stringResource(MR.string.feed_compose_add_media),
-                    )
+                if (!state.isRepost) {
+                    FilledTonalIconButton(
+                        onClick = onAddMedia,
+                        enabled = !state.isPosting,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AddPhotoAlternate,
+                            contentDescription = stringResource(MR.string.feed_compose_add_media),
+                        )
+                    }
+                    FilledTonalIconButton(
+                        onClick = onCamera,
+                        enabled = !state.isPosting,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.PhotoCamera,
+                            contentDescription = stringResource(MR.string.feed_compose_camera),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
                 }
-                FilledTonalIconButton(
-                    onClick = onCamera,
-                    enabled = !state.isPosting,
-                    shapes = IconButtonDefaults.shapes(),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PhotoCamera,
-                        contentDescription = stringResource(MR.string.feed_compose_camera),
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
                 FlowRow(
                     modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -456,7 +479,14 @@ private fun AttachmentThumbnailRow(
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.align(Alignment.BottomStart).size(120.dp),
                 ) {
-                    AsyncImage(
+                    if (attachment is AttachmentPendingFile.File) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.InsertDriveFile,
+                                contentDescription = attachment.file.name,
+                            )
+                        }
+                    } else AsyncImage(
                         imageLoader = imageLoader,
                         model = when (attachment) {
                             is AttachmentPendingFile.FileImage -> attachment.file
@@ -704,8 +734,13 @@ private fun CirclesDialog(
     )
 }
 
-internal fun PlatformFile.toPendingMedia(): AttachmentPendingFile {
+internal fun PlatformFile.toPendingMedia(
+    canReadVideo: (String) -> Boolean = VideoCompressionService::canRead,
+): AttachmentPendingFile {
     val type = contentType()
-    return if (type.startsWith("video/")) AttachmentPendingFile.FileVideo(Uuid.generateV7(), this)
-    else AttachmentPendingFile.FileImage(Uuid.generateV7(), this, sourceContentType = type)
+    return when {
+        canReadVideo(type) -> AttachmentPendingFile.FileVideo(Uuid.generateV7(), this, sourceContentType = type)
+        type.startsWith("video/") -> AttachmentPendingFile.File(Uuid.generateV7(), this, sourceContentType = type)
+        else -> AttachmentPendingFile.FileImage(Uuid.generateV7(), this, sourceContentType = type)
+    }
 }

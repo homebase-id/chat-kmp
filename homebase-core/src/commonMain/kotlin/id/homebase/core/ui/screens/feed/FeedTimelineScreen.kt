@@ -80,6 +80,7 @@ import id.homebase.core.ui.screens.feed.widget.PostSkeleton
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_action_failed
+import id.homebase.resources.feed_open_link_failed
 import id.homebase.resources.feed_reactors_partial
 import id.homebase.resources.feed_timeline_compose_action
 import id.homebase.resources.feed_timeline_empty_body
@@ -105,6 +106,7 @@ fun FeedTimelineScreen(
     onNavigateToDetail: (Uuid) -> Unit,
     onNavigateToFollowing: () -> Unit,
     onNavigateToComposer: () -> Unit,
+    onRepost: (FeedPostItem) -> Unit,
     onAuthorClick: (OdinId) -> Unit,
     onFullScreenMediaChanged: (Boolean) -> Unit = {},
     scrollToTop: Boolean = false,
@@ -112,6 +114,7 @@ fun FeedTimelineScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
+    val openLinkFailedMessage = stringResource(MR.string.feed_open_link_failed)
     val channels by viewModel.channels.collectAsStateWithLifecycle()
     val displayNames by viewModel.displayNames.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -148,7 +151,8 @@ fun FeedTimelineScreen(
         viewModel.events.collect { event ->
             when (event) {
                 is FeedTimelineEvent.NavigateToDetail -> onNavigateToDetail(event.postId)
-                is FeedTimelineEvent.OpenUrl -> uriHandler.openUrl(event.url)
+                is FeedTimelineEvent.OpenUrl ->
+                    uriHandler.openUrl(event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
                 is FeedTimelineEvent.ShowSnackbar ->
                     snackbarHostState.showSnackbar(TranslationUtil.getString(event.messageKey))
             }
@@ -273,6 +277,7 @@ fun FeedTimelineScreen(
                         },
                         onShowReactors = viewModel::showReactors,
                         onToggleReaction = viewModel::onToggleReaction,
+                        onRepost = onRepost,
                         onAuthorClick = onAuthorClick,
                         onDeletePost = viewModel::deletePost,
                         onReportPost = viewModel::reportPost,
@@ -377,6 +382,7 @@ internal fun FeedTimelineList(
     onOpenMedia: (post: FeedPostItem, index: Int, title: String) -> Unit,
     onShowReactors: (FeedPostItem) -> Unit,
     onToggleReaction: (post: FeedPostItem, emoji: String) -> Unit,
+    onRepost: (FeedPostItem) -> Unit,
     onAuthorClick: (OdinId) -> Unit,
     onDeletePost: (FeedPostItem) -> Unit,
     onReportPost: (FeedPostItem) -> Unit,
@@ -431,9 +437,7 @@ internal fun FeedTimelineList(
                     channelName = remember(channels, post.channelId) { channelNameFor(post.channelId) },
                     isPublic = isPublicChannel(post.channelId),
                     onToggleReaction = { emoji -> onToggleReaction(post, emoji) },
-                    // ponytail: post composer disabled for now. PostCard hides the repost button + overflow Edit
-                    // when these are null. Restore the FAB + Route.PostCompose to re-enable compose.
-                    onRepost = null,
+                    onRepost = if (!post.isEncrypted) ({ onRepost(post) }) else null,
                     onOpenComments = { onOpenComments(post.id) },
                     onShowReactors = { if (isArticle) onPostClick(post.id) else onShowReactors(post) },
                     onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id) },
@@ -447,6 +451,7 @@ internal fun FeedTimelineList(
                         ?.takeIf { OdinId.isValid(it) }
                         ?.let { displayNames[OdinId(it)]?.takeIf { n -> n.isNotBlank() } },
                     isOwnPost = isOwnPost,
+                    selfOdinId = selfOdinId,
                     onEditPost = null,
                     onDeletePost = { onDeletePost(post) },
                     onReportPost = { onReportPost(post) },

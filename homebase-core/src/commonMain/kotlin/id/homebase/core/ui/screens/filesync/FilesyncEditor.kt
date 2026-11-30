@@ -269,7 +269,7 @@ class FilesyncEditor(
     /** Empties [items], each with everything removed below it; one not in [seen], or changed since, stays. */
     internal suspend fun deleteForGood(items: Set<Uuid>, seen: Map<Uuid, FilesyncHandle>): FilesyncWriteResult = writeLock.withLock {
         val trash = FilesyncTrash(repository.listDeleted())
-        deleteListed(trash, items, trash.inside(items) + trash.deletedWith(items), seen)
+        deleteListed(trash, items, trash.deletes(items), seen)
     }
 
     private var purged = false
@@ -333,12 +333,9 @@ class FilesyncEditor(
             val handle = now.all.handles.getValue(id)
             handle.writable && (seen == null || seen[id]?.let { it.versionTag == handle.versionTag } == true)
         }
-        val doomed = unchanged.map { now.all.nodes.getValue(it) }
-            .filter { node -> node.removed && now.chainOf(node).all { it.nodeId in unchanged } }
-            .associateByTo(mutableMapOf()) { it.nodeId }
+        val doomed = now.doomed(unchanged)
         // Whatever stays, live or not, keeps the folders it is in.
         fun keep(node: FilesyncNode) = now.ancestorsOf(node).forEach { doomed.remove(it.nodeId) }
-        now.all.nodes.values.filter { it.nodeId !in doomed }.forEach(::keep)
         val changed = items.count { it !in doomed }
         var deleted = 0
         var kept = 0

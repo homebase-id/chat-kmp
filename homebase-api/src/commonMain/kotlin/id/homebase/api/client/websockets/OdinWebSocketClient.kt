@@ -118,7 +118,10 @@ class OdinWebSocketClient(
     @Volatile
     private var handshakeDone = false
 
-    private val unauthorizedDriveIds = mutableSetOf<Uuid>()
+    /** The drives this socket left out after the server refused them; only a new socket subscribes them again. */
+    @Volatile
+    var excludedDriveIds: Set<Uuid> = emptySet()
+        private set
 
     private val notificationBuffer =
         mutableListOf<ClientNotificationPayload>()
@@ -834,7 +837,7 @@ class OdinWebSocketClient(
     // exclude it on the next (re)connect. On the first attempt the server may still
     // close the connection after the error; in that case the normal reconnect loop
     // fires and the second attempt succeeds without the rejected drive (~1 s delay).
-    // The set resets when a new OdinWebSocketClient is created (i.e. on re-auth).
+    // The set resets when a new OdinWebSocketClient is created: on re-auth, or when the grant check finds the drive granted again.
     //
     // We emit DriveAuthorizationFailed so the UI can offer the user a chance to
     // extend permissions via the owner console.
@@ -849,7 +852,7 @@ class OdinWebSocketClient(
         if (match != null) {
             val alias = runCatching { Uuid.parse(match.groupValues[1]) }.getOrNull()
             if (alias != null) {
-                unauthorizedDriveIds.add(alias)
+                excludedDriveIds = excludedDriveIds + alias
                 Logger.w("Drive $alias excluded from future WebSocket subscriptions")
             }
         }
@@ -935,7 +938,7 @@ class OdinWebSocketClient(
      * Send EstablishConnectionRequest to server
      */
     suspend fun establishConnectionRequest() {
-        val activeDrives = drives.filter { it.alias !in unauthorizedDriveIds }
+        val activeDrives = drives.filter { it.alias !in excludedDriveIds }
         if (activeDrives.isEmpty()) {
             Logger.e("No authorized drives for WebSocket subscription")
             return

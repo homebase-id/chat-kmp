@@ -1,23 +1,11 @@
 package id.homebase.core.ui.screens.storage
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.ButtonDefaults
@@ -37,6 +25,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import id.homebase.api.client.storage.StorageQuota
+import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.resources.MR
 import id.homebase.resources.storage_full_banner
 import id.homebase.resources.storage_full_banner_action
@@ -71,27 +60,11 @@ fun StorageFullHost(onOpenAccount: () -> Unit, content: @Composable () -> Unit) 
         }
     }
 
-    val motion = MaterialTheme.motionScheme
-    Column {
-        // As the tab root's banners: padded for the status bar here, which the content then does not repeat
-        AnimatedVisibility(
-            visible = isFull,
-            enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
-            exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-        ) {
-            StorageFullBanner(
-                modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
-                onClick = onOpenAccount,
-            )
-        }
-        Box(
-            modifier = Modifier.weight(1f).fillMaxSize().then(
-                if (isFull) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
-            ),
-        ) {
-            content()
-        }
-    }
+    TopBannerHost(
+        visible = isFull,
+        banner = { modifier -> StorageFullBanner(modifier = modifier, onClick = onOpenAccount) },
+        content = content,
+    )
 }
 
 @Composable

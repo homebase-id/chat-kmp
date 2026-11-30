@@ -1711,7 +1711,9 @@ private fun MomentDetailContent(
                             payload = payload,
                             fileId = moment.fileId,
                             driveId = moment.driveId,
+                            peer = null,
                             keyHeader = moment.keyHeader,
+                            isEncrypted = moment.isEncrypted,
                             previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb()
                                 ?: moment.previewThumbnail,
                             isUploading = false,
@@ -1741,6 +1743,7 @@ private fun MomentDetailContent(
                             payload = payload,
                             fileId = moment.fileId,
                             driveId = moment.driveId,
+                            peer = null,
                             previewThumbnail = moment.previewThumbnail,
                             keyHeader = moment.keyHeader,
                             isEncrypted = moment.isEncrypted,
@@ -2143,7 +2146,7 @@ private fun CommentsSheet(
         }
     }
     val imeOffset = rememberImeOffsetState()
-    val topInsets = BottomSheetDefaults.windowInsets.only(WindowInsetsSides.Top)
+    val topInsets = BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top)
     val imeVisible by remember(imeOffset) { derivedStateOf { imeOffset.isImeVisible } }
     val targetFraction = heightFraction?.let { commentsSheetHeightFraction(it, imeVisible) }
     val animatedFraction by animateFloatAsState(targetFraction ?: 0f)

@@ -1,16 +1,22 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.contacts.ContactInfoGateway
+import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.video.VideoThumbnailService
+import id.homebase.core.ui.navigation.Route
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.chat.conversationlist.revokePlayableUrl
 import id.homebase.chat.conversationlist.toPlayableUrl
 import id.homebase.core.feed.services.ChannelDefinitionService
+import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostAudience
@@ -34,14 +40,23 @@ import kotlin.uuid.Uuid
 private const val TAG = "PostComposeViewModel"
 
 class PostComposeViewModel(
+    savedStateHandle: SavedStateHandle,
     private val postSender: FeedPostSenderService,
     private val channelService: ChannelDefinitionService,
     private val credentialsManager: CredentialsManager,
     private val contactInfo: ContactInfoGateway,
     private val connectionProvider: ConnectionNetworkProvider,
+    private val fileOperationsProvider: FileOperationsProvider,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(PostComposeUiState())
+    private val embeddedPost: EmbeddedPost? = savedStateHandle.toRoute<Route.PostCompose>()
+        .embeddedPostJson?.let { json ->
+            runCatching { OdinSystemSerializer.json.decodeFromString<EmbeddedPost>(json) }
+                .onFailure { e -> Logger.w(throwable = e, tag = TAG) { "failed to decode embeddedPost" } }
+                .getOrNull()
+        }
+
+    private val _uiState = MutableStateFlow(PostComposeUiState(embeddedPost = embeddedPost))
     val uiState: StateFlow<PostComposeUiState> = _uiState.asStateFlow()
 
     private val _events = MutableSharedFlow<PostComposeEvent>(extraBufferCapacity = 4)
@@ -140,8 +155,9 @@ class PostComposeViewModel(
                 postSender.createPost(
                     channelId = state.selectedChannelId,
                     caption = state.caption,
-                    attachments = state.attachments.map { it.toAttachmentInput() },
+                    attachments = state.attachments.map { it.toAttachmentInput(fileOperationsProvider) },
                     acl = postAcl(state.audience, state.selectedCircleIds.toList()),
+                    embeddedPost = embeddedPost,
                 )
                 _events.tryEmit(PostComposeEvent.Dismiss)
             } catch (e: CancellationException) {

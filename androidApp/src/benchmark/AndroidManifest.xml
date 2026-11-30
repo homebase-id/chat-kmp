@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Same permissions as the debug app it installs over, so the measured app is the one in use. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+
+    <application>
+        <!-- Lets simpleperf and Perfetto profile a non-debuggable build. -->
+        <profileable android:shell="true" />
+    </application>
+
+</manifest>

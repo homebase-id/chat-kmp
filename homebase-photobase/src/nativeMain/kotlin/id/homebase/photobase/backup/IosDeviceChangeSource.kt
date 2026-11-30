@@ -19,9 +19,16 @@ import platform.Foundation.create
 import platform.Foundation.timeIntervalSince1970
 import platform.Photos.PHAsset
 import platform.Photos.PHAssetCollection
+import platform.Photos.PHAssetCollectionSubtypeAlbumCloudShared
 import platform.Photos.PHAssetCollectionSubtypeAny
 import platform.Photos.PHAssetCollectionTypeAlbum
+import platform.Photos.PHAssetMediaSubtypePhotoDepthEffect
 import platform.Photos.PHAssetMediaSubtypePhotoLive
+import platform.Photos.PHAssetMediaSubtypePhotoPanorama
+import platform.Photos.PHAssetMediaSubtypePhotoScreenshot
+import platform.Photos.PHAssetMediaSubtypeVideoCinematic
+import platform.Photos.PHAssetMediaSubtypeVideoHighFrameRate
+import platform.Photos.PHAssetMediaSubtypeVideoTimelapse
 import platform.Photos.PHAssetMediaTypeImage
 import platform.Photos.PHAssetMediaTypeVideo
 import platform.Photos.PHAssetResource
@@ -45,10 +52,12 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
 
     private val library get() = PHPhotoLibrary.sharedPhotoLibrary()
 
+    override val cameraCoversAllAlbums: Boolean get() = true
+
     override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean): DeviceChanges =
         withContext(Dispatchers.Default) {
             val newToken = encode(library.currentChangeToken)
-            val delta = if (albumIds.isEmpty()) checkpoint[TOKEN_KEY]?.let(::decode)?.let(::deltaSince) else null
+            val delta = if (AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)) checkpoint[TOKEN_KEY]?.let(::decode)?.let(::deltaSince) else null
             if (delta != null) {
                 DeviceChanges(
                     assets((delta.inserted + delta.updated) - delta.deleted), delta.deleted.toList(), mapOf(TOKEN_KEY to newToken),
@@ -91,7 +100,14 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
             exported.forEach { runCatching { fileOps.deleteTempFile(it.path) } }
             throw e
         }
-        ExportedAsset(exported, parts.first().second.originalFilename)
+        ExportedAsset(exported, parts.first().second.originalFilename, facts = factsOf(asset))
+    }
+
+    private fun factsOf(asset: PHAsset): LibraryFacts {
+        val subtypes = asset.mediaSubtypes
+        val kinds = SUBTYPE_KINDS.filter { (subtype, _) -> subtypes and subtype != 0uL }.mapTo(mutableSetOf()) { it.second }
+        if (asset.representsBurst) kinds += PhotoKinds.BURST
+        return LibraryFacts(kinds = kinds, favorite = asset.favorite)
     }
 
     override suspend fun albums(): List<DeviceAlbum> = withContext(Dispatchers.Default) {
@@ -99,6 +115,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         buildList {
             for (index in 0 until albums.count.toInt()) {
                 val album = albums.objectAtIndex(index.toULong()) as PHAssetCollection
+                if (album.assetCollectionSubtype == PHAssetCollectionSubtypeAlbumCloudShared) continue
                 add(DeviceAlbum(album.localIdentifier, album.localizedTitle.orEmpty()))
             }
         }
@@ -133,8 +150,9 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     }
 
     private fun listAll(albumIds: Set<String>): List<DeviceAsset> {
-        if (albumIds.isEmpty()) return PHAsset.fetchAssetsWithOptions(null).toDeviceAssets()
-        val albums = PHAssetCollection.fetchAssetCollectionsWithLocalIdentifiers(albumIds.toList(), null)
+        val scope = AlbumScope.of(albumIds)
+        if (scope.coversAll(cameraCoversAllAlbums)) return PHAsset.fetchAssetsWithOptions(null).toDeviceAssets()
+        val albums = PHAssetCollection.fetchAssetCollectionsWithLocalIdentifiers(scope.albumIds.toList(), null)
         val assets = linkedMapOf<String, DeviceAsset>()
         for (index in 0 until albums.count.toInt()) {
             val album = albums.objectAtIndex(index.toULong()) as PHAssetCollection
@@ -183,6 +201,14 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     }
 
     private companion object {
+        val SUBTYPE_KINDS = listOf(
+            PHAssetMediaSubtypePhotoScreenshot to PhotoKinds.SCREENSHOT,
+            PHAssetMediaSubtypePhotoPanorama to PhotoKinds.PANORAMA,
+            PHAssetMediaSubtypePhotoDepthEffect to PhotoKinds.PORTRAIT,
+            PHAssetMediaSubtypeVideoHighFrameRate to PhotoKinds.SLOW_MOTION,
+            PHAssetMediaSubtypeVideoTimelapse to PhotoKinds.TIMELAPSE,
+            PHAssetMediaSubtypeVideoCinematic to PhotoKinds.CINEMATIC,
+        )
         const val TOKEN_KEY = "ios.changeToken"
         const val UNEDITED = 0L
     }

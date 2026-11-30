@@ -26,6 +26,16 @@ class UserPreferences(private val settings: Settings) {
     )
     val preferenceState: StateFlow<PreferenceState> = _preferenceState
 
+    /** What the server last accepted as this device's push subscription (NotificationService). */
+    var pushSubscription: String?
+        get() = settings.getStringOrNull("push_subscription")
+        set(value) = if (value == null) settings.remove("push_subscription") else settings.putString("push_subscription", value)
+
+    /** `fcmToken|voipToken` last registered together, for registrations made before PushKit replays the VoIP token. */
+    var pushVoipToken: String?
+        get() = settings.getStringOrNull("push_voip_token")
+        set(value) = if (value == null) settings.remove("push_voip_token") else settings.putString("push_voip_token", value)
+
     var language: String
         get() = settings.getString("language", "system")
         set(value) = settings.putString("language", value)

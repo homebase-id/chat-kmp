@@ -1,6 +1,9 @@
 package id.homebase.chat.viewonce
 
+import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.serialization.Base64Bytes
+import id.homebase.chat.TestTempDirs
+import id.homebase.chat.testPayloadReader
 import kotlinx.coroutines.flow.MutableStateFlow
 import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.client.KeyHeader
@@ -14,8 +17,6 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.AppCacheDirs
-import id.homebase.api.client.drives.files.DriveFileHttpProvider
-import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.core.image.HomebaseImageLoader
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -63,13 +64,14 @@ internal class ViewOnceFakeServer(
     val requests: Int get() = requestCount.get()
     val requestedPaths = CopyOnWriteArrayList<String>()
     var status: HttpStatusCode = HttpStatusCode.OK
-    val tempDir: String = Files.createTempDirectory("vo-server").toString()
+    val tempDir: String = TestTempDirs.dir("vo-server").toString()
 
     lateinit var cached: DriveFileProviderCached
     lateinit var provider: DriveFileProvider
     val evictedImages = CopyOnWriteArrayList<Pair<Uuid, Uuid>>()
     lateinit var loader: ViewOncePayloadLoader
     lateinit var homebaseImageLoader: HomebaseImageLoader
+    lateinit var payloadReader: PayloadReader
     val coil: ImageLoader = ImageLoader.Builder(PlatformContext.INSTANCE).build()
     val viewOnceTempDir: String get() = AppCacheDirs.scratchDir(tempDir, AppCacheDirs.VIEW_ONCE)
     val evictedTemps = CopyOnWriteArrayList<String>()
@@ -118,13 +120,11 @@ internal class ViewOnceFakeServer(
         })
         cached = DriveFileProviderCached(http, credentials, fileOps)
         provider = DriveFileProvider(http, credentials, cached)
-        homebaseImageLoader = HomebaseImageLoader(
-            driveFileProvider = provider,
-            fileOperationsProvider = fileOps,
-            peerFileProvider = PeerFileByGlobalTransitProvider(http, credentials, DriveFileHttpProvider(http, credentials), cached),
-        )
+        payloadReader = testPayloadReader(http, credentials, cached, fileOps, own = provider)
+        homebaseImageLoader = HomebaseImageLoader(payloadReader, fileOps)
         loader = ViewOncePayloadLoader(
             provider,
+            payloadReader,
             fileOps,
             tempDir = { viewOnceTempDir },
             canView = { true },

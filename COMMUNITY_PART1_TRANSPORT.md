@@ -56,14 +56,16 @@ Concrete surface:
 
 Unlike your own host, a community owner's host can be **offline or slow**, and that must never degrade
 your own drives or other communities. Good news: `DriveSyncManager` already isolates failure per drive —
-each drive is its own `DriveSync`; an `Aborted` result only reschedules that one drive
-(`DriveSyncManager.kt:106-122`), a `403` only unmounts that one drive (`:123-128`), and `mountDrive`
+each drive is its own `DriveSync`; an `Aborted` result only marks that one drive failed, a `403` only
+unmounts that one drive, and `mountDrive`
 splits "register in-memory (always succeeds)" from "kick the network sync" (`:287-347`), so mounting a
 currently-unreachable owner is fine.
 
 What still needs hardening for remote drives:
-- **Backoff, not a 1s hammer.** The abort path retries on a flat `delay(1000L)` loop (`:114-122`); an
-  offline owner would be polled forever every second. Give remote drives exponential backoff + a ceiling.
+- **No timer retries** (#2776). A drive that failed in a way that clears up by itself (`FailureKind.Network`
+  or `Server`, including the owner's server being down over peer) syncs again on an event: a peer's
+  WebSocket coming online (`PeerOnline(owner)`, that owner's drives), our own reconnect's `syncAll`, or the
+  app coming to the foreground (`syncAllFailed`).
 - **Don't pollute the global sync state.** A remote failure currently flips the aggregate `syncState`
   and emits `SyncAllStopped(Failure)` (`:61-83`) — one offline community would make the whole app read
   "sync failed." Exclude remote/community drives from the global indicator; surface their health as a
@@ -116,7 +118,7 @@ With a member identity that belongs to an existing JS community owned by a conne
    web client.
 
 Plus the fail-soft checks: with the owner's host unreachable, the app's own drives keep syncing, the
-global sync indicator does **not** read "failed", and retries back off rather than hammer.
+global sync indicator does **not** read "failed", and nothing retries on a timer.
 
 ## When this passes
 

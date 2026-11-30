@@ -43,7 +43,6 @@ import id.homebase.api.youauth.YouAuthState
 import id.homebase.app.lifecycle.rememberDesktopLifecycleOwner
 import id.homebase.core.App
 import id.homebase.core.desktop.AppIconBadge
-import id.homebase.core.diagnostics.MainThreadWatchdog
 import id.homebase.app.diagnostics.EdtHitchMonitor
 import id.homebase.api.client.isRecoverablePermissionFailure
 import id.homebase.api.client.isRecoverableServerConflict
@@ -156,9 +155,6 @@ fun main() {
 
     installSwingDoubleBufferSizeGuard()
 
-    // Detect UI-thread (AWT EDT) stalls and log the EDT stack to homebase.log. Desktop has no
-    // OS-level ANR, so without this a freeze leaves no evidence at all.
-    MainThreadWatchdog().start()
     EdtHitchMonitor().start()
 
     AppStartup.startKoin()

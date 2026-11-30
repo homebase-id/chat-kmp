@@ -116,6 +116,19 @@ android {
             signingConfig = signingConfigs.getByName("dev")
         }
 
+        // Release code on the debug app's id and key, so it installs over a signed-in debug app (see OPTIMIZE.md).
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            matchingFallbacks += listOf("release")
+            // Recording a baseline profile needs source names, so no R8.
+            val recordProfile = project.hasProperty("recordProfile")
+            isMinifyEnabled = !recordProfile
+            isShrinkResources = !recordProfile
+            signingConfig = signingConfigs.getByName("debug")
+            configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> { mappingFileUploadEnabled = false }
+        }
+
         debug {
             applicationIdSuffix = ".debug"
             isMinifyEnabled = false
@@ -123,6 +136,8 @@ android {
 
         }
     }
+    // The debug app's name and icon, so the benchmark build can't pass for the store app.
+    sourceSets.getByName("benchmark").res.srcDir("src/debug/res")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
