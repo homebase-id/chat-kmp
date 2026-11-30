@@ -17,6 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -166,5 +167,26 @@ class LiveRelayCallSignalingTest {
         assertTrue(CallChannel.RING_TYPE_ID != CallChannel.HANGUP_TYPE_ID)
         assertEquals(id.homebase.core.notifications.CallPushRouter.RING_TYPE_ID, CallChannel.RING_TYPE_ID)
         assertEquals(id.homebase.core.notifications.CallPushRouter.HANGUP_TYPE_ID, CallChannel.HANGUP_TYPE_ID)
+    }
+
+    @Test
+    fun hangupWaitsForInFlightIceSend() = runTest {
+        val order = mutableListOf<String>()
+        val s = LiveRelayCallSignaling(
+            frodo,
+            relay = { _, _, blob, _ ->
+                val signal = CallSignalCodec.decode(blob)!!
+                if (signal is CallSignal.Ice) delay(200)
+                order += signal::class.simpleName!!
+                true
+            },
+            EventBus(),
+        )
+
+        launch { s.send(CallChannel.outbound(sam, CallSignal.Ice("c", "cand"))) }
+        delay(10)
+        s.send(CallChannel.outbound(sam, CallSignal.Hangup("c")))
+
+        assertEquals(listOf("Ice", "Hangup"), order)
     }
 }
