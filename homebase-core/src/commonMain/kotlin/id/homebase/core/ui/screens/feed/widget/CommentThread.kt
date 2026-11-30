@@ -377,5 +377,7 @@ private fun CommentMedia(comment: PostCommentItem) {
         animatedVisibilityScope = null,
         messageId = comment.id,
         downloadingFiles = emptySet(),
+        remoteOdinId = comment.driveOwnerOdinId,
+        globalTransitId = comment.globalTransitId,
     )
 }
