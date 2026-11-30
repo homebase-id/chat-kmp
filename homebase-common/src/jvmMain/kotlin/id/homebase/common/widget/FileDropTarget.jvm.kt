@@ -2,6 +2,7 @@ package id.homebase.common.widget
 
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -40,6 +41,8 @@ actual fun Modifier.fileDropTarget(
             }
         }
     }
+    // Compose drops a removed target without onExited, so a hover in progress would never end.
+    DisposableEffect(enabled) { onDispose { previewChanged.value(null) } }
     if (!enabled) return this
     return this.dragAndDropTarget(
         shouldStartDragAndDrop = { it.filesList() != null },

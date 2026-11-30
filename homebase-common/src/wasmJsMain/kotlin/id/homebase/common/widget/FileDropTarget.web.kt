@@ -105,6 +105,7 @@ actual fun Modifier.fileDropTarget(
             window.removeEventListener("dragleave", left)
             window.removeEventListener("drop", dropped)
             window.removeEventListener("dragend", ended)
+            clear()
         }
     }
 

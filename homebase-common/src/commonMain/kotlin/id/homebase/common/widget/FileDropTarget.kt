@@ -58,7 +58,8 @@ sealed interface FileDropPreview {
 
 /**
  * Makes the node accept files dragged in from outside the app while [enabled]. [onDragPreviewChanged] gets a preview
- * while a drag hovers and null when it leaves or ends; [onFilesDropped] gets the dropped files once, folders excluded.
+ * while a drag hovers and null when it leaves or ends, or when the target is disabled or disposed mid-hover;
+ * [onFilesDropped] gets the dropped files once, folders excluded.
  * Desktop and web only; Android and iOS have no external file-drag source and return the modifier unchanged.
  */
 @Composable
@@ -83,7 +84,6 @@ internal fun dropPreviewOf(items: List<DropItem>): FileDropPreview {
 @Immutable
 data class FileDropWording(val title: StringResource, val hint: StringResource, val rejectedTitle: StringResource)
 
-/** [content] in a box that takes dropped files while [enabled] and shows the overlay while a drag hovers. */
 @Composable
 fun FileDropZone(
     enabled: Boolean,
@@ -119,7 +119,7 @@ fun FileDropOverlay(preview: FileDropPreview?, wording: FileDropWording, modifie
             modifier = Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)),
         ) {
-            val compact = maxHeight < COMPACT_BELOW
+            val compact = maxHeight < CARD_NEEDS_HEIGHT || maxWidth < CARD_NEEDS_WIDTH
             val boundaryShape = if (compact) MaterialTheme.shapes.large else MaterialTheme.shapes.extraLarge
             Box(
                 modifier = Modifier.fillMaxSize()
@@ -146,8 +146,9 @@ fun FileDropOverlay(preview: FileDropPreview?, wording: FileDropWording, modifie
     }
 }
 
-// Below this the card doesn't fit; a heading alone does.
-private val COMPACT_BELOW = 240.dp
+// The card plus both insets; anything smaller gets the heading alone.
+private val CARD_NEEDS_HEIGHT = 320.dp
+private val CARD_NEEDS_WIDTH = 380.dp
 
 @Composable
 private fun FileDropCard(preview: FileDropPreview, heading: String, hint: StringResource, accent: Color, modifier: Modifier = Modifier) {

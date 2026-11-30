@@ -106,7 +106,7 @@ internal fun SectionCaption(text: String, modifier: Modifier = Modifier) {
 /** The empty sheet's hero: one big, obviously tappable target instead of a disabled button. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun FileDropZone(maxFiles: Int, onClick: () -> Unit) {
+internal fun FilePickZone(maxFiles: Int, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(28.dp)
     Column(
