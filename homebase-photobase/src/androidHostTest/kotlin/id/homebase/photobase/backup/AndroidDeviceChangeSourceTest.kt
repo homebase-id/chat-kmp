@@ -95,16 +95,20 @@ class AndroidDeviceChangeSourceTest {
         assertEquals("a screen recording is no screenshot", LibraryFacts("Screenshots", favorite = true), factsOf("Screenshots", kind = "video"))
     }
 
-    // Faking SDK_INT on the 34 sandbox spares every module's tests a 106 MB SDK 28 jar; only the selection is checked.
-    @Test
-    fun android9QueriesNeverNameIsPending() = runTest {
+    // SDK_INT is faked on the 34 sandbox, so only the selection is checked, not what that API level's MediaStore accepts.
+    private suspend fun selectionsAt(sdkInt: Int): List<String> {
         val sdk = Build.VERSION.SDK_INT
-        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", Build.VERSION_CODES.P)
+        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdkInt)
         try {
-            selections().forEach { assertFalse(it, it.contains(MediaStore.MediaColumns.IS_PENDING)) }
+            return selections()
         } finally {
             ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
         }
+    }
+
+    @Test
+    fun android9QueriesNeverNameIsPending() = runTest {
+        selectionsAt(Build.VERSION_CODES.P).forEach { assertFalse(it, it.contains(MediaStore.MediaColumns.IS_PENDING)) }
     }
 
     @Test
@@ -112,6 +116,8 @@ class AndroidDeviceChangeSourceTest {
         val primary = StorageVolumeBuilder("primary", File("/sdcard"), "Internal", Process.myUserHandle(), Environment.MEDIA_MOUNTED)
             .setIsPrimary(true).build()
         shadowOf(context.getSystemService(StorageManager::class.java)).addStorageVolume(primary)
-        selections().forEach { assertTrue(it, it.contains("${MediaStore.MediaColumns.IS_PENDING} = 0")) }
+        (selectionsAt(Build.VERSION_CODES.Q) + selections()).forEach {
+            assertTrue(it, it.contains("${MediaStore.MediaColumns.IS_PENDING} = 0"))
+        }
     }
 }

@@ -136,7 +136,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             "${MediaStore.MediaColumns.BUCKET_DISPLAY_NAME} = ?" to CAMERA_BUCKET
         }
 
-    // IS_PENDING arrived in API 29; before that MediaStore has no pending rows and rejects the column.
+    // IS_PENDING arrived in API 29; Android 9 rejects the column and has no pending state to filter on.
     private fun notPending(selection: String): String =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "$selection AND ${MediaStore.MediaColumns.IS_PENDING} = 0" else selection
 
