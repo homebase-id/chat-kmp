@@ -28,10 +28,10 @@ class MediaMetadataReaderTest {
     private fun androidMoov(text: String) = text.encodeToByteArray().let { box("moov", box("udta", box("©xyz", be16(it.size), be16(0x15C7), it))) }
 
     // moov/meta with hdlr, keys naming each entry, and ilst holding each under its 1-based index, as UTF-8 text.
-    private fun keyedMoov(vararg entries: Pair<String, String>): ByteArray {
+    private fun keyedMoov(vararg entries: Pair<String, String>, type: Int = 1): ByteArray {
         fun key(name: String) = name.encodeToByteArray().let { be32(8 + it.size) + "mdta".encodeToByteArray() + it }
         val keys = box("keys", ByteArray(4), be32(entries.size), *entries.map { key(it.first) }.toTypedArray())
-        fun item(index: Int, value: String) = value.encodeToByteArray().let { be32(8 + 16 + it.size) + be32(index) + box("data", be32(1), be32(0), it) }
+        fun item(index: Int, value: String) = value.encodeToByteArray().let { be32(8 + 16 + it.size) + be32(index) + box("data", be32(type), be32(0), it) }
         val ilst = box("ilst", *entries.mapIndexed { i, (_, value) -> item(i + 1, value) }.toTypedArray())
         return box("moov", box("meta", box("hdlr", ByteArray(24)), keys, ilst))
     }
@@ -116,20 +116,37 @@ class MediaMetadataReaderTest {
         val moov = keyedMoov(
             "com.apple.quicktime.make" to "Apple",
             "com.apple.quicktime.model" to "iPhone 15 Pro",
+            "com.apple.quicktime.camera.lens_model" to "iPhone 15 Pro back camera 6.86mm f/1.78",
             "com.apple.quicktime.creationdate" to "2024-03-15T09:30:45+0530",
             "com.apple.quicktime.location.ISO6709" to "+55.6761+012.5683/",
         )
         val metadata = assertNotNull(MediaMetadataReader(files(video(moov))).video("/v.mp4"))
-        assertEquals(VideoCaptureMetadata(MediaLocation(55.6761, 12.5683), UtcOffset(hours = 5, minutes = 30), "Apple", "iPhone 15 Pro"), metadata)
+        assertEquals(
+            VideoCaptureMetadata(MediaLocation(55.6761, 12.5683), UtcOffset(hours = 5, minutes = 30), "Apple", "iPhone 15 Pro", "iPhone 15 Pro back camera 6.86mm f/1.78"),
+            metadata,
+        )
     }
 
     @Test
-    fun aCreationDateWestOfGreenwichOrInUtcGivesItsOffset() = runTest {
+    fun aCreationDateWestOfGreenwichGivesItsOffsetAndOneInUtcNone() = runTest {
         suspend fun offset(date: String) = MediaMetadataReader(files(video(keyedMoov("com.apple.quicktime.creationdate" to date)))).video("/v.mp4")?.captureUtcOffset
         assertEquals(UtcOffset(hours = -7), offset("2024-03-15T09:30:45-0700"))
         assertEquals(UtcOffset(hours = -7), offset("2024-03-15T09:30:45-07:00"))
-        assertEquals(UtcOffset.ZERO, offset("2024-03-15T09:30:45Z"))
+        assertNull(offset("2024-03-15T09:30:45Z"), "UTC says nothing of where it was filmed")
         assertNull(offset("2024-03-15"))
+    }
+
+    @Test
+    fun aLocationKeyWhoseTypeTheKeyImpliesIsRead() = runTest {
+        assertEquals(MediaLocation(55.6761, 12.5683), location(video(keyedMoov("com.apple.quicktime.location.ISO6709" to "+55.6761+012.5683/", type = 0))))
+    }
+
+    @Test
+    fun aKeyEntryClaimingAHugeSizeLeavesTheRestOfTheMetadataReadable() = runTest {
+        val keys = box("keys", ByteArray(4), be32(1), be32(0x7FFFFFF0), "mdta".encodeToByteArray())
+        val text = "+37.7749-122.4194/".encodeToByteArray()
+        val moov = box("moov", box("meta", box("hdlr", ByteArray(24)), keys, box("ilst")), box("udta", box("©xyz", be16(text.size), be16(0x15C7), text)))
+        assertEquals(MediaLocation(37.7749, -122.4194), location(video(moov)))
     }
 
     @Test

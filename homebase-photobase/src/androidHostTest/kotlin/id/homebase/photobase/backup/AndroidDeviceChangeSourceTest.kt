@@ -43,15 +43,16 @@ class AndroidDeviceChangeSourceTest {
         }
     }
 
-    private suspend fun factsOf(folder: String): LibraryFacts {
+    private suspend fun factsOf(folder: String, kind: String = "images"): LibraryFacts {
         Media.folder = folder
         Robolectric.setupContentProvider(Media::class.java, MediaStore.AUTHORITY)
-        return AndroidDeviceChangeSource(context).export("external/images/5", BackupMediaType.Image).facts
+        return AndroidDeviceChangeSource(context).export("external/$kind/5", BackupMediaType.Image).facts
     }
 
     @Test
     fun anExportCarriesItsFolderItsFavouriteAndAScreenshotsKind() = runTest {
         assertEquals(LibraryFacts("Screenshots", setOf(PhotoKinds.SCREENSHOT), favorite = true), factsOf("Screenshots"))
         assertEquals(LibraryFacts("WhatsApp Images", favorite = true), factsOf("WhatsApp Images"))
+        assertEquals("a screen recording is no screenshot", LibraryFacts("Screenshots", favorite = true), factsOf("Screenshots", kind = "video"))
     }
 }

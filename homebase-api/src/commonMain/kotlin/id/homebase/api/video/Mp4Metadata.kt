@@ -11,9 +11,10 @@ private const val APPLE_LOCATION_KEY = "com.apple.quicktime.location.ISO6709"
 private const val APPLE_CREATION_DATE_KEY = "com.apple.quicktime.creationdate"
 private const val APPLE_MAKE_KEY = "com.apple.quicktime.make"
 private const val APPLE_MODEL_KEY = "com.apple.quicktime.model"
+private const val APPLE_LENS_KEY = "com.apple.quicktime.camera.lens_model"
 private const val ANDROID_MAKE_KEY = "com.android.manufacturer"
 private const val ANDROID_MODEL_KEY = "com.android.model"
-private val TRAILING_OFFSET = Regex("""T.*(Z|[+-]\d{2}:?\d{2})$""")
+private val TRAILING_OFFSET = Regex("""T.*([+-]\d{2}:?\d{2})$""")
 
 /** What a `moov` box's bytes, its header excluded, say about where, when and with what the video was recorded. */
 internal fun metadataInMoov(moov: ByteArray): VideoCaptureMetadata {
@@ -24,10 +25,11 @@ internal fun metadataInMoov(moov: ByteArray): VideoCaptureMetadata {
         captureUtcOffset = keyed[APPLE_CREATION_DATE_KEY]?.let(::trailingOffset),
         cameraMake = keyed[APPLE_MAKE_KEY] ?: keyed[ANDROID_MAKE_KEY],
         cameraModel = keyed[APPLE_MODEL_KEY] ?: keyed[ANDROID_MODEL_KEY],
+        lensModel = keyed[APPLE_LENS_KEY],
     )
 }
 
-// Apple writes "2024-03-15T09:30:45+0100"; EXIF's parser wants the colon.
+// Apple writes "2024-03-15T09:30:45+0100"; EXIF's parser wants the colon. A time in UTC ("Z") says nothing of the place.
 private fun trailingOffset(time: String) = TRAILING_OFFSET.find(time)?.groupValues?.get(1)
     ?.let { if (it.length == 5) "${it.take(3)}:${it.drop(3)}" else it }
     ?.let(::parseExifUtcOffset)
@@ -77,7 +79,7 @@ private fun metadataKeys(b: ByteArray, meta: Mp4Box): Map<String, String>? {
     for (k in 1..count) {
         if (i + 8 > keys.end) break
         val size = readU32(b, i, little = false)
-        if (size < 8 || i + size > keys.end) break
+        if (size < 8 || size > keys.end - i) break
         names[k] = b.decodeToString(i + 8, i + size)
         i += size
     }
@@ -85,8 +87,8 @@ private fun metadataKeys(b: ByteArray, meta: Mp4Box): Map<String, String>? {
     for (item in mp4Boxes(b, ilst.start, ilst.end)) {
         val name = names[readU32(b, item.start - 4, little = false)] ?: continue
         val data = mp4Boxes(b, item.start, item.end).firstOrNull { it.type == "data" } ?: continue
-        // A 4-byte type, 1 for UTF-8, and a 4-byte locale, then the value.
-        if (data.start + 8 > data.end || readU32(b, data.start, little = false) and 0xFFFFFF != 1) continue
+        // A 4-byte type, 1 for UTF-8 or 0 for one the key implies, and a 4-byte locale, then the value.
+        if (data.start + 8 > data.end || readU32(b, data.start, little = false) and 0xFFFFFF !in 0..1) continue
         b.decodeToString(data.start + 8, data.end).trim().takeIf { it.isNotEmpty() }?.let { values[name] = it }
     }
     return values

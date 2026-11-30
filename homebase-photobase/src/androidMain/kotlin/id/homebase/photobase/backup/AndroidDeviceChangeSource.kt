@@ -67,7 +67,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             val folder = cursor.getString(2)?.takeIf { it.isNotBlank() }
             val facts = LibraryFacts(
                 folder = folder,
-                kinds = if (folder == SCREENSHOTS_FOLDER) setOf(PhotoKinds.SCREENSHOT) else emptySet(),
+                kinds = if (kind == Kind.Images && folder == SCREENSHOTS_FOLDER) setOf(PhotoKinds.SCREENSHOT) else emptySet(),
                 favorite = if (withFavorites) cursor.getInt(3) == 1 else null,
             )
             val primary = ExportedPart(ExportedPartRole.Primary, originalUri(uri).toString(), cursor.getString(0).orEmpty(), isTemporary = false)

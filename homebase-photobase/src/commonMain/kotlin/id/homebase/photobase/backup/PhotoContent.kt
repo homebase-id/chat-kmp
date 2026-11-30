@@ -2,6 +2,7 @@ package id.homebase.photobase.backup
 
 import id.homebase.api.image.ImageMetadata
 import id.homebase.api.media.VideoCaptureMetadata
+import id.homebase.api.util.truncateToCodePoints
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.UtcOffset
 import kotlinx.datetime.toInstant
@@ -32,6 +33,9 @@ data class PhotoContent(
         // 2: written with every field above, so one that is absent wasn't in the file or the library.
         const val CURRENT_VERSION = 2
 
+        // Any of them can be junk of any length, and the header's 7 KB must still hold.
+        private const val MAX_TEXT = 100
+
         fun of(photo: ImageMetadata?, facts: LibraryFacts) = of(
             photo?.latitude, photo?.longitude, photo?.altitudeMeters, photo?.captureUtcOffset,
             photo?.cameraMake, photo?.cameraModel, photo?.lensModel, facts,
@@ -39,7 +43,7 @@ data class PhotoContent(
 
         fun of(video: VideoCaptureMetadata?, facts: LibraryFacts) = of(
             video?.location?.latitude, video?.location?.longitude, video?.location?.altitude, video?.captureUtcOffset,
-            video?.cameraMake, video?.cameraModel, lens = null, facts,
+            video?.cameraMake, video?.cameraModel, video?.lensModel, facts,
         )
 
         private fun of(
@@ -50,10 +54,10 @@ data class PhotoContent(
             longitude = longitude,
             altitude = altitude,
             utcOffsetSeconds = offset?.totalSeconds,
-            cameraMake = make,
-            cameraModel = model,
-            lensModel = lens,
-            folder = facts.folder,
+            cameraMake = make?.truncateToCodePoints(MAX_TEXT),
+            cameraModel = model?.truncateToCodePoints(MAX_TEXT),
+            lensModel = lens?.truncateToCodePoints(MAX_TEXT),
+            folder = facts.folder?.truncateToCodePoints(MAX_TEXT),
             kinds = facts.kinds.sorted().ifEmpty { null },
             favorite = facts.favorite,
         )

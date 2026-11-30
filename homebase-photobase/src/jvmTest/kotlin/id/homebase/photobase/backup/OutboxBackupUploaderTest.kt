@@ -488,6 +488,13 @@ class OutboxBackupUploaderTest {
     }
 
     @Test
+    fun aHeadersTextIsCappedSoJunkInTheFileCantOverflowTheHeader() {
+        val junk = "x".repeat(60_000)
+        val content = PhotoContent.of(ImageMetadata(cameraMake = junk, cameraModel = junk, lensModel = junk), LibraryFacts(folder = junk))
+        assertEquals(listOf(100, 100, 100, 100), listOf(content.cameraMake, content.cameraModel, content.lensModel, content.folder).map { it!!.length })
+    }
+
+    @Test
     fun aHeaderLeavesOutWhatThePhotoAndLibraryDontSay() {
         assertEquals("""{"v":2}""", OdinSystemSerializer.serialize(PhotoContent.of(ImageMetadata(), LibraryFacts())))
     }

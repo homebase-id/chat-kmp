@@ -90,7 +90,7 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   location or metadata removed. An asset that no longer exists throws
  *   [AssetPermanentlyUnavailableException]. A Live Photo returns the still first, then the video.
  * - [export] also returns the library's [LibraryFacts], null or empty where the platform has no such fact: the
- *   folder is Android's; [PhotoKinds] are iOS's media subtypes and burst, and on Android a screenshot is a file
+ *   folder is Android's; [PhotoKinds] are iOS's media subtypes and burst, and on Android a screenshot is an image
  *   in the `Screenshots` folder; the favourite mark is iOS's and Android 11's.
  * - Under [NoCloudDownloads], [export] doesn't download: an asset it can't read from the device throws
  *   [AssetNotOnDeviceException]. A platform that never downloads has nothing to do for this.

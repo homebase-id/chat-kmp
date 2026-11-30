@@ -36,6 +36,7 @@ data class VideoCaptureMetadata(
     val captureUtcOffset: UtcOffset? = null,
     val cameraMake: String? = null,
     val cameraModel: String? = null,
+    val lensModel: String? = null,
 )
 
 /**
