@@ -35,6 +35,9 @@ actual fun getUriHandler(): FileSystemHandler {
             }
         }
 
+        override fun openPreparedUrlInApp(prepared: Any?, url: String, onError: (Throwable) -> Unit) =
+            openPreparedUrl(prepared, url, onError)
+
         override fun closePreparedUrl(prepared: Any?) {
             if (prepared != null) closePopup()
         }
