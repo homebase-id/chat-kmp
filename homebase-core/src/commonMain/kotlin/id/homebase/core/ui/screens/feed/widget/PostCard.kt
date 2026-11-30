@@ -113,6 +113,7 @@ fun PostCard(
     onReportPost: (() -> Unit)? = null,
     onBlockAuthor: (() -> Unit)? = null,
     permission: CanReact? = null,
+    selfOdinId: OdinId? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -169,6 +170,7 @@ fun PostCard(
                 QuotedPost(
                     embedded = embedded,
                     authorName = embeddedAuthorName,
+                    selfOdinId = selfOdinId,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
@@ -314,9 +316,10 @@ private fun PostCommentPreview(
 // Renders nothing when the embed yields no author, caption or media — a repost of a caption-less photo post
 // otherwise landed here as an empty bordered box.
 @Composable
-private fun QuotedPost(
+internal fun QuotedPost(
     embedded: EmbeddedPost,
     authorName: String?,
+    selfOdinId: OdinId? = null,
     modifier: Modifier = Modifier,
 ) {
     // Wire value, unvalidated: OdinId's constructor throws on a non-domain, which inside a LazyColumn item
@@ -396,6 +399,7 @@ private fun QuotedPost(
                 embedded = embedded,
                 payloads = mediaPayloads,
                 author = author,
+                selfOdinId = selfOdinId,
                 onClick = openSource,
             )
         }
@@ -409,6 +413,7 @@ private fun QuotedPostMedia(
     embedded: EmbeddedPost,
     payloads: List<PayloadDescriptor>,
     author: OdinId?,
+    selfOdinId: OdinId? = null,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -445,7 +450,7 @@ private fun QuotedPostMedia(
         messageId = fileId,
         downloadingFiles = emptySet(),
         minAspect = FeedMinMediaAspect,
-        peer = PeerFileRef(author, globalTransitId),
+        peer = if (author == selfOdinId) null else PeerFileRef(author, globalTransitId),
     )
 }
 

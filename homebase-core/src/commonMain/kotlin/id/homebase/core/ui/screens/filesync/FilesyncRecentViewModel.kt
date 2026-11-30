@@ -31,16 +31,15 @@ data class FilesyncRecentUiState(
     val deleted: List<FilesyncNode> = emptyList(),
     val folderNames: Map<Uuid, String> = emptyMap(),
     val transfer: FilesyncTransfer? = null,
-    val shareChooser: List<FilesyncNode>? = null,
+    val shareChooser: FilesyncShareChoice? = null,
 )
 
 sealed interface FilesyncRecentAction {
     data class SelectTab(val tab: FilesyncRecentTab) : FilesyncRecentAction
     data object Refresh : FilesyncRecentAction
-    data class AskShare(val node: FilesyncNode) : FilesyncRecentAction
+    data class AskShare(val node: FilesyncNode, val opening: Boolean) : FilesyncRecentAction
     data class ShareTo(val target: FilesyncShareTarget) : FilesyncRecentAction
     data object DismissShare : FilesyncRecentAction
-    data class Save(val node: FilesyncNode) : FilesyncRecentAction
     data object CancelTransfer : FilesyncRecentAction
     data class PreviewGone(val path: String) : FilesyncRecentAction
     data class Restore(val nodeId: Uuid) : FilesyncRecentAction
@@ -77,13 +76,12 @@ class FilesyncRecentViewModel(
         when (action) {
             is FilesyncRecentAction.SelectTab -> _uiState.update { it.copy(tab = action.tab) }
             FilesyncRecentAction.Refresh -> load()
-            is FilesyncRecentAction.AskShare -> _uiState.update { it.copy(shareChooser = listOf(action.node)) }
+            is FilesyncRecentAction.AskShare -> _uiState.update { it.copy(shareChooser = FilesyncShareChoice(listOf(action.node), FilesyncShareTarget.offered(listOf(action.node), withPeople = false, opening = action.opening))) }
             is FilesyncRecentAction.ShareTo -> {
-                val nodes = _uiState.getAndUpdate { it.copy(shareChooser = null) }.shareChooser ?: return
+                val nodes = _uiState.getAndUpdate { it.copy(shareChooser = null) }.shareChooser?.nodes ?: return
                 transfers.send(nodes, nodes.first().name, action.target)
             }
             FilesyncRecentAction.DismissShare -> _uiState.update { it.copy(shareChooser = null) }
-            is FilesyncRecentAction.Save -> transfers.send(listOf(action.node), action.node.name, FilesyncShareTarget.Download)
             FilesyncRecentAction.CancelTransfer -> transfers.cancel()
             is FilesyncRecentAction.PreviewGone -> repository.discard(action.path)
             is FilesyncRecentAction.Restore -> viewModelScope.launch {

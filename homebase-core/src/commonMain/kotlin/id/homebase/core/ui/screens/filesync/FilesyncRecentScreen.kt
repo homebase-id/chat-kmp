@@ -26,7 +26,10 @@ import id.homebase.core.widget.SettingsTopBar
 import id.homebase.core.util.formatMomentDate
 import id.homebase.core.util.formatTime
 import id.homebase.core.util.isExpandedLayout
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Share
 import id.homebase.resources.MR
+import id.homebase.resources.filesync_share
 import id.homebase.resources.filesync_deleted
 import id.homebase.resources.filesync_from_folder
 import id.homebase.resources.filesync_in_folder
@@ -51,9 +54,9 @@ fun FilesyncRecentScreen(viewModel: FilesyncRecentViewModel, places: FilesyncPla
     FilesyncEventsEffect(viewModel.events, snackbarHostState, onOpenWebDrop = onOpenWebDrop, onSendToChat = onSendToChat) {
         viewModel.onAction(FilesyncRecentAction.PreviewGone(it))
     }
-    uiState.shareChooser?.let { nodes ->
+    uiState.shareChooser?.let { choice ->
         FilesyncShareSheet(
-            nodes = nodes,
+            choice = choice,
             onShare = { viewModel.onAction(FilesyncRecentAction.ShareTo(it)) },
             onDismiss = { viewModel.onAction(FilesyncRecentAction.DismissShare) },
         )
@@ -137,7 +140,7 @@ private fun RecentList(
                 )
             }
             items(day, key = { it.nodeId.toString() }) { node ->
-                val ask = { onAction(FilesyncRecentAction.AskShare(node)) }
+                val ask = { onAction(FilesyncRecentAction.AskShare(node, opening = true)) }
                 val folder = folderName(node.parentId, uiState.folderNames)
                 val ms = timeOf(node)
                 val time = remember(ms) { formatTime(Instant.fromEpochMilliseconds(ms)) }
@@ -163,9 +166,11 @@ private fun RecentList(
                             onClick = ask,
                         ),
                         trailing = {
-                            SaveButton(
+                            TransferButton(
                                 progress = uiState.transfer.progressOf(node.nodeId),
-                                onSave = { onAction(FilesyncRecentAction.Save(node)) },
+                                icon = Icons.Outlined.Share,
+                                label = MR.string.filesync_share,
+                                onClick = { onAction(FilesyncRecentAction.AskShare(node, opening = false)) },
                                 onCancel = { onAction(FilesyncRecentAction.CancelTransfer) },
                             )
                         },

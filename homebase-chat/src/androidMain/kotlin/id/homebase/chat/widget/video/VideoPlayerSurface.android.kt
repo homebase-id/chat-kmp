@@ -7,6 +7,7 @@ import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.video.videoAccess
 import id.homebase.chat.R
 import kotlin.time.measureTimedValue
+import kotlinx.coroutines.CancellationException
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -432,12 +433,12 @@ actual fun VideoPlayerSurface(
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.e(tag = "VideoIO", throwable = e) {
                     "playback setup error: fileId=${data.fileId} key=${data.payloadKey} message=${e.message}"
                 }
-                // The raw exception text is logged above; the UI gets the
-                // localized generic message (and so does the caller, #959).
                 state = VpsState.Error(genericPlaybackError)
                 onError(genericPlaybackError)
             }

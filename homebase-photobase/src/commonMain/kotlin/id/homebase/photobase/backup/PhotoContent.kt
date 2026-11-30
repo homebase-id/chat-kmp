@@ -1,24 +1,80 @@
 package id.homebase.photobase.backup
 
 import id.homebase.api.image.ImageMetadata
-import id.homebase.api.media.MediaLocation
+import id.homebase.api.media.VideoCaptureMetadata
+import id.homebase.api.util.truncateToCodePoints
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.UtcOffset
 import kotlinx.datetime.toInstant
 import kotlinx.serialization.Serializable
 
-/** The header content of a photo file, encrypted with it. The capture date rides in `userDate`, the id in `uniqueId`. */
+/**
+ * The header content of a photo file, encrypted with it. The capture date rides in `userDate`, the id in `uniqueId`.
+ * Search reads only headers, so whatever it may need from the file or the phone's library goes here; absent is unknown.
+ */
 @Serializable
 data class PhotoContent(
     val v: Int = CURRENT_VERSION,
     val latitude: Double? = null,
     val longitude: Double? = null,
     val altitude: Double? = null,
+    /** The camera clock's offset from UTC, for `userDate` in the place's own time. */
+    val utcOffsetSeconds: Int? = null,
+    val cameraMake: String? = null,
+    val cameraModel: String? = null,
+    val lensModel: String? = null,
+    val folder: String? = null,
+    /** [PhotoKinds]. */
+    val kinds: List<String>? = null,
+    /** In the phone's library when it was backed up. */
+    val favorite: Boolean? = null,
 ) {
     companion object {
-        const val CURRENT_VERSION = 1
+        // 2: written with every field above, so one that is absent wasn't in the file or the library.
+        const val CURRENT_VERSION = 2
 
-        fun at(location: MediaLocation?) = PhotoContent(latitude = location?.latitude, longitude = location?.longitude, altitude = location?.altitude)
+        // Any of them can be junk of any length, and the header's 7 KB must still hold.
+        private const val MAX_TEXT = 100
+
+        fun of(photo: ImageMetadata?, facts: LibraryFacts) = of(
+            photo?.latitude, photo?.longitude, photo?.altitudeMeters, photo?.captureUtcOffset,
+            photo?.cameraMake, photo?.cameraModel, photo?.lensModel, facts,
+        )
+
+        fun of(video: VideoCaptureMetadata?, facts: LibraryFacts) = of(
+            video?.location?.latitude, video?.location?.longitude, video?.location?.altitude, video?.captureUtcOffset,
+            video?.cameraMake, video?.cameraModel, video?.lensModel, facts,
+        )
+
+        private fun of(
+            latitude: Double?, longitude: Double?, altitude: Double?, offset: UtcOffset?,
+            make: String?, model: String?, lens: String?, facts: LibraryFacts,
+        ) = PhotoContent(
+            latitude = latitude,
+            longitude = longitude,
+            altitude = altitude,
+            utcOffsetSeconds = offset?.totalSeconds,
+            cameraMake = make?.truncateToCodePoints(MAX_TEXT),
+            cameraModel = model?.truncateToCodePoints(MAX_TEXT),
+            lensModel = lens?.truncateToCodePoints(MAX_TEXT),
+            folder = facts.folder?.truncateToCodePoints(MAX_TEXT),
+            kinds = facts.kinds.sorted().ifEmpty { null },
+            favorite = facts.favorite,
+        )
     }
+}
+
+/** The library's own kinds of photo and video, named the same on every platform. */
+object PhotoKinds {
+    const val SCREENSHOT = "screenshot"
+    const val PANORAMA = "panorama"
+    /** iOS's depth effect. */
+    const val PORTRAIT = "portrait"
+    const val BURST = "burst"
+    /** iOS's high frame rate. */
+    const val SLOW_MOTION = "slowMotion"
+    const val TIMELAPSE = "timelapse"
+    const val CINEMATIC = "cinematic"
 }
 
 /** EXIF wall-clock without an offset is read in the phone's zone, the same guess the camera made. */

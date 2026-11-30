@@ -88,7 +88,6 @@ import id.homebase.resources.filesync_day_time
 import id.homebase.resources.filesync_delete_failed
 import id.homebase.resources.filesync_deleted
 import id.homebase.resources.filesync_deleted_forever
-import id.homebase.resources.filesync_download
 import id.homebase.resources.filesync_download_failed
 import id.homebase.resources.filesync_executable
 import id.homebase.resources.filesync_file_count
@@ -508,14 +507,14 @@ internal fun deletedAt(time: String): String =
 internal fun folderName(parentId: Uuid, names: Map<Uuid, String>): String =
     names[parentId] ?: stringResource(MR.string.filesync_root)
 
-/** Save to device, or the download's progress, which cancels it when tapped. */
+/** [icon], or the download's progress, which cancels it when tapped. */
 @Composable
-internal fun SaveButton(progress: Float?, onSave: () -> Unit, onCancel: () -> Unit) {
+internal fun TransferButton(progress: Float?, icon: ImageVector, label: StringResource, onClick: () -> Unit, onCancel: () -> Unit) {
     if (progress != null) {
         CancelTransferButton(progress, onCancel)
     } else {
-        IconButton(onClick = onSave) {
-            Icon(Icons.Outlined.Download, contentDescription = stringResource(MR.string.filesync_download))
+        IconButton(onClick = onClick) {
+            Icon(icon, contentDescription = stringResource(label))
         }
     }
 }

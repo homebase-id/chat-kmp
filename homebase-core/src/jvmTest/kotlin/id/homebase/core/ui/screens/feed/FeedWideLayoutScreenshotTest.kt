@@ -192,6 +192,7 @@ class FeedWideLayoutScreenshotTest {
                         onOpenMedia = { _, _, _ -> },
                         onShowReactors = {},
                         onToggleReaction = { _, _ -> },
+                        onRepost = {},
                         onAuthorClick = {},
                         onDeletePost = {},
                         onReportPost = {},
