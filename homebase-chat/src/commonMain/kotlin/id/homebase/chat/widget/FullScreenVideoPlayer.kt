@@ -149,6 +149,9 @@ fun FullScreenVideoPlayer(
                                     data.payloadKey,
                                     data.payload.lastModified,
                                     data.peer,
+                                    payloadIv,
+                                    data.keyHeader.aesKey,
+                                    data.isEncrypted,
                                 ) {
                                     HomebaseImageData.from(
                                         driveId = data.driveId,

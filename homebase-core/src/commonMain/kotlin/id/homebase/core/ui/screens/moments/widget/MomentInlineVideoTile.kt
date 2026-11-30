@@ -254,7 +254,7 @@ fun MomentInlineVideoTile(
             onProgress = { preloadProgress = it },
         )
     }
-    val imageData = remember(driveId, fileId, payload.key, payload.lastModified, peer) {
+    val imageData = remember(driveId, fileId, payload.key, payload.lastModified, peer, perPayloadKeyHeader, previewThumbnail) {
         HomebaseImageData.from(
             driveId = driveId,
             fileId = fileId,
