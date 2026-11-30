@@ -235,7 +235,7 @@ class PostCommentsService(
             }
             val items = response.searchResults
                 .filterNot { it.isSoftDeleted() }
-                .mapNotNull { it.toCommentItem(topLevelPostId = post.id) }
+                .mapNotNull { it.toCommentItem(topLevelPostId = post.id, driveOwnerOdinId = author) }
             val newTopLevelIds = synchronized(lock) {
                 items.forEach { state.byId[it.id] = it }
                 state.byId.values.filter { it.replyToId == null }.map { it.id }

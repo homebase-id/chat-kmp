@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -207,13 +208,12 @@ actual fun VideoPlayerSurface(
                         state = VpsState.Playing(content.filePath)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.e(tag = "VideoIO", throwable = e) {
                     "playback setup error: fileId=${data.fileId} key=${data.payloadKey} message=${e.message}"
                 }
-                // Localized message for the UI; the raw exception text stays in
-                // the log. Also raised to the caller, whose thumbnail overlay
-                // would otherwise hide our own centred Text (#959).
                 state = VpsState.Error(genericPlaybackError)
                 onError(genericPlaybackError)
             }

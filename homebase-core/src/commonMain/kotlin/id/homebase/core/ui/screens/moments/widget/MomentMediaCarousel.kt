@@ -187,6 +187,7 @@ fun MomentMediaCarousel(
                     fileId = fileId,
                     driveId = driveId,
                     keyHeader = keyHeader,
+                    isEncrypted = isEncrypted,
                     peer = peer,
                     previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb()
                         ?: previewThumbnail,

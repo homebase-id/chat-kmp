@@ -32,6 +32,7 @@ class ImageMetadataTest {
         assertNotNull(md)
         assertEquals("Canon", md.cameraMake)
         assertEquals("Canon EOS 5D Mark IV", md.cameraModel)
+        assertEquals("EF28-300mm f/3.5-5.6L IS USM", md.lensModel)
         assertEquals(LocalDateTime(2018, 7, 2, 11, 33, 55), md.capturedAt)
         // No GPS in this fixture
         assertNull(md.latitude)

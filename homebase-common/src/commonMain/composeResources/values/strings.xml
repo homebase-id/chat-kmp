@@ -771,7 +771,7 @@
     <string name="chat_drop_files_title">Drop to attach</string>
     <string name="chat_drop_files_subtitle">Release to add them to this conversation</string>
     <string name="chat_drop_folders_title">Folders can't be attached</string>
-    <string name="chat_drop_folders_subtitle">Drop individual files instead</string>
+    <string name="drop_folders_subtitle">Drop individual files instead</string>
     <string name="chat_drop_files_none_usable">Folders can't be attached. Drop files instead.</string>
     <string name="chat_message_camera">Camera</string>
     <string name="share_picker_next">Next</string>
@@ -1539,6 +1539,9 @@
     <string name="vault_new_section_name_exists">A section with this name already exists</string>
 
     <string name="vault_entry_add">Add</string>
+    <string name="vault_drop_title">Drop to add</string>
+    <string name="vault_drop_hint">Release to add them to this section</string>
+    <string name="vault_drop_folders_title">Folders can't be added</string>
     <string name="vault_entry_new_title">New Entry</string>
     <string name="vault_entry_name_label">Name</string>
     <string name="vault_entry_move_to_section">Move to Section...</string>
@@ -1783,8 +1786,6 @@
     <string name="dev_menu_network_last_good_ip_none">none captured yet</string>
     <string name="dev_menu_profile_card">Profile card</string>
     <string name="dev_menu_profile_card_desc">Show your profile card in Settings and the profile editor.</string>
-    <string name="dev_menu_filesync_sync_shared">Sync shared files to computers</string>
-    <string name="dev_menu_filesync_sync_shared_desc">Show "Sync to my computers" for each person in Drive's Shared with me. Computers don't act on it yet.</string>
     <string name="dev_menu_force_sync">Force Sync All</string>
     <string name="dev_menu_clear_data">Clear All Data</string>
     <string name="dev_menu_force_logout">Force Logout (local only)</string>
@@ -3006,6 +3007,7 @@
     <string name="call_ended_permission">Allow microphone and camera access to make calls</string>
     <string name="call_ended_failed">Call failed</string>
     <string name="call_poor_connection">Poor connection</string>
+    <string name="call_no_audio_hardware">No sound hardware found. This call has no audio.</string>
     <string name="call_verification_title">End-to-end encrypted</string>
     <string name="call_verification_body">Your voice and video are encrypted on this device and can only be decrypted on theirs. No server in between can listen in.</string>
     <string name="call_verification_code_label">Verification code</string>
@@ -3345,6 +3347,10 @@
     <string name="filesync_delete_failed">Couldn't delete it.</string>
     <string name="filesync_empty_trash">Empty trash</string>
     <string name="filesync_empty_trash_confirm">Everything in the trash will be deleted forever, from all your devices.</string>
+    <string name="filesync_empty_trash_confirm_count">%1$s (%2$s) in the trash will be deleted forever, from all your devices.</string>
+    <string name="filesync_drop_title">Drop to upload</string>
+    <string name="filesync_drop_hint">Release to upload them to this folder</string>
+    <string name="filesync_drop_folders_title">Folders can't be uploaded</string>
     <string name="filesync_trash_empty">Nothing in the trash. Files deleted on your computers stay here for 30 days.</string>
     <string name="filesync_trash_failed">Couldn't load the trash.</string>
     <string name="filesync_recent_failed">Couldn't load recent files.</string>
@@ -3353,6 +3359,8 @@
     <string name="filesync_sign_in_again_title">Sign in again to open your files</string>
     <string name="filesync_sign_in_again_body">Drive is now private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
     <string name="settings_filesync_icon_desc">Show Drive in the navigation bar</string>
+    <string name="filesync_settings_sync_shared">Sync shared files to computers</string>
+    <string name="filesync_settings_sync_shared_desc">Show "Sync to my computers" for each person in Shared with me.</string>
     <string name="vault_save_to">Save to Vault</string>
     <string name="vault_saved">Saved to Vault</string>
     <string name="vault_save_failed">Couldn't save to Vault</string>

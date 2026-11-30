@@ -3,11 +3,11 @@ package id.homebase.chat.widget
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ButtonShapes
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.SizeTransform
@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Sd
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -100,7 +101,7 @@ import id.homebase.api.video.IndexedFrame
 import id.homebase.api.video.VideoThumbnailService
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.core.pdf.generatePdfThumbnail
-import id.homebase.core.ui.assets.HdOff
+import id.homebase.core.ui.assets.Og
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.api.file.resolveContentType
 import id.homebase.chat.widget.video.TrimDurationLabel
@@ -861,15 +862,17 @@ private fun MediaQualityChoice(
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = stringResource(selected.label)
     Box {
-        ToggleButton(
-            checked = selected != MediaQuality.STANDARD,
-            onCheckedChange = { expanded = true },
-            shapes = shapes,
-            colors = sendOptionColors(),
+        Button(
+            onClick = { expanded = true },
+            shapes = ButtonShapes(shape = shapes.shape, pressedShape = shapes.pressedShape),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
             modifier = Modifier.heightIn(min = SEND_OPTION_HEIGHT).testTag("mediaQualityChip"),
         ) {
             Icon(
-                imageVector = if (selected == MediaQuality.STANDARD) HomebaseIcons.HdOff else Icons.Default.Hd,
+                imageVector = selected.icon,
                 contentDescription = stringResource(MR.string.cd_media_quality_choice, selectedLabel),
                 modifier = Modifier.size(ButtonDefaults.IconSize),
             )
@@ -891,19 +894,18 @@ private fun MediaQualityChoice(
     }
 }
 
+internal val MediaQuality.icon: ImageVector
+    get() = when (this) {
+        MediaQuality.STANDARD -> Icons.Default.Sd
+        MediaQuality.HD -> Icons.Default.Hd
+        MediaQuality.ORIGINAL -> HomebaseIcons.Og
+    }
+
 private val SEND_OPTION_HEIGHT = 48.dp
 private val CLOSE_BAND = 72.dp
 
 private fun onlyTool(tools: EditorToolset): Boolean =
     listOf(tools.showCrop, tools.showDraw, tools.showSave).count { it } == 1
-
-@Composable
-private fun sendOptionColors() = ToggleButtonDefaults.colors(
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-)
 
 @Composable
 fun secondaryChromeEnter(): EnterTransition =

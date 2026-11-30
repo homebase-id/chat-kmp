@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.mohamedrejeb.richeditor.model.rememberRichTextState
+import id.homebase.api.image.MediaQuality
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.core.gallery.GalleryImage
 import io.github.vinceglb.filekit.PlatformFile
@@ -205,5 +206,10 @@ class MediaAttachmentEditorToolsetTest {
                 assertEquals(expected, onAllNodesWithTag(VIEW_ONCE_TOGGLE_TAG).fetchSemanticsNodes().size)
             }
         }
+    }
+
+    @Test
+    fun eachQualityHasABadgeOfItsOwn() {
+        assertEquals(MediaQuality.entries.size, MediaQuality.entries.map { it.icon }.toSet().size)
     }
 }

@@ -232,6 +232,7 @@ import id.homebase.photobase.gallery.PhotoGalleries
 import id.homebase.photobase.backup.AssetHasher
 import id.homebase.photobase.backup.BackgroundUploaderContext
 import id.homebase.photobase.backup.BackupLedger
+import id.homebase.photobase.backup.holdsBulkSends
 import id.homebase.photobase.backup.BackupRequestBuilder
 import id.homebase.photobase.backup.BackupOutboxResults
 import id.homebase.photobase.backup.BackupPushSchedule
@@ -1707,7 +1708,7 @@ val appModule = module {
             sharingSetup = get(),
             shareMessages = get(),
             peerSends = get(),
-            developerPreferences = get(),
+            preferences = get(),
         )
     }
     single<OpenedFileGateway> { DefaultOpenedFileGateway(get(), get(), get(), get(), get(), get(), get()) }
@@ -1815,9 +1816,8 @@ private fun Scope.photoBackupController(): PhotoBackupController {
         get<OutboxSync>().holdBulkSends = {
             // Runs inside chat's send loop, which a backup problem must not take down.
             try {
-                // Without a bulk Photos row there's nothing to hold, so a phone that never backs up skips the device probe.
-                settings.settings.value.wifiOnly && get<DatabaseManager>().outbox.existsBulkByDrive(PhotobaseProtocol.DriveAlias) &&
-                    !backup.probe.state().isUnmetered
+                get<DatabaseManager>().outbox.existsBulkByDrive(PhotobaseProtocol.DriveAlias) &&
+                    backup.probe.holdsBulkSends(settings.settings.value)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

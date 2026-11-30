@@ -1131,6 +1131,9 @@
     <string name="vault_new_section_name_exists">Der findes allerede en sektion med dette navn</string>
 
     <string name="vault_entry_add">Tilføj</string>
+    <string name="vault_drop_title">Slip for at tilføje</string>
+    <string name="vault_drop_hint">Slip for at føje dem til denne sektion</string>
+    <string name="vault_drop_folders_title">Mapper kan ikke tilføjes</string>
     <string name="vault_entry_new_title">Ny post</string>
     <string name="vault_entry_name_label">Navn</string>
     <string name="vault_entry_move_to_section">Flyt til sektion...</string>
@@ -1278,6 +1281,8 @@
     <string name="settings_feed_desc">Opslag fra dem, du følger</string>
     <string name="settings_native_feed">Indbygget feed (eksperimentel)</string>
     <string name="settings_filesync_icon_desc">Vis Drive i navigationslinjen</string>
+    <string name="filesync_settings_sync_shared">Synkronisér delte filer til computere</string>
+    <string name="filesync_settings_sync_shared_desc">Vis "Synkroniser til mine computere" for hver person under Delt med mig.</string>
     <string name="contactbook_tab_calls">Opkald</string>
     <string name="calls_empty_find_contact">Find en at ringe til</string>
     <string name="calls_new_call">Nyt opkald</string>
@@ -2546,7 +2551,7 @@
     <string name="chat_drop_files_title">Slip for at vedhæfte</string>
     <string name="chat_drop_files_subtitle">Slip for at føje dem til denne samtale</string>
     <string name="chat_drop_folders_title">Mapper kan ikke vedhæftes</string>
-    <string name="chat_drop_folders_subtitle">Slip enkelte filer i stedet</string>
+    <string name="drop_folders_subtitle">Slip enkelte filer i stedet</string>
     <string name="chat_drop_files_none_usable">Mapper kan ikke vedhæftes. Slip filer i stedet.</string>
     <string name="chat_conversation_draft">Kladde</string>
     <string name="chat_event_reminder_push">Påmindelse om kommende begivenhed</string>
@@ -2659,8 +2664,6 @@
     <string name="calls_missed_badge_cd">Ubesvarede opkald</string>
     <string name="calls_kind_voice">Tale</string>
     <string name="calls_kind_video">Video</string>
-    <string name="dev_menu_filesync_sync_shared">Synkronisér delte filer til computere</string>
-    <string name="dev_menu_filesync_sync_shared_desc">Vis "Synkronisér til mine computere" for hver person under Delt med mig i Drive. Computerne reagerer ikke på det endnu.</string>
     <string name="dev_menu_force_logout">Gennemtving log ud (kun lokalt)</string>
     <string name="dev_menu_force_logout_confirm_title">Gennemtving log ud?</string>
     <string name="dev_menu_force_logout_confirm_message">Rydder loginoplysninger og alle lokale data uden at kontakte serveren. Brug dette, når almindelig log ud ikke virker. Du skal logge ind igen, og alt, der ikke er synkroniseret endnu, går tabt.</string>
@@ -3062,6 +3065,7 @@
     <string name="call_ended_permission">Giv adgang til mikrofon og kamera for at foretage opkald</string>
     <string name="call_ended_failed">Opkaldet mislykkedes</string>
     <string name="call_poor_connection">Dårlig forbindelse</string>
+    <string name="call_no_audio_hardware">Ingen lydhardware fundet. Dette opkald har ingen lyd.</string>
     <string name="call_verification_title">End-to-end-krypteret</string>
     <string name="call_verification_body">Din stemme og video krypteres på denne enhed og kan kun dekrypteres på deres. Ingen server undervejs kan lytte med.</string>
     <string name="call_verification_code_label">Verifikationskode</string>
@@ -3396,6 +3400,10 @@
     <string name="filesync_delete_failed">Kunne ikke slette den.</string>
     <string name="filesync_empty_trash">Tøm papirkurven</string>
     <string name="filesync_empty_trash_confirm">Alt i papirkurven bliver slettet permanent fra alle dine enheder.</string>
+    <string name="filesync_empty_trash_confirm_count">%1$s (%2$s) i papirkurven bliver slettet permanent fra alle dine enheder.</string>
+    <string name="filesync_drop_title">Slip for at uploade</string>
+    <string name="filesync_drop_hint">Slip for at uploade dem til denne mappe</string>
+    <string name="filesync_drop_folders_title">Mapper kan ikke uploades</string>
     <string name="filesync_trash_empty">Papirkurven er tom. Filer, der slettes på dine computere, bliver her i 30 dage.</string>
     <string name="filesync_trash_failed">Kunne ikke indlæse papirkurven.</string>
     <string name="filesync_recent_failed">Kunne ikke indlæse seneste filer.</string>

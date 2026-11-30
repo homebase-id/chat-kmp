@@ -97,6 +97,7 @@ fun PostDetailScreen(
     val scope = rememberCoroutineScope()
     val uriHandler = getUriHandler()
     val openLinkFailedMessage = stringResource(MR.string.feed_open_link_failed)
+    var preparedUrl by remember { mutableStateOf<Any?>(null) }
     // Pure view state; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
     // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps this screen out of the composition, so
@@ -107,12 +108,24 @@ fun PostDetailScreen(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is PostDetailEvent.NavigateBack -> onBack()
-                is PostDetailEvent.NavigateToAuthor -> onAuthorClick(event.odinId)
-                is PostDetailEvent.OpenUrl ->
-                    uriHandler.openUrl(event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
-                is PostDetailEvent.OpenUrlFailed -> scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) }
+                is PostDetailEvent.NavigateBack -> {
+                    uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
+                    onBack()
+                }
+                is PostDetailEvent.NavigateToAuthor -> {
+                    uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
+                    onAuthorClick(event.odinId)
+                }
+                is PostDetailEvent.OpenUrl -> {
+                    uriHandler.openPreparedUrl(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
+                    preparedUrl = null
+                }
+                is PostDetailEvent.OpenUrlFailed -> {
+                    uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
+                    scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) }
+                }
                 is PostDetailEvent.ShowSnackbar -> {
+                    uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
                     scope.launch {
                         snackbarHostState.showSnackbar(event.message ?: actionFailedMessage)
                     }
@@ -198,6 +211,7 @@ fun PostDetailScreen(
                                         },
                                         onClick = {
                                             menuOpen = false
+                                            preparedUrl = uriHandler.prepareOpenUrl()
                                             viewModel.reportPost()
                                         },
                                     )
@@ -287,6 +301,7 @@ fun PostDetailScreen(
                                         embeddedAuthorName = post.embeddedPost?.authorOdinId
                                             ?.takeIf { OdinId.isValid(it) }
                                             ?.let { displayNameFor(OdinId(it)) },
+                                        selfOdinId = uiState.selfOdinId,
                                     )
 
                                     HorizontalDivider()

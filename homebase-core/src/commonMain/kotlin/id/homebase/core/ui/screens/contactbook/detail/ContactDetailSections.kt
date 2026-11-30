@@ -612,7 +612,7 @@ fun ExperienceSection(experience: ContactExperience?, image: ByteArray?) {
         }
         link?.let {
             val uriHandler = getUriHandler()
-            val url = if (it.startsWith("http", ignoreCase = true)) it else "https://$it"
+            val url = if (it.contains("://")) it else "https://$it"
             Text(
                 text = it,
                 style = MaterialTheme.typography.bodyMedium,

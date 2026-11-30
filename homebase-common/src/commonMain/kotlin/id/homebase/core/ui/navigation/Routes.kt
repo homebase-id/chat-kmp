@@ -241,7 +241,7 @@ sealed class Route {
 
     @Serializable
     @SerialName("post_compose")
-    data object PostCompose : Route() { @JvmField internal val Companion = this }
+    data class PostCompose(val embeddedPostJson: String? = null) : Route()
 
     @Serializable
     @SerialName("feed_following")

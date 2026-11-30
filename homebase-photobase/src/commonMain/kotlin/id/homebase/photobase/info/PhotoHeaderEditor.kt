@@ -74,9 +74,9 @@ class PhotoHeaderEditor(
 
 /** [stored] PhotoContent with [edit] applied. A moved place drops the old altitude, which was the old place's. */
 internal fun editedContent(stored: String?, edit: PhotoEdit): String {
-    // A newer app's version stays, so this one can't mark its content older than it is.
+    // A stored version stays. An unversioned header gets 1: an edit reads nothing from the file, so it can't claim 2's every-field-written.
     val versioned = stored?.let { runCatching { Json.parseToJsonElement(it).jsonObject.containsKey("v") }.getOrNull() } == true
-    val version = if (versioned) emptyMap() else mapOf("v" to JsonPrimitive(PhotoContent.CURRENT_VERSION))
+    val version = if (versioned) emptyMap() else mapOf("v" to JsonPrimitive(1))
     return when (edit) {
         is PhotoEdit.Time -> {
             val set = version + ("timeSetAtMs" to JsonPrimitive(Clock.System.now().toEpochMilliseconds())) +

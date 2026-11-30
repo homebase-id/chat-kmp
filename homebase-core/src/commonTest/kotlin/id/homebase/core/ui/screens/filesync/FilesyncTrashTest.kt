@@ -116,6 +116,17 @@ class FilesyncTrashTest {
     }
 
     @Test
+    fun emptyingCountsOnlyWhatItDeletesNotWhatStaysOrTheFoldersHoldingIt() {
+        val sized = nodes.mapValues { (_, n) -> if (n.isFolder) n else n.copy(sizeBytes = 10) }
+        assertEquals(FilesyncTotals(folders = 1, files = 3, bytes = 30), trash(sized).emptying())
+        // A live file that went with Photos/ stays, and keeps Photos/ and 2024/.
+        val year = live("2024", photosId, folder = true, written = 150)
+        val b = live("b.jpg", year.nodeId, folder = false, written = 200).copy(sizeBytes = 7)
+        assertEquals(FilesyncTotals(files = 3, bytes = 30), trash(sized.plus(year, b)).emptying())
+        assertEquals(FilesyncTotals(), trash(emptyMap()).emptying())
+    }
+
+    @Test
     fun aNestedFolderRestoredByItselfBringsBackWhatWentWithIt() {
         val year = removed("2024", photosId, folder = true, at = 205)
         val b = removed("b.jpg", year.nodeId, folder = false, at = 206)

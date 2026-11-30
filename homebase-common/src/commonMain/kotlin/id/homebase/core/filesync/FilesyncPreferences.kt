@@ -10,17 +10,25 @@ class FilesyncPreferences(private val databaseManager: DatabaseManager) {
 
     private val keyValue get() = databaseManager.keyValue
 
-    private val _iconVisible = MutableStateFlow(readIconVisible())
+    private val _iconVisible = MutableStateFlow(readBoolean(ICON_VISIBLE_KEY))
     val iconVisible: StateFlow<Boolean> = _iconVisible.asStateFlow()
 
+    private val _syncSharedOffered = MutableStateFlow(readBoolean(SYNC_SHARED_KEY))
+    val syncSharedOffered: StateFlow<Boolean> = _syncSharedOffered.asStateFlow()
+
     fun reset() {
-        _iconVisible.value = readIconVisible()
+        _iconVisible.value = readBoolean(ICON_VISIBLE_KEY)
+        _syncSharedOffered.value = readBoolean(SYNC_SHARED_KEY)
     }
 
-    suspend fun setIconVisible(value: Boolean) {
-        if (_iconVisible.value == value) return
-        keyValue.upsertValue(ICON_VISIBLE_KEY, byteArrayOf(if (value) 1 else 0))
-        _iconVisible.value = value
+    suspend fun setIconVisible(value: Boolean) = write(ICON_VISIBLE_KEY, _iconVisible, value)
+
+    suspend fun setSyncSharedOffered(value: Boolean) = write(SYNC_SHARED_KEY, _syncSharedOffered, value)
+
+    private suspend fun write(key: Uuid, flow: MutableStateFlow<Boolean>, value: Boolean) {
+        if (flow.value == value) return
+        keyValue.upsertValue(key, byteArrayOf(if (value) 1 else 0))
+        flow.value = value
     }
 
     suspend fun lastSaveFolder(): ByteArray? = keyValue.selectByKey(LAST_SAVE_FOLDER_KEY)?.data_?.takeIf { it.isNotEmpty() }
@@ -30,9 +38,9 @@ class FilesyncPreferences(private val databaseManager: DatabaseManager) {
     }
 
     // Bootstrap-only sync read, as in VaultPreferences: commonMain has no runBlocking on wasmJs.
-    private fun readIconVisible(): Boolean {
+    private fun readBoolean(key: Uuid): Boolean {
         val bytes = runCatching {
-            keyValue.selectByKeyBootstrapSync(ICON_VISIBLE_KEY) { _, data -> data }
+            keyValue.selectByKeyBootstrapSync(key) { _, data -> data }
         }.getOrNull()
         return if (bytes == null || bytes.isEmpty()) false else bytes[0].toInt() != 0
     }
@@ -40,5 +48,7 @@ class FilesyncPreferences(private val databaseManager: DatabaseManager) {
     companion object {
         val ICON_VISIBLE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0a02")
         val LAST_SAVE_FOLDER_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0a03")
+        // In the developer flags' range: it was one, and installs keep what they set.
+        val SYNC_SHARED_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0903")
     }
 }

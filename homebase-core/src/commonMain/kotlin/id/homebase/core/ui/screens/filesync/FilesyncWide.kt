@@ -37,7 +37,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Button
@@ -109,7 +109,7 @@ import id.homebase.resources.filesync_more
 import id.homebase.resources.filesync_new_folder
 import id.homebase.resources.filesync_recent
 import id.homebase.resources.filesync_refresh
-import id.homebase.resources.filesync_download
+import id.homebase.resources.filesync_share
 import id.homebase.resources.filesync_select
 import id.homebase.resources.filesync_select_all
 import id.homebase.resources.selected_count
@@ -396,50 +396,51 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                         }
                         true
                     }
-                    .focusable()
-                    .browserDropTarget(scope),
+                    .focusable(),
             ) {
                 val columns = TableColumns(modified = maxWidth >= ModifiedFrom, kind = maxWidth >= KindFrom)
-                Column(modifier = Modifier.fillMaxSize()) {
-                    if (scope.uploads.isNotEmpty()) {
-                        UploadStrip(
-                            scope.uploads,
-                            scope.onAction,
-                            Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                        )
-                    }
-                    FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
-                    if (scope.currentRemoved) DeletedFolderBanner(scope)
-                    if (scope.currentNotOnComputers) NotOnComputersBanner()
-                    uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
-                    TableHeader(uiState.sort, uiState.selected.size, uiState.visible.size, columns, scope.onAction)
-                    Box(modifier = Modifier.weight(1f)) {
-                        BrowserListBody(scope) {
-                            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = FilesyncRowInset, vertical = 4.dp)) {
-                                val several = uiState.selected.size > 1
-                                items(uiState.visible, key = { it.nodeId.toString() }) { node ->
-                                    val selected = node.nodeId in uiState.selection.ids
-                                    TableRow(
-                                        node = node,
-                                        selected = selected,
-                                        progress = uiState.transfer.progressOf(node.nodeId),
-                                        columns = columns,
-                                        actions = actions,
-                                        selecting = uiState.selecting,
-                                        inGroup = selected && several,
-                                        shared = node.nodeId in uiState.sharing.sharedIds,
-                                        onSelect = { mode ->
-                                            keysFocus.requestFocus()
-                                            actions.onAction(FilesyncUiAction.Select(node.nodeId, mode))
-                                        },
-                                    )
+                BrowserDropZone(scope) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (scope.uploads.isNotEmpty()) {
+                            UploadStrip(
+                                scope.uploads,
+                                scope.onAction,
+                                Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                            )
+                        }
+                        FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
+                        if (scope.currentRemoved) DeletedFolderBanner(scope)
+                        if (scope.currentNotOnComputers) NotOnComputersBanner()
+                        uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
+                        TableHeader(uiState.sort, uiState.selected.size, uiState.visible.size, columns, scope.onAction)
+                        Box(modifier = Modifier.weight(1f)) {
+                            BrowserListBody(scope) {
+                                LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = FilesyncRowInset, vertical = 4.dp)) {
+                                    val several = uiState.selected.size > 1
+                                    items(uiState.visible, key = { it.nodeId.toString() }) { node ->
+                                        val selected = node.nodeId in uiState.selection.ids
+                                        TableRow(
+                                            node = node,
+                                            selected = selected,
+                                            progress = uiState.transfer.progressOf(node.nodeId),
+                                            columns = columns,
+                                            actions = actions,
+                                            selecting = uiState.selecting,
+                                            inGroup = selected && several,
+                                            shared = node.nodeId in uiState.sharing.sharedIds,
+                                            onSelect = { mode ->
+                                                keysFocus.requestFocus()
+                                                actions.onAction(FilesyncUiAction.Select(node.nodeId, mode))
+                                            },
+                                        )
+                                    }
+                                    sharerRows(uiState.rootSharers, scope.onAction)
                                 }
-                                sharerRows(uiState.rootSharers, scope.onAction)
                             }
                         }
+                        HorizontalDivider()
+                        Footer(uiState)
                     }
-                    HorizontalDivider()
-                    Footer(uiState)
                 }
             }
         }
@@ -769,9 +770,9 @@ internal fun TableRow(
 // The menu's open state lives in the row, which keeps these actions shown while the pointer is over the menu.
 @Composable
 private fun RowActions(node: FilesyncNode, onAction: (FilesyncUiAction) -> Unit, expanded: Boolean, canDelete: Boolean, onExpanded: (Boolean) -> Unit) {
-    if (!node.isFolder && node.removedMs == null) {
-        IconButton(onClick = { onAction(FilesyncUiAction.SaveClicked(node)) }, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Outlined.Download, contentDescription = stringResource(MR.string.filesync_download), modifier = Modifier.size(20.dp))
+    if (node.removedMs == null) {
+        IconButton(onClick = { onAction(FilesyncUiAction.AskShare(listOf(node))) }, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Outlined.Share, contentDescription = stringResource(MR.string.filesync_share), modifier = Modifier.size(20.dp))
         }
     }
     Box {

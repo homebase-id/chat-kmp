@@ -183,6 +183,7 @@ class SettingsViewModel(
             // which permanently deadened the logout button for the rest of the process.
             runCatching { LoggerConfig.purgeLogs() }
                 .onFailure { Logger.e(throwable = it, tag = TAG) { "purgeLogs failed" } }
+            notificationService.markLoggingOut()
             runCatching { notificationService.deleteToken() }
                 .onFailure { Logger.e(throwable = it, tag = TAG) { "deleteToken failed" } }
             // deleteToken() drops the server side; the browser subscription is separate state.
