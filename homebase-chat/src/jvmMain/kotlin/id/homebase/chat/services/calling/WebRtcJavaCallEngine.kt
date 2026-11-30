@@ -277,10 +277,10 @@ class WebRtcJavaCallEngine(
         val native = nativeDevices[device.kind to device.id] ?: error("${device.name} is no longer present")
         // Before the first pick the call is still on the system default, so that is what a failed switch restores.
         when (device.kind) {
-            MediaDeviceKind.Mic -> switchAudio(native as AudioDevice, activeMic ?: runCatching { audioDevices?.defaultMic() }.getOrNull(), { audioDevices?.mics().orEmpty() }, { activeMic = it }) {
+            MediaDeviceKind.Mic -> switchAudioWithFallbacks(native as AudioDevice, activeMic ?: runCatching { audioDevices?.defaultMic() }.getOrNull(), { audioDevices?.mics().orEmpty() }, { activeMic = it }) {
                 adm.stopRecording(); adm.setRecordingDevice(it); adm.initRecording(); adm.startRecording()
             }
-            MediaDeviceKind.Speaker -> switchAudio(native as AudioDevice, activeSpeaker ?: runCatching { audioDevices?.defaultSpeaker() }.getOrNull(), { audioDevices?.speakers().orEmpty() }, { activeSpeaker = it }) {
+            MediaDeviceKind.Speaker -> switchAudioWithFallbacks(native as AudioDevice, activeSpeaker ?: runCatching { audioDevices?.defaultSpeaker() }.getOrNull(), { audioDevices?.speakers().orEmpty() }, { activeSpeaker = it }) {
                 adm.stopPlayout(); adm.setPlayoutDevice(it); adm.initPlayout(); adm.startPlayout()
             }
             MediaDeviceKind.Camera -> switchCaptureDevice(native as VideoDevice)
@@ -289,9 +289,6 @@ class WebRtcJavaCallEngine(
 
     private var activeMic: AudioDevice? = null
     private var activeSpeaker: AudioDevice? = null
-
-    private fun switchAudio(target: AudioDevice, previous: AudioDevice?, fallbacks: () -> List<AudioDevice>, remember: (AudioDevice) -> Unit, start: (AudioDevice) -> Unit) =
-        switchAudioWithFallbacks(target, previous, fallbacks, remember, start)
 
     private fun switchCaptureDevice(device: VideoDevice, tried: List<String> = listOf(device.descriptor), fallback: Boolean = false) {
         val source = videoSource ?: return
@@ -737,13 +734,8 @@ internal fun switchAudioWithFallbacks(
         start(target)
         remember(target)
     } catch (e: Throwable) {
-        val tried = mutableSetOf(target.descriptor)
-        val candidates = buildList {
-            if (previous != null) add(previous)
-            addAll(fallbacks().filter { it.descriptor !in tried })
-        }
+        val candidates = (listOfNotNull(previous) + fallbacks()).distinctBy { it.descriptor }.filter { it.descriptor != target.descriptor }
         for (candidate in candidates) {
-            if (!tried.add(candidate.descriptor)) continue
             if (runCatching { start(candidate) }.isSuccess) {
                 remember(candidate)
                 throw IllegalStateException("${target.name} could not be started: ${e.message}", e)
