@@ -186,9 +186,9 @@ fun MomentInlineVideoTile(
         return
     }
 
-    val perPayloadKeyHeader = remember(payloadIv, keyHeader.aesKey) {
-        payloadIv?.let { KeyHeader(iv = it, aesKey = keyHeader.aesKey) }
-            ?: KeyHeader.empty()
+    val perPayloadKeyHeader = remember(payloadIv, keyHeader.aesKey, isEncrypted) {
+        if (!isEncrypted) KeyHeader.empty()
+        else KeyHeader(iv = payloadIv!!, aesKey = keyHeader.aesKey)
     }
     val videoPlayerData = remember(fileId, driveId, payload.key, perPayloadKeyHeader, payload.descriptorContent) {
         VideoPlayerData(
@@ -257,6 +257,7 @@ fun MomentInlineVideoTile(
             previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb()
                 ?: previewThumbnail,
             keyHeader = perPayloadKeyHeader,
+            isEncrypted = isEncrypted,
         )
     }
     val uploadBitmap = videoLocalContext?.thumbnailBytes?.let { bytes ->
