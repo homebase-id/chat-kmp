@@ -7,9 +7,7 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.notifications.ScheduledPushNotificationProvider
-import id.homebase.api.sync.database.Outbox
 import id.homebase.api.sync.database.OutboxSync
-import id.homebase.api.sync.database.OutboxUploader
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.PhotobaseConfigFile
 import id.homebase.photobase.PhotobaseRecord
@@ -47,10 +45,6 @@ class PhotoBackupControllerTest {
     @AfterTest
     fun close() = db.close()
 
-    private object Offline : OutboxUploader {
-        override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) = error("offline")
-    }
-
     private val configUploads = mutableListOf<UploadFileRequest>()
     private var configSaveFailure: Exception? = null
     private var configReads = 0
@@ -85,7 +79,7 @@ class PhotoBackupControllerTest {
                 }),
                 credentials,
             ),
-            OutboxSync(db, Offline, eventBus, backgroundScope).also { it.setOnline(false) },
+            OutboxSync(db, OfflineUploader, eventBus, backgroundScope).also { it.setOnline(false) },
         ) { 1_000 }
         val configFile = PhotobaseConfigFile(
             PhotobaseRecord(

@@ -13,7 +13,6 @@ import id.homebase.api.image.ImageMetadata
 import id.homebase.api.serialization.OutboxSerializer
 import id.homebase.api.sync.database.Outbox
 import id.homebase.api.sync.database.OutboxSync
-import id.homebase.api.sync.database.OutboxUploader
 import id.homebase.core.config.AppConfig
 import id.homebase.core.photobase.PhotobaseProtocol
 import io.ktor.client.HttpClient
@@ -116,13 +115,9 @@ class BackupPolicyTest {
         assertTrue(BackupSettingsStore(db).settings.value.enabled)
     }
 
-    private object Offline : OutboxUploader {
-        override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) = error("offline")
-    }
-
     private fun kotlinx.coroutines.CoroutineScope.schedule() = BackupPushSchedule(
         ScheduledPushNotificationProvider(HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }), CredentialsManager()),
-        OutboxSync(db, Offline, EventBus(), this).also { it.setOnline(false) },
+        OutboxSync(db, OfflineUploader, EventBus(), this).also { it.setOnline(false) },
     ) { 1_000 }
 
     private suspend fun onlyPushRow(): Outbox = db.outbox.selectByUniqueId(PhotobaseProtocol.BackupPushTagId)!!

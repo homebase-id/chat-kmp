@@ -173,7 +173,7 @@ internal class RecordingTriggers : BackupTriggers {
     override fun batteryGuidance(): BatteryGuidance? = null
 }
 
-private object OfflineUploader : OutboxUploader {
+internal object OfflineUploader : OutboxUploader {
     override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) = error("offline")
 }
 

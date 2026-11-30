@@ -44,9 +44,7 @@ import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.photobase_backup_charging_only
-import id.homebase.resources.photobase_backup_photo_quality
 import id.homebase.resources.photobase_backup_quality_confirm_body
-import id.homebase.resources.photobase_backup_video_quality
 import id.homebase.resources.photobase_quality_confirm_start
 import id.homebase.resources.photobase_quality_confirm_title
 import id.homebase.resources.photobase_backup_enable
@@ -233,23 +231,11 @@ private fun ConfirmQualityDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(MR.string.photobase_backup_quality_confirm_body))
-                QualityGroup(
-                    title = stringResource(MR.string.photobase_backup_photo_quality),
-                    selected = photo,
-                    description = { it.photoDescription },
-                    testTagPrefix = "confirm-photo-",
-                    onSelect = { photo = it },
-                    titlePadding = 0.dp,
-                    optionsPadding = 0.dp,
-                )
-                QualityGroup(
-                    title = stringResource(MR.string.photobase_backup_video_quality),
-                    selected = video,
-                    description = { it.videoDescription },
-                    testTagPrefix = "confirm-video-",
-                    onSelect = { video = it },
-                    titlePadding = 0.dp,
-                    optionsPadding = 0.dp,
+                QualityChoices(
+                    quality = SendQuality(photo, video),
+                    onPhoto = { photo = it },
+                    onVideo = { video = it },
+                    edge = 0.dp,
                 )
             }
         },

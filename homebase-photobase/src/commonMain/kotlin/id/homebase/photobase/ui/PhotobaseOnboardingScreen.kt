@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.image.MediaQuality
+import id.homebase.api.image.SendQuality
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.settings.MediaQualityOptions
 import id.homebase.core.settings.photoDescription
@@ -159,19 +160,10 @@ fun PhotobaseQualityConfirmScreen(viewModel: PhotobaseSetupViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
-            QualityGroup(
-                title = stringResource(MR.string.photobase_backup_photo_quality),
-                selected = uiState.quality.photo,
-                description = { it.photoDescription },
-                testTagPrefix = "confirm-photo-",
-                onSelect = { viewModel.onAction(PhotobaseSetupUiAction.SetPhotoQuality(it)) },
-            )
-            QualityGroup(
-                title = stringResource(MR.string.photobase_backup_video_quality),
-                selected = uiState.quality.video,
-                description = { it.videoDescription },
-                testTagPrefix = "confirm-video-",
-                onSelect = { viewModel.onAction(PhotobaseSetupUiAction.SetVideoQuality(it)) },
+            QualityChoices(
+                quality = uiState.quality,
+                onPhoto = { viewModel.onAction(PhotobaseSetupUiAction.SetPhotoQuality(it)) },
+                onVideo = { viewModel.onAction(PhotobaseSetupUiAction.SetVideoQuality(it)) },
             )
             Text(
                 text = stringResource(MR.string.photobase_quality_confirm_change_later),
@@ -191,28 +183,53 @@ fun PhotobaseQualityConfirmScreen(viewModel: PhotobaseSetupViewModel) {
 }
 
 @Composable
-internal fun QualityGroup(
+internal fun QualityChoices(
+    quality: SendQuality,
+    onPhoto: (MediaQuality) -> Unit,
+    onVideo: (MediaQuality) -> Unit,
+    edge: Dp = 24.dp,
+) {
+    QualityGroup(
+        title = stringResource(MR.string.photobase_backup_photo_quality),
+        selected = quality.photo,
+        description = { it.photoDescription },
+        testTagPrefix = "confirm-photo-",
+        onSelect = onPhoto,
+        edge = edge,
+    )
+    QualityGroup(
+        title = stringResource(MR.string.photobase_backup_video_quality),
+        selected = quality.video,
+        description = { it.videoDescription },
+        testTagPrefix = "confirm-video-",
+        onSelect = onVideo,
+        edge = edge,
+    )
+}
+
+@Composable
+private fun QualityGroup(
     title: String,
     selected: MediaQuality,
     description: (MediaQuality) -> StringResource,
     testTagPrefix: String,
     onSelect: (MediaQuality) -> Unit,
-    titlePadding: Dp = 24.dp,
-    optionsPadding: Dp = 8.dp,
+    edge: Dp,
 ) {
     Spacer(Modifier.height(24.dp))
     Text(
         text = title,
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = titlePadding),
+        modifier = Modifier.padding(horizontal = edge),
     )
     MediaQualityOptions(
         selected = selected,
         description = description,
         note = null,
         onSelect = onSelect,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = optionsPadding),
+        // A row already insets its radio by 16dp, so it lines up with the title.
+        modifier = Modifier.fillMaxWidth().padding(horizontal = (edge - 16.dp).coerceAtLeast(0.dp)),
         testTagPrefix = testTagPrefix,
     )
 }

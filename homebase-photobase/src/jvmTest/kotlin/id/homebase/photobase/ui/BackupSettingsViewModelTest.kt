@@ -10,7 +10,7 @@ import id.homebase.photobase.backup.testDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -41,13 +41,12 @@ class BackupSettingsViewModelTest {
 
     private fun TestScope.act(viewModel: BackupSettingsViewModel, action: BackupSettingsUiAction) {
         viewModel.onAction(action)
-        advanceUntilIdle()
+        runCurrent()
     }
 
     @Test
     fun switchingBackupOnAsksForQualityInsteadOfStarting() = runTest {
         val (viewModel, controller) = viewModel()
-        advanceUntilIdle()
 
         act(viewModel, BackupSettingsUiAction.SetEnabled(true))
 
@@ -88,7 +87,7 @@ class BackupSettingsViewModelTest {
     fun switchingBackupOffTurnsItOffAtOnce() = runTest {
         val (viewModel, controller) = viewModel()
         controller.update { it.copy(enabled = true) }
-        advanceUntilIdle()
+        runCurrent()
 
         act(viewModel, BackupSettingsUiAction.SetEnabled(false))
 
@@ -100,7 +99,7 @@ class BackupSettingsViewModelTest {
     fun aQualityChangedWhileBackupIsOnIsWrittenWithoutAsking() = runTest {
         val (viewModel, controller) = viewModel()
         controller.update { it.copy(enabled = true) }
-        advanceUntilIdle()
+        runCurrent()
 
         act(viewModel, BackupSettingsUiAction.SetPhotoQuality(MediaQuality.HD))
         act(viewModel, BackupSettingsUiAction.SetVideoQuality(MediaQuality.STANDARD))
