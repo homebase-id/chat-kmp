@@ -70,6 +70,18 @@ final class CallKitManager: NSObject, CXProviderDelegate, PKPushRegistryDelegate
         return created
     }
 
+    // Kotlin writes an odinId-to-name JSON map into App Group UserDefaults on every contact sync;
+    // reading it here resolves the caller before Kotlin is ready on a cold PushKit wake.
+    private static func resolveCallerName(_ odinId: String) -> String? {
+        let groupId = Bundle.main.infoDictionary?["AppGroupIdentifier"] as? String ?? "group.id.homebase.feed"
+        guard let json = UserDefaults(suiteName: groupId)?.string(forKey: "caller_display_names"),
+              let data = json.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String] else {
+            return nil
+        }
+        return dict[odinId]
+    }
+
     // MARK: PKPushRegistryDelegate
 
     func pushRegistry(_ registry: PKPushRegistry, didUpdate pushCredentials: PKPushCredentials, for type: PKPushType) {
@@ -87,7 +99,7 @@ final class CallKitManager: NSObject, CXProviderDelegate, PKPushRegistryDelegate
         var caller = "Homebase"
         if let json = data["data"]?.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: json) as? [String: Any] {
-            if let sender = obj["senderId"] as? String { caller = sender }
+            if let sender = obj["senderId"] as? String { caller = Self.resolveCallerName(sender) ?? sender }
             if let options = obj["options"] as? [String: Any], let tag = options["tagId"] as? String { callId = tag }
         }
 

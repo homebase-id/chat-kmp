@@ -1,7 +1,9 @@
 package id.homebase.core.calling
 
 import id.homebase.api.client.contacts.ContactInfoGateway
+import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.common.OdinId
+import id.homebase.api.share.CallerNameStore
 import id.homebase.chat.services.calling.CallKitMirror
 import id.homebase.chat.services.calling.CallPictureInPictureTeardown
 import id.homebase.chat.services.calling.CallService
@@ -10,6 +12,7 @@ import id.homebase.chat.services.calling.CallKitRingRouter
 import id.homebase.chat.services.calling.CallKitRingSink
 import id.homebase.chat.services.calling.CallRingCoordinator
 import id.homebase.chat.services.calling.RING_TIMEOUT_MS
+import id.homebase.chat.services.calling.buildCallerNameMap
 import id.homebase.core.notifications.NotificationEntry
 import id.homebase.core.notifications.CallPushRouter
 import kotlinx.coroutines.CoroutineScope
@@ -46,4 +49,10 @@ fun startAppleCallCoordinator() {
 
     scope.launch { CallKitMirror(service) { CallBridges.callKit }.run() }
     scope.launch { CallPictureInPictureTeardown(service.state) { CallBridges.pictureInPicture }.run() }
+
+    // Keep the App Group caller-name map current so Swift's PushKit handler can resolve a name
+    // before Kotlin processes the ring (critical on cold PushKit wake).
+    scope.launch {
+        koin.get<ContactRepository>().contacts.collect { CallerNameStore.write(buildCallerNameMap(it)) }
+    }
 }
