@@ -596,8 +596,9 @@ class CallControllerTest {
                         launch {
                             gate.await()
                             if (spinning.incrementAndGet() == senders) allSpinning.complete(Unit)
+                            // Lookups, not sends: warm signals sent while the collector stalls filled its 256-slot inbox and dropped real ones.
                             while (!subscribed.isCompleted) {
-                                net.deliver("target", "warm", CallSignal.Ringing("warm"), 0)
+                                net.endpoint("target")
                                 yield()
                             }
                             subscribed.await()
