@@ -259,7 +259,6 @@ internal fun PostComposeContent(
                 onSelectChannel = onSelectChannel,
                 onPickPublic = onPickPublic,
                 onPickCircles = { circlesDialogOpen = true },
-                hideMediaButtons = state.isRepost,
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -400,7 +399,6 @@ private fun ComposerActionBar(
     onSelectChannel: (Uuid) -> Unit,
     onPickPublic: () -> Unit,
     onPickCircles: () -> Unit,
-    hideMediaButtons: Boolean = false,
 ) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Box(
@@ -415,7 +413,7 @@ private fun ComposerActionBar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!hideMediaButtons) {
+                if (!state.isRepost) {
                     FilledTonalIconButton(
                         onClick = onAddMedia,
                         enabled = !state.isPosting,
