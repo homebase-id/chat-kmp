@@ -10,7 +10,6 @@ import id.homebase.api.image.writeLe32
 import id.homebase.api.media.MediaMetadataReader
 import id.homebase.api.video.hls.HlsSegmenter
 import kotlin.coroutines.resume
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -36,7 +35,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.withTimeoutOrNull
 import platform.AVFoundation.AVAssetReader
 import platform.AVFoundation.AVAssetReaderOutput
 import platform.AVFoundation.AVAssetReaderStatusFailed
@@ -205,7 +203,7 @@ internal object IosVideoCompressor : VideoCompressor {
             // The reader is cancelled only once they have: cancelling it under a pump's copyNextSampleBuffer crashes.
             suspend fun stopPumps() {
                 stop.store(true)
-                if (withTimeoutOrNull(5.seconds) { drained.await() } == null) Logger.w(tag = TAG) { "pumps didn't stop" }
+                drained.await()
                 reader.cancelReading()
             }
             try {
