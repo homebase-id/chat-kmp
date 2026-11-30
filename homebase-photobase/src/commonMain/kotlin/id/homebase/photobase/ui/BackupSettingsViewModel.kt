@@ -1,6 +1,7 @@
 package id.homebase.photobase.ui
 
 import id.homebase.api.image.MediaQuality
+import id.homebase.api.image.SendQuality
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.homebase.photobase.backup.BackupSettings
@@ -21,6 +22,7 @@ data class BackupSettingsUiState(
     val albums: List<DeviceAlbum> = emptyList(),
     val cameraCoversAllAlbums: Boolean = false,
     val batteryGuidance: BatteryGuidance? = null,
+    val confirmQuality: SendQuality? = null,
 )
 
 sealed interface BackupSettingsUiAction {
@@ -33,6 +35,8 @@ sealed interface BackupSettingsUiAction {
     data class SetAlbums(val albumIds: Set<String>) : BackupSettingsUiAction
     data class SetPhotoQuality(val quality: MediaQuality) : BackupSettingsUiAction
     data class SetVideoQuality(val quality: MediaQuality) : BackupSettingsUiAction
+    data class ConfirmQuality(val photo: MediaQuality, val video: MediaQuality) : BackupSettingsUiAction
+    data object CancelQuality : BackupSettingsUiAction
     data object LoadAlbums : BackupSettingsUiAction
     data object BackUpNow : BackupSettingsUiAction
     data object RecheckDriveAndBackUp : BackupSettingsUiAction
@@ -63,7 +67,18 @@ class BackupSettingsViewModel(
 
     fun onAction(action: BackupSettingsUiAction) {
         when (action) {
-            is BackupSettingsUiAction.SetEnabled -> controller.update { it.copy(enabled = action.enabled) }
+            is BackupSettingsUiAction.SetEnabled -> if (action.enabled) {
+                val settings = controller.settings.value
+                _uiState.update { it.copy(confirmQuality = SendQuality(settings.photoQuality, settings.videoQuality)) }
+            } else {
+                controller.update { it.copy(enabled = false) }
+            }
+            // One write: a run must never start with the qualities from before.
+            is BackupSettingsUiAction.ConfirmQuality -> {
+                _uiState.update { it.copy(confirmQuality = null) }
+                controller.update { it.copy(photoQuality = action.photo, videoQuality = action.video, enabled = true) }
+            }
+            BackupSettingsUiAction.CancelQuality -> _uiState.update { it.copy(confirmQuality = null) }
             is BackupSettingsUiAction.SetWifiOnly -> controller.update { it.copy(wifiOnly = action.wifiOnly) }
             is BackupSettingsUiAction.SetVideosOnCellular -> controller.update { it.copy(videosOnCellular = action.allowed) }
             is BackupSettingsUiAction.SetChargingOnly -> controller.update { it.copy(chargingOnly = action.chargingOnly) }

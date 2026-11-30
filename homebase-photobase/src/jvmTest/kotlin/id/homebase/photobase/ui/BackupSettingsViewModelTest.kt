@@ -1,0 +1,113 @@
+package id.homebase.photobase.ui
+
+import id.homebase.api.image.MediaQuality
+import id.homebase.api.image.SendQuality
+import id.homebase.photobase.backup.BackupSettings
+import id.homebase.photobase.backup.PhotoBackupController
+import id.homebase.photobase.backup.RecordingTriggers
+import id.homebase.photobase.backup.backupControllerWithoutRun
+import id.homebase.photobase.backup.testDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class BackupSettingsViewModelTest {
+    private val db = testDatabase()
+    private val triggers = RecordingTriggers()
+
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+        db.close()
+    }
+
+    private fun TestScope.viewModel(): Pair<BackupSettingsViewModel, PhotoBackupController> {
+        val controller = backupControllerWithoutRun(db, triggers, backgroundScope)
+        return BackupSettingsViewModel(controller) to controller
+    }
+
+    private fun TestScope.act(viewModel: BackupSettingsViewModel, action: BackupSettingsUiAction) {
+        viewModel.onAction(action)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun switchingBackupOnAsksForQualityInsteadOfStarting() = runTest {
+        val (viewModel, controller) = viewModel()
+        advanceUntilIdle()
+
+        act(viewModel, BackupSettingsUiAction.SetEnabled(true))
+
+        assertEquals(false, controller.settings.value.enabled)
+        assertTrue(triggers.armed.isEmpty(), "nothing was written")
+        val defaults = BackupSettings()
+        assertEquals(SendQuality(defaults.photoQuality, defaults.videoQuality), viewModel.uiState.value.confirmQuality)
+    }
+
+    @Test
+    fun startBackupWritesBothQualitiesAndOnInOneChange() = runTest {
+        val (viewModel, controller) = viewModel()
+        act(viewModel, BackupSettingsUiAction.SetEnabled(true))
+
+        act(viewModel, BackupSettingsUiAction.ConfirmQuality(MediaQuality.STANDARD, MediaQuality.ORIGINAL))
+
+        val change = triggers.armed.single()
+        assertEquals(true, change.enabled)
+        assertEquals(MediaQuality.STANDARD, change.photoQuality)
+        assertEquals(MediaQuality.ORIGINAL, change.videoQuality)
+        assertEquals(change, controller.settings.value)
+        assertNull(viewModel.uiState.value.confirmQuality)
+    }
+
+    @Test
+    fun cancelLeavesBackupOffAndTheQualitiesAlone() = runTest {
+        val (viewModel, controller) = viewModel()
+        act(viewModel, BackupSettingsUiAction.SetEnabled(true))
+
+        act(viewModel, BackupSettingsUiAction.CancelQuality)
+
+        assertNull(viewModel.uiState.value.confirmQuality)
+        assertTrue(triggers.armed.isEmpty(), "nothing was written")
+        assertEquals(BackupSettings(), controller.settings.value)
+    }
+
+    @Test
+    fun switchingBackupOffTurnsItOffAtOnce() = runTest {
+        val (viewModel, controller) = viewModel()
+        controller.update { it.copy(enabled = true) }
+        advanceUntilIdle()
+
+        act(viewModel, BackupSettingsUiAction.SetEnabled(false))
+
+        assertEquals(false, controller.settings.value.enabled)
+        assertNull(viewModel.uiState.value.confirmQuality)
+    }
+
+    @Test
+    fun aQualityChangedWhileBackupIsOnIsWrittenWithoutAsking() = runTest {
+        val (viewModel, controller) = viewModel()
+        controller.update { it.copy(enabled = true) }
+        advanceUntilIdle()
+
+        act(viewModel, BackupSettingsUiAction.SetPhotoQuality(MediaQuality.HD))
+        act(viewModel, BackupSettingsUiAction.SetVideoQuality(MediaQuality.STANDARD))
+
+        assertEquals(MediaQuality.HD, controller.settings.value.photoQuality)
+        assertEquals(MediaQuality.STANDARD, controller.settings.value.videoQuality)
+        assertEquals(true, controller.settings.value.enabled)
+        assertNull(viewModel.uiState.value.confirmQuality)
+    }
+}

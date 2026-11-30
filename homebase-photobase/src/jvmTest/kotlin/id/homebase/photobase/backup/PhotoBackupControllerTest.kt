@@ -21,7 +21,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -47,39 +46,6 @@ class PhotoBackupControllerTest {
 
     @AfterTest
     fun close() = db.close()
-
-    private class RecordingTriggers : BackupTriggers {
-        var otherPushes = false
-        override val usesOtherPushes: Boolean get() = otherPushes
-
-        val armed = mutableListOf<BackupSettings>()
-        val wakes = mutableListOf<Duration>()
-        var takesUserRuns = true
-        var userRuns = 0
-        var rescans = false
-        var continuations = 0
-
-        override fun continueSoon(settings: BackupSettings) {
-            continuations++
-        }
-
-        override val rescansAfterBackgroundWake: Boolean get() = rescans
-
-        override fun rearm(settings: BackupSettings) {
-            armed += settings
-        }
-
-        override suspend fun onWake(remaining: Duration, run: suspend (BackupRunRequest) -> Unit) {
-            wakes += remaining
-        }
-
-        override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
-            userRuns++
-            return takesUserRuns
-        }
-
-        override fun batteryGuidance(): BatteryGuidance? = null
-    }
 
     private object Offline : OutboxUploader {
         override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) = error("offline")

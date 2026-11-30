@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -190,26 +191,28 @@ fun PhotobaseQualityConfirmScreen(viewModel: PhotobaseSetupViewModel) {
 }
 
 @Composable
-private fun QualityGroup(
+internal fun QualityGroup(
     title: String,
     selected: MediaQuality,
     description: (MediaQuality) -> StringResource,
     testTagPrefix: String,
     onSelect: (MediaQuality) -> Unit,
+    titlePadding: Dp = 24.dp,
+    optionsPadding: Dp = 8.dp,
 ) {
     Spacer(Modifier.height(24.dp))
     Text(
         text = title,
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 24.dp),
+        modifier = Modifier.padding(horizontal = titlePadding),
     )
     MediaQualityOptions(
         selected = selected,
         description = description,
         note = null,
         onSelect = onSelect,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = optionsPadding),
         testTagPrefix = testTagPrefix,
     )
 }

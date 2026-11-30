@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CloudUpload
@@ -19,6 +21,7 @@ import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -26,16 +29,26 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.resources.MR
+import id.homebase.resources.cancel
 import id.homebase.resources.photobase_backup_charging_only
+import id.homebase.resources.photobase_backup_photo_quality
+import id.homebase.resources.photobase_backup_quality_confirm_body
+import id.homebase.resources.photobase_backup_video_quality
+import id.homebase.resources.photobase_quality_confirm_start
+import id.homebase.resources.photobase_quality_confirm_title
 import id.homebase.resources.photobase_backup_enable
 import id.homebase.resources.photobase_backup_enable_desc
 import id.homebase.resources.photobase_backup_guidance
@@ -74,6 +87,16 @@ fun BackupSettingsSection(
     val rowColor = MaterialTheme.colorScheme.surfaceContainer
     val onPermissionChanged = { onAction(BackupSettingsUiAction.PermissionChanged) }
     val requestPhotoLocations = rememberPhotoLocationAccess(onPermissionChanged)
+    uiState.confirmQuality?.let { quality ->
+        ConfirmQualityDialog(
+            quality = quality,
+            onStart = { photo, video ->
+                onAction(BackupSettingsUiAction.ConfirmQuality(photo, video))
+                if (uiState.status.photoLocationsWithheld) requestPhotoLocations()
+            },
+            onCancel = { onAction(BackupSettingsUiAction.CancelQuality) },
+        )
+    }
     LibraryAccessRow(uiState.status.libraryAccess, onPermissionChanged)
     if (settings.enabled && uiState.status.photoLocationsWithheld) PhotoLocationRow(requestPhotoLocations)
     RowGroup {
@@ -82,10 +105,7 @@ fun BackupSettingsSection(
             title = stringResource(MR.string.photobase_backup_enable),
             supportingText = stringResource(MR.string.photobase_backup_enable_desc),
             containerColor = rowColor,
-            action = SettingsRowAction.Toggle(settings.enabled) {
-                onAction(BackupSettingsUiAction.SetEnabled(it))
-                if (it && uiState.status.photoLocationsWithheld) requestPhotoLocations()
-            },
+            action = SettingsRowAction.Toggle(settings.enabled) { onAction(BackupSettingsUiAction.SetEnabled(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.Info,
@@ -197,6 +217,51 @@ private fun PhotoLocationRow(onAllow: () -> Unit) {
             Button(onClick = onAllow) { Text(stringResource(MR.string.photobase_location_allow)) }
         },
     ) { Text(stringResource(MR.string.photobase_location_withheld)) }
+}
+
+@Composable
+private fun ConfirmQualityDialog(
+    quality: SendQuality,
+    onStart: (photo: MediaQuality, video: MediaQuality) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var photo by rememberSaveable { mutableStateOf(quality.photo) }
+    var video by rememberSaveable { mutableStateOf(quality.video) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(MR.string.photobase_quality_confirm_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(MR.string.photobase_backup_quality_confirm_body))
+                QualityGroup(
+                    title = stringResource(MR.string.photobase_backup_photo_quality),
+                    selected = photo,
+                    description = { it.photoDescription },
+                    testTagPrefix = "confirm-photo-",
+                    onSelect = { photo = it },
+                    titlePadding = 0.dp,
+                    optionsPadding = 0.dp,
+                )
+                QualityGroup(
+                    title = stringResource(MR.string.photobase_backup_video_quality),
+                    selected = video,
+                    description = { it.videoDescription },
+                    testTagPrefix = "confirm-video-",
+                    onSelect = { video = it },
+                    titlePadding = 0.dp,
+                    optionsPadding = 0.dp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onStart(photo, video) }, modifier = Modifier.testTag("confirm-start")) {
+                Text(stringResource(MR.string.photobase_quality_confirm_start))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text(stringResource(MR.string.cancel)) }
+        },
+    )
 }
 
 @Composable
