@@ -1,8 +1,8 @@
 package id.homebase.api.video
 
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.PayloadSizePolicy
 import id.homebase.api.client.PayloadTooLargeException
+import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.file.FileOperationsProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,7 +12,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
 class VideoPreloader(
-    private val driveFileProvider: VideoPrefetchDriveAccess,
+    private val accessFor: (VideoPlayerData) -> VideoPrefetchDriveAccess,
     private val fileOperationsProvider: FileOperationsProvider,
 ) {
     private val mutexMap = mutableMapOf<String, Mutex>()
@@ -35,7 +35,7 @@ class VideoPreloader(
      * Downloads the encrypted video payload into the cache so that [awaitPreloadedFile] can
      * unblock the tap handler immediately when play is pressed.
      *
-     * Decryption is deferred to playback — the player calls [DriveFileProvider.getPayloadBytesDecrypted]
+     * Decryption is deferred to playback — the player calls [VideoPrefetchDriveAccess.getPayloadBytesDecrypted]
      * which hits the warm cache and decrypts in memory only.
      *
      * Concurrent calls for the same (fileId, payloadKey) serialize on a per-key mutex: the second
@@ -48,6 +48,8 @@ class VideoPreloader(
      * fetched on demand by the player.
      */
     suspend fun preload(data: VideoPlayerData, onProgress: ((Float) -> Unit)? = null) {
+        // A followed post's video is fetched when it plays: preloading reads only our own drive.
+        if (data.location is PayloadLocation.Peer) return
         val key = cacheKey(data.fileId, data.payloadKey)
         val (mutex, progressSink) = mapLock.withLock {
             mutexMap.getOrPut(key) { Mutex() } to progressMap.getOrPut(key) { MutableStateFlow(0f) }
@@ -58,9 +60,10 @@ class VideoPreloader(
             onProgress?.invoke(v)
         }
         mutex.withLock {
+            val access = accessFor(data)
             try {
                 val metadata = try {
-                    resolveVideoMetadata(data, driveFileProvider)
+                    resolveVideoMetadata(data, access)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -69,21 +72,18 @@ class VideoPreloader(
                 }
 
                 if (metadata?.isSegmented == true) {
-                    preloadFirstHlsSegment(data, metadata, emit)
+                    preloadFirstHlsSegment(access, data, metadata, emit)
                 } else if (metadata != null) {
-                    // Render-limit gate (#845): a full-MP4 prefetch is a whole-payload
-                    // fetch into the LRU. Only ≤5 MB sent MP4s matter here (bigger sends
-                    // are HLS); an export-sized or unknown-size mp4 (foreign client)
-                    // would be refused by the network guard anyway — skip it quietly so
-                    // preload can't churn the cache or burn a doomed request.
+                    // A prefetch holds the whole MP4 in memory while it downloads, so only one the size of our own
+                    // transcodes (bigger ones are sent as HLS); the player caches a bigger one as it streams it.
                     val size = metadata.fileSize
-                    if (size <= 0L || size > PayloadSizePolicy.RENDER_LIMIT_BYTES) {
+                    if (size <= 0L || size >= HLS_MIN_BYTES) {
                         Logger.d(tag = "VideoIO") {
-                            "preload skipped — export-sized/unknown mp4 (${size}B): ${data.fileId}/${data.payloadKey}"
+                            "preload skipped — large/unknown mp4 (${size}B), the player caches it: ${data.fileId}/${data.payloadKey}"
                         }
                     } else {
                         try {
-                            driveFileProvider.prefetchPayload(
+                            access.prefetchPayload(
                                 driveId = data.driveId,
                                 fileId = data.fileId,
                                 key = data.payloadKey,
@@ -108,6 +108,7 @@ class VideoPreloader(
     }
 
     private suspend fun preloadFirstHlsSegment(
+        access: VideoPrefetchDriveAccess,
         data: VideoPlayerData,
         metadata: VideoMetadata,
         onProgress: (Float) -> Unit,
@@ -128,7 +129,7 @@ class VideoPreloader(
         val offset = match.groupValues[2].toLong()
 
         Logger.d(tag = "VideoIO") { "hls preload seg0 start: fileId=${data.fileId} key=${data.payloadKey} offset=$offset length=$length" }
-        driveFileProvider.prefetchPayloadChunk(
+        access.prefetchPayloadChunk(
             driveId = data.driveId,
             fileId = data.fileId,
             key = data.payloadKey,
@@ -145,7 +146,7 @@ class VideoPreloader(
 
     /**
      * Waits for any in-progress preload to finish before returning, so the tap handler can
-     * call [DriveFileProvider.getPayloadBytesDecrypted] knowing the encrypted bytes are cached.
+     * call [VideoPrefetchDriveAccess.getPayloadBytesDecrypted] knowing the encrypted bytes are cached.
      *
      * Always returns null — decryption now happens at playback time, not during preload.
      */

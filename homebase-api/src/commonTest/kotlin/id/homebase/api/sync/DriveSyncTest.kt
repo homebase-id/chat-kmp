@@ -27,6 +27,12 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import id.homebase.api.client.FailureKind
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.request.HttpResponseData
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -49,6 +55,7 @@ class DriveSyncTest {
         scope: kotlinx.coroutines.CoroutineScope,
         driveId: Uuid,
         policy: DriveSyncPolicy = DriveSyncPolicy(),
+        running: () -> Boolean = { true },
     ): DriveSync {
         val credentialsManager = CredentialsManager()
         credentialsManager.setActiveCredentials(
@@ -68,6 +75,7 @@ class DriveSyncTest {
             eventBus = eventBus,
             scope = scope,
             policy = policy,
+            running = running,
         )
     }
 
@@ -124,6 +132,231 @@ class DriveSyncTest {
             collector.cancel()
         }
         db.close()
+    }
+
+    private suspend fun TestScope.stoppedAfterOneRound(
+        cancelMidway: Boolean = false,
+        close: Boolean = false,
+        respond: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
+    ): List<BackendEvent.DriveEvent.Stopped> {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        try {
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            val sync = buildSync(db, MockEngine(respond), eventBus, backgroundScope, driveId)
+            val stopped = mutableListOf<BackendEvent.DriveEvent.Stopped>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Stopped && it.driveId == driveId) stopped += it } }
+            val round = sync.sync()
+            runCurrent()
+            if (cancelMidway) if (close) sync.close() else sync.cancel()
+            round?.join()
+            runCurrent()
+            collector.cancel()
+            return stopped
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun aFailedRoundReportsOnceSayingWhoCanFixIt() = runTest {
+        val expected = mapOf(
+            HttpStatusCode.Forbidden to BackendEvent.DriveResult.PermissionDenied,
+            HttpStatusCode.Unauthorized to FailureKind.SessionExpired,
+            HttpStatusCode.ServiceUnavailable to FailureKind.Server,
+        )
+        for ((status, outcome) in expected) {
+            val stopped = stoppedAfterOneRound { respond("", status) }
+            assertEquals(1, stopped.size, "$status: one report per round, no trailing Completed: ${stopped.map { it.result }}")
+            val result = stopped.single().result
+            if (outcome is FailureKind) assertEquals(outcome, (result as BackendEvent.DriveResult.Aborted).reason, "$status")
+            else assertEquals(outcome, result, "$status")
+        }
+    }
+
+    @Test
+    fun aRoundCancelledMidwayReportsCancelledNotAFailure() = runTest {
+        val stopped = stoppedAfterOneRound(cancelMidway = true) { awaitCancellation() }
+
+        assertEquals(listOf<BackendEvent.DriveResult>(BackendEvent.DriveResult.Cancelled), stopped.map { it.result })
+    }
+
+    // The mock engine answers on its own thread: virtual time doesn't wait for it.
+    private suspend fun <T> realWait(block: suspend () -> T): T =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { kotlinx.coroutines.withTimeout(10_000) { block() } }
+
+    @Test
+    fun aClosedDriveNeverStartsOrReportsARoundEvenOneBegunBeforeTheClose() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            var requests = 0
+            val sync = buildSync(db, MockEngine { requests++; respond(emptyOkBody(), HttpStatusCode.OK) }, eventBus, backgroundScope, driveId)
+            val stopped = mutableListOf<BackendEvent.DriveEvent.Stopped>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Stopped) stopped += it } }
+            runCurrent()
+
+            // Logout during syncAll's collection round trip: the lock is held, no job yet.
+            val begun = assertNotNull(sync.beginBatchedRound())
+            sync.close()
+            sync.resumeBatchedRound(begun, null).join()
+            runCurrent()
+
+            assertEquals(null, sync.sync())
+            assertEquals(null, sync.beginBatchedRound())
+            assertEquals(0, requests)
+            assertEquals(emptyList(), stopped)
+            collector.cancel()
+        }
+        db.close()
+    }
+
+    @Test
+    fun aRoundCancelledBeforeItStartsReleasesTheLock() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val sync = buildSync(db, MockEngine { respond(emptyOkBody(), HttpStatusCode.OK) }, EventBus(), backgroundScope, Uuid.random())
+
+            val round = assertNotNull(sync.sync())
+            sync.cancel()
+            round.join()
+
+            assertNotNull(sync.sync(), "the drive syncs again, not locked for the session")
+        }
+        db.close()
+    }
+
+    @Test
+    fun aSyncAskedForDuringAFailingRoundRunsOnceAfterIt() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val first = CompletableDeferred<Unit>()
+            val second = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            val engine = MockEngine {
+                if (first.complete(Unit)) gate.await() else second.complete(Unit)
+                respond("", HttpStatusCode.ServiceUnavailable)
+            }
+            val sync = buildSync(db, engine, EventBus(), backgroundScope, Uuid.random())
+
+            sync.sync()
+            realWait { first.await() }
+            assertEquals(null, sync.sync(), "a round is in flight: the request is noted")
+            gate.complete(Unit)
+
+            realWait { second.await() } // no timer would run it later
+        }
+        db.close()
+    }
+
+    @Test
+    fun aRoundThatFailedInAWayThatWontClearUpIsNotRunAgainForARequestMadeDuringIt() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val first = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            val engine = MockEngine {
+                if (first.complete(Unit)) gate.await()
+                respond("", HttpStatusCode.Unauthorized)
+            }
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            val sync = buildSync(db, engine, eventBus, backgroundScope, driveId)
+            val started = mutableListOf<Uuid>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Started) started += it.driveId } }
+
+            val round = sync.sync()
+            realWait { first.await() }
+            sync.sync() // a file event mid-round
+            gate.complete(Unit)
+            round?.join()
+            runCurrent()
+
+            assertEquals(listOf(driveId), started, "a 401 only clears up with a sign-in")
+            collector.cancel()
+        }
+        db.close()
+    }
+
+    @Test
+    fun aSyncAskedForWhilePausedDoesNotStartARound() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val requested = CompletableDeferred<Unit>()
+            var running = true
+            val eventBus = EventBus()
+            val sync = buildSync(db, MockEngine { requested.complete(Unit); awaitCancellation() }, eventBus, backgroundScope, Uuid.random(), running = { running })
+            var started = 0
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Started) started++ } }
+
+            val round = sync.sync()
+            realWait { requested.await() }
+            running = false
+            sync.cancel()
+            sync.sync() // from a snapshot taken before the pause
+            round?.join()
+            runCurrent()
+
+            assertEquals(1, started, "no round started after the paused one")
+            assertEquals(null, sync.sync(), "nor by a sync asked for while paused")
+            collector.cancel()
+        }
+        db.close()
+    }
+
+    @Test
+    fun aBatchedRoundSkippedAtLaunchStillEndsItsStarted() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            val sync = buildSync(db, MockEngine { respond(emptyOkBody(), HttpStatusCode.OK) }, eventBus, backgroundScope, driveId)
+            val events = mutableListOf<BackendEvent>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent) events += it } }
+            runCurrent()
+
+            val begun = assertNotNull(sync.beginBatchedRound())
+            sync.cancel() // the WebSocket dropped during the collection round trip
+            sync.resumeBatchedRound(begun, null).join()
+            runCurrent()
+
+            assertEquals(listOf<BackendEvent>(BackendEvent.DriveEvent.Started(driveId), BackendEvent.DriveEvent.Stopped(driveId, 0, BackendEvent.DriveResult.Cancelled)), events)
+            collector.cancel()
+        }
+        db.close()
+    }
+
+    @Test
+    fun aConnectionCutMidReadIsRetriedInTheRoundAlsoWhenWrapped() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            var requests = 0
+            val engine = MockEngine {
+                if (++requests == 1) throw id.homebase.api.client.NetworkException(SocketException("Broken pipe"))
+                respond(emptyOkBody(), HttpStatusCode.OK)
+            }
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            val sync = buildSync(db, engine, eventBus, backgroundScope, driveId)
+            val stopped = mutableListOf<BackendEvent.DriveResult>()
+            val collector = launch { eventBus.events.collect { if (it is BackendEvent.DriveEvent.Stopped) stopped += it.result } }
+            runCurrent()
+
+            sync.sync()?.join()
+            runCurrent()
+
+            assertEquals(listOf<BackendEvent.DriveResult>(BackendEvent.DriveResult.Completed), stopped)
+            collector.cancel()
+        }
+        db.close()
+    }
+
+    @Test
+    fun aRoundStoppedByALogoutReportsNothing() = runTest {
+        val stopped = stoppedAfterOneRound(cancelMidway = true, close = true) { awaitCancellation() }
+
+        assertEquals(emptyList(), stopped, "a late report would reload the old identity's data")
     }
 
     @Test
@@ -400,3 +633,6 @@ class DriveSyncTest {
         db.close()
     }
 }
+
+// Named as the platform's: the in-round retry matches a connection cut by class name.
+private class SocketException(message: String) : kotlinx.io.IOException(message)

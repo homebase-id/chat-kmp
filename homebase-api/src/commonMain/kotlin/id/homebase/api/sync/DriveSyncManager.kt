@@ -12,6 +12,7 @@ import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
+import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +26,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,11 +63,6 @@ class DriveSyncManager(
     private var driveSyncs: Map<Uuid, DriveSync> = emptyMap()
     private val driveSyncsMutex = Mutex()
 
-    // Per-remote-drive consecutive-failure counter driving the exponential retry backoff. Only the
-    // single eventBus-collector coroutine touches this (read+write in the Stopped handler), so a
-    // plain map is safe without a lock. Reset to 0 (entry removed) on a Completed round or unmount.
-    private val remoteRetryAttempts = mutableMapOf<Uuid, Int>()
-
     @kotlin.concurrent.Volatile private var _isRunning = false
 
     /**
@@ -82,6 +77,11 @@ class DriveSyncManager(
 
     private val _driveStatuses = MutableStateFlow<Map<Uuid, DriveStatus>>(emptyMap())
     val driveStatuses: StateFlow<Map<Uuid, DriveStatus>> = _driveStatuses.asStateFlow()
+
+    private val _deniedDrives = MutableStateFlow<Map<Uuid, String>>(emptyMap())
+
+    /** Own drives unmounted this session for a missing grant, by id with their labels: until mounted again, unmounted on purpose, or [stop]. */
+    val deniedDrives: StateFlow<Map<Uuid, String>> = _deniedDrives.asStateFlow()
 
     val syncState: StateFlow<SyncState> = _driveStatuses
         .map { computeSyncState(it) }
@@ -132,62 +132,37 @@ class DriveSyncManager(
                     }
                     is BackendEvent.DriveEvent.Stopped -> when (val r = event.result) {
                         is BackendEvent.DriveResult.Completed -> {
-                            // A clean round resets the remote backoff ladder — the owner is reachable
-                            // again, so the next failure should start from the floor, not the ceiling.
-                            remoteRetryAttempts.remove(event.driveId)
                             updateState(event.driveId) {
                                 it.copy(state = DriveState.Completed(totalCount = event.totalCount))
                             }
                         }
+                        // A paused round: a Started handled after pause() would otherwise leave it Synchronizing.
+                        is BackendEvent.DriveResult.Cancelled -> updateState(event.driveId) {
+                            if (it.state is DriveState.Synchronizing) it.copy(state = DriveState.Completed(totalCount = event.totalCount)) else it
+                        }
+                        // No timer retry: a reconnect, a peer coming online, the foreground or a refresh syncs it again.
                         is BackendEvent.DriveResult.Aborted -> {
+                            Logger.w(tag = "DriveSync") { "drive ${event.driveId} failed (${r.reason}): ${r.errorMessage}" }
                             updateState(event.driveId) {
-                                it.copy(state = DriveState.Failed(r.errorMessage))
-                            }
-                            // Remote (owner-hosted) drives back off exponentially so an offline owner
-                            // is not polled every second forever; own drives keep the flat 1s retry.
-                            // Reads/writes of remoteRetryAttempts are confined to this single-collector
-                            // coroutine, so the plain map needs no extra lock.
-                            val isRemote = _driveStatuses.value[event.driveId]?.isRemote == true
-                            val delayMs = if (isRemote) {
-                                val attempt = (remoteRetryAttempts[event.driveId] ?: 0) + 1
-                                remoteRetryAttempts[event.driveId] = attempt
-                                nextRemoteBackoffMs(attempt)
-                            } else {
-                                1000L
-                            }
-                            Logger.w(tag = "DriveSync") {
-                                "drive ${event.driveId} failed: ${r.errorMessage}, scheduling retry in ${delayMs}ms" +
-                                    if (isRemote) " (remote, attempt ${remoteRetryAttempts[event.driveId]})" else ""
-                            }
-                            scope.launch {
-                                delay(delayMs)
-                                Logger.i(tag = "DriveSync") { "retrying drive ${event.driveId}" }
-                                driveSyncsMutex.withLock { driveSyncs[event.driveId] }?.sync()
+                                it.copy(state = DriveState.Failed(r.errorMessage, r.reason))
                             }
                         }
                         is BackendEvent.DriveResult.PermissionDenied -> {
                             Logger.w(tag = "DriveSync") {
                                 "drive ${event.driveId} denied (403) — unmounting for this session"
                             }
-                            scope.launch { unmountDrive(event.driveId) }
+                            scope.launch {
+                                // As the socket's 403: the extend-permissions dialog checks the grants again.
+                                if (denyDrive(event.driveId)) eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)"))
+                            }
                         }
                     }
+                    // Our own reconnect runs syncAll already.
+                    is BackendEvent.PeerOnline -> if (_isRunning) scope.launch { syncAllFailed(owner = event.ownerOdinId) }
                     else -> Unit
                 }
             }
         }
-    }
-
-    /**
-     * Exponential backoff (capped) for a remote drive's nth consecutive failed sync round: 1s, 2s,
-     * 4s, … up to [REMOTE_RETRY_CEILING_MS]. [attempt] is 1-based.
-     */
-    private fun nextRemoteBackoffMs(attempt: Int): Long {
-        // shl on a 1-based attempt: attempt 1 -> 1s, 2 -> 2s, 3 -> 4s … Guard the shift so a long
-        // outage can't overflow into a negative/huge delay before the coerce clamps it.
-        val exp = (attempt - 1).coerceIn(0, 16)
-        val raw = REMOTE_RETRY_BASE_MS shl exp
-        return raw.coerceIn(REMOTE_RETRY_BASE_MS, REMOTE_RETRY_CEILING_MS)
     }
 
     private fun updateState(driveId: Uuid, transform: (DriveStatus) -> DriveStatus) {
@@ -288,7 +263,7 @@ class DriveSyncManager(
                 sync.sync()
                 continue
             }
-            val round = sync.beginBatchedRound() ?: continue // busy → killroy set, as today
+            val round = sync.beginBatchedRound() ?: continue // busy (killroy set), paused or closed
             rounds += BatchedDrive(driveId, sync, round)
         }
         if (rounds.isEmpty()) return
@@ -397,10 +372,10 @@ class DriveSyncManager(
         hasMoreRows = hasMoreRows,
     )
 
-    suspend fun syncAllFailed() {
-        val failedIds = _driveStatuses.value
-            .filter { (_, status) -> status.state is DriveState.Failed }
-            .keys
+    /** Syncs again each drive whose last round failed in a way that clears up by itself: for a reconnect or the foreground. */
+    suspend fun syncAllFailed(owner: OdinId? = null) {
+        if (!_isRunning) return
+        val failedIds = drivesToSyncAgain(_driveStatuses.value, owner)
 
         val jobs = driveSyncsMutex.withLock { failedIds.mapNotNull { driveSyncs[it] } }
             .mapNotNull { it.sync() }
@@ -418,10 +393,21 @@ class DriveSyncManager(
         d.sync()
     }
 
+    /** [resyncDrive] without waiting for the drive's round in progress. */
+    fun resyncDriveLater(driveId: Uuid) {
+        scope.launch { resyncDrive(driveId) }
+    }
+
     /** Reads [driveId] again from the start: files it couldn't read before may be readable now. */
     suspend fun resyncDrive(driveId: Uuid) {
-        val sync = driveSyncsMutex.withLock { driveSyncs[driveId] } ?: return
+        // Not mounted in this process: the next mount still has to start from the beginning.
+        val sync = driveSyncsMutex.withLock { driveSyncs[driveId] } ?: run {
+            CursorStorage(databaseManager, driveId).deleteCursor()
+            return
+        }
         sync.forgetCursor()
+        // Remounted while the round held the cursor: the new one may have loaded the old cursor.
+        if (driveSyncsMutex.withLock { driveSyncs[driveId] } !== sync) return resyncDrive(driveId)
         if (_isRunning) sync.sync()
     }
 
@@ -448,11 +434,12 @@ class DriveSyncManager(
         val old = driveSyncsMutex.withLock {
             val snapshot = driveSyncs
             driveSyncs = emptyMap()
+            _deniedDrives.value = emptyMap()
+            _driveStatuses.value = emptyMap()
             snapshot
         }
 
-        old.values.forEach { it.cancel() }
-        _driveStatuses.update { emptyMap() }
+        old.values.forEach { it.close() }
     }
 
     /**
@@ -472,7 +459,8 @@ class DriveSyncManager(
      *   calls (e.g. from a ViewModel reacting to driveStatuses) must NOT cause
      *   a reconnect, or they will tear down an in-flight WS handshake.
      */
-    suspend fun mountDrive(driveId: Uuid, label: String, ownerOdinId: OdinId? = null): Boolean {
+    /** [onlyIfDenied]: mount only while [driveId] is still in [deniedDrives], checked under the lock, so an unmount on purpose since then wins. */
+    suspend fun mountDrive(driveId: Uuid, label: String, ownerOdinId: OdinId? = null, onlyIfDenied: Boolean = false): Boolean {
         // getActiveCredentials() instead of requireActiveCredentials() — a logout
         // race during add-on activation should be a deferred mount, not a crash.
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: run {
@@ -494,6 +482,7 @@ class DriveSyncManager(
         // alreadyExists race that was previously possible.
         val sync = driveSyncsMutex.withLock {
             val sizeBefore = driveSyncs.size
+            if (onlyIfDenied && driveId !in _deniedDrives.value) return false
             if (driveSyncs.containsKey(driveId)) {
                 Logger.w(tag = "DriveSync") {
                     "mountDrive($driveId, $label) — already mounted, no-op (driveSyncs.size=$sizeBefore)"
@@ -511,6 +500,7 @@ class DriveSyncManager(
                     expectFreshCursor = freshLogin,
                     policy = driveSyncPolicies[driveId] ?: DriveSyncPolicy(),
                     ownerOdinId = ownerOdinId,
+                    running = { _isRunning },
                 )
             } catch (e: CancellationException) {
                 // Don't swallow cancellation — let the caller's scope tear down cleanly.
@@ -522,14 +512,15 @@ class DriveSyncManager(
                 return false
             }
             driveSyncs = driveSyncs + (driveId to newSync)
+            _deniedDrives.update { it - driveId }
+            _driveStatuses.update {
+                it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId))
+            }
             Logger.i(tag = "DriveSync") {
                 "mountDrive($driveId, $label) registered " +
                     "(driveSyncs.size=$sizeBefore -> ${sizeBefore + 1}, freshLogin=$freshLogin, isRunning=$_isRunning)"
             }
             newSync
-        }
-        _driveStatuses.update {
-            it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId))
         }
 
         // Defer the network kick if the manager isn't running yet — start()'s
@@ -539,20 +530,40 @@ class DriveSyncManager(
     }
 
     /**
-     * Removes a drive from active sync for the current session. Does NOT modify [DriveRegistry] —
-     * the drive will be attempted again on the next app startup. Use this for session-level
-     * permission failures (403) so the sync indicator clears without altering user configuration.
+     * Removes a drive from active sync for the current session, on purpose, and forgets any denial of it.
+     * Does NOT modify [DriveRegistry]. A drive taken down for a missing grant goes through [denyDrive] instead.
      */
     suspend fun unmountDrive(driveId: Uuid) {
-        val sync = driveSyncsMutex.withLock {
+        unmount(driveId, denied = false)
+    }
+
+    /**
+     * [unmountDrive] for a missing grant: an own drive is kept in [deniedDrives] so a grant given back mounts it
+     * again. True when it was an own drive this took down; a peer owner's says nothing about this app's grants.
+     */
+    suspend fun denyDrive(driveId: Uuid): Boolean = unmount(driveId, denied = true)
+
+    // Under the lock with the unmount, so a stop() or an unmount on purpose can't land between them and be undone.
+    private suspend fun unmount(driveId: Uuid, denied: Boolean): Boolean {
+        val (sync, own) = driveSyncsMutex.withLock {
             val s = driveSyncs[driveId]
             driveSyncs = driveSyncs - driveId
-            s
-        } ?: return
-        sync.cancel()
-        remoteRetryAttempts.remove(driveId)
-        _driveStatuses.update { it - driveId }
-        Logger.i(tag = "DriveSync") { "unmountDrive($driveId)" }
+            val own = _driveStatuses.value[driveId]?.takeIf { s != null && !it.isRemote }
+            _deniedDrives.update {
+                when {
+                    !denied -> it - driveId
+                    own != null -> it + (driveId to own.label)
+                    else -> it // Already gone: an earlier denial's record stays.
+                }
+            }
+            // With the sync, or a mount landing between them would lose its status.
+            if (s != null) _driveStatuses.update { it - driveId }
+            s to own
+        }
+        sync ?: return false
+        sync.close()
+        Logger.i(tag = "DriveSync") { "unmountDrive($driveId${if (denied) ", denied" else ""})" }
+        return denied && own != null
     }
 
     // Runs under NonCancellable because the typical caller is
@@ -584,10 +595,10 @@ class DriveSyncManager(
         /** Global record budget for the syncAll collection call — greedy in-order fill server-side.
          *  1000 is the server's clamp ceiling; asking for more would be silently reduced. */
         private const val COLLECTION_BUDGET = 1000
-
-        /** Floor of the remote-drive retry backoff (first failure waits this long). */
-        private const val REMOTE_RETRY_BASE_MS = 1_000L
-        /** Ceiling of the remote-drive retry backoff — an offline owner is polled at most this often. */
-        private const val REMOTE_RETRY_CEILING_MS = 60_000L
     }
 }
+
+/** [owner]: only that peer's drives, for its WebSocket coming online; null for every drive. */
+internal fun drivesToSyncAgain(statuses: Map<Uuid, DriveStatus>, owner: OdinId?): Set<Uuid> = statuses
+    .filter { (_, status) -> (status.state as? DriveState.Failed)?.reason?.clearsUpByItself == true && (owner == null || status.ownerOdinId == owner) }
+    .keys

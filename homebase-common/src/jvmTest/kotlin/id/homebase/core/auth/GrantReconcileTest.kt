@@ -5,11 +5,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
-/**
- * Locks the background grant-reconcile prune set (#1079): given the live optional drives and the
- * freshly-resolved read grants, decide which live drives to unmount. Mandatory drives are never
- * pruned; grant comparison is hyphen/case-insensitive (normalized).
- */
 class GrantReconcileTest {
 
     private val chat = Uuid.random()
@@ -53,5 +48,16 @@ class GrantReconcileTest {
         val active = setOf(granted1)
         val granted = setOf(granted1.toString().lowercase().replace("-", ""))
         assertTrue(drivesToPrune(active, mandatory, granted).isEmpty())
+    }
+
+    @Test
+    fun aDeniedDriveWhoseGrantIsBackIsMountedAgainAndOneStillWithoutItIsNot() {
+        val denied = mapOf(chat to "Chat", granted1 to "Vault", revoked to "Moments")
+        assertEquals(mapOf(chat to "Chat", granted1 to "Vault"), deniedNowGranted(denied, granted = setOf(norm(chat), norm(granted1))))
+    }
+
+    @Test
+    fun nothingDeniedMountsNothing() {
+        assertTrue(deniedNowGranted(emptyMap(), granted = setOf(norm(chat))).isEmpty())
     }
 }

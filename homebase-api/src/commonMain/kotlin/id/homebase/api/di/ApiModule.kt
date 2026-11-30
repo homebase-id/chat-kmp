@@ -16,6 +16,8 @@ import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.client.contacts.ContactPayloadReader
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactsProvider
+import id.homebase.api.client.payload.PayloadLocation
+import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.client.storage.StorageUsageProvider
 import id.homebase.api.client.liverelay.LiveRelayProvider
@@ -50,15 +52,15 @@ import id.homebase.api.client.profile.ProfileProvider
 import id.homebase.api.client.profile.ProfileRepository
 import id.homebase.api.client.profile.PublicProfileProviderCached
 import id.homebase.api.client.upgrade.IdentityUpgradeProvider
-import id.homebase.api.file.StartupCacheAudit
+import id.homebase.api.file.StartupCacheSweep
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.KeyHeaderTransformQueue
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.OutboxUploader
 import id.homebase.api.video.VideoPayloadProcessor
-import id.homebase.api.video.VideoPrefetchDriveAccess
 import id.homebase.api.video.VideoPreloadService
 import id.homebase.api.video.VideoPreloader
+import id.homebase.api.video.videoAccess
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.UsernameStorage
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -89,7 +91,10 @@ val apiModule = module {
     // try to resolve VideoCompressor/VideoProber from the graph (they aren't bound)
     // and fail at first video send.
     single { VideoPayloadProcessor(get()) }
-    singleOf(::VideoPreloader)
+    single {
+        val reader = get<PayloadReader>()
+        VideoPreloader({ reader.videoAccess(it.location) }, get())
+    }
     singleOf(::VideoPreloadService)
     singleOf(::CredentialsManager)
     singleOf(::OwnerSessionRepository)
@@ -132,7 +137,7 @@ val apiModule = module {
 
     factoryOf(::DriveFileProvider)
     factoryOf(::PayloadDownloadService)
-    factory<VideoPrefetchDriveAccess> { get<DriveFileProvider>() }
+    factoryOf(::PayloadReader)
     factoryOf(::DriveFileOperationsProvider)
     factoryOf(::DriveFileGroupReactionProvider)
     factoryOf(::FollowProvider)
@@ -167,14 +172,12 @@ val apiModule = module {
             driveFileProvider.getFileHeaderByUid(driveId, uniqueId)
         }
     }
-    // Reads + decrypts a contact's on-demand payloads (ext_data bios, appextdata). The list/index
-    // header omits per-payload IVs, so go through the full file header for the IV + file key, then
-    // decrypt via the normal cached payload path. Narrow seam (like ContactHeaderReader) keeps
-    // ContactRepository off the drive-file graph and fakeable in tests.
+    // A contact's on-demand payloads (ext_data bios, appextdata): the list header omits per-payload IVs, so the
+    // server supplies the key. The seam keeps ContactRepository fakeable in tests.
     single<ContactPayloadReader> {
-        val driveFileProvider = get<DriveFileProvider>()
+        val reader = get<PayloadReader>()
         ContactPayloadReader { driveId, fileId, payloadKey ->
-            driveFileProvider.getPayloadBytesDecryptedViaResponseHeader(driveId, fileId, payloadKey)
+            reader.bytesWithServerKey(PayloadLocation.Own(driveId, fileId), payloadKey)
         }
     }
     singleOf(::ContactsProvider)
@@ -193,7 +196,7 @@ val apiModule = module {
         ContactInfoGateway(
             contactRepository = { get() },
             publicProfiles = get(),
-            driveFiles = get(),
+            payloadReader = get(),
             contactHeaders = get(),
         )
     }
@@ -209,8 +212,5 @@ val apiModule = module {
         StunUrlStore(get(), get<CredentialsManager>().credentialsFlow.map { it?.domain?.domainName }, get<CoroutineScope>())
     }
 
-    // Eager startup task: logs a one-shot breakdown of the cache directory so an
-    // `adb logcat -s CacheAudit:*` capture shows where disk usage is going. The
-    // audit work runs off the main thread (see StartupCacheAudit). Diagnostics only.
-    single(createdAtStart = true) { StartupCacheAudit(get()) }
+    single { StartupCacheSweep(get()) }
 }

@@ -5,8 +5,9 @@ package id.homebase.chat.services.sticker
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
-import id.homebase.api.client.drives.files.DriveFileProvider
+import id.homebase.api.client.drives.files.ExportDestination
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.file.FileOperationsProvider
@@ -46,7 +47,7 @@ class StickerService(
     private val outboxSync: OutboxSync,
     private val uploadService: UploadService,
     private val fileOperationsProvider: FileOperationsProvider,
-    private val driveFileProvider: DriveFileProvider,
+    private val payloadDownloadService: PayloadDownloadService,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val stickerStream: StickerStream,
 ) {
@@ -196,16 +197,12 @@ class StickerService(
                 sticker.keyHeader
             }
 
-            val bytes = driveFileProvider.getPayloadBytesDecrypted(
-                driveId = sticker.driveId,
-                fileId = sticker.fileId,
-                key = sticker.payloadKey,
-                keyHeader = keyHeader,
-            )?.bytes ?: return null
-
             val ext = sticker.contentType.substringAfter("/", "png")
                 .let { if (it == "jpeg") "jpg" else it }
-            fileOperationsProvider.writeBytesToTempFile(bytes, "sticker_send_", ".$ext")
+            payloadDownloadService.exportToTemp(
+                sticker.driveId, sticker.fileId, sticker.payloadKey, keyHeader, ExportDestination.UploadTemp("sticker_send_", ".$ext"),
+                cache = true,
+            )
         } catch (e: Exception) {
             Logger.e(e, TAG) { "Failed to resolve sticker ${sticker.fileId} for send" }
             null
