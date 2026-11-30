@@ -45,7 +45,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun switchingBackupOnAsksForQualityInsteadOfStarting() = runTest {
+    fun anOwnerWhoNeverConfirmedQualityIsAskedInsteadOfStarting() = runTest {
         val (viewModel, controller) = viewModel()
 
         act(viewModel, BackupSettingsUiAction.SetEnabled(true))
@@ -57,7 +57,20 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun startBackupWritesBothQualitiesAndOnInOneChange() = runTest {
+    fun anOwnerWhoConfirmedQualityAtInstallStartsAtOnce() = runTest {
+        val (viewModel, controller) = viewModel()
+        controller.update { it.copy(qualityConfirmed = true) }
+        runCurrent()
+        triggers.armed.clear()
+
+        act(viewModel, BackupSettingsUiAction.SetEnabled(true))
+
+        assertEquals(true, triggers.armed.single().enabled)
+        assertNull(viewModel.uiState.value.confirmQuality)
+    }
+
+    @Test
+    fun startBackupWritesBothQualitiesOnAndConfirmedInOneChange() = runTest {
         val (viewModel, controller) = viewModel()
         act(viewModel, BackupSettingsUiAction.SetEnabled(true))
 
@@ -65,9 +78,23 @@ class BackupSettingsViewModelTest {
 
         val change = triggers.armed.single()
         assertEquals(true, change.enabled)
+        assertEquals(true, change.qualityConfirmed)
         assertEquals(MediaQuality.STANDARD, change.photoQuality)
         assertEquals(MediaQuality.ORIGINAL, change.videoQuality)
         assertEquals(change, controller.settings.value)
+        assertNull(viewModel.uiState.value.confirmQuality)
+    }
+
+    @Test
+    fun afterStartBackupSwitchingOffAndOnAgainDoesNotAsk() = runTest {
+        val (viewModel, controller) = viewModel()
+        act(viewModel, BackupSettingsUiAction.SetEnabled(true))
+        act(viewModel, BackupSettingsUiAction.ConfirmQuality(MediaQuality.STANDARD, MediaQuality.STANDARD))
+        act(viewModel, BackupSettingsUiAction.SetEnabled(false))
+
+        act(viewModel, BackupSettingsUiAction.SetEnabled(true))
+
+        assertEquals(true, controller.settings.value.enabled)
         assertNull(viewModel.uiState.value.confirmQuality)
     }
 

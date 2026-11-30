@@ -102,7 +102,11 @@ fun BackupSettingsSection(
             title = stringResource(MR.string.photobase_backup_enable),
             supportingText = stringResource(MR.string.photobase_backup_enable_desc),
             containerColor = rowColor,
-            action = SettingsRowAction.Toggle(settings.enabled) { onAction(BackupSettingsUiAction.SetEnabled(it)) },
+            action = SettingsRowAction.Toggle(settings.enabled) {
+                onAction(BackupSettingsUiAction.SetEnabled(it))
+                // Unconfirmed, the switch only opens the quality dialog: Start backup asks instead.
+                if (it && settings.qualityConfirmed && uiState.status.photoLocationsWithheld) requestPhotoLocations()
+            },
         )
         SettingsRow(
             icon = Icons.Outlined.Info,

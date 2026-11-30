@@ -40,4 +40,10 @@ class PhotobaseSetupStepTest {
         val saved = """{"enabled":true,"photoQuality":"hd","videoQuality":"standard"}"""
         assertFalse(OdinSystemSerializer.deserialize<BackupSettings>(saved).qualityUnconfirmed)
     }
+
+    @Test
+    fun settingsSavedBeforeTheInstallScreenExistedAreAskedByTheBackupSwitch() {
+        val saved = """{"enabled":false,"photoQuality":"original","videoQuality":"hd"}"""
+        assertFalse(OdinSystemSerializer.deserialize<BackupSettings>(saved).qualityConfirmed)
+    }
 }

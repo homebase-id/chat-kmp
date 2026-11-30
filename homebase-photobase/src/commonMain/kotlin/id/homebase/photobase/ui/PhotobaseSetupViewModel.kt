@@ -163,7 +163,7 @@ class PhotobaseSetupViewModel(
             PhotobaseSetupUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
             is PhotobaseSetupUiAction.SetPhotoQuality -> backup?.update { it.copy(photoQuality = action.quality) }
             is PhotobaseSetupUiAction.SetVideoQuality -> backup?.update { it.copy(videoQuality = action.quality) }
-            PhotobaseSetupUiAction.QualityConfirmed -> backup?.update { it.copy(qualityUnconfirmed = false) }
+            PhotobaseSetupUiAction.QualityConfirmed -> backup?.update { it.copy(qualityUnconfirmed = false, qualityConfirmed = true) }
         }
     }
 }

@@ -68,16 +68,20 @@ class BackupSettingsViewModel(
 
     fun onAction(action: BackupSettingsUiAction) {
         when (action) {
-            is BackupSettingsUiAction.SetEnabled -> if (action.enabled) {
+            is BackupSettingsUiAction.SetEnabled -> {
                 val settings = controller.settings.value
-                _uiState.update { it.copy(confirmQuality = SendQuality(settings.photoQuality, settings.videoQuality)) }
-            } else {
-                controller.update { it.copy(enabled = false) }
+                if (action.enabled && !settings.qualityConfirmed) {
+                    _uiState.update { it.copy(confirmQuality = SendQuality(settings.photoQuality, settings.videoQuality)) }
+                } else {
+                    controller.update { it.copy(enabled = action.enabled) }
+                }
             }
             // One write: a run must never start with the qualities from before.
             is BackupSettingsUiAction.ConfirmQuality -> if (_uiState.value.confirmQuality != null) {
                 _uiState.update { it.copy(confirmQuality = null) }
-                controller.update { it.copy(photoQuality = action.photo, videoQuality = action.video, enabled = true) }
+                controller.update {
+                    it.copy(photoQuality = action.photo, videoQuality = action.video, enabled = true, qualityConfirmed = true)
+                }
             }
             is BackupSettingsUiAction.ChooseQuality -> _uiState.update { state ->
                 state.copy(confirmQuality = state.confirmQuality?.let { action.quality })
