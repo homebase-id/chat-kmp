@@ -685,7 +685,9 @@ class AuthConnectionCoordinator(
      */
     private suspend fun applyWsHold() {
         wsLifecycleMutex.withLock {
-            val authResolved = lastAuthenticatedDrives != null && !headless
+            // A hold (e.g. CALL_WS_HOLD from an accepted Telecom call) overrides the headless
+            // suppression: the socket is needed for the call regardless of whether the UI launched.
+            val authResolved = lastAuthenticatedDrives != null && (!headless || wsHolds.held)
             when (wsHoldDecision(currentForeground, backgroundSyncViaPush, wsClient != null, authResolved, wsHolds.held)) {
                 // Rebuild a WS we tore down for background. connect()'s own wsClient != null guard
                 // makes a redundant call a no-op.

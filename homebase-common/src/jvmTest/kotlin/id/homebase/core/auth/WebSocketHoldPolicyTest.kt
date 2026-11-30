@@ -113,6 +113,25 @@ class WebSocketHoldPolicyTest {
     }
 
     @Test
+    fun aHoldConnectsEvenWhenHeadless() {
+        // #2718: a Telecom-accepted call places CALL_WS_HOLD while the process is still headless
+        // (no MainActivity). The hold overrides headless suppression so the Live Relay socket opens.
+        // authResolved is true when lastAuthenticatedDrives != null AND (!headless || held).
+        // applyWsHold computes authResolved; wsHoldDecision sees it. Simulate: headless=true,
+        // held=true → authResolved must be true, and decision must be CONNECT.
+        assertEquals(
+            WsHoldAction.CONNECT,
+            wsHoldDecision(
+                foreground = false,
+                backgroundSyncViaPush = true,
+                wsPresent = false,
+                authResolved = true, // caller (applyWsHold) passes true because held overrides headless
+                held = true,
+            ),
+        )
+    }
+
+    @Test
     fun releasingTheLastHoldWhileBackgroundedParksTheWs() {
         assertEquals(
             WsHoldAction.PARK,
