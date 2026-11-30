@@ -728,6 +728,12 @@ class OutboxSync(
         internal fun localAppDataFollowUpKey(fileId: Uuid): Uuid = fileId.toLongs { msb, lsb ->
             Uuid.fromLongs(msb, lsb xor LOCAL_APP_DATA_FOLLOW_UP_MASK)
         }
+
+        private const val TAG_UNTOUCHED_FILE_MASK = 0x544147554E544348L
+
+        internal fun tagUntouchedFileKey(uniqueId: Uuid): Uuid = uniqueId.toLongs { msb, lsb ->
+            Uuid.fromLongs(msb, lsb xor TAG_UNTOUCHED_FILE_MASK)
+        }
     }
 
     // Checkout stamps of rows currently held by a LIVE upload worker in THIS
@@ -997,18 +1003,12 @@ class OutboxSync(
         return kickIfEnqueued(result, sendNow)
     }
 
-    /** One row per [uniqueId], the caller's key for it: queued again, it's AlreadyQueued. */
-    public suspend fun tryEnqueue(
-        request: TagUntouchedFileOutboxRequest,
-        uniqueId: Uuid,
-        priority: Long = 100,
-        dependencyUniqueId: Uuid? = null,
-        sendNow: Boolean = true
-    ): EnqueueResult = kickIfEnqueued(
+    /** Waits on the file's own row; one per file, so queued again it's AlreadyQueued. */
+    public suspend fun tryEnqueue(request: TagUntouchedFileOutboxRequest, priority: Long, sendNow: Boolean): EnqueueResult = kickIfEnqueued(
         tryEnqueue(
             driveId = request.driveId,
-            uniqueId = uniqueId,
-            dependencyUniqueId = dependencyUniqueId,
+            uniqueId = tagUntouchedFileKey(request.uniqueId),
+            dependencyUniqueId = request.uniqueId,
             priority = priority,
             uploadType = DriveOutboxUploader.TagUntouchedFile,
             json = OutboxSerializer.serialize(request)

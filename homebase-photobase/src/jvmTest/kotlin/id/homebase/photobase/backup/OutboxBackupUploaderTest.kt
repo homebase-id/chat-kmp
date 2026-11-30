@@ -879,8 +879,8 @@ class OutboxBackupUploaderTest {
 
     @Test
     fun aPhotoNotMarkedFavouriteOrWhereThePhoneCantSayGetsNoHeart() = runTest {
-        for ((id, favorite) in listOf("a" to false, "b" to null)) {
-            val bytes = jpeg(640, 480 + id.length + (favorite?.let { 1 } ?: 2))
+        for ((id, height, favorite) in listOf(Triple("a", 480, false), Triple("b", 481, null))) {
+            val bytes = jpeg(640, height)
             val (row, uniqueId) = rowFor(id, BackupMediaType.Image, bytes)
             val uploader = backgroundScope.uploader(listOf(ExportedPart(ExportedPartRole.Primary, file("$id.jpg", bytes), "image/jpeg", false)), facts = LibraryFacts(favorite = favorite))
 

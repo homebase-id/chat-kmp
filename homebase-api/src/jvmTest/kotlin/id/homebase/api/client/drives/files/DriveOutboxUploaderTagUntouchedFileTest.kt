@@ -145,6 +145,8 @@ class DriveOutboxUploaderTagUntouchedFileTest {
         answer = OdinClientErrorCode.FileNotFound
 
         send()
+
+        assertEquals(1, batches.size)
     }
 
     @Test

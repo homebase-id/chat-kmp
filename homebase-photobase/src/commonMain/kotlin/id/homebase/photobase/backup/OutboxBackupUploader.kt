@@ -2,6 +2,7 @@ package id.homebase.photobase.backup
 
 import id.homebase.upload.UploadOptions
 import id.homebase.api.media.MediaMetadataReader
+import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.video.VideoCompressionFailedException
 import id.homebase.api.client.drives.files.PayloadHashAlgorithm
@@ -11,7 +12,6 @@ import id.homebase.api.sync.database.DeviceBackupAsset
 import id.homebase.api.sync.database.EnqueueResult
 import id.homebase.api.sync.database.OUTBOX_BULK_PRIORITY
 import id.homebase.api.sync.database.OutboxSync
-import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.api.file.SourceUnavailableException
 import id.homebase.upload.ContentChangedException
@@ -58,14 +58,11 @@ class OutboxBackupUploader(
         }
     }
 
-    /**
-     * A photo the phone marked favourite gets the gallery's heart once it's on the drive, unless the gallery wrote its
-     * tags first: so only a photo's first backup adds it, a heart taken off stays off, and nothing is ever removed.
-     */
+    /** Untouched files only, so the heart comes with the first backup alone and one taken off in the gallery stays off. */
     suspend fun heartIfFavorite(uniqueId: Uuid, facts: LibraryFacts) {
         if (facts.favorite != true) return
         val request = TagUntouchedFileOutboxRequest(photosDriveId, uniqueId, listOf(PhotobaseProtocol.FavoriteTag))
-        val queued = outboxSync.tryEnqueue(request, heartRowId(uniqueId), OUTBOX_BULK_PRIORITY, dependencyUniqueId = uniqueId, sendNow = false)
+        val queued = outboxSync.tryEnqueue(request, OUTBOX_BULK_PRIORITY, sendNow = false)
         // The photo is queued already: failing its hand-off now would send it twice.
         if (queued is EnqueueResult.Failed) Logger.e(tag = TAG, throwable = queued.cause) { "no heart queued for $uniqueId" }
     }
@@ -146,6 +143,3 @@ class OutboxBackupUploader(
         const val TAG = "PhotoBackup"
     }
 }
-
-// The photo's own row has its uniqueId; this one's is derived so a second hand-off finds it queued.
-private fun heartRowId(photo: Uuid): Uuid = photo.toLongs { high, low -> Uuid.fromLongs(high, low.inv()) }
