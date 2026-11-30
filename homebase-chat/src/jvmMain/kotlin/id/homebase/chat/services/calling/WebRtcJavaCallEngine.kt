@@ -39,6 +39,7 @@ import dev.onvoid.webrtc.media.audio.AudioOptions
 import dev.onvoid.webrtc.media.audio.AudioTrack
 import dev.onvoid.webrtc.media.audio.AudioTrackSink
 import dev.onvoid.webrtc.media.audio.AudioTrackSource
+import dev.onvoid.webrtc.media.audio.HeadlessAudioDeviceModule
 import dev.onvoid.webrtc.media.video.CustomVideoSource
 import dev.onvoid.webrtc.media.video.VideoCaptureCapability
 import dev.onvoid.webrtc.media.video.VideoDevice
@@ -89,7 +90,8 @@ class WebRtcJavaCallEngine(
     private val remoteAudioSink: AudioTrackSink? = null,
     private val renderVideo: Boolean = true,
     private val ownsAudioDevice: Boolean = audioDevice == null,
-    private val audioDevices: AudioDeviceList? = if (audioDevice == null) HostAudioDevices else null,
+    audioDevices: AudioDeviceList? = if (audioDevice == null) HostAudioDevices else null,
+    createHostAdm: () -> AudioDeviceModuleBase = { AudioDeviceModule() },
 ) : CallEngine {
     private val _events = Channel<MediaEvent>(Channel.UNLIMITED)
     override val events: Flow<MediaEvent> = _events.receiveAsFlow()
@@ -100,6 +102,7 @@ class WebRtcJavaCallEngine(
     override val remoteVideo: StateFlow<VideoHandle?> = _remote.asStateFlow()
 
     private val buildSteps = mutableListOf<String>()
+    private var audioDevices: AudioDeviceList? = audioDevices
 
     private inline fun <T> timed(step: String, block: () -> T): T {
         val started = TimeSource.Monotonic.markNow()
@@ -110,7 +113,15 @@ class WebRtcJavaCallEngine(
         timed("native logs") { nativeLogs }
     }
 
-    private val adm: AudioDeviceModuleBase = timed("audio device") { audioDevice ?: AudioDeviceModule() }
+    private val adm: AudioDeviceModuleBase = timed("audio device") {
+        audioDevice ?: try {
+            createHostAdm()
+        } catch (e: Throwable) {
+            Logger.w(e, "WebRtcJava") { "audio hardware unavailable, falling back to headless" }
+            this.audioDevices = null
+            HeadlessAudioDeviceModule()
+        }
+    }
     private val factory = timed("factory") { PeerConnectionFactory(adm) }
     @Volatile private var audioTrack: AudioTrack? = null
     private var videoTrack: VideoTrack? = null

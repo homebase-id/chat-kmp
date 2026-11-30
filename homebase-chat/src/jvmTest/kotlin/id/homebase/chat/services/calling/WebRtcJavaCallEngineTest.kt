@@ -197,6 +197,19 @@ class WebRtcJavaCallEngineTest {
     }
 
     @Test
+    fun engineFallsBackToHeadlessWhenHostAudioFails() = nativeTest {
+        val engine = WebRtcJavaCallEngine(
+            emptyList(),
+            createHostAdm = { throw Error("Initialize AudioDeviceModule failed") },
+        )
+        try {
+            assertTrue(engine.mediaDevices.devices.value.none { it.kind == MediaDeviceKind.Mic || it.kind == MediaDeviceKind.Speaker })
+        } finally {
+            engine.closeBlocking()
+        }
+    }
+
+    @Test
     fun aDeviceListenerTeardownThatNeverReturnsDoesNotBlockClose() = nativeTest {
         val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule())
         val registered = engine.listenerRegistered.get()
