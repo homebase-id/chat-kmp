@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class CallController(
@@ -563,8 +565,9 @@ class CallController(
     // since the relay keeps only the last blob.
     private inner class IceSender(val peer: String, private val callId: String, private val batch: Boolean, carried: CallSignal?) {
         private val progress = MutableStateFlow(IceProgress(carried = carried))
+        private val posting = Mutex()
         private val job = scope.launch { progress.collect { postUnsent() } }
-        var closed = false
+        @Volatile var closed = false
             private set
 
         fun add(candidates: List<LocalCandidate>) = progress.update { it.copy(all = it.all + candidates) }
@@ -579,10 +582,11 @@ class CallController(
             var attempts = 0
             while (true) {
                 val p = progress.value
-                if (p.sent >= p.all.size) return
+                if (p.sent >= p.all.size || closed) return
                 val c = p.all[p.sent]
                 val signal = if (batch) CallSignal.Ice.of(callId, p.all, p.carried) else CallSignal.Ice(callId, c.candidate, c.sdpMid, c.sdpMLineIndex)
-                if (sendBestEffort(peer, signal)) {
+                val sent = posting.withLock { sendBestEffort(peer, signal) }
+                if (sent) {
                     val done = if (batch) p.all.size else p.sent + 1
                     // A repost asked for while this one was in flight keeps its reset.
                     progress.update { if (it.reposts == p.reposts) it.copy(sent = done) else it }
@@ -597,7 +601,14 @@ class CallController(
             }
         }
 
-        suspend fun join() = job.join()
+        // Waits for any in-flight relay POST so the caller's next send is the last blob on the relay.
+        suspend fun join() {
+            posting.withLock { }
+            job.cancel()
+            job.join()
+        }
+
+        fun stop() { closed = true }
 
         fun close() {
             closed = true
@@ -646,8 +657,8 @@ class CallController(
     // ATOMIC: teardown runs this while the scope is cancelling, and a DEFAULT launch would then never close the engine, leaving camera and mic held.
     @OptIn(DelicateCoroutinesApi::class)
     private fun releaseEngine() {
-        // Left set: the hangup that follows waits for the cancelled post before it goes out.
-        iceSender?.close()
+        // Not cancelled yet: the hangup that follows drains the in-flight POST via join().
+        iceSender?.stop()
         engineEvents?.cancel()
         engineEvents = null
         engineVideos?.cancel()
