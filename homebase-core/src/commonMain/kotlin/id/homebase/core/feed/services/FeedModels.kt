@@ -251,3 +251,24 @@ fun FeedPostItem.mediaSource(): PostMediaSource {
         PostMediaSource(driveId, null)
     }
 }
+
+fun FeedPostItem.toEmbeddedPostJson(): String {
+    val author = authorOdinId
+    val thumbJson = previewThumbnail?.let {
+        OdinSystemSerializer.json.encodeToJsonElement(EmbeddedThumb.serializer(), it)
+    }
+    val permalink = author?.let { "https://${it.domainName}/posts/$channelId/$slug" }
+    val embedded = EmbeddedPost(
+        authorOdinId = author?.domainName,
+        caption = caption.ifBlank { null },
+        type = type,
+        channelId = channelId.ifBlank { null },
+        fileId = fileId.toString(),
+        globalTransitId = globalTransitId?.toString(),
+        permalink = permalink,
+        userDate = userDateMs.takeIf { it > 0L },
+        payloads = payloads.take(FeedProtocol.MaxEmbeddedPayloads).ifEmpty { null },
+        previewThumbnail = thumbJson,
+    )
+    return OdinSystemSerializer.json.encodeToString(EmbeddedPost.serializer(), embedded)
+}

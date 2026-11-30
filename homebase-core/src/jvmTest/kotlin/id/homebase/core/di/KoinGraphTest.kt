@@ -68,6 +68,7 @@ class KoinGraphTest {
                 definition<id.homebase.core.ui.screens.contactbook.ShareContactPickerViewModel>(kotlin.uuid.Uuid::class),
                 definition<id.homebase.core.ui.screens.contactbook.detail.ContactDetailViewModel>(androidx.lifecycle.SavedStateHandle::class),
                 definition<id.homebase.core.ui.screens.location.devices.FindDeviceViewModel>(kotlin.uuid.Uuid::class),
+                definition<id.homebase.core.ui.screens.feed.PostComposeViewModel>(androidx.lifecycle.SavedStateHandle::class),
                 definition<id.homebase.core.ui.screens.feed.PostDetailViewModel>(kotlin.uuid.Uuid::class),
                 definition<id.homebase.core.ui.screens.moments.MomentDetailViewModel>(kotlin.uuid.Uuid::class),
                 definition<id.homebase.core.ui.screens.contactbook.CreateCircleViewModel>(id.homebase.core.ui.screens.contactbook.CircleAccess::class),

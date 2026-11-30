@@ -39,6 +39,8 @@ object FeedProtocol {
 
     const val CommentMediaPayloadKey = "cmmnt_md"
 
+    const val MaxEmbeddedPayloads = 6
+
 
     /** Shared by every channel drive. */
     val ChannelDriveType: Uuid = Uuid.parse("8f448716-e34c-edf9-0141-45e043ca6612")

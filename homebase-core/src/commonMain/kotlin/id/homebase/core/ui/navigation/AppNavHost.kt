@@ -306,6 +306,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
 import id.homebase.core.ui.theme.NavigationIndicatorShape
+import id.homebase.core.feed.services.toEmbeddedPostJson
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isWeb
@@ -1202,7 +1203,11 @@ fun AppNavHost(
                                                 navController.navigate(Route.Following)
                                             },
                                             onNavigateToComposer = {
-                                                navController.navigate(Route.PostCompose)
+                                                navController.navigate(Route.PostCompose())
+                                            },
+                                            onRepost = { post ->
+                                                val json = post.toEmbeddedPostJson()
+                                                navController.navigate(Route.PostCompose(embeddedPostJson = json))
                                             },
                                             onAuthorClick = {
                                                 navController.navigateToIdentity(it.domainName)
