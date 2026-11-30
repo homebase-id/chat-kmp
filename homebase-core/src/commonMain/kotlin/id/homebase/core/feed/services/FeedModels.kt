@@ -112,6 +112,7 @@ data class PostCommentItem(
     val createdMs: Long,
     val fileId: Uuid,
     val driveId: Uuid,
+    val globalTransitId: Uuid?,
     val keyHeader: KeyHeader,
     /** Whether the server stores the file encrypted: its payloads then need [keyHeader] and their own IVs. */
     val isEncrypted: Boolean,
@@ -120,6 +121,8 @@ data class PostCommentItem(
     val versionTag: Uuid?,
     val reactionPreview: ReactionSummary?,
     val ownReactions: List<String>,
+    /** Non-null when the comment lives on another identity's drive (peer comment on a followed post). */
+    val driveOwnerOdinId: OdinId? = null,
 )
 
 // Returns null only when the file carries neither a uniqueId nor a globalTransitId. A failed [PostContent]
@@ -183,7 +186,10 @@ internal fun HomebaseFile.ownPrimaryMedia(content: PostContent): PayloadDescript
 
 // The parent post id is the file's groupId for a top-level comment; for a reply the groupId is the parent
 // comment id, exposed as [replyToId]. [topLevelPostId] is the post the surrounding query was scoped to.
-fun HomebaseFile.toCommentItem(topLevelPostId: Uuid): PostCommentItem? {
+fun HomebaseFile.toCommentItem(
+    topLevelPostId: Uuid,
+    driveOwnerOdinId: OdinId? = null,
+): PostCommentItem? {
     val appData = fileMetadata.appData
     val uniqueId = appData.uniqueId ?: return null
     val groupId = appData.groupId ?: return null
@@ -206,6 +212,7 @@ fun HomebaseFile.toCommentItem(topLevelPostId: Uuid): PostCommentItem? {
         createdMs = fileMetadata.created.milliseconds,
         fileId = fileId,
         driveId = driveId,
+        globalTransitId = fileMetadata.globalTransitId,
         keyHeader = keyHeader,
         isEncrypted = serverFileIsEncrypted,
         payloads = fileMetadata.payloads.orEmpty(),
@@ -213,6 +220,7 @@ fun HomebaseFile.toCommentItem(topLevelPostId: Uuid): PostCommentItem? {
         versionTag = fileMetadata.versionTag,
         reactionPreview = fileMetadata.reactionPreview,
         ownReactions = ownReactions,
+        driveOwnerOdinId = driveOwnerOdinId,
     )
 }
 

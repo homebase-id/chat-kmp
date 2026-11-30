@@ -334,6 +334,42 @@ class FeedModelsTest {
     }
 
     @Test
+    fun toCommentItem_peerComment_carriesDriveOwnerAndGlobalTransitId() {
+        val postId = Uuid.random()
+        val gtid = Uuid.random()
+        val author = OdinId("alice.homebase.id")
+        val item = file(
+            uniqueId = Uuid.random(),
+            globalTransitId = gtid,
+            groupId = postId,
+            fileType = FeedProtocol.CommentFileType,
+            content = OdinSystemSerializer.serialize(
+                PostCommentContent(version = FeedProtocol.CommentVersion, body = "photo comment")
+            ),
+        ).toCommentItem(topLevelPostId = postId, driveOwnerOdinId = author)
+
+        assertNotNull(item)
+        assertEquals(author, item.driveOwnerOdinId)
+        assertEquals(gtid, item.globalTransitId)
+    }
+
+    @Test
+    fun toCommentItem_ownComment_driveOwnerIsNull() {
+        val postId = Uuid.random()
+        val item = file(
+            uniqueId = Uuid.random(),
+            groupId = postId,
+            fileType = FeedProtocol.CommentFileType,
+            content = OdinSystemSerializer.serialize(
+                PostCommentContent(version = FeedProtocol.CommentVersion, body = "my comment")
+            ),
+        ).toCommentItem(topLevelPostId = postId)
+
+        assertNotNull(item)
+        assertNull(item.driveOwnerOdinId)
+    }
+
+    @Test
     fun decodeReactionEmoji_validReactionContent_returnsGlyph() {
         val raw = OdinSystemSerializer.serialize(ReactionContent(emoji = "🎉"))
         assertEquals("🎉", decodeReactionEmoji(raw))
