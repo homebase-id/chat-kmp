@@ -3,11 +3,11 @@ package id.homebase.chat.widget
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ButtonShapes
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.SizeTransform
@@ -862,11 +862,13 @@ private fun MediaQualityChoice(
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = stringResource(selected.label)
     Box {
-        ToggleButton(
-            checked = expanded,
-            onCheckedChange = { expanded = true },
-            shapes = shapes,
-            colors = sendOptionColors(),
+        Button(
+            onClick = { expanded = true },
+            shapes = ButtonShapes(shape = shapes.shape, pressedShape = shapes.pressedShape),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
             modifier = Modifier.heightIn(min = SEND_OPTION_HEIGHT).testTag("mediaQualityChip"),
         ) {
             Icon(
@@ -904,14 +906,6 @@ private val CLOSE_BAND = 72.dp
 
 private fun onlyTool(tools: EditorToolset): Boolean =
     listOf(tools.showCrop, tools.showDraw, tools.showSave).count { it } == 1
-
-@Composable
-private fun sendOptionColors() = ToggleButtonDefaults.colors(
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-)
 
 @Composable
 fun secondaryChromeEnter(): EnterTransition =

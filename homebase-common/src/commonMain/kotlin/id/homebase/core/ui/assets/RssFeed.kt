@@ -13,7 +13,6 @@ private const val RssPath = "M6.18 15.64a2.18 2.18 0 1 1 0 4.36a2.18 2.18 0 1 1 
 private const val RssOutline = "M4 5.19A14.81 14.81 0 0 1 18.81 20M4 10.85A9.15 9.15 0 0 1 13.15 20" +
     "M4.75 17.82a1.43 1.43 0 1 1 2.86 0a1.43 1.43 0 1 1 -2.86 0Z"
 
-/** Material's RSS glyph cropped to fill the same live area as the other tab icons. */
 private fun rss(name: String, pathData: String, filled: Boolean): ImageVector =
     ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 20f, viewportHeight = 20f).apply {
         group(translationX = -1.78f, translationY = -2.22f) {
@@ -25,6 +24,7 @@ private fun rss(name: String, pathData: String, filled: Boolean): ImageVector =
         }
     }.build()
 
+/** Material's RSS glyph cropped to fill the same live area as the other tab icons. */
 val HomebaseIcons.RssFeed: ImageVector
     get() = _RssFeed ?: rss("RssFeed", RssPath, filled = true).also { _RssFeed = it }
 

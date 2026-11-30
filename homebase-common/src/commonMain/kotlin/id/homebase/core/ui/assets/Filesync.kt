@@ -9,10 +9,10 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/** The Filesync logo in one colour: a cloud with the Homebase dot, the desktop app's `menu-bar.svg` cropped to an icon's live area. */
 private fun filesync(name: String, body: ImageVector.Builder.() -> Unit): ImageVector =
     ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 80f, viewportHeight = 80f).apply(body).build()
 
+/** The Filesync logo in one colour: a cloud with the Homebase dot, the desktop app's `menu-bar.svg` cropped to an icon's live area. */
 val HomebaseIcons.Filesync: ImageVector
     get() = _Filesync ?: filesync("Filesync") {
         path(fill = SolidColor(Color.Black)) {
@@ -29,8 +29,7 @@ val HomebaseIcons.Filesync: ImageVector
         path(fill = SolidColor(Color.Black)) { circle(63.925f, 20.175f, 9.075f) }
     }.also { _Filesync = it }
 
-// The filled cloud's silhouette, drawn 3 inside it so a 6 stroke ends where the filled one does; the dot's
-// thinner ring keeps a hole at 24 dp.
+// Inset 3 so a 6 stroke ends on the filled silhouette; the dot's thinner ring keeps a hole at 24 dp.
 private const val CloudOutline = "M18.55 65.85A8.55 8.55 0 0 1 13.77 50.21A8.55 8.55 0 0 1 24.92 39.42A13.5 13.5 0 1 1 51.51 43.8" +
     "A6.9 6.9 0 0 1 57.71 53.81A8.55 8.55 0 0 1 49.9 65.85L18.55 65.85Z"
 
