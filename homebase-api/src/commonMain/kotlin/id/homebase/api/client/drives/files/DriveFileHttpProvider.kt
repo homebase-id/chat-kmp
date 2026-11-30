@@ -537,42 +537,11 @@ public class DriveFileHttpProvider(
 
             val key = keyHeader.aesKey
 
-            val (iv, cipher) = run {
-                val padding = ByteArray(16) { 16 }
-
-                val encryptedPadding =
-                    AesCbc.encrypt(
-                        padding,
-                        key,
-                        iv = responseBytes.copyOfRange(
-                            responseBytes.size - 16,
-                            responseBytes.size
-                        )
-                    ).copyOfRange(0, 16)
-
-                if (chunkStart == 0) {
-                    // First block
-                    Pair(
-                        keyHeader.iv,
-                        mergeByteArrays(
-                            listOf(responseBytes, encryptedPadding)
-                        )
-                    )
-                } else {
-                    // Middle blocks
-                    Pair(
-                        responseBytes.copyOfRange(0, 16),
-                        mergeByteArrays(
-                            listOf(
-                                responseBytes.copyOfRange(16, responseBytes.size),
-                                encryptedPadding
-                            )
-                        )
-                    )
-                }
-            }
-
-            val decryptedBytes = AesCbc.decrypt(cipher, key, iv)
+            require(responseBytes.size >= 16) { "An encrypted range holds at least one block" }
+            val (iv, blocks) =
+                if (chunkStart == 0) keyHeader.iv to responseBytes
+                else responseBytes.copyOfRange(0, 16) to responseBytes.copyOfRange(16, responseBytes.size)
+            val decryptedBytes = AesCbc.decryptBlocks(blocks, key, iv)
 
             // Match TS behavior:
             // decryptedBytes.slice(startOffset ? startOffset - 16 : 0)
@@ -587,26 +556,6 @@ public class DriveFileHttpProvider(
         }
     }
 
-
-    fun mergeByteArrays(chunks: List<ByteArray>): ByteArray {
-        var size = 0
-        for (chunk in chunks) {
-            size += chunk.size
-        }
-
-        val merged = ByteArray(size)
-        var offset = 0
-
-        for (chunk in chunks) {
-            chunk.copyInto(
-                destination = merged,
-                destinationOffset = offset
-            )
-            offset += chunk.size
-        }
-
-        return merged
-    }
 
     private suspend fun decryptUsingKeyHeader(
         encryptedBytes: ByteArray,
