@@ -1092,6 +1092,22 @@ class CallControllerTest {
         assertEquals(candidates(1, from = 20) + batch.map { it.candidate }, b.engines.single().addedIce)
     }
 
+    @Test
+    fun hangupWaitsForInFlightIcePostBeforeGoingOut() = runTest {
+        val (net, a, b) = calleeSendingIceSlowly()
+        advanceTimeBy(1_001)
+        assertEquals(CallPhase.Connected, b.phase)
+
+        b.controller.hangup()
+        advanceTimeBy(10_000)
+
+        assertEquals(CallPhase.Ended(CallEndReason.Hangup(remote = false)), b.phase)
+        val samSignals = net.sent.filter { it.from == sam }.map { it.signal }
+        val lastIceIndex = samSignals.indexOfLast { it is CallSignal.Ice }
+        val hangupIndex = samSignals.indexOfFirst { it is CallSignal.Hangup }
+        assertTrue(hangupIndex > lastIceIndex, "hangup at $hangupIndex must follow last ICE at $lastIceIndex")
+    }
+
     @Serializable private data class OldIce(val callId: String, val candidate: String, val sdpMid: String? = null, val sdpMLineIndex: Int? = null)
 
     @Serializable private data class OldAnswer(val callId: String, val sdp: String)
