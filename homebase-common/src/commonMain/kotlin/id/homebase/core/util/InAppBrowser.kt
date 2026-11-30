@@ -14,5 +14,6 @@ package id.homebase.core.util
  * - Desktop/web: the system browser / a new tab — separate windows, so the app stays reachable.
  */
 expect object InAppBrowser {
-    fun open(url: String)
+    /** [onError] runs, on every platform, when nothing could be opened; the failure is never thrown. */
+    fun open(url: String, onError: (Throwable) -> Unit = {})
 }

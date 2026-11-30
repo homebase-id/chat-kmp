@@ -92,7 +92,6 @@ import id.homebase.core.HomebaseConstants
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.api.common.OdinId
-import id.homebase.core.util.InAppBrowser
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.horizontalResizeCursor
 import id.homebase.core.util.showSaveFailed
@@ -334,7 +333,7 @@ fun ConversationListScreen(
 
                 is ConversationListUiEvent.OpenUrl -> fileSystemHandler.openUrl(event.url)
 
-                is ConversationListUiEvent.OpenInAppBrowser -> InAppBrowser.open(event.url)
+                is ConversationListUiEvent.OpenInAppBrowser -> fileSystemHandler.openPreparedUrlInApp(null, event.url)
 
                 is ConversationListUiEvent.OpenSendConnectionRequestDialog ->
                     onOpenConnectRequest(event.odinId)
