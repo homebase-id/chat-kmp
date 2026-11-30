@@ -21,6 +21,7 @@ data class FilesyncTrashUiState(
     val isLoading: Boolean = true,
     val loadFailed: Boolean = false,
     val items: List<FilesyncTrashItem> = emptyList(),
+    val emptying: FilesyncTotals = FilesyncTotals(),
     val folderNames: Map<Uuid, String> = emptyMap(),
     val selection: FilesyncSelection = FilesyncSelection(),
     val busy: Boolean = false,
@@ -94,11 +95,13 @@ class FilesyncTrashViewModel(
                 val trash = FilesyncTrash(repository.listDeleted())
                 val items = trash.items()
                 val names = repository.folderNames(items.map { it.node.parentId }.toSet(), trash.all.nodes)
+                val emptying = trash.emptying()
                 shown = trash
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
                         items = items,
+                        emptying = emptying,
                         folderNames = names,
                         selection = state.selection.keptIn(items.map { it.node.nodeId }),
                     )

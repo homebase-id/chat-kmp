@@ -77,7 +77,7 @@ import id.homebase.resources.vault_label
 import id.homebase.resources.webdrop_home_subtitle
 import id.homebase.resources.webdrop_label
 import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material.icons.outlined.PhotoLibrary
+import id.homebase.core.ui.assets.PhotosOutlined
 import id.homebase.resources.filesync_label
 import id.homebase.resources.photobase_home_subtitle
 import id.homebase.resources.photobase_label
@@ -93,7 +93,7 @@ fun HomeScreen(
     onNavigateToVault: () -> Unit,
     onNavigateToWebDrop: () -> Unit,
     onNavigateToFilesync: () -> Unit,
-    onNavigateToPhotobase: (() -> Unit)?,
+    onNavigateToPhotobase: () -> Unit,
     onNavigateToMoments: () -> Unit,
     onNavigateToLocation: () -> Unit,
     onNavigateToContacts: () -> Unit,
@@ -173,7 +173,7 @@ fun HomeUi(
     onNavigateToVault: () -> Unit = {},
     onNavigateToWebDrop: () -> Unit = {},
     onNavigateToFilesync: () -> Unit = {},
-    onNavigateToPhotobase: (() -> Unit)? = null,
+    onNavigateToPhotobase: () -> Unit = {},
     onNavigateToMoments: () -> Unit = {},
     onNavigateToLocation: () -> Unit = {},
     onNavigateToContacts: () -> Unit = {},
@@ -232,16 +232,14 @@ fun HomeUi(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            onNavigateToPhotobase?.let { onClick ->
-                FeatureCard(
-                    icon = Icons.Outlined.PhotoLibrary,
-                    label = stringResource(MR.string.photobase_label),
-                    subtitle = stringResource(MR.string.photobase_home_subtitle),
-                    onClick = onClick,
-                )
+            FeatureCard(
+                icon = HomebaseIcons.PhotosOutlined,
+                label = stringResource(MR.string.photobase_label),
+                subtitle = stringResource(MR.string.photobase_home_subtitle),
+                onClick = onNavigateToPhotobase,
+            )
 
-                Spacer(modifier = Modifier.height(12.dp))
-            }
+            Spacer(modifier = Modifier.height(12.dp))
 
             FeatureCard(
                 icon = HomebaseIcons.RssFeed,

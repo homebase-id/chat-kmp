@@ -6,6 +6,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import id.homebase.api.video.videoAccess
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.navigationevent.NavigationEventInput
+import id.homebase.chat.widget.video.toVideoData
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -535,10 +537,7 @@ class ViewOnceViewerTest {
         )
         val overlay = server.viewer(kind = ViewOnceDescriptor.KIND_VIDEO)
         val overlayData = overlay.copy(payload = overlay.payload.copy(descriptorContent = stub)).videoPlayerData()
-        val video = id.homebase.api.video.VideoPlayerData(
-            overlayData.fileId, overlayData.driveId, overlayData.payloadKey, overlayData.keyHeader,
-            overlayData.payload.descriptorContent, overlayData.remoteOdinId, overlayData.globalTransitId, overlayData.scratchSub,
-        )
+        val video = overlayData.toVideoData()
         val fileOps = object : id.homebase.api.file.FileOperationsProvider {
             override fun getCacheDirectory() = server.tempDir
             override fun openFileInput(path: String): io.ktor.client.request.forms.InputProvider = error("disk read")
@@ -551,7 +550,7 @@ class ViewOnceViewerTest {
         }
 
         server.loader.begin(server.fileId)
-        val content = id.homebase.api.video.resolveVideoContent(video, server.provider, fileOps = fileOps)
+        val content = id.homebase.api.video.resolveVideoContent(video, server.payloadReader.videoAccess(video.location), fileOps = fileOps)
 
         val mp4 = kotlin.test.assertIs<id.homebase.api.video.VideoContent.Mp4File>(content)
         val viewOnceDir = java.io.File(server.tempDir, "hb-scratch/view-once")

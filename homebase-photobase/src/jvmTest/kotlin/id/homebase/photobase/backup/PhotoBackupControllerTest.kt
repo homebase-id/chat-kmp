@@ -136,7 +136,7 @@ class PhotoBackupControllerTest {
             ),
         )
         settingsStore = store
-        return PhotoBackupController(run, store, push, configFile, results, triggers, scope)
+        return PhotoBackupController(run, store, push, configFile, results, triggers, scope, testScheduler.timeSource)
     }
 
     private fun testCredentials() = ApiCredentials.create(OdinId("frodo.test"), "token", SecureByteArray(ByteArray(16) { 1 }))
@@ -207,6 +207,31 @@ class PhotoBackupControllerTest {
         val controller = controller()
 
         assertEquals(0, scheduleChecksDuring(controller, BackupTrigger.Periodic))
+    }
+
+    @Test
+    fun theFirstOpeningWaitsBeforeItsRunEvenWhenSignInRestartsItAndLaterReturnsDoNot() = runTest {
+        val controller = controller()
+        enable(controller)
+        val scans = { source.checkpointsSeen.size }
+        val before = scans()
+
+        controller.onAppForeground(runAfter = 10.seconds)
+        runCurrent()
+        controller.onPostAuthenticated()
+        advanceTimeBy(5.seconds)
+        runCurrent()
+        assertEquals(before, scans(), "a sign-in during the wait must not start the run early")
+
+        advanceTimeBy(6.seconds)
+        runCurrent()
+        val afterFirst = scans()
+        assertTrue(afterFirst > before, "the run starts once the wait is over")
+
+        controller.onAppBackground()
+        controller.onAppForeground(runAfter = 10.seconds)
+        runCurrent()
+        assertTrue(scans() > afterFirst, "coming back later doesn't wait")
     }
 
     @Test

@@ -45,7 +45,8 @@ the same PR, or as a linked issue when it's too big to hold the fix back.
 
 **Performance.** Before measuring or optimising anything (cold start, opening conversations,
 sending, DB queries, indexes), read [`OPTIMIZE.md`](OPTIMIZE.md): how to run the DB benchmark,
-the baselines, and what has already been tried. Record new results and failed ideas there.
+the baselines, and what has already been tried. Record new results and failed ideas there. The Photos
+database (gallery days, shelves, albums) has its own: [`PHOTOS_OPTIMIZE.md`](PHOTOS_OPTIMIZE.md).
 
 **Images and thumbnails.** Before changing how images are sized, scaled, encoded, picked for
 display or stripped of metadata, read [`THUMBNAILS.md`](THUMBNAILS.md): the settings, the size
@@ -351,7 +352,8 @@ comments. A PR that changes none skips both passes, and its description says so 
 ## Issues
 
 Read [`ISSUES.md`](ISSUES.md) before working on an issue or filing one: how to read one, what to write
-on screen, how to stay with the problem, how its PR starts, and how to file one.
+on screen, how to weigh the options before following the fix an issue prescribes, how to stay with the
+problem, how its PR starts, and how to file one.
 
 ## Opening a PR
 
@@ -402,6 +404,10 @@ instead — a self-explaining name beats any comment. Put the reasoning in the P
 description, not the source.
 
 ## UI & Design Quality
+
+Before writing a button, form or screen that starts work, or an operation that names a recipient, read
+[`UI_BEHAVIORS.md`](UI_BEHAVIORS.md): how a screen shows work in progress, blocks a second start, reports
+the outcome, handles a recipient who is still pending, and says why an operation failed.
 
 All UI code must follow **Material 3** guidelines and the **kmp-compose-multiplatform** skill. Before
 writing or modifying any screen/composable, verify:
@@ -474,28 +480,11 @@ visibility, optional biometric gate), follow the recipe in
 routing, `AppNavHost` wiring, `AuthConnectionCoordinator` drive subscription, DI, and the
 expect/actual biometric layer.
 
-## Phone numbers & email addresses in the UI
+## Special fields
 
-Any UI that captures a phone number or email — primary slot, additional/extra slots, add
-flows, anywhere — must enforce the canonical format. Don't drop a raw `OutlinedTextField`
-in for these.
-
-- **Phone numbers** are stored as **E.164** (`+14155550123`). Capture them with
-  `PhoneNumberField` (`…/contactbook/components/PhoneNumberField.kt`) — a country-code
-  selector + national-number field that emits a normalized E.164 string (or `""` when
-  blank). The user never types the `+` or country code. Never persist a hand-typed national
-  string. The control is stateful (it seeds its country/national once and then owns them),
-  so render lists of them under a **stable `key(id)`**, not the list index — index-keying
-  shuffles a row's seeded state when a sibling above it is removed. See the keyed
-  `DraftPhone` rows in `ContactEditSheet.kt`.
-- **Email addresses** must be validated before they can be saved.
-- Use `ContactFieldValidation` (`…/contactbook/ContactFieldValidation.kt`) as the single
-  source of truth: `isValidPhone` (E.164), `isValidEmail`, `normalizePhone`. Validators
-  treat blank as valid (fields are optional); the empty-vs-required decision is the caller's.
-- **Legacy data may not be E.164.** Show it (seed it into `PhoneNumberField`, render it in
-  the email field) and flag it with the field's `isError` + `errorText`, but **block Save
-  until it's corrected** — gate the Save button on every phone/email being valid, primary
-  *and* additional. Error strings: `contactbook_error_phone`, `contactbook_error_email`.
+Before writing a field, picker or viewer for a Homebase ID, phone number, email, time zone,
+emoji, person, avatar, image, video, timestamp or sign-in, read [`SPECIAL_FIELDS.md`](SPECIAL_FIELDS.md):
+each has a shared component, and a raw `OutlinedTextField` or `openUri` gets it wrong.
 
 ## Adding a New Typed Message Kind
 

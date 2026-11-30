@@ -1711,7 +1711,9 @@ private fun MomentDetailContent(
                             payload = payload,
                             fileId = moment.fileId,
                             driveId = moment.driveId,
+                            peer = null,
                             keyHeader = moment.keyHeader,
+                            isEncrypted = moment.isEncrypted,
                             previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb()
                                 ?: moment.previewThumbnail,
                             isUploading = false,
@@ -1741,6 +1743,7 @@ private fun MomentDetailContent(
                             payload = payload,
                             fileId = moment.fileId,
                             driveId = moment.driveId,
+                            peer = null,
                             previewThumbnail = moment.previewThumbnail,
                             keyHeader = moment.keyHeader,
                             isEncrypted = moment.isEncrypted,

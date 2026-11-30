@@ -17,7 +17,6 @@ import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.youauth.DrivePermission
-import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
@@ -53,7 +52,6 @@ class AuthConnectionCoordinator(
     private val eventBus: EventBus,
     private val databaseManager: DatabaseManager,
     private val driveRegistry: DriveRegistry,
-    private val securityContextProvider: SecurityContextProvider,
     private val peerWebSocketManager: PeerWebSocketManager,
     // Lifetime of every per-identity object in the graph. Opened on the authenticated
     // transition below, closed on logout — so signing out destroys that state rather than
@@ -97,6 +95,7 @@ class AuthConnectionCoordinator(
             }
         }
     )
+    @Volatile
     private var wsClient: OdinWebSocketClient? = null
 
     private val wsHolds = WebSocketHolds()
@@ -284,14 +283,8 @@ class AuthConnectionCoordinator(
                 // Resolve the cross-device registry from the local index and never block on
                 // the server here — everything below (WS connect, profile load) used to queue
                 // behind that round-trip on every login, warm restores included.
-                // [scheduleRegistryReconcile] does the server half afterwards; whoever needs
-                // the authoritative set waits for it via [awaitRegistryReconcile].
-                //
-                // Do NOT reintroduce a `headless`-style condition here to decide whether to
-                // block: on Android `headless` is true for an ordinary launcher launch too
-                // (startsHeadless = supportsBackgroundWake) and is only corrected by
-                // promoteToForeground() a few hundred ms later, so it cannot tell a
-                // background wake from a user-visible cold start at this point.
+                // [scheduleRegistryReconcile] does the server half afterwards, on a foreground start
+                // only (promoteToForeground replays it for a launch that began headless).
                 // Unconditional: BG sync's syncAll() needs the drive list.
                 val initialDrives = driveRegistry.bootstrap(deferServerReconcile = true)
                 // Resolve which optional drives this app token can actually READ before mounting
@@ -309,7 +302,7 @@ class AuthConnectionCoordinator(
                 // grantedDriveIds is null) and reconcile in the background — see
                 // [scheduleGrantReconcile], kicked after connect(). The rare "in registry but grant
                 // revoked" drive is pruned then (and is also self-healed reactively by the DriveSync
-                // 403 unmount + the WS unauthorizedDriveIds drop).
+                // 403 unmount + the WS excludedDriveIds drop).
 
                 // Pre-mount the granted optional drives so they're in driveSyncs when
                 // onConnected fires start() + syncAll(). mountDrive() defers the network kick
@@ -327,10 +320,10 @@ class AuthConnectionCoordinator(
                 lastAuthenticatedDrives = initialDrives
 
                 if (headless) {
-                    // Still kick the reconcile: a background wake's syncAll() may be the only
-                    // pass a drive activated on another device gets, and BackgroundSyncOrchestrator
-                    // awaits this job before syncing.
-                    scheduleRegistryReconcile(initialDrives)
+                    // A call answered from a headset/watch holds the WS in a push-woken process that never gets a UI.
+                    if (wsHolds.held) connect(extraDrives = initialDrives)
+                    // No registry fetch on a background wake: a drive activated on another device is found on the
+                    // next foreground start (promoteToForeground reconciles).
                     Logger.i(tag = "AuthLifecycle") {
                         "AuthCC: Authenticated branch — mode=headless " +
                             "deferred=[onPostAuthenticated, connect, driveRegistry.start, loadProfile]"
@@ -669,7 +662,11 @@ class AuthConnectionCoordinator(
         // foreground transition before applyWsHold reconnects).
         wsClient?.isInForeground = foreground
         // #1108: close the WS when backgrounded on a push-capable platform; reconnect on foreground.
-        scope.launch { applyWsHold() }
+        scope.launch {
+            applyWsHold()
+            // After the hold settles: a reconnect's syncAll covers the drives; a WebSocket kept open (desktop, web) doesn't.
+            if (foreground && isOnline.value) driveSyncManager.syncAllFailed()
+        }
     }
 
     /** Keeps the notify WS up while backgrounded on a push-capable platform; held until every reason is released. */
@@ -690,7 +687,7 @@ class AuthConnectionCoordinator(
      */
     private suspend fun applyWsHold() {
         wsLifecycleMutex.withLock {
-            val authResolved = lastAuthenticatedDrives != null && !headless
+            val authResolved = wsAuthResolved(lastAuthenticatedDrives != null, headless, wsHolds.held)
             when (wsHoldDecision(currentForeground, backgroundSyncViaPush, wsClient != null, authResolved, wsHolds.held)) {
                 // Rebuild a WS we tore down for background. connect()'s own wsClient != null guard
                 // makes a redundant call a no-op.
@@ -812,13 +809,14 @@ class AuthConnectionCoordinator(
      *
      * Intended for user-initiated removals and for the Chat-drive observer's unmount
      * callback (which passes `persist = false` because the change originated elsewhere).
-     * The 403/PermissionDenied auto-unmount in [DriveSyncManager] bypasses this path on
-     * purpose — re-subscribing would just get rejected again, and we do NOT want to
-     * propagate a permission-denied condition as a registry list mutation to other devices.
+     * The 403/PermissionDenied auto-unmount goes straight to [DriveSyncManager.denyDrive],
+     * bypassing this path on purpose — re-subscribing would just get rejected again, and we do NOT
+     * want to propagate a permission-denied condition as a registry list mutation to other devices.
+     * [denied] is for the grant check's prune: recorded like a 403, so a grant given back mounts it again.
      */
-    suspend fun unmountDrive(driveId: Uuid, persist: Boolean = true) {
+    suspend fun unmountDrive(driveId: Uuid, persist: Boolean = true, denied: Boolean = false) {
         if (persist) driveRegistry.removeDrive(driveId)
-        driveSyncManager.unmountDrive(driveId)
+        if (denied) driveSyncManager.denyDrive(driveId) else driveSyncManager.unmountDrive(driveId)
         val peer = peerOwnersMutex.withLock { peerDriveOwners.remove(driveId) }
         if (peer != null) {
             // Peer drive: tear down its per-owner websocket rather than reconnecting the own-host one.
@@ -891,7 +889,7 @@ class AuthConnectionCoordinator(
      * (#1079). On failure it leaves the set null (prune nothing — degrade to the local registry).
      */
     private suspend fun refreshGrantedDriveIds() {
-        val ctx = securityContextProvider.getSecurityContext()
+        val ctx = ZkKeyStore.reread()
         if (ctx == null) {
             Logger.w(tag = "AuthLifecycle") {
                 "AuthCC: security context unavailable — drive-grant filter disabled this cycle"
@@ -899,12 +897,6 @@ class AuthConnectionCoordinator(
             grantedDriveIds = null
             return
         }
-        val readableBefore = ZkKeyStore.zeroKnowledgeDrives.value - ZkKeyStore.lockedDrives.value
-        ZkKeyStore.openDriveKeys(ctx)
-        // A key that just arrived opens files the server hid from this token or the sync couldn't
-        // read, and the cursor is already past them.
-        (ZkKeyStore.zeroKnowledgeDrives.value - ZkKeyStore.lockedDrives.value - readableBefore)
-            .forEach { driveSyncManager.resyncDrive(it) }
         val readable = ctx.permissionContext.permissionGroups
             .flatMap { it.driveGrants ?: emptyList() }
             .filter { (it.permissionedDrive.permission.sumOf { p -> p.value } and DrivePermission.Read.value) != 0 }
@@ -914,11 +906,11 @@ class AuthConnectionCoordinator(
     }
 
     /**
-     * Resolve read grants in the background and prune any *live* optional drive we've lost the
-     * grant for. Never gates startup. Cancel-and-relaunch so a foreground reopen after a
-     * dead-network cold start retries with a fresh fetch. Pruning uses [unmountDrive] with
-     * `persist = false` — it stops DriveSync + rebuilds the WS subscription filtered, but leaves the
-     * persisted DriveRegistry intact (the drive re-mounts on a later startup if the grant returns).
+     * Resolve read grants in the background, prune any *live* optional drive we've lost the grant for,
+     * and mount again a drive a 403 took down this session once its grant is back (run at sign-in, on the
+     * first foreground and on the return from the owner console). Never gates startup. Cancel-and-relaunch so
+     * a foreground reopen after a dead-network cold start retries with a fresh fetch. Both use
+     * `persist = false`: the persisted DriveRegistry stays as it is.
      */
     private fun scheduleGrantReconcile() {
         grantReconcileJob?.cancel()
@@ -926,12 +918,23 @@ class AuthConnectionCoordinator(
             refreshGrantedDriveIds()
             val granted = grantedDriveIds ?: return@launch // grants unknown → prune nothing
             val mandatory = mandatorySyncDrives.mapTo(HashSet()) { it.drive.alias }
-            val toPrune = drivesToPrune(driveSyncManager.driveStatuses.value.keys, mandatory, granted)
+            val active = driveSyncManager.driveStatuses.value.keys
+            val toPrune = drivesToPrune(active, mandatory, granted)
             for (driveId in toPrune) {
                 Logger.w(tag = "AuthLifecycle") {
                     "AuthCC: read grant revoked — pruning drive $driveId from the live session"
                 }
-                unmountDrive(driveId, persist = false)
+                unmountDrive(driveId, persist = false, denied = true)
+            }
+            // A drive a 403 took down comes back once its grant does, as from the extend-permissions dialog.
+            for ((driveId, label) in deniedNowGranted(driveSyncManager.deniedDrives.value, granted)) {
+                Logger.i(tag = "AuthLifecycle") { "AuthCC: read grant back — mounting $label ($driveId) again" }
+                // Not mountDrive(): the grants were just read, and its own read would outlive this job.
+                if (driveSyncManager.mountDrive(driveId, label, onlyIfDenied = true)) refreshWsSubscription.trigger()
+            }
+            // The socket leaves out a drive its handshake refused until a new socket starts, mounted or not.
+            if (wsClient?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
+                refreshWsSubscription.trigger()
             }
         }
     }
@@ -942,9 +945,7 @@ class AuthConnectionCoordinator(
      * device. Uses the same `persist = false` path as the cross-device registry observer,
      * so a discovery here is indistinguishable downstream from one the chat-drive sync made.
      *
-     * Discovered drives are appended to [lastAuthenticatedDrives] because
-     * [promoteToForeground] replays `connect()` from it — without that, a drive found during
-     * a headless wake would be mounted but missing from the WebSocket subscription.
+     * Foreground starts only: a background wake leaves it to the next one.
      *
      * Cancelled in [disconnect] so a reconcile still in flight at logout can't mount drives
      * into a dead session.
@@ -961,14 +962,8 @@ class AuthConnectionCoordinator(
     }
 
     /**
-     * Wait for the in-flight [scheduleRegistryReconcile] to finish, so a caller that genuinely
-     * needs the server-authoritative drive set gets it.
-     *
-     * This is the seam that replaced blocking the whole connect sequence on the registry fetch.
-     * The distinction "is a user waiting on this?" cannot be made inside [onAuthStateChanged] —
-     * on Android [headless] is true for an ordinary launcher launch as well as an FCM wake, and
-     * is only corrected once [promoteToForeground] runs. The one component that knows
-     * unambiguously is the background sync itself, so it asks rather than being told.
+     * Wait for an in-flight [scheduleRegistryReconcile] to finish, so a sync sees a drive activated on another
+     * device. Only a foreground start reconciles: on a background wake there is nothing to wait for.
      */
     suspend fun awaitRegistryReconcile() {
         registryReconcileJob?.join()
@@ -1053,6 +1048,10 @@ internal fun normalizeDriveId(driveId: String): String = driveId.lowercase().rep
 internal fun drivesToPrune(active: Set<Uuid>, mandatory: Set<Uuid>, granted: Set<String>): List<Uuid> =
     active.filter { it !in mandatory && normalizeDriveId(it.toString()) !in granted }
 
+/** The drives a 403 took down ([denied], by id with their labels) whose read grant is back. */
+internal fun deniedNowGranted(denied: Map<Uuid, String>, granted: Set<String>): Map<Uuid, String> =
+    denied.filterKeys { normalizeDriveId(it.toString()) in granted }
+
 /**
  * Whether the notify WebSocket should be kept connected (#1108). Keep it while [foreground]; and on
  * platforms WITHOUT a push fallback ([backgroundSyncViaPush] == false, i.e. Desktop/Web) keep it
@@ -1061,6 +1060,10 @@ internal fun drivesToPrune(active: Set<Uuid>, mandatory: Set<Uuid>, granted: Set
  */
 internal fun shouldKeepWebSocketConnected(foreground: Boolean, backgroundSyncViaPush: Boolean, held: Boolean = false): Boolean =
     foreground || !backgroundSyncViaPush || held
+
+/** A held WS (an active call) is a legitimate reason to connect while headless: no UI will ever promote the process. */
+internal fun wsAuthResolved(drivesResolved: Boolean, headless: Boolean, held: Boolean): Boolean =
+    drivesResolved && (!headless || held)
 
 internal enum class WsHoldAction { CONNECT, PARK, NONE }
 

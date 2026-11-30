@@ -40,4 +40,16 @@
         <item quantity="one">%1$d ulæst e-mail</item>
         <item quantity="other">%1$d ulæste e-mails</item>
     </plurals>
+    <plurals name="filesync_file_count">
+        <item quantity="one">%1$d fil</item>
+        <item quantity="other">%1$d filer</item>
+    </plurals>
+    <plurals name="drop_files_count">
+        <item quantity="one">%1$d fil</item>
+        <item quantity="other">%1$d filer</item>
+    </plurals>
+    <plurals name="drop_images_count">
+        <item quantity="one">%1$d billede</item>
+        <item quantity="other">%1$d billeder</item>
+    </plurals>
 </resources>

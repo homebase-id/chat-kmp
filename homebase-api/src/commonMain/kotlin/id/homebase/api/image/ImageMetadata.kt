@@ -33,6 +33,7 @@ data class ImageMetadata(
     val pixelHeight: Int? = null,
     val cameraMake: String? = null,
     val cameraModel: String? = null,
+    val lensModel: String? = null,
 ) {
     val location: MediaLocation?
         get() = if (latitude != null && longitude != null) MediaLocation(latitude, longitude, altitudeMeters) else null

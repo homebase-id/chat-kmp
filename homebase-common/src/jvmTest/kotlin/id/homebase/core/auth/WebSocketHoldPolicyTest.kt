@@ -52,6 +52,21 @@ class WebSocketHoldPolicyTest {
     }
 
     @Test
+    fun headlessProcessWithCallHoldConnectsTheWs() {
+        val authResolved = wsAuthResolved(drivesResolved = true, headless = true, held = true)
+        assertEquals(
+            WsHoldAction.CONNECT,
+            wsHoldDecision(foreground = false, backgroundSyncViaPush = true, wsPresent = false, authResolved = authResolved, held = true),
+        )
+    }
+
+    @Test
+    fun headlessProcessWithoutHoldStaysUnresolved() {
+        assertEquals(false, wsAuthResolved(drivesResolved = true, headless = true, held = false))
+        assertEquals(false, wsAuthResolved(drivesResolved = false, headless = true, held = true))
+    }
+
+    @Test
     fun doesNotConnectBeforeAuthResolves() {
         // The Authenticated branch owns the initial connect; applyWsHold must not race it in.
         assertEquals(

@@ -1,5 +1,6 @@
 package id.homebase.api.client.contacts
 
+import id.homebase.api.TestTempDirs
 import id.homebase.api.client.profile.FakeFileOperationsProvider
 import id.homebase.api.client.profile.PublicProfileProviderCached
 import id.homebase.api.common.OdinId
@@ -45,7 +46,7 @@ class AvatarInvalidationTest {
         ),
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         fileOperationsProvider = FakeFileOperationsProvider(
-            Files.createTempDirectory("hb-avatar-invalidation-test").toString()
+            TestTempDirs.create("hb-avatar-invalidation-test")
         ),
     )
 
@@ -153,14 +154,14 @@ class AvatarInvalidationTest {
     private fun avatarGateway() = ContactInfoGateway(
         contactRepository = { emptyContactRepository() },
         publicProfiles = provider,
-        driveFiles = unusedDriveFiles(),
+        payloadReader = unusedPayloadReader(),
         contactHeaders = { _, _ -> null },
     )
 
     private fun throwingGateway() = ContactInfoGateway(
         contactRepository = { throw RepositoryReached() },
         publicProfiles = provider,
-        driveFiles = unusedDriveFiles(),
+        payloadReader = unusedPayloadReader(),
         contactHeaders = { _, _ -> null },
     )
 

@@ -30,6 +30,7 @@ import id.homebase.api.sync.database.OdinDatabase
 import id.homebase.api.sync.database.Outbox
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.OutboxUploader
+import id.homebase.chat.TestTempDirs
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.LocalLastReadUpdater
@@ -38,6 +39,7 @@ import id.homebase.chat.services.convo.FakeIntroductionSender
 import id.homebase.chat.services.convo.FakePayloadBundleEncryptor
 import id.homebase.chat.services.convo.FakeStatusMessageSender
 import id.homebase.chat.services.outbox.OptimisticWriter
+import id.homebase.chat.testPayloadReader
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -180,6 +182,8 @@ class ChatMessageActionServiceTestFixture(
             NoopFileOperationsProvider(),
         )
         val fileProvider = DriveFileProvider(httpClient, credentialsManager, driveCache)
+        val readerFileOps = NoopFileOperationsProvider()
+        val payloadReader = testPayloadReader(httpClient, credentialsManager, driveCache, readerFileOps, own = fileProvider)
         val reactionProvider = DriveFileGroupReactionProvider(httpClient, credentialsManager)
 
         // captureHttp=true wires the REAL DriveOutboxUploader so we exercise the
@@ -248,8 +252,8 @@ class ChatMessageActionServiceTestFixture(
             messageLookup = messageLookup,
             reactionProvider = reactionProvider,
             credentialsManager = credentialsManager,
-            fileProvider = fileProvider,
-            payloadDownloadService = PayloadDownloadService(fileProvider, NoopFileOperationsProvider()),
+            payloadReader = payloadReader,
+            payloadDownloadService = PayloadDownloadService(payloadReader, readerFileOps),
             dbm = dbm,
             outboxSync = outboxSync,
             optimisticWriter = optimisticWriter,
@@ -562,7 +566,7 @@ class ChatMessageActionServiceTestFixture(
  */
 internal class NoopFileOperationsProvider : FileOperationsProvider {
     private val uniqueCacheDir: String =
-        java.nio.file.Files.createTempDirectory("hb-chat-test-cache").toString()
+        TestTempDirs.create("hb-chat-test-cache")
     private fun nope(): Nothing =
         error("NoopFileOperationsProvider: no file IO expected in markAsReadByFiles tests")
     override fun openFileInput(path: String) = nope()

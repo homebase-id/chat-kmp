@@ -106,6 +106,7 @@ fun FeedTimelineScreen(
     onNavigateToDetail: (Uuid) -> Unit,
     onNavigateToFollowing: () -> Unit,
     onNavigateToComposer: () -> Unit,
+    onRepost: (FeedPostItem) -> Unit,
     onAuthorClick: (OdinId) -> Unit,
     onFullScreenMediaChanged: (Boolean) -> Unit = {},
     scrollToTop: Boolean = false,
@@ -126,6 +127,9 @@ fun FeedTimelineScreen(
     // Kept past dismissal: posting a comment is fire-and-forget on a VM that outlives the sheet, so a rejection
     // can land with the sheet already gone and its own collector dead.
     var lastCommentsPostId by remember { mutableStateOf<Uuid?>(null) }
+    // Pre-opened popup for the report flow: opened synchronously in the click handler so Safari's
+    // popup blocker accepts it, navigated once the ViewModel resolves the reporting URL.
+    var preparedUrl by remember { mutableStateOf<Any?>(null) }
     // Pure view state, so it lives here rather than in the VM; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
     // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps the list out of the composition, so a
@@ -149,11 +153,18 @@ fun FeedTimelineScreen(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is FeedTimelineEvent.NavigateToDetail -> onNavigateToDetail(event.postId)
-                is FeedTimelineEvent.OpenUrl ->
-                    uriHandler.openUrl(event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
-                is FeedTimelineEvent.ShowSnackbar ->
+                is FeedTimelineEvent.NavigateToDetail -> {
+                    uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
+                    onNavigateToDetail(event.postId)
+                }
+                is FeedTimelineEvent.OpenUrl -> {
+                    uriHandler.openPreparedUrl(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
+                    preparedUrl = null
+                }
+                is FeedTimelineEvent.ShowSnackbar -> {
+                    uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
                     snackbarHostState.showSnackbar(TranslationUtil.getString(event.messageKey))
+                }
             }
         }
     }
@@ -276,9 +287,13 @@ fun FeedTimelineScreen(
                         },
                         onShowReactors = viewModel::showReactors,
                         onToggleReaction = viewModel::onToggleReaction,
+                        onRepost = onRepost,
                         onAuthorClick = onAuthorClick,
                         onDeletePost = viewModel::deletePost,
-                        onReportPost = viewModel::reportPost,
+                        onReportPost = { post ->
+                            preparedUrl = uriHandler.prepareOpenUrl()
+                            viewModel.reportPost(post)
+                        },
                         onBlockAuthor = { author ->
                             uiState.selfOdinId?.let { uriHandler.openUrl(it.buildBlockUrl(author)) }
                         },
@@ -380,6 +395,7 @@ internal fun FeedTimelineList(
     onOpenMedia: (post: FeedPostItem, index: Int, title: String) -> Unit,
     onShowReactors: (FeedPostItem) -> Unit,
     onToggleReaction: (post: FeedPostItem, emoji: String) -> Unit,
+    onRepost: (FeedPostItem) -> Unit,
     onAuthorClick: (OdinId) -> Unit,
     onDeletePost: (FeedPostItem) -> Unit,
     onReportPost: (FeedPostItem) -> Unit,
@@ -434,9 +450,7 @@ internal fun FeedTimelineList(
                     channelName = remember(channels, post.channelId) { channelNameFor(post.channelId) },
                     isPublic = isPublicChannel(post.channelId),
                     onToggleReaction = { emoji -> onToggleReaction(post, emoji) },
-                    // ponytail: post composer disabled for now. PostCard hides the repost button + overflow Edit
-                    // when these are null. Restore the FAB + Route.PostCompose to re-enable compose.
-                    onRepost = null,
+                    onRepost = if (!post.isEncrypted) ({ onRepost(post) }) else null,
                     onOpenComments = { onOpenComments(post.id) },
                     onShowReactors = { if (isArticle) onPostClick(post.id) else onShowReactors(post) },
                     onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id) },
@@ -450,6 +464,7 @@ internal fun FeedTimelineList(
                         ?.takeIf { OdinId.isValid(it) }
                         ?.let { displayNames[OdinId(it)]?.takeIf { n -> n.isNotBlank() } },
                     isOwnPost = isOwnPost,
+                    selfOdinId = selfOdinId,
                     onEditPost = null,
                     onDeletePost = { onDeletePost(post) },
                     onReportPost = { onReportPost(post) },

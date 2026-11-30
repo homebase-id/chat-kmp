@@ -353,6 +353,11 @@ class YouAuthFlowManager(
             val salt = decodeUrl(queryParams["salt"] ?: "")
             if (salt.isEmpty()) throw Exception("Missing query param: salt")
 
+            if (authCodeFlowState.again && !signInAgainStillWanted(authCodeFlowState.identity, credentialsManager.getActiveCredentials())) {
+                Logger.i(tag = TAG) { "Dropping a sign-in again: ${authCodeFlowState.identity} is no longer signed in" }
+                return
+            }
+
             // Create unauthenticated client for token exchange
             val provider = YouAuthProvider(httpClient, authCodeFlowState.identity)
 
@@ -372,6 +377,11 @@ class YouAuthFlowManager(
             }
 
             val replaced = if (authCodeFlowState.again) credentialsManager.getActiveCredentials() else null
+            // Finished off any screen: a logout or another sign-in can also land during the exchange.
+            if (authCodeFlowState.again && !signInAgainStillWanted(authCodeFlowState.identity, replaced)) {
+                Logger.i(tag = TAG) { "Dropping a sign-in again: ${authCodeFlowState.identity} is no longer signed in" }
+                return
+            }
             result.zkAppKey?.let(ZkKeyStore::saveAppKey)
             CredentialStorage.saveCredentials(
                 identity = result.identity,
@@ -470,8 +480,7 @@ class YouAuthFlowManager(
         }
 
         // Tear down background work that reads credentials BEFORE nulling them.
-        // Cancels in-flight DriveSync jobs and empties driveSyncs so the retry
-        // scheduler in DriveSyncManager.init can't schedule new work against
+        // Closes every DriveSync and empties driveSyncs so no round starts against
         // cleared credentials (was a source of uncaught
         // IllegalStateException: No active credentials set). stop() is idempotent;
         // AuthConnectionCoordinator.disconnect() will call it again when the
@@ -567,3 +576,5 @@ internal suspend fun stepOrLog(name: String, step: suspend () -> Unit) {
         Logger.e(throwable = e, tag = "YouAuth") { "Logout step '$name' failed — continuing" }
     }
 }
+
+internal fun signInAgainStillWanted(identity: OdinId, signedIn: ApiCredentials?): Boolean = signedIn?.domain == identity

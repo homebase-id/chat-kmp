@@ -1,4 +1,4 @@
-package id.homebase.chat.widget
+package id.homebase.common.widget
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

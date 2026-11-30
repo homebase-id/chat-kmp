@@ -17,10 +17,11 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.Blake3Hasher
 import id.homebase.api.crypto.plaintextContentHash
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.api.file.JvmFileOperationsProvider
+import id.homebase.api.file.OkioFileOperationsProvider
 import id.homebase.api.file.SourceUnavailableException
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.file.uploadTempDirectory
+import id.homebase.api.image.ImageMetadata
 import id.homebase.api.image.ImageMetadataScrubber
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.serialization.OdinSystemSerializer
@@ -54,6 +55,7 @@ import io.ktor.http.HttpStatusCode
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
 import javax.imageio.ImageIO
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
@@ -75,10 +77,16 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
+import okio.FileSystem
 import org.junit.Assume.assumeTrue
 
 class OutboxBackupUploaderTest {
-    private val jvmFileOps = JvmFileOperationsProvider()
+    private val workDir = File.createTempFile("photobase", "test").let { it.delete(); it.mkdirs(); it }
+
+    // Directories of its own: the app's staging dir is shared with every other test in the JVM.
+    private val jvmFileOps = object : OkioFileOperationsProvider(FileSystem.SYSTEM, File(workDir, "cache").absolutePath) {
+        override fun getOutboxStagingDirectory(): String = File(workDir, "outbox-temp").apply { mkdirs() }.absolutePath
+    }
     private val streamedReads = mutableMapOf<String, Int>()
     private val fileOps: FileOperationsProvider = object : FileOperationsProvider by jvmFileOps {
         override fun readFileAsFlow(path: String, chunkSize: Int): Flow<ByteArray> {
@@ -87,7 +95,6 @@ class OutboxBackupUploaderTest {
         }
     }
     private val db = DatabaseManager({ JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY) })
-    private val workDir = File.createTempFile("photobase", "test").let { it.delete(); it.mkdirs(); it }
     private val writer = CountingWriter()
 
     @AfterTest
@@ -110,8 +117,9 @@ class OutboxBackupUploaderTest {
         return ledger.row(id)!! to hashed.uniqueId
     }
 
-    private class PartsSource(val parts: List<ExportedPart>, val hashedCopy: Boolean = false) : DeviceChangeSource by FakeSource() {
-        override suspend fun export(assetId: String, mediaType: BackupMediaType) = ExportedAsset(parts, "IMG_0001.HEIC", isHashedCopy = hashedCopy)
+    private class PartsSource(val parts: List<ExportedPart>, val hashedCopy: Boolean = false, val facts: LibraryFacts = LibraryFacts()) :
+        DeviceChangeSource by FakeSource() {
+        override suspend fun export(assetId: String, mediaType: BackupMediaType) = ExportedAsset(parts, "IMG_0001.HEIC", isHashedCopy = hashedCopy, facts = facts)
     }
 
     private fun CoroutineScope.uploader(
@@ -120,8 +128,9 @@ class OutboxBackupUploaderTest {
         photoQuality: MediaQuality = MediaQuality.ORIGINAL,
         videoQuality: MediaQuality = MediaQuality.HD,
         hashedCopy: Boolean = false,
+        facts: LibraryFacts = LibraryFacts(),
     ): OutboxBackupUploader {
-        val source = PartsSource(parts, hashedCopy)
+        val source = PartsSource(parts, hashedCopy, facts)
         val outbox = OutboxSync(db, NeverSends, EventBus(), this).also { it.setOnline(false) }
         val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
         val creds = CredentialsManager()
@@ -386,6 +395,7 @@ class OutboxBackupUploaderTest {
         val uploader = backgroundScope.uploader(
             listOf(ExportedPart(ExportedPartRole.Primary, clip, "video/quicktime", false)),
             videoQuality = MediaQuality.ORIGINAL,
+            facts = LibraryFacts(kinds = setOf(PhotoKinds.SLOW_MOTION), favorite = false),
         )
 
         assertEquals(HandOffResult.Queued, uploader.handOff(row, uniqueId))
@@ -397,7 +407,7 @@ class OutboxBackupUploaderTest {
         assertFalse(copy.contentEquals(bytes), "the copy is a transcode")
         assertEquals(filmedAt, locationOf(copy), "and keeps where it was filmed")
         assertNotNull(request.payloads.single { it.key == PhotobaseProtocol.VideoPayloadKey }.hash, "the original is hashed as it's encrypted")
-        assertEquals(PhotoContent(latitude = 37.7749, longitude = -122.4194), request.photoContent())
+        assertEquals(PhotoContent(latitude = 37.7749, longitude = -122.4194, kinds = listOf(PhotoKinds.SLOW_MOTION), favorite = false), request.photoContent())
         assertEquals(1, streamedReads[clip], "the hand-off streams the original once, as it's encrypted and checked; its location comes from the moov alone")
     }
 
@@ -460,6 +470,41 @@ class OutboxBackupUploaderTest {
         OdinSystemSerializer.deserialize(keyHeader.decrypt(Base64.decode(metadata.appData.content!!)).decodeToString())
 
     @Test
+    fun aPhotosHeaderCarriesItsCameraLensAndCaptureOffsetAndWhatTheLibraryKnows() = runTest {
+        val bytes = exifJpeg(make = "Apple", model = "iPhone 15 Pro", lens = "iPhone 15 Pro front camera 2.69mm f/1.9", offset = "+05:30")
+        val (row, uniqueId) = rowFor("a", BackupMediaType.Image, bytes)
+        val uploader = backgroundScope.uploader(
+            listOf(ExportedPart(ExportedPartRole.Primary, file("p.jpg", bytes), "image/jpeg", false)),
+            facts = LibraryFacts(folder = "Screenshots", kinds = setOf(PhotoKinds.SCREENSHOT, PhotoKinds.PANORAMA), favorite = true),
+        )
+
+        assertEquals(HandOffResult.Queued, uploader.handOff(row, uniqueId))
+
+        val expected = PhotoContent(
+            utcOffsetSeconds = 5 * 3600 + 30 * 60,
+            cameraMake = "Apple",
+            cameraModel = "iPhone 15 Pro",
+            lensModel = "iPhone 15 Pro front camera 2.69mm f/1.9",
+            folder = "Screenshots",
+            kinds = listOf(PhotoKinds.PANORAMA, PhotoKinds.SCREENSHOT),
+            favorite = true,
+        )
+        assertEquals(expected, queuedRequest(uniqueId).second.photoContent())
+    }
+
+    @Test
+    fun aHeadersTextIsCappedSoJunkInTheFileCantOverflowTheHeader() {
+        val junk = "x".repeat(60_000)
+        val content = PhotoContent.of(ImageMetadata(cameraMake = junk, cameraModel = junk, lensModel = junk), LibraryFacts(folder = junk))
+        assertEquals(listOf(100, 100, 100, 100), listOf(content.cameraMake, content.cameraModel, content.lensModel, content.folder).map { it!!.length })
+    }
+
+    @Test
+    fun aHeaderLeavesOutWhatThePhotoAndLibraryDontSay() {
+        assertEquals("""{"v":2}""", OdinSystemSerializer.serialize(PhotoContent.of(ImageMetadata(), LibraryFacts())))
+    }
+
+    @Test
     fun aPhotoThatChangedIsNotUploaded() = runTest {
         val (row, uniqueId) = rowFor("a", BackupMediaType.Image, jpeg(400, 300))
         val uploader = backgroundScope.uploader(listOf(ExportedPart(ExportedPartRole.Primary, file("p.jpg", jpeg(401, 300)), "image/jpeg", false)), photoQuality = MediaQuality.STANDARD)
@@ -488,6 +533,36 @@ class OutboxBackupUploaderTest {
         assertEquals("vcp_0000", described.video?.playableCopyKey)
         assertEquals(VideoQuality.HIGH, copy.videoQuality, "the copy plays at 1080p")
         assertFalse(copy.stripMetadata, "and keeps the video's location")
+    }
+
+    // A camera's EXIF, big-endian: make and model in IFD0, the capture time, its offset and the lens in the Exif IFD.
+    private fun exifJpeg(make: String, model: String, lens: String, offset: String): ByteArray {
+        class Entry(val tag: Int, val type: Int, val count: Int, val value: ByteArray)
+        fun ascii(tag: Int, text: String) = (text + "\u0000").encodeToByteArray().let { Entry(tag, 2, it.size, it) }
+        val tiff = ByteBuffer.allocate(1024)
+        fun ifd(at: Int, entries: List<Entry>): Int {
+            var data = at + 2 + 12 * entries.size + 4
+            tiff.position(at)
+            tiff.putShort(entries.size.toShort())
+            for (e in entries) {
+                tiff.putShort(e.tag.toShort()).putShort(e.type.toShort()).putInt(e.count)
+                if (e.value.size <= 4) {
+                    tiff.put(e.value.copyOf(4))
+                } else {
+                    tiff.putInt(data)
+                    tiff.put(data, e.value)
+                    data += e.value.size
+                }
+            }
+            tiff.putInt(0)
+            return data
+        }
+        tiff.put("MM".encodeToByteArray()).putShort(42).putInt(8)
+        val ifd0 = listOf(ascii(0x010F, make), ascii(0x0110, model))
+        val exifAt = 8 + 2 + 12 * 3 + 4 + ifd0.sumOf { it.value.size }
+        ifd(8, ifd0 + Entry(0x8769, 4, 1, ByteBuffer.allocate(4).putInt(exifAt).array()))
+        val end = ifd(exifAt, listOf(ascii(0x9003, "2024:03:15 09:30:45"), ascii(0x9011, offset), ascii(0xA434, lens)))
+        return withApp1(jpeg(400, 300), "Exif\u0000\u0000".encodeToByteArray() + tiff.array().copyOf(end))
     }
 
     private fun jpeg(width: Int, height: Int): ByteArray {

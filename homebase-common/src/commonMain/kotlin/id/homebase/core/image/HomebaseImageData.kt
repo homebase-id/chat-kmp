@@ -1,11 +1,12 @@
 package id.homebase.core.image
 
+import id.homebase.api.client.payload.PayloadLocation
+import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.lib.image.ImageFormatDetector
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
 import id.homebase.api.client.drives.upload.EmbeddedThumb
-import id.homebase.api.common.OdinId
 import id.homebase.api.image.MediaQuality
 import id.homebase.core.util.isWeb
 import kotlin.math.max
@@ -33,6 +34,8 @@ data class HomebaseImageData(
     val isEncrypted: Boolean = true,
     /** Last modification timestamp for cache validation */
     val lastModified: Long? = null,
+    /** [PayloadDescriptor.version]: keys the full-size image. */
+    val version: Long? = lastModified,
     /** Local pending file (for images being uploaded/sent) */
     val pendingFileUri: String? = null,
     /**
@@ -55,12 +58,12 @@ data class HomebaseImageData(
     val payloadIsUntouchedFile: Boolean = false,
     /** Set with [forGridTile]: a looser allowance, and never the payload. */
     val gridTile: Boolean = false,
-    /** Set with [globalTransitId] to fetch over peer; both null for local media. */
-    val remoteOdinId: OdinId? = null,
-    val globalTransitId: Uuid? = null,
+    val peer: PeerFileRef? = null,
 ) {
-    val isOverPeer: Boolean
-        get() = remoteOdinId != null && globalTransitId != null
+    val location: PayloadLocation get() = PayloadLocation.of(driveId, fileId, peer)
+
+    // Peer images share driveId/fileId space with ours, so a cache key names the author too.
+    val peerKeyPrefix: String get() = peer?.let { "${it.odinId}@" }.orEmpty()
 
     companion object {
         /** Create data for a pending (not yet uploaded) image */
@@ -75,7 +78,7 @@ data class HomebaseImageData(
             keyHeader = KeyHeader.newRandom16(),
         )
 
-        /** Derives payloadKey/contentType/thumb sizes/preview/lastModified from [descriptor] so a caller can't forget payloadContentType and 404 a GIF's never-generated thumbnail. */
+        /** Derives payloadKey/contentType/thumb sizes/preview/lastModified/version from [descriptor] so a caller can't forget payloadContentType and 404 a GIF's never-generated thumbnail. */
         fun from(
             driveId: Uuid,
             fileId: Uuid,
@@ -85,12 +88,10 @@ data class HomebaseImageData(
             availableThumbSizes: List<ImageSize> = thumbSizesFrom(descriptor.thumbnails),
             loadFullPayload: Boolean = false,
             isEncrypted: Boolean = true,
-            lastModified: Long? = descriptor.lastModified,
             pendingFileUri: String? = null,
             payloadContentType: String? = descriptor.contentType,
             payloadBytes: Long? = descriptor.bytesWritten,
-            remoteOdinId: OdinId? = null,
-            globalTransitId: Uuid? = null,
+            peer: PeerFileRef? = null,
         ): HomebaseImageData {
             val recorded = descriptor.imageFile()
             return HomebaseImageData(
@@ -101,7 +102,8 @@ data class HomebaseImageData(
                 availableThumbSizes = availableThumbSizes,
                 loadFullPayload = loadFullPayload,
                 isEncrypted = isEncrypted,
-                lastModified = lastModified,
+                lastModified = descriptor.lastModified,
+                version = descriptor.version,
                 pendingFileUri = pendingFileUri,
                 payloadContentType = payloadContentType,
                 keyHeader = keyHeader,
@@ -110,8 +112,7 @@ data class HomebaseImageData(
                     ImageSize(image.pixelWidth ?: return@let null, image.pixelHeight ?: return@let null)
                 },
                 payloadIsUntouchedFile = recorded?.original ?: (recorded?.quality == MediaQuality.ORIGINAL),
-                remoteOdinId = remoteOdinId,
-                globalTransitId = globalTransitId,
+                peer = peer,
             )
         }
     }

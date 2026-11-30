@@ -2,6 +2,7 @@ import AVFoundation
 import CallKit
 import ComposeApp
 import Foundation
+import Intents
 import PushKit
 import WebRTC
 
@@ -85,15 +86,19 @@ final class CallKitManager: NSObject, CXProviderDelegate, PKPushRegistryDelegate
         // Parse just enough to name the caller; the full payload also goes through the shared router.
         var callId = UUID().uuidString
         var caller = "Homebase"
+        var senderId: String?
         if let json = data["data"]?.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: json) as? [String: Any] {
-            if let sender = obj["senderId"] as? String { caller = sender }
+            if let sender = obj["senderId"] as? String {
+                caller = Self.knownName(for: sender) ?? sender
+                senderId = sender
+            }
             if let options = obj["options"] as? [String: Any], let tag = options["tagId"] as? String { callId = tag }
         }
 
         let update = Self.singleCallUpdate()
         update.remoteHandle = CXHandle(type: .generic, value: caller)
-        update.localizedCallerName = caller
+        update.localizedCallerName = Self.shortLabel(caller)
         update.hasVideo = false // the ring push does not say; Kotlin calls reportVideo() once the offer arrives
         // A self-addressed hangup push reuses the live call's id: it must not drop that call's mapping.
         let alreadyKnown = uuidForCall[callId] != nil
@@ -101,10 +106,53 @@ final class CallKitManager: NSObject, CXProviderDelegate, PKPushRegistryDelegate
             if error != nil && !alreadyKnown { self.forget(callId) }
             completion()
         }
+        if let senderId = senderId { donateIncomingCall(senderId: senderId, name: caller) }
         PushChainLoggingKt.logPushChain(hop: "voip-arrived", detail: "call=\(callId) keys=\(data.keys.sorted())")
         let routed = PushInterceptors.shared.tryHandle(data: data)
         PushChainLoggingKt.logPushChain(hop: "voip-routed", detail: "call=\(callId) routed=\(routed)")
         if !routed && !alreadyKnown { endUnrouted(callId) }
+    }
+
+    // CallKit draws the name on one line; an unnamed caller is a full odinId (a domain) that the incoming screen cuts off mid-word.
+    private static let maxCallerLabel = 24
+
+    static func shortLabel(_ label: String) -> String {
+        label.count <= maxCallerLabel ? label : String(label.prefix(maxCallerLabel - 1)) + "…"
+    }
+
+    // CallKit has no caller-image API and shows Message only for phone/email handles, so the incoming screen cannot carry the
+    // photo; donating the call with an INPerson image is what gives Recents and Siri the avatar. The in-app ring UI draws its own.
+    private func donateIncomingCall(senderId: String, name: String) {
+        guard let url = URL(string: "https://\(senderId)/pub/image") else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 5
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200 && !(data?.isEmpty ?? true)
+            let person = INPerson(
+                personHandle: INPersonHandle(value: senderId, type: .unknown),
+                nameComponents: nil,
+                displayName: name,
+                image: ok ? data.map { INImage(imageData: $0) } : nil,
+                contactIdentifier: nil,
+                customIdentifier: senderId
+            )
+            let intent = INStartCallIntent(
+                callRecordFilter: nil, callRecordToCallBack: nil, audioRoute: .unknown,
+                destinationType: .normal, contacts: [person], callCapability: .audioCall
+            )
+            let interaction = INInteraction(intent: intent, response: nil)
+            interaction.direction = .incoming
+            interaction.donate { error in
+                NSLog("[Call] INStartCallIntent donation caller=%@ image=%d error=%@", senderId, ok ? 1 : 0, String(describing: error))
+            }
+        }.resume()
+    }
+
+    // Written by Kotlin's mirrorCallerNames; a cold PushKit wake has not loaded contacts yet when CallKit must be told the name.
+    private static func knownName(for odinId: String) -> String? {
+        let group = Bundle.main.infoDictionary?["AppGroupIdentifier"] as? String ?? "group.id.homebase.feed"
+        let names = UserDefaults(suiteName: group)?.dictionary(forKey: "call_caller_names") as? [String: String]
+        return names?[odinId.trimmingCharacters(in: .whitespaces).lowercased()]
     }
 
     // A VoIP push must be reported to CallKit, but one nothing will handle (not a call, or the handler is not set yet) must not keep ringing.
@@ -160,7 +208,7 @@ final class CallKitManager: NSObject, CXProviderDelegate, PKPushRegistryDelegate
         onMain {
             guard let id = self.uuidForCall[callId] else { return }
             let update = Self.singleCallUpdate()
-            update.localizedCallerName = label
+            update.localizedCallerName = Self.shortLabel(label)
             self.provider.reportCall(with: id, updated: update)
         }
     }

@@ -2,6 +2,9 @@
 
 package id.homebase.core.di
 
+import id.homebase.api.client.payload.PayloadLocation
+import id.homebase.api.client.payload.PayloadReader
+import id.homebase.core.startup.ForegroundSession
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.common.time.UnixTimeUtc
@@ -228,6 +231,7 @@ import id.homebase.photobase.gallery.PhotoGalleries
 import id.homebase.photobase.backup.AssetHasher
 import id.homebase.photobase.backup.BackgroundUploaderContext
 import id.homebase.photobase.backup.BackupLedger
+import id.homebase.photobase.backup.holdsBulkSends
 import id.homebase.photobase.backup.BackupRequestBuilder
 import id.homebase.photobase.backup.BackupOutboxResults
 import id.homebase.photobase.backup.BackupPushSchedule
@@ -255,6 +259,17 @@ import id.homebase.core.config.getStickerPermissionExtensionConfig
 import id.homebase.core.config.mandatorySyncDrives
 import id.homebase.core.moments.MomentsPreferences
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainViewModel
+import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptViewModel
+import id.homebase.photobase.backup.BackupDrive
+import id.homebase.photobase.backup.BackupPauseReason
+import id.homebase.api.client.drives.isMissingDriveKey
+import id.homebase.api.youauth.ZkKeyStore
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import id.homebase.core.moments.services.MomentActionService
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.moments.services.MomentCommentsService
@@ -758,6 +773,8 @@ val appModule = module {
         // reads it on construction. See MomentDraftSurvivesLogoutTest.
         scoped { MomentCreateFlowState() }
         viewModelOf(::MomentComposeViewModel)
+        viewModelOf(::PhotosSignInAgainViewModel)
+        viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::MomentAudienceViewModel)
     }
 
@@ -779,7 +796,6 @@ val appModule = module {
             eventBus = get(),
             databaseManager = get(),
             driveRegistry = get(),
-            securityContextProvider = get(),
             peerWebSocketManager = get(),
             identitySession = get(),
             // Start headless only where the OS can cold-wake us in the background
@@ -791,6 +807,8 @@ val appModule = module {
             // have no push path. Same capability that governs headless cold-wake.
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
             onPostAuthenticated = {
+                // First: a reset below that throws must not leave the server without this device's token.
+                get<NotificationService>().registerCurrentToken()
                 // Live Relay receive store: resolve it FIRST and independent of the other services
                 // so its app-lifetime init{} collector is guaranteed up — a throw in a later
                 // location reset() below can't prevent the consumer from existing when relay packets
@@ -1001,7 +1019,7 @@ val appModule = module {
             conversationStream = get(),
             participantLookup = get(),
             driveSyncManager = get(),
-            driveFileProvider = driveFiles,
+            resendBytes = get<PayloadReader>().resendSource(),
             fileOperationsProvider = get(),
             serverConversationHeader = { uniqueId ->
                 driveFiles.getFileHeaderByUid(chatTargetDrive.alias, uniqueId)
@@ -1026,6 +1044,7 @@ val appModule = module {
             eventBus = get(),
             scope = get(),
             driveFileProvider = get(),
+            payloadReader = get(),
             optimisticWriter = get(),
             serverHistory = get(),
             // #887: lazy get<> keeps the ActionService -> MessageLookup -> ChatMessageStream cycle broken.
@@ -1052,10 +1071,10 @@ val appModule = module {
     singleOf(::ChatMessageActionService)
     single { ViewOnceActions(get(), get()) }
     single {
-        val cache = get<DriveFileProviderCached>()
+        val reader = get<PayloadReader>()
         AgentUiTreeLoader(
-            fetch = { fileId, keyHeader, lastModified ->
-                cache.getPayloadBytesDecrypted(chatTargetDrive.alias, fileId, ChatProtocol.PAYLOAD_KEY_AGENT_UI, keyHeader, lastModified = lastModified)?.bytes
+            fetch = { fileId, keyHeader, version ->
+                reader.bytes(PayloadLocation.Own(chatTargetDrive.alias, fileId), ChatProtocol.PAYLOAD_KEY_AGENT_UI, keyHeader, version = version)?.bytes
             },
             scope = get(),
             events = get(),
@@ -1064,6 +1083,7 @@ val appModule = module {
     single {
         ViewOncePayloadLoader(
             driveFileProvider = get(),
+            payloadReader = get(),
             fileOps = get(),
             tempDir = { get<FileOperationsProvider>().scratchDir(AppCacheDirs.VIEW_ONCE) },
             evictLocalImage = { path -> get<ImageLoader>().evictMemoryFor(path) },
@@ -1138,7 +1158,7 @@ val appModule = module {
     single { FilesyncPreferences(get()) }
     single { FeedPreferences(get()) }
     single { photoBackupController() }
-    single { PhotoBackupEntry({ get<DeveloperPreferences>().photobaseEnabled.value }) { get<PhotoBackupController>() } }
+    single { PhotoBackupEntry { get<PhotoBackupController>() } }
     single<PhotoBackupTrigger> { PhotoBackupTrigger { remaining, isBackupPush -> get<PhotoBackupEntry>().onWake(remaining, isBackupPush) } }
     single { PhotobasePreferences(get()) }
     // Far bigger than chat's 300 MB because it holds a library: at Small's measured 14-20 KB
@@ -1160,7 +1180,7 @@ val appModule = module {
         }
     }
     single { get<PhotoGalleries>().of(PhotoGallery.Library).store }
-    single { FilesyncRepository(get(), get(), get(), get(), get(), get()) }
+    single { FilesyncRepository(get(), get(), get(), get(), get()) }
     single { FilesyncUploader(get(), get()) }
     single { FilesyncDiscussions(get(), get(), get(), get()) }
     single { CircleShareKeyProvider(get(), get()) }
@@ -1248,6 +1268,7 @@ val appModule = module {
         )
     }
 
+    single { ForegroundSession(heartbeat = getOrNull()) }
     viewModelOf(::AppViewModel)
     viewModelOf(::AppLoadingViewModel)
     viewModel { CallViewModel(get<CallService>()) }
@@ -1288,6 +1309,7 @@ val appModule = module {
             connectionService = get(),
             connectionRequestService = get(),
             driveFileProvider = get<id.homebase.api.client.drives.files.DriveFileProvider>(),
+            payloadReader = get(),
             shareContentProcessor = get(),
             vCardDescriptorFactory = get(),
             localVideoContextStore = get(),
@@ -1484,6 +1506,7 @@ val appModule = module {
             conversationStream = get(),
             contactService = get(),
             driveFileProvider = get(),
+            payloadReader = get(),
             fileOperationsProvider = get(),
             recipientLookup = get(),
             payloadDownloadService = get(),
@@ -1540,6 +1563,8 @@ val appModule = module {
             forget = {
                 // Locally first: the shared registry is a network write, and its failing mustn't stop the wipe.
                 if (photosMounted()) get<AuthConnectionCoordinator>().unmountDrive(PhotobaseProtocol.DriveAlias, persist = false)
+                // A 403 took it out already: forget that too, or a grant check would mount it again.
+                else get<DriveSyncManager>().unmountDrive(PhotobaseProtocol.DriveAlias)
                 get<PhotoGalleryStore>().forget()
                 get<PhotoGalleries>().forget()
                 get<PhotoAlbumSource>().forget()
@@ -1674,7 +1699,7 @@ val appModule = module {
             sharingSetup = get(),
             shareMessages = get(),
             peerSends = get(),
-            developerPreferences = get(),
+            preferences = get(),
         )
     }
     single<OpenedFileGateway> { DefaultOpenedFileGateway(get(), get(), get(), get(), get(), get(), get()) }
@@ -1782,7 +1807,8 @@ private fun Scope.photoBackupController(): PhotoBackupController {
         get<OutboxSync>().holdBulkSends = {
             // Runs inside chat's send loop, which a backup problem must not take down.
             try {
-                settings.settings.value.wifiOnly && !backup.probe.state().isUnmetered
+                get<DatabaseManager>().outbox.existsBulkByDrive(PhotobaseProtocol.DriveAlias) &&
+                    backup.probe.holdsBulkSends(settings.settings.value)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1816,10 +1842,43 @@ private fun Scope.photoBackupController(): PhotoBackupController {
                 if (refresh) storageQuota.refresh()
                 storageQuota.state.value.isFull
             },
+            drive = PhotosDrive,
         )
     }
     val configFile = PhotobaseConfigFile(get())
-    return PhotoBackupController(run, settings, BackupPushSchedule(get(), get(), now), configFile, results, platform?.triggers, scope)
+    val controller = PhotoBackupController(run, settings, BackupPushSchedule(get(), get(), now), configFile, results, platform?.triggers, scope)
+    // A sign-in again brings the key in a later grant read, after the foreground run already paused for it.
+    scope.launch {
+        ZkKeyStore.lockedDrives.map { PhotobaseProtocol.DriveAlias in it }.distinctUntilChanged().drop(1)
+            // A sign-out empties the store too: only a key that's there now counts.
+            .collect { locked ->
+                try {
+                    if (!locked && ZkKeyStore.driveKey(PhotobaseProtocol.DriveAlias) != null) {
+                        withContext(Dispatchers.Main) { controller.onDriveKeyArrived() }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // One failure mustn't end the wake-ups for the rest of the process.
+                    Logger.e(e, "PhotoBackup") { "couldn't resume backup after the drive key arrived" }
+                }
+            }
+    }
+    return controller
+}
+
+private object PhotosDrive : BackupDrive {
+    override val notReady get() = BackupPauseReason.NeedsSignIn.takeIf { PhotobaseProtocol.DriveAlias in ZkKeyStore.lockedDrives.value }
+
+    override suspend fun notReadyNow(): BackupPauseReason? = try {
+        ZkKeyStore.lockingKey(PhotobaseProtocol.DriveAlias)
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // Otherwise the server couldn't say: the hand-off waits for it.
+        BackupPauseReason.NeedsSignIn.takeIf { e.isMissingDriveKey() }
+    }
 }
 
 private val BACKUP_AUTH_RESTORE_TIMEOUT = 20.seconds

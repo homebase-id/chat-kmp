@@ -109,7 +109,7 @@ class BackupRequestBuilder(
                     uniqueId,
                     dataType,
                     captureTimeMs(exif, row.createdAt),
-                    PhotoContent(latitude = exif?.latitude, longitude = exif?.longitude, altitude = exif?.altitudeMeters),
+                    PhotoContent.of(exif, exported.facts),
                     payloads.previewThumbs.firstOrNull(),
                 ),
                 ContentHashes(PayloadHashAlgorithm.Blake3, expected.filterKeys { key -> payloads.payloads.any { it.key == key } }),

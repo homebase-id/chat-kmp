@@ -6,12 +6,13 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.PayloadSizePolicy
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.payloadContentType
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.serialization.OdinSystemSerializer
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.onDownload
+import id.homebase.api.client.reportDownloadProgress
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
@@ -69,19 +70,20 @@ public class DriveFileHttpProvider(
 
     // ==================== GET METHODS ====================
     /** Hands the decrypted payload to [consume] as it arrives; false when it 404s. */
-    suspend fun streamPayloadDecrypted(
+    internal suspend fun streamPayloadDecrypted(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
         keyHeader: KeyHeader,
         onProgress: ((Float) -> Unit)? = null,
+        lastModified: Long? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
     ): Boolean {
 
         ValidationUtil.requireValidUuid(driveId, "driveId")
         ValidationUtil.requireValidUuid(fileId, "fileId")
         require(key.isNotBlank()) { "Key must be defined" }
-        return streamDecrypted("/drives/$driveId/files/$fileId/payload/$key", keyHeader, onProgress, consume)
+        return streamDecrypted(payloadPath(driveId, fileId, key, lastModified), keyHeader, onProgress, consume)
     }
 
     /** The whole body at [path] to [consume], decrypted unless the server flags it plaintext; false on 404. */
@@ -90,6 +92,31 @@ public class DriveFileHttpProvider(
         keyHeader: KeyHeader,
         onProgress: ((Float) -> Unit)?,
         consume: suspend (Flow<ByteArray>) -> Unit,
+    ): Boolean = streamBody(path, onProgress) { body -> consume(body.decrypted(keyHeader)) }
+
+    /** The payload as the server sends it, still encrypted, to [consume]; false when it 404s. */
+    internal suspend fun streamPayloadBody(
+        driveId: Uuid,
+        fileId: Uuid,
+        key: String,
+        onProgress: ((Float) -> Unit)?,
+        lastModified: Long?,
+        consume: suspend (StreamedBody) -> Unit,
+    ): Boolean {
+        ValidationUtil.requireValidUuid(driveId, "driveId")
+        ValidationUtil.requireValidUuid(fileId, "fileId")
+        require(key.isNotBlank()) { "Key must be defined" }
+        return streamBody(payloadPath(driveId, fileId, key, lastModified), onProgress, consume)
+    }
+
+    // The route ignores lastModified; it versions the URL, as the buffered read's query does.
+    private fun payloadPath(driveId: Uuid, fileId: Uuid, key: String, lastModified: Long?): String =
+        "/drives/$driveId/files/$fileId/payload/$key" + lastModified?.let { "?lastModified=$it" }.orEmpty()
+
+    private suspend fun streamBody(
+        path: String,
+        onProgress: ((Float) -> Unit)?,
+        consume: suspend (StreamedBody) -> Unit,
     ): Boolean {
         val creds = requireCreds()
         val url = apiUrl(creds.domain, path)
@@ -135,7 +162,7 @@ public class DriveFileHttpProvider(
 
                 // A public post's payload is plaintext with an empty keyHeader, and the server says so.
                 val plaintext = response.headers["payloadencrypted"]?.equals("false", ignoreCase = true) == true
-                consume(if (plaintext) body else AesCbc.streamDecryptWithCbc(body, keyHeader.aesKey, keyHeader.iv))
+                consume(StreamedBody(payloadContentType(response.headers), totalBytes, !plaintext, body))
                 onProgress?.invoke(1f)
 
                 true
@@ -151,7 +178,7 @@ public class DriveFileHttpProvider(
      * (`options.chunkStart != null`) are exempt by shape: they're the HLS playback
      * path and are bounded by their requested chunkLength.
      */
-    suspend fun getPayloadBytesRawNetwork(
+    internal suspend fun getPayloadBytesRawNetwork(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
@@ -200,16 +227,7 @@ public class DriveFileHttpProvider(
                     header(HttpHeaders.Range, it)
                 }
 
-                onDownloadProgress?.let { callback ->
-                    onDownload { bytesReceived, contentLength ->
-                        val total = contentLength ?: 0L
-                        if (total > 0L) {
-                            callback(bytesReceived.toFloat() / total.toFloat())
-                        }
-                        // if Content-Length is absent we still get called — progress stays
-                        // at the synthetic milestones emitted by the caller
-                    }
-                }
+                reportDownloadProgress(onDownloadProgress)
             }
         }
 
@@ -223,7 +241,7 @@ public class DriveFileHttpProvider(
     // TODO: I suppose we can live with this NOT being streaming, but maybe we can insert a
     // safeguard so that if it's larger than 1MB we return an error (I believe thumb max is
     // roughly 1MB)
-    suspend fun getThumbBytesRawNetwork(
+    internal suspend fun getThumbBytesRawNetwork(
         driveId: Uuid,
         fileId: Uuid,
         payloadKey: String,
@@ -519,42 +537,11 @@ public class DriveFileHttpProvider(
 
             val key = keyHeader.aesKey
 
-            val (iv, cipher) = run {
-                val padding = ByteArray(16) { 16 }
-
-                val encryptedPadding =
-                    AesCbc.encrypt(
-                        padding,
-                        key,
-                        iv = responseBytes.copyOfRange(
-                            responseBytes.size - 16,
-                            responseBytes.size
-                        )
-                    ).copyOfRange(0, 16)
-
-                if (chunkStart == 0) {
-                    // First block
-                    Pair(
-                        keyHeader.iv,
-                        mergeByteArrays(
-                            listOf(responseBytes, encryptedPadding)
-                        )
-                    )
-                } else {
-                    // Middle blocks
-                    Pair(
-                        responseBytes.copyOfRange(0, 16),
-                        mergeByteArrays(
-                            listOf(
-                                responseBytes.copyOfRange(16, responseBytes.size),
-                                encryptedPadding
-                            )
-                        )
-                    )
-                }
-            }
-
-            val decryptedBytes = AesCbc.decrypt(cipher, key, iv)
+            require(responseBytes.size >= 16) { "An encrypted range holds at least one block" }
+            val (iv, blocks) =
+                if (chunkStart == 0) keyHeader.iv to responseBytes
+                else responseBytes.copyOfRange(0, 16) to responseBytes.copyOfRange(16, responseBytes.size)
+            val decryptedBytes = AesCbc.decryptBlocks(blocks, key, iv)
 
             // Match TS behavior:
             // decryptedBytes.slice(startOffset ? startOffset - 16 : 0)
@@ -570,26 +557,6 @@ public class DriveFileHttpProvider(
     }
 
 
-    fun mergeByteArrays(chunks: List<ByteArray>): ByteArray {
-        var size = 0
-        for (chunk in chunks) {
-            size += chunk.size
-        }
-
-        val merged = ByteArray(size)
-        var offset = 0
-
-        for (chunk in chunks) {
-            chunk.copyInto(
-                destination = merged,
-                destinationOffset = offset
-            )
-            offset += chunk.size
-        }
-
-        return merged
-    }
-
     private suspend fun decryptUsingKeyHeader(
         encryptedBytes: ByteArray,
         keyHeader: KeyHeader
@@ -597,4 +564,10 @@ public class DriveFileHttpProvider(
         return keyHeader.decrypt(encryptedBytes)
     }
 
+}
+
+/** A payload body as it streams in: [bytes] are encrypted when [encrypted]. */
+internal data class StreamedBody(val contentType: String, val contentLength: Long?, val encrypted: Boolean, val bytes: Flow<ByteArray>) {
+    fun decrypted(keyHeader: KeyHeader): Flow<ByteArray> =
+        if (encrypted) AesCbc.streamDecryptWithCbc(bytes, keyHeader.aesKey, keyHeader.iv) else bytes
 }

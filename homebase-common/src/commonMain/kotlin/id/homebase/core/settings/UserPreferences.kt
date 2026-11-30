@@ -26,6 +26,21 @@ class UserPreferences(private val settings: Settings) {
     )
     val preferenceState: StateFlow<PreferenceState> = _preferenceState
 
+    /** What the server last accepted as this device's push subscription (NotificationService). */
+    var pushSubscription: String?
+        get() = settings.getStringOrNull("push_subscription")
+        set(value) = if (value == null) settings.remove("push_subscription") else settings.putString("push_subscription", value)
+
+    /** VoIP token last registered, for registrations before PushKit replays in a new process. */
+    var pushVoipToken: String?
+        get() = settings.getStringOrNull("push_voip_token")
+        set(value) = if (value == null) settings.remove("push_voip_token") else settings.putString("push_voip_token", value)
+
+    /** Serialized [ApiCredentials] of a replaced sign-in whose push subscription couldn't be removed (#2806). */
+    var pushPendingRemoval: String?
+        get() = settings.getStringOrNull("push_pending_removal")
+        set(value) = if (value == null) settings.remove("push_pending_removal") else settings.putString("push_pending_removal", value)
+
     var language: String
         get() = settings.getString("language", "system")
         set(value) = settings.putString("language", value)

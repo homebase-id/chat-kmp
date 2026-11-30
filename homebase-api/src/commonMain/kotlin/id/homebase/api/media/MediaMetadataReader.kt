@@ -4,9 +4,10 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.image.ImageMetadata
 import id.homebase.api.image.readImageMetadata
-import id.homebase.api.video.locationInMoov
+import id.homebase.api.video.metadataInMoov
 import id.homebase.api.video.readMoov
 import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.UtcOffset
 
 internal const val TAG = "MediaMetadata"
 
@@ -24,8 +25,19 @@ class MediaMetadataReader(private val fileOps: FileOperationsProvider) {
 
     suspend fun image(path: String): ImageMetadata? = softly("image metadata of $path") { readImageMetadata(path, fileOps) }
 
-    suspend fun videoLocation(path: String): MediaLocation? = softly("video location of $path") { readMoov(fileOps, path)?.let(::locationInMoov) }
+    suspend fun video(path: String): VideoCaptureMetadata? = softly("video metadata of $path") { readMoov(fileOps, path)?.let(::metadataInMoov) }
+
+    suspend fun videoLocation(path: String): MediaLocation? = video(path)?.location
 }
+
+/** What a video's container says; Android's cameras write no offset, and make and model only on some phones. */
+data class VideoCaptureMetadata(
+    val location: MediaLocation? = null,
+    val captureUtcOffset: UtcOffset? = null,
+    val cameraMake: String? = null,
+    val cameraModel: String? = null,
+    val lensModel: String? = null,
+)
 
 /**
  * [read], or null, logged, when it throws an exception: an unreadable file has no metadata. An error such as running
