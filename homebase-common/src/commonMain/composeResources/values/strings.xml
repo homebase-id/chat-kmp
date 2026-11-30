@@ -1539,6 +1539,9 @@
     <string name="vault_new_section_name_exists">A section with this name already exists</string>
 
     <string name="vault_entry_add">Add</string>
+    <string name="vault_drop_title">Drop to add</string>
+    <string name="vault_drop_hint">Release to add them to this section</string>
+    <string name="vault_drop_folders_title">Folders can't be added</string>
     <string name="vault_entry_new_title">New Entry</string>
     <string name="vault_entry_name_label">Name</string>
     <string name="vault_entry_move_to_section">Move to Section...</string>

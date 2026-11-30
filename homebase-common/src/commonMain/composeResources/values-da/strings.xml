@@ -1131,6 +1131,9 @@
     <string name="vault_new_section_name_exists">Der findes allerede en sektion med dette navn</string>
 
     <string name="vault_entry_add">Tilføj</string>
+    <string name="vault_drop_title">Slip for at tilføje</string>
+    <string name="vault_drop_hint">Slip for at føje dem til denne sektion</string>
+    <string name="vault_drop_folders_title">Mapper kan ikke tilføjes</string>
     <string name="vault_entry_new_title">Ny post</string>
     <string name="vault_entry_name_label">Navn</string>
     <string name="vault_entry_move_to_section">Flyt til sektion...</string>

@@ -80,9 +80,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.common.widget.FileDropOverlay
-import id.homebase.common.widget.FileDropPreview
-import id.homebase.common.widget.fileDropTarget
+import id.homebase.common.widget.FileDropWording
+import id.homebase.common.widget.FileDropZone
 import id.homebase.core.ui.screens.filesync.components.FilesyncDownloadButtons
 import id.homebase.core.ui.screens.filesync.components.FilesyncInstallHere
 import id.homebase.core.ui.screens.filesync.components.FilesyncPhoneAppButtons
@@ -186,21 +185,12 @@ internal class FilesyncBrowserScope(
     val currentNotOnComputers get() = uiState.path.any { it.notOnComputers }
 }
 
+// Whatever lands in a deleted folder is out of sight on every device.
 @Composable
-internal fun BrowserDropZone(scope: FilesyncBrowserScope, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    var preview by remember { mutableStateOf<FileDropPreview?>(null) }
-    // Whatever lands in a deleted folder is out of sight on every device.
-    Box(modifier.fileDropTarget(enabled = !scope.currentRemoved, onDragPreviewChanged = { preview = it }, onFilesDropped = scope.onFilesDropped)) {
-        content()
-        FileDropOverlay(
-            preview = preview,
-            title = stringResource(MR.string.filesync_drop_title),
-            hint = stringResource(MR.string.filesync_drop_hint),
-            rejectedTitle = stringResource(MR.string.filesync_drop_folders_title),
-            modifier = Modifier.matchParentSize(),
-        )
-    }
-}
+internal fun BrowserDropZone(scope: FilesyncBrowserScope, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    FileDropZone(enabled = !scope.currentRemoved, wording = DriveDropWording, onFilesDropped = scope.onFilesDropped, modifier = modifier) { content() }
+
+private val DriveDropWording = FileDropWording(MR.string.filesync_drop_title, MR.string.filesync_drop_hint, MR.string.filesync_drop_folders_title)
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable

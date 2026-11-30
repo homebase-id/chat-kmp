@@ -181,12 +181,13 @@ import id.homebase.core.widget.ReactionsBottomSheet
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import id.homebase.core.widget.MinimalSearchTextField
 import id.homebase.core.widget.StyledSearchTextField
+import id.homebase.common.widget.FileDropOverlay
+import id.homebase.common.widget.FileDropPreview
+import id.homebase.common.widget.FileDropWording
+import id.homebase.common.widget.fileDropTarget
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.chat_drop_files_none_usable
-import id.homebase.common.widget.FileDropOverlay
-import id.homebase.common.widget.FileDropPreview
-import id.homebase.common.widget.fileDropTarget
 import id.homebase.resources.chat_drop_files_subtitle
 import id.homebase.resources.chat_drop_files_title
 import id.homebase.resources.chat_drop_folders_title
@@ -1788,9 +1789,7 @@ fun ConversationContent(
 
             FileDropOverlay(
                 preview = dropPreview,
-                title = stringResource(MR.string.chat_drop_files_title),
-                hint = stringResource(MR.string.chat_drop_files_subtitle),
-                rejectedTitle = stringResource(MR.string.chat_drop_folders_title),
+                wording = ChatDropWording,
                 modifier = Modifier.matchParentSize(),
             )
         } // Box (clipToBounds)
@@ -2462,3 +2461,5 @@ internal fun ScrollToBottomButton(
         }
     }
 }
+
+private val ChatDropWording = FileDropWording(MR.string.chat_drop_files_title, MR.string.chat_drop_files_subtitle, MR.string.chat_drop_folders_title)

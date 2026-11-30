@@ -53,11 +53,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -67,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.homebase.common.util.formatBytes
+import id.homebase.common.widget.dashedBorder
 import id.homebase.core.ui.screens.profile.ConnectedChoices
 import id.homebase.core.ui.screens.vault.components.fileTypeIcon
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
@@ -117,16 +114,7 @@ internal fun FileDropZone(maxFiles: Int, onClick: () -> Unit) {
             .fillMaxWidth()
             .clip(shape)
             .background(colors.surfaceContainerHigh)
-            .drawBehind {
-                drawOutline(
-                    outline = shape.createOutline(size, layoutDirection, this),
-                    color = colors.outline,
-                    style = Stroke(
-                        width = 1.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())),
-                    ),
-                )
-            }
+            .dashedBorder(colors.outline, shape, width = 1.5.dp, dash = 8.dp, gap = 6.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
