@@ -26,12 +26,16 @@ import kotlin.test.assertTrue
 
 class PhotobaseSetupViewModelTest {
     private val db = testDatabase()
+    private val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
+    private val permissions by lazy { permissions() }
 
     @BeforeTest
     fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
 
     @AfterTest
     fun tearDown() {
+        permissions.close()
+        http.close()
         Dispatchers.resetMain()
         db.close()
     }
@@ -39,10 +43,7 @@ class PhotobaseSetupViewModelTest {
     private fun permissions(): ExtendPermissionViewModel {
         val credentials = CredentialsManager()
         return ExtendPermissionViewModel(
-            securityContextProvider = SecurityContextProvider(
-                HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
-                credentials,
-            ),
+            securityContextProvider = SecurityContextProvider(http, credentials),
             credentialsManager = credentials,
             eventBus = EventBus(),
             config = getPhotobasePermissionExtensionConfig { false },
@@ -55,7 +56,7 @@ class PhotobaseSetupViewModelTest {
         val controller = backupControllerWithoutRun(db, RecordingTriggers(), backgroundScope)
         controller.update { it.copy(qualityUnconfirmed = true) }
         runCurrent()
-        val viewModel = PhotobaseSetupViewModel(permissions(), backup = controller)
+        val viewModel = PhotobaseSetupViewModel(permissions, backup = controller)
 
         viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed)
         runCurrent()

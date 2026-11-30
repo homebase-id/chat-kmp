@@ -9,12 +9,12 @@ import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BatteryGuidance
 import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.PhotoBackupController
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -57,8 +57,8 @@ class BackupSettingsViewModel(
     )
     val uiState: StateFlow<BackupSettingsUiState> = _uiState.asStateFlow()
 
-    private val _photoLocationRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val photoLocationRequests: SharedFlow<Unit> = _photoLocationRequests.asSharedFlow()
+    private val _photoLocationRequests = Channel<Unit>(Channel.CONFLATED)
+    val photoLocationRequests: Flow<Unit> = _photoLocationRequests.receiveAsFlow()
 
     init {
         viewModelScope.launch {
@@ -117,6 +117,6 @@ class BackupSettingsViewModel(
 
     private fun turnOn(transform: (BackupSettings) -> BackupSettings) {
         controller.update(transform)
-        if (_uiState.value.status.photoLocationsWithheld) _photoLocationRequests.tryEmit(Unit)
+        if (_uiState.value.status.photoLocationsWithheld) _photoLocationRequests.trySend(Unit)
     }
 }
