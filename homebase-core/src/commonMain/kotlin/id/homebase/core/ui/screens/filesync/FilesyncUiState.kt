@@ -110,13 +110,14 @@ data class FilesyncUiState(
     /** What the selection offers, in the order shown: a ZIP of its live nodes, and Restore for its deleted ones. */
     val bulkActions: List<FilesyncBulkAction> by lazy(LazyThreadSafetyMode.NONE) {
         val live = liveSelected.isNotEmpty()
-        listOfNotNull(
-            FilesyncBulkAction.Share.takeIf { live },
-            FilesyncBulkAction.Download.takeIf { live },
-            FilesyncBulkAction.Move.takeIf { liveSelected.any { it.movable } },
-            FilesyncBulkAction.Delete.takeIf { live && !inDeletedFolder },
-            FilesyncBulkAction.Restore.takeIf { selectedRemovedIds.isNotEmpty() },
-        )
+        FilesyncBulkAction.entries.filter { action ->
+            when (action) {
+                FilesyncBulkAction.Share, FilesyncBulkAction.Download -> live
+                FilesyncBulkAction.Move -> liveSelected.any { it.movable }
+                FilesyncBulkAction.Delete -> live && !inDeletedFolder
+                FilesyncBulkAction.Restore -> selectedRemovedIds.isNotEmpty()
+            }
+        }
     }
 
     val inDeletedFolder: Boolean get() = path.lastOrNull()?.removedMs != null
@@ -203,9 +204,9 @@ data class FilesyncPreviewFile(val path: String, val name: String, val kind: Fil
 
 enum class FilesyncBulkAction { Share, Download, Move, Delete, Restore }
 
-/** The file dialog's [nodes]: [opening] when a file was opened, which adds Preview and Open in app to the share targets. */
+/** The file dialog: what it asks about, and where each can go. */
 @Immutable
-data class FilesyncShareChoice(val nodes: List<FilesyncNode>, val opening: Boolean)
+data class FilesyncShareChoice(val nodes: List<FilesyncNode>, val targets: List<FilesyncShareTarget>)
 
 /** What the file dialog offers, in the order shown: where a file, or a ZIP of several, goes. */
 enum class FilesyncShareTarget { Preview, Open, Person, Chat, WebDrop, Download, OtherApp;
@@ -239,8 +240,7 @@ sealed interface FilesyncUiAction {
     data class NavigateToCrumb(val index: Int) : FilesyncUiAction
     data class OpenFolder(val path: List<FilesyncCrumb>) : FilesyncUiAction
     data class NodeClicked(val node: FilesyncNode) : FilesyncUiAction
-    data class SaveClicked(val node: FilesyncNode) : FilesyncUiAction
-    data class PreviewClicked(val node: FilesyncNode) : FilesyncUiAction
+    data class SendTo(val node: FilesyncNode, val target: FilesyncShareTarget) : FilesyncUiAction
     data class AskShare(val nodes: List<FilesyncNode>, val opening: Boolean = false) : FilesyncUiAction
     data class ShareTo(val target: FilesyncShareTarget) : FilesyncUiAction
     data object DismissShare : FilesyncUiAction

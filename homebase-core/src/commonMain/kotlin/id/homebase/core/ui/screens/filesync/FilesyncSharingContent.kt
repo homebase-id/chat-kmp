@@ -24,6 +24,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.UploadFile
 import io.github.vinceglb.filekit.dialogs.FileKitMode
 import io.github.vinceglb.filekit.dialogs.FileKitType
@@ -84,6 +85,7 @@ import id.homebase.core.widget.MinimalSearchTextField
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.resources.MR
+import id.homebase.resources.filesync_download
 import id.homebase.resources.cancel
 import id.homebase.resources.filesync_access_edit
 import id.homebase.resources.filesync_access_view
@@ -606,9 +608,11 @@ private fun IncomingRow(
                     Icon(Icons.Outlined.UploadFile, contentDescription = stringResource(MR.string.filesync_replace, node.name))
                 }
             }
-            SaveButton(
+            TransferButton(
                 progress = transfer.progressOf(node.nodeId),
-                onSave = { onAction(FilesyncUiAction.SaveShared(node)) },
+                icon = Icons.Outlined.Download,
+                label = MR.string.filesync_download,
+                onClick = { onAction(FilesyncUiAction.SaveShared(node)) },
                 onCancel = { onAction(FilesyncUiAction.CancelTransfer) },
             )
         },

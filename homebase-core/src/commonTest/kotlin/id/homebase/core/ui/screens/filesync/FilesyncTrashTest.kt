@@ -116,11 +116,11 @@ class FilesyncTrashTest {
     }
 
     @Test
-    fun emptyingCountsEveryFileItDeletesAndTheirSizeButNoFolders() {
+    fun emptyingCountsEverythingItDeletesAndTheFilesSize() {
         val year = live("2024", photosId, folder = true, written = 150)
         val b = live("b.jpg", year.nodeId, folder = false, written = 200).copy(sizeBytes = 7)
         val sized = nodes.mapValues { (_, n) -> if (n.isFolder) n else n.copy(sizeBytes = 10) }
-        assertEquals(FilesyncTotals(files = 4, bytes = 37), trash(sized.plus(year, b)).emptying())
+        assertEquals(FilesyncTotals(folders = 2, files = 4, bytes = 37), trash(sized.plus(year, b)).emptying())
         assertEquals(FilesyncTotals(), trash(emptyMap()).emptying())
     }
 

@@ -13,7 +13,6 @@ class FilesyncPreferences(private val databaseManager: DatabaseManager) {
     private val _iconVisible = MutableStateFlow(readBoolean(ICON_VISIBLE_KEY))
     val iconVisible: StateFlow<Boolean> = _iconVisible.asStateFlow()
 
-    /** Whether Shared with me offers "Sync to my computers" for each person. */
     private val _syncSharedOffered = MutableStateFlow(readBoolean(SYNC_SHARED_KEY))
     val syncSharedOffered: StateFlow<Boolean> = _syncSharedOffered.asStateFlow()
 
@@ -22,16 +21,14 @@ class FilesyncPreferences(private val databaseManager: DatabaseManager) {
         _syncSharedOffered.value = readBoolean(SYNC_SHARED_KEY)
     }
 
-    suspend fun setIconVisible(value: Boolean) {
-        if (_iconVisible.value == value) return
-        keyValue.upsertValue(ICON_VISIBLE_KEY, byteArrayOf(if (value) 1 else 0))
-        _iconVisible.value = value
-    }
+    suspend fun setIconVisible(value: Boolean) = write(ICON_VISIBLE_KEY, _iconVisible, value)
 
-    suspend fun setSyncSharedOffered(value: Boolean) {
-        if (_syncSharedOffered.value == value) return
-        keyValue.upsertValue(SYNC_SHARED_KEY, byteArrayOf(if (value) 1 else 0))
-        _syncSharedOffered.value = value
+    suspend fun setSyncSharedOffered(value: Boolean) = write(SYNC_SHARED_KEY, _syncSharedOffered, value)
+
+    private suspend fun write(key: Uuid, flow: MutableStateFlow<Boolean>, value: Boolean) {
+        if (flow.value == value) return
+        keyValue.upsertValue(key, byteArrayOf(if (value) 1 else 0))
+        flow.value = value
     }
 
     suspend fun lastSaveFolder(): ByteArray? = keyValue.selectByKey(LAST_SAVE_FOLDER_KEY)?.data_?.takeIf { it.isNotEmpty() }

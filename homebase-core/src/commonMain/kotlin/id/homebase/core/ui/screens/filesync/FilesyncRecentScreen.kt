@@ -26,7 +26,10 @@ import id.homebase.core.widget.SettingsTopBar
 import id.homebase.core.util.formatMomentDate
 import id.homebase.core.util.formatTime
 import id.homebase.core.util.isExpandedLayout
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Share
 import id.homebase.resources.MR
+import id.homebase.resources.filesync_share
 import id.homebase.resources.filesync_deleted
 import id.homebase.resources.filesync_from_folder
 import id.homebase.resources.filesync_in_folder
@@ -53,8 +56,7 @@ fun FilesyncRecentScreen(viewModel: FilesyncRecentViewModel, places: FilesyncPla
     }
     uiState.shareChooser?.let { choice ->
         FilesyncShareSheet(
-            nodes = choice.nodes,
-            opening = choice.opening,
+            choice = choice,
             onShare = { viewModel.onAction(FilesyncRecentAction.ShareTo(it)) },
             onDismiss = { viewModel.onAction(FilesyncRecentAction.DismissShare) },
         )
@@ -164,9 +166,11 @@ private fun RecentList(
                             onClick = ask,
                         ),
                         trailing = {
-                            ShareButton(
+                            TransferButton(
                                 progress = uiState.transfer.progressOf(node.nodeId),
-                                onShare = { onAction(FilesyncRecentAction.AskShare(node, opening = false)) },
+                                icon = Icons.Outlined.Share,
+                                label = MR.string.filesync_share,
+                                onClick = { onAction(FilesyncRecentAction.AskShare(node, opening = false)) },
                                 onCancel = { onAction(FilesyncRecentAction.CancelTransfer) },
                             )
                         },

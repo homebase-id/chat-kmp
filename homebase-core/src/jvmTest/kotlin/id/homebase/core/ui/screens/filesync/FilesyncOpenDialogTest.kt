@@ -44,7 +44,7 @@ class FilesyncOpenDialogTest {
                         selecting = false,
                         inGroup = false,
                     )
-                    if (asking) FilesyncShareSheet(listOf(node), opening = true, onShare = {}, onDismiss = { asking = false })
+                    if (asking) FilesyncShareSheet(FilesyncShareChoice(listOf(node), FilesyncShareTarget.offered(listOf(node), opening = true)), onShare = {}, onDismiss = { asking = false })
                 }
             }
         }

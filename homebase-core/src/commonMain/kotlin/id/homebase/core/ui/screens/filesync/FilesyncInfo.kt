@@ -155,7 +155,7 @@ internal fun FilesyncInfoContent(
                         Text(stringResource(MR.string.filesync_open))
                     }
                 } else if (node.previewable) {
-                    Button(onClick = { onAction(FilesyncUiAction.PreviewClicked(node)) }, modifier = Modifier.weight(1f)) {
+                    Button(onClick = { onAction(FilesyncUiAction.SendTo(node, FilesyncShareTarget.Preview)) }, modifier = Modifier.weight(1f)) {
                         Text(stringResource(MR.string.filesync_preview))
                     }
                     OutlinedButton(onClick = { onAction(FilesyncUiAction.AskShare(listOf(node))) }, modifier = Modifier.weight(1f)) {
@@ -243,7 +243,7 @@ internal fun FilesyncNodeMenu(
             MenuItem(MR.string.filesync_restore, onDismiss) { onAction(FilesyncUiAction.Restore(setOf(node.nodeId))) }
         } else {
             MenuItem(MR.string.filesync_share, onDismiss) { onAction(FilesyncUiAction.AskShare(listOf(node))) }
-            if (!node.isFolder) MenuItem(MR.string.filesync_download, onDismiss) { onAction(FilesyncUiAction.SaveClicked(node)) }
+            if (!node.isFolder) MenuItem(MR.string.filesync_download, onDismiss) { onAction(FilesyncUiAction.SendTo(node, FilesyncShareTarget.Download)) }
             if (node.movable) MenuItem(MR.string.filesync_move, onDismiss) { onAction(FilesyncUiAction.AskMove(listOf(node))) }
             if (canDelete) MenuItem(MR.string.delete, onDismiss) { onAction(FilesyncUiAction.AskDelete(listOf(node))) }
         }

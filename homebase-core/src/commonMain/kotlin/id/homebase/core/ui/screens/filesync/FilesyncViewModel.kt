@@ -238,11 +238,9 @@ class FilesyncViewModel(
 
             is FilesyncUiAction.MoveSelection -> _uiState.update { it.copy(selection = it.selection.move(action.by, action.extend, it.visibleIds)) }
 
-            is FilesyncUiAction.SaveClicked -> transfers.send(listOf(action.node), action.node.name, FilesyncShareTarget.Download)
+            is FilesyncUiAction.SendTo -> transfers.send(listOf(action.node), action.node.name, action.target)
 
-            is FilesyncUiAction.PreviewClicked -> transfers.send(listOf(action.node), action.node.name, FilesyncShareTarget.Preview)
-
-            is FilesyncUiAction.AskShare -> if (action.nodes.isNotEmpty()) _uiState.update { it.copy(shareChooser = FilesyncShareChoice(action.nodes, action.opening)) }
+            is FilesyncUiAction.AskShare -> if (action.nodes.isNotEmpty()) _uiState.update { it.copy(shareChooser = FilesyncShareChoice(action.nodes, FilesyncShareTarget.offered(action.nodes, opening = action.opening))) }
 
             FilesyncUiAction.DismissShare -> _uiState.update { it.copy(shareChooser = null) }
 

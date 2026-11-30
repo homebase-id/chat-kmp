@@ -104,14 +104,10 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
     /** [items] and what was deleted with each. */
     fun deletedWith(items: Set<Uuid>): Set<Uuid> = itemOf.filterValues { it in items }.keys
 
-    /** What deleting [items] for good deletes. */
     fun deletes(items: Set<Uuid>): Set<Uuid> = inside(items) + deletedWith(items)
 
-    /** The files emptying the trash deletes, and their size. */
-    fun emptying(): FilesyncTotals {
-        val files = deletes(itemOf.values.toSet()).map { all.nodes.getValue(it) }.filter { !it.isFolder }
-        return FilesyncTotals(files = files.size, bytes = files.sumOf { it.sizeBytes ?: 0L })
-    }
+    /** What emptying the trash deletes. */
+    fun emptying(): FilesyncTotals = deletes(itemOf.values.toSet()).map { all.nodes.getValue(it) }.totals()
 
     /**
      * What restoring [node] writes, in order: the removed folders above it alone, outermost first, up to the first live

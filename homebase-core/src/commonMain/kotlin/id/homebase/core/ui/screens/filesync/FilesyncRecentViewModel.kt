@@ -76,7 +76,7 @@ class FilesyncRecentViewModel(
         when (action) {
             is FilesyncRecentAction.SelectTab -> _uiState.update { it.copy(tab = action.tab) }
             FilesyncRecentAction.Refresh -> load()
-            is FilesyncRecentAction.AskShare -> _uiState.update { it.copy(shareChooser = FilesyncShareChoice(listOf(action.node), action.opening)) }
+            is FilesyncRecentAction.AskShare -> _uiState.update { it.copy(shareChooser = FilesyncShareChoice(listOf(action.node), FilesyncShareTarget.offered(listOf(action.node), withPeople = false, opening = action.opening))) }
             is FilesyncRecentAction.ShareTo -> {
                 val nodes = _uiState.getAndUpdate { it.copy(shareChooser = null) }.shareChooser?.nodes ?: return
                 transfers.send(nodes, nodes.first().name, action.target)
