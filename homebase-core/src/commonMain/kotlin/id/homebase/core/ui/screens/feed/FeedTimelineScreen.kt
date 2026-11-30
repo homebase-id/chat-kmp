@@ -127,6 +127,9 @@ fun FeedTimelineScreen(
     // Kept past dismissal: posting a comment is fire-and-forget on a VM that outlives the sheet, so a rejection
     // can land with the sheet already gone and its own collector dead.
     var lastCommentsPostId by remember { mutableStateOf<Uuid?>(null) }
+    // Pre-opened popup for the report flow: opened synchronously in the click handler so Safari's
+    // popup blocker accepts it, navigated once the ViewModel resolves the reporting URL.
+    var preparedUrl by remember { mutableStateOf<Any?>(null) }
     // Pure view state, so it lives here rather than in the VM; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
     // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps the list out of the composition, so a
@@ -150,11 +153,18 @@ fun FeedTimelineScreen(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is FeedTimelineEvent.NavigateToDetail -> onNavigateToDetail(event.postId)
-                is FeedTimelineEvent.OpenUrl ->
-                    uriHandler.openUrl(event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
-                is FeedTimelineEvent.ShowSnackbar ->
+                is FeedTimelineEvent.NavigateToDetail -> {
+                    uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
+                    onNavigateToDetail(event.postId)
+                }
+                is FeedTimelineEvent.OpenUrl -> {
+                    uriHandler.openPreparedUrl(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
+                    preparedUrl = null
+                }
+                is FeedTimelineEvent.ShowSnackbar -> {
+                    uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
                     snackbarHostState.showSnackbar(TranslationUtil.getString(event.messageKey))
+                }
             }
         }
     }
@@ -280,7 +290,10 @@ fun FeedTimelineScreen(
                         onRepost = onRepost,
                         onAuthorClick = onAuthorClick,
                         onDeletePost = viewModel::deletePost,
-                        onReportPost = viewModel::reportPost,
+                        onReportPost = { post ->
+                            preparedUrl = uriHandler.prepareOpenUrl()
+                            viewModel.reportPost(post)
+                        },
                         onBlockAuthor = { author ->
                             uiState.selfOdinId?.let { uriHandler.openUrl(it.buildBlockUrl(author)) }
                         },

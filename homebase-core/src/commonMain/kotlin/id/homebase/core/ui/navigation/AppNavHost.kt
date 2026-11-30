@@ -302,11 +302,13 @@ import id.homebase.resources.location_locate_fetch_failed
 import id.homebase.resources.vault_label
 import id.homebase.resources.filesync_label
 import id.homebase.resources.openedfile_open_failed
+import id.homebase.resources.feed_open_link_failed
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.core.feed.services.toEmbeddedPostJson
+import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isWeb
@@ -745,6 +747,11 @@ fun AppNavHost(
     val openedFileFailedMessage = stringResource(MR.string.openedfile_open_failed)
     LaunchedEffect(Unit) {
         OpenedFileInbox.failures.collect { snackbarHostState.showSnackbar(openedFileFailedMessage) }
+    }
+
+    val openUrlFailedMessage = stringResource(MR.string.feed_open_link_failed)
+    LaunchedEffect(Unit) {
+        OpenUrlFailures.failures.collect { snackbarHostState.showSnackbar(openUrlFailedMessage) }
     }
 
     val pendingOpenedFile by OpenedFileInbox.pending.collectAsStateWithLifecycle()
