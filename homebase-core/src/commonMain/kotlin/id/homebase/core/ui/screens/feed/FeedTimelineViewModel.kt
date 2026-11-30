@@ -18,7 +18,7 @@ import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.FeedTimelineService
 import id.homebase.core.feed.services.PostOwnReactionResolver
 import id.homebase.core.feed.services.PostReactionService
-import id.homebase.core.feed.services.ReportingUrlProvider
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.feed.services.isAuthoredBy

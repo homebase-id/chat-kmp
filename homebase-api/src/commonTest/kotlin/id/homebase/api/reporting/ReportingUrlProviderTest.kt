@@ -1,76 +1,18 @@
-package id.homebase.core.feed
+package id.homebase.api.reporting
 
-import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.common.OdinId
-import id.homebase.core.feed.services.PostAudience
-import id.homebase.core.feed.services.ReportingUrlProvider
-import id.homebase.core.feed.services.isRestricted
-import id.homebase.core.feed.services.toPostAudience
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import io.ktor.http.HttpHeaders
-import io.ktor.http.ContentType
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
-
-class PostAudienceTest {
-
-    @Test
-    fun noAclIsPublic() {
-        assertEquals(PostAudience.Public, (null as AccessControlList?).toPostAudience())
-    }
-
-    @Test
-    fun securityGroupsMapToAudiences() {
-        assertEquals(PostAudience.Public, acl("anonymous").toPostAudience())
-        assertEquals(PostAudience.Authenticated, acl("authenticated").toPostAudience())
-        assertEquals(PostAudience.AutoConnected, acl("autoconnected").toPostAudience())
-        assertEquals(PostAudience.Connections, acl("connected").toPostAudience())
-        assertEquals(PostAudience.Owner, acl("owner").toPostAudience())
-    }
-
-    @Test
-    fun securityGroupMatchIsCaseInsensitive() {
-        assertEquals(PostAudience.Public, acl("Anonymous").toPostAudience())
-        assertEquals(PostAudience.Connections, acl("CONNECTED").toPostAudience())
-    }
-
-    @Test
-    fun connectedWithCirclesIsCircles() {
-        val restricted = AccessControlList(
-            requiredSecurityGroup = "connected",
-            circleIdList = listOf("11111111-1111-1111-1111-111111111111"),
-        )
-        assertEquals(PostAudience.Circles, restricted.toPostAudience())
-    }
-
-    @Test
-    fun unknownOrMissingSecurityGroupIsOwnerNotPublic() {
-        assertEquals(PostAudience.Owner, acl("something-new").toPostAudience())
-        assertEquals(PostAudience.Owner, acl("").toPostAudience())
-        assertEquals(PostAudience.Owner, AccessControlList().toPostAudience())
-    }
-
-    @Test
-    fun onlyPublicAndAuthenticatedAreUnrestricted() {
-        assertFalse(PostAudience.Public.isRestricted)
-        assertFalse(PostAudience.Authenticated.isRestricted)
-        assertTrue(PostAudience.AutoConnected.isRestricted)
-        assertTrue(PostAudience.Connections.isRestricted)
-        assertTrue(PostAudience.Circles.isRestricted)
-        assertTrue(PostAudience.Owner.isRestricted)
-    }
-
-    private fun acl(group: String) = AccessControlList(requiredSecurityGroup = group)
-}
 
 class ReportingUrlProviderTest {
 
@@ -131,7 +73,7 @@ class ReportingUrlProviderTest {
     @Test
     fun fallsBackWhenTheHostIsUnreachable() = runTest {
         val provider = ReportingUrlProvider(
-            HttpClient(MockEngine { throw java.io.IOException("offline") }),
+            HttpClient(MockEngine { throw kotlinx.io.IOException("offline") }),
         )
         assertEquals(
             ReportingUrlProvider.DEFAULT_REPORT_URL,

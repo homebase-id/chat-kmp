@@ -19,7 +19,7 @@ import id.homebase.core.feed.services.PostCommentsService
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.FeedPermissionService
 import id.homebase.core.feed.services.PostReactionService
-import id.homebase.core.feed.services.ReportingUrlProvider
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.feed.services.isAuthoredBy

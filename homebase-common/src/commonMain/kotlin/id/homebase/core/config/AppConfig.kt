@@ -53,8 +53,6 @@ object AppConfig {
     const val DEEP_LINK_SCHEME = "homebase-fchat"
 
     const val CREATE_ACCOUNT_CALLBACK_HOST = "create-account-callback"
-
-    const val REPORT_CONTENT_URL = "https://ravenhosting.cloud/report/content"
 }
 
 /**

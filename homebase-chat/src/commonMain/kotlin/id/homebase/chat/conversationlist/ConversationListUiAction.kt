@@ -364,7 +364,7 @@ sealed interface ConversationListUiAction {
     ) : ConversationListUiAction
 
     data class BlockUser(val authorOdinId: OdinId) : ConversationListUiAction
-    data object ReportContent : ConversationListUiAction
+    data class ReportContent(val authorOdinId: OdinId?) : ConversationListUiAction
 
     // region Stickers
 
