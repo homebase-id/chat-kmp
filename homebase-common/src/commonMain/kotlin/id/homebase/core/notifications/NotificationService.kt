@@ -504,7 +504,10 @@ class NotificationService(
                 Send.Always -> Unit
             }
             unsubscribeGeneration
-        } ?: return@withLock
+        } ?: run {
+            Logger.i(tag = "NotificationService") { "Registration skipped — subscription unchanged ($friendlyName)" }
+            return@withLock
+        }
         Logger.i(tag = "NotificationService") { "Registering token with server... ($friendlyName, voip=${voip != null})" }
         api.subscribe(deviceToken = token, devicePlatform = platformName, friendlyName = friendlyName, voipDeviceToken = voip)
         stateNotHeldAcrossNetwork.withLock {
