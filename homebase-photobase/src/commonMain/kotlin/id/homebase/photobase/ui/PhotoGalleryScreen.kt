@@ -152,6 +152,7 @@ import id.homebase.resources.photobase_selection_day_clear
 import org.jetbrains.compose.resources.pluralStringResource
 import kotlin.uuid.Uuid
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.pagerArrowKeys
 
 // Thumbnails wait for scrolling to settle; the headers, which carry the tinies, only for a brief pause.
 private const val SETTLE_MILLIS = 150L
@@ -325,7 +326,7 @@ internal class GridMemory(val state: LazyListState, val columns: MutableIntState
 /** Every photo of the library in the grid's order, one per page; a page whose day isn't read yet reads it. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun GalleryViewer(
+internal fun GalleryViewer(
     openedFileId: Uuid?,
     layout: GalleryLayout,
     loaded: Map<Int, List<PhotoGalleryItem>>,
@@ -389,7 +390,7 @@ private fun GalleryViewer(
             shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
             sharedTransitionScope,
             animatedVisibilityScope,
-        ),
+        ).pagerArrowKeys(pagerState),
     ) { page ->
         val item = layout.photoAt(page, loaded)
         if (item == null) {
