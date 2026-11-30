@@ -111,6 +111,9 @@ class ManagedCallMediaDevices(
     /** Records a device the platform switched to on its own, without remembering it as the user's choice. */
     fun markApplied(kind: MediaDeviceKind, id: String) { _selected.update { it + (kind to id) } }
 
+    /** Clears the selection for [kind] after both the target and fallback failed; the UI shows no device active. */
+    fun clearSelection(kind: MediaDeviceKind) { _selected.update { it + (kind to null) } }
+
     override fun select(kind: MediaDeviceKind, id: String) = serialize {
         val device = _devices.value.firstOrNull { it.kind == kind && it.id == id } ?: return@serialize
         if (_selected.value[kind] == id) return@serialize

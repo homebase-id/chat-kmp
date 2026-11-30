@@ -35,6 +35,7 @@ import dev.onvoid.webrtc.media.MediaStreamTrack
 import dev.onvoid.webrtc.media.audio.AudioDevice
 import dev.onvoid.webrtc.media.audio.AudioDeviceModule
 import dev.onvoid.webrtc.media.audio.AudioDeviceModuleBase
+import dev.onvoid.webrtc.media.audio.HeadlessAudioDeviceModule
 import dev.onvoid.webrtc.media.audio.AudioOptions
 import dev.onvoid.webrtc.media.audio.AudioTrack
 import dev.onvoid.webrtc.media.audio.AudioTrackSink
@@ -89,7 +90,7 @@ class WebRtcJavaCallEngine(
     private val remoteAudioSink: AudioTrackSink? = null,
     private val renderVideo: Boolean = true,
     private val ownsAudioDevice: Boolean = audioDevice == null,
-    private val audioDevices: AudioDeviceList? = if (audioDevice == null) HostAudioDevices else null,
+    private var audioDevices: AudioDeviceList? = if (audioDevice == null) HostAudioDevices else null,
 ) : CallEngine {
     private val _events = Channel<MediaEvent>(Channel.UNLIMITED)
     override val events: Flow<MediaEvent> = _events.receiveAsFlow()
@@ -110,7 +111,15 @@ class WebRtcJavaCallEngine(
         timed("native logs") { nativeLogs }
     }
 
-    private val adm: AudioDeviceModuleBase = timed("audio device") { audioDevice ?: AudioDeviceModule() }
+    private val adm: AudioDeviceModuleBase = timed("audio device") {
+        audioDevice ?: try {
+            AudioDeviceModule()
+        } catch (e: Throwable) {
+            Logger.e(e, "WebRtcJava") { "AudioDeviceModule failed to initialize (no sound hardware?), call will have no audio" }
+            audioDevices = null
+            HeadlessAudioDeviceModule()
+        }
+    }
     private val factory = timed("factory") { PeerConnectionFactory(adm) }
     @Volatile private var audioTrack: AudioTrack? = null
     private var videoTrack: VideoTrack? = null
@@ -266,11 +275,23 @@ class WebRtcJavaCallEngine(
         val native = nativeDevices[device.kind to device.id] ?: error("${device.name} is no longer present")
         // Before the first pick the call is still on the system default, so that is what a failed switch restores.
         when (device.kind) {
-            MediaDeviceKind.Mic -> switchAudio(native as AudioDevice, activeMic ?: runCatching { audioDevices?.defaultMic() }.getOrNull(), { activeMic = it }) {
-                adm.stopRecording(); adm.setRecordingDevice(it); adm.initRecording(); adm.startRecording()
+            MediaDeviceKind.Mic -> try {
+                switchAudio(native as AudioDevice, activeMic ?: runCatching { audioDevices?.defaultMic() }.getOrNull(), { activeMic = it }) {
+                    adm.stopRecording(); adm.setRecordingDevice(it); adm.initRecording(); adm.startRecording()
+                }
+            } catch (e: AudioLostException) {
+                activeMic = null
+                devices.clearSelection(MediaDeviceKind.Mic)
+                throw e
             }
-            MediaDeviceKind.Speaker -> switchAudio(native as AudioDevice, activeSpeaker ?: runCatching { audioDevices?.defaultSpeaker() }.getOrNull(), { activeSpeaker = it }) {
-                adm.stopPlayout(); adm.setPlayoutDevice(it); adm.initPlayout(); adm.startPlayout()
+            MediaDeviceKind.Speaker -> try {
+                switchAudio(native as AudioDevice, activeSpeaker ?: runCatching { audioDevices?.defaultSpeaker() }.getOrNull(), { activeSpeaker = it }) {
+                    adm.stopPlayout(); adm.setPlayoutDevice(it); adm.initPlayout(); adm.startPlayout()
+                }
+            } catch (e: AudioLostException) {
+                activeSpeaker = null
+                devices.clearSelection(MediaDeviceKind.Speaker)
+                throw e
             }
             MediaDeviceKind.Camera -> switchCaptureDevice(native as VideoDevice)
         }
@@ -285,7 +306,11 @@ class WebRtcJavaCallEngine(
             start(target)
             remember(target)
         } catch (e: Throwable) {
-            if (previous != null) runCatching { start(previous) }
+            val restored = previous != null && runCatching { start(previous) }.isSuccess
+            if (!restored) {
+                Logger.e("WebRtcJava") { "${target.name} failed and audio could not be restored: ${e.message}" }
+                throw AudioLostException("${target.name} could not be started: ${e.message}", e)
+            }
             throw IllegalStateException("${target.name} could not be started: ${e.message}", e)
         }
     }
@@ -673,6 +698,8 @@ class WebRtcJavaCallEngine(
         }
     }
 }
+
+private class AudioLostException(message: String, cause: Throwable) : IllegalStateException(message, cause)
 
 /**
  * Built-in cameras first and virtual ones last: AVFoundation lists OBS Virtual Camera first, refuses it
