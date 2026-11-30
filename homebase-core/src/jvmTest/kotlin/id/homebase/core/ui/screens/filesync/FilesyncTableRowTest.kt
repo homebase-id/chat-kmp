@@ -179,4 +179,15 @@ class FilesyncTableRowTest {
         }
         assertEquals(emptyList(), actions)
     }
+
+    @Test
+    fun theMenusDownloadSavesStraightAway() {
+        val actions = recorded(selected = true) {
+            onNodeWithText(node.name).performMouseInput { rightClick() }
+            waitForIdle()
+            onNodeWithText("Download").performMouseInput { click() }
+        }
+        assertEquals(FilesyncUiAction.SendTo(node, FilesyncShareTarget.Download), actions.last())
+        assertEquals(1, actions.count { it is FilesyncUiAction.SendTo })
+    }
 }
