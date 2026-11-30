@@ -153,6 +153,10 @@ import org.jetbrains.compose.resources.pluralStringResource
 import kotlin.uuid.Uuid
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.media.pagerArrowKeys
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 
 // Thumbnails wait for scrolling to settle; the headers, which carry the tinies, only for a brief pause.
 private const val SETTLE_MILLIS = 150L
@@ -344,6 +348,10 @@ internal fun GalleryViewer(
     val close = { onAction(PhotoGalleryUiAction.CloseViewer) }
     ScreenBackHandler(onBack = close)
     val showUI = remember { mutableStateOf(true) }
+    val keys = remember { FocusRequester() }
+    var hasKeys by remember { mutableStateOf(false) }
+    // A page's focused content can leave (a video becomes its still), which clears focus altogether.
+    LaunchedEffect(hasKeys) { if (!hasKeys) keys.requestFocus() }
     // The day and slot of a page whose day is still being read: when it arrives, that photo becomes the open one.
     val awaiting = remember { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(layout, loaded) {
@@ -390,7 +398,7 @@ internal fun GalleryViewer(
             shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
             sharedTransitionScope,
             animatedVisibilityScope,
-        ).pagerArrowKeys(pagerState),
+        ).pagerArrowKeys(pagerState).onFocusChanged { hasKeys = it.hasFocus }.focusRequester(keys).focusable(),
     ) { page ->
         val item = layout.photoAt(page, loaded)
         if (item == null) {

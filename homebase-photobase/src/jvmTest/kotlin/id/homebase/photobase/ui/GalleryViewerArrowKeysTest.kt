@@ -42,6 +42,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
+import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -60,13 +61,14 @@ class GalleryViewerArrowKeysTest {
     private val photos = List(3) { galleryItem() }
 
     private val scope = CoroutineScope(SupervisorJob())
+    private val cacheDir = createTempDirectory("gallery-viewer-test")
     private val koin = koinApplication {
         modules(module {
             single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
             single { LocalAttachmentContextStore(EventBus(), scope) }
             single { HttpClient(MockEngine { respondError(HttpStatusCode.NotFound) }) } onClose { it?.close() }
             single { CredentialsManager() }
-            single<FileOperationsProvider> { OkioFileOperationsProvider(FileSystem.SYSTEM, System.getProperty("java.io.tmpdir")) }
+            single<FileOperationsProvider> { OkioFileOperationsProvider(FileSystem.SYSTEM, cacheDir.toString()) }
             single { DriveFileProviderCached(get(), get(), get()) }
             single { DriveFileProvider(get(), get(), get()) }
             single { PayloadReader(get(), PeerFileByGlobalTransitProvider(get(), get(), DriveFileHttpProvider(get(), get()), get()), get()) }
@@ -79,6 +81,7 @@ class GalleryViewerArrowKeysTest {
     fun tearDown() {
         koin.close()
         scope.cancel()
+        cacheDir.toFile().deleteRecursively()
     }
 
     private fun ComposeUiTest.showViewer(
@@ -164,6 +167,17 @@ class GalleryViewerArrowKeysTest {
     fun arrowsTurnOnceAPhotoIsNoLongerNearby() = runComposeUiTest {
         val items = listOf(photos[0], video(), video(), photos[1])
         val shown = showViewer(loaded = mapOf(day to items))
+        repeat(3) { press(Key.DirectionRight) }
+        assertEquals(3, shown())
+    }
+
+    @Test
+    fun arrowsTurnFromAVideoAcrossDaysNotReadYet() = runComposeUiTest {
+        val days = intArrayOf(40, 30, 20, 10)
+        val shown = showViewer(
+            loaded = mapOf(40 to listOf(video())),
+            layout = GalleryLayout(LibraryDays(days, IntArray(days.size) { 1 }), newestFirst = true),
+        )
         repeat(3) { press(Key.DirectionRight) }
         assertEquals(3, shown())
     }
