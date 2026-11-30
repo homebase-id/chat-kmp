@@ -152,6 +152,11 @@ import id.homebase.resources.photobase_selection_day_clear
 import org.jetbrains.compose.resources.pluralStringResource
 import kotlin.uuid.Uuid
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.pagerArrowKeys
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 
 // Thumbnails wait for scrolling to settle; the headers, which carry the tinies, only for a brief pause.
 private const val SETTLE_MILLIS = 150L
@@ -325,7 +330,7 @@ internal class GridMemory(val state: LazyListState, val columns: MutableIntState
 /** Every photo of the library in the grid's order, one per page; a page whose day isn't read yet reads it. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun GalleryViewer(
+internal fun GalleryViewer(
     openedFileId: Uuid?,
     layout: GalleryLayout,
     loaded: Map<Int, List<PhotoGalleryItem>>,
@@ -343,6 +348,10 @@ private fun GalleryViewer(
     val close = { onAction(PhotoGalleryUiAction.CloseViewer) }
     ScreenBackHandler(onBack = close)
     val showUI = remember { mutableStateOf(true) }
+    val keys = remember { FocusRequester() }
+    val hasKeys = remember { mutableStateOf(false) }
+    // A page's focused content can leave (a video becomes its still), which clears focus altogether.
+    LaunchedEffect(keys) { snapshotFlow { hasKeys.value }.collect { if (!it) keys.requestFocus() } }
     // The day and slot of a page whose day is still being read: when it arrives, that photo becomes the open one.
     val awaiting = remember { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(layout, loaded) {
@@ -389,7 +398,7 @@ private fun GalleryViewer(
             shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
             sharedTransitionScope,
             animatedVisibilityScope,
-        ),
+        ).pagerArrowKeys(pagerState).onFocusChanged { hasKeys.value = it.hasFocus }.focusRequester(keys).focusable(),
     ) { page ->
         val item = layout.photoAt(page, loaded)
         if (item == null) {
