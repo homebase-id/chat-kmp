@@ -2,6 +2,7 @@ package id.homebase.api.file
 
 import co.touchlab.kermit.Logger
 import okio.FileSystem
+import okio.Path
 import okio.Path.Companion.toPath
 
 /**
@@ -29,6 +30,7 @@ fun safeDeleteRecursively(
     baseDir: String,
     relativeSubPath: String,
     fileSystem: FileSystem = systemFileSystem,
+    olderThanEpochMs: Long? = null,
 ): Boolean {
     // 1. Base dir: non-blank and not trivially short. The length floor is a
     //    cheap extra guard; the real protection is the structural checks below.
@@ -89,12 +91,29 @@ fun safeDeleteRecursively(
     // All guards passed — delete. A missing target is a quiet no-op.
     return try {
         if (!fileSystem.exists(target)) return false
+        if (olderThanEpochMs != null) return fileSystem.deleteOlderThan(target, olderThanEpochMs)
         fileSystem.deleteRecursively(target)
         true
     } catch (e: Exception) {
         Logger.e(tag = TAG, throwable = e) { "recursive delete failed for '$target'" }
         false
     }
+}
+
+// Keeps what was written at or after the cutoff, folders included: the running process may still be using it.
+// True when [path] is gone.
+private fun FileSystem.deleteOlderThan(path: Path, cutoffEpochMs: Long): Boolean {
+    val meta = metadataOrNull(path) ?: return true
+    val isNew = (meta.lastModifiedAtMillis ?: cutoffEpochMs) >= cutoffEpochMs
+    if (meta.isDirectory) {
+        // Another sweep may be in the same tree: a path gone from under this one counts as deleted.
+        val emptied = listOrNull(path).orEmpty().map { deleteOlderThan(it, cutoffEpochMs) }.all { it }
+        if (!emptied || isNew) return false
+    } else if (isNew) {
+        return false
+    }
+    delete(path, mustExist = false)
+    return true
 }
 
 /**

@@ -29,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -95,10 +96,10 @@ data class DedicatedThumbCache(
  *
  * Unlike [id.homebase.api.client.profile.PublicProfileProviderCached], this
  * cache has no TTL or `Cache-Control` handling: drive file bytes are
- * immutable at a given `(driveId, fileId, key, chunkStart, chunkLength,
- * lastModified)` tuple, so the cacheKey itself is version-addressed.
- * A new version lands under a new key, which gets fetched fresh; the old
- * key ages out through LRU eviction.
+ * keyed by `(driveId, fileId, key, chunkStart, chunkLength)`, and each entry's metadata file
+ * holds the [PayloadDescriptor.version] it was fetched for (blank when the writer didn't know
+ * it). A read that knows the version takes any other entry as a miss and replaces it, so the
+ * readers of one payload share one entry and a payload overwritten under its key is re-read.
  *
  * Both DiskCache instances are constructed eagerly. Coil's DiskCache
  * (a Kotlin port of OkHttp's DiskLruCache) is thread-safe by contract,
@@ -217,7 +218,7 @@ class DriveFileProviderCached(
      * `SharedSecretEncryptedHeader64`, the authoritative per-payload key header for a payload whose
      * IV the server rotates on rewrite (e.g. a contact's `ext_data`).
      */
-    suspend fun getPayloadBytesRawFromNetwork(
+    internal suspend fun getPayloadBytesRawFromNetwork(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
@@ -262,20 +263,19 @@ class DriveFileProviderCached(
         if (fileId in ephemeralFiles) {
             return delegate.getPayloadBytesRawNetwork(driveId, fileId, key, options, onDownloadProgress)
         }
-        val cacheKey = buildPayloadCacheKey(
-                driveId, fileId, key, options.chunkStart, options.chunkLength, options.lastModified)
+        val cacheKey = buildPayloadCacheKey(driveId, fileId, key, options.chunkStart, options.chunkLength)
         // The ONE routing decision (#845): range-shaped requests live in the
         // dedicated chunk cache, full-payload reads in the payload LRU. Keeping
         // it here (not per-caller) guarantees prefetch and playback share a
         // cache — split caches would make every seg-0 prefetch a guaranteed
         // playback miss AND pollute the payload LRU.
         val cache = if (options.chunkStart != null) hlsChunkDiskCache else payloadDiskCache
-        return readThrough(cache, cacheKey, payloadSemaphore, "PayloadIO") {
+        return readThrough(cache, cacheKey, payloadSemaphore, "PayloadIO", version = options.lastModified) {
             delegate.getPayloadBytesRawNetwork(driveId, fileId, key, options, onDownloadProgress)
         }
     }
 
-    suspend fun getPayloadBytesDecrypted(
+    internal suspend fun getPayloadBytesDecrypted(
             driveId: Uuid,
             fileId: Uuid,
             key: String,
@@ -322,7 +322,7 @@ class DriveFileProviderCached(
         return BytesResponse(bytes = decryptedBytes, contentType = raw.contentType)
     }
 
-    suspend fun streamPayloadDecryptedToPath(
+    internal suspend fun streamPayloadDecryptedToPath(
             driveId: Uuid,
             fileId: Uuid,
             key: String,
@@ -330,23 +330,49 @@ class DriveFileProviderCached(
             outputPath: String,
             fileOps: FileOperationsProvider = fileOperationsProvider,
             onProgress: ((Float) -> Unit)? = null,
-    ): Boolean = streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress) { fileOps.writeDownload(outputPath, it) }
+            cache: Boolean = false,
+            lastModified: Long? = null,
+    ): Boolean = streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified) { fileOps.writeDownload(outputPath, it) }
 
-    /** The decrypted payload to [consume], from the disk cache when it holds it; false when it 404s. */
-    suspend fun streamPayloadDecrypted(
+    /** Whether the payload cache holds an entry for the payload whose header reads; one that doesn't is left to readThrough, which refetches it. */
+    fun hasCachedPayload(driveId: Uuid, fileId: Uuid, key: String): Boolean {
+        val snapshot = payloadDiskCache.openSnapshot(buildPayloadCacheKey(driveId, fileId, key, null, null).toDiskKey()) ?: return false
+        return snapshot.use { snap ->
+            runCatching {
+                fileSystem.read(snap.data) {
+                    val ok = readInt() in 200..299
+                    skip(readInt().toLong())
+                    readByte()
+                    ok
+                }
+            }.getOrDefault(false)
+        }
+    }
+
+    /**
+     * The decrypted payload to [consume], from the disk cache when it holds it; false when it 404s. On a miss, [cache]
+     * also keeps it in the payload cache for the next read, written as it streams, never held in memory.
+     */
+    internal suspend fun streamPayloadDecrypted(
             driveId: Uuid,
             fileId: Uuid,
             key: String,
             keyHeader: KeyHeader,
             onProgress: ((Float) -> Unit)? = null,
+            cache: Boolean = false,
+            lastModified: Long? = null,
             consume: suspend (Flow<ByteArray>) -> Unit,
     ): Boolean {
         if (fileId in ephemeralFiles) {
-            return delegate.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, consume)
+            return delegate.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, lastModified, consume)
         }
         val cacheKey = buildPayloadCacheKey(driveId, fileId, key, null, null)
-        val snapshot = payloadDiskCache.openSnapshot(cacheKey.toDiskKey())
-                ?: return delegate.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, consume)
+        val snapshot = payloadDiskCache.openSnapshot(cacheKey.toDiskKey())?.takeIfHolds(lastModified)
+                ?: return if (cache) {
+                    streamIntoCache(driveId, fileId, key, cacheKey, keyHeader, onProgress, lastModified, consume)
+                } else {
+                    delegate.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, lastModified, consume)
+                }
 
         return snapshot.use { snap ->
             // A plaintext file (a public post) is cached as the server serves it: decrypting it would throw.
@@ -380,6 +406,63 @@ class DriveFileProviderCached(
         }
     }
 
+    // Tees the encrypted body into an entry in readThrough's format, committed only once the whole body has arrived
+    // under the generation it started in. A failed write only costs the entry, never the read.
+    private suspend fun streamIntoCache(
+            driveId: Uuid,
+            fileId: Uuid,
+            key: String,
+            cacheKey: String,
+            keyHeader: KeyHeader,
+            onProgress: ((Float) -> Unit)?,
+            lastModified: Long?,
+            consume: suspend (Flow<ByteArray>) -> Unit,
+    ): Boolean {
+        val startedGeneration = generation
+        return delegate.streamPayloadBody(driveId, fileId, key, onProgress, lastModified) { body ->
+            val size = body.contentLength
+            // Without a stated size a body cut short can't be told from a whole one.
+            val editor = if (size != null && size in 1..PayloadSizePolicy.RENDER_LIMIT_BYTES) {
+                payloadDiskCache.openEditor(cacheKey.toDiskKey())
+            } else {
+                null
+            }
+            val sink = editor?.let { e ->
+                runCatching { fileSystem.sink(e.data).buffer() }.getOrNull()?.takeIf { out ->
+                    runCatching { e.stamp(lastModified); out.writeEntryHeader(200, body.contentType, body.encrypted) }
+                            .onFailure { runCatching { out.close() } }
+                            .isSuccess
+                } ?: run {
+                    e.abortQuietly()
+                    null
+                }
+            }
+            if (editor == null || sink == null) return@streamPayloadBody consume(body.decrypted(keyHeader))
+
+            var written = 0L
+            var ok = true
+            val teed = body.bytes.onEach { chunk ->
+                if (!ok) return@onEach
+                written += chunk.size
+                ok = written <= PayloadSizePolicy.RENDER_LIMIT_BYTES && runCatching { sink.write(chunk) }.isSuccess
+            }
+            try {
+                consume(body.copy(bytes = teed).decrypted(keyHeader))
+            } catch (e: Throwable) {
+                ok = false
+                throw e
+            } finally {
+                ok = runCatching { sink.close() }.isSuccess && ok
+                if (ok && written == size) {
+                    commitUnlessCleared(payloadDiskCache, editor, cacheKey, startedGeneration, "PayloadIO")
+                } else {
+                    editor.abortQuietly()
+                    Logger.d(tag = "PayloadIO") { "cache-write SKIPPED ($written of ${size ?: "?"} bytes) key=$cacheKey" }
+                }
+            }
+        }
+    }
+
     // ==============================================================
     // -------------------- CACHED THUMB METHODS --------------------
     // ==============================================================
@@ -407,10 +490,11 @@ class DriveFileProviderCached(
     private fun readCachedOrLog(
             cache: DiskCache,
             cacheKey: String,
-            logTag: String
+            logTag: String,
+            version: Long? = null,
     ): ByteApiResponse? {
         return try {
-            cache.openSnapshot(cacheKey.toDiskKey())?.use { snap ->
+            cache.openSnapshot(cacheKey.toDiskKey())?.takeIfHolds(version)?.use { snap ->
                 readBytesResponse(snap.data.toString())
             }
         } catch (e: CancellationException) {
@@ -434,21 +518,23 @@ class DriveFileProviderCached(
             semaphore: Semaphore,
             logTag: String,
             cancelWhenUnwatched: Boolean = false,
+            version: Long? = null,
             fetch: suspend () -> ByteApiResponse
     ): ByteApiResponse {
         while (true) {
-            if (cacheKey in notFoundCache) return ByteApiResponse.EMPTY_404
-            readCachedOrLog(cache, cacheKey, logTag)?.let { return it }
+            if (versionedKey(cacheKey, version) in notFoundCache) return ByteApiResponse.EMPTY_404
+            readCachedOrLog(cache, cacheKey, logTag, version)?.let { return it }
 
+            val flightKey = versionedKey(cacheKey, version)
             val startedGeneration: Int
             val entry = inFlightMutex.withLock {
                 startedGeneration = generation
-                val entry = inFlight[cacheKey] ?: InFlight(
+                val entry = inFlight[flightKey] ?: InFlight(
                     fetchScope.async(start = CoroutineStart.LAZY) {
-                        fetchAndStore(cache, cacheKey, semaphore, logTag, startedGeneration, fetch)
+                        fetchAndStore(cache, cacheKey, semaphore, logTag, startedGeneration, version, fetch)
                     },
                     cancelWhenUnwatched,
-                ).also { inFlight[cacheKey] = it }
+                ).also { inFlight[flightKey] = it }
                 entry.waiters++
                 entry
             }
@@ -458,16 +544,25 @@ class DriveFileProviderCached(
             } catch (e: CancellationException) {
                 if (!currentCoroutineContext().isActive || generation == startedGeneration) throw e
             } finally {
-                withContext(NonCancellable) { leave(cacheKey, entry) }
+                withContext(NonCancellable) { leave(flightKey, entry) }
             }
         }
     }
 
-    private suspend fun leave(cacheKey: String, entry: InFlight) = inFlightMutex.withLock {
+    // A fetch or a 404 for one version of a payload says nothing about another under the same key.
+    private fun versionedKey(cacheKey: String, version: Long?) = version?.let { "$cacheKey@$it" } ?: cacheKey
+
+    private suspend fun forgetNotFound(cacheKey: String) {
+        fun marks(it: String) = it == cacheKey || it.startsWith("$cacheKey@")
+        if (notFoundCache.none(::marks)) return
+        notFoundCacheMutex.withLock { notFoundCache = notFoundCache.filterNot(::marks).toSet() }
+    }
+
+    private suspend fun leave(flightKey: String, entry: InFlight) = inFlightMutex.withLock {
         entry.waiters--
         if (entry.waiters == 0 && entry.cancelWhenUnwatched && !entry.fetch.isCompleted) {
             entry.fetch.cancel()
-            if (inFlight[cacheKey] === entry) inFlight.remove(cacheKey)
+            if (inFlight[flightKey] === entry) inFlight.remove(flightKey)
         }
     }
 
@@ -477,12 +572,14 @@ class DriveFileProviderCached(
             semaphore: Semaphore,
             logTag: String,
             startedGeneration: Int,
+            version: Long?,
             fetch: suspend () -> ByteApiResponse
     ): ByteApiResponse {
         val self = currentCoroutineContext()[Job]
+        val flightKey = versionedKey(cacheKey, version)
         try {
-            if (cacheKey in notFoundCache) return ByteApiResponse.EMPTY_404
-            readCachedOrLog(cache, cacheKey, logTag)?.let { return it }
+            if (flightKey in notFoundCache) return ByteApiResponse.EMPTY_404
+            readCachedOrLog(cache, cacheKey, logTag, version)?.let { return it }
 
             return semaphore.withPermit {
                 try {
@@ -490,19 +587,21 @@ class DriveFileProviderCached(
                     check(result.status in 200..299) {
                         "Unexpected non-2xx status ${result.status} reached disk cache write — not caching"
                     }
-                    // clearCaches bumps generation before clearing disk: a write landing before the
-                    // clear is wiped by it, one landing after is caught by this re-check.
                     if (generation == startedGeneration) {
                         beforeCacheWrite?.invoke()
-                        writeToDiskCache(cache, cacheKey, logTag, result)
-                        if (generation != startedGeneration) cache.remove(cacheKey.toDiskKey())
+                        // A newer version fetched alongside this one may already be kept.
+                        if (version == null || !cache.holdsAtLeast(cacheKey, version)) {
+                            writeToDiskCache(cache, cacheKey, logTag, result, version)
+                        }
+                        removeIfCleared(cache, cacheKey, startedGeneration)
+                        forgetNotFound(cacheKey)
                     }
                     result
                 } catch (e: NotFoundException) {
                     if (generation == startedGeneration) {
-                        notFoundCacheMutex.withLock { notFoundCache = notFoundCache + cacheKey }
+                        notFoundCacheMutex.withLock { notFoundCache = notFoundCache + flightKey }
                         if (generation != startedGeneration) {
-                            notFoundCacheMutex.withLock { notFoundCache = notFoundCache - cacheKey }
+                            notFoundCacheMutex.withLock { notFoundCache = notFoundCache - flightKey }
                         }
                     }
                     throw e
@@ -517,7 +616,7 @@ class DriveFileProviderCached(
             }
         } finally {
             withContext(NonCancellable) {
-                inFlightMutex.withLock { if (inFlight[cacheKey]?.fetch === self) inFlight.remove(cacheKey) }
+                inFlightMutex.withLock { if (inFlight[flightKey]?.fetch === self) inFlight.remove(flightKey) }
             }
         }
     }
@@ -526,22 +625,23 @@ class DriveFileProviderCached(
     // PeerFileByGlobalTransitProvider, which injecting here would cycle, so it hands in its
     // own key and fetch instead. Cached bytes stay encrypted — callers decrypt post-read
     // with the KeyHeader from the file header, since no response headers survive a hit.
-    suspend fun readPayloadThrough(
+    internal suspend fun readPayloadThrough(
             cacheKey: String,
+            version: Long? = null,
             fetch: suspend () -> ByteApiResponse
-    ): ByteApiResponse = readThrough(payloadDiskCache, cacheKey, payloadSemaphore, "PayloadIO", fetch = fetch)
+    ): ByteApiResponse = readThrough(payloadDiskCache, cacheKey, payloadSemaphore, "PayloadIO", version = version, fetch = fetch)
 
-    suspend fun readThumbThrough(
+    internal suspend fun readThumbThrough(
             cacheKey: String,
             fetch: suspend () -> ByteApiResponse
     ): ByteApiResponse = readThrough(thumbDiskCache, cacheKey, thumbnailSemaphore, "ThumbIO", fetch = fetch)
 
-    suspend fun readHlsChunkThrough(
+    internal suspend fun readHlsChunkThrough(
             cacheKey: String,
             fetch: suspend () -> ByteApiResponse
     ): ByteApiResponse = readThrough(hlsChunkDiskCache, cacheKey, payloadSemaphore, "PayloadIO", fetch = fetch)
 
-    suspend fun getThumbBytesDecrypted(
+    internal suspend fun getThumbBytesDecrypted(
             driveId: Uuid,
             fileId: Uuid,
             payloadKey: String,
@@ -597,7 +697,8 @@ class DriveFileProviderCached(
             cache: DiskCache,
             cacheKey: String,
             logTag: String,
-            value: ByteApiResponse
+            value: ByteApiResponse,
+            version: Long? = null,
     ) {
         // Admission fence (#845): an entry above the render limit has no second
         // read in-app, and committing it would make Coil's trimToSize evict every
@@ -612,6 +713,7 @@ class DriveFileProviderCached(
         }
         val editor = cache.openEditor(cacheKey.toDiskKey()) ?: return
         try {
+            editor.stamp(version)
             writeBytesResponse(editor.data.toString(), value)
             editor.commit()
         } catch (e: CancellationException) {
@@ -623,6 +725,33 @@ class DriveFileProviderCached(
         }
     }
 
+    // clearCaches bumps generation before clearing disk: a write landing before the clear is wiped by it, one landing
+    // after is caught by this re-check.
+    private fun removeIfCleared(cache: DiskCache, cacheKey: String, startedGeneration: Int) {
+        if (generation != startedGeneration) cache.remove(cacheKey.toDiskKey())
+    }
+
+    private fun commitUnlessCleared(cache: DiskCache, editor: DiskCache.Editor, cacheKey: String, startedGeneration: Int, logTag: String) {
+        if (generation != startedGeneration) return editor.abortQuietly()
+        try {
+            editor.commit()
+            removeIfCleared(cache, cacheKey, startedGeneration)
+        } catch (e: Exception) {
+            editor.abortQuietly()
+            Logger.e(tag = logTag, throwable = e) { "cache-write FAILED to commit key=$cacheKey" }
+        }
+    }
+
+    // The entry format readBytesResponse and the stream's hit path read.
+    private fun okio.BufferedSink.writeEntryHeader(status: Int, contentType: String, encrypted: Boolean) {
+        // The readers take the length as a byte count.
+        val type = contentType.encodeUtf8()
+        writeInt(status)
+        writeInt(type.size)
+        write(type)
+        writeByte(if (encrypted) 1 else 0)
+    }
+
     private fun writeBytesResponse(filePath: String, value: ByteApiResponse): Boolean {
         val path = filePath.toPath()
 
@@ -631,11 +760,7 @@ class DriveFileProviderCached(
                 value.headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
 
         fileSystem.write(path) {
-            writeInt(value.status)
-            writeInt(value.contentType.length)
-            writeUtf8(value.contentType)
-            // Store whether the payload is encrypted (1 = true, 0 = false)
-            writeByte(if (payloadEncrypted) 1 else 0)
+            writeEntryHeader(value.status, value.contentType, payloadEncrypted)
             write(value.bytes)
         }
 
@@ -744,7 +869,7 @@ class DriveFileProviderCached(
                         contentType = contentType
                 )
         )
-        notFoundCacheMutex.withLock { notFoundCache = notFoundCache - cacheKey }
+        forgetNotFound(cacheKey)
     }
 
     /**
@@ -779,6 +904,7 @@ class DriveFileProviderCached(
                     oldKey = buildPayloadCacheKey(driveId, oldFileId, descriptor.key, null, null),
                     newKey = buildPayloadCacheKey(driveId, newFileId, descriptor.key, null, null),
                     logTag = "PayloadIO",
+                    version = descriptor.version,
             )
             for (thumb in descriptor.thumbnails.orEmpty()) {
                 val w = thumb.pixelWidth ?: continue
@@ -806,11 +932,13 @@ class DriveFileProviderCached(
             oldKey: String,
             newKey: String,
             logTag: String,
+            version: Long? = null,
     ) {
         try {
             val copied = cache.openSnapshot(oldKey.toDiskKey())?.use { snapshot ->
                 val editor = cache.openEditor(newKey.toDiskKey()) ?: return@use false
                 try {
+                    editor.stamp(version)
                     fileSystem.source(snapshot.data).use { source ->
                         fileSystem.sink(editor.data).buffer().use { sink ->
                             sink.writeAll(source)
@@ -830,7 +958,7 @@ class DriveFileProviderCached(
             }
             // A racing read between the DB fileId swap and this copy may have
             // 404-cached the new key — clear it so the moved entry is visible.
-            notFoundCacheMutex.withLock { notFoundCache = notFoundCache - newKey }
+            forgetNotFound(newKey)
             // The old key can never be read again (the local record now carries
             // the new fileId) — free its LRU budget instead of waiting for eviction.
             cache.remove(oldKey.toDiskKey())
@@ -851,11 +979,26 @@ class DriveFileProviderCached(
             key: String,
             chunkStart: Long?,
             chunkLength: Long?,
-            // Omitted when null so existing entries keep their keys.
-            lastModified: Long? = null,
-    ): String =
-            listOfNotNull("payload", driveId, fileId, key, chunkStart ?: "full", chunkLength ?: "full", lastModified)
-                    .joinToString(":")
+    ): String = listOf("payload", driveId, fileId, key, chunkStart ?: "full", chunkLength ?: "full").joinToString(":")
+
+    private fun DiskCache.Editor.stamp(version: Long?) = fileSystem.write(metadata) { writeUtf8(version?.toString().orEmpty()) }
+
+    // Uids only grow, so an older reader takes the newer copy, the bytes the server would send it anyway.
+    // A blank stamp is unknown and misses. Closes a snapshot it rejects, so the miss path can open an editor.
+    private fun DiskCache.Snapshot.takeIfHolds(version: Long?): DiskCache.Snapshot? {
+        if (version == null) return this
+        val held = try {
+            fileSystem.read(metadata) { readUtf8() }.toLongOrNull()
+        } catch (e: Exception) {
+            null
+        }
+        if (held != null && held >= version) return this
+        close()
+        return null
+    }
+
+    private fun DiskCache.holdsAtLeast(cacheKey: String, version: Long) =
+        openSnapshot(cacheKey.toDiskKey())?.takeIfHolds(version)?.use { true } ?: false
 
     private fun buildThumbCacheKey(
             driveId: Uuid,

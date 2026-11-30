@@ -1,4 +1,4 @@
-package id.homebase.chat.widget
+package id.homebase.common.widget
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier

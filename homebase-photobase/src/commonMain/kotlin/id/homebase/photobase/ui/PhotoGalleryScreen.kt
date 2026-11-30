@@ -34,10 +34,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material.icons.filled.MoreVert
-import id.homebase.resources.photobase_gallery_more
+import id.homebase.chat.widget.video.VideoPreloadEffect
+import id.homebase.chat.widget.video.toVideoData
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import id.homebase.resources.photobase_gallery_retry
@@ -102,7 +100,7 @@ import id.homebase.resources.MR
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
-import id.homebase.resources.photobase_backup_title
+import id.homebase.resources.settings
 import id.homebase.resources.photobase_gallery_photo
 import id.homebase.resources.photobase_gallery_refresh
 import id.homebase.resources.photobase_gallery_sort_newest
@@ -125,8 +123,6 @@ import id.homebase.resources.photobase_favorite_state
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.NameDialog
-import androidx.compose.ui.graphics.vector.ImageVector
-import org.jetbrains.compose.resources.StringResource
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.ui.text.style.TextOverflow
@@ -139,8 +135,8 @@ import id.homebase.resources.photobase_album_rename
 import id.homebase.core.widget.SelectionTopBar
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.gallery.PhotoShelf
-import androidx.compose.material.icons.outlined.PhotoAlbum
-import id.homebase.resources.photobase_library_title
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import id.homebase.resources.photobase_albums_title
 import id.homebase.resources.menu_back
 import id.homebase.resources.photobase_bin_delete_confirm_title
 import id.homebase.resources.photobase_bin_delete_forever
@@ -170,7 +166,7 @@ private const val SELECTED_SCALE = 0.86f
 @Composable
 fun PhotoGalleryScreen(
     viewModel: PhotoGalleryViewModel,
-    onOpenBackupSettings: (() -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
     backupIndicator: @Composable () -> Unit,
     onOpenLibrary: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
@@ -305,7 +301,7 @@ fun PhotoGalleryScreen(
                     )
                 } else {
                     GalleryGrid(
-                        uiState, gallery, title, layout, loaded, selected, onAction, onOpenBackupSettings, backupIndicator, onOpenLibrary, onBack,
+                        uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
                         { asking = it }, { picking = true }, { naming = AlbumNaming.Rename }.takeIf { albumName != null }, memory, haptics, this@SharedTransitionLayout, this@AnimatedContent,
                     )
                 }
@@ -416,9 +412,11 @@ private fun GalleryViewer(
                 isFocused = settled && !animatedVisibilityScope.transition.isRunning,
             )
             // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
+            // The open video caches itself as it plays; preloading it too would download it twice.
             is FullScreenOverlay.VideoPlayerData -> if (settled) {
                 FullScreenVideoPlayer(data = viewer, onDismiss = close)
             } else {
+                VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
                 VideoStill(item)
             }
             else -> Unit
@@ -466,7 +464,7 @@ private fun GalleryGrid(
     loaded: State<Map<Int, List<PhotoGalleryItem>>>,
     selected: State<Set<Uuid>>,
     onAction: (PhotoGalleryUiAction) -> Unit,
-    onOpenBackupSettings: (() -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
     backupIndicator: @Composable () -> Unit,
     onOpenLibrary: (() -> Unit)?,
     onBack: (() -> Unit)?,
@@ -484,7 +482,7 @@ private fun GalleryGrid(
         topBar = {
             when {
                 uiState.selecting -> SelectionTopBar(uiState.selected.size, onClear = { onAction(PhotoGalleryUiAction.ClearSelection) })
-                gallery == PhotoGallery.Library -> LibraryTopBar(uiState, onAction, onOpenBackupSettings, backupIndicator, onOpenLibrary)
+                gallery == PhotoGallery.Library -> LibraryTopBar(uiState, onAction, onOpenSettings, backupIndicator, onOpenLibrary)
                 else -> TopAppBar(
                     navigationIcon = {
                         if (onBack != null) {
@@ -588,35 +586,9 @@ private enum class AlbumNaming { New, Rename }
 // Null onRename: the album's name isn't read yet, and both dialogs name it.
 @Composable
 private fun AlbumMenu(enabled: Boolean, onRename: (() -> Unit)?, onDelete: () -> Unit) {
-    GalleryMenu { item ->
+    OverflowMenu { item ->
         item(MR.string.photobase_album_rename, Icons.Outlined.Edit, enabled && onRename != null) { onRename?.invoke() }
         item(MR.string.photobase_album_delete, Icons.Outlined.Delete, enabled && onRename != null, onDelete)
-    }
-}
-
-private typealias MenuItem = @Composable (label: StringResource, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) -> Unit
-
-// Material 3 keeps three actions in the bar; the rest go in a menu, which closes before each runs.
-@Composable
-private fun GalleryMenu(items: @Composable (item: MenuItem) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { menu = true }) {
-            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(MR.string.photobase_gallery_more))
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            items { label, icon, enabled, onClick ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(label)) },
-                    leadingIcon = { Icon(icon, contentDescription = null) },
-                    enabled = enabled,
-                    onClick = {
-                        menu = false
-                        onClick()
-                    },
-                )
-            }
-        }
     }
 }
 
@@ -624,19 +596,19 @@ private fun GalleryMenu(items: @Composable (item: MenuItem) -> Unit) {
 private fun LibraryTopBar(
     uiState: PhotoGalleryUiState,
     onAction: (PhotoGalleryUiAction) -> Unit,
-    onOpenBackupSettings: (() -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
     backupIndicator: @Composable () -> Unit,
     onOpenLibrary: (() -> Unit)?,
 ) {
     TopAppBar(
         title = { Text(stringResource(MR.string.photobase_label)) },
         actions = {
-            backupIndicator()
             if (onOpenLibrary != null) {
                 IconButton(onClick = onOpenLibrary) {
-                    Icon(Icons.Outlined.PhotoAlbum, contentDescription = stringResource(MR.string.photobase_library_title))
+                    Icon(Icons.Outlined.PhotoLibrary, contentDescription = stringResource(MR.string.photobase_albums_title))
                 }
             }
+            backupIndicator()
             IconButton(onClick = { onAction(PhotoGalleryUiAction.ToggleSort) }) {
                 Icon(
                     Icons.Outlined.SwapVert,
@@ -645,9 +617,9 @@ private fun LibraryTopBar(
                     ),
                 )
             }
-            GalleryMenu { item ->
+            OverflowMenu { item ->
                 item(MR.string.photobase_gallery_refresh, Icons.Outlined.Refresh, !uiState.isSyncing) { onAction(PhotoGalleryUiAction.Refresh) }
-                if (onOpenBackupSettings != null) item(MR.string.photobase_backup_title, Icons.Outlined.Settings, true, onOpenBackupSettings)
+                if (onOpenSettings != null) item(MR.string.settings, Icons.Outlined.Settings, true, onOpenSettings)
             }
         },
     )

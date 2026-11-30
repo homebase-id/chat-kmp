@@ -1,0 +1,69 @@
+package id.homebase.core.startup
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.seconds
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ForegroundSessionTest {
+    @Test
+    fun aBackgroundWakeRunsNothingAndTheFirstForegroundRunsItOnce() = runTest {
+        var report: (Boolean) -> Unit = {}
+        val session = ForegroundSession(
+            deferred = DeferredForegroundWork(StandardTestDispatcher(testScheduler)),
+            observe = { report = it },
+            newWatchdog = { null },
+        )
+        var sweeps = 0
+        session.oncePerProcess("sweep") { sweeps++ }
+        session.start()
+
+        report(false); advanceTimeBy(1.seconds); runCurrent()
+        assertEquals(0, sweeps)
+        report(true); runCurrent()
+        report(false); report(true); runCurrent()
+        assertEquals(1, sweeps)
+    }
+
+    @Test
+    fun leavingBeforeTheJobRanRunsItOnTheNextForeground() = runTest {
+        var report: (Boolean) -> Unit = {}
+        val session = ForegroundSession(
+            deferred = DeferredForegroundWork(StandardTestDispatcher(testScheduler)),
+            observe = { report = it },
+            newWatchdog = { null },
+        )
+        var sweeps = 0
+        session.oncePerProcess("sweep", delay = 5.seconds) { sweeps++ }
+        session.start()
+
+        report(true); advanceTimeBy(2.seconds); runCurrent()
+        report(false); advanceTimeBy(10.seconds); runCurrent()
+        assertEquals(0, sweeps)
+        report(true); advanceTimeBy(6.seconds); runCurrent()
+        assertEquals(1, sweeps)
+    }
+
+    @Test
+    fun aRepeatedForegroundReportStartsNothingTwice() = runTest {
+        var report: (Boolean) -> Unit = {}
+        val session = ForegroundSession(
+            deferred = DeferredForegroundWork(StandardTestDispatcher(testScheduler)),
+            observe = { report = it },
+            newWatchdog = { null },
+        )
+        var sweeps = 0
+        session.oncePerProcess("sweep") { sweeps++ }
+        session.start()
+
+        session.onFirstScreen()
+        report(true); report(true); runCurrent()
+
+        assertEquals(1, sweeps)
+    }
+}

@@ -218,6 +218,7 @@ class PeerWebSocketClient(
                 pingSupervisor.notifySessionReconnected()
                 pingSupervisor.start()
                 eventBus.emit(BackendEvent.ConnectionOnline)
+                eventBus.emit(BackendEvent.PeerOnline(ownerOdinId))
             }
             ClientNotificationType.pong -> pingSupervisor.notifyPongReceived()
             ClientNotificationType.authenticationError -> {

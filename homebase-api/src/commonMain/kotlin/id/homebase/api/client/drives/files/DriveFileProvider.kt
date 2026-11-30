@@ -16,7 +16,6 @@ import id.homebase.api.crypto.AesCbc
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.api.video.VideoPrefetchDriveAccess
 import io.ktor.client.HttpClient
 import io.ktor.client.request.options
 import io.ktor.http.Headers
@@ -67,7 +66,7 @@ public class DriveFileProvider(
     httpClient: HttpClient,
     credentialsManager: CredentialsManager,
     private val driveCache: DriveFileProviderCached
-) : OdinApiProviderBase(httpClient, credentialsManager), VideoPrefetchDriveAccess, ResendPayloadByteSource {
+) : OdinApiProviderBase(httpClient, credentialsManager) {
 
     companion object {
         private const val TAG = "DriveFileProvider"
@@ -155,26 +154,27 @@ public class DriveFileProvider(
 
     /** Downloads the payload to the encrypted disk cache without decrypting it.
      *  Subsequent calls to [getPayloadBytesDecrypted] for the same key will be served from cache. */
-    override suspend fun prefetchPayload(
+    internal suspend fun prefetchPayload(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
-        onDownloadProgress: ((Float) -> Unit)?,
+        onDownloadProgress: ((Float) -> Unit)? = null,
     ) {
-        if (driveCache.isEphemeral(fileId)) return
+        // A hit would read the whole entry into memory only to drop it.
+        if (driveCache.isEphemeral(fileId) || driveCache.hasCachedPayload(driveId, fileId, key)) return
         driveCache.getPayloadBytesRaw(driveId, fileId, key, onDownloadProgress = onDownloadProgress)
     }
 
     /** Downloads a single byterange of a payload into the encrypted disk cache without decrypting.
      *  The cache is keyed by (chunkStart, chunkLength), so a later player request with the
      *  identical range will hit this entry. Used to warm the first HLS segment. */
-    override suspend fun prefetchPayloadChunk(
+    internal suspend fun prefetchPayloadChunk(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
         chunkStart: Long,
         chunkLength: Long,
-        onDownloadProgress: ((Float) -> Unit)?,
+        onDownloadProgress: ((Float) -> Unit)? = null,
     ) {
         if (driveCache.isEphemeral(fileId)) return
         driveCache.getPayloadBytesRaw(
@@ -193,17 +193,18 @@ public class DriveFileProvider(
 
     suspend fun evictFile(driveId: Uuid, fileId: Uuid, key: String) = driveCache.evictFile(driveId, fileId, key)
 
-    override suspend fun getPayloadBytesDecrypted(
+    internal suspend fun getPayloadBytesDecrypted(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
         keyHeader: KeyHeader,
-        chunkStart: Long?,
-        chunkLength: Long?,
-        onDownloadProgress: ((Float) -> Unit)?,
+        chunkStart: Long? = null,
+        chunkLength: Long? = null,
+        onDownloadProgress: ((Float) -> Unit)? = null,
+        lastModified: Long? = null,
     ): BytesResponse? {
         return driveCache.getPayloadBytesDecrypted(
-            driveId, fileId, key, keyHeader, chunkStart, chunkLength, onDownloadProgress
+            driveId, fileId, key, keyHeader, chunkStart, chunkLength, onDownloadProgress, lastModified
         )
     }
 
@@ -215,7 +216,7 @@ public class DriveFileProvider(
      * file content IV is the wrong IV. Goes to the network because the disk cache doesn't persist
      * that header. Returns null on 404.
      */
-    suspend fun getPayloadBytesDecryptedViaResponseHeader(
+    internal suspend fun getPayloadBytesDecryptedViaResponseHeader(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
@@ -237,7 +238,7 @@ public class DriveFileProvider(
      * receiving the heal'd file also receive the payload bytes (the manifest would
      * otherwise be empty and the payload wouldn't ship).
      */
-    override suspend fun getPayloadBytesEncrypted(
+    internal suspend fun getPayloadBytesEncrypted(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
@@ -254,7 +255,7 @@ public class DriveFileProvider(
      * must be re-attached alongside the payload or the `updateFileByUniqueId`
      * AppendOrOverwrite wipes them server-side (see [ResendPayloadByteSource]).
      */
-    override suspend fun getThumbBytesEncrypted(
+    internal suspend fun getThumbBytesEncrypted(
         driveId: Uuid,
         fileId: Uuid,
         payloadKey: String,
@@ -320,7 +321,7 @@ public class DriveFileProvider(
      * the disk cache. Used by the iOS HLS resource loader, which decrypts each HLS segment as a
      * standalone AES-CBC blob (FFmpeg encrypts each segment independently with PKCS7 padding).
      */
-    suspend fun getPayloadBytesEncryptedChunk(
+    internal suspend fun getPayloadBytesEncryptedChunk(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
@@ -340,7 +341,7 @@ public class DriveFileProvider(
         return response.bytes
     }
 
-    suspend fun streamPayloadDecryptedToPath(
+    internal suspend fun streamPayloadDecryptedToPath(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
@@ -348,31 +349,24 @@ public class DriveFileProvider(
         outputPath: String,
         fileOps: FileOperationsProvider,
         onProgress: ((Float) -> Unit)? = null,
+        cache: Boolean = false,
+        lastModified: Long? = null,
     ): Boolean = driveCache.streamPayloadDecryptedToPath(
-        driveId, fileId, key, keyHeader, outputPath, fileOps, onProgress)
+        driveId, fileId, key, keyHeader, outputPath, fileOps, onProgress, cache, lastModified)
 
     /** The decrypted payload to [consume] as it streams in, at any size; false when it 404s. */
-    suspend fun streamPayloadDecrypted(
+    internal suspend fun streamPayloadDecrypted(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
         keyHeader: KeyHeader,
         onProgress: ((Float) -> Unit)? = null,
+        cache: Boolean = false,
+        lastModified: Long? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
-    ): Boolean = driveCache.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, consume)
+    ): Boolean = driveCache.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified, consume)
 
-    /** [VideoPrefetchDriveAccess] variant — the cached layer supplies its own file ops. */
-    override suspend fun streamPayloadDecryptedToPath(
-        driveId: Uuid,
-        fileId: Uuid,
-        key: String,
-        keyHeader: KeyHeader,
-        outputPath: String,
-        onProgress: ((Float) -> Unit)?,
-    ): Boolean = driveCache.streamPayloadDecryptedToPath(
-        driveId, fileId, key, keyHeader, outputPath, onProgress = onProgress)
-
-    suspend fun getThumbBytesDecrypted(
+    internal suspend fun getThumbBytesDecrypted(
         driveId: Uuid,
         fileId: Uuid,
         payloadKey: String,

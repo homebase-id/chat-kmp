@@ -102,7 +102,7 @@ class ConversationServiceTestFixture : AutoCloseable {
     suspend fun build(
         scope: CoroutineScope = TestScope(),
         lastReadDebounceMs: Long = Long.MAX_VALUE / 2,
-        driveFileProvider: id.homebase.api.client.drives.files.ResendPayloadByteSource? = null,
+        resendBytes: id.homebase.api.client.drives.files.ResendPayloadByteSource? = null,
         fileOperationsProvider: id.homebase.api.file.FileOperationsProvider? = null,
         serverConversationHeader: (suspend (Uuid) -> HomebaseFile?)? = null,
     ): ConversationService {
@@ -144,7 +144,7 @@ class ConversationServiceTestFixture : AutoCloseable {
             // the heal redistribute path (image preservation) pass fakes. A null
             // here short-circuits reuseExistingPayloadsForResend to an empty
             // manifest.
-            driveFileProvider = driveFileProvider,
+            resendBytes = resendBytes,
             fileOperationsProvider = fileOperationsProvider,
             lastReadDebounceMs = lastReadDebounceMs,
             serverConversationHeader = serverConversationHeader,
@@ -748,12 +748,12 @@ class FakeResendPayloadByteSource(
     val payloadRequests = mutableListOf<String>()
     val thumbRequests = mutableListOf<Triple<String, Int, Int>>()
 
-    override suspend fun getPayloadBytesEncrypted(driveId: Uuid, fileId: Uuid, key: String): ByteArray {
+    override suspend fun storedPayloadBytes(driveId: Uuid, fileId: Uuid, key: String): ByteArray {
         payloadRequests += key
         return payloadBytes
     }
 
-    override suspend fun getThumbBytesEncrypted(
+    override suspend fun storedThumbBytes(
         driveId: Uuid,
         fileId: Uuid,
         payloadKey: String,

@@ -287,6 +287,7 @@ fun PostDetailScreen(
                                         embeddedAuthorName = post.embeddedPost?.authorOdinId
                                             ?.takeIf { OdinId.isValid(it) }
                                             ?.let { displayNameFor(OdinId(it)) },
+                                        selfOdinId = uiState.selfOdinId,
                                     )
 
                                     HorizontalDivider()

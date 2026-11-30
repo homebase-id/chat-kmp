@@ -19,11 +19,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,7 +46,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -145,7 +142,9 @@ import id.homebase.core.avatars.OwnerAvatarStatus
 import id.homebase.core.ui.assets.Apps
 import id.homebase.core.ui.assets.AppsOutlined
 import id.homebase.core.ui.assets.RssFeed
+import id.homebase.core.ui.assets.RssFeedOutlined
 import id.homebase.core.ui.assets.Filesync
+import id.homebase.core.ui.assets.FilesyncOutlined
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.screens.appearance.AppearanceSettingsScreen
 import id.homebase.core.ui.screens.defragmenter.DefragmenterScreen
@@ -266,7 +265,9 @@ import id.homebase.core.ui.screens.filesync.onboarding.FilesyncOnboardingScreen
 import id.homebase.core.ui.screens.vault.note.VaultNoteEditorScreen
 import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import id.homebase.core.ui.screens.vault.onboarding.VaultOnboardingScreen
+import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.core.ui.screens.storage.StorageFullHost
+import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
 import id.homebase.core.ui.screens.storage.StorageSettingsScreen
 import id.homebase.core.ui.screens.widget.RichTextExample
 import id.homebase.core.vault.VaultPreferences
@@ -303,7 +304,9 @@ import id.homebase.resources.filesync_label
 import id.homebase.resources.openedfile_open_failed
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
 import id.homebase.core.ui.theme.NavigationIndicatorShape
+import id.homebase.core.feed.services.toEmbeddedPostJson
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isWeb
@@ -411,7 +414,6 @@ fun AppNavHost(
     val filesyncIconVisible by koinInject<FilesyncPreferences>().iconVisible.collectAsStateWithLifecycle()
     val feedIconVisible by koinInject<FeedPreferences>().iconVisible.collectAsStateWithLifecycle()
     val photobaseIconVisible by koinInject<PhotobasePreferences>().iconVisible.collectAsStateWithLifecycle()
-    val photobaseAvailable by koinInject<DeveloperPreferences>().photobaseEnabled.collectAsStateWithLifecycle()
     val locationPreferences = koinInject<LocationPreferences>()
     val locationIconVisible by locationPreferences.iconVisible.collectAsStateWithLifecycle()
     val locationViewModel: LocationViewModel = koinViewModel()
@@ -446,7 +448,6 @@ fun AppNavHost(
         vaultIconVisible,
         filesyncIconVisible,
         feedIconVisible,
-        photobaseAvailable,
         photobaseIconVisible,
         locationIconVisible,
         contactBookIconVisible,
@@ -465,7 +466,6 @@ fun AppNavHost(
             // Fixed per platform, never per window size: tabs that came and went with the layout would leave a
             // pushed app inside another tab's saved stack.
             everyApp = isDesktopOrWeb(),
-            photobaseAvailable = photobaseAvailable,
             emailAvailable = serverSupportsMail == true,
         )
     }
@@ -590,38 +590,17 @@ fun AppNavHost(
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
                 .padding(bottom = barPadding),
         ) {
-            // Not statusBarsPadding(): outside Android it consumes into a legacy modifier-local
-            // channel the screens' TopAppBars cannot see, so they would re-pad the top inset.
-            AnimatedVisibility(
+            TopBannerHost(
                 visible = showUpdate,
-                enter = expandVertically(chromeMotion.defaultSpatialSpec()) + fadeIn(chromeMotion.defaultEffectsSpec()),
-                exit = shrinkVertically(chromeMotion.fastSpatialSpec()) + fadeOut(chromeMotion.fastEffectsSpec()),
+                banner = { modifier ->
+                    UpdateAvailableBanner(
+                        modifier = modifier,
+                        versionName = uiState.updateAvailableVersion,
+                        onUpdateClick = { viewModel.triggerUpdate() },
+                    )
+                },
             ) {
-                UpdateAvailableBanner(
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
-                    versionName = uiState.updateAvailableVersion,
-                    onUpdateClick = { viewModel.triggerUpdate() },
-                )
-            }
-            AnimatedVisibility(
-                visible = showUpgradeRunning,
-                enter = expandVertically(chromeMotion.defaultSpatialSpec()) + fadeIn(chromeMotion.defaultEffectsSpec()),
-                exit = shrinkVertically(chromeMotion.fastSpatialSpec()) + fadeOut(chromeMotion.fastEffectsSpec()),
-            ) {
-                UpgradeRunningStrip(
-                    modifier = if (showUpdate) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars),
-                )
-            }
-            Box(
-                modifier = Modifier.weight(1f).then(
-                    if (showUpdate || showUpgradeRunning) {
-                        Modifier.consumeWindowInsets(WindowInsets.statusBars)
-                    } else {
-                        Modifier
-                    }
-                ),
-            ) {
-                content()
+                TopBannerHost(visible = showUpgradeRunning, banner = { modifier -> UpgradeRunningStrip(modifier = modifier) }, content = content)
             }
         }
     }
@@ -732,15 +711,23 @@ fun AppNavHost(
     val openWebDrop: () -> Unit = { navController.openApp(Route.WebDrop, tabRoutes) }
     val openFilesync: () -> Unit = { navController.openApp(Route.Filesync, tabRoutes) }
     val openPhotobase: () -> Unit = { navController.openApp(Route.Photobase, tabRoutes) }
+    // Every user builds backup here, so a failure to build it mustn't take down the first screen.
+    val photoBackupSupported = remember {
+        try {
+            koin.get<PhotoBackupController>().isSupported
+        } catch (e: Exception) {
+            Logger.e(tag = "AppNavHost", throwable = e) { "photo backup could not start" }
+            false
+        }
+    }
     val photoBackupLinks = PhotoBackupLinks(
         onOpenStatus = { navController.navigate(Route.PhotoBackupStatus) },
         onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) },
-    ).takeIf { photobaseAvailable && koinInject<PhotoBackupController>().isSupported }
+    ).takeIf { photoBackupSupported }
     val appsPageLinks = AppsPageLinks(
         onOpenApp = { page -> if (page == AppsPage.Calls) openCalls() else navController.openApp(page.appRoute, tabRoutes) },
         onOpenEmailModeSwitch = { navController.navigate(Route.EmailModeSwitch) },
         callsAvailable = callsAvailable,
-        photobaseAvailable = photobaseAvailable,
         photoBackup = photoBackupLinks,
         locationViewModel = locationViewModel,
     )
@@ -1187,7 +1174,7 @@ fun AppNavHost(
                                         onNavigateToVault = openVault,
                                         onNavigateToWebDrop = openWebDrop,
                                         onNavigateToFilesync = openFilesync,
-                                        onNavigateToPhotobase = openPhotobase.takeIf { photobaseAvailable },
+                                        onNavigateToPhotobase = openPhotobase,
                                         onNavigateToMoments = openMoments,
                                         onNavigateToLocation = openLocation,
                                         onNavigateToContacts = openContactBook,
@@ -1216,7 +1203,11 @@ fun AppNavHost(
                                                 navController.navigate(Route.Following)
                                             },
                                             onNavigateToComposer = {
-                                                navController.navigate(Route.PostCompose)
+                                                navController.navigate(Route.PostCompose())
+                                            },
+                                            onRepost = { post ->
+                                                val json = post.toEmbeddedPostJson()
+                                                navController.navigate(Route.PostCompose(embeddedPostJson = json))
                                             },
                                             onAuthorClick = {
                                                 navController.navigateToIdentity(it.domainName)
@@ -1521,102 +1512,104 @@ fun AppNavHost(
                                             navController.navigate(Route.AccountSettings)
                                         }
                                     }) {
-                                        ConversationListScreen(
-                                            viewModel = conversationListViewModel,
-                                            archivedConversationsViewModel = koinViewModel(),
-                                            extendPermissionViewModel = koinViewModel(),
-                                            onOpenConnectRequest = {
-                                                connectRequestViewModel.onAction(
-                                                    ConnectRequestAction.OpenDialogWithRecipient(it)
-                                                )
-                                            },
-                                            connectRequestSheet = { snackbar ->
-                                                ConnectRequestBottomSheet(connectRequestViewModel, snackbar)
-                                            },
-                                            onNavigateBack = { navController.popBackStack() },
-                                            onNavigateToSettingsScreen = {
-                                                navController.navigate(Route.Settings)
-                                            },
-                                            onNavigateToNewConversation = {
-                                                navController.navigate(Route.CreateConversation)
-                                            },
-                                            onNavigateToLiveLocationMap = {
-                                                navController.navigate(Route.LocationLive)
-                                            },
-                                            // Reuse the same entry the Location nav icon uses: onboarding when
-                                            // the add-on isn't activated, else the dashboard (which requests
-                                            // permission) — covers both "not set up" gate-fail cases.
-                                            onNavigateToLocationSetup = openLocation,
-                                            onNavigateToShareLocation = { conversationId ->
-                                                navController.navigate(Route.LocationShare(conversationId))
-                                            },
-                                            onNavigateToShareContact = { conversationId ->
-                                                navController.navigate(Route.ShareContact(conversationId))
-                                            },
-                                            onNavigateToContactInfo = {
-                                                // 1:1 contact info is the full contact-detail screen
-                                                // (keyed by the contact uniqueId = md5(odinId)).
-                                                navController.navigate(
-                                                    Route.ContactBookDetail(
-                                                        uniqueId = Md5.toGuidId(it.lowercase()).toString(),
-                                                        odinId = it,
+                                        DriveSyncPromptHost {
+                                            ConversationListScreen(
+                                                viewModel = conversationListViewModel,
+                                                archivedConversationsViewModel = koinViewModel(),
+                                                extendPermissionViewModel = koinViewModel(),
+                                                onOpenConnectRequest = {
+                                                    connectRequestViewModel.onAction(
+                                                        ConnectRequestAction.OpenDialogWithRecipient(it)
                                                     )
-                                                )
-                                            },
-                                            onNavigateToConversationSettings = {
-                                                navController.navigate(Route.ConversationSettings(it))
-                                            },
-                                            onNavigateToGroupSettings = {
-                                                navController.navigate(Route.GroupSettings(it))
-                                            },
-                                            onNavigateToMessageInfo = { conversationId, messageId, fileId ->
-                                                navController.navigate(
-                                                    Route.MessageInfo(
-                                                        conversationId = conversationId.toString(),
-                                                        messageId = messageId.toString(),
-                                                        fileId = fileId.toString()
+                                                },
+                                                connectRequestSheet = { snackbar ->
+                                                    ConnectRequestBottomSheet(connectRequestViewModel, snackbar)
+                                                },
+                                                onNavigateBack = { navController.popBackStack() },
+                                                onNavigateToSettingsScreen = {
+                                                    navController.navigate(Route.Settings)
+                                                },
+                                                onNavigateToNewConversation = {
+                                                    navController.navigate(Route.CreateConversation)
+                                                },
+                                                onNavigateToLiveLocationMap = {
+                                                    navController.navigate(Route.LocationLive)
+                                                },
+                                                // Reuse the same entry the Location nav icon uses: onboarding when
+                                                // the add-on isn't activated, else the dashboard (which requests
+                                                // permission) — covers both "not set up" gate-fail cases.
+                                                onNavigateToLocationSetup = openLocation,
+                                                onNavigateToShareLocation = { conversationId ->
+                                                    navController.navigate(Route.LocationShare(conversationId))
+                                                },
+                                                onNavigateToShareContact = { conversationId ->
+                                                    navController.navigate(Route.ShareContact(conversationId))
+                                                },
+                                                onNavigateToContactInfo = {
+                                                    // 1:1 contact info is the full contact-detail screen
+                                                    // (keyed by the contact uniqueId = md5(odinId)).
+                                                    navController.navigate(
+                                                        Route.ContactBookDetail(
+                                                            uniqueId = Md5.toGuidId(it.lowercase()).toString(),
+                                                            odinId = it,
+                                                        )
                                                     )
-                                                )
-                                            },
-                                            onNavigateToCropper = { requestId ->
-                                                navController.navigate(Route.Crop(requestId.toString()))
-                                            },
-                                            onNavigateToDrawer = { requestId ->
-                                                navController.navigate(Route.Draw(requestId.toString()))
-                                            },
-                                            onComposerVisibilityChanged = {
-                                                @Suppress("AssignedValueIsNeverRead")
-                                                isChatComposerOpen = it
-                                            },
-                                            onSaveContactCard = { card, alreadySaved ->
-                                                pendingContactCard = card
-                                                pendingContactCardSaved = alreadySaved
-                                            },
-                                            onOpenFileShare = { sharer, circleId ->
-                                                filesyncToDo = FilesyncUiAction.OpenFromChat(sharer, circleId)
-                                                openFilesync()
-                                            },
-                                            newConversationPane = { onDismiss, onConversationOpened ->
-                                                NewConversationPaneHost(
-                                                    onDismiss = onDismiss,
-                                                    onShowConversation = onConversationOpened,
-                                                    onCreateGroup = { ids ->
-                                                        // Closed before the hand-off: naming the group is
-                                                        // a destination, so returning from it lands on the
-                                                        // list, not a half-finished picker behind it.
-                                                        onDismiss()
-                                                        navController.navigate(
-                                                            Route.CreateConversationGroup(ids)
+                                                },
+                                                onNavigateToConversationSettings = {
+                                                    navController.navigate(Route.ConversationSettings(it))
+                                                },
+                                                onNavigateToGroupSettings = {
+                                                    navController.navigate(Route.GroupSettings(it))
+                                                },
+                                                onNavigateToMessageInfo = { conversationId, messageId, fileId ->
+                                                    navController.navigate(
+                                                        Route.MessageInfo(
+                                                            conversationId = conversationId.toString(),
+                                                            messageId = messageId.toString(),
+                                                            fileId = fileId.toString()
                                                         )
-                                                    },
-                                                    onAddContact = {
-                                                        navController.navigate(
-                                                            Route.AddContact(identityOnly = true)
-                                                        )
-                                                    },
-                                                )
-                                            },
-                                        )
+                                                    )
+                                                },
+                                                onNavigateToCropper = { requestId ->
+                                                    navController.navigate(Route.Crop(requestId.toString()))
+                                                },
+                                                onNavigateToDrawer = { requestId ->
+                                                    navController.navigate(Route.Draw(requestId.toString()))
+                                                },
+                                                onComposerVisibilityChanged = {
+                                                    @Suppress("AssignedValueIsNeverRead")
+                                                    isChatComposerOpen = it
+                                                },
+                                                onSaveContactCard = { card, alreadySaved ->
+                                                    pendingContactCard = card
+                                                    pendingContactCardSaved = alreadySaved
+                                                },
+                                                onOpenFileShare = { sharer, circleId ->
+                                                    filesyncToDo = FilesyncUiAction.OpenFromChat(sharer, circleId)
+                                                    openFilesync()
+                                                },
+                                                newConversationPane = { onDismiss, onConversationOpened ->
+                                                    NewConversationPaneHost(
+                                                        onDismiss = onDismiss,
+                                                        onShowConversation = onConversationOpened,
+                                                        onCreateGroup = { ids ->
+                                                            // Closed before the hand-off: naming the group is
+                                                            // a destination, so returning from it lands on the
+                                                            // list, not a half-finished picker behind it.
+                                                            onDismiss()
+                                                            navController.navigate(
+                                                                Route.CreateConversationGroup(ids)
+                                                            )
+                                                        },
+                                                        onAddContact = {
+                                                            navController.navigate(
+                                                                Route.AddContact(identityOnly = true)
+                                                            )
+                                                        },
+                                                    )
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2339,7 +2332,7 @@ fun AppNavHost(
                                     PhotobaseSetupGate(onDismiss = { navController.popBackStack() }) {
                                         PhotoGalleryScreen(
                                             viewModel = koinViewModel(),
-                                            onOpenBackupSettings = { navController.navigate(AppsPage.Photobase.route) }.takeIf { photoBackupLinks != null },
+                                            onOpenSettings = { navController.navigate(AppsPage.Photobase.route) },
                                             backupIndicator = { PhotobaseBackupIndicator { navController.navigate(Route.PhotoBackupStatus) } },
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
                                         )
@@ -2463,7 +2456,7 @@ fun AppNavHost(
 
                             composable<Route.PhotoBackupStatus> {
                                 if (isAuthenticated) {
-                                    BackupStatusScreen(viewModel = koinViewModel(), onBack = { navController.popBackStack() })
+                                    BackupStatusScreen(viewModel = koinViewModel(), onBack = { navController.popBackStack() }, banner = { PhotosSignInAgainBanner() })
                                 }
                             }
 
@@ -2484,7 +2477,7 @@ fun AppNavHost(
                                 if (isAuthenticated && gallery != null) {
                                     PhotoGalleryScreen(
                                         viewModel = koinViewModel(parameters = { parametersOf(gallery) }),
-                                        onOpenBackupSettings = null,
+                                        onOpenSettings = null,
                                         backupIndicator = {},
                                         onBack = { navController.popBackStack() },
                                     )
@@ -2840,13 +2833,12 @@ internal fun topLevelRoutesFor(
     feedVisible: Boolean = true,
     // Desktop and web show every available app; a phone's switches choose.
     everyApp: Boolean,
-    photobaseAvailable: Boolean,
     emailAvailable: Boolean,
 ): List<TopLevelRoute> = buildList {
     fun shown(iconVisible: Boolean) = everyApp || iconVisible
     // The order of Settings → Apps (AppsPage), then Apps.
     add(TopLevelRoute.Chat)
-    if (photobaseAvailable && shown(photobaseVisible)) add(TopLevelRoute.Photobase)
+    if (shown(photobaseVisible)) add(TopLevelRoute.Photobase)
     if (shown(filesyncVisible)) add(TopLevelRoute.Filesync)
     if (emailAvailable && shown(emailVisible)) add(TopLevelRoute.Email)
     if (shown(feedVisible)) add(TopLevelRoute.Feed)
@@ -2861,14 +2853,14 @@ sealed class TopLevelRoute(
     val route: Route,
     val labelRes: StringResource,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val outlinedIcon: androidx.compose.ui.graphics.vector.ImageVector = icon,
+    val outlinedIcon: androidx.compose.ui.graphics.vector.ImageVector,
 ) {
     data object Chat : TopLevelRoute(Route.ChatList, MR.string.nav_chats, BootstrapChat, BootstrapChatOutlined)
-    data object Feed : TopLevelRoute(Route.Feed, MR.string.nav_feed, HomebaseIcons.RssFeed)
+    data object Feed : TopLevelRoute(Route.Feed, MR.string.nav_feed, HomebaseIcons.RssFeed, HomebaseIcons.RssFeedOutlined)
     data object Moments : TopLevelRoute(Route.Moments, MR.string.nav_moments, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome)
     data object Apps : TopLevelRoute(Route.Home, MR.string.nav_apps, HomebaseIcons.Apps, HomebaseIcons.AppsOutlined)
     data object Vault : TopLevelRoute(Route.Vault, MR.string.vault_label, Icons.Filled.Lock, Icons.Outlined.Lock)
-    data object Filesync : TopLevelRoute(Route.Filesync, MR.string.filesync_label, HomebaseIcons.Filesync)
+    data object Filesync : TopLevelRoute(Route.Filesync, MR.string.filesync_label, HomebaseIcons.Filesync, HomebaseIcons.FilesyncOutlined)
     data object Photobase : TopLevelRoute(Route.Photobase, MR.string.photobase_label, HomebaseIcons.Photos, HomebaseIcons.PhotosOutlined)
     data object Email : TopLevelRoute(Route.Email, MR.string.email_label, Icons.Filled.Mail, Icons.Outlined.MailOutline)
     data object Location : TopLevelRoute(Route.Location, MR.string.location_label, Icons.Filled.LocationOn, Icons.Outlined.LocationOn)

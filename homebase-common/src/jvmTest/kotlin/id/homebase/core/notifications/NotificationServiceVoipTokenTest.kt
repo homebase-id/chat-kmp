@@ -1,7 +1,6 @@
 package id.homebase.core.notifications
 
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.notifications.PushNotificationApi
 import id.homebase.api.youauth.YouAuthState
@@ -49,8 +48,7 @@ class NotificationServiceVoipTokenTest {
         val service = NotificationService(
             api = PushNotificationApi(httpClient, CredentialsManager()),
             scope = scope,
-            // never touched by onVoipToken; its constructor is internal to homebase-api
-            contactInfo = allocateWithoutConstructor(),
+            contactInfo = unusedContactInfo(),
             userPreferences = UserPreferences(InMemorySettings()),
             credentialsManager = CredentialsManager(),
             pendingNotificationTap = PendingNotificationTap(scope = scope),
@@ -69,13 +67,5 @@ class NotificationServiceVoipTokenTest {
         assertTrue(escaped.isEmpty(), "push token failure escaped into the scope: $escaped")
         assertEquals(0, requests)
         scope.coroutineContext[Job]?.cancel()
-    }
-
-    private fun allocateWithoutConstructor(): ContactInfoGateway {
-        val unsafeClass = Class.forName("sun.misc.Unsafe")
-        val field = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }
-        val unsafe = field.get(null)
-        return unsafeClass.getMethod("allocateInstance", Class::class.java)
-            .invoke(unsafe, ContactInfoGateway::class.java) as ContactInfoGateway
     }
 }

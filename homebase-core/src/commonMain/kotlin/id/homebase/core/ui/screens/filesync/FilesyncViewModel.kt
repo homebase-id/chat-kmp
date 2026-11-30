@@ -11,7 +11,7 @@ import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
-import id.homebase.core.settings.DeveloperPreferences
+import id.homebase.core.filesync.FilesyncPreferences
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
@@ -59,7 +59,7 @@ class FilesyncViewModel(
     sharingSetup: FilesyncSharingSetup,
     shareMessages: FilesyncShareMessages,
     peerSends: FilesyncPeerSends,
-    developerPreferences: DeveloperPreferences,
+    preferences: FilesyncPreferences,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -116,7 +116,7 @@ class FilesyncViewModel(
     init {
         addCloseable(extendPermissionViewModel)
         viewModelScope.launch {
-            developerPreferences.filesyncSyncSharedEnabled.collect { on -> _uiState.update { it.copy(sharing = it.sharing.copy(syncOffered = on)) } }
+            preferences.syncSharedOffered.collect { on -> _uiState.update { it.copy(sharing = it.sharing.copy(syncOffered = on)) } }
         }
         sharing.start()
         viewModelScope.launch {
@@ -238,14 +238,14 @@ class FilesyncViewModel(
 
             is FilesyncUiAction.MoveSelection -> _uiState.update { it.copy(selection = it.selection.move(action.by, action.extend, it.visibleIds)) }
 
-            is FilesyncUiAction.SaveClicked -> transfers.send(listOf(action.node), action.node.name, FilesyncShareTarget.Download)
+            is FilesyncUiAction.SendTo -> transfers.send(listOf(action.node), action.node.name, action.target)
 
-            is FilesyncUiAction.AskShare -> if (action.nodes.isNotEmpty()) _uiState.update { it.copy(shareChooser = action.nodes) }
+            is FilesyncUiAction.AskShare -> if (action.nodes.isNotEmpty()) _uiState.update { it.copy(shareChooser = FilesyncShareChoice(action.nodes, FilesyncShareTarget.offered(action.nodes, opening = action.opening))) }
 
             FilesyncUiAction.DismissShare -> _uiState.update { it.copy(shareChooser = null) }
 
             is FilesyncUiAction.ShareTo -> {
-                val nodes = _uiState.getAndUpdate { it.copy(shareChooser = null) }.shareChooser ?: return
+                val nodes = _uiState.getAndUpdate { it.copy(shareChooser = null) }.shareChooser?.nodes ?: return
                 if (action.target == FilesyncShareTarget.Person) sharing.ask(nodes) else transfers.send(nodes, zipName(nodes), action.target)
             }
 
@@ -352,7 +352,6 @@ class FilesyncViewModel(
 
             is FilesyncUiAction.Unshare -> sharing.unshare(action.node, action.recipient)
 
-
             is FilesyncUiAction.OpenSharer -> sharing.openSharer(action.sharer)
             is FilesyncUiAction.SetSharerSync -> sharing.setSync(action.sharer, action.sync)
             FilesyncUiAction.CloseShareView -> sharing.closeShareView()
@@ -382,10 +381,6 @@ class FilesyncViewModel(
                 )
             }
         }
-    }
-
-    fun onSignInCallback(url: String) {
-        viewModelScope.launch { privateDriveOptIn.handleSignInCallback(url) }
     }
 
     private fun zipName(nodes: List<FilesyncNode>) = FilesyncArchive.name(nodes, _uiState.value.path.last().name, ARCHIVE_FALLBACK_NAME)
@@ -419,7 +414,7 @@ class FilesyncViewModel(
         when {
             node.isFolder -> openPath(_uiState.value.path + FilesyncCrumb(node.nodeId, node.name, node.removedMs))
             // A deleted file is restored, not opened; the screen asks first.
-            node.removedMs == null -> onAction(FilesyncUiAction.AskShare(listOf(node)))
+            node.removedMs == null -> onAction(FilesyncUiAction.AskShare(listOf(node), opening = true))
         }
     }
 

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.common.OdinId
 import id.homebase.chat.widget.ChatMarkdown
 import id.homebase.core.avatars.IdentityAvatar
@@ -365,6 +366,9 @@ private fun CommentMedia(comment: PostCommentItem) {
         payloads = mediaPayloads,
         fileId = comment.fileId,
         driveId = comment.driveId,
+        peer = comment.driveOwnerOdinId?.let { odinId ->
+            comment.globalTransitId?.let { gtid -> PeerFileRef(odinId, gtid) }
+        },
         previewThumbnail = comment.previewThumbnail,
         keyHeader = comment.keyHeader,
         isEncrypted = comment.isEncrypted,

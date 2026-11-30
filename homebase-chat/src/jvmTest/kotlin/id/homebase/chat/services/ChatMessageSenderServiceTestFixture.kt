@@ -17,6 +17,7 @@ import id.homebase.chat.services.convo.ConversationParticipantLookup
 import id.homebase.chat.services.convo.FakePayloadBundleEncryptor
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.chat.services.outbox.OptimisticWriterPort
+import id.homebase.chat.testPayloadReader
 import id.homebase.chat.viewonce.ownerCredentials
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.upload.PayloadBundleEncryptor
@@ -302,7 +303,9 @@ internal fun testChatMessageSenderService(
     httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
     fileOps: FileOperationsProvider = NoopFileOperationsProvider(),
 ): ChatMessageSenderService {
-    val driveFileProvider = DriveFileProvider(httpClient, credentialsManager, DriveFileProviderCached(httpClient, credentialsManager, fileOps))
+    val driveCache = DriveFileProviderCached(httpClient, credentialsManager, fileOps)
+    val driveFileProvider = DriveFileProvider(httpClient, credentialsManager, driveCache)
+    val payloadReader = testPayloadReader(httpClient, credentialsManager, driveCache, fileOps, own = driveFileProvider)
     val cacheSeeder = PayloadCacheSeeder(driveFileProvider, fileOps)
     return ChatMessageSenderService(
         outboxSync = outboxSync,
@@ -313,6 +316,7 @@ internal fun testChatMessageSenderService(
         optimisticWriter = optimisticWriter,
         fileOperationsProvider = fileOps,
         driveFileProvider = driveFileProvider,
+        payloadReader = payloadReader,
         payloadCacheSeeder = cacheSeeder,
         uploadService = UploadService(
             encryptor = encryptor,
@@ -320,14 +324,18 @@ internal fun testChatMessageSenderService(
             optimisticWriter = OptimisticWriterPort(optimisticWriter),
             payloadCacheSeeder = cacheSeeder,
         ),
-        payloadDownloadService = PayloadDownloadService(driveFileProvider, fileOps),
+        payloadDownloadService = PayloadDownloadService(payloadReader, fileOps),
         shareSuggestionDonor = ShareSuggestionDonor(),
     )
 }
 
-/** Real files under a temp dir, so a streamed export lands on disk as it does in the app. */
-internal class DiskFileOperationsProvider : FileOperationsProvider {
+/** Real files under a temp dir, so a streamed export lands on disk as it does in the app; [close] deletes them. */
+internal class DiskFileOperationsProvider : FileOperationsProvider, AutoCloseable {
     private val dir: String = java.nio.file.Files.createTempDirectory("hb-chat-fwd").toString()
+
+    override fun close() {
+        java.io.File(dir).deleteRecursively()
+    }
     val inMemoryWrites = mutableListOf<String>()
     override fun getCacheDirectory() = dir
     override fun openFileInput(path: String) = error("not used")

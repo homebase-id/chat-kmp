@@ -771,7 +771,7 @@
     <string name="chat_drop_files_title">Drop to attach</string>
     <string name="chat_drop_files_subtitle">Release to add them to this conversation</string>
     <string name="chat_drop_folders_title">Folders can't be attached</string>
-    <string name="chat_drop_folders_subtitle">Drop individual files instead</string>
+    <string name="drop_folders_subtitle">Drop individual files instead</string>
     <string name="chat_drop_files_none_usable">Folders can't be attached. Drop files instead.</string>
     <string name="chat_message_camera">Camera</string>
     <string name="share_picker_next">Next</string>
@@ -1539,6 +1539,9 @@
     <string name="vault_new_section_name_exists">A section with this name already exists</string>
 
     <string name="vault_entry_add">Add</string>
+    <string name="vault_drop_title">Drop to add</string>
+    <string name="vault_drop_hint">Release to add them to this section</string>
+    <string name="vault_drop_folders_title">Folders can't be added</string>
     <string name="vault_entry_new_title">New Entry</string>
     <string name="vault_entry_name_label">Name</string>
     <string name="vault_entry_move_to_section">Move to Section...</string>
@@ -1783,10 +1786,6 @@
     <string name="dev_menu_network_last_good_ip_none">none captured yet</string>
     <string name="dev_menu_profile_card">Profile card</string>
     <string name="dev_menu_profile_card_desc">Show your profile card in Settings and the profile editor.</string>
-    <string name="dev_menu_photobase">Photos</string>
-    <string name="dev_menu_photobase_desc">Show Photos and allow photo backup. Turning it off stops any backup that's running.</string>
-    <string name="dev_menu_filesync_sync_shared">Sync shared files to computers</string>
-    <string name="dev_menu_filesync_sync_shared_desc">Show "Sync to my computers" for each person in Drive's Shared with me. Computers don't act on it yet.</string>
     <string name="dev_menu_force_sync">Force Sync All</string>
     <string name="dev_menu_clear_data">Clear All Data</string>
     <string name="dev_menu_force_logout">Force Logout (local only)</string>
@@ -3347,6 +3346,10 @@
     <string name="filesync_delete_failed">Couldn't delete it.</string>
     <string name="filesync_empty_trash">Empty trash</string>
     <string name="filesync_empty_trash_confirm">Everything in the trash will be deleted forever, from all your devices.</string>
+    <string name="filesync_empty_trash_confirm_count">%1$s (%2$s) in the trash will be deleted forever, from all your devices.</string>
+    <string name="filesync_drop_title">Drop to upload</string>
+    <string name="filesync_drop_hint">Release to upload them to this folder</string>
+    <string name="filesync_drop_folders_title">Folders can't be uploaded</string>
     <string name="filesync_trash_empty">Nothing in the trash. Files deleted on your computers stay here for 30 days.</string>
     <string name="filesync_trash_failed">Couldn't load the trash.</string>
     <string name="filesync_recent_failed">Couldn't load recent files.</string>
@@ -3355,6 +3358,8 @@
     <string name="filesync_sign_in_again_title">Sign in again to open your files</string>
     <string name="filesync_sign_in_again_body">Drive is now private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
     <string name="settings_filesync_icon_desc">Show Drive in the navigation bar</string>
+    <string name="filesync_settings_sync_shared">Sync shared files to computers</string>
+    <string name="filesync_settings_sync_shared_desc">Show "Sync to my computers" for each person in Shared with me.</string>
     <string name="vault_save_to">Save to Vault</string>
     <string name="vault_saved">Saved to Vault</string>
     <string name="vault_save_failed">Couldn't save to Vault</string>
@@ -3407,14 +3412,13 @@
     <string name="circle_delete_body_members">%1$d people are in this circle. Deleting it removes them from it, and removes the circle and its card.</string>
     <string name="circle_delete_failed">Couldn't delete the circle. Try again.</string>
     <string name="profile_card_style_custom">Custom</string>
-    <string name="photobase_backup_title">Photo backup</string>
     <string name="photobase_backup_enable">Back up photos and videos</string>
     <string name="photobase_backup_enable_desc">Keep your phone's library on your Homebase drive, encrypted, in full quality.</string>
     <string name="photobase_backup_status">Status</string>
     <string name="photobase_backup_now">Back up now</string>
-    <string name="photobase_backup_now_start">Start</string>
-    <string name="photobase_refresh_status">Refresh backup status</string>
-    <string name="photobase_refresh_status_desc">Checks your drive for every photo and video, and backs up any that are missing.</string>
+    <string name="photobase_check_missing">Check for missing backups</string>
+    <string name="photobase_check_missing_desc">Every photo and video on this phone is checked against your Homebase again, and any that are missing are backed up. On a big library this takes a while.</string>
+    <string name="photobase_check_missing_start">Check</string>
     <string name="photobase_backup_albums">Albums</string>
     <string name="photobase_backup_photo_quality">Photo quality</string>
     <string name="photobase_backup_video_quality">Video quality</string>
@@ -3426,6 +3430,7 @@
     <string name="photobase_backup_video_original_desc">The video exactly as recorded, plus a 1080p copy to play. Uses the most space.</string>
     <string name="photobase_backup_quality_note">Applies to new backups. What is already backed up stays as it is.</string>
     <string name="photobase_backup_albums_default">Camera</string>
+    <string name="photobase_backup_albums_all">All albums</string>
     <string name="photobase_backup_wifi_only">Wi-Fi only</string>
     <string name="photobase_backup_videos_cellular">Videos on cellular</string>
     <string name="photobase_backup_charging_only">Only while charging</string>
@@ -3452,6 +3457,13 @@
     <string name="photobase_status_paused_off">Backup is off</string>
     <string name="photobase_status_paused_library">Paused: no access to your photos</string>
     <string name="photobase_status_paused_auth">Paused: signed out</string>
+    <string name="photobase_status_paused_sign_in">Paused: sign in again to back up to your private Photos drive</string>
+    <string name="photobase_sign_in_again_title">Sign in again to back up your photos</string>
+    <string name="photobase_sign_in_again_body">Your Photos drive is private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
+    <string name="drive_sync_sign_in_again_title">Sign in again to keep syncing</string>
+    <string name="drive_sync_sign_in_again_body">This device can't sync with your identity until you sign in again. Nothing on this device is deleted.</string>
+    <string name="drive_sync_free_up_space_title">Couldn't save to this device</string>
+    <string name="drive_sync_free_up_space_body">This device couldn't save what's new from your identity. If it's low on space, free some up, then try again.</string>
     <string name="photobase_status_paused_network">Paused: no network</string>
     <string name="photobase_status_paused_wifi">Paused: waiting for Wi-Fi</string>
     <string name="photobase_status_paused_charging">Paused: waiting for the charger</string>
@@ -3501,6 +3513,7 @@
     <string name="photobase_indicator_working">Backing up. Open backup status.</string>
     <string name="photobase_indicator_up_to_date">All photos backed up. Open backup status.</string>
     <string name="photobase_indicator_paused">Backup paused. Open backup status.</string>
+    <string name="photobase_indicator_waiting">Backup waiting for its next run. Open backup status.</string>
     <string name="photobase_indicator_attention">Backup needs attention. Open backup status.</string>
     <string name="photobase_gallery_empty">Nothing backed up yet.</string>
     <string name="photobase_scrubber">Scroll through your photos by date</string>
@@ -3517,7 +3530,6 @@
     <string name="photobase_bin_move">Move to bin</string>
     <string name="photobase_bin_restore">Restore</string>
     <string name="photobase_bin_delete_forever">Delete forever</string>
-    <string name="photobase_library_title">Library</string>
     <string name="photobase_favorites_title">Favorites</string>
     <string name="photobase_favorite_state">Favorite</string>
     <string name="photobase_favorites_empty_state">Tap the heart on a photo to keep it here.</string>
@@ -3574,7 +3586,6 @@
     <string name="feed_settings_show_icon">Show Feed in the navigation bar</string>
     <string name="filesync_settings_open">Open Drive</string>
     <string name="photobase_settings_open">Open Photos</string>
-    <string name="photobase_settings_in_testing">Photos is still being tested. Turn it on in the Developer menu to try it.</string>
     <string name="webdrop_settings_open">Open WebDrop</string>
     <string name="calls_settings_open">Open Calls</string>
     <string name="location_settings_open">Open Location</string>

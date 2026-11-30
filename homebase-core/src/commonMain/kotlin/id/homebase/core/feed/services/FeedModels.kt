@@ -10,6 +10,7 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.client.drives.files.reactions.ReactionContent
 import id.homebase.api.client.drives.upload.EmbeddedThumb
+import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlin.uuid.Uuid
@@ -111,6 +112,7 @@ data class PostCommentItem(
     val createdMs: Long,
     val fileId: Uuid,
     val driveId: Uuid,
+    val globalTransitId: Uuid?,
     val keyHeader: KeyHeader,
     /** Whether the server stores the file encrypted: its payloads then need [keyHeader] and their own IVs. */
     val isEncrypted: Boolean,
@@ -119,6 +121,8 @@ data class PostCommentItem(
     val versionTag: Uuid?,
     val reactionPreview: ReactionSummary?,
     val ownReactions: List<String>,
+    /** Non-null when the comment lives on another identity's drive (peer comment on a followed post). */
+    val driveOwnerOdinId: OdinId? = null,
 )
 
 // Returns null only when the file carries neither a uniqueId nor a globalTransitId. A failed [PostContent]
@@ -182,7 +186,10 @@ internal fun HomebaseFile.ownPrimaryMedia(content: PostContent): PayloadDescript
 
 // The parent post id is the file's groupId for a top-level comment; for a reply the groupId is the parent
 // comment id, exposed as [replyToId]. [topLevelPostId] is the post the surrounding query was scoped to.
-fun HomebaseFile.toCommentItem(topLevelPostId: Uuid): PostCommentItem? {
+fun HomebaseFile.toCommentItem(
+    topLevelPostId: Uuid,
+    driveOwnerOdinId: OdinId? = null,
+): PostCommentItem? {
     val appData = fileMetadata.appData
     val uniqueId = appData.uniqueId ?: return null
     val groupId = appData.groupId ?: return null
@@ -205,6 +212,7 @@ fun HomebaseFile.toCommentItem(topLevelPostId: Uuid): PostCommentItem? {
         createdMs = fileMetadata.created.milliseconds,
         fileId = fileId,
         driveId = driveId,
+        globalTransitId = fileMetadata.globalTransitId,
         keyHeader = keyHeader,
         isEncrypted = serverFileIsEncrypted,
         payloads = fileMetadata.payloads.orEmpty(),
@@ -212,6 +220,7 @@ fun HomebaseFile.toCommentItem(topLevelPostId: Uuid): PostCommentItem? {
         versionTag = fileMetadata.versionTag,
         reactionPreview = fileMetadata.reactionPreview,
         ownReactions = ownReactions,
+        driveOwnerOdinId = driveOwnerOdinId,
     )
 }
 
@@ -226,4 +235,40 @@ fun CommentPreview.previewBody(): String {
     return runCatching {
         OdinSystemSerializer.deserialize<PostCommentContent>(content).body
     }.getOrDefault("")
+}
+
+class PostMediaSource(val driveId: Uuid, val peer: PeerFileRef?)
+
+// A followed identity's media lives on the author's channel drive, so a received post (non-null senderOdinId)
+// reads over peer by globalTransitId; our own posts stay on the local driveId.
+fun FeedPostItem.mediaSource(): PostMediaSource {
+    val channelDriveAlias = runCatching { Uuid.parse(channelId) }.getOrNull()
+    val sender = senderOdinId
+    val gtid = globalTransitId
+    return if (sender != null && gtid != null && channelDriveAlias != null) {
+        PostMediaSource(channelDriveAlias, PeerFileRef(sender, gtid))
+    } else {
+        PostMediaSource(driveId, null)
+    }
+}
+
+fun FeedPostItem.toEmbeddedPostJson(): String {
+    val author = authorOdinId
+    val thumbJson = previewThumbnail?.let {
+        OdinSystemSerializer.json.encodeToJsonElement(EmbeddedThumb.serializer(), it)
+    }
+    val permalink = author?.let { "https://${it.domainName}/posts/$channelId/$slug" }
+    val embedded = EmbeddedPost(
+        authorOdinId = author?.domainName,
+        caption = caption.ifBlank { null },
+        type = type,
+        channelId = channelId.ifBlank { null },
+        fileId = fileId.toString(),
+        globalTransitId = globalTransitId?.toString(),
+        permalink = permalink,
+        userDate = userDateMs.takeIf { it > 0L },
+        payloads = payloads.take(FeedProtocol.MaxEmbeddedPayloads).ifEmpty { null },
+        previewThumbnail = thumbJson,
+    )
+    return OdinSystemSerializer.json.encodeToString(EmbeddedPost.serializer(), embedded)
 }

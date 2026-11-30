@@ -4,6 +4,8 @@ enum class BackupPauseReason {
     BackupOff,
     NoLibraryAccess,
     SignedOut,
+    /** The Photos drive is private and this device has no key for it: only a sign-in again brings one. */
+    NeedsSignIn,
     NoNetwork,
     WaitingForWifi,
     WaitingForCharging,
@@ -25,6 +27,8 @@ data class BackupWork(val isVideo: Boolean, val stage: BackupWorkStage, val perc
 
 data class BackupStatus(
     val isRunning: Boolean = false,
+    /** The run going was started by the user, so asking again would only restart it. */
+    val userRunGoing: Boolean = false,
     val pauseReason: BackupPauseReason? = null,
     val lastSuccessMs: Long? = null,
     /** Not yet backed up, including [queuedCount]. */
@@ -66,13 +70,13 @@ data class BackupStatus(
             (backedUpCount > 0 || lastSuccessMs != null)
 }
 
-enum class BackupIndicator { Working, UpToDate, Paused, NeedsAttention }
+enum class BackupIndicator { Working, UpToDate, Waiting, Paused, NeedsAttention }
 
 /** What the gallery header shows; null shows nothing. */
 fun backupIndicatorOf(status: BackupStatus, backupEnabled: Boolean): BackupIndicator? = when {
     !backupEnabled -> null
     status.pauseReason == BackupPauseReason.StorageFull || status.pauseReason == BackupPauseReason.NoLibraryAccess ||
-        status.pauseReason == BackupPauseReason.PhoneStorageLow ->
+        status.pauseReason == BackupPauseReason.PhoneStorageLow || status.pauseReason == BackupPauseReason.NeedsSignIn ->
         BackupIndicator.NeedsAttention
     status.isRunning || status.uploadingCount > 0 -> BackupIndicator.Working
     status.failedCount > 0 -> BackupIndicator.NeedsAttention
@@ -81,7 +85,8 @@ fun backupIndicatorOf(status: BackupStatus, backupEnabled: Boolean): BackupIndic
     // The Outbox carries on with what it was handed after the run ends.
     status.working.isNotEmpty() -> BackupIndicator.Working
     status.isAllBackedUp -> BackupIndicator.UpToDate
-    status.pendingCount > 0 -> BackupIndicator.Paused
+    // With Background App Refresh off (iOS) no background run comes: that is a pause, as the headline says.
+    status.pendingCount > 0 -> if (status.backgroundRefreshOff) BackupIndicator.Paused else BackupIndicator.Waiting
     else -> null
 }
 
@@ -160,3 +165,6 @@ fun largestVideoBytes(settings: BackupSettings, state: DeviceState, interactive:
     interactive -> Long.MAX_VALUE
     else -> MAX_BACKGROUND_VIDEO_BYTES
 }
+
+/** A run the user asks for takes over any other: only their own run going makes asking again pointless. */
+val BackupStatus.canStartBackup: Boolean get() = !userRunGoing

@@ -104,6 +104,20 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
     /** [items] and what was deleted with each. */
     fun deletedWith(items: Set<Uuid>): Set<Uuid> = itemOf.filterValues { it in items }.keys
 
+    fun deletes(items: Set<Uuid>): Set<Uuid> = inside(items) + deletedWith(items)
+
+    /** Of [group], what a delete for good removes: its removed nodes, but no folder something else stays in. */
+    fun doomed(group: Set<Uuid>): MutableMap<Uuid, FilesyncNode> {
+        val doomed = group.map { all.nodes.getValue(it) }
+            .filter { node -> node.removed && chainOf(node).all { it.nodeId in group } }
+            .associateByTo(mutableMapOf()) { it.nodeId }
+        all.nodes.values.filter { it.nodeId !in doomed }.forEach { node -> ancestorsOf(node).forEach { doomed.remove(it.nodeId) } }
+        return doomed
+    }
+
+    /** What emptying the trash deletes. */
+    fun emptying(): FilesyncTotals = doomed(deletes(itemOf.values.toSet())).values.toList().totals()
+
     /**
      * What restoring [node] writes, in order: the removed folders above it alone, outermost first, up to the first live
      * folder that isn't deleted, then it and what was removed with it.
