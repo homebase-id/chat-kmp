@@ -302,6 +302,7 @@ import id.homebase.resources.location_locate_fetch_failed
 import id.homebase.resources.vault_label
 import id.homebase.resources.filesync_label
 import id.homebase.resources.openedfile_open_failed
+import id.homebase.resources.feed_open_link_failed
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
