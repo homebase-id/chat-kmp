@@ -21,6 +21,23 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.PlatformContext
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.cache.DriveFileProviderCached
+import id.homebase.api.client.drives.files.DriveFileHttpProvider
+import id.homebase.api.client.drives.files.DriveFileProvider
+import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.payload.PayloadReader
+import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
+import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.OkioFileOperationsProvider
+import id.homebase.api.video.VideoPreloadService
+import id.homebase.api.video.VideoPreloader
+import id.homebase.api.video.videoAccess
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpStatusCode
+import okio.FileSystem
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.photobase.gallery.GalleryLayout
 import id.homebase.photobase.gallery.LibraryDays
@@ -46,6 +63,14 @@ class GalleryViewerArrowKeysTest {
         modules(module {
             single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
             single { LocalAttachmentContextStore(EventBus(), scope) }
+            single { HttpClient(MockEngine { respondError(HttpStatusCode.NotFound) }) }
+            single { CredentialsManager() }
+            single<FileOperationsProvider> { OkioFileOperationsProvider(FileSystem.SYSTEM, System.getProperty("java.io.tmpdir")) }
+            single { DriveFileProviderCached(get(), get(), get()) }
+            single { DriveFileProvider(get(), get(), get()) }
+            single { PayloadReader(get(), PeerFileByGlobalTransitProvider(get(), get(), DriveFileHttpProvider(get(), get()), get()), get()) }
+            single { VideoPreloader({ get<PayloadReader>().videoAccess(it.location) }, get()) }
+            single { VideoPreloadService(get()) }
         })
     }
 
@@ -120,6 +145,26 @@ class GalleryViewerArrowKeysTest {
         val shown = showViewer(
             loaded = mapOf(40 to photos.take(1)),
             layout = GalleryLayout(LibraryDays(days, IntArray(days.size) { 1 }), newestFirst = true),
+        )
+        repeat(3) { press(Key.DirectionRight) }
+        assertEquals(3, shown())
+    }
+
+    private fun video() = galleryItem().copy(payload = PayloadDescriptor(key = "photo_main", contentType = "video/mp4"))
+
+    @Test
+    fun arrowsTurnFromAVideoItOpensOn() = runComposeUiTest {
+        val shown = showViewer(loaded = mapOf(day to listOf(video()) + photos.take(2)))
+        press(Key.DirectionRight)
+        assertEquals(1, shown())
+    }
+
+    @Test
+    fun arrowsTurnOnceAPhotoIsNoLongerNearby() = runComposeUiTest {
+        val items = listOf(photos[0], video(), video(), photos[1])
+        val shown = showViewer(
+            loaded = mapOf(day to items),
+            layout = GalleryLayout(LibraryDays(intArrayOf(day), intArrayOf(items.size)), newestFirst = true),
         )
         repeat(3) { press(Key.DirectionRight) }
         assertEquals(3, shown())
