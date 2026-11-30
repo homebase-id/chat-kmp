@@ -67,6 +67,7 @@ actual fun readImageMetadata(srcBytes: ByteArray): ImageMetadata? {
         pixelHeight = pixelHeight,
         cameraMake = ifd0?.getString(ExifIFD0Directory.TAG_MAKE)?.trim()?.takeIf { it.isNotEmpty() },
         cameraModel = ifd0?.getString(ExifIFD0Directory.TAG_MODEL)?.trim()?.takeIf { it.isNotEmpty() },
+        lensModel = sub?.getString(ExifSubIFDDirectory.TAG_LENS_MODEL)?.trim()?.takeIf { it.isNotEmpty() },
     )
 }
 

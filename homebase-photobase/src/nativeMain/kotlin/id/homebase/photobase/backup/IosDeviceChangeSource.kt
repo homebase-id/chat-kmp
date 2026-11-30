@@ -22,7 +22,14 @@ import platform.Photos.PHAssetCollection
 import platform.Photos.PHAssetCollectionSubtypeAlbumCloudShared
 import platform.Photos.PHAssetCollectionSubtypeAny
 import platform.Photos.PHAssetCollectionTypeAlbum
+import platform.Photos.PHAssetMediaSubtypePhotoDepthEffect
+import platform.Photos.PHAssetMediaSubtypePhotoHDR
 import platform.Photos.PHAssetMediaSubtypePhotoLive
+import platform.Photos.PHAssetMediaSubtypePhotoPanorama
+import platform.Photos.PHAssetMediaSubtypePhotoScreenshot
+import platform.Photos.PHAssetMediaSubtypeVideoCinematic
+import platform.Photos.PHAssetMediaSubtypeVideoHighFrameRate
+import platform.Photos.PHAssetMediaSubtypeVideoTimelapse
 import platform.Photos.PHAssetMediaTypeImage
 import platform.Photos.PHAssetMediaTypeVideo
 import platform.Photos.PHAssetResource
@@ -94,7 +101,14 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
             exported.forEach { runCatching { fileOps.deleteTempFile(it.path) } }
             throw e
         }
-        ExportedAsset(exported, parts.first().second.originalFilename)
+        ExportedAsset(exported, parts.first().second.originalFilename, facts = factsOf(asset))
+    }
+
+    private fun factsOf(asset: PHAsset): LibraryFacts {
+        val subtypes = asset.mediaSubtypes
+        val kinds = SUBTYPE_KINDS.filter { (subtype, _) -> subtypes and subtype != 0uL }.mapTo(mutableSetOf()) { it.second }
+        if (asset.representsBurst) kinds += PhotoKinds.BURST
+        return LibraryFacts(kinds = kinds, favorite = asset.favorite)
     }
 
     override suspend fun albums(): List<DeviceAlbum> = withContext(Dispatchers.Default) {
@@ -188,6 +202,15 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     }
 
     private companion object {
+        val SUBTYPE_KINDS = listOf(
+            PHAssetMediaSubtypePhotoScreenshot to PhotoKinds.SCREENSHOT,
+            PHAssetMediaSubtypePhotoPanorama to PhotoKinds.PANORAMA,
+            PHAssetMediaSubtypePhotoHDR to PhotoKinds.HDR,
+            PHAssetMediaSubtypePhotoDepthEffect to PhotoKinds.PORTRAIT,
+            PHAssetMediaSubtypeVideoHighFrameRate to PhotoKinds.SLOW_MOTION,
+            PHAssetMediaSubtypeVideoTimelapse to PhotoKinds.TIMELAPSE,
+            PHAssetMediaSubtypeVideoCinematic to PhotoKinds.CINEMATIC,
+        )
         const val TOKEN_KEY = "ios.changeToken"
         const val UNEDITED = 0L
     }

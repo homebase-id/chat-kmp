@@ -4,13 +4,38 @@ import id.homebase.api.image.fourCc
 import id.homebase.api.image.readU16
 import id.homebase.api.image.readU32
 import id.homebase.api.media.MediaLocation
+import id.homebase.api.media.VideoMetadata
+import kotlinx.datetime.UtcOffset
 
 private const val APPLE_LOCATION_KEY = "com.apple.quicktime.location.ISO6709"
+private const val APPLE_CREATION_DATE_KEY = "com.apple.quicktime.creationdate"
+private val MAKE_KEYS = listOf("com.apple.quicktime.make", "com.android.manufacturer")
+private val MODEL_KEYS = listOf("com.apple.quicktime.model", "com.android.model")
+private val TRAILING_OFFSET = Regex("""([+-])(\d{2}):?(\d{2})$""")
 
-/** The location recorded in a `moov` box's bytes, its header excluded. */
-internal fun locationInMoov(moov: ByteArray): MediaLocation? {
+/** What a `moov` box's bytes, its header excluded, say about where, when and with what the video was recorded. */
+internal fun metadataInMoov(moov: ByteArray): VideoMetadata {
     val top = mp4Boxes(moov, 0, moov.size)
-    top.firstOrNull { it.type == "meta" }?.let { metadataKeyLocation(moov, it) }?.let { return it }
+    val keyed = top.firstOrNull { it.type == "meta" }?.let { metadataKeys(moov, it) }.orEmpty()
+    return VideoMetadata(
+        location = keyed[APPLE_LOCATION_KEY]?.let(MediaLocation::parse) ?: udtaLocation(moov, top),
+        captureUtcOffset = keyed[APPLE_CREATION_DATE_KEY]?.let(::isoUtcOffset),
+        cameraMake = MAKE_KEYS.firstNotNullOfOrNull { keyed[it]?.trim()?.takeIf(String::isNotEmpty) },
+        cameraModel = MODEL_KEYS.firstNotNullOfOrNull { keyed[it]?.trim()?.takeIf(String::isNotEmpty) },
+    )
+}
+
+// The offset ending an ISO 8601 time, as Apple writes it: "2024-03-15T09:30:45+0100", or "Z".
+private fun isoUtcOffset(time: String): UtcOffset? {
+    val t = time.trim()
+    if (t.endsWith('Z')) return UtcOffset.ZERO
+    val match = TRAILING_OFFSET.find(t.substringAfter('T', "")) ?: return null
+    val (sign, hours, minutes) = match.destructured
+    val seconds = (hours.toInt() * 3600 + minutes.toInt() * 60) * (if (sign == "-") -1 else 1)
+    return runCatching { UtcOffset(seconds = seconds) }.getOrNull()
+}
+
+private fun udtaLocation(moov: ByteArray, top: List<Mp4Box>): MediaLocation? {
     val udta = top.firstOrNull { it.type == "udta" } ?: return null
     val inUdta = mp4Boxes(moov, udta.start, udta.end)
     inUdta.firstOrNull { it.type == "loci" }?.let { loci(moov, it) }?.let { return it }
@@ -41,8 +66,8 @@ private fun loci(b: ByteArray, box: Mp4Box): MediaLocation? {
     return MediaLocation(latitude, longitude, fixed(at + 8))
 }
 
-// QuickTime metadata: `keys` names each entry, and `ilst` holds the values under 1-based key indexes.
-private fun metadataKeyLocation(b: ByteArray, meta: Mp4Box): MediaLocation? {
+// QuickTime metadata: `keys` names each entry, and `ilst` holds the values under 1-based key indexes. Text values only.
+private fun metadataKeys(b: ByteArray, meta: Mp4Box): Map<String, String>? {
     // ISO's meta is a full box with 4 bytes of version and flags; QuickTime's isn't.
     val first = if (meta.start + 8 <= meta.end && fourCc(b, meta.start + 4) in setOf("hdlr", "keys", "ilst")) meta.start else meta.start + 4
     val boxes = mp4Boxes(b, first, meta.end)
@@ -50,22 +75,22 @@ private fun metadataKeyLocation(b: ByteArray, meta: Mp4Box): MediaLocation? {
     val ilst = boxes.firstOrNull { it.type == "ilst" } ?: return null
     if (keys.start + 8 > keys.end) return null
     val count = readU32(b, keys.start + 4, little = false)
+    val names = mutableMapOf<Int, String>()
     var i = keys.start + 8
-    var index = 0
     for (k in 1..count) {
-        if (i + 8 > keys.end) return null
+        if (i + 8 > keys.end) break
         val size = readU32(b, i, little = false)
-        if (size < 8 || i + size > keys.end) return null
-        if (b.decodeToString(i + 8, i + size) == APPLE_LOCATION_KEY) {
-            index = k
-            break
-        }
+        if (size < 8 || i + size > keys.end) break
+        names[k] = b.decodeToString(i + 8, i + size)
         i += size
     }
-    if (index == 0) return null
-    val item = mp4Boxes(b, ilst.start, ilst.end).firstOrNull { readU32(b, it.start - 4, little = false) == index } ?: return null
-    val data = mp4Boxes(b, item.start, item.end).firstOrNull { it.type == "data" } ?: return null
-    // A 4-byte type and a 4-byte locale, then the value.
-    if (data.start + 8 > data.end) return null
-    return MediaLocation.parse(b.decodeToString(data.start + 8, data.end))
+    val values = mutableMapOf<String, String>()
+    for (item in mp4Boxes(b, ilst.start, ilst.end)) {
+        val name = names[readU32(b, item.start - 4, little = false)] ?: continue
+        val data = mp4Boxes(b, item.start, item.end).firstOrNull { it.type == "data" } ?: continue
+        // A 4-byte type, 1 for UTF-8, and a 4-byte locale, then the value.
+        if (data.start + 8 > data.end || readU32(b, data.start, little = false) and 0xFFFFFF != 1) continue
+        values[name] = b.decodeToString(data.start + 8, data.end)
+    }
+    return values
 }

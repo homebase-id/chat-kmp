@@ -46,7 +46,30 @@ data class ExportedPart(
 )
 
 /** [isHashedCopy]: these are the very files that were hashed, so their digest is already known. */
-data class ExportedAsset(val parts: List<ExportedPart>, val fileName: String, val isHashedCopy: Boolean = false)
+data class ExportedAsset(
+    val parts: List<ExportedPart>,
+    val fileName: String,
+    val isHashedCopy: Boolean = false,
+    val facts: LibraryFacts = LibraryFacts(),
+)
+
+/**
+ * What the phone's library knows of an asset and its file doesn't, read at export. Null or empty where the platform
+ * has no such fact: [folder] is Android's, most [kinds] are iOS's, [favorite] needs Android 11.
+ */
+data class LibraryFacts(val folder: String? = null, val kinds: Set<String> = emptySet(), val favorite: Boolean? = null)
+
+/** The library's own kinds of photo and video, named the same on every platform. */
+object PhotoKinds {
+    const val SCREENSHOT = "screenshot"
+    const val PANORAMA = "panorama"
+    const val HDR = "hdr"
+    const val PORTRAIT = "portrait"
+    const val BURST = "burst"
+    const val SLOW_MOTION = "slowMotion"
+    const val TIMELAPSE = "timelapse"
+    const val CINEMATIC = "cinematic"
+}
 
 /** In a run's context when its window is too short to download from cloud storage. */
 object NoCloudDownloads : CoroutineContext.Element, CoroutineContext.Key<NoCloudDownloads> {

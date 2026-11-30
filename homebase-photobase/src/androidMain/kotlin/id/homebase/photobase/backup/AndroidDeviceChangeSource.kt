@@ -55,11 +55,24 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         val rowId = parts[2].toLong()
         val base = contentUri(parts[0], kind)
         val uri = ContentUris.withAppendedId(base, rowId)
-        val projection = arrayOf(MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.DISPLAY_NAME)
-        val (contentType, name) = resolver.query(uri, projection, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0).orEmpty() to cursor.getString(1).orEmpty() else null
+        val withFavorites = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        val projection = listOfNotNull(
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+            if (withFavorites) MediaStore.MediaColumns.IS_FAVORITE else null,
+        ).toTypedArray()
+        val (contentType, name, facts) = resolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val folder = cursor.getString(2)?.takeIf { it.isNotBlank() }
+            val facts = LibraryFacts(
+                folder = folder,
+                kinds = if (folder == SCREENSHOTS_FOLDER) setOf(PhotoKinds.SCREENSHOT) else emptySet(),
+                favorite = if (withFavorites) cursor.getInt(3) == 1 else null,
+            )
+            Triple(cursor.getString(0).orEmpty(), cursor.getString(1).orEmpty(), facts)
         } ?: throw AssetPermanentlyUnavailableException("asset gone")
-        ExportedAsset(listOf(ExportedPart(ExportedPartRole.Primary, originalUri(uri).toString(), contentType, isTemporary = false)), name)
+        ExportedAsset(listOf(ExportedPart(ExportedPartRole.Primary, originalUri(uri).toString(), contentType, isTemporary = false)), name, facts = facts)
     }
 
     override suspend fun albums(): List<DeviceAlbum> = withContext(Dispatchers.IO) {
@@ -190,5 +203,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         const val SEPARATOR = "|"
         const val CAMERA_BUCKET = "Camera"
         const val CAMERA_PATH = "DCIM/"
+        // Environment.DIRECTORY_SCREENSHOTS, which needs API 29.
+        const val SCREENSHOTS_FOLDER = "Screenshots"
     }
 }
