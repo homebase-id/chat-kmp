@@ -43,5 +43,6 @@ internal fun ExifInterface.toImageMetadata(): ImageMetadata {
         pixelHeight = pixelHeight,
         cameraMake = getAttribute(ExifInterface.TAG_MAKE)?.trim()?.takeIf { it.isNotEmpty() },
         cameraModel = getAttribute(ExifInterface.TAG_MODEL)?.trim()?.takeIf { it.isNotEmpty() },
+        lensModel = getAttribute(ExifInterface.TAG_LENS_MODEL)?.trim()?.takeIf { it.isNotEmpty() },
     )
 }

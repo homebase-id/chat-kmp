@@ -46,7 +46,15 @@ data class ExportedPart(
 )
 
 /** [isHashedCopy]: these are the very files that were hashed, so their digest is already known. */
-data class ExportedAsset(val parts: List<ExportedPart>, val fileName: String, val isHashedCopy: Boolean = false)
+data class ExportedAsset(
+    val parts: List<ExportedPart>,
+    val fileName: String,
+    val isHashedCopy: Boolean = false,
+    val facts: LibraryFacts = LibraryFacts(),
+)
+
+/** What the phone's library knows of an asset and its file doesn't; see [DeviceChangeSource.export]. */
+data class LibraryFacts(val folder: String? = null, val kinds: Set<String> = emptySet(), val favorite: Boolean? = null)
 
 /** In a run's context when its window is too short to download from cloud storage. */
 object NoCloudDownloads : CoroutineContext.Element, CoroutineContext.Key<NoCloudDownloads> {
@@ -81,6 +89,9 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no
  *   location or metadata removed. An asset that no longer exists throws
  *   [AssetPermanentlyUnavailableException]. A Live Photo returns the still first, then the video.
+ * - [export] also returns the library's [LibraryFacts], null or empty where the platform has no such fact: the
+ *   folder is Android's; [PhotoKinds] are iOS's media subtypes and burst, and on Android a screenshot is an image
+ *   in the `Screenshots` folder; the favourite mark is iOS's and Android 11's.
  * - Under [NoCloudDownloads], [export] doesn't download: an asset it can't read from the device throws
  *   [AssetNotOnDeviceException]. A platform that never downloads has nothing to do for this.
  */

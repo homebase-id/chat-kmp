@@ -15,6 +15,7 @@ import platform.ImageIO.CGImageSourceCopyPropertiesAtIndex
 import platform.ImageIO.CGImageSourceRef
 import platform.ImageIO.kCGImagePropertyExifDateTimeOriginal
 import platform.ImageIO.kCGImagePropertyExifDictionary
+import platform.ImageIO.kCGImagePropertyExifLensModel
 import platform.ImageIO.kCGImagePropertyExifOffsetTimeOriginal
 import platform.ImageIO.kCGImagePropertyExifPixelXDimension
 import platform.ImageIO.kCGImagePropertyExifPixelYDimension
@@ -107,6 +108,8 @@ private fun buildMetadata(props: NSDictionary): ImageMetadata {
         cameraMake = (tiff?.objectForKey(kCGImagePropertyTIFFMake.ns) as? String)
             ?.trim()?.takeIf { it.isNotEmpty() },
         cameraModel = (tiff?.objectForKey(kCGImagePropertyTIFFModel.ns) as? String)
+            ?.trim()?.takeIf { it.isNotEmpty() },
+        lensModel = (exif?.objectForKey(kCGImagePropertyExifLensModel.ns) as? String)
             ?.trim()?.takeIf { it.isNotEmpty() },
     )
 }
