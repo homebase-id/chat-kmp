@@ -1,5 +1,8 @@
 package id.homebase.api.share
 
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import platform.Foundation.NSUserDefaults
 
 /**
@@ -10,30 +13,9 @@ object CallerNameStore {
     // Read by CallKitManager.swift — keep in sync.
     const val KEY = "caller_display_names"
 
-    fun write(names: Map<String, String>) {
-        val json = buildString {
-            append('{')
-            var first = true
-            for ((k, v) in names) {
-                if (!first) append(',')
-                first = false
-                append('"'); appendJsonEscaped(k); append("\":\""); appendJsonEscaped(v); append('"')
-            }
-            append('}')
-        }
-        NSUserDefaults(suiteName = APP_GROUP_ID).setObject(json, forKey = KEY)
-    }
-}
+    private val serializer = MapSerializer(String.serializer(), String.serializer())
 
-private fun StringBuilder.appendJsonEscaped(s: String) {
-    for (c in s) {
-        when (c) {
-            '"' -> append("\\\"")
-            '\\' -> append("\\\\")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> append(c)
-        }
+    fun write(names: Map<String, String>) {
+        NSUserDefaults(suiteName = APP_GROUP_ID).setObject(Json.encodeToString(serializer, names), forKey = KEY)
     }
 }
