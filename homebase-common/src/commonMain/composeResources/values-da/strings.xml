@@ -1131,6 +1131,9 @@
     <string name="vault_new_section_name_exists">Der findes allerede en sektion med dette navn</string>
 
     <string name="vault_entry_add">Tilføj</string>
+    <string name="vault_drop_title">Slip for at tilføje</string>
+    <string name="vault_drop_hint">Slip for at føje dem til denne sektion</string>
+    <string name="vault_drop_folders_title">Mapper kan ikke tilføjes</string>
     <string name="vault_entry_new_title">Ny post</string>
     <string name="vault_entry_name_label">Navn</string>
     <string name="vault_entry_move_to_section">Flyt til sektion...</string>
@@ -2548,7 +2551,7 @@
     <string name="chat_drop_files_title">Slip for at vedhæfte</string>
     <string name="chat_drop_files_subtitle">Slip for at føje dem til denne samtale</string>
     <string name="chat_drop_folders_title">Mapper kan ikke vedhæftes</string>
-    <string name="chat_drop_folders_subtitle">Slip enkelte filer i stedet</string>
+    <string name="drop_folders_subtitle">Slip enkelte filer i stedet</string>
     <string name="chat_drop_files_none_usable">Mapper kan ikke vedhæftes. Slip filer i stedet.</string>
     <string name="chat_conversation_draft">Kladde</string>
     <string name="chat_event_reminder_push">Påmindelse om kommende begivenhed</string>
@@ -3397,6 +3400,9 @@
     <string name="filesync_empty_trash">Tøm papirkurven</string>
     <string name="filesync_empty_trash_confirm">Alt i papirkurven bliver slettet permanent fra alle dine enheder.</string>
     <string name="filesync_empty_trash_confirm_count">%1$s (%2$s) i papirkurven bliver slettet permanent fra alle dine enheder.</string>
+    <string name="filesync_drop_title">Slip for at uploade</string>
+    <string name="filesync_drop_hint">Slip for at uploade dem til denne mappe</string>
+    <string name="filesync_drop_folders_title">Mapper kan ikke uploades</string>
     <string name="filesync_trash_empty">Papirkurven er tom. Filer, der slettes på dine computere, bliver her i 30 dage.</string>
     <string name="filesync_trash_failed">Kunne ikke indlæse papirkurven.</string>
     <string name="filesync_recent_failed">Kunne ikke indlæse seneste filer.</string>

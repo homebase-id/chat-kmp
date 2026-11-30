@@ -771,7 +771,7 @@
     <string name="chat_drop_files_title">Drop to attach</string>
     <string name="chat_drop_files_subtitle">Release to add them to this conversation</string>
     <string name="chat_drop_folders_title">Folders can't be attached</string>
-    <string name="chat_drop_folders_subtitle">Drop individual files instead</string>
+    <string name="drop_folders_subtitle">Drop individual files instead</string>
     <string name="chat_drop_files_none_usable">Folders can't be attached. Drop files instead.</string>
     <string name="chat_message_camera">Camera</string>
     <string name="share_picker_next">Next</string>
@@ -1539,6 +1539,9 @@
     <string name="vault_new_section_name_exists">A section with this name already exists</string>
 
     <string name="vault_entry_add">Add</string>
+    <string name="vault_drop_title">Drop to add</string>
+    <string name="vault_drop_hint">Release to add them to this section</string>
+    <string name="vault_drop_folders_title">Folders can't be added</string>
     <string name="vault_entry_new_title">New Entry</string>
     <string name="vault_entry_name_label">Name</string>
     <string name="vault_entry_move_to_section">Move to Section...</string>
@@ -3344,6 +3347,9 @@
     <string name="filesync_empty_trash">Empty trash</string>
     <string name="filesync_empty_trash_confirm">Everything in the trash will be deleted forever, from all your devices.</string>
     <string name="filesync_empty_trash_confirm_count">%1$s (%2$s) in the trash will be deleted forever, from all your devices.</string>
+    <string name="filesync_drop_title">Drop to upload</string>
+    <string name="filesync_drop_hint">Release to upload them to this folder</string>
+    <string name="filesync_drop_folders_title">Folders can't be uploaded</string>
     <string name="filesync_trash_empty">Nothing in the trash. Files deleted on your computers stay here for 30 days.</string>
     <string name="filesync_trash_failed">Couldn't load the trash.</string>
     <string name="filesync_recent_failed">Couldn't load recent files.</string>

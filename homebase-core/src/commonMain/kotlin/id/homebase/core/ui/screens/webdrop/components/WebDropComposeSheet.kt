@@ -207,7 +207,7 @@ private fun ComposeStep(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (!hasFiles) {
-                FileDropZone(maxFiles = WebDropProtocol.MaxFilesPerDrop, onClick = onAddFiles)
+                FilePickZone(maxFiles = WebDropProtocol.MaxFilesPerDrop, onClick = onAddFiles)
             } else {
                 Column {
                     uiState.pickedFiles.forEach { file ->
