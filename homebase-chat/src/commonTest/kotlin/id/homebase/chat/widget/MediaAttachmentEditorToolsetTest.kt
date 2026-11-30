@@ -1,11 +1,11 @@
 package id.homebase.chat.widget
 
-import id.homebase.api.image.MediaQuality
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.mohamedrejeb.richeditor.model.rememberRichTextState
+import id.homebase.api.image.MediaQuality
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.core.gallery.GalleryImage
 import io.github.vinceglb.filekit.PlatformFile

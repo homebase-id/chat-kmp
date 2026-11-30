@@ -2848,7 +2848,7 @@ sealed class TopLevelRoute(
     val route: Route,
     val labelRes: StringResource,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val outlinedIcon: androidx.compose.ui.graphics.vector.ImageVector = icon,
+    val outlinedIcon: androidx.compose.ui.graphics.vector.ImageVector,
 ) {
     data object Chat : TopLevelRoute(Route.ChatList, MR.string.nav_chats, BootstrapChat, BootstrapChatOutlined)
     data object Feed : TopLevelRoute(Route.Feed, MR.string.nav_feed, HomebaseIcons.RssFeed, HomebaseIcons.RssFeedOutlined)

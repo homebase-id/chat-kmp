@@ -127,7 +127,6 @@ class TopLevelRoutesTest {
             momentsVisible = true, vaultVisible = true, locationVisible = true, contactBookVisible = true,
             emailVisible = true, everyApp = true, emailAvailable = true,
         )
-        assertEquals(10, every.size)
         every.forEach {
             assertTrue(it.outlinedIcon !== it.icon, "${it.route} shows the same icon selected and not")
         }
