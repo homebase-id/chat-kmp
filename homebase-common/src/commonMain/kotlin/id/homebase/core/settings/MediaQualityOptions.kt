@@ -12,6 +12,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +47,7 @@ fun MediaQualityOptions(
     modifier: Modifier = Modifier,
     testTagPrefix: String = "",
     choices: List<MediaQuality> = MediaQuality.entries,
+    rowColor: Color = ListItemDefaults.containerColor,
 ) {
     Column(modifier = modifier.selectableGroup()) {
         choices.forEach { quality ->
@@ -55,6 +57,7 @@ fun MediaQualityOptions(
                 supportingText = stringResource(description(quality)),
                 selected = quality == selected,
                 onClick = { onSelect(quality) },
+                containerColor = rowColor,
             )
         }
         if (note != null) {

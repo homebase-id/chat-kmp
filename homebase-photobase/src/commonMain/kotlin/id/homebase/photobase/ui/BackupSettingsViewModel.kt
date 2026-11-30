@@ -36,6 +36,7 @@ sealed interface BackupSettingsUiAction {
     data class SetPhotoQuality(val quality: MediaQuality) : BackupSettingsUiAction
     data class SetVideoQuality(val quality: MediaQuality) : BackupSettingsUiAction
     data class ConfirmQuality(val photo: MediaQuality, val video: MediaQuality) : BackupSettingsUiAction
+    data class ChooseQuality(val quality: SendQuality) : BackupSettingsUiAction
     data object CancelQuality : BackupSettingsUiAction
     data object LoadAlbums : BackupSettingsUiAction
     data object BackUpNow : BackupSettingsUiAction
@@ -77,6 +78,9 @@ class BackupSettingsViewModel(
             is BackupSettingsUiAction.ConfirmQuality -> {
                 _uiState.update { it.copy(confirmQuality = null) }
                 controller.update { it.copy(photoQuality = action.photo, videoQuality = action.video, enabled = true) }
+            }
+            is BackupSettingsUiAction.ChooseQuality -> _uiState.update { state ->
+                state.copy(confirmQuality = state.confirmQuality?.let { action.quality })
             }
             BackupSettingsUiAction.CancelQuality -> _uiState.update { it.copy(confirmQuality = null) }
             is BackupSettingsUiAction.SetWifiOnly -> controller.update { it.copy(wifiOnly = action.wifiOnly) }

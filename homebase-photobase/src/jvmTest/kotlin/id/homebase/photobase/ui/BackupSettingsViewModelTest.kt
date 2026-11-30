@@ -72,6 +72,22 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun aPickInTheDialogIsKeptUntilItClosesAndWritesNothing() = runTest {
+        val (viewModel, controller) = viewModel()
+        val picked = SendQuality(MediaQuality.STANDARD, MediaQuality.STANDARD)
+
+        act(viewModel, BackupSettingsUiAction.ChooseQuality(picked))
+        assertNull(viewModel.uiState.value.confirmQuality, "no dialog open, nothing to pick in")
+
+        act(viewModel, BackupSettingsUiAction.SetEnabled(true))
+        act(viewModel, BackupSettingsUiAction.ChooseQuality(picked))
+
+        assertEquals(picked, viewModel.uiState.value.confirmQuality)
+        assertTrue(triggers.armed.isEmpty(), "nothing was written")
+        assertEquals(BackupSettings(), controller.settings.value)
+    }
+
+    @Test
     fun cancelLeavesBackupOffAndTheQualitiesAlone() = runTest {
         val (viewModel, controller) = viewModel()
         act(viewModel, BackupSettingsUiAction.SetEnabled(true))

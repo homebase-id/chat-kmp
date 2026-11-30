@@ -29,11 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -88,8 +86,9 @@ fun BackupSettingsSection(
     uiState.confirmQuality?.let { quality ->
         ConfirmQualityDialog(
             quality = quality,
-            onStart = { photo, video ->
-                onAction(BackupSettingsUiAction.ConfirmQuality(photo, video))
+            onChoose = { onAction(BackupSettingsUiAction.ChooseQuality(it)) },
+            onStart = {
+                onAction(BackupSettingsUiAction.ConfirmQuality(quality.photo, quality.video))
                 if (uiState.status.photoLocationsWithheld) requestPhotoLocations()
             },
             onCancel = { onAction(BackupSettingsUiAction.CancelQuality) },
@@ -220,11 +219,10 @@ private fun PhotoLocationRow(onAllow: () -> Unit) {
 @Composable
 private fun ConfirmQualityDialog(
     quality: SendQuality,
-    onStart: (photo: MediaQuality, video: MediaQuality) -> Unit,
+    onChoose: (SendQuality) -> Unit,
+    onStart: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    var photo by rememberSaveable { mutableStateOf(quality.photo) }
-    var video by rememberSaveable { mutableStateOf(quality.video) }
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(MR.string.photobase_quality_confirm_title)) },
@@ -232,15 +230,16 @@ private fun ConfirmQualityDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(MR.string.photobase_backup_quality_confirm_body))
                 QualityChoices(
-                    quality = SendQuality(photo, video),
-                    onPhoto = { photo = it },
-                    onVideo = { video = it },
+                    quality = quality,
+                    onPhoto = { onChoose(quality.copy(photo = it)) },
+                    onVideo = { onChoose(quality.copy(video = it)) },
                     edge = 0.dp,
+                    rowColor = Color.Transparent,
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onStart(photo, video) }, modifier = Modifier.testTag("confirm-start")) {
+            TextButton(onClick = onStart, modifier = Modifier.testTag("confirm-start")) {
                 Text(stringResource(MR.string.photobase_quality_confirm_start))
             }
         },

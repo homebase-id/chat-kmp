@@ -18,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -28,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -188,6 +190,7 @@ internal fun QualityChoices(
     onPhoto: (MediaQuality) -> Unit,
     onVideo: (MediaQuality) -> Unit,
     edge: Dp = 24.dp,
+    rowColor: Color = ListItemDefaults.containerColor,
 ) {
     QualityGroup(
         title = stringResource(MR.string.photobase_backup_photo_quality),
@@ -196,6 +199,7 @@ internal fun QualityChoices(
         testTagPrefix = "confirm-photo-",
         onSelect = onPhoto,
         edge = edge,
+        rowColor = rowColor,
     )
     QualityGroup(
         title = stringResource(MR.string.photobase_backup_video_quality),
@@ -204,6 +208,7 @@ internal fun QualityChoices(
         testTagPrefix = "confirm-video-",
         onSelect = onVideo,
         edge = edge,
+        rowColor = rowColor,
     )
 }
 
@@ -215,6 +220,7 @@ private fun QualityGroup(
     testTagPrefix: String,
     onSelect: (MediaQuality) -> Unit,
     edge: Dp,
+    rowColor: Color,
 ) {
     Spacer(Modifier.height(24.dp))
     Text(
@@ -228,9 +234,10 @@ private fun QualityGroup(
         description = description,
         note = null,
         onSelect = onSelect,
-        // A row already insets its radio by 16dp, so it lines up with the title.
+        // Rows inset their radio 16dp themselves: on a screen it lines up with the title, in a dialog it can't.
         modifier = Modifier.fillMaxWidth().padding(horizontal = (edge - 16.dp).coerceAtLeast(0.dp)),
         testTagPrefix = testTagPrefix,
+        rowColor = rowColor,
     )
 }
 
