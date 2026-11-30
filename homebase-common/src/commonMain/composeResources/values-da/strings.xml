@@ -1278,6 +1278,8 @@
     <string name="settings_feed_desc">Opslag fra dem, du følger</string>
     <string name="settings_native_feed">Indbygget feed (eksperimentel)</string>
     <string name="settings_filesync_icon_desc">Vis Drive i navigationslinjen</string>
+    <string name="filesync_settings_sync_shared">Synkronisér delte filer til computere</string>
+    <string name="filesync_settings_sync_shared_desc">Vis "Synkroniser til mine computere" for hver person under Delt med mig.</string>
     <string name="contactbook_tab_calls">Opkald</string>
     <string name="calls_empty_find_contact">Find en at ringe til</string>
     <string name="calls_new_call">Nyt opkald</string>
@@ -2659,8 +2661,6 @@
     <string name="calls_missed_badge_cd">Ubesvarede opkald</string>
     <string name="calls_kind_voice">Tale</string>
     <string name="calls_kind_video">Video</string>
-    <string name="dev_menu_filesync_sync_shared">Synkronisér delte filer til computere</string>
-    <string name="dev_menu_filesync_sync_shared_desc">Vis "Synkronisér til mine computere" for hver person under Delt med mig i Drive. Computerne reagerer ikke på det endnu.</string>
     <string name="dev_menu_force_logout">Gennemtving log ud (kun lokalt)</string>
     <string name="dev_menu_force_logout_confirm_title">Gennemtving log ud?</string>
     <string name="dev_menu_force_logout_confirm_message">Rydder loginoplysninger og alle lokale data uden at kontakte serveren. Brug dette, når almindelig log ud ikke virker. Du skal logge ind igen, og alt, der ikke er synkroniseret endnu, går tabt.</string>
@@ -3396,6 +3396,7 @@
     <string name="filesync_delete_failed">Kunne ikke slette den.</string>
     <string name="filesync_empty_trash">Tøm papirkurven</string>
     <string name="filesync_empty_trash_confirm">Alt i papirkurven bliver slettet permanent fra alle dine enheder.</string>
+    <string name="filesync_empty_trash_confirm_count">%1$s (%2$s) i papirkurven bliver slettet permanent fra alle dine enheder.</string>
     <string name="filesync_trash_empty">Papirkurven er tom. Filer, der slettes på dine computere, bliver her i 30 dage.</string>
     <string name="filesync_trash_failed">Kunne ikke indlæse papirkurven.</string>
     <string name="filesync_recent_failed">Kunne ikke indlæse seneste filer.</string>
