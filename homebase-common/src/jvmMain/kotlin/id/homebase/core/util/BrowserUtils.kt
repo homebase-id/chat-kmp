@@ -42,8 +42,11 @@ object BrowserUtils {
             }
 
             Logger.d(tag = TAG) { "Attempting fallback browser launch with: ${cmd.joinToString(" ")}" }
-            Runtime.getRuntime().exec(cmd)
-            Logger.i(tag = TAG) { "Fallback browser launch initiated successfully" }
+            val process = Runtime.getRuntime().exec(cmd)
+            val exitCode = process.waitFor()
+            if (exitCode != 0) {
+                throw RuntimeException("${cmd[0]} exited with code $exitCode for: $url")
+            }
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Fallback browser launch failed: ${e.message}" }
 

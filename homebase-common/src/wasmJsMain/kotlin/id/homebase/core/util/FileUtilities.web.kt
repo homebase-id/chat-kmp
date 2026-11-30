@@ -22,6 +22,23 @@ actual fun getUriHandler(): FileSystemHandler {
             }.onFailure(onError)
         }
 
+        override fun prepareOpenUrl(): Any? = if (openBlankPopup()) Unit else null
+
+        override fun openPreparedUrl(prepared: Any?, url: String, onError: (Throwable) -> Unit) {
+            if (prepared == null) return openUrl(url, onError)
+            runCatching {
+                require(hasUrlScheme(url)) { "No scheme in URL: $url" }
+                check(navigatePopup(url)) { "Prepared popup was closed" }
+            }.onFailure { e ->
+                closePopup()
+                onError(e)
+            }
+        }
+
+        override fun closePreparedUrl(prepared: Any?) {
+            if (prepared != null) closePopup()
+        }
+
         // The browser has no path-based filesystem; file edit/browse aren't supported on web.
         override fun editFile(file: Path, showChooser: Boolean, onError: (Throwable) -> Unit) {}
         override fun openFile(file: Path, showChooser: Boolean, onError: (Throwable) -> Unit) {
@@ -70,5 +87,34 @@ internal fun triggerBrowserDownload(url: String, fileName: String): Unit = js(
         document.body.removeChild(a);
         // Revoking in the same task cancels the download in Safari and Firefox.
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    }"""
+)
+
+// --- Prepared-popup helpers: keep the Window reference in JS so it never crosses the WasmJs type bridge. ---
+
+private fun openBlankPopup(): Boolean = js(
+    """(function() {
+        if (window.__hbPop) try { window.__hbPop.close(); } catch(e) {}
+        var w = window.open('about:blank', '_blank');
+        window.__hbPop = w;
+        return w != null;
+    })()"""
+)
+
+private fun navigatePopup(url: String): Boolean = js(
+    """(function() {
+        var w = window.__hbPop;
+        window.__hbPop = null;
+        if (!w) return false;
+        w.location.replace(url);
+        return true;
+    })()"""
+)
+
+private fun closePopup(): Unit = js(
+    """{
+        var w = window.__hbPop;
+        window.__hbPop = null;
+        if (w) try { w.close(); } catch(e) {}
     }"""
 )
