@@ -102,6 +102,18 @@ class WebRtcJavaCallEngineTest {
     }
 
     @Test
+    fun aHostAudioDeviceThatFailsToInitializeFallsBackToTheHeadlessModuleAndSaysSo() = nativeTest {
+        val engine = WebRtcJavaCallEngine(emptyList(), hostAudioDevice = { throw IllegalStateException("no sound hardware") })
+        try {
+            val first = withTimeout(5_000) { engine.events.first() }
+            assertEquals(MediaEvent.AudioUnavailable, first)
+            assertEquals(3, engine.createOffer(video = false).lines().count { it.startsWith("m=") })
+        } finally {
+            engine.closeBlocking()
+        }
+    }
+
+    @Test
     fun anOfferWithAudioVideoAndDataGathersCandidatesOnTheFirstMediaSectionOnly() = nativeTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule())
@@ -218,6 +230,20 @@ class WebRtcJavaCallEngineTest {
     fun aNativeCallThatNeverReturnsFailsTheTestInsteadOfBlockingGradle() {
         val failure = assertFailsWith<AssertionError> { runWithin(200) { Thread.sleep(Long.MAX_VALUE) } }
         assertTrue("still running after 200 ms" in failure.message.orEmpty(), failure.message)
+    }
+
+    @Test
+    fun aFailedSwitchWithNoDefaultDeviceResumesAudioOnTheCurrentDevice() = nativeTest {
+        val engine = withFakeAudio(emptyList())
+        try {
+            var resumed = false
+            assertFailsWith<IllegalStateException> {
+                engine.switchAudio(FakeAudio("missing"), previous = null, remember = {}, resume = { resumed = true }) { error("refused") }
+            }
+            assertTrue(resumed, "audio restarted on the current device")
+        } finally {
+            engine.close()
+        }
     }
 
     @Test

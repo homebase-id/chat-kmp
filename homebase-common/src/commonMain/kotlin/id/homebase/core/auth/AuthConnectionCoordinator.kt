@@ -320,6 +320,8 @@ class AuthConnectionCoordinator(
                 lastAuthenticatedDrives = initialDrives
 
                 if (headless) {
+                    // A call answered from a headset/watch holds the WS in a push-woken process that never gets a UI.
+                    if (wsHolds.held) connect(extraDrives = initialDrives)
                     // No registry fetch on a background wake: a drive activated on another device is found on the
                     // next foreground start (promoteToForeground reconciles).
                     Logger.i(tag = "AuthLifecycle") {
@@ -685,7 +687,7 @@ class AuthConnectionCoordinator(
      */
     private suspend fun applyWsHold() {
         wsLifecycleMutex.withLock {
-            val authResolved = lastAuthenticatedDrives != null && !headless
+            val authResolved = wsAuthResolved(lastAuthenticatedDrives != null, headless, wsHolds.held)
             when (wsHoldDecision(currentForeground, backgroundSyncViaPush, wsClient != null, authResolved, wsHolds.held)) {
                 // Rebuild a WS we tore down for background. connect()'s own wsClient != null guard
                 // makes a redundant call a no-op.
@@ -1058,6 +1060,10 @@ internal fun deniedNowGranted(denied: Map<Uuid, String>, granted: Set<String>): 
  */
 internal fun shouldKeepWebSocketConnected(foreground: Boolean, backgroundSyncViaPush: Boolean, held: Boolean = false): Boolean =
     foreground || !backgroundSyncViaPush || held
+
+/** A held WS (an active call) is a legitimate reason to connect while headless: no UI will ever promote the process. */
+internal fun wsAuthResolved(drivesResolved: Boolean, headless: Boolean, held: Boolean): Boolean =
+    drivesResolved && (!headless || held)
 
 internal enum class WsHoldAction { CONNECT, PARK, NONE }
 

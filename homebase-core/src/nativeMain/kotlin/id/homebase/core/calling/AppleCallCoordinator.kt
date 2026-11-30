@@ -9,6 +9,9 @@ import id.homebase.chat.services.calling.CallKitActionsAdapter
 import id.homebase.chat.services.calling.CallKitRingRouter
 import id.homebase.chat.services.calling.CallKitRingSink
 import id.homebase.chat.services.calling.CallRingCoordinator
+import id.homebase.chat.services.calling.mirrorCallerNames
+import id.homebase.api.client.contacts.ContactRepository
+import id.homebase.api.share.CallerNameStore
 import id.homebase.chat.services.calling.RING_TIMEOUT_MS
 import id.homebase.core.notifications.NotificationEntry
 import id.homebase.core.notifications.CallPushRouter
@@ -44,6 +47,7 @@ fun startAppleCallCoordinator() {
     ).start()
     CallBridges.callKitActions = CallKitActionsAdapter(service)
 
+    scope.launch { mirrorCallerNames(koin.get<ContactRepository>().contacts) { CallerNameStore.replace(it) } }
     scope.launch { CallKitMirror(service) { CallBridges.callKit }.run() }
     scope.launch { CallPictureInPictureTeardown(service.state) { CallBridges.pictureInPicture }.run() }
 }

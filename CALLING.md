@@ -58,6 +58,9 @@ Every signal is one `POST /api/v2/live-relay` with `{channelKey, recipients, blo
 - **receive**: `BackendEvent.LiveRelayReceived` becomes `InboundSignal(senderOdinId, signal, receivedAt)`.
   The state machine rejects offers older than the ring timeout, which also covers the event bus replay.
 - A relay refusal (non-2xx) for an `Offer` fails the call with `NoRoute`; ICE is retried with backoff; a hangup is only logged.
+- The relay keeps only the last blob per sender, so a late ICE POST would replace a hangup. `IceSender.postUnsent` runs its POST
+  `NonCancellable`, so `close()` (which the state machine emits before `SendSignal(hangup)`) waits for the relay's
+  acknowledgment before the hangup goes out on a new connection (`CallControllerTest`).
 - `LiveRelayCallSignalingTest` decrypts the request body in a ktor MockEngine and asserts the exact JSON shape.
 
 STUN: `deviceHandshakeSuccess.stunUrls` is stored by `StunUrlStore` (created at app start, so a late-created
@@ -280,6 +283,18 @@ speaker, as a video call starts there. `WebRtcJavaVideoUpgradeTest` runs it on t
   time-sensitive alerts. While a call is registered with CallKit, `RTCAudioSession.useManualAudio` is on and audio is
   enabled in the provider's `didActivate` (off in `didDeactivate`); with no CallKit call it is off.
   `CXCallUpdate.hasVideo` is set from the offer via `reportVideo`. **Not verified on a device.**
+  The caller name on the ring comes from `CallerNameMirror`, which keeps an App Group name map current from Kotlin;
+  `CallKitManager` reads it when a PushKit wake reports the call, instead of showing the raw `senderId` until the Kotlin
+  label upgrade runs (cold wakes can lag it). Cause is from code reading, not a device log.
+  CallKit limits: the system incoming-call screen has no caller-image API (the photo comes only from a matching system
+  Contact, and `CXHandle(type: .generic)` matches none), and its Message button needs a phone or email handle, so it
+  shows Remind Me only. We keep `.generic` (odinIds are neither). `localizedCallerName` is capped at 24 characters
+  (`CallKitManager.shortLabel`) so it is not cut off mid-name. Each incoming ring donates an `INStartCallIntent` with an
+  `INPerson` carrying the avatar (`https://<odinId>/pub/image`) for Recents/Siri (log tag `INStartCallIntent donation`);
+  the in-app ring screen shows the avatar itself.
+- **Headless answer (Android)**: a call answered from a headset in a push-woken process never reaches `promoteToForeground`,
+  so `AuthConnectionCoordinator` connects the WebSocket in the headless branch when a hold is set and `wsAuthResolved`
+  counts a held socket as resolved while headless (`WebSocketHoldPolicyTest`); otherwise the call reached no relay.
 - **Desktop**: the app is the receiver (socket offers). `DesktopCallRingSink` (driven by `CallRingCoordinator` from
   `CallService.state`, started in `startDesktopCallCoordinator`, so it works with the window minimised) posts the
   incoming-call notification through `RichNotificationDisplayer`, raises the call window with
@@ -304,6 +319,10 @@ speaker, as a video call starts there. `WebRtcJavaVideoUpgradeTest` runs it on t
   instead of falling back to the main window). The ring window is `alwaysOnTop` only while Incoming. Raising the
   window also activates the app (`Desktop.requestForeground`), which on macOS can bring the main window forward too.
   Not run by the harness: the live Mac call (scroll and type in another chat while the call window is open).
+- **Desktop audio fallbacks**: if the host `AudioDeviceModule` fails to initialize, `WebRtcJavaCallEngine` falls back to the
+  headless module (log `host AudioDeviceModule failed to initialize; falling back to the headless module`) and the call
+  says it has no audio. A failed mic or speaker switch with no previous pick and no host default restarts the current
+  device instead of leaving audio stopped (`WebRtcJavaCallEngineTest`). Neither was run on a machine without sound hardware.
 
 ## Known limits
 

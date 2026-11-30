@@ -3007,6 +3007,7 @@
     <string name="call_ended_permission">Allow microphone and camera access to make calls</string>
     <string name="call_ended_failed">Call failed</string>
     <string name="call_poor_connection">Poor connection</string>
+    <string name="call_no_audio_hardware">No sound hardware found. This call has no audio.</string>
     <string name="call_verification_title">End-to-end encrypted</string>
     <string name="call_verification_body">Your voice and video are encrypted on this device and can only be decrypted on theirs. No server in between can listen in.</string>
     <string name="call_verification_code_label">Verification code</string>
