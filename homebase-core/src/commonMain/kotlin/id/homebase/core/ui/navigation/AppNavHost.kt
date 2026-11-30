@@ -142,7 +142,9 @@ import id.homebase.core.avatars.OwnerAvatarStatus
 import id.homebase.core.ui.assets.Apps
 import id.homebase.core.ui.assets.AppsOutlined
 import id.homebase.core.ui.assets.RssFeed
+import id.homebase.core.ui.assets.RssFeedOutlined
 import id.homebase.core.ui.assets.Filesync
+import id.homebase.core.ui.assets.FilesyncOutlined
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.screens.appearance.AppearanceSettingsScreen
 import id.homebase.core.ui.screens.defragmenter.DefragmenterScreen
@@ -2849,11 +2851,11 @@ sealed class TopLevelRoute(
     val outlinedIcon: androidx.compose.ui.graphics.vector.ImageVector = icon,
 ) {
     data object Chat : TopLevelRoute(Route.ChatList, MR.string.nav_chats, BootstrapChat, BootstrapChatOutlined)
-    data object Feed : TopLevelRoute(Route.Feed, MR.string.nav_feed, HomebaseIcons.RssFeed)
+    data object Feed : TopLevelRoute(Route.Feed, MR.string.nav_feed, HomebaseIcons.RssFeed, HomebaseIcons.RssFeedOutlined)
     data object Moments : TopLevelRoute(Route.Moments, MR.string.nav_moments, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome)
     data object Apps : TopLevelRoute(Route.Home, MR.string.nav_apps, HomebaseIcons.Apps, HomebaseIcons.AppsOutlined)
     data object Vault : TopLevelRoute(Route.Vault, MR.string.vault_label, Icons.Filled.Lock, Icons.Outlined.Lock)
-    data object Filesync : TopLevelRoute(Route.Filesync, MR.string.filesync_label, HomebaseIcons.Filesync)
+    data object Filesync : TopLevelRoute(Route.Filesync, MR.string.filesync_label, HomebaseIcons.Filesync, HomebaseIcons.FilesyncOutlined)
     data object Photobase : TopLevelRoute(Route.Photobase, MR.string.photobase_label, HomebaseIcons.Photos, HomebaseIcons.PhotosOutlined)
     data object Email : TopLevelRoute(Route.Email, MR.string.email_label, Icons.Filled.Mail, Icons.Outlined.MailOutline)
     data object Location : TopLevelRoute(Route.Location, MR.string.location_label, Icons.Filled.LocationOn, Icons.Outlined.LocationOn)

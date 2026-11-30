@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Hd
+import androidx.compose.material.icons.filled.Sd
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
@@ -100,7 +101,7 @@ import id.homebase.api.video.IndexedFrame
 import id.homebase.api.video.VideoThumbnailService
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.core.pdf.generatePdfThumbnail
-import id.homebase.core.ui.assets.HdOff
+import id.homebase.core.ui.assets.Og
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.api.file.resolveContentType
 import id.homebase.chat.widget.video.TrimDurationLabel
@@ -862,14 +863,14 @@ private fun MediaQualityChoice(
     val selectedLabel = stringResource(selected.label)
     Box {
         ToggleButton(
-            checked = selected != MediaQuality.STANDARD,
+            checked = expanded,
             onCheckedChange = { expanded = true },
             shapes = shapes,
             colors = sendOptionColors(),
             modifier = Modifier.heightIn(min = SEND_OPTION_HEIGHT).testTag("mediaQualityChip"),
         ) {
             Icon(
-                imageVector = if (selected == MediaQuality.STANDARD) HomebaseIcons.HdOff else Icons.Default.Hd,
+                imageVector = selected.icon,
                 contentDescription = stringResource(MR.string.cd_media_quality_choice, selectedLabel),
                 modifier = Modifier.size(ButtonDefaults.IconSize),
             )
@@ -890,6 +891,13 @@ private fun MediaQualityChoice(
         }
     }
 }
+
+internal val MediaQuality.icon: ImageVector
+    get() = when (this) {
+        MediaQuality.STANDARD -> Icons.Default.Sd
+        MediaQuality.HD -> Icons.Default.Hd
+        MediaQuality.ORIGINAL -> HomebaseIcons.Og
+    }
 
 private val SEND_OPTION_HEIGHT = 48.dp
 private val CLOSE_BAND = 72.dp

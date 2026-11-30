@@ -26,5 +26,28 @@ val HomebaseIcons.RssFeed: ImageVector
         }.build().also { _RssFeed = it }
     }
 
+// The same glyph in 1.5 lines, outer edges where the filled one's are: a hollow dot alone doesn't read at tab size.
+private const val RssOutline = "M4 5.19A14.81 14.81 0 0 1 18.81 20M4 10.85A9.15 9.15 0 0 1 13.15 20" +
+    "M4.75 17.82a1.43 1.43 0 1 1 2.86 0a1.43 1.43 0 1 1 -2.86 0Z"
+
+val HomebaseIcons.RssFeedOutlined: ImageVector
+    get() {
+        _RssFeedOutlined?.let { return it }
+        return ImageVector.Builder(
+            name = "RssFeedOutlined",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 20f,
+            viewportHeight = 20f,
+        ).apply {
+            group(translationX = -1.78f, translationY = -2.22f) {
+                addPath(pathData = addPathNodes(RssOutline), stroke = SolidColor(Color.Black), strokeLineWidth = 1.5f)
+            }
+        }.build().also { _RssFeedOutlined = it }
+    }
+
 @Suppress("ObjectPropertyName")
 private var _RssFeed: ImageVector? = null
+
+@Suppress("ObjectPropertyName")
+private var _RssFeedOutlined: ImageVector? = null

@@ -1,5 +1,6 @@
 package id.homebase.chat.widget
 
+import id.homebase.api.image.MediaQuality
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -205,5 +206,10 @@ class MediaAttachmentEditorToolsetTest {
                 assertEquals(expected, onAllNodesWithTag(VIEW_ONCE_TOGGLE_TAG).fetchSemanticsNodes().size)
             }
         }
+    }
+
+    @Test
+    fun eachQualityHasABadgeOfItsOwn() {
+        assertEquals(MediaQuality.entries.size, MediaQuality.entries.map { it.icon }.toSet().size)
     }
 }
