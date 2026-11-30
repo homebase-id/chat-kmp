@@ -13,6 +13,8 @@ import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.files.toUploadPath
 import id.homebase.core.moments.services.MediaInfo
+import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.readBytes
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.settings.UserPreferences
 import id.homebase.api.file.contentType
@@ -65,10 +67,10 @@ class MomentComposeViewModel(
         _uiState.value.attachments.forEach { f ->
             when (f) {
                 is AttachmentPendingFile.FileImage ->
-                    if (f.metadata == null) extractImageMetadata(f.attachmentId, f.file.toString())
+                    if (f.metadata == null) extractImageMetadata(f.attachmentId, f.file)
                 is AttachmentPendingFile.FileVideo ->
                     if (f.thumbnailBytes == null || f.durationMs == null)
-                        extractVideoMetadata(f.attachmentId, f.file.toString())
+                        extractVideoMetadata(f.attachmentId, f.file)
                 else -> Unit
             }
         }
@@ -110,9 +112,9 @@ class MomentComposeViewModel(
                 action.attachments.forEach { f ->
                     when (f) {
                         is AttachmentPendingFile.FileVideo ->
-                            extractVideoMetadata(f.attachmentId, f.file.toString())
+                            extractVideoMetadata(f.attachmentId, f.file)
                         is AttachmentPendingFile.FileImage ->
-                            extractImageMetadata(f.attachmentId, f.file.toString())
+                            extractImageMetadata(f.attachmentId, f.file)
                         else -> Unit
                     }
                 }
@@ -174,13 +176,18 @@ class MomentComposeViewModel(
                 }
             }
 
-            is MomentComposeUiAction.SaveFile -> {
+            is MomentComposeUiAction.SaveFile -> viewModelScope.launch {
                 val (filePath, fileName) = when (val f = action.file) {
-                    is AttachmentPendingFile.FileImage -> f.file.toString() to f.file.name
-                    is AttachmentPendingFile.FileVideo -> f.file.toString() to f.file.name
-                    is AttachmentPendingFile.File -> f.file.toString() to f.file.name
-                    is AttachmentPendingFile.Gallery -> f.image.file.toString() to f.image.fileName
-                    is AttachmentPendingFile.Audio -> f.audioFile.toString() to f.audioFile.name
+                    is AttachmentPendingFile.FileImage ->
+                        f.file.toUploadPath(fileOperationsProvider) to f.file.name
+                    is AttachmentPendingFile.FileVideo ->
+                        f.file.toUploadPath(fileOperationsProvider) to f.file.name
+                    is AttachmentPendingFile.File ->
+                        f.file.toUploadPath(fileOperationsProvider) to f.file.name
+                    is AttachmentPendingFile.Gallery ->
+                        f.image.file.toUploadPath(fileOperationsProvider) to f.image.fileName
+                    is AttachmentPendingFile.Audio ->
+                        f.audioFile.toUploadPath(fileOperationsProvider) to f.audioFile.name
                 }
                 _events.tryEmit(MomentComposeUiEvent.SaveFileToDevice(filePath, fileName))
             }
@@ -255,16 +262,16 @@ class MomentComposeViewModel(
         viewModelScope.launch {
             try {
                 val attachment = _uiState.value.attachments.firstOrNull { it.attachmentId == attachmentId }
-                val sourcePath = when (attachment) {
-                    is AttachmentPendingFile.FileImage -> attachment.file.toString()
-                    is AttachmentPendingFile.Gallery -> attachment.image.file.toString()
+                val sourceFile = when (attachment) {
+                    is AttachmentPendingFile.FileImage -> attachment.file
+                    is AttachmentPendingFile.Gallery -> attachment.image.file
                     else -> null
                 }
-                if (sourcePath == null) {
+                if (sourceFile == null) {
                     _events.tryEmit(MomentComposeUiEvent.ShowError("Cannot crop this attachment"))
                     return@launch
                 }
-                val bytes = fileOperationsProvider.readFileBytes(sourcePath)
+                val bytes = sourceFile.readBytes()
                 val requestId = Uuid.random()
                 cropResultBus.postSource(requestId, bytes)
 
@@ -286,16 +293,16 @@ class MomentComposeViewModel(
         viewModelScope.launch {
             try {
                 val attachment = _uiState.value.attachments.firstOrNull { it.attachmentId == attachmentId }
-                val sourcePath = when (attachment) {
-                    is AttachmentPendingFile.FileImage -> attachment.file.toString()
-                    is AttachmentPendingFile.Gallery -> attachment.image.file.toString()
+                val sourceFile = when (attachment) {
+                    is AttachmentPendingFile.FileImage -> attachment.file
+                    is AttachmentPendingFile.Gallery -> attachment.image.file
                     else -> null
                 }
-                if (sourcePath == null) {
+                if (sourceFile == null) {
                     _events.tryEmit(MomentComposeUiEvent.ShowError("Cannot draw on this attachment"))
                     return@launch
                 }
-                val bytes = fileOperationsProvider.readFileBytes(sourcePath)
+                val bytes = sourceFile.readBytes()
                 val requestId = Uuid.random()
                 drawResultBus.postSource(requestId, bytes)
 
@@ -334,9 +341,10 @@ class MomentComposeViewModel(
         }
     }
 
-    private fun extractImageMetadata(attachmentId: Uuid, imagePath: String) {
+    private fun extractImageMetadata(attachmentId: Uuid, file: PlatformFile) {
         viewModelScope.launch {
-            val metadata = MediaMetadataReader(fileOperationsProvider).image(imagePath)
+            val path = file.toUploadPath(fileOperationsProvider)
+            val metadata = MediaMetadataReader(fileOperationsProvider).image(path)
             // Guard: user might have removed the attachment mid-read.
             if (_uiState.value.attachments.none { it.attachmentId == attachmentId }) return@launch
             onAction(MomentComposeUiAction.ImageMetadataResolved(attachmentId, metadata))
@@ -355,14 +363,15 @@ class MomentComposeViewModel(
         return copy(momentInstant = deriveMomentInstant(attachments) ?: Clock.System.now())
     }
 
-    private fun extractVideoMetadata(attachmentId: Uuid, videoPath: String) {
-        val deferredBytes = viewModelScope.async {
-            runCatching { VideoThumbnailService.extractPosterFrame(videoPath) }.getOrNull()
-        }
-        val deferredDuration = viewModelScope.async {
-            runCatching { VideoCompressionService.getDurationMs(videoPath) }.getOrNull()
-        }
+    private fun extractVideoMetadata(attachmentId: Uuid, file: PlatformFile) {
         viewModelScope.launch {
+            val videoPath = file.toUploadPath(fileOperationsProvider)
+            val deferredBytes = async {
+                runCatching { VideoThumbnailService.extractPosterFrame(videoPath) }.getOrNull()
+            }
+            val deferredDuration = async {
+                runCatching { VideoCompressionService.getDurationMs(videoPath) }.getOrNull()
+            }
             val bytes = runCatching { deferredBytes.await() }.getOrNull()
             val durationMs = runCatching { deferredDuration.await() }.getOrNull()
             if (bytes == null && durationMs == null) return@launch
