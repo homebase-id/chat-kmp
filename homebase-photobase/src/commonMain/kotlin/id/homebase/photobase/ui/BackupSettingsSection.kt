@@ -29,7 +29,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
@@ -83,14 +85,13 @@ fun BackupSettingsSection(
     val rowColor = MaterialTheme.colorScheme.surfaceContainer
     val onPermissionChanged = { onAction(BackupSettingsUiAction.PermissionChanged) }
     val requestPhotoLocations = rememberPhotoLocationAccess(onPermissionChanged)
+    val currentRequestPhotoLocations by rememberUpdatedState(requestPhotoLocations)
+    LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
     uiState.confirmQuality?.let { quality ->
         ConfirmQualityDialog(
             quality = quality,
             onChoose = { onAction(BackupSettingsUiAction.ChooseQuality(it)) },
-            onStart = {
-                onAction(BackupSettingsUiAction.ConfirmQuality(quality.photo, quality.video))
-                if (uiState.status.photoLocationsWithheld) requestPhotoLocations()
-            },
+            onStart = { onAction(BackupSettingsUiAction.ConfirmQuality(quality.photo, quality.video)) },
             onCancel = { onAction(BackupSettingsUiAction.CancelQuality) },
         )
     }
@@ -102,11 +103,7 @@ fun BackupSettingsSection(
             title = stringResource(MR.string.photobase_backup_enable),
             supportingText = stringResource(MR.string.photobase_backup_enable_desc),
             containerColor = rowColor,
-            action = SettingsRowAction.Toggle(settings.enabled) {
-                onAction(BackupSettingsUiAction.SetEnabled(it))
-                // Unconfirmed, the switch only opens the quality dialog: Start backup asks instead.
-                if (it && settings.qualityConfirmed && uiState.status.photoLocationsWithheld) requestPhotoLocations()
-            },
+            action = SettingsRowAction.Toggle(settings.enabled) { onAction(BackupSettingsUiAction.SetEnabled(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.Info,

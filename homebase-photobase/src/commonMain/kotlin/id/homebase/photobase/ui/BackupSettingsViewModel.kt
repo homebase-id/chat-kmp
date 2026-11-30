@@ -9,8 +9,11 @@ import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BatteryGuidance
 import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.PhotoBackupController
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -54,6 +57,9 @@ class BackupSettingsViewModel(
     )
     val uiState: StateFlow<BackupSettingsUiState> = _uiState.asStateFlow()
 
+    private val _photoLocationRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val photoLocationRequests: SharedFlow<Unit> = _photoLocationRequests.asSharedFlow()
+
     init {
         viewModelScope.launch {
             controller.settings.collect { settings -> _uiState.update { it.copy(settings = settings) } }
@@ -70,18 +76,16 @@ class BackupSettingsViewModel(
         when (action) {
             is BackupSettingsUiAction.SetEnabled -> {
                 val settings = controller.settings.value
-                if (action.enabled && !settings.qualityConfirmed) {
-                    _uiState.update { it.copy(confirmQuality = SendQuality(settings.photoQuality, settings.videoQuality)) }
-                } else {
-                    controller.update { it.copy(enabled = action.enabled) }
+                when {
+                    !action.enabled -> controller.update { it.copy(enabled = false) }
+                    settings.qualityConfirmed -> turnOn { it.copy(enabled = true) }
+                    else -> _uiState.update { it.copy(confirmQuality = SendQuality(settings.photoQuality, settings.videoQuality)) }
                 }
             }
             // One write: a run must never start with the qualities from before.
             is BackupSettingsUiAction.ConfirmQuality -> if (_uiState.value.confirmQuality != null) {
                 _uiState.update { it.copy(confirmQuality = null) }
-                controller.update {
-                    it.copy(photoQuality = action.photo, videoQuality = action.video, enabled = true, qualityConfirmed = true)
-                }
+                turnOn { it.copy(photoQuality = action.photo, videoQuality = action.video, enabled = true, qualityConfirmed = true) }
             }
             is BackupSettingsUiAction.ChooseQuality -> _uiState.update { state ->
                 state.copy(confirmQuality = state.confirmQuality?.let { action.quality })
@@ -109,5 +113,10 @@ class BackupSettingsViewModel(
                 controller.refreshStatus()
             }
         }
+    }
+
+    private fun turnOn(transform: (BackupSettings) -> BackupSettings) {
+        controller.update(transform)
+        if (_uiState.value.status.photoLocationsWithheld) _photoLocationRequests.tryEmit(Unit)
     }
 }

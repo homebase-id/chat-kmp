@@ -2,9 +2,9 @@ package id.homebase.photobase.ui
 
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.core.config.getPhotobasePermissionExtensionConfig
 import id.homebase.photobase.backup.RecordingTriggers
 import id.homebase.photobase.backup.backupControllerWithoutRun
 import id.homebase.photobase.backup.testDatabase
@@ -45,14 +45,7 @@ class PhotobaseSetupViewModelTest {
             ),
             credentialsManager = credentials,
             eventBus = EventBus(),
-            config = PermissionExtensionConfig(
-                appId = "photos",
-                appName = "Photos",
-                drives = emptyList(),
-                permissions = emptyList(),
-                returnUrl = { "" },
-                requester = "photos",
-            ),
+            config = getPhotobasePermissionExtensionConfig { false },
             autoCheck = false,
         )
     }
