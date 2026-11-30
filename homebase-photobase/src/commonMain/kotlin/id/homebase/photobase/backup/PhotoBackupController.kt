@@ -7,6 +7,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -106,7 +107,7 @@ class PhotoBackupController(
     /** A run paused for a permission goes on once it's granted. Any thread: iOS answers on the photo library's queue. */
     fun onPermissionChanged() {
         scope.launch(Dispatchers.Main) {
-            onAppForeground()
+            if (inForeground) onAppForeground()
             refreshStatus()
         }
     }
@@ -181,8 +182,9 @@ class PhotoBackupController(
         }
     }
 
-    fun update(transform: (BackupSettings) -> BackupSettings) {
-        scope.launch {
+    /** Writes in call order: undispatched, each takes the store's queue before returning. */
+    fun update(transform: (BackupSettings) -> BackupSettings): Job =
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val (before, after) = settingsStore.update(transform)
             triggers?.rearm(after)
             when {
@@ -197,7 +199,6 @@ class PhotoBackupController(
                 after.enabled && (before.albumIds != after.albumIds || before.onlyNewFromMs != after.onlyNewFromMs) -> backUpNow()
             }
         }
-    }
 
     /** Throws when the server can't be asked: the caller says so rather than showing a stale value as current. */
     suspend fun loadPushInterval() {

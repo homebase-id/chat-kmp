@@ -105,7 +105,6 @@ class PhotobaseSetupViewModel(
         backup?.let { controller ->
             viewModelScope.launch {
                 controller.settings.collect { settings ->
-                    if (settings.qualityConfirmed && !settings.qualityUnconfirmed) confirmSent = false
                     _uiState.update {
                         it.copy(
                             qualityUnconfirmed = settings.qualityUnconfirmed && !confirmSent,
@@ -178,8 +177,13 @@ class PhotobaseSetupViewModel(
                 confirmSent = true
                 _uiState.update { it.copy(qualityUnconfirmed = false) }
                 val turnsOn = controller.isSurelyOff && !controller.settings.value.qualityConfirmed
-                controller.update {
+                val write = controller.update {
                     it.copy(qualityUnconfirmed = false, qualityConfirmed = true, enabled = it.enabled || turnsOn)
+                }
+                viewModelScope.launch {
+                    write.join()
+                    confirmSent = false
+                    _uiState.update { it.copy(qualityUnconfirmed = controller.settings.value.qualityUnconfirmed) }
                 }
                 if (turnsOn) _libraryAccessRequests.trySend(Unit)
             }
