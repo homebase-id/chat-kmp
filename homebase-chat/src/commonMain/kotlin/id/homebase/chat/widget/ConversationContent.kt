@@ -184,6 +184,12 @@ import id.homebase.core.widget.StyledSearchTextField
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.chat_drop_files_none_usable
+import id.homebase.common.widget.FileDropOverlay
+import id.homebase.common.widget.FileDropPreview
+import id.homebase.common.widget.fileDropTarget
+import id.homebase.resources.chat_drop_files_subtitle
+import id.homebase.resources.chat_drop_files_title
+import id.homebase.resources.chat_drop_folders_title
 import id.homebase.resources.chat_group_not_connected_disclaimer
 import id.homebase.resources.chat_group_rejoin_accept
 import id.homebase.resources.chat_group_rejoin_decline
@@ -1782,6 +1788,9 @@ fun ConversationContent(
 
             FileDropOverlay(
                 preview = dropPreview,
+                title = stringResource(MR.string.chat_drop_files_title),
+                hint = stringResource(MR.string.chat_drop_files_subtitle),
+                rejectedTitle = stringResource(MR.string.chat_drop_folders_title),
                 modifier = Modifier.matchParentSize(),
             )
         } // Box (clipToBounds)

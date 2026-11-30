@@ -396,50 +396,51 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                         }
                         true
                     }
-                    .focusable()
-                    .browserDropTarget(scope),
+                    .focusable(),
             ) {
                 val columns = TableColumns(modified = maxWidth >= ModifiedFrom, kind = maxWidth >= KindFrom)
-                Column(modifier = Modifier.fillMaxSize()) {
-                    if (scope.uploads.isNotEmpty()) {
-                        UploadStrip(
-                            scope.uploads,
-                            scope.onAction,
-                            Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                        )
-                    }
-                    FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
-                    if (scope.currentRemoved) DeletedFolderBanner(scope)
-                    if (scope.currentNotOnComputers) NotOnComputersBanner()
-                    uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
-                    TableHeader(uiState.sort, uiState.selected.size, uiState.visible.size, columns, scope.onAction)
-                    Box(modifier = Modifier.weight(1f)) {
-                        BrowserListBody(scope) {
-                            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = FilesyncRowInset, vertical = 4.dp)) {
-                                val several = uiState.selected.size > 1
-                                items(uiState.visible, key = { it.nodeId.toString() }) { node ->
-                                    val selected = node.nodeId in uiState.selection.ids
-                                    TableRow(
-                                        node = node,
-                                        selected = selected,
-                                        progress = uiState.transfer.progressOf(node.nodeId),
-                                        columns = columns,
-                                        actions = actions,
-                                        selecting = uiState.selecting,
-                                        inGroup = selected && several,
-                                        shared = node.nodeId in uiState.sharing.sharedIds,
-                                        onSelect = { mode ->
-                                            keysFocus.requestFocus()
-                                            actions.onAction(FilesyncUiAction.Select(node.nodeId, mode))
-                                        },
-                                    )
+                BrowserDropZone(scope) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (scope.uploads.isNotEmpty()) {
+                            UploadStrip(
+                                scope.uploads,
+                                scope.onAction,
+                                Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                            )
+                        }
+                        FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
+                        if (scope.currentRemoved) DeletedFolderBanner(scope)
+                        if (scope.currentNotOnComputers) NotOnComputersBanner()
+                        uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
+                        TableHeader(uiState.sort, uiState.selected.size, uiState.visible.size, columns, scope.onAction)
+                        Box(modifier = Modifier.weight(1f)) {
+                            BrowserListBody(scope) {
+                                LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = FilesyncRowInset, vertical = 4.dp)) {
+                                    val several = uiState.selected.size > 1
+                                    items(uiState.visible, key = { it.nodeId.toString() }) { node ->
+                                        val selected = node.nodeId in uiState.selection.ids
+                                        TableRow(
+                                            node = node,
+                                            selected = selected,
+                                            progress = uiState.transfer.progressOf(node.nodeId),
+                                            columns = columns,
+                                            actions = actions,
+                                            selecting = uiState.selecting,
+                                            inGroup = selected && several,
+                                            shared = node.nodeId in uiState.sharing.sharedIds,
+                                            onSelect = { mode ->
+                                                keysFocus.requestFocus()
+                                                actions.onAction(FilesyncUiAction.Select(node.nodeId, mode))
+                                            },
+                                        )
+                                    }
+                                    sharerRows(uiState.rootSharers, scope.onAction)
                                 }
-                                sharerRows(uiState.rootSharers, scope.onAction)
                             }
                         }
+                        HorizontalDivider()
+                        Footer(uiState)
                     }
-                    HorizontalDivider()
-                    Footer(uiState)
                 }
             }
         }

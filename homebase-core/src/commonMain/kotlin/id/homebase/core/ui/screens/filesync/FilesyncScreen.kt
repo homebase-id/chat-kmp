@@ -80,7 +80,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.chat.widget.fileDropTarget
+import id.homebase.common.widget.FileDropOverlay
+import id.homebase.common.widget.FileDropPreview
+import id.homebase.common.widget.fileDropTarget
 import id.homebase.core.ui.screens.filesync.components.FilesyncDownloadButtons
 import id.homebase.core.ui.screens.filesync.components.FilesyncInstallHere
 import id.homebase.core.ui.screens.filesync.components.FilesyncPhoneAppButtons
@@ -139,6 +141,9 @@ import id.homebase.resources.filesync_upload
 import id.homebase.resources.filesync_upload_failed_row
 import id.homebase.resources.filesync_uploading
 import id.homebase.resources.filesync_uploads_queued
+import id.homebase.resources.filesync_drop_folders_title
+import id.homebase.resources.filesync_drop_hint
+import id.homebase.resources.filesync_drop_title
 import id.homebase.resources.menu_back
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.FileKitMode
@@ -181,10 +186,21 @@ internal class FilesyncBrowserScope(
     val currentNotOnComputers get() = uiState.path.any { it.notOnComputers }
 }
 
-// Whatever lands in a deleted folder is out of sight on every device.
 @Composable
-internal fun Modifier.browserDropTarget(scope: FilesyncBrowserScope): Modifier =
-    fileDropTarget(enabled = !scope.currentRemoved, onDragPreviewChanged = {}, onFilesDropped = scope.onFilesDropped)
+internal fun BrowserDropZone(scope: FilesyncBrowserScope, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var preview by remember { mutableStateOf<FileDropPreview?>(null) }
+    // Whatever lands in a deleted folder is out of sight on every device.
+    Box(modifier.fileDropTarget(enabled = !scope.currentRemoved, onDragPreviewChanged = { preview = it }, onFilesDropped = scope.onFilesDropped)) {
+        content()
+        FileDropOverlay(
+            preview = preview,
+            title = stringResource(MR.string.filesync_drop_title),
+            hint = stringResource(MR.string.filesync_drop_hint),
+            rejectedTitle = stringResource(MR.string.filesync_drop_folders_title),
+            modifier = Modifier.matchParentSize(),
+        )
+    }
+}
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -413,47 +429,44 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
         },
         snackbarHost = { SnackbarHost(scope.snackbarHostState) },
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .browserDropTarget(scope),
-        ) {
-            if (uiState.path.size > 1) {
-                Breadcrumbs(path = uiState.path, onCrumb = { scope.onAction(FilesyncUiAction.NavigateToCrumb(it)) })
-            }
-            SortChips(
-                sort = uiState.sort,
-                tagFilter = uiState.tagFilter,
-                onSort = { scope.onAction(FilesyncUiAction.SortBy(it)) },
-                onClearTag = { name -> scope.onAction(FilesyncUiAction.FilterTag(name)) },
-            )
-            FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
-            if (scope.currentRemoved) DeletedFolderBanner(scope)
-            if (scope.currentNotOnComputers) NotOnComputersBanner()
-            uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
-            PullToRefreshBox(
-                isRefreshing = uiState.isLoading && uiState.nodes.isNotEmpty(),
-                onRefresh = { scope.onAction(FilesyncUiAction.Refresh) },
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                BrowserListBody(scope) {
-                    // Bottom padding keeps the last row's buttons clear of the upload button.
-                    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-                        if (scope.uploads.isNotEmpty()) {
-                            item(key = "uploads") {
-                                UploadStrip(scope.uploads, scope.onAction, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        BrowserDropZone(scope, Modifier.fillMaxSize().padding(innerPadding)) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (uiState.path.size > 1) {
+                    Breadcrumbs(path = uiState.path, onCrumb = { scope.onAction(FilesyncUiAction.NavigateToCrumb(it)) })
+                }
+                SortChips(
+                    sort = uiState.sort,
+                    tagFilter = uiState.tagFilter,
+                    onSort = { scope.onAction(FilesyncUiAction.SortBy(it)) },
+                    onClearTag = { name -> scope.onAction(FilesyncUiAction.FilterTag(name)) },
+                )
+                FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
+                if (scope.currentRemoved) DeletedFolderBanner(scope)
+                if (scope.currentNotOnComputers) NotOnComputersBanner()
+                uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
+                PullToRefreshBox(
+                    isRefreshing = uiState.isLoading && uiState.nodes.isNotEmpty(),
+                    onRefresh = { scope.onAction(FilesyncUiAction.Refresh) },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    BrowserListBody(scope) {
+                        // Bottom padding keeps the last row's buttons clear of the upload button.
+                        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                            if (scope.uploads.isNotEmpty()) {
+                                item(key = "uploads") {
+                                    UploadStrip(scope.uploads, scope.onAction, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                }
                             }
+                            // arranged() puts folders first, so the split is a view, not a copy.
+                            val folders = uiState.visible.subList(0, uiState.totals.folders)
+                            val files = uiState.visible.subList(uiState.totals.folders, uiState.visible.size)
+                            if (folders.isNotEmpty()) item(key = "folders") { SectionHeader(MR.string.filesync_folders) }
+                            val checked: (FilesyncNode) -> Boolean? = { node -> if (selecting) node.nodeId in uiState.selection.ids else null }
+                            items(folders, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
+                            if (files.isNotEmpty()) item(key = "files") { SectionHeader(MR.string.filesync_files) }
+                            items(files, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
+                            sharerRows(uiState.rootSharers, scope.onAction)
                         }
-                        // arranged() puts folders first, so the split is a view, not a copy.
-                        val folders = uiState.visible.subList(0, uiState.totals.folders)
-                        val files = uiState.visible.subList(uiState.totals.folders, uiState.visible.size)
-                        if (folders.isNotEmpty()) item(key = "folders") { SectionHeader(MR.string.filesync_folders) }
-                        val checked: (FilesyncNode) -> Boolean? = { node -> if (selecting) node.nodeId in uiState.selection.ids else null }
-                        items(folders, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
-                        if (files.isNotEmpty()) item(key = "files") { SectionHeader(MR.string.filesync_files) }
-                        items(files, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
-                        sharerRows(uiState.rootSharers, scope.onAction)
                     }
                 }
             }

@@ -1,9 +1,7 @@
 package id.homebase.core.ui.screens.vault
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
@@ -54,8 +52,10 @@ import id.homebase.resources.vault_section_menu
 import id.homebase.resources.vault_section_move_down
 import id.homebase.resources.vault_section_move_up
 import id.homebase.resources.vault_section_rename
-import id.homebase.chat.widget.FileDropPreview
-import id.homebase.chat.widget.fileDropTarget
+import id.homebase.common.widget.FileDropPreview
+import id.homebase.common.widget.fileDropTarget
+import id.homebase.common.widget.FileDropOverlay
+import id.homebase.resources.chat_drop_files_subtitle
 import id.homebase.resources.chat_drop_files_title
 import id.homebase.resources.chat_drop_folders_title
 import io.github.vinceglb.filekit.PlatformFile
@@ -142,26 +142,14 @@ fun VaultSectionCard(
                     }
                 }
             }
-            dropPreview?.let { SectionDropOverlay(it, Modifier.matchParentSize()) }
+            FileDropOverlay(
+                preview = dropPreview,
+                title = stringResource(MR.string.chat_drop_files_title),
+                hint = stringResource(MR.string.chat_drop_files_subtitle),
+                rejectedTitle = stringResource(MR.string.chat_drop_folders_title),
+                modifier = Modifier.matchParentSize(),
+            )
         }
-    }
-}
-
-@Composable
-private fun SectionDropOverlay(preview: FileDropPreview, modifier: Modifier = Modifier) {
-    val rejected = preview is FileDropPreview.Rejected
-    val accent = if (rejected) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    Box(
-        modifier = modifier
-            .background(accent.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
-            .border(BorderStroke(2.dp, accent), RoundedCornerShape(16.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = stringResource(if (rejected) MR.string.chat_drop_folders_title else MR.string.chat_drop_files_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = accent,
-        )
     }
 }
 

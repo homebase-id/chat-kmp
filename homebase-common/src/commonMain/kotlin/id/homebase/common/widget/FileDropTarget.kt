@@ -1,4 +1,4 @@
-package id.homebase.chat.widget
+package id.homebase.common.widget
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -41,12 +42,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.homebase.resources.MR
-import id.homebase.resources.chat_drop_files_count
-import id.homebase.resources.chat_drop_files_subtitle
-import id.homebase.resources.chat_drop_files_title
-import id.homebase.resources.chat_drop_folders_subtitle
-import id.homebase.resources.chat_drop_folders_title
-import id.homebase.resources.chat_drop_images_count
+import id.homebase.resources.drop_files_count
+import id.homebase.resources.drop_folders_subtitle
+import id.homebase.resources.drop_images_count
 import io.github.vinceglb.filekit.PlatformFile
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -85,8 +83,15 @@ internal fun dropPreviewOf(items: List<DropItem>): FileDropPreview {
     )
 }
 
+/** The drop target's hover feedback, worded by the app: [title] once files are readable, [hint] while they aren't yet. */
 @Composable
-fun FileDropOverlay(preview: FileDropPreview?, modifier: Modifier = Modifier) {
+fun FileDropOverlay(
+    preview: FileDropPreview?,
+    title: String,
+    hint: String,
+    rejectedTitle: String,
+    modifier: Modifier = Modifier,
+) {
     // Retained so the card keeps its copy through the exit fade, after the drag reports null.
     var shown by remember { mutableStateOf<FileDropPreview>(FileDropPreview.Unreadable) }
     if (preview != null && preview != shown) shown = preview
@@ -103,7 +108,7 @@ fun FileDropOverlay(preview: FileDropPreview?, modifier: Modifier = Modifier) {
     } else {
         MaterialTheme.colorScheme.primary
     }
-    val boundaryShape = MaterialTheme.shapes.extraLarge
+    val heading = if (rejected) rejectedTitle else title
 
     AnimatedVisibility(
         visible = preview != null,
@@ -111,31 +116,42 @@ fun FileDropOverlay(preview: FileDropPreview?, modifier: Modifier = Modifier) {
         exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
         modifier = modifier,
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)),
         ) {
+            val compact = maxHeight < COMPACT_BELOW
+            val boundaryShape = if (compact) MaterialTheme.shapes.large else MaterialTheme.shapes.extraLarge
             Box(
                 modifier = Modifier.fillMaxSize()
-                    .padding(24.dp)
+                    .padding(if (compact) 0.dp else 24.dp)
                     .background(accent.copy(alpha = 0.07f), boundaryShape)
                     .dashedBoundary(accent, boundaryShape, 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                FileDropCard(
-                    preview = shown,
-                    modifier = Modifier.padding(24.dp).graphicsLayer {
-                        scaleX = cardScale
-                        scaleY = cardScale
-                    },
-                )
+                if (compact) {
+                    Text(text = heading, style = MaterialTheme.typography.titleMedium, color = accent, textAlign = TextAlign.Center)
+                } else {
+                    FileDropCard(
+                        preview = shown,
+                        heading = heading,
+                        hint = hint,
+                        modifier = Modifier.padding(24.dp).graphicsLayer {
+                            scaleX = cardScale
+                            scaleY = cardScale
+                        },
+                    )
+                }
             }
         }
     }
 }
 
+// Below this the card doesn't fit; a heading alone does.
+private val COMPACT_BELOW = 240.dp
+
 @Composable
-private fun FileDropCard(preview: FileDropPreview, modifier: Modifier = Modifier) {
+private fun FileDropCard(preview: FileDropPreview, heading: String, hint: String, modifier: Modifier = Modifier) {
     val rejected = preview is FileDropPreview.Rejected
     val badgeColor = if (rejected) {
         MaterialTheme.colorScheme.error
@@ -172,16 +188,14 @@ private fun FileDropCard(preview: FileDropPreview, modifier: Modifier = Modifier
                 )
             }
             Text(
-                text = stringResource(
-                    if (rejected) MR.string.chat_drop_folders_title else MR.string.chat_drop_files_title
-                ),
+                text = heading,
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 12.dp),
             )
             Text(
-                text = preview.supportingText(),
+                text = preview.supportingText(hint),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -197,13 +211,13 @@ private fun FileDropPreview.icon(): ImageVector = when {
 }
 
 @Composable
-private fun FileDropPreview.supportingText(): String = when {
-    this is FileDropPreview.Rejected -> stringResource(MR.string.chat_drop_folders_subtitle)
+private fun FileDropPreview.supportingText(hint: String): String = when {
+    this is FileDropPreview.Rejected -> stringResource(MR.string.drop_folders_subtitle)
     this is FileDropPreview.Attachable && images == total ->
-        pluralStringResource(MR.plurals.chat_drop_images_count, total, total)
+        pluralStringResource(MR.plurals.drop_images_count, total, total)
     this is FileDropPreview.Attachable ->
-        pluralStringResource(MR.plurals.chat_drop_files_count, total, total)
-    else -> stringResource(MR.string.chat_drop_files_subtitle)
+        pluralStringResource(MR.plurals.drop_files_count, total, total)
+    else -> hint
 }
 
 private fun Modifier.dashedBoundary(color: Color, shape: Shape, width: Dp) = drawBehind {
