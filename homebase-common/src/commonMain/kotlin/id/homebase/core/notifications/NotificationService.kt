@@ -5,6 +5,7 @@ import io.ktor.client.HttpClient
 import id.homebase.api.youauth.ClientRegistrationApi
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.common.SecureByteArray
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.isIos
@@ -249,12 +250,13 @@ class NotificationService(
     // iOS can have no token yet when the foreground asks: the next report then sends it.
     @kotlin.concurrent.Volatile
     private var refreshWanted = false
+    @kotlin.concurrent.Volatile
+    private var loggingOut = false
 
     private val pushHandover = object : PushHandoverSteps {
         override val hasPush = this@NotificationService.hasPush
         override suspend fun pushToken() = getToken()
         override suspend fun subscribeCurrent(token: String) = registerTokenSuspend(token, Send.Always)
-        override suspend fun unsubscribeCurrent() = unsubscribe()
         override suspend fun unsubscribeReplaced(replaced: ApiCredentials) {
             try {
                 PushNotificationApi(httpClient, credentialsFor(replaced)).unsubscribe()
@@ -263,6 +265,15 @@ class NotificationService(
         }
         override suspend fun deleteReplaced(replaced: ApiCredentials) =
             ClientRegistrationApi(httpClient, credentialsFor(replaced)).deleteThisClient()
+
+        @OptIn(ExperimentalStdlibApi::class)
+        override fun markPendingRemoval(replaced: ApiCredentials) {
+            userPreferences.pushPendingRemoval =
+                "${replaced.domain}|${replaced.clientAccessToken}|${replaced.sharedSecret.unsafeBytes.toHexString()}"
+        }
+        override fun clearPendingRemoval() {
+            userPreferences.pushPendingRemoval = null
+        }
 
         private suspend fun credentialsFor(replaced: ApiCredentials) = CredentialsManager().apply { setActiveCredentials(replaced) }
     }
@@ -391,12 +402,14 @@ class NotificationService(
         // A token that changed while nothing listened (iOS before the first unlock) isn't replayed: compare, locally.
         if (hasPush) launchRegistration {
             if (awaitAuthRestored(authState, 10.seconds) !is YouAuthState.Authenticated) return@launchRegistration
+            retryPendingReplacedRemoval()
             getToken()?.let { registerToken(it, Send.IfChanged) }
         }
     }
 
     /** Once per process, from the foreground session, even unchanged: the server may have lost it. */
     fun registerCurrentToken() {
+        loggingOut = false
         refreshWanted = true
         launchRegistration { getToken()?.let { registerToken(it, Send.UnlessDoneThisProcess) } }
     }
@@ -439,7 +452,7 @@ class NotificationService(
             val maxAttempts = 5
             var attempt = 0
             while (attempt < maxAttempts) {
-                if (!credentialsManager.hasActiveCredentials()) {
+                if (loggingOut || !credentialsManager.hasActiveCredentials()) {
                     Logger.i(tag = "NotificationService") {
                         "Not authenticated — skipping token registration"
                     }
@@ -493,8 +506,9 @@ class NotificationService(
         val friendlyName = "${Platform.osName} | ${Platform.osVersion}"
         // The server keeps a subscription per sign-in, not per identity.
         val signIn = credentialsManager.getActiveCredentials()?.let { "${it.domain}#${it.clientAccessToken.hashCode()}" }
-        // Until PushKit replays, the VoIP token last sent with this FCM token (never a restored backup's).
-        val voip = voipToken ?: userPreferences.pushVoipToken?.takeIf { it.substringBefore('|') == token }?.substringAfter('|')
+        // Until PushKit replays in this process, reuse the stored VoIP token. Cleared on unsubscribe
+        // so a backup restore can't carry a stale token past the first PushKit report.
+        val voip = voipToken ?: userPreferences.pushVoipToken?.substringAfterLast('|')
         val subscription = "$signIn|$token|$voip|$friendlyName"
         val sentIn = stateNotHeldAcrossNetwork.withLock {
             if (since != null && since != unsubscribeGeneration) return@withLock null
@@ -513,7 +527,7 @@ class NotificationService(
         stateNotHeldAcrossNetwork.withLock {
             if (sentIn != unsubscribeGeneration) return@withLock
             userPreferences.pushSubscription = subscription
-            if (voip != null) userPreferences.pushVoipToken = "$token|$voip"
+            if (voip != null) userPreferences.pushVoipToken = voip
             acceptedThisProcess = subscription
         }
         Logger.i(tag = "NotificationService") { "Token registered successfully" }
@@ -526,6 +540,31 @@ class NotificationService(
             userPreferences.pushSubscription = null
             userPreferences.pushVoipToken = null
             acceptedThisProcess = null
+        }
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    private suspend fun retryPendingReplacedRemoval() {
+        val stored = userPreferences.pushPendingRemoval ?: return
+        val parts = stored.split('|', limit = 3)
+        if (parts.size != 3) {
+            userPreferences.pushPendingRemoval = null
+            return
+        }
+        val replaced = try {
+            ApiCredentials.create(OdinId(parts[0]), parts[1], SecureByteArray(parts[2].hexToByteArray()))
+        } catch (_: Exception) {
+            userPreferences.pushPendingRemoval = null
+            return
+        }
+        Logger.i(tag = "NotificationService") { "Retrying pending replaced removal for ${parts[0]}" }
+        try {
+            pushHandover.unsubscribeReplaced(replaced)
+            try { pushHandover.deleteReplaced(replaced) } catch (_: NotFoundException) { }
+            userPreferences.pushPendingRemoval = null
+            Logger.i(tag = "NotificationService") { "Pending replaced removal succeeded" }
+        } catch (e: Exception) {
+            Logger.w(tag = "NotificationService") { "Pending replaced removal still failing: ${e.message}" }
         }
     }
 
@@ -956,6 +995,9 @@ class NotificationService(
             null
         }
     }
+
+    /** Block new registrations until the next sign-in; call before [deleteToken] on logout. */
+    fun markLoggingOut() { loggingOut = true }
 
     /** Deletes the current push notification token and unsubscribes from server. */
     suspend fun deleteToken() {
