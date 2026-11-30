@@ -7,6 +7,7 @@ import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Process
@@ -24,6 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.StorageVolumeBuilder
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -31,9 +33,18 @@ import java.io.File
 class AndroidDeviceChangeSourceTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    // MediaStore's row for an asset, answering only the columns asked for, as the real provider does.
-    class Media : ContentProvider() {
+    abstract class FakeMediaStore : ContentProvider() {
         override fun onCreate() = true
+        // MediaStore.getVersion, which every scan calls on API 30+, reads EXTRA_TEXT back.
+        override fun call(method: String, arg: String?, extras: Bundle?) = Bundle().apply { putString(Intent.EXTRA_TEXT, "1") }
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
+    }
+
+    // MediaStore's row for an asset, answering only the columns asked for, as the real provider does.
+    class Media : FakeMediaStore() {
         override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor {
             val row = mapOf(
                 MediaStore.MediaColumns.MIME_TYPE to "image/png",
@@ -43,41 +54,31 @@ class AndroidDeviceChangeSourceTest {
             )
             return MatrixCursor(projection).apply { addRow(projection!!.map { row.getValue(it) }) }
         }
-        override fun getType(uri: Uri): String? = null
-        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
-        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
 
         companion object {
             var folder = "Screenshots"
         }
     }
 
-    class Selections : ContentProvider() {
-        override fun onCreate() = true
+    class Selections : FakeMediaStore() {
         override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor {
             seen += selection.orEmpty()
             return MatrixCursor(projection)
         }
-        // MediaStore.getVersion reads EXTRA_TEXT back.
-        override fun call(method: String, arg: String?, extras: Bundle?) = Bundle().apply { putString(Intent.EXTRA_TEXT, "1") }
-        override fun getType(uri: Uri): String? = null
-        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
-        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
 
         companion object {
             val seen = mutableListOf<String>()
         }
     }
 
-    // Album list, scan and deletion listing.
+    // One volume, two kinds: albums, the scan and the deletion listing make six queries.
     private suspend fun selections(): List<String> {
         Selections.seen.clear()
         Robolectric.setupContentProvider(Selections::class.java, MediaStore.AUTHORITY)
         val source = AndroidDeviceChangeSource(context)
         source.albums()
         source.changes(emptyMap(), emptySet(), wantCurrentIds = true)
+        assertEquals(6, Selections.seen.size)
         return Selections.seen.toList()
     }
 
@@ -94,12 +95,16 @@ class AndroidDeviceChangeSourceTest {
         assertEquals("a screen recording is no screenshot", LibraryFacts("Screenshots", favorite = true), factsOf("Screenshots", kind = "video"))
     }
 
+    // Faking SDK_INT on the 34 sandbox spares every module's tests a 106 MB SDK 28 jar; only the selection is checked.
     @Test
-    @Config(sdk = [28])
     fun android9QueriesNeverNameIsPending() = runTest {
-        val selections = selections()
-        assertEquals(6, selections.size)
-        selections.forEach { assertFalse(it, it.contains(MediaStore.MediaColumns.IS_PENDING)) }
+        val sdk = Build.VERSION.SDK_INT
+        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", Build.VERSION_CODES.P)
+        try {
+            selections().forEach { assertFalse(it, it.contains(MediaStore.MediaColumns.IS_PENDING)) }
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+        }
     }
 
     @Test
@@ -107,8 +112,6 @@ class AndroidDeviceChangeSourceTest {
         val primary = StorageVolumeBuilder("primary", File("/sdcard"), "Internal", Process.myUserHandle(), Environment.MEDIA_MOUNTED)
             .setIsPrimary(true).build()
         shadowOf(context.getSystemService(StorageManager::class.java)).addStorageVolume(primary)
-        val selections = selections()
-        assertEquals(6, selections.size)
-        selections.forEach { assertTrue(it, it.contains("${MediaStore.MediaColumns.IS_PENDING} = 0")) }
+        selections().forEach { assertTrue(it, it.contains("${MediaStore.MediaColumns.IS_PENDING} = 0")) }
     }
 }

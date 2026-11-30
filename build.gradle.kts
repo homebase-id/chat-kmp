@@ -16,9 +16,9 @@ plugins {
     alias(libs.plugins.buildConfigPlugin) apply false
 }
 
-// Robolectric would otherwise download these at test time into ~/.m2, outside Gradle's cache; one per SDK level the tests run on (28, 34, 36).
+// Robolectric would otherwise download these at test time into ~/.m2, outside Gradle's cache; one per SDK level the tests run on (34, 36).
 // One configuration each: same module with two versions would be conflict-resolved down to one jar.
-val robolectricAndroidAll = listOf("9-robolectric-4913185-2-i7", "14-robolectric-10818077-i7", "16-robolectric-13921718-i7").map { version ->
+val robolectricAndroidAll = listOf("14-robolectric-10818077-i7", "16-robolectric-13921718-i7").map { version ->
     configurations.create("robolectricAndroidAll${version.substringBefore('-')}").also {
         dependencies.add(it.name, "org.robolectric:android-all-instrumented:$version")
     }
