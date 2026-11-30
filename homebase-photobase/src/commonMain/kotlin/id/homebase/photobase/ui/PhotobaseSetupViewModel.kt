@@ -2,6 +2,7 @@ package id.homebase.photobase.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.touchlab.kermit.Logger
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
@@ -172,13 +173,18 @@ class PhotobaseSetupViewModel(
             PhotobaseSetupUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
             is PhotobaseSetupUiAction.SetPhotoQuality -> backup?.update { it.copy(photoQuality = action.quality) }
             is PhotobaseSetupUiAction.SetVideoQuality -> backup?.update { it.copy(videoQuality = action.quality) }
-            // A first install is asking for backup; a lost grant re-showing this screen keeps the owner's on/off.
+            // This screen only follows a fresh Photobase install, and installing it means wanting backup.
             PhotobaseSetupUiAction.QualityConfirmed -> backup?.takeIf { !confirmSent && _uiState.value.qualityUnconfirmed }?.let { controller ->
                 confirmSent = true
                 _uiState.update { it.copy(qualityUnconfirmed = false) }
-                val turnsOn = controller.isSurelyOff && !controller.settings.value.qualityConfirmed
-                val write = controller.update {
-                    it.copy(qualityUnconfirmed = false, qualityConfirmed = true, enabled = it.enabled || turnsOn)
+                val before = controller.settings.value
+                val turnsOn = !before.enabled
+                Logger.i(tag = TAG) {
+                    "install quality confirmed: turning backup on=$turnsOn (was enabled=${before.enabled}, " +
+                        "qualityConfirmed=${before.qualityConfirmed}, isSurelyOff=${controller.isSurelyOff})"
+                }
+                val write = controller.update(reason = "install Continue") {
+                    it.copy(qualityUnconfirmed = false, qualityConfirmed = true, enabled = true)
                 }
                 viewModelScope.launch {
                     write.join()
@@ -191,3 +197,5 @@ class PhotobaseSetupViewModel(
         }
     }
 }
+
+private const val TAG = "PhotobaseSetup"

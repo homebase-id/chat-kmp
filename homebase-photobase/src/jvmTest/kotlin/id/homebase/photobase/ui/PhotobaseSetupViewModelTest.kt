@@ -130,7 +130,7 @@ class PhotobaseSetupViewModelTest {
     }
 
     @Test
-    fun continueAfterALostGrantKeepsBackupOffAndDoesNotAsk() = runTest {
+    fun continueTurnsBackupOnEvenWhenQualityWasConfirmedBefore() = runTest {
         val controller = backupControllerWithoutRun(db, triggers, backgroundScope)
         controller.update { it.copy(qualityConfirmed = true, qualityUnconfirmed = true, enabled = false) }
         runCurrent()
@@ -142,9 +142,9 @@ class PhotobaseSetupViewModelTest {
         viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed)
         runCurrent()
 
-        assertFalse(controller.settings.value.enabled)
+        assertTrue(controller.settings.value.enabled)
         assertFalse(controller.settings.value.qualityUnconfirmed)
-        assertTrue(requests.isEmpty())
+        assertEquals(1, requests.size)
     }
 
     @Test

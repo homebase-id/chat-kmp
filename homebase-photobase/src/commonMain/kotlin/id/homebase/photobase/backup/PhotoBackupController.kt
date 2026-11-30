@@ -183,9 +183,10 @@ class PhotoBackupController(
     }
 
     /** Writes in call order: undispatched, each takes the store's queue before returning. */
-    fun update(transform: (BackupSettings) -> BackupSettings): Job =
+    fun update(reason: String = "settings", transform: (BackupSettings) -> BackupSettings): Job =
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val (before, after) = settingsStore.update(transform)
+            if (before.enabled != after.enabled) Logger.i(tag = TAG) { "backup turned ${if (after.enabled) "on" else "off"} by $reason" }
             triggers?.rearm(after)
             when {
                 before.enabled && !after.enabled -> {

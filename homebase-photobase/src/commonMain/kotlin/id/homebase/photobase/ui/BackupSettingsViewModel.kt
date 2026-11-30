@@ -77,7 +77,7 @@ class BackupSettingsViewModel(
             is BackupSettingsUiAction.SetEnabled -> {
                 val settings = controller.settings.value
                 when {
-                    !action.enabled -> controller.update { it.copy(enabled = false) }
+                    !action.enabled -> controller.update(reason = "the backup switch") { it.copy(enabled = false) }
                     settings.qualityConfirmed -> turnOn { it.copy(enabled = true) }
                     else -> _uiState.update { it.copy(confirmQuality = SendQuality(settings.photoQuality, settings.videoQuality)) }
                 }
@@ -113,7 +113,7 @@ class BackupSettingsViewModel(
     }
 
     private fun turnOn(transform: (BackupSettings) -> BackupSettings) {
-        controller.update(transform)
+        controller.update(reason = "the backup switch", transform = transform)
         if (_uiState.value.status.photoLocationsWithheld) _photoLocationRequests.trySend(Unit)
     }
 }
