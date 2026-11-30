@@ -12,7 +12,6 @@ internal interface PushHandoverSteps {
     /** This device's push token now, or null when it has none (web push, or none yet). */
     suspend fun pushToken(): String?
     suspend fun subscribeCurrent(token: String)
-    suspend fun unsubscribeCurrent()
     /** Succeeds when [replaced] has no subscription (404) too. */
     suspend fun unsubscribeReplaced(replaced: ApiCredentials)
     suspend fun deleteReplaced(replaced: ApiCredentials)

@@ -257,7 +257,6 @@ class NotificationService(
         override val hasPush = this@NotificationService.hasPush
         override suspend fun pushToken() = getToken()
         override suspend fun subscribeCurrent(token: String) = registerTokenSuspend(token, Send.Always)
-        override suspend fun unsubscribeCurrent() = unsubscribe()
         override suspend fun unsubscribeReplaced(replaced: ApiCredentials) {
             try {
                 PushNotificationApi(httpClient, credentialsFor(replaced)).unsubscribe()

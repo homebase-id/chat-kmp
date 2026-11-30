@@ -25,7 +25,6 @@ class PushHandoverTest {
         }
         override suspend fun pushToken() = token
         override suspend fun subscribeCurrent(token: String) = call("subscribe current")
-        override suspend fun unsubscribeCurrent() = call("unsubscribe current")
         override suspend fun unsubscribeReplaced(replaced: ApiCredentials) = call("unsubscribe replaced")
         override suspend fun deleteReplaced(replaced: ApiCredentials) = call("delete replaced")
         override fun markPendingRemoval(replaced: ApiCredentials) { pendingRemoval = replaced }
