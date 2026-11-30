@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.auth.BrowserLauncher
 import id.homebase.core.ui.auth.rememberAuthBrowserLauncher
 import id.homebase.core.util.InAppBrowser
+import id.homebase.core.util.OpenUrlFailures
 
 @Composable
 fun LoginScreen(
@@ -70,7 +71,7 @@ fun LoginScreen(
                 // hand-back, just a page the user must be able to get back out of. That's
                 // InAppBrowser, not the auth-callback launcher. Consume only after the open is
                 // issued, never before.
-                InAppBrowser.open(uiEvent.url)
+                InAppBrowser.open(uiEvent.url) { OpenUrlFailures.report() }
                 viewModel.eventConsumed()
             }
 

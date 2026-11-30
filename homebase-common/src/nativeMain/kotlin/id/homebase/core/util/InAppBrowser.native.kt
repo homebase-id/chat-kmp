@@ -5,14 +5,17 @@ import platform.SafariServices.SFSafariViewController
 
 actual object InAppBrowser {
     actual fun open(url: String, onError: (Throwable) -> Unit) {
-        runCatching {
-            val nsUrl = checkNotNull(NSURL.URLWithString(url)) { "Not a URL: $url" }
-            val presenter = checkNotNull(topViewController()) { "No view controller to open $url from" }
+        // SFSafariViewController raises an NSException, which runCatching can't catch, on a non-http(s) URL.
+        val nsUrl = runCatching {
+            requireHttpUrl(url)
+            checkNotNull(NSURL.URLWithString(url)) { "Not a URL: $url" }
+        }.getOrElse { return onError(it) }
+        presentWhenMainWindowIsKey(onGiveUp = { onError(IllegalStateException("No window to open $url in")) }) { presenter ->
             presenter.presentViewController(
                 SFSafariViewController(uRL = nsUrl),
                 animated = true,
                 completion = null,
             )
-        }.onFailure(onError)
+        }
     }
 }
