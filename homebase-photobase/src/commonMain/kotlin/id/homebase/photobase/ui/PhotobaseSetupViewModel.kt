@@ -170,12 +170,16 @@ class PhotobaseSetupViewModel(
             PhotobaseSetupUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
             is PhotobaseSetupUiAction.SetPhotoQuality -> backup?.update { it.copy(photoQuality = action.quality) }
             is PhotobaseSetupUiAction.SetVideoQuality -> backup?.update { it.copy(videoQuality = action.quality) }
-            // Installing Photos is asking for backup; a run before the library grant pauses until it comes.
+            // A first install is asking for backup; a lost grant re-showing this screen keeps the owner's on/off.
             PhotobaseSetupUiAction.QualityConfirmed -> backup?.let { controller ->
-                controller.update { it.copy(qualityUnconfirmed = false, qualityConfirmed = true, enabled = true) }
-                _libraryAccessRequests.trySend(Unit)
+                val firstConfirmation = !controller.settings.value.qualityConfirmed
+                controller.update {
+                    it.copy(qualityUnconfirmed = false, qualityConfirmed = true, enabled = it.enabled || firstConfirmation)
+                }
+                if (firstConfirmation) _libraryAccessRequests.trySend(Unit)
             }
-            PhotobaseSetupUiAction.LibraryAccessChanged -> backup?.onPermissionChanged()
+            // iOS answers on the photo library's own queue; the controller is main-thread only.
+            PhotobaseSetupUiAction.LibraryAccessChanged -> viewModelScope.launch { backup?.onPermissionChanged() }
         }
     }
 }

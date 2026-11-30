@@ -95,6 +95,23 @@ class PhotobaseSetupViewModelTest {
     }
 
     @Test
+    fun continueAfterALostGrantKeepsBackupOffAndDoesNotAsk() = runTest {
+        val controller = backupControllerWithoutRun(db, triggers, backgroundScope)
+        controller.update { it.copy(qualityConfirmed = true, qualityUnconfirmed = true, enabled = false) }
+        runCurrent()
+        val viewModel = PhotobaseSetupViewModel(permissions, backup = controller)
+        val requests = mutableListOf<Unit>()
+        backgroundScope.launch { viewModel.libraryAccessRequests.collect { requests += it } }
+
+        viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed)
+        runCurrent()
+
+        assertFalse(controller.settings.value.enabled)
+        assertFalse(controller.settings.value.qualityUnconfirmed)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
     fun theBackupSwitchAfterContinueDoesNotAsk() = runTest {
         val (setup, controller) = newInstall()
         setup.onAction(PhotobaseSetupUiAction.QualityConfirmed)

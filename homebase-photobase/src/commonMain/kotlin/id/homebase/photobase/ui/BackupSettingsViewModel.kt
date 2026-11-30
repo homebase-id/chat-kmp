@@ -108,7 +108,8 @@ class BackupSettingsViewModel(
             BackupSettingsUiAction.BackUpNow -> controller.backUpNow()
             BackupSettingsUiAction.RecheckDriveAndBackUp -> controller.recheckDriveAndBackUp()
             BackupSettingsUiAction.RetryFailures -> controller.retryFailures()
-            BackupSettingsUiAction.PermissionChanged -> controller.onPermissionChanged()
+            // iOS answers on the photo library's own queue; the controller is main-thread only.
+            BackupSettingsUiAction.PermissionChanged -> viewModelScope.launch { controller.onPermissionChanged() }
         }
     }
 
