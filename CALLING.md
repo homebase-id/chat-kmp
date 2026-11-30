@@ -280,6 +280,12 @@ speaker, as a video call starts there. `WebRtcJavaVideoUpgradeTest` runs it on t
   time-sensitive alerts. While a call is registered with CallKit, `RTCAudioSession.useManualAudio` is on and audio is
   enabled in the provider's `didActivate` (off in `didDeactivate`); with no CallKit call it is off.
   `CXCallUpdate.hasVideo` is set from the offer via `reportVideo`. **Not verified on a device.**
+  CallKit limits: the system incoming-call screen has no caller-image API (the photo comes only from a matching system
+  Contact, and `CXHandle(type: .generic)` matches none), and its Message button needs a phone or email handle, so it
+  shows Remind Me only. We keep `.generic` (odinIds are neither). `localizedCallerName` is capped at 24 characters
+  (`CallKitManager.shortLabel`) so it is not cut off mid-name. Each incoming ring donates an `INStartCallIntent` with an
+  `INPerson` carrying the avatar (`https://<odinId>/pub/image`) for Recents/Siri (log tag `INStartCallIntent donation`);
+  the in-app ring screen shows the avatar itself.
 - **Desktop**: the app is the receiver (socket offers). `DesktopCallRingSink` (driven by `CallRingCoordinator` from
   `CallService.state`, started in `startDesktopCallCoordinator`, so it works with the window minimised) posts the
   incoming-call notification through `RichNotificationDisplayer`, raises the call window with
