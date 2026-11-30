@@ -149,6 +149,19 @@ class NotificationServiceRegistrationTest {
     }
 
     @Test
+    fun logoutBlocksRegistrationsFromOnNewToken() = runTest {
+        val p = process()
+        p.backend.listener!!.onNewToken("fcm-token")
+        assertEquals(1, p.sends())
+
+        // Simulate logout: markLoggingOut before deleteToken so Firebase's fresh token is refused.
+        p.service.markLoggingOut()
+        p.service.deleteToken()
+        p.backend.listener!!.onNewToken("fcm-token-2")
+        assertEquals(1, p.sends(), "onNewToken during/after logout must not register")
+    }
+
+    @Test
     fun aForegroundRefreshAskedBeforeTheTokenExistsIsSentWithTheFirstReport() = runTest {
         val first = process()
         first.service.registerCurrentToken()
