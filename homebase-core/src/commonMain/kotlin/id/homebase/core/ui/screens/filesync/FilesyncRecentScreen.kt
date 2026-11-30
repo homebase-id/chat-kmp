@@ -51,9 +51,10 @@ fun FilesyncRecentScreen(viewModel: FilesyncRecentViewModel, places: FilesyncPla
     FilesyncEventsEffect(viewModel.events, snackbarHostState, onOpenWebDrop = onOpenWebDrop, onSendToChat = onSendToChat) {
         viewModel.onAction(FilesyncRecentAction.PreviewGone(it))
     }
-    uiState.shareChooser?.let { nodes ->
+    uiState.shareChooser?.let { choice ->
         FilesyncShareSheet(
-            nodes = nodes,
+            nodes = choice.nodes,
+            opening = choice.opening,
             onShare = { viewModel.onAction(FilesyncRecentAction.ShareTo(it)) },
             onDismiss = { viewModel.onAction(FilesyncRecentAction.DismissShare) },
         )
@@ -137,7 +138,7 @@ private fun RecentList(
                 )
             }
             items(day, key = { it.nodeId.toString() }) { node ->
-                val ask = { onAction(FilesyncRecentAction.AskShare(node)) }
+                val ask = { onAction(FilesyncRecentAction.AskShare(node, opening = true)) }
                 val folder = folderName(node.parentId, uiState.folderNames)
                 val ms = timeOf(node)
                 val time = remember(ms) { formatTime(Instant.fromEpochMilliseconds(ms)) }
@@ -163,9 +164,9 @@ private fun RecentList(
                             onClick = ask,
                         ),
                         trailing = {
-                            SaveButton(
+                            ShareButton(
                                 progress = uiState.transfer.progressOf(node.nodeId),
-                                onSave = { onAction(FilesyncRecentAction.Save(node)) },
+                                onShare = { onAction(FilesyncRecentAction.AskShare(node, opening = false)) },
                                 onCancel = { onAction(FilesyncRecentAction.CancelTransfer) },
                             )
                         },

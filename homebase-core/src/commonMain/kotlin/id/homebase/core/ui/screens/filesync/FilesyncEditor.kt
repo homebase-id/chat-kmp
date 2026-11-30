@@ -269,7 +269,7 @@ class FilesyncEditor(
     /** Empties [items], each with everything removed below it; one not in [seen], or changed since, stays. */
     internal suspend fun deleteForGood(items: Set<Uuid>, seen: Map<Uuid, FilesyncHandle>): FilesyncWriteResult = writeLock.withLock {
         val trash = FilesyncTrash(repository.listDeleted())
-        deleteListed(trash, items, trash.inside(items) + trash.deletedWith(items), seen)
+        deleteListed(trash, items, trash.deletes(items), seen)
     }
 
     private var purged = false

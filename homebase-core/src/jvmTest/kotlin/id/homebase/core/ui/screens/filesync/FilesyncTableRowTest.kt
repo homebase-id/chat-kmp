@@ -104,13 +104,13 @@ class FilesyncTableRowTest {
     }
 
     @Test
-    fun aClickOnSaveSavesWithoutSelecting() {
+    fun aClickOnShareAsksWhereWithoutSelecting() {
         val actions = recorded {
             onRoot().performMouseInput { moveTo(center) }
             waitForIdle()
-            onNodeWithContentDescription("Download").performMouseInput { click() }
+            onNodeWithContentDescription("Share…").performMouseInput { click() }
         }
-        assertEquals(listOf<FilesyncUiAction>(FilesyncUiAction.SaveClicked(node)), actions)
+        assertEquals(listOf<FilesyncUiAction>(FilesyncUiAction.AskShare(listOf(node))), actions)
     }
 
     @Test

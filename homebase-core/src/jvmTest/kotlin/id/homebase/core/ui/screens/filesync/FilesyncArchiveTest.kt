@@ -113,25 +113,27 @@ class FilesyncArchiveTest {
             .copy(selection = FilesyncSelection(nodes.map { it.nodeId }.toSet()))
             .bulkActions
 
-        assertEquals(listOf(FilesyncBulkAction.Download, FilesyncBulkAction.Share, FilesyncBulkAction.Move, FilesyncBulkAction.Delete), offered(live))
+        assertEquals(listOf(FilesyncBulkAction.Share, FilesyncBulkAction.Download, FilesyncBulkAction.Move, FilesyncBulkAction.Delete), offered(live))
         assertEquals(listOf(FilesyncBulkAction.Restore), offered(gone))
-        assertEquals(listOf(FilesyncBulkAction.Download, FilesyncBulkAction.Share, FilesyncBulkAction.Move, FilesyncBulkAction.Delete, FilesyncBulkAction.Restore), offered(live, gone))
+        assertEquals(listOf(FilesyncBulkAction.Share, FilesyncBulkAction.Download, FilesyncBulkAction.Move, FilesyncBulkAction.Delete, FilesyncBulkAction.Restore), offered(live, gone))
         assertTrue(FilesyncUiState().bulkActions.isEmpty())
         val (doc, _) = file("a.pdf", ByteArray(1))
-        val desktop = listOf(FilesyncShareTarget.Download, FilesyncShareTarget.Chat, FilesyncShareTarget.WebDrop)
+        val desktop = listOf(FilesyncShareTarget.Person, FilesyncShareTarget.Chat, FilesyncShareTarget.WebDrop, FilesyncShareTarget.Download)
         assertEquals(
-            listOf(FilesyncShareTarget.Download, FilesyncShareTarget.Preview, FilesyncShareTarget.Open, FilesyncShareTarget.Chat, FilesyncShareTarget.WebDrop, FilesyncShareTarget.Person),
-            FilesyncShareTarget.offered(listOf(doc)),
+            listOf(FilesyncShareTarget.Preview, FilesyncShareTarget.Open) + desktop,
+            FilesyncShareTarget.offered(listOf(doc), opening = true),
             "no other apps to hand to off a phone",
         )
+        assertEquals(desktop, FilesyncShareTarget.offered(listOf(doc)), "Share offers where it goes, not how it opens")
         val (zip, _) = file("a.zip", ByteArray(1))
         assertEquals(
-            listOf(FilesyncShareTarget.Download, FilesyncShareTarget.Open, FilesyncShareTarget.Chat, FilesyncShareTarget.WebDrop, FilesyncShareTarget.Person),
-            FilesyncShareTarget.offered(listOf(zip)),
+            listOf(FilesyncShareTarget.Open) + desktop,
+            FilesyncShareTarget.offered(listOf(zip), opening = true),
             "nothing here shows a ZIP",
         )
-        assertEquals(desktop + FilesyncShareTarget.Person, FilesyncShareTarget.offered(listOf(live)), "a folder opens as itself, not in another app")
-        assertEquals(desktop + FilesyncShareTarget.Person, FilesyncShareTarget.offered(listOf(doc, doc)), "a ZIP isn't opened in another app")
+        assertEquals(desktop, FilesyncShareTarget.offered(listOf(live), opening = true), "a folder opens as itself, not in another app")
+        assertEquals(desktop, FilesyncShareTarget.offered(listOf(doc, doc), opening = true), "a ZIP isn't opened in another app")
+        assertEquals(desktop - FilesyncShareTarget.Person, FilesyncShareTarget.offered(listOf(doc), withPeople = false))
     }
 
     private companion object {

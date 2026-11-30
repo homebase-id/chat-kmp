@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -76,6 +77,7 @@ import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
 import id.homebase.resources.filesync_root
+import id.homebase.resources.filesync_share
 import id.homebase.resources.filesync_archive_cancel
 import id.homebase.resources.filesync_archive_damaged
 import id.homebase.resources.filesync_archive_listing
@@ -507,6 +509,18 @@ internal fun deletedAt(time: String): String =
 @Composable
 internal fun folderName(parentId: Uuid, names: Map<Uuid, String>): String =
     names[parentId] ?: stringResource(MR.string.filesync_root)
+
+/** Share, or the download's progress, which cancels it when tapped. */
+@Composable
+internal fun ShareButton(progress: Float?, onShare: () -> Unit, onCancel: () -> Unit) {
+    if (progress != null) {
+        CancelTransferButton(progress, onCancel)
+    } else {
+        IconButton(onClick = onShare) {
+            Icon(Icons.Outlined.Share, contentDescription = stringResource(MR.string.filesync_share))
+        }
+    }
+}
 
 /** Save to device, or the download's progress, which cancels it when tapped. */
 @Composable

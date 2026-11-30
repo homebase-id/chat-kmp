@@ -21,6 +21,8 @@ data class FilesyncTrashUiState(
     val isLoading: Boolean = true,
     val loadFailed: Boolean = false,
     val items: List<FilesyncTrashItem> = emptyList(),
+    /** What Empty trash deletes: the files in [items] and below them. */
+    val emptying: FilesyncTotals = FilesyncTotals(),
     val folderNames: Map<Uuid, String> = emptyMap(),
     val selection: FilesyncSelection = FilesyncSelection(),
     val busy: Boolean = false,
@@ -99,6 +101,7 @@ class FilesyncTrashViewModel(
                     state.copy(
                         isLoading = false,
                         items = items,
+                        emptying = trash.emptying(),
                         folderNames = names,
                         selection = state.selection.keptIn(items.map { it.node.nodeId }),
                     )

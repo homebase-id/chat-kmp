@@ -37,12 +37,15 @@ import androidx.compose.ui.Modifier
 import id.homebase.core.widget.ScreenBackHandler
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.common.util.formatBytes
 import id.homebase.resources.MR
 import id.homebase.resources.filesync_delete_forever
 import id.homebase.resources.filesync_delete_forever_confirm
 import id.homebase.resources.filesync_delete_forever_confirm_many
 import id.homebase.resources.filesync_empty_trash
 import id.homebase.resources.filesync_empty_trash_confirm
+import id.homebase.resources.filesync_empty_trash_confirm_count
+import id.homebase.resources.filesync_file_count
 import id.homebase.resources.filesync_folder_items
 import id.homebase.resources.filesync_from_folder
 import id.homebase.resources.filesync_more
@@ -89,7 +92,17 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
     if (askEmpty) {
         ConfirmDialog(
             title = stringResource(MR.string.filesync_empty_trash),
-            text = stringResource(MR.string.filesync_empty_trash_confirm) + roleFoldersReturn(uiState.items.map { it.node }),
+            text = uiState.emptying.let { gone ->
+                if (gone.files == 0) {
+                    stringResource(MR.string.filesync_empty_trash_confirm)
+                } else {
+                    stringResource(
+                        MR.string.filesync_empty_trash_confirm_count,
+                        pluralStringResource(MR.plurals.filesync_file_count, gone.files, gone.files),
+                        formatBytes(gone.bytes),
+                    )
+                }
+            } + roleFoldersReturn(uiState.items.map { it.node }),
             confirmLabel = stringResource(MR.string.filesync_empty_trash),
             destructive = true,
             onConfirm = {

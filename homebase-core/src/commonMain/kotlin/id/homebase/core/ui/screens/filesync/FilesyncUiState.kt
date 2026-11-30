@@ -84,7 +84,7 @@ data class FilesyncUiState(
     val confirmDelete: List<FilesyncNode>? = null,
     val movePicker: FilesyncMovePicker? = null,
     /** What Share asks a target for. */
-    val shareChooser: List<FilesyncNode>? = null,
+    val shareChooser: FilesyncShareChoice? = null,
     /** The reactions and comments of the file the info pane shows. */
     val discussion: FilesyncDiscussion? = null,
     val sharing: FilesyncSharingState = FilesyncSharingState(),
@@ -111,8 +111,8 @@ data class FilesyncUiState(
     val bulkActions: List<FilesyncBulkAction> by lazy(LazyThreadSafetyMode.NONE) {
         val live = liveSelected.isNotEmpty()
         listOfNotNull(
-            FilesyncBulkAction.Download.takeIf { live },
             FilesyncBulkAction.Share.takeIf { live },
+            FilesyncBulkAction.Download.takeIf { live },
             FilesyncBulkAction.Move.takeIf { liveSelected.any { it.movable } },
             FilesyncBulkAction.Delete.takeIf { live && !inDeletedFolder },
             FilesyncBulkAction.Restore.takeIf { selectedRemovedIds.isNotEmpty() },
@@ -201,24 +201,30 @@ data class FilesyncSharedWith(val nodeId: Uuid, val recipients: List<FilesyncSha
 /** A downloaded file shown in the app: [path] is its copy in the cache, thrown away when the preview closes. */
 data class FilesyncPreviewFile(val path: String, val name: String, val kind: FilePreviewKind)
 
-enum class FilesyncBulkAction { Download, Share, Move, Delete, Restore }
+enum class FilesyncBulkAction { Share, Download, Move, Delete, Restore }
 
-/** What the file dialog offers: where a file, or a ZIP of several, goes. */
-enum class FilesyncShareTarget { Download, Preview, Open, Chat, WebDrop, OtherApp, Person;
+/** The file dialog's [nodes]: [opening] when a file was opened, which adds Preview and Open in app to the share targets. */
+@Immutable
+data class FilesyncShareChoice(val nodes: List<FilesyncNode>, val opening: Boolean)
+
+/** What the file dialog offers, in the order shown: where a file, or a ZIP of several, goes. */
+enum class FilesyncShareTarget { Preview, Open, Person, Chat, WebDrop, Download, OtherApp;
 
     companion object {
         // A browser can't hand a file to an app; other apps to share with are only on phones.
-        fun offered(nodes: List<FilesyncNode>, withPeople: Boolean = true): List<FilesyncShareTarget> = entries.filter { target ->
+        fun offered(nodes: List<FilesyncNode>, withPeople: Boolean = true, opening: Boolean = false): List<FilesyncShareTarget> = entries.filter { target ->
             when (target) {
                 Person -> withPeople
-                Preview -> nodes.singleFile?.let { filePreviewKind(null, it.name, it.sizeBytes) } != null
-                Open -> !isWeb() && nodes.singleFile != null
+                Preview -> opening && nodes.singleFile?.previewable == true
+                Open -> opening && !isWeb() && nodes.singleFile != null
                 OtherApp -> isMobile()
                 else -> true
             }
         }
     }
 }
+
+internal val FilesyncNode.previewable: Boolean get() = filePreviewKind(null, name, sizeBytes) != null
 
 private val WRITES = setOf(FilesyncBulkAction.Move, FilesyncBulkAction.Delete, FilesyncBulkAction.Restore)
 
@@ -234,7 +240,8 @@ sealed interface FilesyncUiAction {
     data class OpenFolder(val path: List<FilesyncCrumb>) : FilesyncUiAction
     data class NodeClicked(val node: FilesyncNode) : FilesyncUiAction
     data class SaveClicked(val node: FilesyncNode) : FilesyncUiAction
-    data class AskShare(val nodes: List<FilesyncNode>) : FilesyncUiAction
+    data class PreviewClicked(val node: FilesyncNode) : FilesyncUiAction
+    data class AskShare(val nodes: List<FilesyncNode>, val opening: Boolean = false) : FilesyncUiAction
     data class ShareTo(val target: FilesyncShareTarget) : FilesyncUiAction
     data object DismissShare : FilesyncUiAction
     data object CancelTransfer : FilesyncUiAction

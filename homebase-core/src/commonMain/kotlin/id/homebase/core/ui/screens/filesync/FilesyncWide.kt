@@ -37,7 +37,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Button
@@ -109,7 +109,7 @@ import id.homebase.resources.filesync_more
 import id.homebase.resources.filesync_new_folder
 import id.homebase.resources.filesync_recent
 import id.homebase.resources.filesync_refresh
-import id.homebase.resources.filesync_download
+import id.homebase.resources.filesync_share
 import id.homebase.resources.filesync_select
 import id.homebase.resources.filesync_select_all
 import id.homebase.resources.selected_count
@@ -769,9 +769,9 @@ internal fun TableRow(
 // The menu's open state lives in the row, which keeps these actions shown while the pointer is over the menu.
 @Composable
 private fun RowActions(node: FilesyncNode, onAction: (FilesyncUiAction) -> Unit, expanded: Boolean, canDelete: Boolean, onExpanded: (Boolean) -> Unit) {
-    if (!node.isFolder && node.removedMs == null) {
-        IconButton(onClick = { onAction(FilesyncUiAction.SaveClicked(node)) }, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Outlined.Download, contentDescription = stringResource(MR.string.filesync_download), modifier = Modifier.size(20.dp))
+    if (node.removedMs == null) {
+        IconButton(onClick = { onAction(FilesyncUiAction.AskShare(listOf(node))) }, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Outlined.Share, contentDescription = stringResource(MR.string.filesync_share), modifier = Modifier.size(20.dp))
         }
     }
     Box {

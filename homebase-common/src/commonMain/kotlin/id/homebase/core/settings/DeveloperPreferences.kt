@@ -20,15 +20,6 @@ class DeveloperPreferences(private val databaseManager: DatabaseManager) {
     private val _profileCardEnabled = MutableStateFlow(readBoolean(PROFILE_CARD_KEY, default = false))
     val profileCardEnabled: StateFlow<Boolean> = _profileCardEnabled.asStateFlow()
 
-    private val _filesyncSyncSharedEnabled = MutableStateFlow(readBoolean(FILESYNC_SYNC_SHARED_KEY, default = false))
-    val filesyncSyncSharedEnabled: StateFlow<Boolean> = _filesyncSyncSharedEnabled.asStateFlow()
-
-    suspend fun setFilesyncSyncSharedEnabled(value: Boolean) {
-        if (_filesyncSyncSharedEnabled.value == value) return
-        keyValue.upsertValue(FILESYNC_SYNC_SHARED_KEY, encode(value))
-        _filesyncSyncSharedEnabled.value = value
-    }
-
     suspend fun setProfileCardEnabled(value: Boolean) {
         if (_profileCardEnabled.value == value) return
         keyValue.upsertValue(PROFILE_CARD_KEY, encode(value))
@@ -37,7 +28,6 @@ class DeveloperPreferences(private val databaseManager: DatabaseManager) {
 
     fun reload() {
         _profileCardEnabled.value = readBoolean(PROFILE_CARD_KEY, default = false)
-        _filesyncSyncSharedEnabled.value = readBoolean(FILESYNC_SYNC_SHARED_KEY, default = false)
     }
 
     private fun readBoolean(key: Uuid, default: Boolean): Boolean {
@@ -56,6 +46,6 @@ class DeveloperPreferences(private val databaseManager: DatabaseManager) {
         // 0a04xx and 0a07xx are taken, and DiceRollPreferences writes 0a0801-0a0803.
         val PROFILE_CARD_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0901")
         // 0a0902 was Photos' dark launch; installs may still hold it, so don't reuse it.
-        val FILESYNC_SYNC_SHARED_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0903")
+        // 0a0903 is FilesyncPreferences.SYNC_SHARED_KEY, a developer flag until it moved there.
     }
 }
