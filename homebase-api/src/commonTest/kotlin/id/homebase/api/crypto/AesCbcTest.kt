@@ -183,7 +183,7 @@ class AesCbcTest {
 
     @Test
     fun aWrongKeyWhosePaddingOnlyEndsLikeAFullBlockIsRefused() = runTest {
-        // A 48-byte locked key header: under this wrong key the last block ends in 0x10 but its other 15 bytes don't.
+        // Under this wrong key the last block ends in 0x10 but its other 15 bytes don't.
         val ciphertext = "9bb5f601884fcd6f6e29b23f82cca77aed83e78428f8510691163c71b04ed6f373f71242800250cc3280809060a0b37d".hexToByteArray()
         val iv = ByteArray(16) { (16 + it).toByte() }
 

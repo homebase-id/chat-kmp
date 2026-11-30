@@ -12,6 +12,8 @@ object AesCbc {
 
     private val crypto = CryptographyProvider.Companion.Default
     private val aes = crypto.get(AES.CBC)
+    private const val BLOCK_SIZE = 16
+    private val FULL_PAD = ByteArray(BLOCK_SIZE) { BLOCK_SIZE.toByte() }
 
     /**
      * Encrypt data with AES-CBC using the provided key and IV Use this when you need to reencrypt
@@ -27,8 +29,7 @@ object AesCbc {
         require(key.isNotEmpty()) { "Key cannot be empty" }
         require(iv.size == 16) { "IV must be 16 bytes" }
 
-        val aesKey = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key)
-        val cipher = aesKey.cipher()
+        val cipher = cipher(key)
         return cipher.encryptWithIv(iv, data)
     }
 
@@ -54,36 +55,41 @@ object AesCbc {
     suspend fun decrypt(cipherText: ByteArray, key: ByteArray, iv: ByteArray): ByteArray {
         require(cipherText.isNotEmpty()) { "CipherText cannot be empty" }
         require(key.isNotEmpty()) { "Key cannot be empty" }
-        require(iv.size == 16) { "IV must be 16 bytes" }
+        require(iv.size == BLOCK_SIZE) { "IV must be $BLOCK_SIZE bytes" }
+        require(cipherText.size % BLOCK_SIZE == 0) { "CipherText must be whole blocks" }
 
-        val cipher = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher()
-        requireFullPadding(cipher, iv, cipherText)
+        val cipher = cipher(key)
+        val end = cipherText.size
+        val before = if (end > BLOCK_SIZE) cipherText.copyOfRange(end - 2 * BLOCK_SIZE, end - BLOCK_SIZE) else iv
+        paddingOf(cipher.decryptBlocks(before, cipherText.copyOfRange(end - BLOCK_SIZE, end)))
         return cipher.decryptWithIv(iv, cipherText)
     }
 
-    private val FULL_PAD = ByteArray(BLOCK_SIZE) { BLOCK_SIZE.toByte() }
+    /** Decrypts whole blocks and keeps their padding, for a ranged read that starts or ends mid-stream. */
+    internal suspend fun decryptBlocks(blocks: ByteArray, key: SecureByteArray, iv: ByteArray): ByteArray =
+        cipher(key.unsafeBytes).decryptBlocks(iv, blocks)
 
-    /**
-     * Apple's provider checks only the last pad byte, so a wrong key got through about 1 time in 256; every
-     * platform checks all of them here. The last block is decrypted raw by giving it a real pad block to strip.
-     */
-    private suspend fun requireFullPadding(cipher: IvCipher, iv: ByteArray, cipherText: ByteArray) {
-        require(cipherText.size % BLOCK_SIZE == 0) { "CipherText must be whole blocks" }
-        val end = cipherText.size
-        val last = cipherText.copyOfRange(end - BLOCK_SIZE, end)
-        val before = if (end > BLOCK_SIZE) cipherText.copyOfRange(end - 2 * BLOCK_SIZE, end - BLOCK_SIZE) else iv
-        val pad = cipher.encryptWithIv(last, FULL_PAD).copyOfRange(0, BLOCK_SIZE)
-        val raw = cipher.decryptWithIv(before, last + pad)
-        val count = raw.last().toInt() and 0xff
-        val valid = count in 1..BLOCK_SIZE && (BLOCK_SIZE - count until BLOCK_SIZE).all { raw[it] == raw.last() }
-        if (!valid) throw IllegalStateException("Bad padding")
+    private suspend fun cipher(key: ByteArray): IvCipher = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher()
+
+    // Web Crypto always unpads: a full pad block encrypted after the last block is what it strips, leaving them raw.
+    private suspend fun IvCipher.decryptBlocks(iv: ByteArray, blocks: ByteArray): ByteArray {
+        require(blocks.size % BLOCK_SIZE == 0) { "Blocks must be whole" }
+        if (blocks.isEmpty()) return blocks
+        val pad = encryptWithIv(blocks.copyOfRange(blocks.size - BLOCK_SIZE, blocks.size), FULL_PAD).copyOfRange(0, BLOCK_SIZE)
+        return decryptWithIv(iv, blocks + pad)
+    }
+
+    // Apple's provider checks only the last pad byte; every platform checks them all here.
+    private fun paddingOf(lastBlock: ByteArray): Int {
+        val pad = lastBlock.last()
+        val count = pad.toInt() and 0xff
+        check(count in 1..BLOCK_SIZE && (BLOCK_SIZE - count until BLOCK_SIZE).all { lastBlock[it] == pad }) { "Bad padding" }
+        return count
     }
 
     // ========================================================================
     // Stream Encryption/Decryption Functions
     // ========================================================================
-
-    private const val BLOCK_SIZE = 16
 
     /**
      * Stream encrypt data with AES-CBC + PKCS7 padding. Accepts a [dataStream] of any chunk
@@ -112,8 +118,7 @@ object AesCbc {
         require(key.isNotEmpty()) { "Key cannot be empty" }
         require(iv.size == BLOCK_SIZE) { "IV must be $BLOCK_SIZE bytes" }
 
-        val aesKey = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key)
-        val cipher = aesKey.cipher()
+        val cipher = cipher(key)
 
         var carry = ByteArray(0)
         var chainIv = iv
@@ -159,7 +164,7 @@ object AesCbc {
         require(key.isNotEmpty()) { "Key cannot be empty" }
         require(iv.size == BLOCK_SIZE) { "IV must be $BLOCK_SIZE bytes" }
 
-        val cipher = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher()
+        val cipher = cipher(key)
         var carry = ByteArray(0)
         var chainIv = iv
 
@@ -169,11 +174,9 @@ object AesCbc {
             // Hold back 1..BLOCK_SIZE bytes: the stream's last block carries the real PKCS7 pad.
             val processSize = ((combined.size - 1) / BLOCK_SIZE) * BLOCK_SIZE
             if (processSize > 0) {
-                val lastBlock = combined.copyOfRange(processSize - BLOCK_SIZE, processSize)
-                // A full pad block encrypted after lastBlock, so the cipher's unpad strips exactly it.
-                val fakePad = cipher.encryptWithIv(lastBlock, FULL_PAD).copyOfRange(0, BLOCK_SIZE)
-                send(cipher.decryptWithIv(chainIv, combined.copyOfRange(0, processSize) + fakePad))
-                chainIv = lastBlock
+                val blocks = combined.copyOfRange(0, processSize)
+                send(cipher.decryptBlocks(chainIv, blocks))
+                chainIv = blocks.copyOfRange(processSize - BLOCK_SIZE, processSize)
                 carry = combined.copyOfRange(processSize, combined.size)
             } else {
                 carry = combined
@@ -181,8 +184,8 @@ object AesCbc {
         }
 
         if (carry.isNotEmpty()) {
-            requireFullPadding(cipher, chainIv, carry)
-            send(cipher.decryptWithIv(chainIv, carry))
+            val last = cipher.decryptBlocks(chainIv, carry)
+            send(last.copyOfRange(0, last.size - paddingOf(last)))
         }
     }
 
