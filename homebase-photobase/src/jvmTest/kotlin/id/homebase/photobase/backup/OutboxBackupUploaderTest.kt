@@ -17,7 +17,7 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.Blake3Hasher
 import id.homebase.api.crypto.plaintextContentHash
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.api.file.JvmFileOperationsProvider
+import id.homebase.api.file.OkioFileOperationsProvider
 import id.homebase.api.file.SourceUnavailableException
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.file.uploadTempDirectory
@@ -77,10 +77,16 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
+import okio.FileSystem
 import org.junit.Assume.assumeTrue
 
 class OutboxBackupUploaderTest {
-    private val jvmFileOps = JvmFileOperationsProvider()
+    private val workDir = File.createTempFile("photobase", "test").let { it.delete(); it.mkdirs(); it }
+
+    // Directories of its own: the app's staging dir is shared with every other test in the JVM.
+    private val jvmFileOps = object : OkioFileOperationsProvider(FileSystem.SYSTEM, File(workDir, "cache").absolutePath) {
+        override fun getOutboxStagingDirectory(): String = File(workDir, "outbox-temp").apply { mkdirs() }.absolutePath
+    }
     private val streamedReads = mutableMapOf<String, Int>()
     private val fileOps: FileOperationsProvider = object : FileOperationsProvider by jvmFileOps {
         override fun readFileAsFlow(path: String, chunkSize: Int): Flow<ByteArray> {
@@ -89,7 +95,6 @@ class OutboxBackupUploaderTest {
         }
     }
     private val db = DatabaseManager({ JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY) })
-    private val workDir = File.createTempFile("photobase", "test").let { it.delete(); it.mkdirs(); it }
     private val writer = CountingWriter()
 
     @AfterTest
