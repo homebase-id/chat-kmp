@@ -24,8 +24,9 @@ step back before planning:
    it, what already happens without the fix.
 2. **List the real options**, usually two to four, including the one the issue prescribes and the
    smallest one (sometimes: do less, or nothing). For each, one line on what it costs and what it gives.
-3. **Weigh the prescribed one.** Does the code back up its reason? Is there one at all? A rule like "once
-   a day", "retry 3 times" or "cache for an hour" with no stated why is a guess someone wrote down.
+3. **Question the fix the issue asks for.** Why that fix? If the issue gives no reason, or the code shows
+   the reason is wrong, it's only a guess. Fixed numbers like "once a day" or "retry 3 times" are often
+   guesses like that.
 
 Then:
 
