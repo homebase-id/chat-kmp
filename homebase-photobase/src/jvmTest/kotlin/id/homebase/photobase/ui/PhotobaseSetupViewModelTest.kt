@@ -79,7 +79,6 @@ class PhotobaseSetupViewModelTest {
 
         val change = triggers.armed.single()
         assertTrue(change.enabled)
-        assertTrue(change.qualityConfirmed)
         assertFalse(change.qualityUnconfirmed)
         assertEquals(change, controller.settings.value)
         assertNotNull(db.outbox.selectByUniqueId(PhotobaseProtocol.BackupPushTagId), "off to on scheduled the push")
@@ -130,9 +129,9 @@ class PhotobaseSetupViewModelTest {
     }
 
     @Test
-    fun continueTurnsBackupOnEvenWhenQualityWasConfirmedBefore() = runTest {
+    fun continueTurnsBackupOnAgainAfterAReinstall() = runTest {
         val controller = backupControllerWithoutRun(db, triggers, backgroundScope)
-        controller.update { it.copy(qualityConfirmed = true, qualityUnconfirmed = true, enabled = false) }
+        controller.update { it.copy(qualityUnconfirmed = true, enabled = false) }
         runCurrent()
         val viewModel = PhotobaseSetupViewModel(permissions, backup = controller)
         val requests = mutableListOf<Unit>()
@@ -148,7 +147,7 @@ class PhotobaseSetupViewModelTest {
     }
 
     @Test
-    fun theBackupSwitchAfterContinueDoesNotAsk() = runTest {
+    fun theBackupSwitchAfterContinueAsksWhenTurnedBackOn() = runTest {
         val (setup, controller) = newInstall()
         setup.onAction(PhotobaseSetupUiAction.QualityConfirmed)
         runCurrent()
@@ -159,7 +158,7 @@ class PhotobaseSetupViewModelTest {
         settings.onAction(BackupSettingsUiAction.SetEnabled(true))
         runCurrent()
 
-        assertTrue(controller.settings.value.enabled)
-        assertNull(settings.uiState.value.confirmQuality)
+        assertFalse(controller.settings.value.enabled)
+        assertNotNull(settings.uiState.value.confirmQuality)
     }
 }

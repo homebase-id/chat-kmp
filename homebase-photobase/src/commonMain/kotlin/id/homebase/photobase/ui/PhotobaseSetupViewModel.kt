@@ -180,11 +180,10 @@ class PhotobaseSetupViewModel(
                 val before = controller.settings.value
                 val turnsOn = !before.enabled
                 Logger.i(tag = TAG) {
-                    "install quality confirmed: turning backup on=$turnsOn (was enabled=${before.enabled}, " +
-                        "qualityConfirmed=${before.qualityConfirmed}, isSurelyOff=${controller.isSurelyOff})"
+                    "install quality confirmed: turning backup on=$turnsOn (was enabled=${before.enabled}, isSurelyOff=${controller.isSurelyOff})"
                 }
                 val write = controller.update(reason = "install Continue") {
-                    it.copy(qualityUnconfirmed = false, qualityConfirmed = true, enabled = true)
+                    it.copy(qualityUnconfirmed = false, enabled = true)
                 }
                 viewModelScope.launch {
                     write.join()
