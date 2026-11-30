@@ -1,6 +1,7 @@
 package id.homebase.core.calling
 
 import id.homebase.api.client.contacts.ContactInfoGateway
+import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.common.OdinId
 import id.homebase.chat.services.calling.CallKitMirror
 import id.homebase.chat.services.calling.CallPictureInPictureTeardown
@@ -43,6 +44,7 @@ fun startAppleCallCoordinator() {
         labelTimeoutMs = RING_TIMEOUT_MS,
     ).start()
     CallBridges.callKitActions = CallKitActionsAdapter(service)
+    CallerNameCache(koin.get<ContactRepository>(), scope).start()
 
     scope.launch { CallKitMirror(service) { CallBridges.callKit }.run() }
     scope.launch { CallPictureInPictureTeardown(service.state) { CallBridges.pictureInPicture }.run() }

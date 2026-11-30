@@ -70,6 +70,18 @@ final class CallKitManager: NSObject, CXProviderDelegate, PKPushRegistryDelegate
         return created
     }
 
+    // MARK: Caller name cache (written by Kotlin CallerNameCache to the App Group container)
+
+    private static func cachedCallerName(for odinId: String) -> String? {
+        let appGroupId = Bundle.main.infoDictionary?["AppGroupIdentifier"] as? String ?? "group.id.homebase.feed"
+        guard let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupId) else { return nil }
+        let cacheURL = containerURL.appendingPathComponent("caller_names.json")
+        guard let data = try? Data(contentsOf: cacheURL),
+              let map = try? JSONSerialization.jsonObject(with: data) as? [String: String]
+        else { return nil }
+        return map[odinId.lowercased()]
+    }
+
     // MARK: PKPushRegistryDelegate
 
     func pushRegistry(_ registry: PKPushRegistry, didUpdate pushCredentials: PKPushCredentials, for type: PKPushType) {
@@ -87,7 +99,9 @@ final class CallKitManager: NSObject, CXProviderDelegate, PKPushRegistryDelegate
         var caller = "Homebase"
         if let json = data["data"]?.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: json) as? [String: Any] {
-            if let sender = obj["senderId"] as? String { caller = sender }
+            if let sender = obj["senderId"] as? String {
+                caller = Self.cachedCallerName(for: sender) ?? sender
+            }
             if let options = obj["options"] as? [String: Any], let tag = options["tagId"] as? String { callId = tag }
         }
 
