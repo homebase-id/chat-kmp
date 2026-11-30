@@ -12,7 +12,6 @@ import id.homebase.api.client.drives.ServerFile
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.upload.TransferUploadStatus
 import id.homebase.api.common.OdinId
-import id.homebase.api.crypto.AesCbc
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.file.FileOperationsProvider
@@ -620,9 +619,6 @@ public class DriveFileProvider(
                 bytes
         }
     }
-
-
-
 
     private suspend fun decryptUsingKeyHeader(
         encryptedBytes: ByteArray,

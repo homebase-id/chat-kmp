@@ -187,8 +187,27 @@ class AesCbcTest {
         val ciphertext = "9bb5f601884fcd6f6e29b23f82cca77aed83e78428f8510691163c71b04ed6f373f71242800250cc3280809060a0b37d".hexToByteArray()
         val iv = ByteArray(16) { (16 + it).toByte() }
 
-        assertContentEquals(ByteArray(32) { (32 + it).toByte() }, AesCbc.decrypt(ciphertext, ByteArray(16) { it.toByte() }, iv))
-        assertFails { AesCbc.decrypt(ciphertext, "1ee0ebf56fabd2a106c4c165c3d74781".hexToByteArray(), iv) }
+        val plaintext = ByteArray(32) { (32 + it).toByte() }
+        val rightKey = ByteArray(16) { it.toByte() }
+        val wrongKey = "1ee0ebf56fabd2a106c4c165c3d74781".hexToByteArray()
+
+        assertContentEquals(plaintext, AesCbc.decrypt(ciphertext, rightKey, iv))
+        assertFails { AesCbc.decrypt(ciphertext, wrongKey, iv) }
+        assertContentEquals(plaintext, AesCbc.streamDecryptWithCbc(flowOf(ciphertext), rightKey, iv).toList().reduce(ByteArray::plus))
+        assertFails { AesCbc.streamDecryptWithCbc(flowOf(ciphertext), wrongKey, iv).toList() }
+    }
+
+    @Test
+    fun aRangeOfBlocksDecryptsFromTheBlockBeforeItAndKeepsItsPadding() = runTest {
+        val key = ByteArrayUtil.getRndByteArray(16)
+        val iv = ByteArrayUtil.getRndByteArray(16)
+        val plaintext = ByteArrayUtil.getRndByteArray(64)
+        val ciphertext = AesCbc.encrypt(plaintext, key, iv)
+        fun range(from: Int, to: Int) = ciphertext.copyOfRange(from, to)
+
+        assertContentEquals(plaintext.copyOfRange(0, 32), AesCbc.decryptBlocks(range(0, 32), SecureByteArray(key), iv))
+        assertContentEquals(plaintext.copyOfRange(16, 48), AesCbc.decryptBlocks(range(16, 48), SecureByteArray(key), range(0, 16)))
+        assertContentEquals(ByteArray(16) { 16 }, AesCbc.decryptBlocks(range(64, 80), SecureByteArray(key), range(48, 64)))
     }
 
     // ========================================================================

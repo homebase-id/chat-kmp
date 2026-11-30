@@ -61,18 +61,18 @@ object AesCbc {
         val cipher = cipher(key)
         val end = cipherText.size
         val before = if (end > BLOCK_SIZE) cipherText.copyOfRange(end - 2 * BLOCK_SIZE, end - BLOCK_SIZE) else iv
-        paddingOf(cipher.decryptBlocks(before, cipherText.copyOfRange(end - BLOCK_SIZE, end)))
+        paddingOf(cipher.decryptRaw(before, cipherText.copyOfRange(end - BLOCK_SIZE, end)))
         return cipher.decryptWithIv(iv, cipherText)
     }
 
     /** Decrypts whole blocks and keeps their padding, for a ranged read that starts or ends mid-stream. */
     internal suspend fun decryptBlocks(blocks: ByteArray, key: SecureByteArray, iv: ByteArray): ByteArray =
-        cipher(key.unsafeBytes).decryptBlocks(iv, blocks)
+        cipher(key.unsafeBytes).decryptRaw(iv, blocks)
 
     private suspend fun cipher(key: ByteArray): IvCipher = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher()
 
     // Web Crypto always unpads: a full pad block encrypted after the last block is what it strips, leaving them raw.
-    private suspend fun IvCipher.decryptBlocks(iv: ByteArray, blocks: ByteArray): ByteArray {
+    private suspend fun IvCipher.decryptRaw(iv: ByteArray, blocks: ByteArray): ByteArray {
         require(blocks.size % BLOCK_SIZE == 0) { "Blocks must be whole" }
         if (blocks.isEmpty()) return blocks
         val pad = encryptWithIv(blocks.copyOfRange(blocks.size - BLOCK_SIZE, blocks.size), FULL_PAD).copyOfRange(0, BLOCK_SIZE)
@@ -175,7 +175,7 @@ object AesCbc {
             val processSize = ((combined.size - 1) / BLOCK_SIZE) * BLOCK_SIZE
             if (processSize > 0) {
                 val blocks = combined.copyOfRange(0, processSize)
-                send(cipher.decryptBlocks(chainIv, blocks))
+                send(cipher.decryptRaw(chainIv, blocks))
                 chainIv = blocks.copyOfRange(processSize - BLOCK_SIZE, processSize)
                 carry = combined.copyOfRange(processSize, combined.size)
             } else {
@@ -184,7 +184,7 @@ object AesCbc {
         }
 
         if (carry.isNotEmpty()) {
-            val last = cipher.decryptBlocks(chainIv, carry)
+            val last = cipher.decryptRaw(chainIv, carry)
             send(last.copyOfRange(0, last.size - paddingOf(last)))
         }
     }

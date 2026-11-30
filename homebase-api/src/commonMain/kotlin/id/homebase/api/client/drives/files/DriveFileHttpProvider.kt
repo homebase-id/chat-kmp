@@ -537,6 +537,7 @@ public class DriveFileHttpProvider(
 
             val key = keyHeader.aesKey
 
+            require(responseBytes.size >= 16) { "An encrypted range holds at least one block" }
             val (iv, blocks) =
                 if (chunkStart == 0) keyHeader.iv to responseBytes
                 else responseBytes.copyOfRange(0, 16) to responseBytes.copyOfRange(16, responseBytes.size)
