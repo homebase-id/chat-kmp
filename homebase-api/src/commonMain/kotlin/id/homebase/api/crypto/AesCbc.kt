@@ -2,6 +2,7 @@ package id.homebase.api.crypto
 
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.AES
+import dev.whyoleg.cryptography.operations.IvCipher
 import id.homebase.api.common.SecureByteArray
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -55,9 +56,27 @@ object AesCbc {
         require(key.isNotEmpty()) { "Key cannot be empty" }
         require(iv.size == 16) { "IV must be 16 bytes" }
 
-        val aesKey = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key)
-        val cipher = aesKey.cipher()
+        val cipher = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher()
+        requireFullPadding(cipher, iv, cipherText)
         return cipher.decryptWithIv(iv, cipherText)
+    }
+
+    private val FULL_PAD = ByteArray(BLOCK_SIZE) { BLOCK_SIZE.toByte() }
+
+    /**
+     * Apple's provider checks only the last pad byte, so a wrong key got through about 1 time in 256; every
+     * platform checks all of them here. The last block is decrypted raw by giving it a real pad block to strip.
+     */
+    private suspend fun requireFullPadding(cipher: IvCipher, iv: ByteArray, cipherText: ByteArray) {
+        require(cipherText.size % BLOCK_SIZE == 0) { "CipherText must be whole blocks" }
+        val end = cipherText.size
+        val last = cipherText.copyOfRange(end - BLOCK_SIZE, end)
+        val before = if (end > BLOCK_SIZE) cipherText.copyOfRange(end - 2 * BLOCK_SIZE, end - BLOCK_SIZE) else iv
+        val pad = cipher.encryptWithIv(last, FULL_PAD).copyOfRange(0, BLOCK_SIZE)
+        val raw = cipher.decryptWithIv(before, last + pad)
+        val count = raw.last().toInt() and 0xff
+        val valid = count in 1..BLOCK_SIZE && (BLOCK_SIZE - count until BLOCK_SIZE).all { raw[it] == raw.last() }
+        if (!valid) throw IllegalStateException("Bad padding")
     }
 
     // ========================================================================
@@ -141,7 +160,6 @@ object AesCbc {
         require(iv.size == BLOCK_SIZE) { "IV must be $BLOCK_SIZE bytes" }
 
         val cipher = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher()
-        val padding = ByteArray(BLOCK_SIZE) { BLOCK_SIZE.toByte() }
         var carry = ByteArray(0)
         var chainIv = iv
 
@@ -153,7 +171,7 @@ object AesCbc {
             if (processSize > 0) {
                 val lastBlock = combined.copyOfRange(processSize - BLOCK_SIZE, processSize)
                 // A full pad block encrypted after lastBlock, so the cipher's unpad strips exactly it.
-                val fakePad = cipher.encryptWithIv(lastBlock, padding).copyOfRange(0, BLOCK_SIZE)
+                val fakePad = cipher.encryptWithIv(lastBlock, FULL_PAD).copyOfRange(0, BLOCK_SIZE)
                 send(cipher.decryptWithIv(chainIv, combined.copyOfRange(0, processSize) + fakePad))
                 chainIv = lastBlock
                 carry = combined.copyOfRange(processSize, combined.size)
@@ -162,7 +180,10 @@ object AesCbc {
             }
         }
 
-        if (carry.isNotEmpty()) send(cipher.decryptWithIv(chainIv, carry))
+        if (carry.isNotEmpty()) {
+            requireFullPadding(cipher, chainIv, carry)
+            send(cipher.decryptWithIv(chainIv, carry))
+        }
     }
 
     /** Stream decrypt data with AES-CBC using SecureByteArray key. */
