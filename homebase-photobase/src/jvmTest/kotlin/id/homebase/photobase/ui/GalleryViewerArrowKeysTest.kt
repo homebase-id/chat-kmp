@@ -20,12 +20,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.PlatformContext
-import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.file.FileOperationsProvider
@@ -33,25 +33,26 @@ import id.homebase.api.file.OkioFileOperationsProvider
 import id.homebase.api.video.VideoPreloadService
 import id.homebase.api.video.VideoPreloader
 import id.homebase.api.video.videoAccess
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respondError
-import io.ktor.http.HttpStatusCode
-import okio.FileSystem
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.photobase.gallery.GalleryLayout
 import id.homebase.photobase.gallery.LibraryDays
 import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.photobase.gallery.galleryItem
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import org.koin.compose.KoinIsolatedContext
-import org.koin.dsl.koinApplication
-import org.koin.dsl.module
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpStatusCode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import okio.FileSystem
+import org.koin.compose.KoinIsolatedContext
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+import org.koin.dsl.onClose
 
 @OptIn(ExperimentalTestApi::class, ExperimentalSharedTransitionApi::class)
 class GalleryViewerArrowKeysTest {
@@ -63,7 +64,7 @@ class GalleryViewerArrowKeysTest {
         modules(module {
             single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
             single { LocalAttachmentContextStore(EventBus(), scope) }
-            single { HttpClient(MockEngine { respondError(HttpStatusCode.NotFound) }) }
+            single { HttpClient(MockEngine { respondError(HttpStatusCode.NotFound) }) } onClose { it?.close() }
             single { CredentialsManager() }
             single<FileOperationsProvider> { OkioFileOperationsProvider(FileSystem.SYSTEM, System.getProperty("java.io.tmpdir")) }
             single { DriveFileProviderCached(get(), get(), get()) }
@@ -83,7 +84,7 @@ class GalleryViewerArrowKeysTest {
     private fun ComposeUiTest.showViewer(
         direction: LayoutDirection = LayoutDirection.Ltr,
         loaded: Map<Int, List<PhotoGalleryItem>> = mapOf(day to photos),
-        layout: GalleryLayout = GalleryLayout(LibraryDays(intArrayOf(day), intArrayOf(photos.size)), newestFirst = true),
+        layout: GalleryLayout = GalleryLayout(LibraryDays(intArrayOf(day), intArrayOf(loaded.getValue(day).size)), newestFirst = true),
     ): () -> Int? {
         val opened = mutableStateOf(loaded.getValue(layout.locate(0).first)[0].fileId)
         val unread = mutableStateOf<Pair<Int, Int>?>(null)
@@ -162,10 +163,7 @@ class GalleryViewerArrowKeysTest {
     @Test
     fun arrowsTurnOnceAPhotoIsNoLongerNearby() = runComposeUiTest {
         val items = listOf(photos[0], video(), video(), photos[1])
-        val shown = showViewer(
-            loaded = mapOf(day to items),
-            layout = GalleryLayout(LibraryDays(intArrayOf(day), intArrayOf(items.size)), newestFirst = true),
-        )
+        val shown = showViewer(loaded = mapOf(day to items))
         repeat(3) { press(Key.DirectionRight) }
         assertEquals(3, shown())
     }
