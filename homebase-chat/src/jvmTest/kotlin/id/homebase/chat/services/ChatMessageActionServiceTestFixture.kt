@@ -1,5 +1,6 @@
 package id.homebase.chat.services
 
+import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.peer.PeerDriveUploadProvider
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.KeyHeader
@@ -204,6 +205,7 @@ class ChatMessageActionServiceTestFixture(
                 databaseManager = dbm,
                 credentialsManager = credentialsManager,
                 peerUploadProvider = PeerDriveUploadProvider(httpClient, credentialsManager, NoopFileOperationsProvider()),
+                fileHttpProvider = DriveFileHttpProvider(httpClient, credentialsManager),
             )
         } else {
             ThrowingOutboxUploader

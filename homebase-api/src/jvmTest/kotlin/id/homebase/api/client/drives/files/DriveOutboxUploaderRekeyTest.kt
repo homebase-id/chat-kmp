@@ -126,6 +126,7 @@ class DriveOutboxUploaderRekeyTest {
         databaseManager = databaseManager,
         credentialsManager = credentialsManager,
         peerUploadProvider = PeerDriveUploadProvider(httpClient, credentialsManager, fileOps),
+        fileHttpProvider = DriveFileHttpProvider(httpClient, credentialsManager),
     )
 
     private suspend fun insertOptimisticRow() {

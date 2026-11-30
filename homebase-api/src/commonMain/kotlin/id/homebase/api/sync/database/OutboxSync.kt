@@ -18,6 +18,7 @@ import id.homebase.api.client.notifications.SchedulePushNotificationRequest
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UpdateLocalAppdataContentOutboxRequest
 import id.homebase.api.client.drives.upload.UpdateLocalMetadataTagsOutboxRequest
+import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.client.drives.upload.hlsScratchDir
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.drives.upload.cleanupHlsScratch
@@ -65,6 +66,7 @@ private fun uploadTypeName(t: Long): String = when (t) {
     DriveOutboxUploader.DeleteFilesByGroupId -> "DeleteFilesByGroupId"
     DriveOutboxUploader.SetReactions -> "SetReactions"
     DriveOutboxUploader.TransformKeyHeaders -> "TransformKeyHeaders"
+    DriveOutboxUploader.TagUntouchedFile -> "TagUntouchedFile"
     else -> "Unknown"
 }
 
@@ -711,7 +713,7 @@ class OutboxSync(
          *  Shown in Message Info as "Attempt N of MAX_ATTEMPTS". */
         public const val MAX_ATTEMPTS: Int = 20
 
-        private val SILENT_UPLOAD_TYPES = setOf(DriveOutboxUploader.TransformKeyHeaders)
+        private val SILENT_UPLOAD_TYPES = setOf(DriveOutboxUploader.TransformKeyHeaders, DriveOutboxUploader.TagUntouchedFile)
 
         // When a 507 carries no Retry-After; the server sends an hour
         private const val STORAGE_FULL_RETRY_SECONDS = 3600L
@@ -994,6 +996,25 @@ class OutboxSync(
         }
         return kickIfEnqueued(result, sendNow)
     }
+
+    /** One row per [uniqueId], the caller's key for it: queued again, it's AlreadyQueued. */
+    public suspend fun tryEnqueue(
+        request: TagUntouchedFileOutboxRequest,
+        uniqueId: Uuid,
+        priority: Long = 100,
+        dependencyUniqueId: Uuid? = null,
+        sendNow: Boolean = true
+    ): EnqueueResult = kickIfEnqueued(
+        tryEnqueue(
+            driveId = request.driveId,
+            uniqueId = uniqueId,
+            dependencyUniqueId = dependencyUniqueId,
+            priority = priority,
+            uploadType = DriveOutboxUploader.TagUntouchedFile,
+            json = OutboxSerializer.serialize(request)
+        ),
+        sendNow,
+    )
 
     public suspend fun tryEnqueue(
         request: ToggleReactionOutboxRequest,

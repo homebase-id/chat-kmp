@@ -48,7 +48,7 @@ class BackgroundSessionUploader(
         try {
             return requests.build(row, uniqueId, exported, transcoding) { spec ->
                 val upload = outbox.prepare(spec) ?: return@build HandOffResult.ChangedUnderUs
-                HandOffResult.Sending(send(bridge, upload, uniqueId))
+                HandOffResult.Sending(send(bridge, upload, uniqueId)).also { outbox.heartIfFavorite(uniqueId, exported.facts) }
             }
         } finally {
             exported.deleteTemporaryParts(fileOps)
