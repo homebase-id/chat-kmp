@@ -8,18 +8,13 @@ import kotlin.test.assertFalse
 
 class PhotobaseSetupStepTest {
     @Test
-    fun aNewInstallConfirmsQualityBeforePhotosOpens() {
-        assertEquals(PhotobaseSetupStep.ConfirmQuality, PhotobaseSetupUiState(installed = true, qualityUnconfirmed = true).step)
-    }
-
-    @Test
-    fun anInstallWithNothingToConfirmOpensPhotos() {
+    fun anInstallOpensPhotos() {
         assertEquals(PhotobaseSetupStep.Installed, PhotobaseSetupUiState(installed = true).step)
     }
 
     @Test
-    fun notInstalledShowsOnboardingEvenWithQualityPending() {
-        assertEquals(PhotobaseSetupStep.Onboarding, PhotobaseSetupUiState(installed = false, qualityUnconfirmed = true).step)
+    fun notInstalledShowsOnboarding() {
+        assertEquals(PhotobaseSetupStep.Onboarding, PhotobaseSetupUiState(installed = false).step)
     }
 
     @Test
@@ -29,21 +24,12 @@ class PhotobaseSetupStepTest {
 
     @Test
     fun theRecheckFindingTheInstallLeavesFinishing() {
-        assertEquals(
-            PhotobaseSetupStep.ConfirmQuality,
-            PhotobaseSetupUiState(installed = true, finishing = true, qualityUnconfirmed = true).step,
-        )
+        assertEquals(PhotobaseSetupStep.Installed, PhotobaseSetupUiState(installed = true, finishing = true).step)
     }
 
     @Test
-    fun settingsSavedBeforeTheFlagExistedNeverAsk() {
-        val saved = """{"enabled":true,"photoQuality":"hd","videoQuality":"standard"}"""
-        assertFalse(OdinSystemSerializer.deserialize<BackupSettings>(saved).qualityUnconfirmed)
-    }
-
-    @Test
-    fun settingsSavedBeforeTheInstallScreenExistedAreAskedByTheBackupSwitch() {
-        val saved = """{"enabled":false,"photoQuality":"original","videoQuality":"hd"}"""
-        assertFalse(OdinSystemSerializer.deserialize<BackupSettings>(saved).qualityConfirmed)
+    fun settingsSavedBeforeTheFlagExistedDoNotTurnBackupOn() {
+        val saved = """{"enabled":false,"photoQuality":"hd","videoQuality":"standard","qualityUnconfirmed":true}"""
+        assertFalse(OdinSystemSerializer.deserialize<BackupSettings>(saved).turnOnAtInstall)
     }
 }

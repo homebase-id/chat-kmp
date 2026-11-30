@@ -3,11 +3,8 @@ package id.homebase.photobase.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
-import id.homebase.api.image.MediaQuality
-import id.homebase.api.image.SendQuality
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.photobase.backup.BackupSettings
 import id.homebase.photobase.backup.PhotoBackupController
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -20,7 +17,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class PhotobaseSetupStep { Checking, Onboarding, Finishing, ConfirmQuality, Installed }
+enum class PhotobaseSetupStep { Checking, Onboarding, Finishing, Installed }
 
 /** [installed]: null until the server has answered. */
 data class PhotobaseSetupUiState(
@@ -29,14 +26,12 @@ data class PhotobaseSetupUiState(
     val checkFailed: Boolean = false,
     /** Away in the owner console, or back and waiting on the recheck: the last verdict is stale. */
     val finishing: Boolean = false,
-    val qualityUnconfirmed: Boolean = false,
-    val quality: SendQuality = BackupSettings().let { SendQuality(it.photoQuality, it.videoQuality) },
 ) {
     val step: PhotobaseSetupStep
         get() = when (installed) {
             null -> PhotobaseSetupStep.Checking
             false -> if (finishing) PhotobaseSetupStep.Finishing else PhotobaseSetupStep.Onboarding
-            true -> if (qualityUnconfirmed) PhotobaseSetupStep.ConfirmQuality else PhotobaseSetupStep.Installed
+            true -> PhotobaseSetupStep.Installed
         }
 }
 
@@ -48,16 +43,13 @@ sealed interface PhotobaseSetupUiAction {
     data object RetryCheck : PhotobaseSetupUiAction
     data object OpenedOwnerConsole : PhotobaseSetupUiAction
     data object FinishingCancelled : PhotobaseSetupUiAction
-    data class SetPhotoQuality(val quality: MediaQuality) : PhotobaseSetupUiAction
-    data class SetVideoQuality(val quality: MediaQuality) : PhotobaseSetupUiAction
-    data object QualityConfirmed : PhotobaseSetupUiAction
     data object LibraryAccessChanged : PhotobaseSetupUiAction
 }
 
 /**
  * Installing Photobase is what creates the Photos drive; the owner console does it, in a browser.
  * [onInstalled] mounts the drive, so the drive sync keeps the gallery's copy of it current.
- * [backup] is null where this device can't back up, and then there are no qualities to confirm.
+ * [backup] is null where this device can't back up.
  */
 class PhotobaseSetupViewModel(
     val extendPermissionViewModel: ExtendPermissionViewModel,
@@ -72,8 +64,7 @@ class PhotobaseSetupViewModel(
     val libraryAccessRequests: Flow<Unit> = _libraryAccessRequests.receiveAsFlow()
 
     private var setupPaused = false
-    // Set from Continue until its write lands: a write queued before it can't bring the screen back.
-    private var confirmSent = false
+    private var turningOn = false
 
     init {
         addCloseable(extendPermissionViewModel)
@@ -87,11 +78,12 @@ class PhotobaseSetupViewModel(
                         setupPaused = false
                         // Not inline, so the gallery doesn't wait on the mount.
                         viewModelScope.launch { onInstalled() }
+                        turnBackupOnAfterInstall()
                     }
                     if (installed == false) {
                         onNotInstalled()
                         backup?.let { controller ->
-                            if (!controller.settings.value.qualityUnconfirmed) controller.update { it.copy(qualityUnconfirmed = true) }
+                            if (!controller.settings.value.turnOnAtInstall) controller.update { it.copy(turnOnAtInstall = true) }
                         }
                     }
                     _uiState.update {
@@ -102,18 +94,6 @@ class PhotobaseSetupViewModel(
                         )
                     }
                 }
-        }
-        backup?.let { controller ->
-            viewModelScope.launch {
-                controller.settings.collect { settings ->
-                    _uiState.update {
-                        it.copy(
-                            qualityUnconfirmed = settings.qualityUnconfirmed && !confirmSent,
-                            quality = SendQuality(settings.photoQuality, settings.videoQuality),
-                        )
-                    }
-                }
-            }
         }
         viewModelScope.launch {
             extendPermissionViewModel.checkFailed.collect { failed ->
@@ -171,29 +151,22 @@ class PhotobaseSetupViewModel(
                 _uiState.update { it.copy(finishing = false) }
             }
             PhotobaseSetupUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
-            is PhotobaseSetupUiAction.SetPhotoQuality -> backup?.update { it.copy(photoQuality = action.quality) }
-            is PhotobaseSetupUiAction.SetVideoQuality -> backup?.update { it.copy(videoQuality = action.quality) }
-            // This screen only follows a fresh Photobase install, and installing it means wanting backup.
-            PhotobaseSetupUiAction.QualityConfirmed -> backup?.takeIf { !confirmSent && _uiState.value.qualityUnconfirmed }?.let { controller ->
-                confirmSent = true
-                _uiState.update { it.copy(qualityUnconfirmed = false) }
-                val before = controller.settings.value
-                val turnsOn = !before.enabled
-                Logger.i(tag = TAG) {
-                    "install quality confirmed: turning backup on=$turnsOn (was enabled=${before.enabled}, " +
-                        "qualityConfirmed=${before.qualityConfirmed}, isSurelyOff=${controller.isSurelyOff})"
-                }
-                val write = controller.update(reason = "install Continue") {
-                    it.copy(qualityUnconfirmed = false, qualityConfirmed = true, enabled = true)
-                }
-                viewModelScope.launch {
-                    write.join()
-                    confirmSent = false
-                    _uiState.update { it.copy(qualityUnconfirmed = controller.settings.value.qualityUnconfirmed) }
-                    if (turnsOn && controller.settings.value.enabled) _libraryAccessRequests.trySend(Unit)
-                }
-            }
             PhotobaseSetupUiAction.LibraryAccessChanged -> backup?.onPermissionChanged()
+        }
+    }
+
+    // Installing Photobase means wanting backup: on at the default qualities, then ask for the library.
+    internal fun turnBackupOnAfterInstall() {
+        val controller = backup ?: return
+        if (turningOn || !controller.settings.value.turnOnAtInstall) return
+        turningOn = true
+        val before = controller.settings.value
+        Logger.i(tag = TAG) { "Photobase installed: turning backup on (was enabled=${before.enabled}, isSurelyOff=${controller.isSurelyOff})" }
+        val write = controller.update(reason = "Photobase install") { it.copy(turnOnAtInstall = false, enabled = true) }
+        viewModelScope.launch {
+            write.join()
+            turningOn = false
+            if (!before.enabled && controller.settings.value.enabled) _libraryAccessRequests.trySend(Unit)
         }
     }
 }
