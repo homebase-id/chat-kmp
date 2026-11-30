@@ -138,6 +138,11 @@ webrtc-kmp has no JVM variant, so Android and Apple share the `webrtcKmpMain` in
 duplicating the engine. Desktop bundles all five webrtc-java natives (also declared in homebase-core because
 desktopApp consumes a repackaged chat jar).
 
+`LiveRelayCallSignaling.send` holds a mutex, so a hangup waits for an in-flight ICE POST and the relay never keeps the
+ICE blob over the hangup (`hangupWaitsForInFlightIceSend`). The desktop engine falls back to webrtc-java's
+`HeadlessAudioDeviceModule` when the host has no sound hardware, and `switchAudio` walks the remaining devices (then
+restarts the previous one) so a failed mic or speaker switch never leaves audio stopped.
+
 Both engines map native callbacks through `PeerEventMapper` (`MediaEventMappingTest` drives it from a fake peer connection
 through real controllers). Both are idempotent on `close()`; the desktop engine serialises native calls with the close lock,
 so a late ICE candidate is dropped instead of reaching a disposed connection. Its `onTrack` takes a separate `remoteLock`
@@ -219,6 +224,8 @@ stays as the safety net. Baseline measured before the pin: source 3840x2160 at 3
 While a call is `Connecting`, `Connected` or `Reconnecting` (`CallPhase.isInCall`) the phone screen stays on
 (`KeepScreenOn`), and `AuthConnectionCoordinator.holdWebSocket("call")` keeps the notify WebSocket open even when the app is
 backgrounded or in PiP, because answer, ICE and hangup ride it.
+A call answered through Telecom (headset button, watch) in a push-started headless Android process still opens that
+socket: `wsHoldAuthResolved` lets a held call override the headless suppression (`WebSocketHoldPolicyTest`).
 
 A video call that is `Connected` or `Reconnecting` goes into a system PiP window when the user leaves the app
 (`CallPictureInPictureEffect`). The window takes the remote video's aspect ratio (`RemoteVideoSize`, clamped to the
@@ -279,6 +286,8 @@ speaker, as a video call starts there. `WebRtcJavaVideoUpgradeTest` runs it on t
   until Koin is up. The relay needs the Apple `.p8` key before VoIP pushes arrive; until then rings arrive as
   time-sensitive alerts. While a call is registered with CallKit, `RTCAudioSession.useManualAudio` is on and audio is
   enabled in the provider's `didActivate` (off in `didDeactivate`); with no CallKit call it is off.
+  A cold PushKit wake can ring before Kotlin runs, so Kotlin keeps an App Group name map (`CallerNameMapBuilder`,
+  odinId to display name) that `CallKitManager.swift` reads to name the ring instead of showing the raw odinId.
   `CXCallUpdate.hasVideo` is set from the offer via `reportVideo`. **Not verified on a device.**
 - **Desktop**: the app is the receiver (socket offers). `DesktopCallRingSink` (driven by `CallRingCoordinator` from
   `CallService.state`, started in `startDesktopCallCoordinator`, so it works with the window minimised) posts the
