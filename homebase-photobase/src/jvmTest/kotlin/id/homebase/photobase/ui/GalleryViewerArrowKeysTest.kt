@@ -24,12 +24,15 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.photobase.gallery.GalleryLayout
 import id.homebase.photobase.gallery.LibraryDays
+import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.photobase.gallery.galleryItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -37,18 +40,28 @@ import kotlin.test.assertEquals
 class GalleryViewerArrowKeysTest {
     private val day = 20_000
     private val photos = List(3) { galleryItem() }
-    private val loaded = mapOf(day to photos)
-    private val layout = GalleryLayout(LibraryDays(intArrayOf(day), intArrayOf(photos.size)), newestFirst = true)
 
+    private val scope = CoroutineScope(SupervisorJob())
     private val koin = koinApplication {
         modules(module {
             single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
-            single { LocalAttachmentContextStore(EventBus(), CoroutineScope(SupervisorJob())) }
+            single { LocalAttachmentContextStore(EventBus(), scope) }
         })
     }
 
-    private fun ComposeUiTest.showViewer(direction: LayoutDirection = LayoutDirection.Ltr): () -> Int {
-        val opened = mutableStateOf(photos[0].fileId)
+    @AfterTest
+    fun tearDown() {
+        koin.close()
+        scope.cancel()
+    }
+
+    private fun ComposeUiTest.showViewer(
+        direction: LayoutDirection = LayoutDirection.Ltr,
+        loaded: Map<Int, List<PhotoGalleryItem>> = mapOf(day to photos),
+        layout: GalleryLayout = GalleryLayout(LibraryDays(intArrayOf(day), intArrayOf(photos.size)), newestFirst = true),
+    ): () -> Int? {
+        val opened = mutableStateOf(loaded.getValue(layout.locate(0).first)[0].fileId)
+        val unread = mutableStateOf<Pair<Int, Int>?>(null)
         setContent {
             KoinIsolatedContext(koin) {
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
@@ -62,7 +75,7 @@ class GalleryViewerArrowKeysTest {
                                     onAction = { if (it is PhotoGalleryUiAction.Open) opened.value = it.item.fileId },
                                     onMoveToBin = null,
                                     heart = null,
-                                    onUnreadPage = {},
+                                    onUnreadPage = { unread.value = it },
                                     sharedTransitionScope = this@SharedTransitionLayout,
                                     animatedVisibilityScope = this@AnimatedVisibility,
                                 )
@@ -73,7 +86,7 @@ class GalleryViewerArrowKeysTest {
             }
         }
         waitForIdle()
-        return { photos.indexOfFirst { it.fileId == opened.value } }
+        return { unread.value?.let { layout.photoOf(it.first, it.second) } ?: layout.photoOf(opened.value, loaded) }
     }
 
     private fun ComposeUiTest.press(key: Key) {
@@ -99,5 +112,16 @@ class GalleryViewerArrowKeysTest {
         assertEquals(1, shown())
         press(Key.DirectionRight)
         assertEquals(0, shown())
+    }
+
+    @Test
+    fun arrowsTurnAcrossDaysNotReadYet() = runComposeUiTest {
+        val days = intArrayOf(40, 30, 20, 10)
+        val shown = showViewer(
+            loaded = mapOf(40 to photos.take(1)),
+            layout = GalleryLayout(LibraryDays(days, IntArray(days.size) { 1 }), newestFirst = true),
+        )
+        repeat(3) { press(Key.DirectionRight) }
+        assertEquals(3, shown())
     }
 }
