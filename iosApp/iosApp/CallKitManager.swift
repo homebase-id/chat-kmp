@@ -87,7 +87,7 @@ final class CallKitManager: NSObject, CXProviderDelegate, PKPushRegistryDelegate
         var caller = "Homebase"
         if let json = data["data"]?.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: json) as? [String: Any] {
-            if let sender = obj["senderId"] as? String { caller = sender }
+            if let sender = obj["senderId"] as? String { caller = Self.knownName(for: sender) ?? sender }
             if let options = obj["options"] as? [String: Any], let tag = options["tagId"] as? String { callId = tag }
         }
 
@@ -105,6 +105,13 @@ final class CallKitManager: NSObject, CXProviderDelegate, PKPushRegistryDelegate
         let routed = PushInterceptors.shared.tryHandle(data: data)
         PushChainLoggingKt.logPushChain(hop: "voip-routed", detail: "call=\(callId) routed=\(routed)")
         if !routed && !alreadyKnown { endUnrouted(callId) }
+    }
+
+    // Written by Kotlin's mirrorCallerNames; a cold PushKit wake has not loaded contacts yet when CallKit must be told the name.
+    private static func knownName(for odinId: String) -> String? {
+        let group = Bundle.main.infoDictionary?["AppGroupIdentifier"] as? String ?? "group.id.homebase.feed"
+        let names = UserDefaults(suiteName: group)?.dictionary(forKey: "call_caller_names") as? [String: String]
+        return names?[odinId.trimmingCharacters(in: .whitespaces).lowercased()]
     }
 
     // A VoIP push must be reported to CallKit, but one nothing will handle (not a call, or the handler is not set yet) must not keep ringing.
