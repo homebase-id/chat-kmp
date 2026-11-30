@@ -233,6 +233,20 @@ class WebRtcJavaCallEngineTest {
     }
 
     @Test
+    fun aFailedSwitchWithNoDefaultDeviceResumesAudioOnTheCurrentDevice() = nativeTest {
+        val engine = withFakeAudio(emptyList())
+        try {
+            var resumed = false
+            assertFailsWith<IllegalStateException> {
+                engine.switchAudio(FakeAudio("missing"), previous = null, remember = {}, resume = { resumed = true }) { error("refused") }
+            }
+            assertTrue(resumed, "audio restarted on the current device")
+        } finally {
+            engine.close()
+        }
+    }
+
+    @Test
     fun switchingMicAndSpeakerOnAConnectedCallKeepsItConnectedWithTheTrackEnabled() = nativeTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val engines = mutableListOf<WebRtcJavaCallEngine>()

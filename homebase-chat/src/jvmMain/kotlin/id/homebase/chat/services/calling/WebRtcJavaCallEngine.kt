@@ -279,10 +279,10 @@ class WebRtcJavaCallEngine(
         val native = nativeDevices[device.kind to device.id] ?: error("${device.name} is no longer present")
         // Before the first pick the call is still on the system default, so that is what a failed switch restores.
         when (device.kind) {
-            MediaDeviceKind.Mic -> switchAudio(native as AudioDevice, activeMic ?: runCatching { hostDevices?.defaultMic() }.getOrNull(), { activeMic = it }) {
+            MediaDeviceKind.Mic -> switchAudio(native as AudioDevice, activeMic ?: runCatching { hostDevices?.defaultMic() }.getOrNull(), { activeMic = it }, resume = { adm.initRecording(); adm.startRecording() }) {
                 adm.stopRecording(); adm.setRecordingDevice(it); adm.initRecording(); adm.startRecording()
             }
-            MediaDeviceKind.Speaker -> switchAudio(native as AudioDevice, activeSpeaker ?: runCatching { hostDevices?.defaultSpeaker() }.getOrNull(), { activeSpeaker = it }) {
+            MediaDeviceKind.Speaker -> switchAudio(native as AudioDevice, activeSpeaker ?: runCatching { hostDevices?.defaultSpeaker() }.getOrNull(), { activeSpeaker = it }, resume = { adm.initPlayout(); adm.startPlayout() }) {
                 adm.stopPlayout(); adm.setPlayoutDevice(it); adm.initPlayout(); adm.startPlayout()
             }
             MediaDeviceKind.Camera -> switchCaptureDevice(native as VideoDevice)
@@ -293,12 +293,18 @@ class WebRtcJavaCallEngine(
     private var activeSpeaker: AudioDevice? = null
 
     // The native ADM throws java.lang.Error (not Exception) when a device refuses to start, e.g. a Continuity mic.
-    private fun switchAudio(target: AudioDevice, previous: AudioDevice?, remember: (AudioDevice) -> Unit, start: (AudioDevice) -> Unit) {
+    // With no known previous device (no system default either), [resume] restarts audio on whatever the module still has selected.
+    internal fun switchAudio(target: AudioDevice, previous: AudioDevice?, remember: (AudioDevice) -> Unit, resume: () -> Unit, start: (AudioDevice) -> Unit) {
         try {
             start(target)
             remember(target)
         } catch (e: Throwable) {
-            if (previous != null) runCatching { start(previous) }
+            if (previous != null) {
+                runCatching { start(previous) }
+            } else {
+                Logger.w(tag = "WebRtcJava") { "${target.name} failed and there is no default device; keeping the current device active" }
+                runCatching { resume() }
+            }
             throw IllegalStateException("${target.name} could not be started: ${e.message}", e)
         }
     }
