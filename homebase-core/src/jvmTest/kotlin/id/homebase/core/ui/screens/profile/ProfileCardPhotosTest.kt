@@ -42,9 +42,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.buildJsonObject
@@ -63,11 +64,17 @@ class ProfileCardPhotosTest {
     private val family = CardAudience.Circle(FAMILY_CIRCLE_ID, "Family")
     private val friends = CardAudience.Circle(FRIENDS_CIRCLE_ID, "Friends")
 
+    // One thread, as in the app: an unconfined Main let a stale card render race a fresh one across threads.
+    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+
     @BeforeTest
-    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    fun setUp() = Dispatchers.setMain(main)
 
     @AfterTest
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        Dispatchers.resetMain()
+        main.close()
+    }
 
     private fun png(): ByteArray = ByteArrayOutputStream().also {
         ImageIO.write(BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB), "png", it)
