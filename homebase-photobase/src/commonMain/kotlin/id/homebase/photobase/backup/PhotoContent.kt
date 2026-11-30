@@ -1,8 +1,9 @@
 package id.homebase.photobase.backup
 
 import id.homebase.api.image.ImageMetadata
-import id.homebase.api.media.VideoMetadata
+import id.homebase.api.media.VideoCaptureMetadata
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.UtcOffset
 import kotlinx.datetime.toInstant
 import kotlinx.serialization.Serializable
 
@@ -31,28 +32,45 @@ data class PhotoContent(
         // 2: written with every field above, so one that is absent wasn't in the file or the library.
         const val CURRENT_VERSION = 2
 
-        fun of(photo: ImageMetadata?, facts: LibraryFacts) = PhotoContent(
-            latitude = photo?.latitude,
-            longitude = photo?.longitude,
-            altitude = photo?.altitudeMeters,
-            utcOffsetSeconds = photo?.captureUtcOffset?.totalSeconds,
-            cameraMake = photo?.cameraMake,
-            cameraModel = photo?.cameraModel,
-            lensModel = photo?.lensModel,
-        ).with(facts)
+        fun of(photo: ImageMetadata?, facts: LibraryFacts) = of(
+            photo?.latitude, photo?.longitude, photo?.altitudeMeters, photo?.captureUtcOffset,
+            photo?.cameraMake, photo?.cameraModel, photo?.lensModel, facts,
+        )
 
-        fun of(video: VideoMetadata?, facts: LibraryFacts) = PhotoContent(
-            latitude = video?.location?.latitude,
-            longitude = video?.location?.longitude,
-            altitude = video?.location?.altitude,
-            utcOffsetSeconds = video?.captureUtcOffset?.totalSeconds,
-            cameraMake = video?.cameraMake,
-            cameraModel = video?.cameraModel,
-        ).with(facts)
+        fun of(video: VideoCaptureMetadata?, facts: LibraryFacts) = of(
+            video?.location?.latitude, video?.location?.longitude, video?.location?.altitude, video?.captureUtcOffset,
+            video?.cameraMake, video?.cameraModel, lens = null, facts,
+        )
 
-        private fun PhotoContent.with(facts: LibraryFacts) =
-            copy(folder = facts.folder, kinds = facts.kinds.sorted().ifEmpty { null }, favorite = facts.favorite)
+        private fun of(
+            latitude: Double?, longitude: Double?, altitude: Double?, offset: UtcOffset?,
+            make: String?, model: String?, lens: String?, facts: LibraryFacts,
+        ) = PhotoContent(
+            latitude = latitude,
+            longitude = longitude,
+            altitude = altitude,
+            utcOffsetSeconds = offset?.totalSeconds,
+            cameraMake = make,
+            cameraModel = model,
+            lensModel = lens,
+            folder = facts.folder,
+            kinds = facts.kinds.sorted().ifEmpty { null },
+            favorite = facts.favorite,
+        )
     }
+}
+
+/** The library's own kinds of photo and video, named the same on every platform. */
+object PhotoKinds {
+    const val SCREENSHOT = "screenshot"
+    const val PANORAMA = "panorama"
+    /** iOS's depth effect. */
+    const val PORTRAIT = "portrait"
+    const val BURST = "burst"
+    /** iOS's high frame rate. */
+    const val SLOW_MOTION = "slowMotion"
+    const val TIMELAPSE = "timelapse"
+    const val CINEMATIC = "cinematic"
 }
 
 /** EXIF wall-clock without an offset is read in the phone's zone, the same guess the camera made. */

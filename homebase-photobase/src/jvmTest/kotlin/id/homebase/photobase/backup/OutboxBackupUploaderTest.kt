@@ -470,7 +470,7 @@ class OutboxBackupUploaderTest {
         val (row, uniqueId) = rowFor("a", BackupMediaType.Image, bytes)
         val uploader = backgroundScope.uploader(
             listOf(ExportedPart(ExportedPartRole.Primary, file("p.jpg", bytes), "image/jpeg", false)),
-            facts = LibraryFacts(folder = "Screenshots", kinds = setOf(PhotoKinds.SCREENSHOT, PhotoKinds.HDR), favorite = true),
+            facts = LibraryFacts(folder = "Screenshots", kinds = setOf(PhotoKinds.SCREENSHOT, PhotoKinds.PANORAMA), favorite = true),
         )
 
         assertEquals(HandOffResult.Queued, uploader.handOff(row, uniqueId))
@@ -481,7 +481,7 @@ class OutboxBackupUploaderTest {
             cameraModel = "iPhone 15 Pro",
             lensModel = "iPhone 15 Pro front camera 2.69mm f/1.9",
             folder = "Screenshots",
-            kinds = listOf(PhotoKinds.HDR, PhotoKinds.SCREENSHOT),
+            kinds = listOf(PhotoKinds.PANORAMA, PhotoKinds.SCREENSHOT),
             favorite = true,
         )
         assertEquals(expected, queuedRequest(uniqueId).second.photoContent())
@@ -550,10 +550,7 @@ class OutboxBackupUploaderTest {
         val exifAt = 8 + 2 + 12 * 3 + 4 + ifd0.sumOf { it.value.size }
         ifd(8, ifd0 + Entry(0x8769, 4, 1, ByteBuffer.allocate(4).putInt(exifAt).array()))
         val end = ifd(exifAt, listOf(ascii(0x9003, "2024:03:15 09:30:45"), ascii(0x9011, offset), ascii(0xA434, lens)))
-        val app1 = "Exif\u0000\u0000".encodeToByteArray() + tiff.array().copyOf(end)
-        val plain = jpeg(400, 300)
-        val length = ByteBuffer.allocate(2).putShort((app1.size + 2).toShort()).array()
-        return plain.copyOf(2) + byteArrayOf(0xFF.toByte(), 0xE1.toByte()) + length + app1 + plain.copyOfRange(2, plain.size)
+        return withApp1(jpeg(400, 300), "Exif\u0000\u0000".encodeToByteArray() + tiff.array().copyOf(end))
     }
 
     private fun jpeg(width: Int, height: Int): ByteArray {

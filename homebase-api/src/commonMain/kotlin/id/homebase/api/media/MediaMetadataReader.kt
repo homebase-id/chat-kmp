@@ -25,13 +25,13 @@ class MediaMetadataReader(private val fileOps: FileOperationsProvider) {
 
     suspend fun image(path: String): ImageMetadata? = softly("image metadata of $path") { readImageMetadata(path, fileOps) }
 
-    suspend fun video(path: String): VideoMetadata? = softly("video metadata of $path") { readMoov(fileOps, path)?.let(::metadataInMoov) }
+    suspend fun video(path: String): VideoCaptureMetadata? = softly("video metadata of $path") { readMoov(fileOps, path)?.let(::metadataInMoov) }
 
     suspend fun videoLocation(path: String): MediaLocation? = video(path)?.location
 }
 
 /** What a video's container says; Android's cameras write no offset, and make and model only on some phones. */
-data class VideoMetadata(
+data class VideoCaptureMetadata(
     val location: MediaLocation? = null,
     val captureUtcOffset: UtcOffset? = null,
     val cameraMake: String? = null,

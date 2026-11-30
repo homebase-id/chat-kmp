@@ -120,7 +120,7 @@ class MediaMetadataReaderTest {
             "com.apple.quicktime.location.ISO6709" to "+55.6761+012.5683/",
         )
         val metadata = assertNotNull(MediaMetadataReader(files(video(moov))).video("/v.mp4"))
-        assertEquals(VideoMetadata(MediaLocation(55.6761, 12.5683), UtcOffset(hours = 5, minutes = 30), "Apple", "iPhone 15 Pro"), metadata)
+        assertEquals(VideoCaptureMetadata(MediaLocation(55.6761, 12.5683), UtcOffset(hours = 5, minutes = 30), "Apple", "iPhone 15 Pro"), metadata)
     }
 
     @Test
@@ -136,7 +136,7 @@ class MediaMetadataReaderTest {
     fun anAndroidVideosCameraIsReadFromItsKeys() = runTest {
         val moov = keyedMoov("com.android.version" to "14", "com.android.manufacturer" to "Google", "com.android.model" to "Pixel 5")
         val metadata = assertNotNull(MediaMetadataReader(files(video(moov))).video("/v.mp4"))
-        assertEquals(VideoMetadata(cameraMake = "Google", cameraModel = "Pixel 5"), metadata)
+        assertEquals(VideoCaptureMetadata(cameraMake = "Google", cameraModel = "Pixel 5"), metadata)
     }
 
     // AVAssetWriter's MP4: 3GPP loci, the bytes it wrote for 59.9139, 10.7522.

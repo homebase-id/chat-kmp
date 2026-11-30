@@ -23,7 +23,6 @@ import platform.Photos.PHAssetCollectionSubtypeAlbumCloudShared
 import platform.Photos.PHAssetCollectionSubtypeAny
 import platform.Photos.PHAssetCollectionTypeAlbum
 import platform.Photos.PHAssetMediaSubtypePhotoDepthEffect
-import platform.Photos.PHAssetMediaSubtypePhotoHDR
 import platform.Photos.PHAssetMediaSubtypePhotoLive
 import platform.Photos.PHAssetMediaSubtypePhotoPanorama
 import platform.Photos.PHAssetMediaSubtypePhotoScreenshot
@@ -205,7 +204,6 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         val SUBTYPE_KINDS = listOf(
             PHAssetMediaSubtypePhotoScreenshot to PhotoKinds.SCREENSHOT,
             PHAssetMediaSubtypePhotoPanorama to PhotoKinds.PANORAMA,
-            PHAssetMediaSubtypePhotoHDR to PhotoKinds.HDR,
             PHAssetMediaSubtypePhotoDepthEffect to PhotoKinds.PORTRAIT,
             PHAssetMediaSubtypeVideoHighFrameRate to PhotoKinds.SLOW_MOTION,
             PHAssetMediaSubtypeVideoTimelapse to PhotoKinds.TIMELAPSE,

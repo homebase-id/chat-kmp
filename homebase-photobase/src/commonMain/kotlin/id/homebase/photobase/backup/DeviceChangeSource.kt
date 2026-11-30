@@ -53,23 +53,8 @@ data class ExportedAsset(
     val facts: LibraryFacts = LibraryFacts(),
 )
 
-/**
- * What the phone's library knows of an asset and its file doesn't, read at export. Null or empty where the platform
- * has no such fact: [folder] is Android's, most [kinds] are iOS's, [favorite] needs Android 11.
- */
+/** What the phone's library knows of an asset and its file doesn't; see [DeviceChangeSource.export]. */
 data class LibraryFacts(val folder: String? = null, val kinds: Set<String> = emptySet(), val favorite: Boolean? = null)
-
-/** The library's own kinds of photo and video, named the same on every platform. */
-object PhotoKinds {
-    const val SCREENSHOT = "screenshot"
-    const val PANORAMA = "panorama"
-    const val HDR = "hdr"
-    const val PORTRAIT = "portrait"
-    const val BURST = "burst"
-    const val SLOW_MOTION = "slowMotion"
-    const val TIMELAPSE = "timelapse"
-    const val CINEMATIC = "cinematic"
-}
 
 /** In a run's context when its window is too short to download from cloud storage. */
 object NoCloudDownloads : CoroutineContext.Element, CoroutineContext.Key<NoCloudDownloads> {
@@ -104,6 +89,9 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no
  *   location or metadata removed. An asset that no longer exists throws
  *   [AssetPermanentlyUnavailableException]. A Live Photo returns the still first, then the video.
+ * - [export] also returns the library's [LibraryFacts], null or empty where the platform has no such fact: the
+ *   folder is Android's; [PhotoKinds] are iOS's media subtypes and burst, and on Android a screenshot is a file
+ *   in the `Screenshots` folder; the favourite mark is iOS's and Android 11's.
  * - Under [NoCloudDownloads], [export] doesn't download: an asset it can't read from the device throws
  *   [AssetNotOnDeviceException]. A platform that never downloads has nothing to do for this.
  */

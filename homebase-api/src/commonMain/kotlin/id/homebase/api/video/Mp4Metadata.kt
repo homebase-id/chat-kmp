@@ -1,39 +1,36 @@
 package id.homebase.api.video
 
 import id.homebase.api.image.fourCc
+import id.homebase.api.image.parseExifUtcOffset
 import id.homebase.api.image.readU16
 import id.homebase.api.image.readU32
 import id.homebase.api.media.MediaLocation
-import id.homebase.api.media.VideoMetadata
-import kotlinx.datetime.UtcOffset
+import id.homebase.api.media.VideoCaptureMetadata
 
 private const val APPLE_LOCATION_KEY = "com.apple.quicktime.location.ISO6709"
 private const val APPLE_CREATION_DATE_KEY = "com.apple.quicktime.creationdate"
-private val MAKE_KEYS = listOf("com.apple.quicktime.make", "com.android.manufacturer")
-private val MODEL_KEYS = listOf("com.apple.quicktime.model", "com.android.model")
-private val TRAILING_OFFSET = Regex("""([+-])(\d{2}):?(\d{2})$""")
+private const val APPLE_MAKE_KEY = "com.apple.quicktime.make"
+private const val APPLE_MODEL_KEY = "com.apple.quicktime.model"
+private const val ANDROID_MAKE_KEY = "com.android.manufacturer"
+private const val ANDROID_MODEL_KEY = "com.android.model"
+private val TRAILING_OFFSET = Regex("""T.*(Z|[+-]\d{2}:?\d{2})$""")
 
 /** What a `moov` box's bytes, its header excluded, say about where, when and with what the video was recorded. */
-internal fun metadataInMoov(moov: ByteArray): VideoMetadata {
+internal fun metadataInMoov(moov: ByteArray): VideoCaptureMetadata {
     val top = mp4Boxes(moov, 0, moov.size)
     val keyed = top.firstOrNull { it.type == "meta" }?.let { metadataKeys(moov, it) }.orEmpty()
-    return VideoMetadata(
+    return VideoCaptureMetadata(
         location = keyed[APPLE_LOCATION_KEY]?.let(MediaLocation::parse) ?: udtaLocation(moov, top),
-        captureUtcOffset = keyed[APPLE_CREATION_DATE_KEY]?.let(::isoUtcOffset),
-        cameraMake = MAKE_KEYS.firstNotNullOfOrNull { keyed[it]?.trim()?.takeIf(String::isNotEmpty) },
-        cameraModel = MODEL_KEYS.firstNotNullOfOrNull { keyed[it]?.trim()?.takeIf(String::isNotEmpty) },
+        captureUtcOffset = keyed[APPLE_CREATION_DATE_KEY]?.let(::trailingOffset),
+        cameraMake = keyed[APPLE_MAKE_KEY] ?: keyed[ANDROID_MAKE_KEY],
+        cameraModel = keyed[APPLE_MODEL_KEY] ?: keyed[ANDROID_MODEL_KEY],
     )
 }
 
-// The offset ending an ISO 8601 time, as Apple writes it: "2024-03-15T09:30:45+0100", or "Z".
-private fun isoUtcOffset(time: String): UtcOffset? {
-    val t = time.trim()
-    if (t.endsWith('Z')) return UtcOffset.ZERO
-    val match = TRAILING_OFFSET.find(t.substringAfter('T', "")) ?: return null
-    val (sign, hours, minutes) = match.destructured
-    val seconds = (hours.toInt() * 3600 + minutes.toInt() * 60) * (if (sign == "-") -1 else 1)
-    return runCatching { UtcOffset(seconds = seconds) }.getOrNull()
-}
+// Apple writes "2024-03-15T09:30:45+0100"; EXIF's parser wants the colon.
+private fun trailingOffset(time: String) = TRAILING_OFFSET.find(time)?.groupValues?.get(1)
+    ?.let { if (it.length == 5) "${it.take(3)}:${it.drop(3)}" else it }
+    ?.let(::parseExifUtcOffset)
 
 private fun udtaLocation(moov: ByteArray, top: List<Mp4Box>): MediaLocation? {
     val udta = top.firstOrNull { it.type == "udta" } ?: return null
@@ -90,7 +87,7 @@ private fun metadataKeys(b: ByteArray, meta: Mp4Box): Map<String, String>? {
         val data = mp4Boxes(b, item.start, item.end).firstOrNull { it.type == "data" } ?: continue
         // A 4-byte type, 1 for UTF-8, and a 4-byte locale, then the value.
         if (data.start + 8 > data.end || readU32(b, data.start, little = false) and 0xFFFFFF != 1) continue
-        values[name] = b.decodeToString(data.start + 8, data.end)
+        b.decodeToString(data.start + 8, data.end).trim().takeIf { it.isNotEmpty() }?.let { values[name] = it }
     }
     return values
 }

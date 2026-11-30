@@ -62,7 +62,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
             if (withFavorites) MediaStore.MediaColumns.IS_FAVORITE else null,
         ).toTypedArray()
-        val (contentType, name, facts) = resolver.query(uri, projection, null, null, null)?.use { cursor ->
+        resolver.query(uri, projection, null, null, null)?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null
             val folder = cursor.getString(2)?.takeIf { it.isNotBlank() }
             val facts = LibraryFacts(
@@ -70,9 +70,9 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
                 kinds = if (folder == SCREENSHOTS_FOLDER) setOf(PhotoKinds.SCREENSHOT) else emptySet(),
                 favorite = if (withFavorites) cursor.getInt(3) == 1 else null,
             )
-            Triple(cursor.getString(0).orEmpty(), cursor.getString(1).orEmpty(), facts)
+            val primary = ExportedPart(ExportedPartRole.Primary, originalUri(uri).toString(), cursor.getString(0).orEmpty(), isTemporary = false)
+            ExportedAsset(listOf(primary), cursor.getString(1).orEmpty(), facts = facts)
         } ?: throw AssetPermanentlyUnavailableException("asset gone")
-        ExportedAsset(listOf(ExportedPart(ExportedPartRole.Primary, originalUri(uri).toString(), contentType, isTemporary = false)), name, facts = facts)
     }
 
     override suspend fun albums(): List<DeviceAlbum> = withContext(Dispatchers.IO) {
