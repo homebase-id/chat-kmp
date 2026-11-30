@@ -31,6 +31,7 @@ import id.homebase.core.util.showHtmlOverlay
 import id.homebase.resources.MR
 import id.homebase.resources.video_error_generic
 import id.homebase.resources.video_web_large_playback_unsupported
+import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -128,9 +129,9 @@ actual fun VideoPlayerSurface(
                     onProgress(1f)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            // Localized message for the UI; also raised to the caller, whose
-            // thumbnail overlay would hide our own centred Text (#959).
             state = WebVps.Error(genericPlaybackError)
             onError(genericPlaybackError)
             onProgress(1f)
