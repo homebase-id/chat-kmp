@@ -47,7 +47,6 @@ class GalleryViewerArrowKeysTest {
         })
     }
 
-    /** The viewer on the first photo, opening each photo it settles on as the view model would. */
     private fun ComposeUiTest.showViewer(direction: LayoutDirection = LayoutDirection.Ltr): () -> Int {
         val opened = mutableStateOf(photos[0].fileId)
         setContent {
