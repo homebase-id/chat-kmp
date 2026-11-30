@@ -450,6 +450,7 @@ internal fun FeedTimelineList(
                         ?.takeIf { OdinId.isValid(it) }
                         ?.let { displayNames[OdinId(it)]?.takeIf { n -> n.isNotBlank() } },
                     isOwnPost = isOwnPost,
+                    selfOdinId = selfOdinId,
                     onEditPost = null,
                     onDeletePost = { onDeletePost(post) },
                     onReportPost = { onReportPost(post) },
