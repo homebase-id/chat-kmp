@@ -34,10 +34,12 @@ class IosBackupDeviceProbe : BackupDeviceProbe {
 
     override suspend fun state(): DeviceState {
         val (hasNetwork, isUnmetered) = networkPath()
-        val device = UIDevice.currentDevice
-        device.batteryMonitoringEnabled = true
-        val batteryState = device.batteryState
-        val level = device.batteryLevel
+        // UIDevice is main-thread only.
+        val (batteryState, level) = withContext(Dispatchers.Main) {
+            val device = UIDevice.currentDevice
+            device.batteryMonitoringEnabled = true
+            device.batteryState to device.batteryLevel
+        }
         return DeviceState(
             hasNetwork = hasNetwork,
             isUnmetered = isUnmetered,
@@ -56,6 +58,8 @@ class IosBackupDeviceProbe : BackupDeviceProbe {
         return (values?.get(NSURLVolumeAvailableCapacityForImportantUsageKey) as? NSNumber)?.longLongValue
     }
 
+    override suspend fun isUnmetered(): Boolean = networkPath().second
+
     override fun libraryAccess(): LibraryAccess = when (PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite)) {
         PHAuthorizationStatusAuthorized -> LibraryAccess.Full
         PHAuthorizationStatusLimited -> LibraryAccess.Limited
@@ -73,7 +77,8 @@ class IosBackupDeviceProbe : BackupDeviceProbe {
         nw_path_monitor_set_update_handler(monitor) { path ->
             nw_path_monitor_cancel(monitor)
             if (continuation.isActive) {
-                continuation.resume((nw_path_get_status(path) == nw_path_status_satisfied) to !nw_path_is_expensive(path))
+                val satisfied = nw_path_get_status(path) == nw_path_status_satisfied
+                continuation.resume(satisfied to (satisfied && !nw_path_is_expensive(path)))
             }
         }
         continuation.invokeOnCancellation { nw_path_monitor_cancel(monitor) }
