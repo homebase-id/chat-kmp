@@ -39,7 +39,6 @@ class FeedPostSenderService(
 
     companion object {
         private const val TAG = "FeedPostSenderService"
-        private const val MAX_EMBEDDED_PAYLOADS = 6
     }
 
     suspend fun createPost(
@@ -68,7 +67,7 @@ class FeedPostSenderService(
         ) { index, _ -> FeedProtocol.mediaPayloadKey(index) }
 
         val cappedEmbed = embeddedPost?.let { ep ->
-            ep.copy(payloads = ep.payloads?.take(MAX_EMBEDDED_PAYLOADS))
+            ep.copy(payloads = ep.payloads?.take(FeedProtocol.MaxEmbeddedPayloads))
         }
 
         val (descriptor, overflowText) = buildDescriptor(

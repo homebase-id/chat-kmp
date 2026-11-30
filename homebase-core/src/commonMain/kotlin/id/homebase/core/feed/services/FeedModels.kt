@@ -249,7 +249,7 @@ fun FeedPostItem.toEmbeddedPostJson(): String {
     val thumbJson = previewThumbnail?.let {
         OdinSystemSerializer.json.encodeToJsonElement(EmbeddedThumb.serializer(), it)
     }
-    val permalink = author?.let { "https://${it.domainName}/posts/$slug" }
+    val permalink = author?.let { "https://${it.domainName}/posts/$channelId/$slug" }
     val embedded = EmbeddedPost(
         authorOdinId = author?.domainName,
         caption = caption.ifBlank { null },
@@ -259,7 +259,7 @@ fun FeedPostItem.toEmbeddedPostJson(): String {
         globalTransitId = globalTransitId?.toString(),
         permalink = permalink,
         userDate = userDateMs.takeIf { it > 0L },
-        payloads = payloads.ifEmpty { null },
+        payloads = payloads.take(FeedProtocol.MaxEmbeddedPayloads).ifEmpty { null },
         previewThumbnail = thumbJson,
     )
     return OdinSystemSerializer.json.encodeToString(EmbeddedPost.serializer(), embedded)
