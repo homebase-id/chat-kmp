@@ -29,12 +29,8 @@ data class PhotoContent(
     val kinds: List<String>? = null,
     /** In the phone's library when it was backed up. */
     val favorite: Boolean? = null,
-    /**
-     * When userDate was set by hand, which then wins over the original's EXIF time; [offsetSeconds] is the zone it was
-     * set in.
-     */
+    /** When userDate was set by hand, which then wins over the original's EXIF time; [utcOffsetSeconds] is then its zone. */
     val timeSetAtMs: Long? = null,
-    val offsetSeconds: Int? = null,
     /** The place was set by hand: the original's GPS details no longer describe it. */
     val placeByHand: Boolean? = null,
 ) {

@@ -253,11 +253,12 @@ private fun PhotoInfoUiState.with(facts: HeaderFacts) = copy(
 
 internal fun PhotoGalleryItem.headerFacts(): HeaderFacts {
     val content = photoContent()
+    val timeByHand = content?.timeSetAtMs != null
     return HeaderFacts(
         capturedAtMs = capturedAtMs,
-        timeByHand = content?.timeSetAtMs != null,
+        timeByHand = timeByHand,
         // A header from another app version can hold anything; UtcOffset throws outside ±18 h.
-        offsetByHand = content?.offsetSeconds?.takeIf { it in -MAX_OFFSET..MAX_OFFSET }?.let { UtcOffset(seconds = it) },
+        offsetByHand = content?.utcOffsetSeconds?.takeIf { timeByHand && it in -MAX_OFFSET..MAX_OFFSET }?.let { UtcOffset(seconds = it) },
         location = content?.location,
         placeByHand = content?.placeByHand == true,
     )

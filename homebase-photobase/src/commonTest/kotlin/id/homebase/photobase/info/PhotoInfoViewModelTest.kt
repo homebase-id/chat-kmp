@@ -175,9 +175,20 @@ class PhotoInfoViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val viewModel = PhotoInfoViewModel(Reader(camera = { null }, place = { null }))
 
-        viewModel.show(item("""{"v":1,"timeSetAtMs":1,"offsetSeconds":32400}"""))
+        viewModel.show(item("""{"v":1,"timeSetAtMs":1,"utcOffsetSeconds":32400}"""))
 
         assertEquals(UtcOffset(hours = 9), viewModel.uiState.value.offsetByHand)
+    }
+
+    @Test
+    fun theCamerasOffsetIsNotATimeSetByHand() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val viewModel = PhotoInfoViewModel(Reader(camera = { null }, place = { null }))
+
+        viewModel.show(item("""{"v":2,"utcOffsetSeconds":32400}"""))
+
+        assertEquals(false, viewModel.uiState.value.timeByHand)
+        assertNull(viewModel.uiState.value.offsetByHand)
     }
 
     @Test
@@ -185,7 +196,7 @@ class PhotoInfoViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val viewModel = PhotoInfoViewModel(Reader(camera = { null }, place = { null }))
 
-        viewModel.show(item("""{"v":1,"offsetSeconds":100000}"""))
+        viewModel.show(item("""{"v":1,"timeSetAtMs":1,"utcOffsetSeconds":100000}"""))
 
         assertNull(viewModel.uiState.value.offsetByHand)
     }

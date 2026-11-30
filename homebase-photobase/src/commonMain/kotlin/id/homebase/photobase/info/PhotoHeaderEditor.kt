@@ -80,8 +80,8 @@ internal fun editedContent(stored: String?, edit: PhotoEdit): String {
     return when (edit) {
         is PhotoEdit.Time -> {
             val set = version + ("timeSetAtMs" to JsonPrimitive(Clock.System.now().toEpochMilliseconds())) +
-                listOfNotNull(edit.offset?.let { "offsetSeconds" to JsonPrimitive(it.totalSeconds) })
-            mergedContent(stored, JsonObject(set), remove = setOf("offsetSeconds"))
+                listOfNotNull(edit.offset?.let { "utcOffsetSeconds" to JsonPrimitive(it.totalSeconds) })
+            mergedContent(stored, JsonObject(set), remove = setOf("utcOffsetSeconds"))
         }
         is PhotoEdit.Place -> {
             val at = edit.at

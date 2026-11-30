@@ -73,7 +73,7 @@ class PhotoHeaderEditorTest {
         assertFalse("latitude" in removed || "longitude" in removed || "altitude" in removed)
 
         val timed = Json.parseToJsonElement(editedContent(null, PhotoEdit.Time(Instant.fromEpochSeconds(0), UtcOffset(hours = -4)))).jsonObject
-        assertEquals("-14400", timed["offsetSeconds"]?.jsonPrimitive?.content)
+        assertEquals("-14400", timed["utcOffsetSeconds"]?.jsonPrimitive?.content)
         assertEquals("1", timed["v"]?.jsonPrimitive?.content)
     }
 
