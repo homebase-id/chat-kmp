@@ -1712,6 +1712,7 @@ private fun MomentDetailContent(
                             fileId = moment.fileId,
                             driveId = moment.driveId,
                             keyHeader = moment.keyHeader,
+                            isEncrypted = moment.isEncrypted,
                             previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb()
                                 ?: moment.previewThumbnail,
                             isUploading = false,

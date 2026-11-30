@@ -111,6 +111,7 @@ fun MomentInlineVideoTile(
     fileId: Uuid,
     driveId: Uuid,
     keyHeader: KeyHeader,
+    isEncrypted: Boolean = true,
     previewThumbnail: EmbeddedThumb? = null,
     localContext: LocalAttachmentContext? = null,
     isUploading: Boolean = false,
@@ -173,9 +174,9 @@ fun MomentInlineVideoTile(
     fitToContent: Boolean = false,
 ) {
     val payloadIv = remember(payload.iv) { payload.iv?.bytes }
-    if (payloadIv == null) {
+    if (payloadIv == null && isEncrypted) {
         Logger.w(tag = "MomentVideo") {
-            "tile IV missing — falling back to thumbnail-only render: fileId=$fileId key=${payload.key}"
+            "tile IV missing on encrypted payload — falling back to thumbnail-only render: fileId=$fileId key=${payload.key}"
         }
         MomentVideoIvMissingFallback(
             payload = payload,
@@ -186,7 +187,8 @@ fun MomentInlineVideoTile(
     }
 
     val perPayloadKeyHeader = remember(payloadIv, keyHeader.aesKey) {
-        KeyHeader(iv = payloadIv, aesKey = keyHeader.aesKey)
+        payloadIv?.let { KeyHeader(iv = it, aesKey = keyHeader.aesKey) }
+            ?: KeyHeader.empty()
     }
     val videoPlayerData = remember(fileId, driveId, payload.key, perPayloadKeyHeader, payload.descriptorContent) {
         VideoPlayerData(
