@@ -39,6 +39,7 @@ class FeedPostSenderService(
 
     companion object {
         private const val TAG = "FeedPostSenderService"
+        private const val MAX_EMBEDDED_PAYLOADS = 6
     }
 
     suspend fun createPost(
@@ -48,9 +49,10 @@ class FeedPostSenderService(
         acl: AccessControlList,
         reactAccess: ReactAccess = ReactAccess.All,
         slug: String = uniqueSlug(caption),
+        embeddedPost: EmbeddedPost? = null,
     ): CreatePostResult {
         val text = caption.trim()
-        require(text.isNotEmpty() || attachments.isNotEmpty()) { "a post needs text or media" }
+        require(text.isNotEmpty() || attachments.isNotEmpty() || embeddedPost != null) { "a post needs text, media, or an embedded post" }
 
         val postUniqueId = Md5.toGuidId(slug)
         val group = acl.requiredSecurityGroup?.let { SecurityGroupType.fromString(it) } ?: SecurityGroupType.Owner
@@ -65,6 +67,10 @@ class FeedPostSenderService(
             quality = userPreferences.sendQuality(SendQualityApp.Feed),
         ) { index, _ -> FeedProtocol.mediaPayloadKey(index) }
 
+        val cappedEmbed = embeddedPost?.let { ep ->
+            ep.copy(payloads = ep.payloads?.take(MAX_EMBEDDED_PAYLOADS))
+        }
+
         val (descriptor, overflowText) = buildDescriptor(
             postUniqueId = postUniqueId,
             channelId = channelId,
@@ -73,6 +79,7 @@ class FeedPostSenderService(
             slug = slug,
             reactAccess = reactAccess,
             primaryMedia = mediaBundle.payloads.firstOrNull()?.let { PrimaryMediaFile(it.key, type = it.contentType) },
+            embeddedPost = cappedEmbed,
         )
         val overflowPayload = overflowText?.let {
             PayloadFile(
@@ -128,6 +135,7 @@ class FeedPostSenderService(
         slug: String,
         reactAccess: ReactAccess,
         primaryMedia: PrimaryMediaFile?,
+        embeddedPost: EmbeddedPost? = null,
     ): Pair<String, String?> {
         fun serialize(cap: String) = OdinSystemSerializer.serialize(
             PostContent(
@@ -139,6 +147,7 @@ class FeedPostSenderService(
                 slug = slug,
                 reactAccess = reactAccess,
                 primaryMediaFile = primaryMedia,
+                embeddedPost = embeddedPost,
             ),
         )
         val full = serialize(caption)

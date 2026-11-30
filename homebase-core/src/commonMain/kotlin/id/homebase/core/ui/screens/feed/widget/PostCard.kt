@@ -314,7 +314,7 @@ private fun PostCommentPreview(
 // Renders nothing when the embed yields no author, caption or media — a repost of a caption-less photo post
 // otherwise landed here as an empty bordered box.
 @Composable
-private fun QuotedPost(
+internal fun QuotedPost(
     embedded: EmbeddedPost,
     authorName: String?,
     modifier: Modifier = Modifier,
