@@ -29,6 +29,7 @@ import id.homebase.photobase.ui.BackupSettingsSection
 import id.homebase.photobase.ui.PhotobaseCheckingScreen
 import id.homebase.photobase.ui.PhotobaseFinishingScreen
 import id.homebase.photobase.ui.PhotobaseOnboardingScreen
+import id.homebase.photobase.ui.PhotobaseQualityConfirmScreen
 import id.homebase.photobase.ui.PhotobaseSettingsViewModel
 import id.homebase.photobase.ui.PhotobaseSetupLifecycle
 import id.homebase.photobase.ui.PhotobaseSetupStep
@@ -96,6 +97,7 @@ internal fun PhotobaseSetupGate(onDismiss: () -> Unit, installed: @Composable ()
             PhotobaseSetupStep.Finishing -> PhotobaseFinishingScreen(
                 onCancel = { viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled) },
             )
+            PhotobaseSetupStep.ConfirmQuality -> PhotobaseQualityConfirmScreen(viewModel = viewModel)
             PhotobaseSetupStep.Installed -> installed()
         }
     }

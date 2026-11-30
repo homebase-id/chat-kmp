@@ -57,6 +57,19 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun anOwnerWhoConfirmedQualityAtInstallStartsAtOnce() = runTest {
+        val (viewModel, controller) = viewModel()
+        controller.update { it.copy(qualityConfirmed = true) }
+        runCurrent()
+        triggers.armed.clear()
+
+        act(viewModel, BackupSettingsUiAction.SetEnabled(true))
+
+        assertEquals(true, triggers.armed.single().enabled)
+        assertNull(viewModel.uiState.value.confirmQuality)
+    }
+
+    @Test
     fun startBackupWritesBothQualitiesOnAndConfirmedInOneChange() = runTest {
         val (viewModel, controller) = viewModel()
         act(viewModel, BackupSettingsUiAction.SetEnabled(true))
@@ -65,6 +78,7 @@ class BackupSettingsViewModelTest {
 
         val change = triggers.armed.single()
         assertEquals(true, change.enabled)
+        assertEquals(true, change.qualityConfirmed)
         assertEquals(MediaQuality.STANDARD, change.photoQuality)
         assertEquals(MediaQuality.ORIGINAL, change.videoQuality)
         assertEquals(change, controller.settings.value)
@@ -72,7 +86,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun switchingOffAndOnAgainAsksAgainPresetToTheLastChoice() = runTest {
+    fun afterStartBackupSwitchingOffAndOnAgainDoesNotAsk() = runTest {
         val (viewModel, controller) = viewModel()
         act(viewModel, BackupSettingsUiAction.SetEnabled(true))
         act(viewModel, BackupSettingsUiAction.ConfirmQuality(MediaQuality.STANDARD, MediaQuality.STANDARD))
@@ -80,8 +94,8 @@ class BackupSettingsViewModelTest {
 
         act(viewModel, BackupSettingsUiAction.SetEnabled(true))
 
-        assertEquals(false, controller.settings.value.enabled)
-        assertEquals(SendQuality(MediaQuality.STANDARD, MediaQuality.STANDARD), viewModel.uiState.value.confirmQuality)
+        assertEquals(true, controller.settings.value.enabled)
+        assertNull(viewModel.uiState.value.confirmQuality)
     }
 
     @Test

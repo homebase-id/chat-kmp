@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.Photos
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -54,6 +55,10 @@ import id.homebase.resources.photobase_onboarding_body_2
 import id.homebase.resources.photobase_onboarding_dismiss
 import id.homebase.resources.photobase_onboarding_setup
 import id.homebase.resources.photobase_onboarding_title
+import id.homebase.resources.photobase_quality_confirm_body
+import id.homebase.resources.photobase_quality_confirm_change_later
+import id.homebase.resources.photobase_quality_confirm_continue
+import id.homebase.resources.photobase_quality_confirm_title
 import id.homebase.resources.photobase_setup_finishing
 import id.homebase.resources.photobase_setup_finishing_cancel
 import org.jetbrains.compose.resources.StringResource
@@ -128,6 +133,54 @@ fun PhotobaseOnboardingScreen(viewModel: PhotobaseSetupViewModel, onDismiss: () 
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(MR.string.photobase_onboarding_dismiss))
+            }
+        }
+    }
+}
+
+@Composable
+fun PhotobaseQualityConfirmScreen(viewModel: PhotobaseSetupViewModel) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    Scaffold(
+        topBar = { TopAppBar(title = { Text(stringResource(MR.string.photobase_label)) }) },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .consumeWindowInsets(innerPadding)
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 24.dp),
+        ) {
+            Text(
+                text = stringResource(MR.string.photobase_quality_confirm_title),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(MR.string.photobase_quality_confirm_body),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            QualityChoices(
+                quality = uiState.quality,
+                onPhoto = { viewModel.onAction(PhotobaseSetupUiAction.SetPhotoQuality(it)) },
+                onVideo = { viewModel.onAction(PhotobaseSetupUiAction.SetVideoQuality(it)) },
+            )
+            Text(
+                text = stringResource(MR.string.photobase_quality_confirm_change_later),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = { viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            ) {
+                Text(stringResource(MR.string.photobase_quality_confirm_continue))
             }
         }
     }
