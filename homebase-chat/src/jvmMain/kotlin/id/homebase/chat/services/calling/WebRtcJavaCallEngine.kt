@@ -277,10 +277,10 @@ class WebRtcJavaCallEngine(
         val native = nativeDevices[device.kind to device.id] ?: error("${device.name} is no longer present")
         // Before the first pick the call is still on the system default, so that is what a failed switch restores.
         when (device.kind) {
-            MediaDeviceKind.Mic -> switchAudio(native as AudioDevice, activeMic ?: runCatching { audioDevices?.defaultMic() }.getOrNull(), { activeMic = it }) {
+            MediaDeviceKind.Mic -> switchAudio(native as AudioDevice, activeMic ?: runCatching { audioDevices?.defaultMic() }.getOrNull(), { audioDevices?.mics().orEmpty() }, { activeMic = it }) {
                 adm.stopRecording(); adm.setRecordingDevice(it); adm.initRecording(); adm.startRecording()
             }
-            MediaDeviceKind.Speaker -> switchAudio(native as AudioDevice, activeSpeaker ?: runCatching { audioDevices?.defaultSpeaker() }.getOrNull(), { activeSpeaker = it }) {
+            MediaDeviceKind.Speaker -> switchAudio(native as AudioDevice, activeSpeaker ?: runCatching { audioDevices?.defaultSpeaker() }.getOrNull(), { audioDevices?.speakers().orEmpty() }, { activeSpeaker = it }) {
                 adm.stopPlayout(); adm.setPlayoutDevice(it); adm.initPlayout(); adm.startPlayout()
             }
             MediaDeviceKind.Camera -> switchCaptureDevice(native as VideoDevice)
@@ -290,16 +290,8 @@ class WebRtcJavaCallEngine(
     private var activeMic: AudioDevice? = null
     private var activeSpeaker: AudioDevice? = null
 
-    // The native ADM throws java.lang.Error (not Exception) when a device refuses to start, e.g. a Continuity mic.
-    private fun switchAudio(target: AudioDevice, previous: AudioDevice?, remember: (AudioDevice) -> Unit, start: (AudioDevice) -> Unit) {
-        try {
-            start(target)
-            remember(target)
-        } catch (e: Throwable) {
-            if (previous != null) runCatching { start(previous) }
-            throw IllegalStateException("${target.name} could not be started: ${e.message}", e)
-        }
-    }
+    private fun switchAudio(target: AudioDevice, previous: AudioDevice?, fallbacks: () -> List<AudioDevice>, remember: (AudioDevice) -> Unit, start: (AudioDevice) -> Unit) =
+        switchAudioWithFallbacks(target, previous, fallbacks, remember, start)
 
     private fun switchCaptureDevice(device: VideoDevice, tried: List<String> = listOf(device.descriptor), fallback: Boolean = false) {
         val source = videoSource ?: return
@@ -727,6 +719,39 @@ internal fun pickCapability(options: List<Capability>): Capability? =
         compareBy<Capability> { kotlin.math.abs(it.width * it.height - 1280 * 720) }
             .thenBy { kotlin.math.abs(minOf(it.frameRate, 30) - 30) + if (it.frameRate > 30) 1 else 0 },
     )
+
+/**
+ * Tries [start] on [target]; on failure, restores audio on [previous], then on every device from [fallbacks],
+ * remembering whichever one succeeded. Always throws for the original target failure; the caller emits a
+ * SwitchFailed notice. Without the fallback sweep, a failed switch leaves audio stopped because [start]
+ * calls stopRecording/stopPlayout before the device that threw.
+ */
+internal fun switchAudioWithFallbacks(
+    target: AudioDevice,
+    previous: AudioDevice?,
+    fallbacks: () -> List<AudioDevice>,
+    remember: (AudioDevice) -> Unit,
+    start: (AudioDevice) -> Unit,
+) {
+    try {
+        start(target)
+        remember(target)
+    } catch (e: Throwable) {
+        val tried = mutableSetOf(target.descriptor)
+        val candidates = buildList {
+            if (previous != null) add(previous)
+            addAll(fallbacks().filter { it.descriptor !in tried })
+        }
+        for (candidate in candidates) {
+            if (!tried.add(candidate.descriptor)) continue
+            if (runCatching { start(candidate) }.isSuccess) {
+                remember(candidate)
+                throw IllegalStateException("${target.name} could not be started: ${e.message}", e)
+            }
+        }
+        throw IllegalStateException("${target.name} could not be started, no working audio device: ${e.message}", e)
+    }
+}
 
 /** Webcams face the user, so their preview is mirrored; virtual, HDMI and wireless (Continuity) sources are not. */
 internal fun cameraMirrored(name: String, transport: String?): Boolean {

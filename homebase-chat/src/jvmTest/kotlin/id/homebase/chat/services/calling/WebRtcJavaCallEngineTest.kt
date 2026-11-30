@@ -268,6 +268,82 @@ class WebRtcJavaCallEngineTest {
     }
 
     @Test
+    fun switchAudioFallsBackThroughCandidatesWhenPreviousIsNull() {
+        val started = mutableListOf<String>()
+        val remembered = mutableListOf<String>()
+        val a = FakeAudio("mic-a")
+        val b = FakeAudio("mic-b")
+        val broken = FakeAudio("mic-broken")
+
+        val error = assertFailsWith<IllegalStateException> {
+            switchAudioWithFallbacks(
+                target = broken,
+                previous = null,
+                fallbacks = { listOf(a, b) },
+                remember = { remembered += it.descriptor },
+                start = { d -> if (d.descriptor == "mic-broken") error("dead"); started += d.descriptor },
+            )
+        }
+        assertTrue("mic-broken" in error.message.orEmpty())
+        assertEquals(listOf("mic-a"), started, "first available candidate should be started")
+        assertEquals(listOf("mic-a"), remembered, "the working fallback should be remembered")
+    }
+
+    @Test
+    fun switchAudioFallsBackToThirdDeviceWhenPreviousAlsoFails() {
+        val started = mutableListOf<String>()
+        val remembered = mutableListOf<String>()
+        val bad = setOf("mic-broken", "mic-prev")
+        val a = FakeAudio("mic-prev")
+        val c = FakeAudio("mic-c")
+
+        val error = assertFailsWith<IllegalStateException> {
+            switchAudioWithFallbacks(
+                target = FakeAudio("mic-broken"),
+                previous = a,
+                fallbacks = { listOf(a, c) },
+                remember = { remembered += it.descriptor },
+                start = { d -> if (d.descriptor in bad) error("dead"); started += d.descriptor },
+            )
+        }
+        assertTrue("mic-broken" in error.message.orEmpty())
+        assertEquals(listOf("mic-c"), started)
+        assertEquals(listOf("mic-c"), remembered)
+    }
+
+    @Test
+    fun switchAudioReportsNoWorkingDeviceWhenAllCandidatesFail() {
+        val error = assertFailsWith<IllegalStateException> {
+            switchAudioWithFallbacks(
+                target = FakeAudio("mic-a"),
+                previous = FakeAudio("mic-b"),
+                fallbacks = { listOf(FakeAudio("mic-b"), FakeAudio("mic-c")) },
+                remember = { },
+                start = { error("dead") },
+            )
+        }
+        assertTrue("no working audio device" in error.message.orEmpty())
+    }
+
+    @Test
+    fun switchAudioRestoresPreviousWhenTargetFails() {
+        val started = mutableListOf<String>()
+        val remembered = mutableListOf<String>()
+
+        assertFailsWith<IllegalStateException> {
+            switchAudioWithFallbacks(
+                target = FakeAudio("mic-broken"),
+                previous = FakeAudio("mic-prev"),
+                fallbacks = { emptyList() },
+                remember = { remembered += it.descriptor },
+                start = { d -> if (d.descriptor == "mic-broken") error("dead"); started += d.descriptor },
+            )
+        }
+        assertEquals(listOf("mic-prev"), started)
+        assertEquals(listOf("mic-prev"), remembered)
+    }
+
+    @Test
     fun switchingCameraOnAVideoCallSwapsTheSourceWithoutANewOffer() = nativeTest {
         val cameras = runCatching { dev.onvoid.webrtc.media.MediaDevices.getVideoCaptureDevices() }.getOrDefault(emptyList())
         if (cameras.size < 2) return@nativeTest
