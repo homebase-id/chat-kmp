@@ -64,7 +64,9 @@ class PhotobaseSetupViewModelTest {
         controller.update { it.copy(qualityUnconfirmed = true) }
         runCurrent()
         triggers.armed.clear()
-        return PhotobaseSetupViewModel(permissions, backup = controller) to controller
+        val viewModel = PhotobaseSetupViewModel(permissions, backup = controller)
+        runCurrent()
+        return viewModel to controller
     }
 
     @Test
@@ -95,6 +97,20 @@ class PhotobaseSetupViewModelTest {
     }
 
     @Test
+    fun aDoubleTapOnContinueWritesAndAsksOnce() = runTest {
+        val (viewModel, _) = newInstall()
+        val requests = mutableListOf<Unit>()
+        backgroundScope.launch { viewModel.libraryAccessRequests.collect { requests += it } }
+
+        viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed)
+        viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed)
+        runCurrent()
+
+        assertEquals(1, triggers.armed.size)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
     fun continueAfterALostGrantKeepsBackupOffAndDoesNotAsk() = runTest {
         val controller = backupControllerWithoutRun(db, triggers, backgroundScope)
         controller.update { it.copy(qualityConfirmed = true, qualityUnconfirmed = true, enabled = false) }
@@ -102,6 +118,7 @@ class PhotobaseSetupViewModelTest {
         val viewModel = PhotobaseSetupViewModel(permissions, backup = controller)
         val requests = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.libraryAccessRequests.collect { requests += it } }
+        runCurrent()
 
         viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed)
         runCurrent()

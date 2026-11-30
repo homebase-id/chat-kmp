@@ -103,10 +103,12 @@ class PhotoBackupController(
         scope.launch { run.refreshStatus() }
     }
 
-    /** A run paused for a permission goes on once it's granted. */
+    /** A run paused for a permission goes on once it's granted. Any thread: iOS answers on the photo library's queue. */
     fun onPermissionChanged() {
-        onAppForeground()
-        refreshStatus()
+        scope.launch(Dispatchers.Main) {
+            onAppForeground()
+            refreshStatus()
+        }
     }
 
     /** Off screen a foreground run has no time budget at all, so it stops and a background run takes over. */

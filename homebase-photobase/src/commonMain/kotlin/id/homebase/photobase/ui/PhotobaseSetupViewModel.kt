@@ -171,15 +171,15 @@ class PhotobaseSetupViewModel(
             is PhotobaseSetupUiAction.SetPhotoQuality -> backup?.update { it.copy(photoQuality = action.quality) }
             is PhotobaseSetupUiAction.SetVideoQuality -> backup?.update { it.copy(videoQuality = action.quality) }
             // A first install is asking for backup; a lost grant re-showing this screen keeps the owner's on/off.
-            PhotobaseSetupUiAction.QualityConfirmed -> backup?.let { controller ->
-                val firstConfirmation = !controller.settings.value.qualityConfirmed
+            PhotobaseSetupUiAction.QualityConfirmed -> backup?.takeIf { _uiState.value.qualityUnconfirmed }?.let { controller ->
+                _uiState.update { it.copy(qualityUnconfirmed = false) }
+                val turnsOn = controller.isSurelyOff && !controller.settings.value.qualityConfirmed
                 controller.update {
-                    it.copy(qualityUnconfirmed = false, qualityConfirmed = true, enabled = it.enabled || firstConfirmation)
+                    it.copy(qualityUnconfirmed = false, qualityConfirmed = true, enabled = it.enabled || turnsOn)
                 }
-                if (firstConfirmation) _libraryAccessRequests.trySend(Unit)
+                if (turnsOn) _libraryAccessRequests.trySend(Unit)
             }
-            // iOS answers on the photo library's own queue; the controller is main-thread only.
-            PhotobaseSetupUiAction.LibraryAccessChanged -> viewModelScope.launch { backup?.onPermissionChanged() }
+            PhotobaseSetupUiAction.LibraryAccessChanged -> backup?.onPermissionChanged()
         }
     }
 }
