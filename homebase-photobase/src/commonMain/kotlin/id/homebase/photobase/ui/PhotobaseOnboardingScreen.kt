@@ -249,7 +249,7 @@ fun PhotobaseSetupLifecycle(viewModel: PhotobaseSetupViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.onAction(PhotobaseSetupUiAction.Paused) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAction(PhotobaseSetupUiAction.Resumed) }
     DisposableEffect(viewModel) { onDispose { viewModel.onAction(PhotobaseSetupUiAction.SetupLeft) } }
-    // Here too: the quality screen that sends the request is gone before the system's answer comes.
+    // Not on the quality screen: it's gone before the system answers the library request.
     val requestLibraryAccess by rememberUpdatedState(
         rememberBackupLibraryAccess { viewModel.onAction(PhotobaseSetupUiAction.LibraryAccessChanged) },
     )

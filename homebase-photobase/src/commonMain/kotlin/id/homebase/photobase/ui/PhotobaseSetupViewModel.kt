@@ -175,10 +175,7 @@ class PhotobaseSetupViewModel(
                 controller.update { it.copy(qualityUnconfirmed = false, qualityConfirmed = true, enabled = true) }
                 _libraryAccessRequests.trySend(Unit)
             }
-            PhotobaseSetupUiAction.LibraryAccessChanged -> backup?.let { controller ->
-                controller.onAppForeground()
-                controller.refreshStatus()
-            }
+            PhotobaseSetupUiAction.LibraryAccessChanged -> backup?.onPermissionChanged()
         }
     }
 }

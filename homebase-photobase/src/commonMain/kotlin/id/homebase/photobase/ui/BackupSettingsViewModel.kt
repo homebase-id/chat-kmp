@@ -108,10 +108,7 @@ class BackupSettingsViewModel(
             BackupSettingsUiAction.BackUpNow -> controller.backUpNow()
             BackupSettingsUiAction.RecheckDriveAndBackUp -> controller.recheckDriveAndBackUp()
             BackupSettingsUiAction.RetryFailures -> controller.retryFailures()
-            BackupSettingsUiAction.PermissionChanged -> {
-                controller.onAppForeground()
-                controller.refreshStatus()
-            }
+            BackupSettingsUiAction.PermissionChanged -> controller.onPermissionChanged()
         }
     }
 
