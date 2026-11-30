@@ -349,9 +349,9 @@ internal fun GalleryViewer(
     ScreenBackHandler(onBack = close)
     val showUI = remember { mutableStateOf(true) }
     val keys = remember { FocusRequester() }
-    var hasKeys by remember { mutableStateOf(false) }
+    val hasKeys = remember { mutableStateOf(false) }
     // A page's focused content can leave (a video becomes its still), which clears focus altogether.
-    LaunchedEffect(hasKeys) { if (!hasKeys) keys.requestFocus() }
+    LaunchedEffect(keys) { snapshotFlow { hasKeys.value }.collect { if (!it) keys.requestFocus() } }
     // The day and slot of a page whose day is still being read: when it arrives, that photo becomes the open one.
     val awaiting = remember { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(layout, loaded) {
@@ -398,7 +398,7 @@ internal fun GalleryViewer(
             shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
             sharedTransitionScope,
             animatedVisibilityScope,
-        ).pagerArrowKeys(pagerState).onFocusChanged { hasKeys = it.hasFocus }.focusRequester(keys).focusable(),
+        ).pagerArrowKeys(pagerState).onFocusChanged { hasKeys.value = it.hasFocus }.focusRequester(keys).focusable(),
     ) { page ->
         val item = layout.photoAt(page, loaded)
         if (item == null) {

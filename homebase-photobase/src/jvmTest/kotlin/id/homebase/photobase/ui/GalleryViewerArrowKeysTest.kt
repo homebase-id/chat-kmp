@@ -6,12 +6,14 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -34,6 +36,7 @@ import id.homebase.api.video.VideoPreloadService
 import id.homebase.api.video.VideoPreloader
 import id.homebase.api.video.videoAccess
 import id.homebase.chat.services.LocalAttachmentContextStore
+import id.homebase.core.widget.ConfirmDialog
 import id.homebase.photobase.gallery.GalleryLayout
 import id.homebase.photobase.gallery.LibraryDays
 import id.homebase.photobase.gallery.PhotoGalleryItem
@@ -72,7 +75,10 @@ class GalleryViewerArrowKeysTest {
             single { DriveFileProviderCached(get(), get(), get()) }
             single { DriveFileProvider(get(), get(), get()) }
             single { PayloadReader(get(), PeerFileByGlobalTransitProvider(get(), get(), DriveFileHttpProvider(get(), get()), get()), get()) }
-            single { VideoPreloader({ get<PayloadReader>().videoAccess(it.location) }, get()) }
+            single {
+                val reader = get<PayloadReader>()
+                VideoPreloader({ reader.videoAccess(it.location) }, get())
+            }
             single { VideoPreloadService(get()) }
         })
     }
@@ -88,6 +94,7 @@ class GalleryViewerArrowKeysTest {
         direction: LayoutDirection = LayoutDirection.Ltr,
         loaded: Map<Int, List<PhotoGalleryItem>> = mapOf(day to photos),
         layout: GalleryLayout = GalleryLayout(LibraryDays(intArrayOf(day), intArrayOf(loaded.getValue(day).size)), newestFirst = true),
+        asking: State<Boolean> = mutableStateOf(false),
     ): () -> Int? {
         val opened = mutableStateOf(loaded.getValue(layout.locate(0).first)[0].fileId)
         val unread = mutableStateOf<Pair<Int, Int>?>(null)
@@ -108,6 +115,7 @@ class GalleryViewerArrowKeysTest {
                                     sharedTransitionScope = this@SharedTransitionLayout,
                                     animatedVisibilityScope = this@AnimatedVisibility,
                                 )
+                                if (asking.value) ConfirmDialog(text = "Move to bin?", confirmLabel = "Move", onConfirm = {}, onDismiss = {})
                             }
                         }
                     }
@@ -180,5 +188,22 @@ class GalleryViewerArrowKeysTest {
         )
         repeat(3) { press(Key.DirectionRight) }
         assertEquals(3, shown())
+    }
+
+    @Test
+    fun aDialogOverTheViewerKeepsTheKeysUntilItCloses() = runComposeUiTest {
+        val asking = mutableStateOf(false)
+        val shown = showViewer(loaded = mapOf(day to listOf(video()) + photos.take(2)), asking = asking)
+        asking.value = true
+        waitForIdle()
+        onNode(isDialog()).performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals(0, shown())
+        onNode(isDialog()).assertExists()
+
+        asking.value = false
+        waitForIdle()
+        press(Key.DirectionRight)
+        assertEquals(1, shown())
     }
 }
