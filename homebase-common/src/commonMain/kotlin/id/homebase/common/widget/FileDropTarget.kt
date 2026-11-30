@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.homebase.resources.MR
@@ -119,17 +120,24 @@ fun FileDropOverlay(preview: FileDropPreview?, wording: FileDropWording, modifie
             modifier = Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)),
         ) {
-            val compact = maxHeight < CARD_NEEDS_HEIGHT || maxWidth < CARD_NEEDS_WIDTH
+            val compact = maxHeight < CARD_NEEDS_HEIGHT * LocalDensity.current.fontScale || maxWidth < CARD_NEEDS_WIDTH
             val boundaryShape = if (compact) MaterialTheme.shapes.large else MaterialTheme.shapes.extraLarge
             Box(
                 modifier = Modifier.fillMaxSize()
-                    .padding(if (compact) 0.dp else 24.dp)
+                    // In compact, 1dp keeps the stroke's outer half inside a parent that clips.
+                    .padding(if (compact) 1.dp else 24.dp)
                     .background(accent.copy(alpha = 0.07f), boundaryShape)
                     .dashedBorder(accent, boundaryShape, width = 2.dp, dash = 14.dp, gap = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (compact) {
-                    Text(text = heading, style = MaterialTheme.typography.titleMedium, color = accent, textAlign = TextAlign.Center)
+                    Text(
+                        text = heading,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = accent,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                 } else {
                     val scale = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
                     FileDropCard(
@@ -146,9 +154,9 @@ fun FileDropOverlay(preview: FileDropPreview?, wording: FileDropWording, modifie
     }
 }
 
-// The card plus both insets; anything smaller gets the heading alone.
+// The card plus both insets with a one-line heading; anything smaller gets the heading alone.
 private val CARD_NEEDS_HEIGHT = 320.dp
-private val CARD_NEEDS_WIDTH = 380.dp
+private val CARD_NEEDS_WIDTH = 440.dp
 
 @Composable
 private fun FileDropCard(preview: FileDropPreview, heading: String, hint: StringResource, accent: Color, modifier: Modifier = Modifier) {
