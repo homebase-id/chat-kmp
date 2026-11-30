@@ -102,6 +102,20 @@ class WebRtcJavaCallEngineTest {
     }
 
     @Test
+    fun aHostAudioDeviceThatFailsToInitializeFallsBackToTheHeadlessModuleAndSaysSo() = nativeTest {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val engine = WebRtcJavaCallEngine(emptyList(), hostAudioDevice = { throw IllegalStateException("no sound hardware") })
+        try {
+            val first = withTimeout(5_000) { engine.events.first() }
+            assertEquals(MediaEvent.AudioUnavailable, first)
+            assertEquals(3, engine.createOffer(video = false).lines().count { it.startsWith("m=") })
+        } finally {
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+            engine.closeBlocking()
+        }
+    }
+
+    @Test
     fun anOfferWithAudioVideoAndDataGathersCandidatesOnTheFirstMediaSectionOnly() = nativeTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule())

@@ -3065,6 +3065,7 @@
     <string name="call_ended_permission">Giv adgang til mikrofon og kamera for at foretage opkald</string>
     <string name="call_ended_failed">Opkaldet mislykkedes</string>
     <string name="call_poor_connection">Dårlig forbindelse</string>
+    <string name="call_no_audio_hardware">Ingen lydhardware fundet. Dette opkald har ingen lyd.</string>
     <string name="call_verification_title">End-to-end-krypteret</string>
     <string name="call_verification_body">Din stemme og video krypteres på denne enhed og kan kun dekrypteres på deres. Ingen server undervejs kan lytte med.</string>
     <string name="call_verification_code_label">Verifikationskode</string>

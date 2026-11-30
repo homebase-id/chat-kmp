@@ -387,6 +387,7 @@ class CallStateMachine(private val selfOdinId: String, private val selfDevice: S
             }
             is MediaEvent.RemoteMuteChanged -> CallTransition(s.copy(media = s.media.copy(remoteMuted = e.muted)))
             is MediaEvent.QualityChanged -> CallTransition(s.copy(quality = e.quality))
+            MediaEvent.AudioUnavailable -> CallTransition(s.copy(audioUnavailable = true))
             is MediaEvent.RouteChanged -> CallTransition(s.copy(media = s.media.copy(route = e.route)))
             is MediaEvent.LocalIce -> when (s.phase) {
                 CallPhase.Incoming -> CallTransition(s)

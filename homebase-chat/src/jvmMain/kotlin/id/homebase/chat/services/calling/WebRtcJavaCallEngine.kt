@@ -35,6 +35,7 @@ import dev.onvoid.webrtc.media.MediaStreamTrack
 import dev.onvoid.webrtc.media.audio.AudioDevice
 import dev.onvoid.webrtc.media.audio.AudioDeviceModule
 import dev.onvoid.webrtc.media.audio.AudioDeviceModuleBase
+import dev.onvoid.webrtc.media.audio.HeadlessAudioDeviceModule
 import dev.onvoid.webrtc.media.audio.AudioOptions
 import dev.onvoid.webrtc.media.audio.AudioTrack
 import dev.onvoid.webrtc.media.audio.AudioTrackSink
@@ -90,6 +91,7 @@ class WebRtcJavaCallEngine(
     private val renderVideo: Boolean = true,
     private val ownsAudioDevice: Boolean = audioDevice == null,
     private val audioDevices: AudioDeviceList? = if (audioDevice == null) HostAudioDevices else null,
+    hostAudioDevice: () -> AudioDeviceModuleBase = { AudioDeviceModule() },
 ) : CallEngine {
     private val _events = Channel<MediaEvent>(Channel.UNLIMITED)
     override val events: Flow<MediaEvent> = _events.receiveAsFlow()
@@ -110,7 +112,18 @@ class WebRtcJavaCallEngine(
         timed("native logs") { nativeLogs }
     }
 
-    private val adm: AudioDeviceModuleBase = timed("audio device") { audioDevice ?: AudioDeviceModule() }
+    private var headlessFallback = false
+    private val adm: AudioDeviceModuleBase = timed("audio device") {
+        audioDevice ?: try {
+            hostAudioDevice()
+        } catch (e: Exception) {
+            Logger.w(e, "WebRtcJava") { "host AudioDeviceModule failed to initialize; falling back to the headless module, the call has no sound" }
+            headlessFallback = true
+            _events.trySend(MediaEvent.AudioUnavailable)
+            HeadlessAudioDeviceModule()
+        }
+    }
+    private val hostDevices = if (headlessFallback) null else audioDevices
     private val factory = timed("factory") { PeerConnectionFactory(adm) }
     @Volatile private var audioTrack: AudioTrack? = null
     private var videoTrack: VideoTrack? = null
@@ -199,7 +212,7 @@ class WebRtcJavaCallEngine(
     init {
         timed("devices") { devices.refresh() }
         // Hot-plug needs the platform device monitor (PulseAudio on Linux, which webrtc-java reports as java.lang.Error); without it the call still runs on the devices enumerated above.
-        if (!closed && (audioDevices != null || renderVideo)) {
+        if (!closed && (hostDevices != null || renderVideo)) {
             timed("hot-plug") { runCatching { MediaDevices.addDeviceChangeListener(deviceListener) } }
                 .onSuccess { listenerRegistered.set(true) }
                 .onFailure { Logger.w(it, "WebRtcJava") { "device hot-plug unavailable, the pickers will not follow device changes" } }
@@ -234,7 +247,7 @@ class WebRtcJavaCallEngine(
             nativeDevices[kind to device.descriptor] = device
             found += MediaDevice(device.descriptor, device.name, kind, isDefault = device.descriptor == defaultId)
         }
-        audioDevices?.let { audio ->
+        hostDevices?.let { audio ->
             runCatching {
                 add(MediaDeviceKind.Mic, audio.mics(), runCatching { audio.defaultMic()?.descriptor }.getOrNull())
             }
@@ -266,10 +279,10 @@ class WebRtcJavaCallEngine(
         val native = nativeDevices[device.kind to device.id] ?: error("${device.name} is no longer present")
         // Before the first pick the call is still on the system default, so that is what a failed switch restores.
         when (device.kind) {
-            MediaDeviceKind.Mic -> switchAudio(native as AudioDevice, activeMic ?: runCatching { audioDevices?.defaultMic() }.getOrNull(), { activeMic = it }) {
+            MediaDeviceKind.Mic -> switchAudio(native as AudioDevice, activeMic ?: runCatching { hostDevices?.defaultMic() }.getOrNull(), { activeMic = it }) {
                 adm.stopRecording(); adm.setRecordingDevice(it); adm.initRecording(); adm.startRecording()
             }
-            MediaDeviceKind.Speaker -> switchAudio(native as AudioDevice, activeSpeaker ?: runCatching { audioDevices?.defaultSpeaker() }.getOrNull(), { activeSpeaker = it }) {
+            MediaDeviceKind.Speaker -> switchAudio(native as AudioDevice, activeSpeaker ?: runCatching { hostDevices?.defaultSpeaker() }.getOrNull(), { activeSpeaker = it }) {
                 adm.stopPlayout(); adm.setPlayoutDevice(it); adm.initPlayout(); adm.startPlayout()
             }
             MediaDeviceKind.Camera -> switchCaptureDevice(native as VideoDevice)
@@ -655,7 +668,7 @@ class WebRtcJavaCallEngine(
             localFrames?.close()
             _local.value = null
             runCatching { factory.dispose() }
-            if (ownsAudioDevice) runCatching { adm.dispose() }
+            if (ownsAudioDevice || headlessFallback) runCatching { adm.dispose() }
         }
     }
 
