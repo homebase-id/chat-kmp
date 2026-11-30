@@ -307,9 +307,9 @@ class IOSPermissionsManager(val onPermissionResult: (PermissionType, PermissionS
                 onPermissionStatus(permission, PermissionStatus.DENIED, false)
             }
 
-            // Screen Time or a device profile: not "permanently denied", as Settings can't change it either.
+            // Screen Time or a device profile: never prompts, as the camera's Restricted reports.
             PHAuthorizationStatusRestricted -> {
-                onPermissionStatus(permission, PermissionStatus.DENIED, false)
+                onPermissionStatus(permission, PermissionStatus.DENIED, true)
             }
 
             else -> error("Unknown gallery status $status")

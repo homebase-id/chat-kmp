@@ -184,8 +184,8 @@ class PhotobaseSetupViewModel(
                     write.join()
                     confirmSent = false
                     _uiState.update { it.copy(qualityUnconfirmed = controller.settings.value.qualityUnconfirmed) }
+                    if (turnsOn && controller.settings.value.enabled) _libraryAccessRequests.trySend(Unit)
                 }
-                if (turnsOn) _libraryAccessRequests.trySend(Unit)
             }
             PhotobaseSetupUiAction.LibraryAccessChanged -> backup?.onPermissionChanged()
         }

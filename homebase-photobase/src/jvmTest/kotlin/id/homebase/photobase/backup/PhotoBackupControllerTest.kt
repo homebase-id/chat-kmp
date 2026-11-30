@@ -23,8 +23,10 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -192,6 +194,35 @@ class PhotoBackupControllerTest {
         controller.onAppForeground(runAfter = 10.seconds)
         runCurrent()
         assertTrue(scans() > afterFirst, "coming back later doesn't wait")
+    }
+
+    @Test
+    fun aPermissionAnswerRunsBackupOnlyWhileTheAppIsInTheForeground() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            controller.onAppForeground()
+            runCurrent()
+            advanceTimeBy(10.seconds)
+            runCurrent()
+            val scans = { source.checkpointsSeen.size }
+
+            val inForeground = scans()
+            controller.onPermissionChanged()
+            runCurrent()
+            assertTrue(scans() > inForeground, "a grant in the foreground runs the backup it was paused for")
+
+            advanceTimeBy(10.seconds)
+            runCurrent()
+            controller.onAppBackground()
+            val inBackground = scans()
+            controller.onPermissionChanged()
+            runCurrent()
+            assertEquals(inBackground, scans(), "an answer after leaving the app must not start a foreground run")
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
