@@ -71,6 +71,8 @@ class PhotobaseSetupViewModel(
     val libraryAccessRequests: Flow<Unit> = _libraryAccessRequests.receiveAsFlow()
 
     private var setupPaused = false
+    // Set from Continue until its write lands: a write queued before it can't bring the screen back.
+    private var confirmSent = false
 
     init {
         addCloseable(extendPermissionViewModel)
@@ -103,9 +105,10 @@ class PhotobaseSetupViewModel(
         backup?.let { controller ->
             viewModelScope.launch {
                 controller.settings.collect { settings ->
+                    if (settings.qualityConfirmed && !settings.qualityUnconfirmed) confirmSent = false
                     _uiState.update {
                         it.copy(
-                            qualityUnconfirmed = settings.qualityUnconfirmed,
+                            qualityUnconfirmed = settings.qualityUnconfirmed && !confirmSent,
                             quality = SendQuality(settings.photoQuality, settings.videoQuality),
                         )
                     }
@@ -171,7 +174,8 @@ class PhotobaseSetupViewModel(
             is PhotobaseSetupUiAction.SetPhotoQuality -> backup?.update { it.copy(photoQuality = action.quality) }
             is PhotobaseSetupUiAction.SetVideoQuality -> backup?.update { it.copy(videoQuality = action.quality) }
             // A first install is asking for backup; a lost grant re-showing this screen keeps the owner's on/off.
-            PhotobaseSetupUiAction.QualityConfirmed -> backup?.takeIf { _uiState.value.qualityUnconfirmed }?.let { controller ->
+            PhotobaseSetupUiAction.QualityConfirmed -> backup?.takeIf { !confirmSent && _uiState.value.qualityUnconfirmed }?.let { controller ->
+                confirmSent = true
                 _uiState.update { it.copy(qualityUnconfirmed = false) }
                 val turnsOn = controller.isSurelyOff && !controller.settings.value.qualityConfirmed
                 controller.update {

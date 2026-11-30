@@ -183,9 +183,7 @@ class PhotoBackupController(
 
     fun update(transform: (BackupSettings) -> BackupSettings) {
         scope.launch {
-            val before = settingsStore.settings.value
-            settingsStore.update(transform)
-            val after = settingsStore.settings.value
+            val (before, after) = settingsStore.update(transform)
             triggers?.rearm(after)
             when {
                 before.enabled && !after.enabled -> {

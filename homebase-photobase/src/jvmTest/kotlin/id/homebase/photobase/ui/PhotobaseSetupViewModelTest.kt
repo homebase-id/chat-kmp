@@ -1,6 +1,7 @@
 package id.homebase.photobase.ui
 
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.image.MediaQuality
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
@@ -107,6 +108,24 @@ class PhotobaseSetupViewModelTest {
         runCurrent()
 
         assertEquals(1, triggers.armed.size)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun aPickQueuedBeforeContinueKeepsBothAndDoesNotBringTheScreenBack() = runTest {
+        val (viewModel, controller) = newInstall()
+        val requests = mutableListOf<Unit>()
+        backgroundScope.launch { viewModel.libraryAccessRequests.collect { requests += it } }
+
+        viewModel.onAction(PhotobaseSetupUiAction.SetPhotoQuality(MediaQuality.STANDARD))
+        viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed)
+        runCurrent()
+        viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed)
+        runCurrent()
+
+        assertEquals(MediaQuality.STANDARD, controller.settings.value.photoQuality)
+        assertTrue(controller.settings.value.enabled)
+        assertFalse(viewModel.uiState.value.qualityUnconfirmed)
         assertEquals(1, requests.size)
     }
 
