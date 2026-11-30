@@ -75,7 +75,7 @@ class BackupSettingsViewModel(
                 controller.update { it.copy(enabled = false) }
             }
             // One write: a run must never start with the qualities from before.
-            is BackupSettingsUiAction.ConfirmQuality -> {
+            is BackupSettingsUiAction.ConfirmQuality -> if (_uiState.value.confirmQuality != null) {
                 _uiState.update { it.copy(confirmQuality = null) }
                 controller.update { it.copy(photoQuality = action.photo, videoQuality = action.video, enabled = true) }
             }

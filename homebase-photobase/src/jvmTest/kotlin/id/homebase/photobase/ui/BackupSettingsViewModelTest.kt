@@ -88,6 +88,17 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun aSecondStartAfterTheDialogClosedWritesNothing() = runTest {
+        val (viewModel, _) = viewModel()
+        act(viewModel, BackupSettingsUiAction.SetEnabled(true))
+        act(viewModel, BackupSettingsUiAction.ConfirmQuality(MediaQuality.STANDARD, MediaQuality.STANDARD))
+
+        act(viewModel, BackupSettingsUiAction.ConfirmQuality(MediaQuality.HD, MediaQuality.HD))
+
+        assertEquals(1, triggers.armed.size)
+    }
+
+    @Test
     fun cancelLeavesBackupOffAndTheQualitiesAlone() = runTest {
         val (viewModel, controller) = viewModel()
         act(viewModel, BackupSettingsUiAction.SetEnabled(true))
