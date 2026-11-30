@@ -345,7 +345,7 @@ internal class ConversationLifecycleHandler(
     }
 
     fun handleReportContent() {
-        sendEvent(ConversationListUiEvent.OpenUrl(AppConfig.REPORT_CONTENT_URL))
+        sendEvent(ConversationListUiEvent.OpenInAppBrowser(AppConfig.REPORT_CONTENT_URL))
     }
 
     private fun introduceEveryone(conversationId: Uuid) {

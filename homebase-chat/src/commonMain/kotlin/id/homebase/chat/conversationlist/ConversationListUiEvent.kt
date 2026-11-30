@@ -34,6 +34,7 @@ sealed interface ConversationListUiEvent {
     /** Already saved, at [location] (a folder name or a path). */
     data class FileSaved(val location: String) : ConversationListUiEvent
     data class OpenUrl(val url: String) : ConversationListUiEvent
+    data class OpenInAppBrowser(val url: String) : ConversationListUiEvent
     data class OpenSendConnectionRequestDialog(val odinId: OdinId) : ConversationListUiEvent
 
     /**

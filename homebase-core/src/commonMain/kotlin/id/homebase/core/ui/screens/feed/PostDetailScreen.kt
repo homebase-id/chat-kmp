@@ -51,6 +51,7 @@ import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.isAuthoredBy
+import id.homebase.core.util.InAppBrowser
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.feed.widget.CommentComposer
@@ -117,7 +118,12 @@ fun PostDetailScreen(
                     onAuthorClick(event.odinId)
                 }
                 is PostDetailEvent.OpenUrl -> {
-                    uriHandler.openPreparedUrl(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
+                    // Only web prepares a window (popup blocker); elsewhere the report form opens inside the app.
+                    if (preparedUrl != null) {
+                        uriHandler.openPreparedUrl(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
+                    } else {
+                        InAppBrowser.open(event.url)
+                    }
                     preparedUrl = null
                 }
                 is PostDetailEvent.OpenUrlFailed -> {

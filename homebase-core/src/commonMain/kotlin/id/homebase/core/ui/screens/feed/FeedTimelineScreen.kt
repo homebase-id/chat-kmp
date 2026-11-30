@@ -67,6 +67,7 @@ import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.util.InAppBrowser
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.util.getUriHandler
@@ -158,7 +159,12 @@ fun FeedTimelineScreen(
                     onNavigateToDetail(event.postId)
                 }
                 is FeedTimelineEvent.OpenUrl -> {
-                    uriHandler.openPreparedUrl(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
+                    // Only web prepares a window (popup blocker); elsewhere the report form opens inside the app.
+                    if (preparedUrl != null) {
+                        uriHandler.openPreparedUrl(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
+                    } else {
+                        InAppBrowser.open(event.url)
+                    }
                     preparedUrl = null
                 }
                 is FeedTimelineEvent.ShowSnackbar -> {
