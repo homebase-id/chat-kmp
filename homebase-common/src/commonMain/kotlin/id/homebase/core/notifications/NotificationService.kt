@@ -508,7 +508,7 @@ class NotificationService(
         val signIn = credentialsManager.getActiveCredentials()?.let { "${it.domain}#${it.clientAccessToken.hashCode()}" }
         // Until PushKit replays in this process, reuse the stored VoIP token. Cleared on unsubscribe
         // so a backup restore can't carry a stale token past the first PushKit report.
-        val voip = voipToken ?: userPreferences.pushVoipToken
+        val voip = voipToken ?: userPreferences.pushVoipToken?.substringAfterLast('|')
         val subscription = "$signIn|$token|$voip|$friendlyName"
         val sentIn = stateNotHeldAcrossNetwork.withLock {
             if (since != null && since != unsubscribeGeneration) return@withLock null
@@ -560,7 +560,7 @@ class NotificationService(
         Logger.i(tag = "NotificationService") { "Retrying pending replaced removal for ${parts[0]}" }
         try {
             pushHandover.unsubscribeReplaced(replaced)
-            pushHandover.deleteReplaced(replaced)
+            try { pushHandover.deleteReplaced(replaced) } catch (_: NotFoundException) { }
             userPreferences.pushPendingRemoval = null
             Logger.i(tag = "NotificationService") { "Pending replaced removal succeeded" }
         } catch (e: Exception) {

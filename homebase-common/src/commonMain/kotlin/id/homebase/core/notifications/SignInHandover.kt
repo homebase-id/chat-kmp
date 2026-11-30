@@ -22,8 +22,9 @@ internal interface PushHandoverSteps {
 }
 
 /**
- * After signing in again, push moves to the current sign-in and the replaced one is deleted. It either all
- * happens or push stays on the replaced sign-in: never two subscriptions (every push twice), never none.
+ * After signing in again, push moves to the current sign-in and the replaced one is deleted. When the
+ * replaced subscription can't be removed, it is recorded for retry on the next start rather than undoing
+ * ours — a temporary double-subscription window is accepted over having none.
  */
 internal suspend fun handOverPush(replaced: ApiCredentials, steps: PushHandoverSteps, retryDelayMs: Long = 2_000) {
     suspend fun attempt(what: String, block: suspend () -> Unit) =
