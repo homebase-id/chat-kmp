@@ -685,7 +685,7 @@ class AuthConnectionCoordinator(
      */
     private suspend fun applyWsHold() {
         wsLifecycleMutex.withLock {
-            val authResolved = lastAuthenticatedDrives != null && !headless
+            val authResolved = wsHoldAuthResolved(lastAuthenticatedDrives != null, headless, wsHolds.held)
             when (wsHoldDecision(currentForeground, backgroundSyncViaPush, wsClient != null, authResolved, wsHolds.held)) {
                 // Rebuild a WS we tore down for background. connect()'s own wsClient != null guard
                 // makes a redundant call a no-op.
@@ -1069,6 +1069,14 @@ internal enum class WsHoldAction { CONNECT, PARK, NONE }
  * so the control flow — including "don't connect before auth resolves" and "don't park a WS that's
  * already gone" — is unit-tested directly.
  */
+/**
+ * Whether auth is resolved enough for [applyWsHold] to rebuild the WS. Normally headless mode
+ * suppresses the socket (the Authenticated branch defers it to [promoteToForeground]), but an
+ * active WS hold — an accepted call that needs the relay socket — overrides that suppression.
+ */
+internal fun wsHoldAuthResolved(drivesReady: Boolean, headless: Boolean, held: Boolean): Boolean =
+    drivesReady && (!headless || held)
+
 internal fun wsHoldDecision(
     foreground: Boolean,
     backgroundSyncViaPush: Boolean,

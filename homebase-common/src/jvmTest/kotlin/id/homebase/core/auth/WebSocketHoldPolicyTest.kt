@@ -113,6 +113,21 @@ class WebSocketHoldPolicyTest {
     }
 
     @Test
+    fun heldCallOverridesHeadlessSuppression() {
+        // An accepted call in a headless process needs the relay socket.
+        assertTrue(wsHoldAuthResolved(drivesReady = true, headless = true, held = true))
+        assertFalse(wsHoldAuthResolved(drivesReady = true, headless = true, held = false))
+        assertTrue(wsHoldAuthResolved(drivesReady = true, headless = false, held = false))
+        assertFalse(wsHoldAuthResolved(drivesReady = false, headless = false, held = true))
+        // End-to-end: headless + held + no WS → CONNECT.
+        assertEquals(
+            WsHoldAction.CONNECT,
+            wsHoldDecision(foreground = false, backgroundSyncViaPush = true, wsPresent = false,
+                authResolved = wsHoldAuthResolved(drivesReady = true, headless = true, held = true), held = true),
+        )
+    }
+
+    @Test
     fun releasingTheLastHoldWhileBackgroundedParksTheWs() {
         assertEquals(
             WsHoldAction.PARK,
