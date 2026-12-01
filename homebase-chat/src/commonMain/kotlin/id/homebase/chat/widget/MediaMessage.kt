@@ -370,7 +370,7 @@ internal fun UploadProgressOverlay(status: UploadStatus, modifier: Modifier = Mo
                             VideoProcessingPhase.COMPRESSING -> stringResource(MR.string.upload_compressing)
                             VideoProcessingPhase.SEGMENTING -> stringResource(MR.string.upload_segmenting)
                             VideoProcessingPhase.ENCRYPTING -> stringResource(MR.string.upload_encrypting)
-                            VideoProcessingPhase.COMPLETE -> stringResource(MR.string.upload_done)
+                            VideoProcessingPhase.COMPLETE -> stringResource(MR.string.upload_sending)
                         },
                         color = Color.White.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.labelSmall,

@@ -6,7 +6,6 @@ import kotlin.test.assertEquals
 
 class ProcessingStatusTest {
 
-    // Between processing and the upload's first byte the overlay said "Done" with a spinner.
     @Test
     fun aProcessedVideoIsSendingNotDone() {
         assertEquals(UploadStatus.Sending, processingStatus(VideoProcessingPhase.COMPLETE, 0f))
