@@ -7,6 +7,8 @@ on:
 
 env:
   APP_BUILD_TIME: ci
+  # Maven Central answers 429 under load; Gradle's default 3 retries 125ms apart all land inside it.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
