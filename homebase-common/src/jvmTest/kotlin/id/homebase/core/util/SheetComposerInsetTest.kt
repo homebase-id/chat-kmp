@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -36,9 +35,9 @@ class SheetComposerInsetTest {
         override fun getBottom(density: Density) = px()
     }
 
-    // ModalBottomSheet wraps its content in imePadding() on every platform, so the sheet foot already sits on the keyboard.
+    // The sheet itself doesn't move for the keyboard; the composer has to.
     @Test
-    fun composerSitsOnTheKeyboardInsideALiftedSheet() = runComposeUiTest {
+    fun composerSitsOnTheKeyboardAtTheFootOfASheet() = runComposeUiTest {
         val ime = ImeOffsetState(
             imeInsets = bottomInsets { imePx.intValue },
             navBarInsets = bottomInsets { navPx },
@@ -49,7 +48,7 @@ class SheetComposerInsetTest {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 MaterialTheme {
                     val panel = rememberKeyboardPanelState(ime, hasSoftKeyboard = true)
-                    Box(Modifier.size(400.dp, 600.dp).padding(bottom = imePx.intValue.dp)) {
+                    Box(Modifier.size(400.dp, 600.dp)) {
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().sheetComposerInset(panel)) {
                             Box(
                                 Modifier.fillMaxWidth().height(100.dp)
