@@ -45,12 +45,14 @@ import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsTopBar
 import id.homebase.photobase.backup.AlbumScope
 import id.homebase.photobase.backup.BackupIndicator
+import id.homebase.photobase.backup.BackupPhase
 import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BackupWork
 import id.homebase.photobase.backup.BackupWorkStage
+import id.homebase.photobase.backup.HeldVideos
 import id.homebase.photobase.backup.LibraryAccess
-import id.homebase.photobase.backup.backupIndicatorOf
+import id.homebase.photobase.backup.backupPhaseOf
 import id.homebase.photobase.backup.canStartBackup
 import id.homebase.resources.MR
 import id.homebase.resources.moments_detail_shared_with_more
@@ -61,7 +63,9 @@ import id.homebase.resources.photobase_check_missing
 import id.homebase.resources.photobase_check_missing_desc
 import id.homebase.resources.photobase_check_missing_start
 import id.homebase.resources.photobase_status_all_backed_up
+import id.homebase.resources.photobase_status_background_refresh_caveat
 import id.homebase.resources.photobase_status_backed_up
+import id.homebase.resources.photobase_status_failing
 import id.homebase.resources.photobase_status_failures
 import id.homebase.resources.photobase_status_last_success
 import id.homebase.resources.photobase_status_never
@@ -92,7 +96,12 @@ import id.homebase.resources.photobase_status_up_to_date
 import id.homebase.resources.photobase_status_uploading
 import id.homebase.resources.photobase_status_uploading_photo
 import id.homebase.resources.photobase_status_uploading_video
+import id.homebase.resources.photobase_status_videos_app_open
+import id.homebase.resources.photobase_status_videos_wifi
 import kotlin.time.Instant
+import org.jetbrains.compose.resources.PluralStringResource
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -224,7 +233,8 @@ fun BackupStatusContent(
 
 @Composable
 private fun StatusHero(status: BackupStatus, backupEnabled: Boolean) {
-    val indicator = backupIndicatorOf(status, backupEnabled)
+    val phase = backupPhaseOf(status, backupEnabled)
+    val indicator = phase.indicator
     val color = backupIndicatorColor(indicator)
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -235,7 +245,14 @@ private fun StatusHero(status: BackupStatus, backupEnabled: Boolean) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 // The headline beside it says the same thing.
                 Icon(backupIndicatorIcon(indicator), contentDescription = null, tint = color, modifier = Modifier.size(40.dp))
-                Text(backupStatusSummary(status, backupEnabled), style = MaterialTheme.typography.titleLarge)
+                Text(backupHeadlineOf(phase).text(), style = MaterialTheme.typography.titleLarge)
+            }
+            if (status.backgroundRefreshOff && phase != BackupPhase.BackgroundRefreshOff) {
+                Text(
+                    stringResource(MR.string.photobase_status_background_refresh_caveat),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             if (status.pendingCount > 0 || status.uploadingCount > 0) {
                 LinearProgressIndicator(
@@ -362,27 +379,48 @@ private fun FailureSection(status: BackupStatus, onRetry: () -> Unit) {
 }
 
 @Composable
-internal fun backupStatusSummary(status: BackupStatus, backupEnabled: Boolean): String = when {
-    !backupEnabled -> stringResource(MR.string.photobase_status_paused_off)
-    status.isRunning -> stringResource(MR.string.photobase_status_running)
-    status.pauseReason != null -> stringResource(
-        when (status.pauseReason) {
-            BackupPauseReason.BackupOff -> MR.string.photobase_status_paused_off
-            BackupPauseReason.NoLibraryAccess -> MR.string.photobase_status_paused_library
-            BackupPauseReason.SignedOut -> MR.string.photobase_status_paused_auth
-            BackupPauseReason.NeedsSignIn -> MR.string.photobase_status_paused_sign_in
-            BackupPauseReason.NoNetwork -> MR.string.photobase_status_paused_network
-            BackupPauseReason.WaitingForWifi -> MR.string.photobase_status_paused_wifi
-            BackupPauseReason.WaitingForCharging -> MR.string.photobase_status_paused_charging
-            BackupPauseReason.LowBattery -> MR.string.photobase_status_paused_battery
-            BackupPauseReason.LowPowerMode -> MR.string.photobase_status_paused_low_power
-            BackupPauseReason.StorageFull -> MR.string.photobase_status_paused_storage
-            BackupPauseReason.PhoneStorageLow -> MR.string.photobase_status_paused_phone_storage
-            BackupPauseReason.TooHot -> MR.string.photobase_status_paused_too_hot
+internal fun backupStatusSummary(status: BackupStatus, backupEnabled: Boolean): String =
+    backupHeadlineOf(backupPhaseOf(status, backupEnabled)).text()
+
+internal sealed interface BackupHeadline {
+    data class Plain(val resource: StringResource) : BackupHeadline
+
+    data class Counted(val resource: PluralStringResource, val count: Long) : BackupHeadline
+}
+
+@Composable
+private fun BackupHeadline.text(): String = when (this) {
+    is BackupHeadline.Plain -> stringResource(resource)
+    is BackupHeadline.Counted -> pluralStringResource(resource, count.toInt(), count)
+}
+
+internal fun backupHeadlineOf(phase: BackupPhase): BackupHeadline = when (phase) {
+    is BackupPhase.Failing -> BackupHeadline.Counted(MR.plurals.photobase_status_failing, phase.count)
+    is BackupPhase.Paused -> BackupHeadline.Plain(pauseHeadline(phase.reason))
+    is BackupPhase.VideosHeld -> BackupHeadline.Plain(
+        when (phase.need) {
+            HeldVideos.Wifi -> MR.string.photobase_status_videos_wifi
+            HeldVideos.AppOpen -> MR.string.photobase_status_videos_app_open
         },
     )
-    status.backgroundRefreshOff -> stringResource(MR.string.photobase_status_paused_background_refresh)
-    status.working.isNotEmpty() -> stringResource(MR.string.photobase_status_running)
-    status.isAllBackedUp -> stringResource(MR.string.photobase_status_all_backed_up)
-    else -> stringResource(MR.string.photobase_status_up_to_date)
+    BackupPhase.Off -> BackupHeadline.Plain(MR.string.photobase_status_paused_off)
+    BackupPhase.Working -> BackupHeadline.Plain(MR.string.photobase_status_running)
+    BackupPhase.UpToDate -> BackupHeadline.Plain(MR.string.photobase_status_all_backed_up)
+    BackupPhase.BackgroundRefreshOff -> BackupHeadline.Plain(MR.string.photobase_status_paused_background_refresh)
+    BackupPhase.Waiting -> BackupHeadline.Plain(MR.string.photobase_status_up_to_date)
+}
+
+private fun pauseHeadline(reason: BackupPauseReason): StringResource = when (reason) {
+    BackupPauseReason.BackupOff -> MR.string.photobase_status_paused_off
+    BackupPauseReason.NoLibraryAccess -> MR.string.photobase_status_paused_library
+    BackupPauseReason.SignedOut -> MR.string.photobase_status_paused_auth
+    BackupPauseReason.NeedsSignIn -> MR.string.photobase_status_paused_sign_in
+    BackupPauseReason.NoNetwork -> MR.string.photobase_status_paused_network
+    BackupPauseReason.WaitingForWifi -> MR.string.photobase_status_paused_wifi
+    BackupPauseReason.WaitingForCharging -> MR.string.photobase_status_paused_charging
+    BackupPauseReason.LowBattery -> MR.string.photobase_status_paused_battery
+    BackupPauseReason.LowPowerMode -> MR.string.photobase_status_paused_low_power
+    BackupPauseReason.StorageFull -> MR.string.photobase_status_paused_storage
+    BackupPauseReason.PhoneStorageLow -> MR.string.photobase_status_paused_phone_storage
+    BackupPauseReason.TooHot -> MR.string.photobase_status_paused_too_hot
 }

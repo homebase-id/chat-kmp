@@ -208,4 +208,8 @@
         <item quantity="one">Comment · %1$d</item>
         <item quantity="other">Comments · %1$d</item>
     </plurals>
+    <plurals name="photobase_status_failing">
+        <item quantity="one">%1$d photo keeps failing to back up</item>
+        <item quantity="other">%1$d photos keep failing to back up</item>
+    </plurals>
 </resources>

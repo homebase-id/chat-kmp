@@ -22,6 +22,9 @@ data class BackupFailure(val deviceAssetId: String, val reason: String)
 
 enum class BackupWorkStage { Preparing, Uploading }
 
+/** What the videos left need, when they are all that is left and no background run takes them. */
+enum class HeldVideos { Wifi, AppOpen }
+
 /** A photo or video this process is preparing or has handed to the Outbox; [percent] is null until it reports progress. */
 data class BackupWork(val isVideo: Boolean, val stage: BackupWorkStage, val percent: Int? = null)
 
@@ -46,6 +49,7 @@ data class BackupStatus(
     val photoLocationsWithheld: Boolean = false,
     val backgroundRefreshOff: Boolean = false,
     val working: List<BackupWork> = emptyList(),
+    val heldVideos: HeldVideos? = null,
 ) {
     private val preparingCount: Long
         get() = working.count { it.stage == BackupWorkStage.Preparing }.toLong()
@@ -72,23 +76,68 @@ data class BackupStatus(
 
 enum class BackupIndicator { Working, UpToDate, Waiting, Paused, NeedsAttention }
 
-/** What the gallery header shows; null shows nothing. */
-fun backupIndicatorOf(status: BackupStatus, backupEnabled: Boolean): BackupIndicator? = when {
-    !backupEnabled -> null
-    status.pauseReason == BackupPauseReason.StorageFull || status.pauseReason == BackupPauseReason.NoLibraryAccess ||
-        status.pauseReason == BackupPauseReason.PhoneStorageLow || status.pauseReason == BackupPauseReason.NeedsSignIn ->
-        BackupIndicator.NeedsAttention
-    status.isRunning || status.uploadingCount > 0 -> BackupIndicator.Working
-    status.failedCount > 0 -> BackupIndicator.NeedsAttention
-    status.pauseReason == BackupPauseReason.BackupOff || status.pauseReason == BackupPauseReason.SignedOut -> null
-    status.pauseReason != null -> BackupIndicator.Paused
-    // The Outbox carries on with what it was handed after the run ends.
-    status.working.isNotEmpty() -> BackupIndicator.Working
-    status.isAllBackedUp -> BackupIndicator.UpToDate
-    // With Background App Refresh off (iOS) no background run comes: that is a pause, as the headline says.
-    status.pendingCount > 0 -> if (status.backgroundRefreshOff) BackupIndicator.Paused else BackupIndicator.Waiting
-    else -> null
+/** The one reading of a [BackupStatus]: the headline, the status icon and the gallery indicator all come from it. */
+sealed interface BackupPhase {
+    val indicator: BackupIndicator
+
+    data object Off : BackupPhase {
+        override val indicator get() = BackupIndicator.Paused
+    }
+
+    data object Working : BackupPhase {
+        override val indicator get() = BackupIndicator.Working
+    }
+
+    data class Paused(val reason: BackupPauseReason) : BackupPhase {
+        override val indicator get() = if (reason in NEEDS_THE_USER) BackupIndicator.NeedsAttention else BackupIndicator.Paused
+    }
+
+    data class Failing(val count: Long) : BackupPhase {
+        override val indicator get() = BackupIndicator.NeedsAttention
+    }
+
+    data object UpToDate : BackupPhase {
+        override val indicator get() = BackupIndicator.UpToDate
+    }
+
+    data class VideosHeld(val need: HeldVideos) : BackupPhase {
+        override val indicator get() = BackupIndicator.Paused
+    }
+
+    data object BackgroundRefreshOff : BackupPhase {
+        override val indicator get() = BackupIndicator.Paused
+    }
+
+    data object Waiting : BackupPhase {
+        override val indicator get() = BackupIndicator.Waiting
+    }
 }
+
+private val NEEDS_THE_USER = setOf(
+    BackupPauseReason.StorageFull,
+    BackupPauseReason.NoLibraryAccess,
+    BackupPauseReason.PhoneStorageLow,
+    BackupPauseReason.NeedsSignIn,
+)
+
+fun backupPhaseOf(status: BackupStatus, backupEnabled: Boolean): BackupPhase = when {
+    !backupEnabled || status.pauseReason == BackupPauseReason.BackupOff -> BackupPhase.Off
+    // A run checks every pause before it starts work, so a reason still set is the last run's.
+    status.isRunning -> BackupPhase.Working
+    status.pauseReason != null -> BackupPhase.Paused(status.pauseReason)
+    // The Outbox carries on with what it was handed after the run ends.
+    status.uploadingCount > 0 || status.working.isNotEmpty() -> BackupPhase.Working
+    status.failedCount > 0 -> BackupPhase.Failing(status.failedCount)
+    status.isAllBackedUp -> BackupPhase.UpToDate
+    status.pendingCount == 0L -> BackupPhase.Waiting
+    status.heldVideos != null -> BackupPhase.VideosHeld(status.heldVideos)
+    status.backgroundRefreshOff -> BackupPhase.BackgroundRefreshOff
+    else -> BackupPhase.Waiting
+}
+
+/** What the gallery header shows; null shows nothing. */
+val BackupPhase.galleryIndicator: BackupIndicator?
+    get() = if (this == BackupPhase.Off || this == BackupPhase.Paused(BackupPauseReason.SignedOut)) null else indicator
 
 data class DeviceState(
     val hasNetwork: Boolean,

@@ -121,10 +121,10 @@ class BackupWorkTrackingTest {
     @Test
     fun handedOffWorkIsWorkingUnlessSomethingPausedIt() {
         val uploading = BackupStatus(pendingCount = 1, queuedCount = 1, working = listOf(BackupWork(false, BackupWorkStage.Uploading)))
-        assertEquals(BackupIndicator.Working, backupIndicatorOf(uploading, backupEnabled = true))
+        assertEquals(BackupIndicator.Working, backupPhaseOf(uploading, backupEnabled = true).indicator)
         assertEquals(
             BackupIndicator.Paused,
-            backupIndicatorOf(uploading.copy(pauseReason = BackupPauseReason.NoNetwork), backupEnabled = true),
+            backupPhaseOf(uploading.copy(pauseReason = BackupPauseReason.NoNetwork), backupEnabled = true).indicator,
         )
     }
 }

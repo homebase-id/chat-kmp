@@ -3475,6 +3475,9 @@
     <string name="photobase_status_paused_wifi">Paused: waiting for Wi-Fi</string>
     <string name="photobase_status_paused_charging">Paused: waiting for the charger</string>
     <string name="photobase_status_paused_background_refresh">Paused: turn on Background App Refresh</string>
+    <string name="photobase_status_background_refresh_caveat">Background App Refresh is off, so backup runs only while the app is open.</string>
+    <string name="photobase_status_videos_wifi">Paused: videos wait for Wi-Fi</string>
+    <string name="photobase_status_videos_app_open">Paused: large videos back up only while the app is open</string>
     <string name="photobase_stuck_title">Photo backup has stopped</string>
     <string name="photobase_stuck_body">Nothing has backed up for a day. Open Homebase to continue.</string>
     <string name="photobase_status_paused_battery">Paused: low battery</string>

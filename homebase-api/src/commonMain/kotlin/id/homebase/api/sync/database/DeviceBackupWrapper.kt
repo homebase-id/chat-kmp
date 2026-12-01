@@ -37,6 +37,9 @@ class DeviceBackupWrapper(
     suspend fun anyPhotoDue(states: Collection<Long>, now: Long): Boolean =
         databaseManager.readValue("deviceBackup.anyPhotoDue") { assets.anyPhotoDue(states, now).executeAsOne() }
 
+    suspend fun anyWithVideosUpTo(states: Collection<Long>, maxVideoBytes: Long?): Boolean =
+        databaseManager.readValue("deviceBackup.anyWithVideosUpTo") { assets.anyWithVideosUpTo(states, maxVideoBytes ?: -1L).executeAsOne() }
+
     suspend fun selectByUnique(uniqueId: String): List<DeviceBackupAsset> =
         databaseManager.readValue("deviceBackup.selectByUnique") { assets.selectByUnique(uniqueId).executeAsList() }
 
