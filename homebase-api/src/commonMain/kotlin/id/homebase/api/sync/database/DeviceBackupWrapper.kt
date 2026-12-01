@@ -26,7 +26,7 @@ class DeviceBackupWrapper(
 
     suspend fun selectDue(state: Long, now: Long, maxVideoBytes: Long?, limit: Long, newestFirst: Boolean): List<DeviceBackupAsset> =
         databaseManager.readValue("deviceBackup.selectDue") {
-            val videos = maxVideoBytes ?: -1L
+            val videos = maxVideoBytes.orNoVideos()
             if (newestFirst) {
                 assets.selectDueNewestFirst(state, now, videos, limit).executeAsList()
             } else {
@@ -38,7 +38,9 @@ class DeviceBackupWrapper(
         databaseManager.readValue("deviceBackup.anyPhotoDue") { assets.anyPhotoDue(states, now).executeAsOne() }
 
     suspend fun anyWithVideosUpTo(states: Collection<Long>, maxVideoBytes: Long?): Boolean =
-        databaseManager.readValue("deviceBackup.anyWithVideosUpTo") { assets.anyWithVideosUpTo(states, maxVideoBytes ?: -1L).executeAsOne() }
+        databaseManager.readValue("deviceBackup.anyWithVideosUpTo") { assets.anyWithVideosUpTo(states, maxVideoBytes.orNoVideos()).executeAsOne() }
+
+    private fun Long?.orNoVideos(): Long = this ?: -1L
 
     suspend fun selectByUnique(uniqueId: String): List<DeviceBackupAsset> =
         databaseManager.readValue("deviceBackup.selectByUnique") { assets.selectByUnique(uniqueId).executeAsList() }

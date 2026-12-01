@@ -77,40 +77,23 @@ data class BackupStatus(
 enum class BackupIndicator { Working, UpToDate, Waiting, Paused, NeedsAttention }
 
 /** The one reading of a [BackupStatus]: the headline, the status icon and the gallery indicator all come from it. */
-sealed interface BackupPhase {
-    val indicator: BackupIndicator
+sealed class BackupPhase(val indicator: BackupIndicator) {
+    data object Off : BackupPhase(BackupIndicator.Paused)
 
-    data object Off : BackupPhase {
-        override val indicator get() = BackupIndicator.Paused
-    }
+    data object Working : BackupPhase(BackupIndicator.Working)
 
-    data object Working : BackupPhase {
-        override val indicator get() = BackupIndicator.Working
-    }
+    data class Paused(val reason: BackupPauseReason) :
+        BackupPhase(if (reason in NEEDS_THE_USER) BackupIndicator.NeedsAttention else BackupIndicator.Paused)
 
-    data class Paused(val reason: BackupPauseReason) : BackupPhase {
-        override val indicator get() = if (reason in NEEDS_THE_USER) BackupIndicator.NeedsAttention else BackupIndicator.Paused
-    }
+    data class Failing(val count: Long) : BackupPhase(BackupIndicator.NeedsAttention)
 
-    data class Failing(val count: Long) : BackupPhase {
-        override val indicator get() = BackupIndicator.NeedsAttention
-    }
+    data object UpToDate : BackupPhase(BackupIndicator.UpToDate)
 
-    data object UpToDate : BackupPhase {
-        override val indicator get() = BackupIndicator.UpToDate
-    }
+    data class VideosHeld(val need: HeldVideos) : BackupPhase(BackupIndicator.Paused)
 
-    data class VideosHeld(val need: HeldVideos) : BackupPhase {
-        override val indicator get() = BackupIndicator.Paused
-    }
+    data object BackgroundRefreshOff : BackupPhase(BackupIndicator.Paused)
 
-    data object BackgroundRefreshOff : BackupPhase {
-        override val indicator get() = BackupIndicator.Paused
-    }
-
-    data object Waiting : BackupPhase {
-        override val indicator get() = BackupIndicator.Waiting
-    }
+    data object Waiting : BackupPhase(BackupIndicator.Waiting)
 }
 
 private val NEEDS_THE_USER = setOf(
@@ -129,9 +112,8 @@ fun backupPhaseOf(status: BackupStatus, backupEnabled: Boolean): BackupPhase = w
     status.uploadingCount > 0 || status.working.isNotEmpty() -> BackupPhase.Working
     status.failedCount > 0 -> BackupPhase.Failing(status.failedCount)
     status.isAllBackedUp -> BackupPhase.UpToDate
-    status.pendingCount == 0L -> BackupPhase.Waiting
-    status.heldVideos != null -> BackupPhase.VideosHeld(status.heldVideos)
-    status.backgroundRefreshOff -> BackupPhase.BackgroundRefreshOff
+    status.pendingCount > 0 && status.heldVideos != null -> BackupPhase.VideosHeld(status.heldVideos)
+    status.pendingCount > 0 && status.backgroundRefreshOff -> BackupPhase.BackgroundRefreshOff
     else -> BackupPhase.Waiting
 }
 
@@ -212,8 +194,12 @@ const val MAX_BACKGROUND_VIDEO_BYTES = 100L * 1024 * 1024
 fun largestVideoBytes(settings: BackupSettings, state: DeviceState, interactive: Boolean): Long? = when {
     !backupVideosAllowed(settings, state, interactive) -> null
     interactive -> Long.MAX_VALUE
-    else -> MAX_BACKGROUND_VIDEO_BYTES
+    else -> backgroundVideoBytes(settings, state)
 }
+
+/** The largest video a background run on charge may start; null when the network rules videos out. */
+fun backgroundVideoBytes(settings: BackupSettings, state: DeviceState): Long? =
+    MAX_BACKGROUND_VIDEO_BYTES.takeIf { networkAllowsVideos(settings, state) }
 
 /** A run the user asks for takes over any other: only their own run going makes asking again pointless. */
 val BackupStatus.canStartBackup: Boolean get() = !userRunGoing

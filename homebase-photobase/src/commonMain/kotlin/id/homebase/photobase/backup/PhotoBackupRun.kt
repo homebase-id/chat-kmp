@@ -160,10 +160,10 @@ class PhotoBackupRun(
 
     /** Null when a background run would find something to start on. */
     private suspend fun heldVideos(): HeldVideos? {
-        val videosOnThisNetwork = networkAllowsVideos(settings(), probe.state())
+        val backgroundLimit = backgroundVideoBytes(settings(), probe.state())
         return when {
-            ledger.hasPendingWithin(MAX_BACKGROUND_VIDEO_BYTES.takeIf { videosOnThisNetwork }) -> null
-            videosOnThisNetwork -> HeldVideos.AppOpen
+            ledger.hasPendingWithin(backgroundLimit) -> null
+            backgroundLimit != null -> HeldVideos.AppOpen
             else -> HeldVideos.Wifi
         }
     }
