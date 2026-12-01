@@ -43,8 +43,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.*
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 /** Rows at or above this are bulk work, like photo backup: they never take the last upload slot, so they can't hold up a message. */
@@ -166,6 +168,7 @@ class OutboxSync(
 
     private val MAX_SENDING_THREADS = 3
     private val MAX_BULK_SENDING = MAX_SENDING_THREADS - 1
+    private val HOLD_CHECK_TIMEOUT = 5.seconds
     private val BASE_DELAY_SECONDS = 30L        // first retry after 30s
     private val MAX_DELAY_SECONDS = 14400L      // 4 hours cap
     private val MAX_RETRIES = MAX_ATTEMPTS      // ~48 hours total
@@ -225,19 +228,22 @@ class OutboxSync(
             } finally {
                 // After loop, check if this is the final thread
                 var nextSend: UnixTimeUtc? = null
-                // Held rows have no next time: waking for them would find nothing to check out, over and over.
-                val nextBelowPriority = if (holdBulkSends?.invoke() == true) OUTBOX_BULK_PRIORITY else Long.MAX_VALUE
+                // NonCancellable: a cancelled worker that skipped this would keep its permit and count forever.
                 try {
-                    counterMutex.withLock {
-                        if (activeThreads.decrementAndGet() == 0) {
-                            // Before nextScheduled()/emit, and before the backoff sleep
-                            // below: nothing is uploading any more, so keeping the OS
-                            // window open past here is pure cost.
-                            backgroundAssertion?.end()
-                            backgroundAssertion = null
-                            val n = totalSent.getAndSet(0)
-                            nextSend = databaseManager.outbox.nextScheduled(nextBelowPriority)
-                            eventBus.emit(BackendEvent.OutboxEvent.Completed(n))
+                    withContext(NonCancellable) {
+                        // Held rows have no next time: waking for them would find nothing to check out, over and over.
+                        val nextBelowPriority = if (holdsBulkSends()) OUTBOX_BULK_PRIORITY else Long.MAX_VALUE
+                        counterMutex.withLock {
+                            if (activeThreads.decrementAndGet() == 0) {
+                                // Before nextScheduled()/emit, and before the backoff sleep
+                                // below: nothing is uploading any more, so keeping the OS
+                                // window open past here is pure cost.
+                                backgroundAssertion?.end()
+                                backgroundAssertion = null
+                                val n = totalSent.getAndSet(0)
+                                nextSend = databaseManager.outbox.nextScheduled(nextBelowPriority)
+                                eventBus.emit(BackendEvent.OutboxEvent.Completed(n))
+                            }
                         }
                     }
                 } finally {
@@ -255,10 +261,19 @@ class OutboxSync(
 
     // Everything else first and outside the hold check, so a slow check can never delay a chat message.
     private suspend fun checkoutNext(): Outbox? {
-        val hold = holdBulkSends ?: return checkoutMutex.withLock { checkoutWithinBulkSlots() }
+        if (holdBulkSends == null) return checkoutMutex.withLock { checkoutWithinBulkSlots() }
         checkoutMutex.withLock { databaseManager.outbox.checkout(belowPriority = OUTBOX_BULK_PRIORITY) }?.let { return it }
-        if (hold()) return null
+        if (holdsBulkSends()) return null
         return checkoutMutex.withLock { checkoutWithinBulkSlots() }
+    }
+
+    @kotlin.concurrent.Volatile
+    private var lastHold = false
+
+    // A check that never answers (an iOS path monitor) keeps the last answer rather than stall the worker.
+    private suspend fun holdsBulkSends(): Boolean {
+        val hold = holdBulkSends ?: return false
+        return (withTimeoutOrNull(HOLD_CHECK_TIMEOUT) { hold() } ?: lastHold).also { lastHold = it }
     }
 
     private suspend fun checkoutWithinBulkSlots(): Outbox? =
