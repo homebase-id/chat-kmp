@@ -22,6 +22,9 @@ data class BackupFailure(val deviceAssetId: String, val reason: String)
 
 enum class BackupWorkStage { Preparing, Uploading }
 
+/** What the videos left need, when they are all that is left and no background run takes them. */
+enum class HeldVideos { Wifi, AppOpen }
+
 /** A photo or video this process is preparing or has handed to the Outbox; [percent] is null until it reports progress. */
 data class BackupWork(val isVideo: Boolean, val stage: BackupWorkStage, val percent: Int? = null)
 
@@ -46,6 +49,7 @@ data class BackupStatus(
     val photoLocationsWithheld: Boolean = false,
     val backgroundRefreshOff: Boolean = false,
     val working: List<BackupWork> = emptyList(),
+    val heldVideos: HeldVideos? = null,
 ) {
     private val preparingCount: Long
         get() = working.count { it.stage == BackupWorkStage.Preparing }.toLong()
@@ -72,23 +76,65 @@ data class BackupStatus(
 
 enum class BackupIndicator { Working, UpToDate, Waiting, Paused, NeedsAttention }
 
-/** What the gallery header shows; null shows nothing. */
-fun backupIndicatorOf(status: BackupStatus, backupEnabled: Boolean): BackupIndicator? = when {
-    !backupEnabled -> null
-    status.pauseReason == BackupPauseReason.StorageFull || status.pauseReason == BackupPauseReason.NoLibraryAccess ||
-        status.pauseReason == BackupPauseReason.PhoneStorageLow || status.pauseReason == BackupPauseReason.NeedsSignIn ->
-        BackupIndicator.NeedsAttention
-    status.isRunning || status.uploadingCount > 0 -> BackupIndicator.Working
-    status.failedCount > 0 -> BackupIndicator.NeedsAttention
-    status.pauseReason == BackupPauseReason.BackupOff || status.pauseReason == BackupPauseReason.SignedOut -> null
-    status.pauseReason != null -> BackupIndicator.Paused
-    // The Outbox carries on with what it was handed after the run ends.
-    status.working.isNotEmpty() -> BackupIndicator.Working
-    status.isAllBackedUp -> BackupIndicator.UpToDate
-    // With Background App Refresh off (iOS) no background run comes: that is a pause, as the headline says.
-    status.pendingCount > 0 -> if (status.backgroundRefreshOff) BackupIndicator.Paused else BackupIndicator.Waiting
-    else -> null
+/** The one reading of a [BackupStatus]: the headline, the status icon and the gallery indicator all come from it. */
+sealed class BackupPhase(val indicator: BackupIndicator) {
+    data object Off : BackupPhase(BackupIndicator.Paused)
+
+    data object Working : BackupPhase(BackupIndicator.Working)
+
+    data class Paused(val reason: BackupPauseReason) :
+        BackupPhase(if (reason in NEEDS_THE_USER) BackupIndicator.NeedsAttention else BackupIndicator.Paused)
+
+    data class Failing(val count: Long) : BackupPhase(BackupIndicator.NeedsAttention)
+
+    data object UpToDate : BackupPhase(BackupIndicator.UpToDate)
+
+    data class VideosHeld(val need: HeldVideos) : BackupPhase(BackupIndicator.Paused)
+
+    data object BackgroundRefreshOff : BackupPhase(BackupIndicator.Paused)
+
+    data object Waiting : BackupPhase(BackupIndicator.Waiting)
 }
+
+private val NEEDS_THE_USER = setOf(
+    BackupPauseReason.StorageFull,
+    BackupPauseReason.NoLibraryAccess,
+    BackupPauseReason.PhoneStorageLow,
+    BackupPauseReason.NeedsSignIn,
+)
+
+/** The Outbox carries on with what it was handed after the run ends. */
+private val BackupStatus.isSending: Boolean get() = uploadingCount > 0 || working.isNotEmpty()
+
+private val RUN_ONLY_PAUSES = setOf(
+    BackupPauseReason.WaitingForCharging,
+    BackupPauseReason.LowBattery,
+    BackupPauseReason.LowPowerMode,
+    BackupPauseReason.TooHot,
+)
+
+fun backupPhaseOf(status: BackupStatus, backupEnabled: Boolean): BackupPhase {
+    if (!backupEnabled) return BackupPhase.Off
+    // With the setting on, a BackupOff reason is left over from before it was turned back on.
+    val pause = status.pauseReason.takeUnless { it == BackupPauseReason.BackupOff }
+    return when {
+        // A run checks every pause before it starts work, so a reason still set is the last run's.
+        status.isRunning -> BackupPhase.Working
+        // These hold back only new runs: the Outbox goes on sending.
+        status.isSending && pause in RUN_ONLY_PAUSES -> BackupPhase.Working
+        pause != null -> BackupPhase.Paused(pause)
+        status.isSending -> BackupPhase.Working
+        status.failedCount > 0 -> BackupPhase.Failing(status.failedCount)
+        status.isAllBackedUp -> BackupPhase.UpToDate
+        status.pendingCount > 0 && status.heldVideos != null -> BackupPhase.VideosHeld(status.heldVideos)
+        status.pendingCount > 0 && status.backgroundRefreshOff -> BackupPhase.BackgroundRefreshOff
+        else -> BackupPhase.Waiting
+    }
+}
+
+/** What the gallery header shows; null shows nothing. */
+val BackupPhase.galleryIndicator: BackupIndicator?
+    get() = if (this == BackupPhase.Off || this == BackupPhase.Paused(BackupPauseReason.SignedOut)) null else indicator
 
 data class DeviceState(
     val hasNetwork: Boolean,
@@ -163,8 +209,12 @@ const val MAX_BACKGROUND_VIDEO_BYTES = 100L * 1024 * 1024
 fun largestVideoBytes(settings: BackupSettings, state: DeviceState, interactive: Boolean): Long? = when {
     !backupVideosAllowed(settings, state, interactive) -> null
     interactive -> Long.MAX_VALUE
-    else -> MAX_BACKGROUND_VIDEO_BYTES
+    else -> backgroundVideoBytes(settings, state)
 }
+
+/** The largest video a background run on charge may start; null when the network rules videos out. */
+fun backgroundVideoBytes(settings: BackupSettings, state: DeviceState): Long? =
+    MAX_BACKGROUND_VIDEO_BYTES.takeIf { networkAllowsVideos(settings, state) }
 
 /** A run the user asks for takes over any other: only their own run going makes asking again pointless. */
 val BackupStatus.canStartBackup: Boolean get() = !userRunGoing
