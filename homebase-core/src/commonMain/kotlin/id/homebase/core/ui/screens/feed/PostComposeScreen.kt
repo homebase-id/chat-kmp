@@ -434,6 +434,7 @@ private fun ChannelButton(
             DropdownMenuGroup(
                 shapes = MenuDefaults.groupShape(0, 1),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
                 channels.forEachIndexed { index, option ->
                     SelectableDropdownMenuItem(

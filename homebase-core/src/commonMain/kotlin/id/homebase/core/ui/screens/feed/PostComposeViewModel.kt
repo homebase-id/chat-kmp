@@ -92,7 +92,7 @@ class PostComposeViewModel(
                         val uuid = runCatching { Uuid.parse(id) }.getOrNull() ?: return@mapNotNull null
                         if (uuid == FeedProtocol.PublicChannelDriveAlias) null else ChannelOption(uuid, def.name)
                     }
-                    .sortedBy { it.name }
+                    .sortedBy { it.name.lowercase() }
                 _uiState.update { it.copy(channels = listOf(publicOption) + others) }
             }
         }
