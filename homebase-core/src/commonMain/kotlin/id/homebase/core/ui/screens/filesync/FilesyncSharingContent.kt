@@ -208,7 +208,7 @@ private fun TurnOnSharing(turningOn: Boolean, onAction: (FilesyncUiAction) -> Un
 }
 
 @Composable
-private fun PersonPicker(sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
+private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
     val search = rememberTextFieldState()
     var chosenGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var chosenPeople by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -244,7 +244,8 @@ private fun PersonPicker(sharing: FilesyncSharingState, onAction: (FilesyncUiAct
     if (groups.isEmpty() && people.isEmpty()) {
         Text(stringResource(MR.string.filesync_share_no_people), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+    // The list gives way when the sheet runs out of height, so the buttons below it always fit.
+    LazyColumn(modifier = Modifier.weight(1f, fill = false).heightIn(max = 320.dp)) {
         if (groups.isNotEmpty()) {
             item(key = "groups") { PickerHeading(MR.string.filesync_share_groups) }
             items(groups, key = { it.circleId.toString() }) { group ->
