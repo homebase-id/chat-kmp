@@ -121,7 +121,8 @@ class PostComposeScreenshotTest {
                     onPost = {},
                     onCaptionChange = {},
                     onAddMedia = {},
-                    onCamera = {},
+                    // The dialog only opens on desktop and web, which have no camera.
+                    onCamera = if (dialog) null else ({}),
                     onRemoveAttachment = {},
                     onSelectChannel = {},
                     dialog = dialog,

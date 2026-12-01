@@ -221,37 +221,35 @@ internal fun PostComposeContent(
 
     val requestClose = { if (!takeOverClose()) onClose() }
 
-    if (dialog) Box {
-        Column {
-            Box {
-                PaneHeader(
-                    title = stringResource(MR.string.feed_compose_title),
-                    onDismiss = requestClose,
-                    enabled = !state.isPosting,
-                )
-                if (state.isPosting) {
-                    LinearWavyProgressIndicator(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth())
-                }
-            }
-            ComposerBody(
-                state = state,
-                onCaptionChange = onCaptionChange,
-                onRemoveAttachment = onRemoveAttachment,
-                emptyCaptionMinHeight = 240.dp,
-                modifier = Modifier.weight(1f, fill = false),
+    if (dialog) Column(modifier = Modifier.imePadding()) {
+        Box {
+            PaneHeader(
+                title = stringResource(MR.string.feed_compose_title),
+                onDismiss = requestClose,
+                enabled = !state.isPosting,
             )
-            HorizontalDivider()
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    ComposerActions(state, onAddMedia, onCamera, onSelectChannel)
-                }
-                PostButton(state = state, onPost = onPost)
+            if (state.isPosting) {
+                LinearWavyProgressIndicator(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth())
             }
         }
-        SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+        ComposerBody(
+            state = state,
+            onCaptionChange = onCaptionChange,
+            onRemoveAttachment = onRemoveAttachment,
+            emptyCaptionMinHeight = 240.dp,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        SnackbarHost(snackbarHostState)
+        HorizontalDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                ComposerActions(state, onAddMedia, onCamera, onSelectChannel)
+            }
+            PostButton(state = state, onPost = onPost)
+        }
     } else Scaffold(
         modifier = Modifier.imePadding(),
         topBar = {
