@@ -137,7 +137,7 @@ fun PostCard(
                 // for followed posts and renders wrong dates. createdMs still drives the timeline sort.
                 timestampMs = post.userDateMs,
                 onAuthorClick = onAuthorClick,
-                // The overflow button's own 12dp puts its glyph on the text line.
+                // Leaves the overflow button's own 12dp, so its glyph (when it has one) sits on the text line.
                 modifier = Modifier.padding(start = textInset, end = textInset - 12.dp, top = 8.dp),
                 isPublic = isPublic,
                 isOwnPost = isOwnPost,

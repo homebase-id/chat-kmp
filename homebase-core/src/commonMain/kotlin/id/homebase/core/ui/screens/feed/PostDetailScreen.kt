@@ -330,7 +330,7 @@ internal fun PostDetailBody(
                     // In the dialog media runs edge to edge and everything else sits on the header's 24dp line.
                     val side = if (inDialog) 0.dp else ((maxWidth - FeedContentMaxWidth) / 2).coerceAtLeast(0.dp)
                     val textInset = if (inDialog) 24.dp else 16.dp
-                    // Comment rows carry their own 16dp.
+                    // Comment rows carry their own 16dp start; their end buttons, their own glyph padding.
                     val threadInset = textInset - 16.dp
                     LazyColumn(
                         state = listState,
