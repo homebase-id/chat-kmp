@@ -29,11 +29,5 @@ data class PostDetailUiState(
         get() = replyingTo?.takeIf { it.replyToId != null }?.authorOdinId?.takeIf { selfOdinId != null && it != selfOdinId }
 }
 
-// Held by the caller when the composer can be disposed under an unsent draft.
-class CommentDraft {
-    var field by mutableStateOf(TextFieldValue())
-    var pickedImage by mutableStateOf<PlatformFile?>(null)
-}
-
 internal fun PostDetailUiState.displayNameFor(odinId: OdinId?): String =
     odinId?.let { id -> displayNames[id]?.takeIf { it.isNotBlank() } } ?: odinId?.domainName.orEmpty()
