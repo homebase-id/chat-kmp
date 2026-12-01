@@ -374,11 +374,7 @@ fun FeedTimelineScreen(
                 isLoading = uiState.isReactorsLoading,
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
-                // Closed first: a dialog would stay over the profile while it slides in.
-                onContactClick = {
-                    viewModel.dismissReactors()
-                    onAuthorClick(OdinId(it))
-                },
+                onContactClick = { onAuthorClick(OdinId(it)) },
                 onDismiss = viewModel::dismissReactors,
             )
         }

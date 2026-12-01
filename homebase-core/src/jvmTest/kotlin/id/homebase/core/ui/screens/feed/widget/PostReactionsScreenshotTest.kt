@@ -3,6 +3,8 @@ package id.homebase.core.ui.screens.feed.widget
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -79,18 +81,6 @@ class PostReactionsScreenshotTest {
     private fun shot(name: String, width: Int, wide: Boolean, dark: Boolean) = runDesktopComposeUiTest(width, 800) {
         setContent {
             HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
-                val content = @androidx.compose.runtime.Composable { modifier: Modifier ->
-                    Column(modifier) {
-                        PostReactions(
-                            reactions = roster,
-                            isLoading = false,
-                            ownerOdinId = "frodo.baggins.demo.rocks",
-                            summaryCounts = mapOf(heart to 2, laugh to 2, party to 2),
-                            onContactClick = {},
-                            modifier = if (wide) Modifier.padding(horizontal = 16.dp) else Modifier,
-                        )
-                    }
-                }
                 Box(Modifier.width(width.dp).height(800.dp)) {
                     if (wide) {
                         // The Dialog's own window isn't in the captured scene, so its scrim and surface are drawn here.
@@ -99,11 +89,11 @@ class PostReactionsScreenshotTest {
                             contentAlignment = Alignment.Center,
                         ) {
                             FeedDialogSurface(title = "Reactions", onDismiss = {}, maxWidth = 520.dp, maxHeightFraction = 0.8f) {
-                                content(Modifier)
+                                Reactions(Modifier.padding(horizontal = 16.dp))
                             }
                         }
                     } else {
-                        Surface(Modifier.fillMaxSize()) { content(Modifier.padding(16.dp)) }
+                        Surface(Modifier.fillMaxSize()) { Column(Modifier.padding(16.dp)) { Reactions() } }
                     }
                 }
             }
@@ -122,6 +112,16 @@ class PostReactionsScreenshotTest {
         waitForIdle()
         onAllNodesWithText("Samwise Gamgee").assertCountEquals(1)
     }
+
+    @Composable
+    private fun ColumnScope.Reactions(modifier: Modifier = Modifier) = PostReactions(
+        reactions = roster,
+        isLoading = false,
+        ownerOdinId = "frodo.baggins.demo.rocks",
+        summaryCounts = mapOf(heart to 2, laugh to 2, party to 2),
+        onContactClick = {},
+        modifier = modifier,
+    )
 
     private fun ComposeUiTest.save(name: String) {
         val image = onAllNodes(isRoot())[0].captureToImage().toAwtImage()

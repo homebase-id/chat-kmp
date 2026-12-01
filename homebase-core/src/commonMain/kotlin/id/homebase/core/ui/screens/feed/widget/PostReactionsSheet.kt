@@ -3,12 +3,12 @@ package id.homebase.core.ui.screens.feed.widget
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -56,6 +56,11 @@ internal fun PostReactionsSheet(
     onContactClick: (odinId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // Closed first: a dialog would stay over the profile while it slides in.
+    val openProfile: (String) -> Unit = {
+        onDismiss()
+        onContactClick(it)
+    }
     if (isExpandedLayout()) {
         FeedDialog(
             title = stringResource(MR.string.chat_reactions_title),
@@ -63,20 +68,18 @@ internal fun PostReactionsSheet(
             maxWidth = 520.dp,
             maxHeightFraction = 0.8f,
         ) {
-            PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, onContactClick, Modifier.padding(horizontal = 16.dp))
+            PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, openProfile, Modifier.padding(horizontal = 16.dp))
         }
     } else {
         ModalBottomSheet(onDismissRequest = onDismiss, sheetMaxWidth = 640.dp) {
-            BoxWithConstraints {
-                Column(Modifier.fillMaxWidth().height(maxHeight * 0.87f).padding(horizontal = 16.dp)) {
-                    Text(
-                        text = stringResource(MR.string.chat_reactions_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, onContactClick)
-                }
+            Column(Modifier.fillMaxWidth().fillMaxHeight(0.87f).padding(horizontal = 16.dp)) {
+                Text(
+                    text = stringResource(MR.string.chat_reactions_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(12.dp))
+                PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, openProfile)
             }
         }
     }
@@ -105,6 +108,7 @@ internal fun ColumnScope.PostReactions(
         summaryCounts?.takeIf { it.isNotEmpty() } ?: shown.groupingBy { it.emoji }.eachCount()
     }
     var filter by remember { mutableStateOf<String?>(null) }
+    val visible = remember(people, filter) { people.filter { filter == null || filter in it.emojis } }
 
     if (isLoading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
     Row(
@@ -125,20 +129,20 @@ internal fun ColumnScope.PostReactions(
         }
     }
     LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
-        items(people.filter { filter == null || filter in it.emojis }, key = { it.odinId }) { person ->
-            val isOwner = person.odinId == ownerOdinId
-            ReactorRow(person, isOwner, onClick = if (isOwner) null else { { onContactClick(person.odinId) } }, modifier)
+        items(visible, key = { it.odinId }) { person ->
+            ReactorRow(person, isOwner = person.odinId == ownerOdinId, onClick = { onContactClick(person.odinId) }, modifier)
         }
     }
 }
 
 @Composable
-private fun ReactorRow(person: Reactor, isOwner: Boolean, onClick: (() -> Unit)?, modifier: Modifier) {
+private fun ReactorRow(person: Reactor, isOwner: Boolean, onClick: () -> Unit, modifier: Modifier) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .clickable(enabled = !isOwner, onClick = onClick)
+            // Inside the click target, so the hover band spans the dialog's full width.
             .then(modifier)
             .padding(vertical = 10.dp),
     ) {
