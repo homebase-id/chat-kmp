@@ -457,7 +457,7 @@ class PostCommentsIncrementalTest {
         advanceUntilIdle()
         val provider = peerProvider { call ->
             if (call == 1) {
-                // The author's server files our reply under the post, not under its parent comment.
+                // An older app version's reply: the author's server files it under the post, not under its parent comment.
                 peerBatchJson(
                     author, FeedProtocol.PublicChannelDriveAlias,
                     listOf(PeerComment(peerCommentId, gtid, "theirs"), PeerComment(ownReplyId, gtid, "my reply")),
@@ -564,7 +564,7 @@ class PostCommentsIncrementalTest {
     }
 
     @Test
-    fun followedPost_ourReplyFiledUnderItsParentsGlobalTransitId_isShownOnceAndNested() = runFeedTest {
+    fun followedPost_ourReplyFiledUnderItsParentsGlobalTransitId_isFetchedAndShownOnce() = runFeedTest {
         val author = OdinId("frodo.homebase.id")
         val gtid = Uuid.random()
         val parentId = Uuid.random()
@@ -588,6 +588,33 @@ class PostCommentsIncrementalTest {
 
         assertEquals(listOf(ownReplyId, parentId), loaded.map { it.id })
         assertEquals(parentId, loaded.first().replyToId)
+    }
+
+    @Test
+    fun followedPost_aWebReplyToAnOlderAppReply_isNestedUnderTheRootComment() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val gtid = Uuid.random()
+        val parentId = Uuid.random()
+        val ownReply = PeerComment(Uuid.random(), groupId = gtid, body = "my reply")
+        val webReplyId = Uuid.random()
+        seedLocalComment(ownReply.uniqueId, groupId = parentId, body = "my reply")
+        advanceUntilIdle()
+        val host = peerCommentHost(
+            env.credentialsManager, author,
+            listOf(
+                PeerComment(parentId, groupId = gtid, body = "theirs"),
+                ownReply,
+                PeerComment(webReplyId, groupId = ownReply.globalTransitId, body = "a web reply"),
+            ),
+        )
+
+        val comments = service(host).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        val loaded = awaitOffTestClock {
+            comments.filterNotNull().first { list -> list.any { it.id == webReplyId } }
+        }
+
+        assertEquals(parentId, loaded.single { it.id == webReplyId }.replyToId)
     }
 
     @Test

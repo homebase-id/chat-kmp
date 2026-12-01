@@ -113,7 +113,10 @@ class PostCommentsService(
                     userDateMs = item.userDateMs,
                 ) ?: item
             }
-            return all.values.filter { it.replyToId == null || it.replyToId in all }
+            // An older app reply looks top-level on the web, so a web reply can answer it: thread it under its root.
+            return all.values
+                .map { c -> c.replyToId?.let(all::get)?.replyToId?.let { root -> c.copy(replyToId = root) } ?: c }
+                .filter { it.replyToId == null || it.replyToId in all }
         }
 
         // The author's server groups a reply under its parent's globalTransitId; the thread nests by id.
@@ -225,7 +228,7 @@ class PostCommentsService(
                     state.replacePeer(files.toPeerItems(post.id, author))
                     state.peer.values.filter { it.replyToId == null }.map { it.id }
                 }
-                // Our replies to the author's comments: the author's copy files them under the post.
+                // Our replies to the author's comments: our own rows are grouped under the parent's id.
                 if (topLevelIds.isNotEmpty()) loadLocalComments(post.id, state, startGroupIds = topLevelIds)
                 emitSorted(state)
             }
