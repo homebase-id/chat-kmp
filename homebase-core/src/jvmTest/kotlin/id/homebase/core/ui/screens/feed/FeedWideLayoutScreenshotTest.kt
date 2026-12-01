@@ -19,6 +19,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.click
+import androidx.compose.ui.input.key.Key
+import id.homebase.core.ui.screens.feed.widget.ClosesWhenGone
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import com.russhwolf.settings.PreferencesSettings
+import id.homebase.core.settings.UserPreferences
+import java.util.prefs.Preferences
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.PostCommentItem
 import id.homebase.core.ui.screens.feed.widget.CommentsPanel
@@ -77,6 +88,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+private const val FirstComment = "Save me a seat by the fire, and keep the kettle on until every last one of us is home."
+
 @OptIn(ExperimentalTestApi::class)
 class FeedWideLayoutScreenshotTest {
     private val outDir = File("../build/polish-shots").apply { mkdirs() }
@@ -95,6 +108,8 @@ class FeedWideLayoutScreenshotTest {
             modules(
                 module {
                     single { AvatarResolver(MutableStateFlow(emptyList())) }
+                    // The reaction picker reads the user's default reactions.
+                    single { UserPreferences(PreferencesSettings(Preferences.userRoot().node("/id/homebase/test-feed"))) }
                     single { LocalAttachmentContextStore(EventBus(), CoroutineScope(SupervisorJob())) }
                     // Avatars fall back to initials instead of reaching the demo identities over the network.
                     single<ImageLoader> {
@@ -254,7 +269,7 @@ class FeedWideLayoutScreenshotTest {
     )
 
     private val thread by lazy {
-        val first = comment("frodo.baggins.demo.rocks", "Save me a seat by the fire.", 1, hearts = 2)
+        val first = comment("frodo.baggins.demo.rocks", FirstComment, 1, hearts = 2)
         listOf(
             first,
             comment("samwise.gamgee.demo.rocks", "Always, Mr. Frodo.", 2, replyTo = first.id),
@@ -299,10 +314,66 @@ class FeedWideLayoutScreenshotTest {
         waitForIdle()
         // Hover the first comment: its overflow button only shows for a pointer. Post cards carry their own.
         val before = onAllNodesWithContentDescription("More actions").fetchSemanticsNodes().size
-        onAllNodesWithText("Save me a seat by the fire.")[0].performMouseInput { moveTo(center) }
+        val text = onAllNodesWithText(FirstComment, useUnmergedTree = true)[0]
+        val textBounds = text.fetchSemanticsNode().boundsInRoot
+        text.performMouseInput { moveTo(center) }
         waitForIdle()
         onAllNodesWithContentDescription("More actions").assertCountEquals(before + 1)
+        // Its slot is reserved: hovering neither shifts the text nor covers it.
+        assertEquals(textBounds, text.fetchSemanticsNode().boundsInRoot)
+        onAllNodesWithContentDescription("More actions").fetchSemanticsNodes().forEach {
+            assertFalse(it.boundsInRoot.overlaps(textBounds))
+        }
         save(name)
+    }
+
+    @Test
+    fun heartHoverPickerStaysShutAfterClickOrEscUntilThePointerReturns() = runDesktopComposeUiTest(411, 900) {
+        setContent {
+            HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+                Surface { Thread(onClose = null) }
+            }
+        }
+        waitForIdle()
+        mainClock.autoAdvance = false
+        val heart = onAllNodesWithContentDescription("Like")[0]
+        val picker = hasText("\uD83D\uDE06")
+        fun settle(ms: Long) {
+            mainClock.advanceTimeBy(ms)
+            waitForIdle()
+        }
+
+        heart.performMouseInput { moveTo(center) }
+        settle(600)
+        onAllNodes(picker).assertCountEquals(1)
+
+        heart.performMouseInput { click(center) }
+        settle(1_000)
+        onAllNodes(picker).assertCountEquals(0)
+
+        onAllNodesWithText(FirstComment)[0].performMouseInput { moveTo(center) }
+        settle(300)
+        heart.performMouseInput { moveTo(center) }
+        settle(600)
+        onAllNodes(picker).assertCountEquals(1)
+
+        heart.performKeyInput { pressKey(Key.Escape) }
+        settle(1_000)
+        onAllNodes(picker).assertCountEquals(0)
+    }
+
+    @Test
+    fun closesWhenGoneOnlyAfterThePostWasThere() = runDesktopComposeUiTest(100, 100) {
+        var present by mutableStateOf(false)
+        var closed = 0
+        setContent { ClosesWhenGone(present = present, onGone = { closed++ }) }
+        waitForIdle()
+        assertEquals(0, closed)
+        present = true
+        waitForIdle()
+        present = false
+        waitForIdle()
+        assertEquals(1, closed)
     }
 
     @Test fun commentsSideSheetLight() = commentsShot("comments-side-1280-light", 1280, wide = true, dark = false)

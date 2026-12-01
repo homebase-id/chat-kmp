@@ -25,6 +25,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -173,6 +175,7 @@ internal fun CommentsSidePane(
     val snackbarHostState = remember { SnackbarHostState() }
     val composerFocus = remember { ComposerFocusRequest() }
     val uriHandler = getUriHandler()
+    ClosesWhenGone(present = uiState.post != null, onGone = onClose)
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -201,6 +204,7 @@ internal fun CommentsSidePane(
                         focusRequest = composerFocus,
                         selfOdinId = uiState.selfOdinId,
                         selfName = uiState.selfOdinId?.let(uiState::displayNameFor),
+                        draft = viewModel.commentDraft,
                     )
                 }
             },
@@ -208,6 +212,15 @@ internal fun CommentsSidePane(
         )
     }
     CommentEvents(viewModel, snackbarHostState, onAuthorClick)
+}
+
+// Absent before the first load too, so only a post that was there and went (deleted) closes the pane.
+@Composable
+internal fun ClosesWhenGone(present: Boolean, onGone: () -> Unit) {
+    var seen by remember { mutableStateOf(false) }
+    LaunchedEffect(present) {
+        if (present) seen = true else if (seen) onGone()
+    }
 }
 
 @Composable

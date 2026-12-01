@@ -2,6 +2,8 @@ package id.homebase.core.ui.screens.feed
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -239,9 +241,7 @@ fun PostDetailScreen(
             },
         ) { innerPadding ->
             SnackbarAboveInput(snackbarHostState, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
-                // The feed's own column width, so the post and its inline comments don't stretch across a desktop window.
-                val column = if (isArticle) Modifier else Modifier.wrapContentWidth().widthIn(max = FeedContentMaxWidth)
-                Column(modifier = Modifier.fillMaxSize().then(column)) {
+                Column(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.weight(1f)) {
                         when {
                             uiState.isLoading -> {
@@ -267,8 +267,14 @@ fun PostDetailScreen(
                                 onClosed = onBack,
                             )
 
-                            else -> {
-                                LazyColumn(state = postListState, modifier = Modifier.fillMaxSize()) {
+                            // Full width so the wheel scrolls over the margins too; the content keeps the feed's column.
+                            else -> BoxWithConstraints {
+                                val side = ((maxWidth - FeedContentMaxWidth) / 2).coerceAtLeast(0.dp)
+                                LazyColumn(
+                                    state = postListState,
+                                    contentPadding = PaddingValues(horizontal = side),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
                                     item(key = "post") {
                                         val authorOdinId = post.originalAuthor ?: post.senderOdinId
                                         val isPublicChannel = post.channelId.isBlank() ||
@@ -352,6 +358,7 @@ fun PostDetailScreen(
                             modifier = Modifier.fillMaxWidth().keepSnackbarsAbove(),
                         ) {
                             CommentComposer(
+                                modifier = Modifier.wrapContentWidth().widthIn(max = FeedContentMaxWidth),
                                 onSend = { text, attachment ->
                                     viewModel.postComment(text, attachment)
                                 },

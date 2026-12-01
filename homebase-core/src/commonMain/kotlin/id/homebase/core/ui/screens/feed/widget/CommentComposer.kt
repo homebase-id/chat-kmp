@@ -100,6 +100,12 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
+// Held by the caller when the composer can be disposed under an unsent draft.
+class CommentDraft {
+    var field by mutableStateOf(TextFieldValue())
+    var pickedImage by mutableStateOf<PlatformFile?>(null)
+}
+
 // The picked PlatformFile is resolved to an AttachmentInput at send time via the shared
 // [toImageAttachmentInput], so this widget stays free of any feed service/ViewModel.
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,15 +121,16 @@ fun CommentComposer(
     focusRequest: ComposerFocusRequest = remember { ComposerFocusRequest() },
     selfOdinId: OdinId? = null,
     selfName: String? = null,
+    draft: CommentDraft = remember { CommentDraft() },
 ) {
     val fileOps: FileOperationsProvider = koinInject()
     val stickerStream: StickerStream = koinInject()
     val stickerService: StickerService = koinInject()
     val scope = rememberCoroutineScope()
 
-    var field by remember { mutableStateOf(TextFieldValue()) }
+    var field by draft::field
     val text = field.text
-    var pickedImage by remember { mutableStateOf<PlatformFile?>(null) }
+    var pickedImage by draft::pickedImage
     var expressionTab by remember { mutableStateOf(ExpressionTab.Emoji) }
     // Send is async and text/pickedImage only clear once it finishes, so without this an impatient second tap
     // posts a duplicate — each postComment mints its own uniqueId.

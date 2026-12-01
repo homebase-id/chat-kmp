@@ -69,7 +69,15 @@ import id.homebase.core.feed.services.PostCommentItem
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.util.formatTimestamp
+import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.onSecondaryPress
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import id.homebase.core.widget.EmojiSelectorDialog
 import id.homebase.core.widget.ReactionMenuPopup
 import id.homebase.core.widget.WithTooltip
@@ -123,6 +131,7 @@ internal fun CommentRow(
         confirmDelete = false
         menuOpen = true
     }
+    val pointerDevice = remember { isDesktopOrWeb() }
     val rowHover = remember { MutableInteractionSource() }
     val rowHovered by rowHover.collectIsHoveredAsState()
 
@@ -210,23 +219,25 @@ internal fun CommentRow(
                 }
             }
 
+            // A pointer reserves the hover button's slot, so it never covers the text or shifts it on hover.
+            if (pointerDevice) {
+                Box(Modifier.size(48.dp)) {
+                    if (hasActions && rowHovered) {
+                        WithTooltip(moreActionsLabel) {
+                            IconButton(onClick = openMenu) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = moreActionsLabel)
+                            }
+                        }
+                    }
+                }
+            }
+
             CommentReactions(
                 summary = comment.reactionPreview,
                 ownReactions = comment.ownReactions,
                 canReact = canReact && !isEditing,
                 onToggleReaction = onToggleReaction,
             )
-        }
-
-        // Pointer devices only: touch never hovers, and keeps the long-press.
-        if (hasActions && rowHovered) {
-            Box(Modifier.align(Alignment.TopEnd).padding(end = 52.dp)) {
-                WithTooltip(moreActionsLabel) {
-                    IconButton(onClick = openMenu) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = moreActionsLabel)
-                    }
-                }
-            }
         }
 
         DropdownMenu(
@@ -354,12 +365,23 @@ private fun CommentReactions(
     val hovered = heartHovered || pickerHovered
     // Only a hover-opened picker closes on hover exit; a right-click or long-press one waits for a pick.
     var openedByHover by remember { mutableStateOf(false) }
+    // Set by a click or Esc; only leaving the heart re-arms hover, or a resting pointer would reopen it.
+    var hoverSuppressed by remember { mutableStateOf(false) }
+    val heartFocus = remember { FocusRequester() }
+    val dismissByUser = {
+        quickMenu = false
+        hoverSuppressed = true
+    }
     LaunchedEffect(hovered, canReact) {
+        if (!hovered) hoverSuppressed = false
         if (!canReact) return@LaunchedEffect
         if (hovered && !quickMenu) {
             delay(HoverOpenDelay)
+            if (hoverSuppressed) return@LaunchedEffect
             openedByHover = true
             quickMenu = true
+            // The hover picker can't take focus, so the heart holds it for Esc.
+            heartFocus.requestFocus()
         } else if (!hovered && openedByHover && quickMenu) {
             delay(HoverCloseDelay)
             quickMenu = false
@@ -381,6 +403,15 @@ private fun CommentReactions(
                     .size(48.dp)
                     .semantics { toggleableState = ToggleableState(liked) }
                     .then(if (canReact) Modifier.onSecondaryPress(openPicker) else Modifier)
+                    .focusRequester(heartFocus)
+                    .onKeyEvent { event ->
+                        if (quickMenu && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                            dismissByUser()
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     .combinedClickable(
                         enabled = canReact,
                         role = Role.Checkbox,
@@ -389,6 +420,7 @@ private fun CommentReactions(
                         onLongClickLabel = stringResource(MR.string.feed_post_react),
                         onLongClick = openPicker,
                         onClick = {
+                            dismissByUser()
                             onToggleReaction(FeedHeart)
                             scope.launch {
                                 scale.animateTo(1.3f, bounce)
