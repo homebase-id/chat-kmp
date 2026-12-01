@@ -253,7 +253,6 @@ class PostDetailViewModel(
                 )
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "postComment failed: ${e.message}" }
-                _replyTarget.compareAndSet(null, target)
                 _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
             }
         }
