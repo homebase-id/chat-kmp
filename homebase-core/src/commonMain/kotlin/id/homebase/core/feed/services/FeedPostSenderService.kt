@@ -16,6 +16,8 @@ import id.homebase.api.crypto.Md5
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.OutboxSync
+import id.homebase.api.util.codePointCount
+import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.outbox.MutationOutcome
@@ -67,7 +69,13 @@ class FeedPostSenderService(
         ) { index, _ -> FeedProtocol.mediaPayloadKey(index) }
 
         val cappedEmbed = embeddedPost?.let { ep ->
-            ep.copy(payloads = ep.payloads?.take(FeedProtocol.MaxEmbeddedPayloads))
+            ep.copy(
+                payloads = ep.payloads?.take(FeedProtocol.MaxEmbeddedPayloads),
+                abstract = ep.abstract?.let { abstract ->
+                    val max = FeedProtocol.MaxEmbeddedAbstractCodePoints
+                    if (abstract.codePointCount() <= max) abstract else abstract.truncateToCodePoints(max - 1) + "…"
+                },
+            )
         }
 
         val (descriptor, overflowText) = buildDescriptor(
@@ -79,6 +87,7 @@ class FeedPostSenderService(
             reactAccess = reactAccess,
             primaryMedia = mediaBundle.payloads.firstOrNull()?.let { PrimaryMediaFile(it.key, type = it.contentType) },
             embeddedPost = cappedEmbed,
+            isEncrypted = isEncrypted,
         )
         val overflowPayload = overflowText?.let {
             PayloadFile(
@@ -125,7 +134,8 @@ class FeedPostSenderService(
         return CreatePostResult(uniqueId = postUniqueId, slug = slug)
     }
 
-    // Past the header budget the caption moves to the pst_text payload and the descriptor keeps an empty one.
+    // Past the header budget a quoted article drops its abstract; if that isn't enough the caption moves to the
+    // pst_text payload instead (abstract kept when it then fits). The last try goes out even if it still doesn't fit.
     private fun buildDescriptor(
         postUniqueId: Uuid,
         channelId: Uuid,
@@ -135,8 +145,12 @@ class FeedPostSenderService(
         reactAccess: ReactAccess,
         primaryMedia: PrimaryMediaFile?,
         embeddedPost: EmbeddedPost? = null,
+        isEncrypted: Boolean,
     ): Pair<String, String?> {
-        fun serialize(cap: String) = OdinSystemSerializer.serialize(
+        fun fits(content: String) =
+            if (isEncrypted) HomebaseProtocol.fitsHeaderContent(content)
+            else content.encodeToByteArray().size <= HomebaseProtocol.MaxHeaderContentBytes
+        fun serialize(cap: String, embed: EmbeddedPost?) = OdinSystemSerializer.serialize(
             PostContent(
                 version = FeedProtocol.PostVersion,
                 id = postUniqueId.toString(),
@@ -146,12 +160,16 @@ class FeedPostSenderService(
                 slug = slug,
                 reactAccess = reactAccess,
                 primaryMediaFile = primaryMedia,
-                embeddedPost = embeddedPost,
+                embeddedPost = embed,
             ),
         )
-        val full = serialize(caption)
-        if (full.encodeToByteArray().size <= HomebaseProtocol.MaxHeaderContentBytes) return full to null
-        return serialize("") to caption
+        val full = serialize(caption, embeddedPost)
+        if (fits(full)) return full to null
+        val shed = embeddedPost?.takeIf { it.abstract != null }?.copy(abstract = null)
+        if (shed != null) serialize(caption, shed).let { if (fits(it)) return it to null }
+        val withoutCaption = serialize("", embeddedPost)
+        if (fits(withoutCaption) || shed == null) return withoutCaption to caption.ifEmpty { null }
+        return serialize("", shed) to caption.ifEmpty { null }
     }
 
     suspend fun deletePost(channelId: Uuid, postUniqueId: Uuid) {

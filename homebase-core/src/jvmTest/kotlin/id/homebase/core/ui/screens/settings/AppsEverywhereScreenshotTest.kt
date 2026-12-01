@@ -35,6 +35,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.avatars.OwnerAvatarState
 import id.homebase.core.ui.navigation.FloatingPaneContainer
+import id.homebase.core.ui.navigation.PaneHeader
 import id.homebase.core.ui.navigation.RailItem
 import id.homebase.core.ui.navigation.RailOwnerAvatar
 import id.homebase.core.ui.navigation.TopLevelNavIcon
@@ -49,6 +50,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import kotlinx.coroutines.flow.MutableStateFlow
+import id.homebase.resources.MR
+import id.homebase.resources.settings
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
@@ -154,7 +157,7 @@ class AppsEverywhereScreenshotTest {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
                     val pane: @Composable () -> Unit = {
                         Column {
-                            SettingsPaneHeader(onDismiss = {})
+                            PaneHeader(stringResource(MR.string.settings), onDismiss = {})
                             Row {
                                 SettingsSidebar(selected = SettingsCategory.Apps, onSelect = {})
                                 VerticalDivider()
@@ -191,7 +194,7 @@ class AppsEverywhereScreenshotTest {
                             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
                                 val pane: @Composable () -> Unit = {
                                     Column {
-                                        SettingsPaneHeader(onDismiss = {})
+                                        PaneHeader(stringResource(MR.string.settings), onDismiss = {})
                                         Row {
                                             SettingsSidebar(selected = SettingsCategory.General, onSelect = {})
                                             VerticalDivider()

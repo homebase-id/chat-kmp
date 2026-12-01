@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.util.mentionsIdentity
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.toImageAttachmentInput
 import id.homebase.chat.services.sticker.SavedSticker
@@ -74,12 +75,14 @@ import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.files.materializeForUpload
 import id.homebase.core.ui.assets.HomebaseIcons
+import id.homebase.core.ui.screens.feed.CommentDraft
 import id.homebase.core.ui.assets.StickerFilled
 import id.homebase.core.ui.assets.StickerOutlined
 import id.homebase.core.util.KeyboardPanelState
 import id.homebase.core.util.keyboardPanelSlot
 import id.homebase.core.util.precedingGraphemeStart
 import id.homebase.core.util.rememberKeyboardPanelState
+import id.homebase.core.util.supportsHoverActions
 import id.homebase.core.widget.EmojiSelection
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_attach_image
@@ -107,21 +110,23 @@ fun CommentComposer(
     onSend: (text: String, attachment: AttachmentInput?) -> Unit,
     modifier: Modifier = Modifier,
     replyingToName: String? = null,
+    replyMention: OdinId? = null,
     onCancelReply: () -> Unit = {},
     bottomPanel: KeyboardPanelState = rememberKeyboardPanelState(),
     keyboardHandledByHost: Boolean = false,
     focusRequest: ComposerFocusRequest = remember { ComposerFocusRequest() },
     selfOdinId: OdinId? = null,
     selfName: String? = null,
+    draft: CommentDraft = remember { CommentDraft() },
 ) {
     val fileOps: FileOperationsProvider = koinInject()
     val stickerStream: StickerStream = koinInject()
     val stickerService: StickerService = koinInject()
     val scope = rememberCoroutineScope()
 
-    var field by remember { mutableStateOf(TextFieldValue()) }
+    var field by draft::field
     val text = field.text
-    var pickedImage by remember { mutableStateOf<PlatformFile?>(null) }
+    var pickedImage by draft::pickedImage
     var expressionTab by remember { mutableStateOf(ExpressionTab.Emoji) }
     // Send is async and text/pickedImage only clear once it finishes, so without this an impatient second tap
     // posts a duplicate — each postComment mints its own uniqueId.
@@ -146,6 +151,19 @@ fun CommentComposer(
         }
     }
 
+    // Taken back out when the reply target changes or is cancelled, so it never mentions the wrong person.
+    var prefilledMention by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(replyMention) {
+        prefilledMention?.let { field = field.withoutPrefix(it) }
+        prefilledMention = null
+        val mention = replyMention ?: return@LaunchedEffect
+        val mentioned = field.withMention(mention)
+        if (mentioned != field) {
+            field = mentioned
+            prefilledMention = "@${mention.domainName} "
+        }
+    }
+
     val stickers by stickerStream.stickers.collectAsStateWithLifecycle()
     val stickersLoaded by stickerStream.isLoaded.collectAsStateWithLifecycle()
 
@@ -167,6 +185,7 @@ fun CommentComposer(
                         .toImageAttachmentInput(fileOps)
                     onSend(body, attachment)
                     field = TextFieldValue()
+                    prefilledMention = null
                 } finally {
                     sending = false
                 }
@@ -189,6 +208,7 @@ fun CommentComposer(
                     }
                     onSend(body, attachment)
                     field = TextFieldValue()
+                    prefilledMention = null
                     if (pickedImage == image) pickedImage = null
                 } finally {
                     sending = false
@@ -200,7 +220,9 @@ fun CommentComposer(
     val replyBanner = updateTransition(replyingToName, label = "reply-banner")
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth()) {
+        // A phone pattern; pointer devices keep only the field's emoji button.
+        val quickEmojis = remember { !supportsHoverActions() }
+        if (quickEmojis) Row(modifier = Modifier.fillMaxWidth()) {
             CommentQuickEmojis.forEach { emoji ->
                 Box(
                     contentAlignment = Alignment.Center,
@@ -413,6 +435,18 @@ internal fun TextFieldValue.insert(insert: String): TextFieldValue {
         text = text.replaceRange(start, selection.max, insert),
         selection = TextRange(start + insert.length),
     )
+}
+
+internal fun TextFieldValue.withMention(odinId: OdinId): TextFieldValue {
+    if (mentionsIdentity(text, odinId.domainName)) return this
+    val prefilled = "@${odinId.domainName} $text"
+    return TextFieldValue(prefilled, selection = TextRange(prefilled.length))
+}
+
+internal fun TextFieldValue.withoutPrefix(prefix: String): TextFieldValue {
+    if (!text.startsWith(prefix)) return this
+    val rest = text.removePrefix(prefix)
+    return TextFieldValue(rest, selection = TextRange(rest.length))
 }
 
 internal fun TextFieldValue.backspace(): TextFieldValue {

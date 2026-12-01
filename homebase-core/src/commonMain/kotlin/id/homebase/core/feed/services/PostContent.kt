@@ -120,8 +120,9 @@ data class EmbeddedPost(
     val userDate: Long? = null,
     /** Web caps these at 6 when the header runs tight. */
     val payloads: List<PayloadDescriptor>? = null,
-    /** An article's cover; the embed carries no abstract. */
+    /** An article's cover. */
     val primaryMediaFile: PrimaryMediaFile? = null,
+    val abstract: String? = null,
     /** A thumbnail object on the wire, not a string — a `{...}` value fails the whole parse. */
     val previewThumbnail: JsonElement? = null,
 )

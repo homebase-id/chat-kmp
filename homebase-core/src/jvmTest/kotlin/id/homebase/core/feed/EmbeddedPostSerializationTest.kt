@@ -1,13 +1,22 @@
 package id.homebase.core.feed
 
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.core.feed.services.EmbeddedPost
+import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostContent
 import id.homebase.core.feed.services.PostType
+import id.homebase.core.feed.services.ReactAccess
+import id.homebase.core.feed.services.toEmbeddedPostJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 // With `ignoreUnknownKeys` a misnamed field parses silently to null and blanks the quote card
 // instead of failing loudly, so these pin the exact web wire keys.
@@ -94,6 +103,80 @@ class EmbeddedPostSerializationTest {
         assertEquals(listOf("pst_mdi_00", "pst_mdi_01"), embedded.payloads?.map { it.key })
         assertNotNull(embedded.previewThumbnail, "preview thumbnail object dropped")
     }
+
+    // dotyoucore-js spreads the whole article content into the embed, so its abstract rides along.
+    @Test
+    fun webArticleRepostKeepsTheAbstract() {
+        val wire = """
+            {
+              "type": "Tweet",
+              "caption": "",
+              "channelId": "20d1b3c8-0000-4000-8000-0000000000aa",
+              "embeddedPost": {
+                "type": "Article",
+                "caption": "How the online Journal MCP works",
+                "abstract": "A tour of the server that lets an assistant read and write your notes.",
+                "authorOdinId": "frodo.dotyou.cloud"
+              }
+            }
+        """.trimIndent()
+
+        val embedded = assertNotNull(OdinSystemSerializer.deserialize<PostContent>(wire).embeddedPost)
+
+        assertEquals("A tour of the server that lets an assistant read and write your notes.", embedded.abstract)
+    }
+
+    @Test
+    fun repostingAnArticleCarriesItsSummary() {
+        val embed = OdinSystemSerializer.json.parseToJsonElement(article().toEmbeddedPostJson()).jsonObject
+
+        assertEquals(
+            "A tour of the server that lets an assistant read and write your notes.",
+            embed["abstract"]?.jsonPrimitive?.content,
+        )
+    }
+
+    // The feed's article card draws articleHeader; the inline images must not stand in for it.
+    @Test
+    fun repostingAnArticleCarriesItsCoverAsThePrimaryMedia() {
+        val cover = PayloadDescriptor(key = "pst_mdi_02", contentType = "image/webp")
+        val inline = listOf(PayloadDescriptor(key = "pst_mdi_00", contentType = "image/webp"), PayloadDescriptor(key = "pst_mdi_01", contentType = "image/png"))
+
+        val embed = OdinSystemSerializer.deserialize<EmbeddedPost>(
+            article(payloads = inline + cover, articleHeader = cover).toEmbeddedPostJson(),
+        )
+
+        assertEquals("pst_mdi_02", embed.primaryMediaFile?.fileKey)
+        assertEquals(listOf("pst_mdi_02"), embed.payloads?.map { it.key })
+    }
+
+    private fun article(payloads: List<PayloadDescriptor> = emptyList(), articleHeader: PayloadDescriptor? = null) = FeedPostItem(
+        id = Uuid.random(),
+        fileId = Uuid.random(),
+        globalTransitId = null,
+        driveId = Uuid.random(),
+        keyHeader = KeyHeader.empty(),
+        payloads = payloads,
+        caption = "How the online Journal MCP works",
+        type = PostType.Article,
+        channelId = Uuid.random().toString(),
+        slug = "journal-mcp",
+        reactAccess = ReactAccess.All,
+        embeddedPost = null,
+        userDateMs = 1_718_000_000_000L,
+        createdMs = 0,
+        previewThumbnail = null,
+        reactionPreview = null,
+        senderOdinId = null,
+        originalAuthor = OdinId("frodo.dotyou.cloud"),
+        versionTag = null,
+        ownReactions = emptyList(),
+        commentCount = 0,
+        isEncrypted = false,
+        acl = null,
+        articleHeader = articleHeader,
+        articleSummary = "A tour of the server that lets an assistant read and write your notes.",
+    )
 
     @Test
     fun captionLessMediaRepostKeepsAuthorAndPayloads() {

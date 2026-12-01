@@ -11,6 +11,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.video.hls.HlsSegments
 import io.ktor.client.HttpClient
 import id.homebase.api.client.reportDownloadProgress
 import io.ktor.client.request.bearerAuth
@@ -75,13 +76,14 @@ public class DriveFileHttpProvider(
         keyHeader: KeyHeader,
         onProgress: ((Float) -> Unit)? = null,
         lastModified: Long? = null,
+        segments: HlsSegments? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
     ): Boolean {
 
         ValidationUtil.requireValidUuid(driveId, "driveId")
         ValidationUtil.requireValidUuid(fileId, "fileId")
         require(key.isNotBlank()) { "Key must be defined" }
-        return streamDecrypted(payloadPath(driveId, fileId, key, lastModified), keyHeader, onProgress, consume)
+        return streamDecrypted(payloadPath(driveId, fileId, key, lastModified), keyHeader, onProgress, segments, consume)
     }
 
     /** The whole body at [path] to [consume], decrypted unless the server flags it plaintext; false on 404. */
@@ -89,8 +91,9 @@ public class DriveFileHttpProvider(
         path: String,
         keyHeader: KeyHeader,
         onProgress: ((Float) -> Unit)?,
+        segments: HlsSegments?,
         consume: suspend (Flow<ByteArray>) -> Unit,
-    ): Boolean = streamBody(path, onProgress) { body -> consume(body.decrypted(keyHeader)) }
+    ): Boolean = streamBody(path, onProgress) { body -> consume(body.bytes.decryptedPayload(body.encrypted, keyHeader, segments)) }
 
     /** The payload as the server sends it, still encrypted, to [consume]; false when it 404s. */
     internal suspend fun streamPayloadBody(
@@ -502,7 +505,11 @@ internal suspend fun KeyHeader.decryptPayload(headers: Headers, bytes: ByteArray
 internal val Headers.payloadEncrypted: Boolean get() = this["payloadencrypted"]?.equals("true", ignoreCase = true) == true
 
 /** A payload body as it streams in: [bytes] are encrypted when [encrypted]. */
-internal data class StreamedBody(val contentType: String, val contentLength: Long?, val encrypted: Boolean, val bytes: Flow<ByteArray>) {
-    fun decrypted(keyHeader: KeyHeader): Flow<ByteArray> =
-        if (encrypted) AesCbc.streamDecryptWithCbc(bytes, keyHeader.aesKey, keyHeader.iv) else bytes
+internal data class StreamedBody(val contentType: String, val contentLength: Long?, val encrypted: Boolean, val bytes: Flow<ByteArray>)
+
+/** A payload's stored bytes, decrypted unless plaintext. */
+internal fun Flow<ByteArray>.decryptedPayload(encrypted: Boolean, keyHeader: KeyHeader, segments: HlsSegments?): Flow<ByteArray> = when {
+    !encrypted -> this
+    segments != null -> segments.decrypt(this, keyHeader.aesKey)
+    else -> AesCbc.streamDecryptWithCbc(this, keyHeader.aesKey, keyHeader.iv)
 }

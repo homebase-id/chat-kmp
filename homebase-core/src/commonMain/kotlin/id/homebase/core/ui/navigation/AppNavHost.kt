@@ -161,6 +161,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import org.koin.compose.getKoin
 import id.homebase.core.ui.screens.feed.FeedScreen
 import id.homebase.core.ui.screens.feed.FeedTimelineScreen
+import id.homebase.core.ui.screens.feed.PostComposeDialogWidth
 import id.homebase.core.ui.screens.feed.PostComposeScreen
 import id.homebase.core.ui.screens.feed.PostDetailScreen
 import id.homebase.core.ui.screens.feed.following.FollowingScreen
@@ -1235,6 +1236,12 @@ fun AppNavHost(
                             paneDestination<Route.PostCompose>(
                                 onDismiss = { navController.popBackStack() },
                                 confirmsClose = true,
+                                dialogWidth = PostComposeDialogWidth,
+                                paneContent = {
+                                    if (isAuthenticated) {
+                                        PostComposeScreen(onClose = { navController.popBackStack() }, dialog = true)
+                                    }
+                                },
                                 enterTransition = { slideInVertically(initialOffsetY = { it }) },
                                 popExitTransition = { slideOutVertically(targetOffsetY = { it }) },
                             ) {

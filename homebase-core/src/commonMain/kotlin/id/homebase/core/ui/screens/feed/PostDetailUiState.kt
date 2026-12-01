@@ -4,10 +4,9 @@ import id.homebase.api.common.OdinId
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostCommentItem
+import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.widget.ReactionDisplayItem
 
-// [isLoading] is intentionally NOT defaulted to true: the seed handed to stateIn(WhileSubscribed) is re-used on
-// every re-subscription, so a true default flashes the spinner over already-loaded content.
 data class PostDetailUiState(
     val post: FeedPostItem? = null,
     val comments: List<PostCommentItem> = emptyList(),
@@ -24,4 +23,11 @@ data class PostDetailUiState(
     val isReactorsLoading: Boolean = false,
     val reactorsCounts: Map<String, Int> = emptyMap(),
     val errorMessage: String? = null,
-)
+) {
+    // Answering a top-level comment needs no mention: the thread already says who it answers.
+    val replyMention: OdinId?
+        get() = replyingTo?.takeIf { it.replyToId != null }?.authorOdinId?.takeIf { selfOdinId != null && it != selfOdinId }
+}
+
+internal fun PostDetailUiState.displayNameFor(odinId: OdinId?): String =
+    odinId?.let { id -> displayNames[id]?.takeIf { it.isNotBlank() } } ?: odinId?.domainName.orEmpty()

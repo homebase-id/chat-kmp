@@ -23,6 +23,8 @@ import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.feed.services.isAuthoredBy
+import id.homebase.core.feed.services.threadRootId
+import id.homebase.core.feed.services.threadRootIn
 import id.homebase.core.feed.services.withOwnReactions
 import id.homebase.core.widget.ReactionDisplayItem
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,6 +44,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -50,6 +53,9 @@ import kotlin.uuid.Uuid
 
 private const val TAG = "PostDetailViewModel"
 private const val CommentOwnReadLimit = 30
+
+// The root's gtid is read when Reply is tapped, with the root on screen: by send time a reload may have dropped it.
+private data class ReplyTarget(val comment: PostCommentItem, val rootGlobalTransitId: Uuid?)
 
 // Sourced from the live timeline, not a DB re-query, so an edit replaying from another device re-renders for free.
 class PostDetailViewModel(
@@ -70,7 +76,7 @@ class PostDetailViewModel(
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)
     private val _selfName = MutableStateFlow<String?>(null)
     private val authorNames = FeedAuthorNames(viewModelScope, contactInfo)
-    private val _replyingTo = MutableStateFlow<PostCommentItem?>(null)
+    private val _replyTarget = MutableStateFlow<ReplyTarget?>(null)
 
     // Our own posts only: the group-reactions endpoint targets our own identity, so on a followed
     // post it reads our feed-drive copy and undercounts. Someone else's post trusts the header.
@@ -91,6 +97,9 @@ class PostDetailViewModel(
     private val _events = MutableSharedFlow<PostDetailEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PostDetailEvent> = _events.asSharedFlow()
 
+    // Outlives the feed's side pane, which full-screen media swaps out of the composition.
+    val commentDraft = CommentDraft()
+
     // A null post BEFORE the first timeline emission and the stored lookup is "still loading"; after both, "not found".
     private val _timelineEmitted = MutableStateFlow(false)
 
@@ -98,9 +107,10 @@ class PostDetailViewModel(
     private val _storedPost = MutableStateFlow<FeedPostItem?>(null)
     private val _storedLookupDone = MutableStateFlow(false)
 
+    private fun FeedPostItem.isThePost() = id == postId || globalTransitId == postId || fileId == postId
+
     private fun findPost(feed: List<FeedPostItem>): FeedPostItem? =
-        feed.firstOrNull { it.id == postId || it.globalTransitId == postId || it.fileId == postId }
-            ?: _storedPost.value
+        feed.firstOrNull { it.isThePost() } ?: _storedPost.value
 
     private val _post: Flow<FeedPostItem?> =
         combine(timelineService.timeline, _storedPost) { feed, _ -> findPost(feed) }
@@ -113,6 +123,19 @@ class PostDetailViewModel(
                     ?: timelineService.syncUntilStored(postId, 15.seconds, driveSyncManager::syncDrive)
             }
             _storedLookupDone.value = true
+        }
+        // A refresh drops posts past the first page too, so only the store can tell a delete from that.
+        viewModelScope.launch {
+            var inFeed = false
+            timelineService.timeline.collect { feed ->
+                val nowInFeed = feed.any { it.isThePost() }
+                if (inFeed && !nowInFeed) {
+                    val stored = timelineService.findStoredPost(postId)
+                    _storedPost.value = stored
+                    if (stored == null) _events.tryEmit(PostDetailEvent.PostGone)
+                }
+                inFeed = nowInFeed
+            }
         }
         // Idempotent — hydrate contact/connection streams so author names resolve here too.
         contactService.start()
@@ -197,10 +220,10 @@ class PostDetailViewModel(
     val uiState: StateFlow<PostDetailUiState> = combine(
         _post.onEach { _timelineEmitted.value = true },
         _comments,
-        _replyingTo,
+        _replyTarget,
         _detailAux,
         combine(_timelineEmitted, _storedLookupDone, Boolean::and),
-    ) { postRaw, comments, replyingTo, aux, lookedUp ->
+    ) { postRaw, comments, replyTarget, aux, lookedUp ->
         // Live tallies are trustworthy on OUR OWN post only — see [_liveReactionSummary]. A feed
         // reference's header preview is kept accurate by the author's distribution, so it wins elsewhere.
         val useLiveReactions = postRaw != null && postRaw.isAuthoredBy(aux.self)
@@ -215,7 +238,7 @@ class PostDetailViewModel(
             comments = comments.orEmpty(),
             isLoadingComments = comments == null,
             isLoading = !lookedUp && post == null,
-            replyingTo = replyingTo,
+            replyingTo = replyTarget?.comment,
             selfOdinId = aux.self,
             displayNames = aux.displayNames,
             reactorsSheet = aux.reactors.list,
@@ -227,24 +250,25 @@ class PostDetailViewModel(
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        PostDetailUiState(),
+        // Before the first lookup the post is unknown, not missing.
+        PostDetailUiState(isLoading = true),
     )
 
 
     fun postComment(text: String, attachment: AttachmentInput?) {
         val body = text.trim()
         if (body.isEmpty() && attachment == null) return
-        val replyTo = _replyingTo.value
+        // Taken now, not when the upload returns, so a Reply tapped meanwhile keeps its own target.
+        val target = _replyTarget.getAndUpdate { null }
         viewModelScope.launch {
             try {
                 commentsService.postComment(
                     postId = findPost(timelineService.timeline.value)?.id ?: postId,
                     body = body,
                     attachment = attachment,
-                    replyToCommentId = replyTo?.id,
-                    replyToGlobalTransitId = replyTo?.globalTransitId,
+                    replyToCommentId = target?.comment?.threadRootId,
+                    replyToGlobalTransitId = target?.rootGlobalTransitId,
                 )
-                _replyingTo.value = null
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "postComment failed: ${e.message}" }
                 _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
@@ -253,11 +277,11 @@ class PostDetailViewModel(
     }
 
     fun startReply(comment: PostCommentItem) {
-        _replyingTo.value = comment
+        _replyTarget.value = ReplyTarget(comment, comment.threadRootIn(uiState.value.comments)?.globalTransitId)
     }
 
     fun cancelReply() {
-        _replyingTo.value = null
+        _replyTarget.value = null
     }
 
     fun editComment(comment: PostCommentItem, newBody: String) {
@@ -286,7 +310,9 @@ class PostDetailViewModel(
         viewModelScope.launch {
             try {
                 commentsService.removeComment(comment.id)
-                if (_replyingTo.value?.id == comment.id) _replyingTo.value = null
+                _replyTarget.update { target ->
+                    target?.takeUnless { it.comment.id == comment.id || it.comment.threadRootId == comment.id }
+                }
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "deleteComment failed: ${e.message}" }
                 _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
@@ -389,6 +415,8 @@ class PostDetailViewModel(
         }
     }
 
+    fun resolveReactorName(id: OdinId) = authorNames.resolveReactor(id)
+
     fun dismissReactors() {
         _reactors.value = ReactorsState()
     }
@@ -447,4 +475,5 @@ sealed interface PostDetailEvent {
 
     data class OpenReport(val url: String) : PostDetailEvent
     data object OpenReportFailed : PostDetailEvent
+    data object PostGone : PostDetailEvent
 }
