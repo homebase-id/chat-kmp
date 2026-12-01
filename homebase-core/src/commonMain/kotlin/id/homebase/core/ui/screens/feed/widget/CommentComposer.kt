@@ -11,17 +11,15 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
@@ -80,6 +78,7 @@ import id.homebase.core.ui.assets.StickerFilled
 import id.homebase.core.ui.assets.StickerOutlined
 import id.homebase.core.util.KeyboardPanelState
 import id.homebase.core.util.keyboardPanelSlot
+import id.homebase.core.util.precedingGraphemeStart
 import id.homebase.core.util.rememberKeyboardPanelState
 import id.homebase.core.widget.EmojiSelection
 import id.homebase.resources.MR
@@ -167,7 +166,7 @@ fun CommentComposer(
                         .materializeForUpload(fileOps)
                         .toImageAttachmentInput(fileOps)
                     onSend(body, attachment)
-                    field = field.clearedIfStill(body)
+                    field = TextFieldValue()
                 } finally {
                     sending = false
                 }
@@ -189,8 +188,8 @@ fun CommentComposer(
                             .toImageAttachmentInput(fileOps)
                     }
                     onSend(body, attachment)
-                    field = field.clearedIfStill(body)
-                    pickedImage = null
+                    field = TextFieldValue()
+                    if (pickedImage == image) pickedImage = null
                 } finally {
                     sending = false
                 }
@@ -201,20 +200,15 @@ fun CommentComposer(
     val replyBanner = updateTransition(replyingToName, label = "reply-banner")
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp),
-        ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
             CommentQuickEmojis.forEach { emoji ->
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                         .clip(MaterialTheme.shapes.medium)
-                        .clickable(role = Role.Button) { field = field.insert(emoji) },
+                        .clickable(enabled = !sending, role = Role.Button) { field = field.insert(emoji) },
                 ) {
                     Text(text = emoji, style = MaterialTheme.typography.titleLarge)
                 }
@@ -309,6 +303,8 @@ fun CommentComposer(
             TextField(
                 value = field,
                 onValueChange = { field = it },
+                // The send clears the field when it lands, so edits made meanwhile would be lost.
+                readOnly = sending,
                 placeholder = { Text(stringResource(MR.string.feed_comment_hint)) },
                 // Tapping into the field closes the expression panel; the keyboard reclaims the space.
                 modifier = Modifier
@@ -377,8 +373,8 @@ fun CommentComposer(
                     ExpressionTab.Emoji -> EmojiSelection(
                         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
                         messageInputMode = true,
-                        onBackSpace = { field = field.backspace() },
-                        onEmojiSelected = { emoji -> field = field.insert(emoji) },
+                        onBackSpace = { if (!sending) field = field.backspace() },
+                        onEmojiSelected = { emoji -> if (!sending) field = field.insert(emoji) },
                     )
                     // ponytail: long-press (remove) + import are chat-library affordances not relevant when
                     // picking a sticker for a comment; both are hidden.
@@ -419,22 +415,12 @@ internal fun TextFieldValue.insert(insert: String): TextFieldValue {
     )
 }
 
-// One code point, plus the base glyph when what goes is a variation selector, so ❤️ goes whole.
 internal fun TextFieldValue.backspace(): TextFieldValue {
     if (!selection.collapsed) return insert("")
-    var start = selection.start
-    fun stepBack() {
-        start -= if (start >= 2 && text[start - 1].isLowSurrogate() && text[start - 2].isHighSurrogate()) 2 else 1
-    }
-    if (start == 0) return this
-    stepBack()
-    if (text[start] == '\uFE0F' && start > 0) stepBack()
+    if (selection.start == 0) return this
+    val start = precedingGraphemeStart(text, selection.start)
     return TextFieldValue(text = text.removeRange(start, selection.start), selection = TextRange(start))
 }
-
-// Text typed while the send ran stays in the field.
-internal fun TextFieldValue.clearedIfStill(sent: String): TextFieldValue =
-    if (text.trim() == sent) TextFieldValue() else this
 
 private val CommentQuickEmojis = listOf("❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂")
 

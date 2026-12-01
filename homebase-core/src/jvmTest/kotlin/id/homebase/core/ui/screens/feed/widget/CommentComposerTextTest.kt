@@ -26,8 +26,9 @@ class CommentComposerTextTest {
     }
 
     @Test
-    fun clearedIfStillKeepsTextTypedDuringTheSend() {
-        assertEquals("", TextFieldValue(" hi ").clearedIfStill("hi").text)
-        assertEquals("hi there", TextFieldValue("hi there").clearedIfStill("hi").text)
+    fun backspaceRemovesSkinToneZwjAndFlagSequencesWhole() {
+        for (glyph in listOf("👍🏽", "👨‍👩‍👧", "🏳️‍🌈")) {
+            assertEquals("a", TextFieldValue("a$glyph", selection = TextRange(1 + glyph.length)).backspace().text, glyph)
+        }
     }
 }
