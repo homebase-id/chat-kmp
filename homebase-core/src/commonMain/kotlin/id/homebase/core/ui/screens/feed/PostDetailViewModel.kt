@@ -214,7 +214,6 @@ class PostDetailViewModel(
             reactorsSheet = aux.reactors.list,
             isReactorsLoading = aux.reactors.loading,
             reactorsCounts = aux.reactors.counts,
-            reactorsPartial = aux.reactors.partial,
             canReact = aux.canReact,
             errorMessage = null,
         )
@@ -332,12 +331,10 @@ class PostDetailViewModel(
 
     fun showReactors() {
         val post = uiState.value.post ?: return
-        // The roster only sees our own identity's rows on a followed post, so it is flagged partial.
         val opened = ReactorsState(
             list = emptyList(),
             loading = true,
             counts = post.reactionPreview.emojiCounts(),
-            partial = !post.isAuthoredBy(_selfOdinId.value),
         )
         _reactors.value = opened
         viewModelScope.launch {
@@ -402,7 +399,6 @@ private data class ReactorsState(
     val loading: Boolean = false,
     /** Authoritative per-emoji tallies off the post header; the roster can't be trusted for these. */
     val counts: Map<String, Int> = emptyMap(),
-    val partial: Boolean = false,
 )
 
 private data class DetailAux(
