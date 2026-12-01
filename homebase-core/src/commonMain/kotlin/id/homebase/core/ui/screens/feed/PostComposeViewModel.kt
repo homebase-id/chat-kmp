@@ -77,10 +77,11 @@ class PostComposeViewModel(
             val name = runCatching { contactInfo.displayName(self) }.getOrNull()
             if (!name.isNullOrBlank()) _uiState.update { it.copy(selfName = name) }
         }
-        val quoted = embeddedPost?.authorOdinId?.takeIf { OdinId.isValid(it) }?.let { OdinId(it) } ?: return
-        viewModelScope.launch {
-            val name = runCatching { contactInfo.displayName(quoted) }.getOrNull()
-            if (!name.isNullOrBlank()) _uiState.update { it.copy(embeddedAuthorName = name) }
+        embeddedPost?.authorOdinId?.takeIf { OdinId.isValid(it) }?.let { quoted ->
+            viewModelScope.launch {
+                val name = runCatching { contactInfo.displayName(OdinId(quoted)) }.getOrNull()
+                if (!name.isNullOrBlank()) _uiState.update { it.copy(embeddedAuthorName = name) }
+            }
         }
     }
 
