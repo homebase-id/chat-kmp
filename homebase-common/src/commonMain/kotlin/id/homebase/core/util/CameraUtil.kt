@@ -26,6 +26,9 @@ fun rememberCameraManager(
 }
 
 interface PlatformCameraManager {
+    /** False where [launch] does nothing; hide the camera button then. */
+    val supported: Boolean get() = true
+
     fun launch()
 
     /** Opens the camera grown out of [origin], the launching control's bounds in window coordinates, and shrinks it back there on close. */
@@ -36,5 +39,6 @@ interface PlatformCameraManager {
 }
 
 private object NoCameraManager : PlatformCameraManager {
+    override val supported = false
     override fun launch() = Unit
 }
