@@ -463,7 +463,8 @@ internal fun GalleryViewer(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             return@HorizontalPager
         }
-        val settled = page == pagerState.settledPage
+        // And the open photo: when photos change places, the settled page briefly shows another, whose focus would scroll back to it.
+        val settled = page == pagerState.settledPage && item.fileId == openedFileId
         when (val viewer = remember(item) { item.toViewer() }) {
             is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                 data = viewer,
