@@ -21,6 +21,10 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.geometry.Offset
+import kotlin.math.abs
 import androidx.compose.ui.input.key.Key
 import kotlin.test.assertFalse
 import com.russhwolf.settings.PreferencesSettings
@@ -41,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
@@ -374,6 +379,44 @@ class FeedWideLayoutScreenshotTest {
         heart.performKeyInput { pressKey(Key.Escape) }
         settle(1_000)
         onAllNodes(picker).assertCountEquals(0)
+    }
+
+    private fun ComposeUiTest.firstComment(): SemanticsNodeInteraction {
+        setContent {
+            HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+                Surface { Thread() }
+            }
+        }
+        waitForIdle()
+        return onAllNodesWithText(FirstComment, useUnmergedTree = true)[0]
+    }
+
+    @Test
+    fun commentMenuOpensAtTheRightClick() = runDesktopComposeUiTest(900, 900) {
+        val text = firstComment()
+        val bounds = text.fetchSemanticsNode().boundsInWindow
+        val at = Offset(bounds.width * 0.6f, bounds.height / 2)
+        text.performMouseInput { rightClick(at) }
+        waitForIdle()
+        val click = bounds.topLeft + at
+        val item = onNodeWithText("Edit").fetchSemanticsNode().boundsInWindow
+        assertTrue(abs(item.left - click.x) < 24 && item.top - click.y in 0f..24f, "menu item $item, click $click")
+    }
+
+    @Test
+    fun commentMenuHangsFromTheOverflowButton() = runDesktopComposeUiTest(900, 900) {
+        firstComment().performMouseInput { moveTo(center) }
+        waitForIdle()
+        val more = onAllNodesWithContentDescription("More actions")
+        val button = more[more.fetchSemanticsNodes().size - 1]
+        val buttonBounds = button.fetchSemanticsNode().boundsInWindow
+        button.performMouseInput { click(center) }
+        waitForIdle()
+        val item = onNodeWithText("Edit").fetchSemanticsNode().boundsInWindow
+        assertTrue(
+            item.top - buttonBounds.bottom in 0f..24f && item.right > buttonBounds.left,
+            "menu item $item, button $buttonBounds",
+        )
     }
 
     @Test fun commentsDialogLight() = commentsShot("comments-dialog-1280-light", 1280, wide = true, dark = false)

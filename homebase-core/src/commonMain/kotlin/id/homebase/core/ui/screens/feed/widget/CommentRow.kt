@@ -59,7 +59,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.isUnspecified
 import androidx.compose.ui.window.PopupProperties
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.client.payload.PeerFileRef
@@ -71,6 +74,7 @@ import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.onSecondaryPress
+import id.homebase.core.util.onSecondaryPressAt
 import id.homebase.core.util.supportsHoverActions
 import id.homebase.core.widget.EmojiSelectorDialog
 import id.homebase.core.widget.ReactionMenuPopup
@@ -116,18 +120,83 @@ internal fun CommentRow(
 ) {
     val author = comment.originalAuthor ?: comment.senderOdinId
     val hasActions = (isMine || onBlock != null) && !isEditing
-    var menuOpen by remember { mutableStateOf(false) }
+    // Null while closed; Unspecified when the ⋮ opened it, so it hangs from the ⋮ rather than the row.
+    var menuAt by remember { mutableStateOf<DpOffset?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val moreActionsLabel = stringResource(MR.string.feed_post_detail_more_actions)
-    val openMenu = {
+    val openMenu = { at: DpOffset ->
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         confirmDelete = false
-        menuOpen = true
+        menuAt = at
     }
     val pointer = remember { supportsHoverActions() }
     val rowHover = remember { MutableInteractionSource() }
     val rowHovered by rowHover.collectIsHoveredAsState()
+
+    val commentMenu: @Composable (Boolean, DpOffset) -> Unit = { expanded, offset ->
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { menuAt = null },
+            offset = offset,
+            // Without focus the popup stayed open through taps outside while hosted in the modal sheet.
+            properties = PopupProperties(focusable = true),
+        ) {
+            if (confirmDelete) {
+                Text(
+                    text = stringResource(MR.string.feed_comment_delete_confirm),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .widthIn(max = 280.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                // Cancel takes the slot Delete just held, so a double tap can't confirm.
+                DropdownMenuItem(
+                    text = { Text(stringResource(MR.string.cancel)) },
+                    onClick = { menuAt = null },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(MR.string.delete)) },
+                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                    colors = MenuDefaults.itemColors(
+                        textColor = MaterialTheme.colorScheme.error,
+                        leadingIconColor = MaterialTheme.colorScheme.error,
+                    ),
+                    onClick = {
+                        menuAt = null
+                        onDelete()
+                    },
+                )
+            } else {
+                if (isMine) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(MR.string.edit)) },
+                        leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                        onClick = {
+                            menuAt = null
+                            onStartEdit()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(MR.string.delete)) },
+                        leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                        onClick = { confirmDelete = true },
+                    )
+                }
+                onBlock?.let { block ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(MR.string.feed_post_block)) },
+                        leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
+                        onClick = {
+                            menuAt = null
+                            block()
+                        },
+                    )
+                }
+            }
+        }
+    }
 
     Box(modifier = modifier.fillMaxWidth().hoverable(rowHover)) {
         Row(
@@ -136,12 +205,12 @@ internal fun CommentRow(
                 .then(
                     if (hasActions) {
                         Modifier
-                            .pointerInput(Unit) { detectTapGestures(onLongPress = { openMenu() }) }
+                            .pointerInput(Unit) { detectTapGestures(onLongPress = { openMenu(DpOffset.Zero) }) }
                             // A mouse has no long-press habit; right-click is where desktop and web users look.
-                            .onSecondaryPress { openMenu() }
+                            .onSecondaryPressAt(openMenu)
                             // Merged so screen readers focus the comment as one node that carries the action.
                             .semantics(mergeDescendants = true) {
-                                onLongClick(label = moreActionsLabel) { openMenu(); true }
+                                onLongClick(label = moreActionsLabel) { openMenu(DpOffset.Zero); true }
                             }
                     } else {
                         Modifier
@@ -216,9 +285,10 @@ internal fun CommentRow(
             // With a pointer the hover button has its own slot, so it never covers or shifts the text.
             if (pointer && hasActions) {
                 Box(Modifier.size(48.dp)) {
+                    commentMenu(menuAt?.isUnspecified == true, DpOffset.Zero)
                     if (rowHovered) {
                         WithTooltip(moreActionsLabel) {
-                            IconButton(onClick = openMenu) {
+                            IconButton(onClick = { openMenu(DpOffset.Unspecified) }) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = moreActionsLabel)
                             }
                         }
@@ -234,66 +304,7 @@ internal fun CommentRow(
             )
         }
 
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            // Without focus the popup stayed open through taps outside while hosted in the modal sheet.
-            properties = PopupProperties(focusable = true),
-        ) {
-            if (confirmDelete) {
-                Text(
-                    text = stringResource(MR.string.feed_comment_delete_confirm),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .widthIn(max = 280.dp)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                // Cancel takes the slot Delete just held, so a double tap can't confirm.
-                DropdownMenuItem(
-                    text = { Text(stringResource(MR.string.cancel)) },
-                    onClick = { menuOpen = false },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(MR.string.delete)) },
-                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
-                    colors = MenuDefaults.itemColors(
-                        textColor = MaterialTheme.colorScheme.error,
-                        leadingIconColor = MaterialTheme.colorScheme.error,
-                    ),
-                    onClick = {
-                        menuOpen = false
-                        onDelete()
-                    },
-                )
-            } else {
-                if (isMine) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(MR.string.edit)) },
-                        leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onStartEdit()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(MR.string.delete)) },
-                        leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
-                        onClick = { confirmDelete = true },
-                    )
-                }
-                onBlock?.let { block ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(MR.string.feed_post_block)) },
-                        leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            block()
-                        },
-                    )
-                }
-            }
-        }
+        commentMenu(menuAt?.isSpecified == true, menuAt ?: DpOffset.Zero)
     }
 }
 
