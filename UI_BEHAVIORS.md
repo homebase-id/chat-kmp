@@ -103,3 +103,33 @@ throws that away.
 
 Example: sharing an album when the Photos circle grants Read only. Checked before writing and told
 in plain words. Any other server refusal is quoted.
+
+## 4. Text fields and the keyboard
+
+When the keyboard is up, the field being typed in and its send or save button stay in full view above
+it. That holds on Android and iOS, in portrait, on a small phone, with the field empty and with four
+lines in it. A field the keyboard covers is a bug, however rarely it's used.
+
+- **Before writing any text field, work out where it ends up when the keyboard opens.** Name the
+  container it sits in (a screen, a sheet, a dialog, a scrolling column, a list) and what moves it
+  above the keyboard. If nothing does, it ends up behind the keyboard.
+- **Use the pattern already in the codebase for that container; don't invent one:**
+  - **A full screen**: the `Scaffold` takes the keyboard inset (`imePadding()`, or
+    `contentWindowInsets` with `WindowInsets.ime`), and its content scrolls.
+  - **A composer in a sheet** (comments, replies, a message): the field is pinned at the sheet's foot,
+    outside the scrolling content, with `Modifier.sheetComposerInset`. See `CommentsModalSheet`.
+  - **A field inside a scrolling sheet or form**: the sheet is fully expanded while the field has
+    focus (`AdaptiveSheet(expandFully = true)`, or expanding the sheet when focus arrives), and the
+    field scrolls into view once the keyboard has finished opening, not just at the tap.
+  - **A dialog**: keep it short enough to fit above the keyboard, or make it a sheet.
+- **Fields added to an existing sheet or screen count too.** Adding a field to the bottom of something
+  that never had one, like a comment box at the end of an Info sheet, is the case that goes wrong.
+  The container was never set up for a keyboard.
+- **Check it with the keyboard open, on a device or emulator, before calling it done.** Compose UI
+  tests on the JVM have no keyboard, so a green test proves nothing here. Tap into the field, type
+  until it wraps, and check the field and its button are still visible. Do it on Android and on iOS.
+  The PR's `Verified` line says it was checked with the keyboard open and where, or says plainly
+  that it wasn't.
+
+Example: the feed's comments sheet, `CommentsModalSheet`. The composer is pinned at the sheet's foot
+with `sheetComposerInset`, so the keyboard lifts it rather than covering it.
