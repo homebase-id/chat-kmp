@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.AccessControlList
+import id.homebase.api.client.drives.FileStateFilter
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.GlobalTransitIdFileIdentifier
 import id.homebase.api.client.drives.HomebaseFile
@@ -111,13 +112,17 @@ class PostCommentsService(
             peer = fetched - deleted
         }
 
-        // A database read that started before a sync delete must not bring the comment back.
+        // Sync keeps local entries current, so a database read never replaces one or revives a deleted one.
         fun putLocal(item: PostCommentItem) {
-            if (item.id !in deleted) local[item.id] = item
+            if (item.id !in deleted) local.getOrPut(item.id) { item }
+        }
+
+        fun markDeleted(id: Uuid) {
+            deleted += id
         }
 
         fun remove(id: Uuid): Boolean {
-            if (contains(id)) deleted += id
+            deleted += id
             val inPeer = id in peer
             if (inPeer) peer -= id
             return local.remove(id) != null || inPeer
@@ -198,14 +203,15 @@ class PostCommentsService(
     }
 
     private suspend fun coldLoad(post: FeedPostItem, state: PerPostState) {
-        loadLocalComments(post.id, state, startGroupIds = listOf(post.id))
+        val localOk = loadLocalComments(post.id, state, startGroupIds = listOf(post.id))
         // A followed post's thread lives on the AUTHOR's drive, so the local passes find nothing.
-        loadPeer(post, state)
+        loadPeer(post, state, localOk)
     }
 
-    private suspend fun loadLocalComments(postId: Uuid, state: PerPostState, startGroupIds: List<Uuid>) {
+    // Returns false when the pass failed, so the thread is reloaded on its next open.
+    private suspend fun loadLocalComments(postId: Uuid, state: PerPostState, startGroupIds: List<Uuid>): Boolean {
         try {
-            val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return
+            val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return false
 
             // Two passes: top-level (groupId == postId), then replies (groupId in the discovered comment ids).
             // NEVER call queryBatchAsync with an empty group set — QueryBatch drops an empty groupIdAnyOf and
@@ -225,11 +231,13 @@ class PostCommentsService(
                         fileSystemType = 0,
                         filetypesAnyOf = listOf(FeedProtocol.CommentFileType),
                         groupIdAnyOf = roundGroupIds,
+                        // Deleted rows too: the author's server can still return them until the delete reaches it.
+                        fileState = FileStateFilter.All,
                     )
-                    val items = result.records
-                        .filterNot { it.isSoftDeleted() }
-                        .mapNotNull { it.toCommentItem(topLevelPostId = postId) }
+                    val (deletedRows, activeRows) = result.records.partition { it.isSoftDeleted() }
+                    val items = activeRows.mapNotNull { it.toCommentItem(topLevelPostId = postId) }
                     val newTopLevelIds = synchronized(lock) {
+                        deletedRows.forEach { row -> row.fileMetadata.appData.uniqueId?.let(state::markDeleted) }
                         items.forEach { state.putLocal(it) }
                         state.local.values.filter { it.replyToId == null }.map { it.id }
                     }
@@ -237,23 +245,27 @@ class PostCommentsService(
                     seenGroupIds.addAll(newTopLevelIds)
                 }
             }
+            return true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Cold-load failed for post=$postId: ${e.message}" }
+            return false
         }
     }
 
     // On a refresh the UI keeps showing the cached thread while this runs; local comments are never removed.
-    private suspend fun loadPeer(post: FeedPostItem, state: PerPostState) {
+    private suspend fun loadPeer(post: FeedPostItem, state: PerPostState, localOk: Boolean = true) {
         var loaded = false
         try {
-            loaded = loadPeerComments(post, state)
+            val peerOk = loadPeerComments(post, state)
             // Our own replies to the author's comments are grouped under those comments' ids.
             val peerTopLevelIds = synchronized(lock) {
                 state.peer.values.filter { it.replyToId == null }.map { it.id }
             }
-            if (peerTopLevelIds.isNotEmpty()) loadLocalComments(post.id, state, startGroupIds = peerTopLevelIds)
+            val repliesOk = peerTopLevelIds.isEmpty() ||
+                loadLocalComments(post.id, state, startGroupIds = peerTopLevelIds)
+            loaded = localOk && peerOk && repliesOk
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

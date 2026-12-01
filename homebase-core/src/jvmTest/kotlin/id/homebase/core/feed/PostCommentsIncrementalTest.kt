@@ -480,6 +480,36 @@ class PostCommentsIncrementalTest {
     }
 
     @Test
+    fun followedPost_aCommentDeletedHereBeforeTheThreadLoads_isNotRevivedByTheAuthorsCopy() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val peerDrive = FeedProtocol.PublicChannelDriveAlias
+        val gtid = Uuid.random()
+        val ownId = Uuid.random()
+        val otherId = Uuid.random()
+        seedLocalComment(ownId, groupId = gtid, body = "mine")
+        env.optimisticWriter.deleteFile(channelDrive, ownId, recipients = null)
+        advanceUntilIdle()
+        val provider = peerProvider { call ->
+            if (call == 1) {
+                peerBatchJson(
+                    author, peerDrive,
+                    listOf(PeerComment(ownId, gtid, "mine"), PeerComment(otherId, gtid, "theirs")),
+                )
+            } else {
+                emptyPeerBatchJson()
+            }
+        }
+
+        val comments = service(provider).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        val loaded = awaitOffTestClock {
+            comments.filterNotNull().first { list -> list.any { it.id == otherId } }
+        }
+
+        assertEquals(listOf(otherId), loaded.map { it.id })
+    }
+
+    @Test
     fun followedPost_ownReplyToTheAuthorsComment_isFoundByTheColdLoad() = runFeedTest {
         val author = OdinId("frodo.homebase.id")
         val gtid = Uuid.random()

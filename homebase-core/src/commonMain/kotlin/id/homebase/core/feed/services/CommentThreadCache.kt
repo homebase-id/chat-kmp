@@ -15,7 +15,7 @@ internal class CommentThreadCache<V : Any>(
 ) {
     enum class Load { None, Cold, Refresh }
 
-    private class Entry<V>(val value: V) {
+    private class Entry<V>(val value: V, val createdAt: TimeMark) {
         var loadedAt: TimeMark? = null
         var loading = true
     }
@@ -37,7 +37,7 @@ internal class CommentThreadCache<V : Any>(
             if (due) existing.loading = true
             return existing.value to if (due) Load.Refresh else Load.None
         }
-        val fresh = Entry(create())
+        val fresh = Entry(create(), timeSource.markNow())
         entries[key] = fresh
         trim(keep = fresh)
         return fresh.value to Load.Cold
@@ -55,7 +55,7 @@ internal class CommentThreadCache<V : Any>(
     // The key being acquired is spared: reopening an old thread shows it while it refreshes.
     private fun sweep(except: Uuid) {
         entries.entries.removeAll { (key, e) ->
-            key != except && !isObserved(e.value) && e.loadedAt.let { it != null && it.elapsedNow() >= keepFor }
+            key != except && !isObserved(e.value) && (e.loadedAt ?: e.createdAt).elapsedNow() >= keepFor
         }
     }
 

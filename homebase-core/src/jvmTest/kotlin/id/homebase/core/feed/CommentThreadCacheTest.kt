@@ -108,6 +108,19 @@ class CommentThreadCacheTest {
     }
 
     @Test
+    fun aThreadThatNeverLoaded_isDroppedByAgeToo() {
+        val cache = cache()
+        val key = Uuid.random()
+        val (thread, _) = cache.open(key)
+        cache.loaded(key, thread, success = false)
+
+        clock += 31.minutes
+        cache.open(Uuid.random())
+
+        assertNull(cache[key])
+    }
+
+    @Test
     fun reopeningAThreadPastItsKeepTime_servesItAndRefreshes() {
         val cache = cache()
         val key = Uuid.random()
