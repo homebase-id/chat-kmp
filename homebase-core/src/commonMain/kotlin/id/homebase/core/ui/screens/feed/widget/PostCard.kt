@@ -317,7 +317,7 @@ private fun PostCommentPreview(
     }
 }
 
-// Renders nothing when the embed yields no author, caption or media — a repost of a caption-less photo post
+// Renders nothing when the embed yields no author, text or media — a repost of a caption-less photo post
 // otherwise landed here as an empty bordered box.
 @Composable
 internal fun QuotedPost(
@@ -335,7 +335,8 @@ internal fun QuotedPost(
     val isArticle = embedded.type == PostType.Article
     val summary = embedded.abstract?.trim()?.takeIf { isArticle && it.isNotEmpty() }
     val mediaPayloads = remember(embedded.type, embedded.payloads, embedded.primaryMediaFile) { embedded.quotedMedia() }
-    if (author == null && caption.isEmpty() && mediaPayloads.isEmpty()) return
+    val hasText = caption.isNotEmpty() || summary != null
+    if (author == null && !hasText && mediaPayloads.isEmpty()) return
 
     val uriHandler = getUriHandler()
     val permalink = embedded.permalink?.takeIf { it.startsWith("http", ignoreCase = true) }
@@ -351,7 +352,7 @@ internal fun QuotedPost(
             modifier = if (openSource != null) Modifier.clickable(onClick = openSource) else Modifier,
         ) {
             val captionBelowCover = isArticle && author != null && mediaPayloads.isNotEmpty()
-            if (author != null || (caption.isNotEmpty() && !captionBelowCover)) {
+            if (author != null || (hasText && !captionBelowCover)) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     if (author != null) {
                         val name = authorName?.takeIf { it.isNotBlank() } ?: author.domainName
@@ -388,15 +389,17 @@ internal fun QuotedPost(
                             }
                         }
                     }
-                    if (caption.isNotEmpty() && !captionBelowCover) {
-                        Text(
-                            text = caption,
-                            style = if (isArticle) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                            color = if (isArticle) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = if (author != null) 6.dp else 0.dp),
-                        )
+                    if (!captionBelowCover) {
+                        if (caption.isNotEmpty()) {
+                            Text(
+                                text = caption,
+                                style = if (isArticle) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                                color = if (isArticle) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = if (author != null) 6.dp else 0.dp),
+                            )
+                        }
                         summary?.let { QuotedArticleSummary(it) }
                     }
                 }
@@ -409,15 +412,17 @@ internal fun QuotedPost(
                 onClick = openSource,
                 asArticleCover = isArticle,
             )
-            if (captionBelowCover && caption.isNotEmpty()) {
+            if (captionBelowCover && hasText) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    Text(
-                        text = caption,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (caption.isNotEmpty()) {
+                        Text(
+                            text = caption,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     summary?.let { QuotedArticleSummary(it) }
                 }
             }
@@ -425,14 +430,12 @@ internal fun QuotedPost(
     }
 }
 
-// An article's payloads are every image inside it; the card shows only the cover.
+// An article's payloads are every image inside it; the card shows only the cover, or none.
 internal fun EmbeddedPost.quotedMedia(): List<PayloadDescriptor> {
-    val media = payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
-    if (type != PostType.Article) return media
-    val coverKey = primaryMediaFile?.fileKey
-    return listOfNotNull(
-        if (coverKey == null) media.firstOrNull { it.isImage() } else media.firstOrNull { it.key == coverKey && it.isImage() },
-    )
+    if (type != PostType.Article) return payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
+    // Web looks the cover up by key alone; Journal's cover key needn't carry the media prefix.
+    val coverKey = primaryMediaFile?.fileKey ?: return emptyList()
+    return listOfNotNull(payloads?.firstOrNull { it.key == coverKey && it.isImage() })
 }
 
 @Composable

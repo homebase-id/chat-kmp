@@ -212,7 +212,7 @@ class FeedPostSenderServiceTest {
         advanceUntilIdle()
 
         val content = OdinSystemSerializer.deserialize<PostContent>(readRequest(result.uniqueId).metadata.appData.content!!)
-        assertEquals("y".repeat(FeedProtocol.MaxEmbeddedAbstractCodePoints), content.embeddedPost?.abstract)
+        assertEquals("y".repeat(FeedProtocol.MaxEmbeddedAbstractCodePoints - 1) + "…", content.embeddedPost?.abstract)
     }
 
     // An encrypted header grows by a third past the plaintext; the descriptor must fit once encrypted.

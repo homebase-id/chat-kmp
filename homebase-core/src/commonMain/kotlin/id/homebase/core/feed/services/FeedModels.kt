@@ -280,7 +280,10 @@ fun FeedPostItem.toEmbeddedPostJson(): String {
         globalTransitId = globalTransitId?.toString(),
         permalink = permalink,
         userDate = userDateMs.takeIf { it > 0L },
-        payloads = payloads.take(FeedProtocol.MaxEmbeddedPayloads).ifEmpty { null },
+        // An article's other payloads are its inline images; a quote shows only the cover.
+        payloads = (if (type == PostType.Article) listOfNotNull(articleHeader) else payloads.take(FeedProtocol.MaxEmbeddedPayloads))
+            .ifEmpty { null },
+        primaryMediaFile = articleHeader?.let { PrimaryMediaFile(fileKey = it.key, type = it.contentType.orEmpty()) },
         previewThumbnail = thumbJson,
         abstract = articleSummary,
     )

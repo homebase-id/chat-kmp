@@ -16,6 +16,7 @@ import id.homebase.api.crypto.Md5
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.OutboxSync
+import id.homebase.api.util.codePointCount
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
@@ -70,7 +71,10 @@ class FeedPostSenderService(
         val cappedEmbed = embeddedPost?.let { ep ->
             ep.copy(
                 payloads = ep.payloads?.take(FeedProtocol.MaxEmbeddedPayloads),
-                abstract = ep.abstract?.truncateToCodePoints(FeedProtocol.MaxEmbeddedAbstractCodePoints),
+                abstract = ep.abstract?.let { abstract ->
+                    val max = FeedProtocol.MaxEmbeddedAbstractCodePoints
+                    if (abstract.codePointCount() <= max) abstract else abstract.truncateToCodePoints(max - 1) + "…"
+                },
             )
         }
 
@@ -129,7 +133,8 @@ class FeedPostSenderService(
         return CreatePostResult(uniqueId = postUniqueId, slug = slug)
     }
 
-    // Past the header budget the caption moves to the pst_text payload and the descriptor keeps an empty one.
+    // Past the header budget the caption moves to the pst_text payload and the descriptor keeps an empty one;
+    // a quoted article then drops its abstract before the header would overflow.
     private fun buildDescriptor(
         postUniqueId: Uuid,
         channelId: Uuid,
@@ -140,7 +145,7 @@ class FeedPostSenderService(
         primaryMedia: PrimaryMediaFile?,
         embeddedPost: EmbeddedPost? = null,
     ): Pair<String, String?> {
-        fun serialize(cap: String) = OdinSystemSerializer.serialize(
+        fun serialize(cap: String, embeddedPost: EmbeddedPost?) = OdinSystemSerializer.serialize(
             PostContent(
                 version = FeedProtocol.PostVersion,
                 id = postUniqueId.toString(),
@@ -153,9 +158,11 @@ class FeedPostSenderService(
                 embeddedPost = embeddedPost,
             ),
         )
-        val full = serialize(caption)
-        if (full.encodeToByteArray().size <= HomebaseProtocol.MaxHeaderContentBytes) return full to null
-        return serialize("") to caption
+        val full = serialize(caption, embeddedPost)
+        if (HomebaseProtocol.fitsHeaderContent(full)) return full to null
+        val withoutCaption = serialize("", embeddedPost)
+        if (HomebaseProtocol.fitsHeaderContent(withoutCaption) || embeddedPost?.abstract == null) return withoutCaption to caption
+        return serialize("", embeddedPost.copy(abstract = null)) to caption
     }
 
     suspend fun deletePost(channelId: Uuid, postUniqueId: Uuid) {

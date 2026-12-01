@@ -71,5 +71,16 @@ class QuotedArticleTest {
         assertEquals(listOf("pst_mdi_02"), embedded.quotedMedia().map { it.key })
     }
 
+    @Test
+    fun aQuotedArticlesCoverNeedNotCarryTheMediaPrefix() {
+        val embedded = EmbeddedPost(
+            type = PostType.Article,
+            payloads = listOf(image("pst_mdi_00"), image("hdr")),
+            primaryMediaFile = PrimaryMediaFile(fileKey = "hdr", type = "image"),
+        )
+
+        assertEquals(listOf("hdr"), embedded.quotedMedia().map { it.key })
+    }
+
     private fun image(key: String) = PayloadDescriptor(key = key, contentType = "image/webp")
 }
