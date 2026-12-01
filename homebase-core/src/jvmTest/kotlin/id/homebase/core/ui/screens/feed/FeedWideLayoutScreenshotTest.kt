@@ -324,6 +324,12 @@ class FeedWideLayoutScreenshotTest {
         onAllNodesWithContentDescription("More actions").fetchSemanticsNodes().forEach {
             assertFalse(it.boundsInRoot.overlaps(textBounds))
         }
+        // A reply has no Reply line of its own and still gets the button.
+        onAllNodesWithText("View 1 reply", substring = true)[0].performMouseInput { click(center) }
+        waitForIdle()
+        onAllNodesWithText("Always, Mr. Frodo.")[0].performMouseInput { moveTo(center) }
+        waitForIdle()
+        onAllNodesWithContentDescription("More actions").assertCountEquals(before + 1)
         save(name)
     }
 

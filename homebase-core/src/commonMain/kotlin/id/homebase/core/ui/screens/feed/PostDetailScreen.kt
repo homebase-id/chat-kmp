@@ -55,7 +55,7 @@ import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.feed.widget.CommentComposer
-import id.homebase.core.ui.screens.feed.widget.ProvideCommentKeys
+import id.homebase.core.ui.screens.feed.widget.CommentsInputHost
 import id.homebase.core.ui.screens.feed.widget.CommentDenialNote
 import id.homebase.core.ui.screens.feed.widget.CommentSkeletons
 import id.homebase.core.ui.screens.feed.widget.CommentsEmptyState
@@ -131,6 +131,8 @@ fun PostDetailScreen(
                     uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
                     scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) }
                 }
+                // The page already reads "not found" once its post is gone.
+                PostDetailEvent.PostGone -> Unit
                 is PostDetailEvent.ShowSnackbar -> {
                     uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
                     scope.launch {
@@ -242,7 +244,7 @@ fun PostDetailScreen(
             },
         ) { innerPadding ->
             SnackbarAboveInput(snackbarHostState, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
-                ProvideCommentKeys(Modifier.fillMaxSize()) { keyed -> Column(modifier = keyed) {
+                CommentsInputHost(Modifier.fillMaxSize()) { Column(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.weight(1f)) {
                         when {
                             uiState.isLoading -> {
@@ -370,6 +372,7 @@ fun PostDetailScreen(
                                 focusRequest = composerFocus,
                                 selfOdinId = uiState.selfOdinId,
                                 selfName = uiState.selfOdinId?.let(displayNameFor),
+                                draft = viewModel.commentDraft,
                             )
                         }
                     }

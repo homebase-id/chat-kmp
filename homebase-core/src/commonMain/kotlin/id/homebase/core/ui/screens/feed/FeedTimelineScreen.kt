@@ -338,6 +338,7 @@ fun FeedTimelineScreen(
                 commentsViewModel.events.collect { event ->
                     // While the sheet or pane is up it hosts its own snackbar; once dismissed the Scaffold's is the only
                     // host left. Shown from a separate scope so a lingering snackbar can't stall the collector.
+                    if (event is PostDetailEvent.PostGone) commentsPostId = null
                     if (event is PostDetailEvent.ShowSnackbar && commentsPostId == null) {
                         scope.launch {
                             snackbarHostState.showSnackbar(event.message ?: commentFailedMessage)

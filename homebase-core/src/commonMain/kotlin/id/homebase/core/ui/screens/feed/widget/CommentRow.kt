@@ -71,8 +71,6 @@ import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.onSecondaryPress
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import id.homebase.core.widget.EmojiSelectorDialog
 import id.homebase.core.widget.ReactionMenuPopup
 import id.homebase.core.widget.WithTooltip
@@ -126,6 +124,7 @@ internal fun CommentRow(
         confirmDelete = false
         menuOpen = true
     }
+    val pointer = LocalCommentsInput.current?.pointer ?: false
     val rowHover = remember { MutableInteractionSource() }
     val rowHovered by rowHover.collectIsHoveredAsState()
 
@@ -193,7 +192,7 @@ internal fun CommentRow(
                     }
                     CommentMedia(comment = comment)
                     if (canReply) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 contentAlignment = Alignment.CenterStart,
                                 modifier = Modifier
@@ -208,19 +207,22 @@ internal fun CommentRow(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Spacer(Modifier.weight(1f))
-                            // In the Reply line's free end, so it never covers text or needs a reserved slot.
-                            // Rows without a Reply line keep right-click and long-press.
-                            if (hasActions && rowHovered) {
-                                WithTooltip(moreActionsLabel) {
-                                    IconButton(onClick = openMenu) {
-                                        Icon(Icons.Filled.MoreVert, contentDescription = moreActionsLabel)
-                                    }
-                                }
-                            }
                         }
                     } else {
                         Spacer(modifier = Modifier.heightIn(min = 8.dp))
+                    }
+                }
+            }
+
+            // With a pointer the hover button has its own slot, so it never covers or shifts the text.
+            if (pointer) {
+                Box(Modifier.size(48.dp)) {
+                    if (hasActions && rowHovered) {
+                        WithTooltip(moreActionsLabel) {
+                            IconButton(onClick = openMenu) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = moreActionsLabel)
+                            }
+                        }
                     }
                 }
             }
@@ -360,8 +362,7 @@ private fun CommentReactions(
     var openedByHover by remember { mutableStateOf(false) }
     // Set by a click or Esc; only leaving the heart re-arms hover, or a resting pointer would reopen it.
     var hoverSuppressed by remember { mutableStateOf(false) }
-    val heartFocus = remember { FocusRequester() }
-    val keys = LocalCommentKeys.current
+    val input = LocalCommentsInput.current
     val dismissByUser = {
         quickMenu = false
         hoverSuppressed = heartHovered || pickerHovered
@@ -371,12 +372,11 @@ private fun CommentReactions(
         if (!canReact) return@LaunchedEffect
         if (hovered && !quickMenu) {
             delay(HoverOpenDelay)
-            if (hoverSuppressed) return@LaunchedEffect
+            if (hoverSuppressed || quickMenu) return@LaunchedEffect
             openedByHover = true
             quickMenu = true
-            // The hover picker can't take keys; the comments container catches Esc, and only when it holds
-            // no focus (so a draft keeps it) does the heart take focus to route Esc there.
-            if (keys?.hasFocus != true) heartFocus.requestFocus()
+            // Esc reaches the host only through focus; a composer that already has it keeps it.
+            if (input != null && !input.hasFocus) input.sink.requestFocus()
         } else if (!hovered && openedByHover && quickMenu) {
             delay(HoverCloseDelay)
             quickMenu = false
@@ -386,11 +386,11 @@ private fun CommentReactions(
         openedByHover = false
         quickMenu = true
     }
-    if (keys != null && quickMenu && openedByHover) {
-        DisposableEffect(keys) {
+    if (input != null && quickMenu && openedByHover) {
+        DisposableEffect(input) {
             val close: () -> Unit = { dismissByUser() }
-            keys.escape = close
-            onDispose { if (keys.escape === close) keys.escape = null }
+            input.escape = close
+            onDispose { if (input.escape === close) input.escape = null }
         }
     }
 
@@ -405,7 +405,6 @@ private fun CommentReactions(
                     .size(48.dp)
                     .semantics { toggleableState = ToggleableState(liked) }
                     .then(if (canReact) Modifier.onSecondaryPress(openPicker) else Modifier)
-                    .focusRequester(heartFocus)
                     .combinedClickable(
                         enabled = canReact,
                         role = Role.Checkbox,

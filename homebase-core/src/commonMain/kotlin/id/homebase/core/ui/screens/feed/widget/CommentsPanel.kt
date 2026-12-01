@@ -24,6 +24,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import id.homebase.core.util.isDesktop
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -87,7 +96,7 @@ internal fun CommentsPanel(
     val threadState = rememberCommentThreadState()
     val thread = remember(uiState.comments) { threadOf(uiState.comments) }
 
-    ProvideCommentKeys(modifier) { keyed -> Column(modifier = keyed) {
+    CommentsInputHost(modifier) { Column(modifier = Modifier.fillMaxSize()) {
         // The loaded list only: the header preview's total counts rows the list drops, so it would jump.
         val count = if (uiState.isLoadingComments) 0 else uiState.comments.size
         val title = if (count > 0) {
@@ -181,7 +190,6 @@ internal fun CommentsSidePane(
     val snackbarHostState = remember { SnackbarHostState() }
     val composerFocus = remember { ComposerFocusRequest() }
     val uriHandler = getUriHandler()
-    LaunchedEffect(uiState.postGone) { if (uiState.postGone) onClose() }
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -242,30 +250,45 @@ internal fun CommentEvents(
     }
 }
 
-// Esc for a hover-opened reaction picker, which can't take keys itself; see CommentReactions.
-internal class CommentKeys {
+// Pointer presence and Esc for the comment rows: a hover-opened reaction picker can't take keys itself.
+internal class CommentsInput(pointer: Boolean) {
+    // Desktop always has one; elsewhere the first mouse move turns it on, once.
+    var pointer by mutableStateOf(pointer)
     var hasFocus = false
     var escape: (() -> Unit)? = null
+    // Takes focus for Esc when nothing in the comments holds it; unlike the heart, it does nothing on Space.
+    val sink = FocusRequester()
 }
 
-internal val LocalCommentKeys = staticCompositionLocalOf<CommentKeys?> { null }
+internal val LocalCommentsInput = staticCompositionLocalOf<CommentsInput?> { null }
 
 @Composable
-internal fun ProvideCommentKeys(modifier: Modifier = Modifier, content: @Composable (Modifier) -> Unit) {
-    val keys = remember { CommentKeys() }
-    CompositionLocalProvider(LocalCommentKeys provides keys) {
-        content(
+internal fun CommentsInputHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val input = remember { CommentsInput(pointer = isDesktop()) }
+    CompositionLocalProvider(LocalCommentsInput provides input) {
+        Box(
             modifier
-                .onFocusChanged { keys.hasFocus = it.hasFocus }
+                .onFocusChanged { input.hasFocus = it.hasFocus }
                 .onPreviewKeyEvent { event ->
-                    val close = keys.escape
+                    val close = input.escape
                     if (close != null && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
                         close()
                         true
                     } else {
                         false
                     }
+                }
+                .pointerInput(input) {
+                    awaitPointerEventScope {
+                        while (!input.pointer) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.any { it.type == PointerType.Mouse }) input.pointer = true
+                        }
+                    }
                 },
-        )
+        ) {
+            content()
+            Box(Modifier.focusRequester(input.sink).focusable())
+        }
     }
 }

@@ -14,8 +14,6 @@ data class PostDetailUiState(
     val comments: List<PostCommentItem> = emptyList(),
     val isLoadingComments: Boolean = false,
     val isLoading: Boolean = false,
-    // Was shown, then left the feed and the store: deleted.
-    val postGone: Boolean = false,
     val replyingTo: PostCommentItem? = null,
     /** Null while credentials are still loading; the UI treats that as "not mine" until it lands. */
     val selfOdinId: OdinId? = null,

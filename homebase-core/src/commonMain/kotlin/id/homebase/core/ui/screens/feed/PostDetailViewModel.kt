@@ -106,11 +106,11 @@ class PostDetailViewModel(
     // A notification tap names the post by globalTransitId or fileId; it can sit past the loaded pages or not be synced yet.
     private val _storedPost = MutableStateFlow<FeedPostItem?>(null)
     private val _storedLookupDone = MutableStateFlow(false)
-    private val _postGone = MutableStateFlow(false)
+
+    private fun FeedPostItem.isThePost() = id == postId || globalTransitId == postId || fileId == postId
 
     private fun findPost(feed: List<FeedPostItem>): FeedPostItem? =
-        feed.firstOrNull { it.id == postId || it.globalTransitId == postId || it.fileId == postId }
-            ?: _storedPost.value
+        feed.firstOrNull { it.isThePost() } ?: _storedPost.value
 
     private val _post: Flow<FeedPostItem?> =
         combine(timelineService.timeline, _storedPost) { feed, _ -> findPost(feed) }
@@ -126,15 +126,15 @@ class PostDetailViewModel(
         }
         // A refresh drops posts past the first page too, so only the store can tell a delete from that.
         viewModelScope.launch {
-            var shown = false
-            _post.collect { post ->
-                if (post != null) {
-                    shown = true
-                } else if (shown) {
-                    shown = false
+            var inFeed = false
+            timelineService.timeline.collect { feed ->
+                val nowInFeed = feed.any { it.isThePost() }
+                if (inFeed && !nowInFeed) {
                     val stored = timelineService.findStoredPost(postId)
-                    if (stored != null) _storedPost.value = stored else _postGone.value = true
+                    _storedPost.value = stored
+                    if (stored == null) _events.tryEmit(PostDetailEvent.PostGone)
                 }
+                inFeed = nowInFeed
             }
         }
         // Idempotent — hydrate contact/connection streams so author names resolve here too.
@@ -222,8 +222,8 @@ class PostDetailViewModel(
         _comments,
         _replyTarget,
         _detailAux,
-        combine(_timelineEmitted, _storedLookupDone, _postGone) { emitted, done, gone -> (emitted && done) to gone },
-    ) { postRaw, comments, replyTarget, aux, (lookedUp, gone) ->
+        combine(_timelineEmitted, _storedLookupDone, Boolean::and),
+    ) { postRaw, comments, replyTarget, aux, lookedUp ->
         // Live tallies are trustworthy on OUR OWN post only — see [_liveReactionSummary]. A feed
         // reference's header preview is kept accurate by the author's distribution, so it wins elsewhere.
         val useLiveReactions = postRaw != null && postRaw.isAuthoredBy(aux.self)
@@ -246,7 +246,6 @@ class PostDetailViewModel(
             reactorsCounts = aux.reactors.counts,
             canReact = aux.canReact,
             errorMessage = null,
-            postGone = gone,
         )
     }.stateIn(
         viewModelScope,
@@ -473,4 +472,5 @@ sealed interface PostDetailEvent {
 
     data class OpenReport(val url: String) : PostDetailEvent
     data object OpenReportFailed : PostDetailEvent
+    data object PostGone : PostDetailEvent
 }
