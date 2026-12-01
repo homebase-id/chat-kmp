@@ -169,6 +169,7 @@ class PostReactionsScreenshotTest {
         waitForIdle()
         onAllNodesWithText("Queralt Dominion").assertCountEquals(1)
         onAllNodesWithText(stranger).assertCountEquals(0)
+        assertEquals(listOf(OdinId(stranger)), asked)
     }
 
     @Test fun reactionsDialogLight() = shot("reactions-dialog-1280-light", 1280, wide = true, dark = false)

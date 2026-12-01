@@ -115,13 +115,9 @@ internal fun ColumnScope.PostReactions(
 ) {
     // "_"-prefixed codes are machine reactions (poll votes), shown by their own bubble.
     val shown = remember(reactions) { reactions.filterNot { it.emoji.startsWith('_') } }
-    val people = remember(shown, ownerOdinId, displayNames) {
+    val people = remember(shown, ownerOdinId) {
         shown.groupBy { it.odinId }
-            .map { (odinId, own) ->
-                // Non-contacts arrive named by their domain until their public profile resolves.
-                val name = displayNames[OdinId(odinId)] ?: own.first().displayName
-                Reactor(odinId, name, own.map { it.emoji }.distinct())
-            }
+            .map { (odinId, own) -> Reactor(odinId, own.first().displayName, own.map { it.emoji }.distinct()) }
             .sortedByDescending { it.odinId == ownerOdinId }
     }
     // The header's tallies are exact; the roster read is capped.
@@ -160,8 +156,11 @@ internal fun ColumnScope.PostReactions(
             .onSizeChanged { size -> with(density) { listMinHeight = maxOf(listMinHeight, size.height.toDp()) } },
         contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp),
     ) {
-        items(visible, key = { it.odinId }) { person ->
-            if (person.odinId != ownerOdinId) LaunchedEffect(person.odinId) { onShowReactor(OdinId(person.odinId)) }
+        items(visible, key = { it.odinId }) { reactor ->
+            val id = remember(reactor.odinId) { OdinId(reactor.odinId) }
+            if (reactor.odinId != ownerOdinId) LaunchedEffect(id) { onShowReactor(id) }
+            // Non-contacts arrive named by their domain until their public profile resolves.
+            val person = displayNames[id]?.let { reactor.copy(displayName = it) } ?: reactor
             ReactorRow(person, isOwner = person.odinId == ownerOdinId, onClick = { onContactClick(person.odinId) }, horizontalInset)
         }
     }
