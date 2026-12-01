@@ -33,4 +33,11 @@ object VideoTestHelper {
         temp.writeBytes(bytes)
         return temp.absolutePath
     }
+
+    fun exec(vararg command: String): String {
+        val process = FFmpegBinaryManager.processBuilder(*command).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText()
+        check(process.waitFor() == 0) { "${command.first()} failed: $output" }
+        return output
+    }
 }
