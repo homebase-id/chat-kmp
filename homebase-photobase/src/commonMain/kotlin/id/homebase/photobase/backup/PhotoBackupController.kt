@@ -188,6 +188,7 @@ class PhotoBackupController(
             val (before, after) = settingsStore.update(transform)
             if (before.enabled != after.enabled) Logger.i(tag = TAG) { "backup turned ${if (after.enabled) "on" else "off"} by $reason" }
             triggers?.rearm(after)
+            refreshStatus()
             when {
                 before.enabled && !after.enabled -> {
                     pushSchedule.cancel()

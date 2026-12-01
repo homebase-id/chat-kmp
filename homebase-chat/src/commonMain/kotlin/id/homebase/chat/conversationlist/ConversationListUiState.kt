@@ -263,6 +263,13 @@ sealed interface UploadStatus {
     data object Completed : UploadStatus
 }
 
+// ItemEnqueued (Sending) travels on another flow than the steps, so a step can land after it; COMPLETE is per video.
+internal fun processingStatus(current: UploadStatus?, phase: VideoProcessingPhase, progress: Float): UploadStatus? = when {
+    phase == VideoProcessingPhase.COMPLETE -> null
+    current is UploadStatus.Sending || current is UploadStatus.Uploading || current is UploadStatus.Completed -> null
+    else -> UploadStatus.Processing(progress, phase)
+}
+
 @Immutable
 data class DecryptedFileKey(
     val fileId: Uuid,

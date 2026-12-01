@@ -23,7 +23,8 @@ import id.homebase.core.ui.theme.ExtendedColors
 import id.homebase.core.ui.theme.LocalHomebaseExtendedColors
 import id.homebase.photobase.backup.BackupIndicator
 import id.homebase.photobase.backup.BackupStatus
-import id.homebase.photobase.backup.backupIndicatorOf
+import id.homebase.photobase.backup.backupPhaseOf
+import id.homebase.photobase.backup.galleryIndicator
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_indicator_attention
 import id.homebase.resources.photobase_indicator_paused
@@ -34,23 +35,23 @@ import org.jetbrains.compose.resources.stringResource
 
 /** Green is working or done, grey will resume by itself, amber needs the user. */
 @Composable
-internal fun backupIndicatorColor(indicator: BackupIndicator?): Color = when (indicator) {
+internal fun backupIndicatorColor(indicator: BackupIndicator): Color = when (indicator) {
     BackupIndicator.Working, BackupIndicator.UpToDate -> ExtendedColors.Success
     BackupIndicator.NeedsAttention -> LocalHomebaseExtendedColors.current.warning
-    BackupIndicator.Waiting, BackupIndicator.Paused, null -> MaterialTheme.colorScheme.onSurfaceVariant
+    BackupIndicator.Waiting, BackupIndicator.Paused -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-internal fun backupIndicatorIcon(indicator: BackupIndicator?): ImageVector = when (indicator) {
+internal fun backupIndicatorIcon(indicator: BackupIndicator): ImageVector = when (indicator) {
     BackupIndicator.Working -> Icons.Outlined.CloudUpload
     BackupIndicator.UpToDate -> Icons.Outlined.CloudDone
     BackupIndicator.Waiting -> Icons.Outlined.Schedule
     BackupIndicator.NeedsAttention -> Icons.Outlined.WarningAmber
-    BackupIndicator.Paused, null -> Icons.Outlined.PauseCircleOutline
+    BackupIndicator.Paused -> Icons.Outlined.PauseCircleOutline
 }
 
 @Composable
 fun BackupIndicatorButton(status: BackupStatus, backupEnabled: Boolean, onClick: () -> Unit) {
-    val indicator = backupIndicatorOf(status, backupEnabled) ?: return
+    val indicator = backupPhaseOf(status, backupEnabled).galleryIndicator ?: return
     val color = backupIndicatorColor(indicator)
     val icon = backupIndicatorIcon(indicator)
     val (label, tag) = when (indicator) {
