@@ -200,4 +200,8 @@
         <item quantity="one">Delete %1$d photo forever?</item>
         <item quantity="other">Delete %1$d photos forever?</item>
     </plurals>
+    <plurals name="feed_comment_view_replies">
+        <item quantity="one">View %1$d reply</item>
+        <item quantity="other">View %1$d replies</item>
+    </plurals>
 </resources>

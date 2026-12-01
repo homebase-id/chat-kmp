@@ -8,8 +8,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LoadingIndicator
@@ -101,7 +102,8 @@ fun CommentsModalSheet(
         // manager doesn't drive the IME that's actually up.
         val focusManager = LocalFocusManager.current
         val keyboardController = LocalSoftwareKeyboardController.current
-        val commentsScrollState = rememberScrollState()
+        val commentsListState = rememberLazyListState()
+        val threadState = rememberCommentThreadState()
 
         // The sheet going away must take the keyboard with it. Covers every dismissal path (swipe, scrim, back, nav).
         DisposableEffect(Unit) {
@@ -112,8 +114,8 @@ fun CommentsModalSheet(
         }
 
         // With the composer pinned, scrolling the thread is the only way to put the keyboard away short of sending.
-        LaunchedEffect(commentsScrollState) {
-            snapshotFlow { commentsScrollState.isScrollInProgress }.collect { scrolling ->
+        LaunchedEffect(commentsListState) {
+            snapshotFlow { commentsListState.isScrollInProgress }.collect { scrolling ->
                 if (scrolling) {
                     focusManager.clearFocus()
                     keyboardController?.hide()
@@ -145,14 +147,14 @@ fun CommentsModalSheet(
                         ),
                     )
 
-                    else -> Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(commentsScrollState)
-                            .padding(vertical = 8.dp),
+                    else -> LazyColumn(
+                        state = commentsListState,
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        modifier = Modifier.fillMaxSize(),
                     ) {
-                        CommentThread(
+                        commentThreadItems(
                             comments = uiState.comments,
+                            state = threadState,
                             displayNameFor = displayNameFor,
                             isMine = { it.isAuthoredBy(uiState.selfOdinId) },
                             onToggleCommentReaction = viewModel::toggleCommentReaction,
