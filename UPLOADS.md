@@ -162,7 +162,7 @@ descriptorContent = {"e":"<base64 of sealed>"}
 | Server | No change. odin-core stores, copies and length-checks descriptor content, and never reads it | |
 | Platforms | `AesGcm` in homebase-api on every platform; WebCrypto's AES-GCM in odin-js | |
 
-**Copying a payload re-encrypts its descriptor content.** Descriptor content is stored readable on the device, so a forward, or any copy into another HomebaseFile, starts from the readable form. The upload step encrypts every descriptor content of an encrypted HomebaseFile with that file's key as it encrypts the payloads, so a copy is never sent readable and never carries the old file's key.
+**Copying a payload re-encrypts its descriptor content.** Descriptor content is stored readable on the device, so a forward, or any copy into another HomebaseFile, starts from the readable form. The upload step encrypts every descriptor content of an encrypted HomebaseFile with that file's key as it encrypts the payloads, so a copy is never sent readable. A forward's key is its source's (section 3.3).
 
 Why the whole descriptor content: besides names, it carries location coordinates and addresses, link URLs and titles (in `x`), and Vault note previews.
 
@@ -208,6 +208,8 @@ A name that collides with an existing file when saved becomes `name (1).ext`, `n
 ### 3.3 Original or copy
 
 `original = true` when the payload data is the user's own file: byte for byte, or with only its metadata stripped (section 3.4), which leaves the picture itself untouched (Original, Photos, Vault, a GIF, a kept source). `false` when the builder made it (Standard or HD final image, a transcoded video). Views step up to the payload data only when `original == false` and `pixelWidth` is set (`THUMBNAILS.md`, "Showing the images").
+
+**A forward keeps its source's key and payloads.** A forwarded chat message is a new HomebaseFile with the source's key header and each payload exactly as stored, with its own IV and hash: nothing is decrypted, re-encrypted, re-cut or transcoded. An HLS video's playlist still addresses its segments, and a large video forwards as fast as it downloads. The network layer encrypts the key header for our server, which re-encrypts it for each recipient, as for any file. Thumbnails are re-encrypted under the same key and IV, so they come out as stored. Every kind forwards this way, and so should any app carrying a file's payloads into another file (a share from Vault into chat): `storedPayloadBundle` (homebase-upload) builds the bundle, and `withStoredCopies` gives each further upload its own files. The forward carries a file as it is, under its key: an app that wants more protection for its own copy (Vault keeps a forwarded file's key through later edits) re-encrypts it before forwarding.
 
 ### 3.4 Metadata
 
@@ -383,6 +385,7 @@ Old files are never rewritten.
 | **G** | An image the scrubber doesn't handle (AVIF, TIFF) goes out as it is, with a warning in the log: re-encoding it would need a decoder for those formats on every platform, and phones rarely send them (2026-11-18; the earlier plan to re-encode them to WebP was never built). GIFs aren't stripped. |
 | **H** | The odin-js half is done by the web side, not in this change: the feed is updated in the same release; Community is standalone and unaffected. |
 | **I** | Live and motion photos share one format on both phones (section 3.7): data type 3, the still plus a `photo_live` clip played as SDR H.264, the motion kept in every setting (2026-11-22). |
+| **J** | A forward reuses its source's key header and sends its payloads as stored, still encrypted (section 3.3): decrypting and re-encrypting gigabytes of video on a phone costs time and battery and broke HLS forwards, and the forward's payloads are the source's anyway (2026-12-01). |
 
 ## 10. Today, for reference
 

@@ -356,6 +356,20 @@ public class DriveFileProvider(
     ): Boolean = driveCache.streamPayloadDecryptedToPath(
         driveId, fileId, key, keyHeader, outputPath, fileOps, onProgress, cache, lastModified)
 
+    internal suspend fun streamPayloadStoredToPath(
+        driveId: Uuid,
+        fileId: Uuid,
+        key: String,
+        outputPath: String,
+        fileOps: FileOperationsProvider,
+        lastModified: Long?,
+        onProgress: ((Float) -> Unit)? = null,
+    ): Boolean = driveCache.streamPayloadStored(driveId, fileId, key, onProgress, lastModified = lastModified) { body ->
+        // A forward sends these bytes on under the file's key; a payload stored plain has none to send it under.
+        check(body.encrypted) { "payload $key is stored plain" }
+        fileOps.writeDownload(outputPath, body.bytes)
+    }
+
     /** The decrypted payload to [consume] as it streams in, at any size; false when it 404s. */
     internal suspend fun streamPayloadDecrypted(
         driveId: Uuid,
