@@ -103,6 +103,9 @@ private val NEEDS_THE_USER = setOf(
     BackupPauseReason.NeedsSignIn,
 )
 
+/** The Outbox carries on with what it was handed after the run ends. */
+private val BackupStatus.isSending: Boolean get() = uploadingCount > 0 || working.isNotEmpty()
+
 private val RUN_ONLY_PAUSES = setOf(
     BackupPauseReason.WaitingForCharging,
     BackupPauseReason.LowBattery,
@@ -110,14 +113,14 @@ private val RUN_ONLY_PAUSES = setOf(
 )
 
 fun backupPhaseOf(status: BackupStatus, backupEnabled: Boolean): BackupPhase = when {
-    !backupEnabled || status.pauseReason == BackupPauseReason.BackupOff -> BackupPhase.Off
+    !backupEnabled -> BackupPhase.Off
     // A run checks every pause before it starts work, so a reason still set is the last run's.
     status.isRunning -> BackupPhase.Working
+    status.pauseReason == BackupPauseReason.BackupOff -> BackupPhase.Off
     // These hold back only new runs: the Outbox goes on sending.
-    status.uploadingCount > 0 && status.pauseReason in RUN_ONLY_PAUSES -> BackupPhase.Working
+    status.isSending && status.pauseReason in RUN_ONLY_PAUSES -> BackupPhase.Working
     status.pauseReason != null -> BackupPhase.Paused(status.pauseReason)
-    // The Outbox carries on with what it was handed after the run ends.
-    status.uploadingCount > 0 || status.working.isNotEmpty() -> BackupPhase.Working
+    status.isSending -> BackupPhase.Working
     status.failedCount > 0 -> BackupPhase.Failing(status.failedCount)
     status.isAllBackedUp -> BackupPhase.UpToDate
     status.pendingCount > 0 && status.heldVideos != null -> BackupPhase.VideosHeld(status.heldVideos)

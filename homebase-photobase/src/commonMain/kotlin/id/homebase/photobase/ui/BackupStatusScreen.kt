@@ -247,7 +247,7 @@ private fun StatusHero(status: BackupStatus, backupEnabled: Boolean) {
                 Icon(backupIndicatorIcon(indicator), contentDescription = null, tint = color, modifier = Modifier.size(40.dp))
                 Text(backupHeadlineOf(phase).text(), style = MaterialTheme.typography.titleLarge)
             }
-            if (status.backgroundRefreshOff && phase != BackupPhase.BackgroundRefreshOff) {
+            if (showsBackgroundRefreshCaveat(status, phase)) {
                 Text(
                     stringResource(MR.string.photobase_status_background_refresh_caveat),
                     style = MaterialTheme.typography.bodyMedium,
@@ -379,8 +379,15 @@ private fun FailureSection(status: BackupStatus, onRetry: () -> Unit) {
 }
 
 @Composable
-internal fun backupStatusSummary(status: BackupStatus, backupEnabled: Boolean): String =
-    backupHeadlineOf(backupPhaseOf(status, backupEnabled)).text()
+internal fun backupStatusSummary(status: BackupStatus, backupEnabled: Boolean): String {
+    val phase = backupPhaseOf(status, backupEnabled)
+    val headline = backupHeadlineOf(phase).text()
+    if (!showsBackgroundRefreshCaveat(status, phase)) return headline
+    return headline + "\n" + stringResource(MR.string.photobase_status_background_refresh_caveat)
+}
+
+private fun showsBackgroundRefreshCaveat(status: BackupStatus, phase: BackupPhase): Boolean =
+    status.backgroundRefreshOff && phase != BackupPhase.BackgroundRefreshOff
 
 internal sealed interface BackupHeadline {
     data class Plain(val resource: StringResource) : BackupHeadline

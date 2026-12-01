@@ -59,6 +59,27 @@ class BackupHeadlineTest {
             plain(MR.string.photobase_status_running),
             BackupIndicator.Working,
         ),
+        Case(
+            "the Outbox sending after a pause that holds back only runs",
+            workLeft.copy(
+                pauseReason = BackupPauseReason.LowBattery,
+                working = listOf(BackupWork(isVideo = true, stage = BackupWorkStage.Uploading)),
+            ),
+            plain(MR.string.photobase_status_running),
+            BackupIndicator.Working,
+        ),
+        Case(
+            "turned back on, a run going",
+            workLeft.copy(isRunning = true, pauseReason = BackupPauseReason.BackupOff),
+            plain(MR.string.photobase_status_running),
+            BackupIndicator.Working,
+        ),
+        Case(
+            "off by the last run",
+            workLeft.copy(pauseReason = BackupPauseReason.BackupOff),
+            plain(MR.string.photobase_status_paused_off),
+            BackupIndicator.Paused,
+        ),
         Case("uploads going", workLeft.copy(uploadingCount = 1), plain(MR.string.photobase_status_running), BackupIndicator.Working),
         Case(
             "no access to the photos",
