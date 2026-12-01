@@ -394,6 +394,37 @@ class PostCommentsServiceTest {
 
     private val channelTarget = TargetDrive(channelDrive, FeedProtocol.ChannelDriveType)
 
+    // Our own comment's placeholder now carries the original's gtid, but the peer thread reads replies by uniqueId.
+    @Test
+    fun reply_onAFollowedPost_referencesThePost_evenWhenOurParentCommentHasAGlobalTransitId() = runFeedTest {
+        val gtid = Uuid.random()
+        seedFollowedPost(gtid, OdinId("author.example.com"))
+        val parentId = Uuid.random()
+        seedComment(parentId, groupId = gtid, body = "ours")
+        val identityId = env.credentialsManager.requireActiveCredentials().getIdentityId()
+        val parent = env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, channelDrive, parentId)!!
+        MainIndexMetaHelpers.HomebaseFileProcessor(env.databaseManager).baseUpsertEntryZapZap(
+            identityId = identityId,
+            driveId = channelDrive,
+            fileHeaders = listOf(
+                parent.copy(
+                    fileMetadata = parent.fileMetadata.copy(
+                        globalTransitId = Uuid.random(),
+                        updated = parent.fileMetadata.updated.addMilliseconds(1),
+                    ),
+                ),
+            ),
+            cursor = null,
+        )
+        advanceUntilIdle()
+
+        val replyId = Uuid.random()
+        service().postComment(postId = gtid, body = "a reply", replyToCommentId = parentId, commentUniqueId = replyId)
+        advanceUntilIdle()
+
+        assertEquals(gtid, readRequest(channelDrive, replyId).metadata.referencedFile?.globalTransitId)
+    }
+
     @Test
     fun removeComment_onAFollowedPostComment_deletesFromTheCommentFileSystemOnTheDriveItWasUploadedTo() =
         runFeedTest {

@@ -98,12 +98,15 @@ class PostReactionService(
         )
     }
 
-    // Where the comment was read from when it came over peer, else the post's host; found there by its own gtid.
+    // Where the comment was read from when it came over peer, else where PostCommentsService uploaded our own.
     private fun commentPeerTarget(post: FeedPostItem, comment: PostCommentItem): PeerReactionTarget {
         val globalTransitId = checkNotNull(comment.globalTransitId) { "comment ${comment.id} has no globalTransitId" }
-        val owner = comment.driveOwnerOdinId
-            ?: return peerTarget(post).copy(globalTransitId = globalTransitId)
-        return PeerReactionTarget(owner, comment.driveId, globalTransitId)
+        comment.driveOwnerOdinId?.let { return PeerReactionTarget(it, comment.driveId, globalTransitId) }
+        return PeerReactionTarget(
+            odinId = checkNotNull(post.authorOdinId) { "followed post ${post.id} has no author" },
+            driveId = post.channelId.toUuidOrNull() ?: post.driveId,
+            globalTransitId = globalTransitId,
+        )
     }
 
     // No local row holds these, and every screen showing the post must flip the same state.
@@ -111,6 +114,7 @@ class PostReactionService(
     val commentOwnReactions: StateFlow<Map<Uuid, List<String>>> = _commentOwnReactions.asStateFlow()
 
     private val commentToggle = Mutex()
+    private val commentsSetHere = mutableSetOf<Uuid>()
 
     suspend fun toggleReaction(post: FeedPostItem, comment: PostCommentItem, emoji: String): ToggleReactionResult {
         if (!isFollowedPost(post)) {
@@ -121,22 +125,27 @@ class PostReactionService(
                 emoji = emoji,
             )
         }
+        forgetOtherIdentity()
+        // Read outside the lock so one slow host doesn't stall every other tap. Only state this process set is
+        // trusted over a fresh read: a background read can be stale against another device.
+        val fresh = if (comment.id in commentsSetHere) null else readOwnReactions(post, comment)
         // Serialised so each tap flips the state the previous one left, and a failure restores exactly its own.
         return commentToggle.withLock {
-            forgetOtherIdentity()
-            val held = _commentOwnReactions.value[comment.id] ?: readOwnReactions(post, comment)
+            val firstSet = commentsSetHere.add(comment.id)
+            val held = if (firstSet) checkNotNull(fresh) else _commentOwnReactions.value[comment.id].orEmpty()
             val reacted = emoji !in held
             _commentOwnReactions.update { it + (comment.id to if (reacted) held + emoji else held - emoji) }
             try {
                 setPeerReaction(post, comment.fileId, commentPeerTarget(post, comment), emoji, reacted)
             } catch (e: Exception) {
                 _commentOwnReactions.update { it + (comment.id to held) }
+                if (firstSet) commentsSetHere -= comment.id
                 throw e
             }
         }
     }
 
-    // Once per comment: after that, what we set wins over a read that may predate its outbox send.
+    // For display, once per comment; a tap reads again unless this process set it.
     suspend fun resolveOwnReactions(post: FeedPostItem, comment: PostCommentItem) {
         if (!isFollowedPost(post)) return
         forgetOtherIdentity()
@@ -153,6 +162,7 @@ class PostReactionService(
         if (self == commentOwnReactionsOf) return
         commentOwnReactionsOf = self
         _commentOwnReactions.value = emptyMap()
+        commentsSetHere.clear()
     }
 
     // Throws without credentials: an empty list would be kept as "resolved, not reacted".

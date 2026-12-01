@@ -333,7 +333,9 @@ class PostCommentsService(
         val overPeer = drive == feedDrive
         val uploadDrive = if (overPeer) channelDrive else drive
         val accessControlList = commentAcl(post, isPublic, inheritOwnerOnly = uploadDrive == drive)
-        val referencedFile = commentReference(post, replyToCommentId)
+        // Over peer a reply stays on the post: loadPeerComments finds replies by the parent's uniqueId, and the
+        // host groups a comment by the gtid it references, so one naming our comment's gtid would drop out.
+        val referencedFile = commentReference(post, replyToCommentId.takeUnless { overPeer })
 
         val attachments = listOfNotNull(attachment)
         // Encrypting or staging keeps payload keys and preview thumbs, so they're derived from the plain bundle here.
