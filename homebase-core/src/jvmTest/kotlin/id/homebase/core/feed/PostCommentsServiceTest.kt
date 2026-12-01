@@ -443,10 +443,13 @@ class PostCommentsServiceTest {
         val followed = ownPost(gtid).copy(senderOdinId = author, originalAuthor = author, globalTransitId = gtid)
         val comments = service.commentsFor(followed)
         advanceUntilIdle()
-        awaitLoaded(comments)
+        val parent = awaitLoaded(comments).single()
 
         val replyId = Uuid.random()
-        service.postComment(postId = gtid, body = "a reply", replyToCommentId = parentId, commentUniqueId = replyId)
+        service.postComment(
+            postId = gtid, body = "a reply", replyToCommentId = parent.id,
+            replyToGlobalTransitId = parent.globalTransitId, commentUniqueId = replyId,
+        )
         advanceUntilIdle()
 
         assertEquals(parentGtid, readRequest(channelDrive, replyId).metadata.referencedFile?.globalTransitId)

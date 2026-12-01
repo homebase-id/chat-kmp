@@ -58,8 +58,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-// Threading is one level: a top-level comment has groupId = postId, a reply has groupId = parentCommentId locally,
-// and on the author's server the parent's globalTransitId (the Comment writer sets groupId to the referenced gtid).
+// Threading is one level: a top-level comment has groupId = postId, a reply has groupId = parentCommentId.
 @OptIn(ExperimentalEncodingApi::class)
 class PostCommentsService(
     private val databaseManager: DatabaseManager,
@@ -114,14 +113,15 @@ class PostCommentsService(
                     userDateMs = item.userDateMs,
                 ) ?: item
             }
-            val idByGlobalTransitId = all.values.mapNotNull { c -> c.globalTransitId?.let { it to c.id } }.toMap()
-            return all.values
-                .map { c -> c.replyToId?.let(idByGlobalTransitId::get)?.let { c.copy(replyToId = it) } ?: c }
-                .filter { it.replyToId == null || it.replyToId in all }
+            return all.values.filter { it.replyToId == null || it.replyToId in all }
         }
 
+        // The author's server groups a reply under its parent's globalTransitId; the thread nests by id.
         fun replacePeer(fetched: Map<Uuid, PostCommentItem>) {
-            peer = fetched - deleted
+            val idByGlobalTransitId = fetched.values.mapNotNull { c -> c.globalTransitId?.let { it to c.id } }.toMap()
+            peer = (fetched - deleted).mapValues { (_, c) ->
+                c.replyToId?.let(idByGlobalTransitId::get)?.let { c.copy(replyToId = it) } ?: c
+            }
         }
 
         // Sync keeps local entries current, so a database read never replaces one or revives a deleted one.
@@ -350,7 +350,6 @@ class PostCommentsService(
             }
             fetchedFiles += response.searchResults
             fetched += response.searchResults.toPeerItems(post.id, author)
-            // The author's server files a reply under its parent's globalTransitId, never its uniqueId.
             val newTopLevelIds = synchronized(lock) { fetched.values + state.local.values }
                 .filter { it.replyToId == null }
                 .mapNotNull { it.globalTransitId }
@@ -431,6 +430,8 @@ class PostCommentsService(
         body: String,
         attachment: AttachmentInput? = null,
         replyToCommentId: Uuid? = null,
+        // A parent from the author's drive has no local row to read its globalTransitId from.
+        replyToGlobalTransitId: Uuid? = null,
         commentUniqueId: Uuid = Uuid.random(),
     ): PostCommentResult {
         // The post header drives target drive, recipients AND encryption. Refuse rather than guess: an
@@ -452,7 +453,7 @@ class PostCommentsService(
         val overPeer = drive == feedDrive
         val uploadDrive = if (overPeer) channelDrive else drive
         val accessControlList = commentAcl(post, isPublic, inheritOwnerOnly = uploadDrive == drive)
-        val referencedFile = commentReference(postId, post, replyToCommentId)
+        val referencedFile = commentReference(post, replyToCommentId, replyToGlobalTransitId)
 
         val attachments = listOfNotNull(attachment)
         // Encrypting or staging keeps payload keys and preview thumbs, so they're derived from the plain bundle here.
@@ -658,13 +659,13 @@ class PostCommentsService(
         },
     )
 
-    // A comment is addressed by the globalTransitId of the file it answers, as the web does: the parent comment for a
-    // reply once it has one, else the post. A parent from the author's drive is only in the loaded thread. The
-    // channel drive is read from the post's own content, since a followed post sits on our feed drive.
+    // A comment is addressed by the globalTransitId of the file it answers: the parent comment for a reply once it
+    // has one, else the post. The channel drive is read from the post's own content, since a followed post
+    // sits on our feed drive.
     private suspend fun commentReference(
-        postId: Uuid,
         post: HomebaseFile,
         replyToCommentId: Uuid?,
+        replyToGlobalTransitId: Uuid?,
     ): GlobalTransitIdFileIdentifier {
         val postGlobalTransitId = post.fileMetadata.globalTransitId
             ?: error("Post has no globalTransitId yet; refusing to write a comment the web cannot see")
@@ -672,10 +673,8 @@ class PostCommentsService(
             ?.let { runCatching { OdinSystemSerializer.deserialize<PostContent>(it).channelId }.getOrNull() }
             ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
             ?: post.driveId
-        val parentGlobalTransitId = replyToCommentId?.let { id ->
-            synchronized(lock) { perPost[postId]?.let { it.peer[id] ?: it.local[id] }?.globalTransitId }
-                ?: findOnFeedDrives(id)?.second?.fileMetadata?.globalTransitId
-        }
+        val parentGlobalTransitId = replyToGlobalTransitId
+            ?: replyToCommentId?.let { findOnFeedDrives(it)?.second?.fileMetadata?.globalTransitId }
         return GlobalTransitIdFileIdentifier(
             globalTransitId = parentGlobalTransitId ?: postGlobalTransitId,
             targetDrive = TargetDrive(alias = channel, type = FeedProtocol.ChannelDriveType),

@@ -234,14 +234,15 @@ class PostDetailViewModel(
     fun postComment(text: String, attachment: AttachmentInput?) {
         val body = text.trim()
         if (body.isEmpty() && attachment == null) return
-        val replyTo = _replyingTo.value?.id
+        val replyTo = _replyingTo.value
         viewModelScope.launch {
             try {
                 commentsService.postComment(
                     postId = findPost(timelineService.timeline.value)?.id ?: postId,
                     body = body,
                     attachment = attachment,
-                    replyToCommentId = replyTo,
+                    replyToCommentId = replyTo?.id,
+                    replyToGlobalTransitId = replyTo?.globalTransitId,
                 )
                 _replyingTo.value = null
             } catch (e: Exception) {

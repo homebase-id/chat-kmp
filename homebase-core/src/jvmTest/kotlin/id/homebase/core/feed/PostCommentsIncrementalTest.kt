@@ -541,12 +541,11 @@ class PostCommentsIncrementalTest {
         assertEquals(peerCommentId, fromDisk.single { it.id == ownReplyId }.replyToId)
     }
 
-    // dotyoucore-js replies with referencedFile = the parent comment's globalTransitId, which the host's Comment
-    // writer turns into the reply's groupId.
-    private fun webThread(gtid: Uuid, parentId: Uuid, parentGtid: Uuid, replyId: Uuid) = listOf(
-        PeerComment(parentId, groupId = gtid, body = "theirs", globalTransitId = parentGtid),
-        PeerComment(replyId, groupId = parentGtid, body = "a web reply"),
-    )
+    // The web references the parent comment's globalTransitId, which the host's Comment writer makes the groupId.
+    private fun webThread(gtid: Uuid, parentId: Uuid, replyId: Uuid): List<PeerComment> {
+        val parent = PeerComment(parentId, groupId = gtid, body = "theirs")
+        return listOf(parent, PeerComment(replyId, groupId = parent.globalTransitId, body = "a web reply"))
+    }
 
     @Test
     fun followedPost_aReplyWrittenOnTheWeb_isNestedUnderItsParent() = runFeedTest {
@@ -554,7 +553,7 @@ class PostCommentsIncrementalTest {
         val gtid = Uuid.random()
         val parentId = Uuid.random()
         val replyId = Uuid.random()
-        val host = peerCommentHost(env.credentialsManager, author, webThread(gtid, parentId, Uuid.random(), replyId))
+        val host = peerCommentHost(env.credentialsManager, author, webThread(gtid, parentId, replyId))
 
         val comments = service(host).commentsFor(followedPost(author, gtid))
         advanceUntilIdle()
@@ -597,7 +596,7 @@ class PostCommentsIncrementalTest {
         val gtid = Uuid.random()
         val parentId = Uuid.random()
         val replyId = Uuid.random()
-        val host = peerCommentHost(env.credentialsManager, author, webThread(gtid, parentId, Uuid.random(), replyId))
+        val host = peerCommentHost(env.credentialsManager, author, webThread(gtid, parentId, replyId))
         val loaded = service(host).commentsFor(followedPost(author, gtid))
         advanceUntilIdle()
         awaitOffTestClock { loaded.filterNotNull().first() }

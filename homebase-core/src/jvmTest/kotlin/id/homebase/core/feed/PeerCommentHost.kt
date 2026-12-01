@@ -83,10 +83,7 @@ private fun peerCommentJson(author: OdinId, peerDrive: Uuid, comment: PeerCommen
     """.trimIndent()
 }
 
-/**
- * The author's server answering a Comment query-batch the way odin-core does: only the comments whose groupId is
- * one the query asks for. The Comment writer sets a comment's groupId to the globalTransitId it references.
- */
+/** The author's server, answering a Comment query-batch with only the comments in the groups it asks for. */
 internal fun peerCommentHost(
     credentialsManager: CredentialsManager,
     author: OdinId,
