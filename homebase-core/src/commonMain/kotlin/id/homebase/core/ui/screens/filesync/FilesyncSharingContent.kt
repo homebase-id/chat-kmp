@@ -180,6 +180,7 @@ private fun expiryText(expiresAt: Long?): String {
 }
 
 internal const val FILESYNC_SHARE_SEND_TAG = "filesyncShareSend"
+internal const val FILESYNC_GROUP_SAVE_TAG = "filesyncGroupSave"
 
 /** Whom to share the files with, and how; first asks to turn sharing on when it's off. */
 @Composable
@@ -568,24 +569,31 @@ private fun SharedFilesBody(failed: Boolean, count: Int?, empty: StringResource,
 
 /** Picks [group]'s members from the connections, the ones in it now first; at least one stays. */
 @Composable
-private fun GroupMembersSheet(group: FilesyncAudience.Group, onDismiss: () -> Unit, onSave: (List<OdinId>) -> Unit) {
+internal fun GroupMembersSheet(group: FilesyncAudience.Group, onDismiss: () -> Unit, onSave: (List<OdinId>) -> Unit) {
     val search = rememberTextFieldState()
     var chosen by rememberSaveable { mutableStateOf(group.members.map { it.domainName }) }
     val people = rememberPeople(search.text.toString().trim(), first = group.members.mapTo(HashSet()) { it.domainName }, extra = group.members)
-    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 420.dp) {
+    AdaptiveSheet(onDismiss = onDismiss, expandFully = true, maxWidth = 420.dp) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(MR.string.filesync_group_members_title, group.name), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(MR.string.filesync_group_members_body, group.name), style = MaterialTheme.typography.bodyMedium)
-            MinimalSearchTextField(textFieldState = search, placeHolderText = stringResource(MR.string.filesync_share_search), modifier = Modifier.fillMaxWidth())
-            LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                items(people, key = { it.domainName }) { person ->
-                    val checked = person.domainName in chosen
-                    PersonCheckRow(person, checked) { chosen = if (checked) chosen - person.domainName else chosen + person.domainName }
+            // Everything but the buttons scrolls, so a short sheet (a small window, a keyboard) never squeezes them.
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(MR.string.filesync_group_members_title, group.name), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(MR.string.filesync_group_members_body, group.name), style = MaterialTheme.typography.bodyMedium)
+                MinimalSearchTextField(textFieldState = search, placeHolderText = stringResource(MR.string.filesync_share_search), modifier = Modifier.fillMaxWidth())
+                LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                    items(people, key = { it.domainName }) { person ->
+                        val checked = person.domainName in chosen
+                        PersonCheckRow(person, checked) { chosen = if (checked) chosen - person.domainName else chosen + person.domainName }
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = onDismiss) { Text(stringResource(MR.string.cancel)) }
                 Button(
+                    modifier = Modifier.testTag(FILESYNC_GROUP_SAVE_TAG),
                     enabled = chosen.isNotEmpty() && chosen.toSet() != group.members.mapTo(HashSet()) { it.domainName },
                     onClick = { onSave(chosen.map(::OdinId)) },
                 ) { Text(stringResource(MR.string.save)) }
