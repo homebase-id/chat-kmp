@@ -43,6 +43,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -405,6 +406,22 @@ class ChatMessageSenderServiceForwardTest {
         keys.forEach { assertContentEquals(media.sourceKey.aesKey.unsafeBytes, it.aesKey.unsafeBytes) }
         val ivs = keys.map { it.iv.toList() } + listOf(media.sourceKey.iv.toList())
         assertEquals(ivs.size, ivs.toSet().size, "each file's header has its own IV")
+    }
+
+    // Only stored payloads need the source's key; a source with none may not even have one (an unencrypted file's is empty).
+    @Test
+    fun `a forward with no stored payloads gets a key of its own`() = runTest {
+        val media = MediaForwardFixture(0)
+        var keys = emptyList<KeyHeader>()
+        val content = OdinSystemSerializer.serialize(MessageAppData(message = JsonPrimitive("just text")))
+
+        media.fileOps.use {
+            forward(media.fileOps, media.encryptor, media.handler, queued = { requests -> keys = requests.map { it.keyHeader } }) { chatDrive ->
+                media.sourceFile(chatDrive, withThumb = false, content).let { it.copy(fileMetadata = it.fileMetadata.copy(payloads = null)) }
+            }
+        }
+
+        assertFalse(keys.single().aesKey.unsafeBytes.contentEquals(media.sourceKey.aesKey.unsafeBytes))
     }
 
     @Test

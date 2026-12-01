@@ -76,7 +76,7 @@ class ArchitectureTest {
         )
         productionFilesExcept(providers.toSet() + "PayloadReader").assertFalse(
             additionalMessage = "Read payloads and thumbnails through PayloadReader (bytes, thumb, stream, toFile, " +
-                "writePlayable, resendSource); the temporal drive API is the one read outside it.",
+                "writePlayable, storedToFile, resendSource; PayloadDownloadService.exportStored); the temporal drive API is the one read outside it.",
         ) { it.text.contains(read) && it.text.contains(providerType) }
     }
 

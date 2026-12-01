@@ -43,8 +43,10 @@ import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.upload.withStoredCopies
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import id.homebase.api.file.SourceUnavailableException
 import id.homebase.upload.MediaUploadSpec
@@ -866,58 +868,62 @@ class ChatMessageSenderService(
 
         val typed = MessageContentParser.parse(forwardedDataType, content)
         require(typed?.actions?.allowForward != false) { "dataType $forwardedDataType cannot be forwarded" }
-        val built = if (MessageContentParser.usesRawHeaderContent(typed)) {
-            // The descriptor IS the header content for these kinds. Round-tripping it through the
-            // MessageAppData envelope drops every field the descriptor requires, so the receiver
-            // parses the forward into a null descriptor and paints the unsupported-format chip.
-            //
-            // Size is re-checked here rather than trusted: a received card passed the *sending*
-            // client's limit, not ours, and the descriptor's own caps are in codepoints — ten
-            // non-BMP phones and ten emails clear isValid() at roughly 11 KB of UTF-8. Without
-            // this the forward throws out of validateMetadata inside a fire-and-forget send and
-            // surfaces as a failed bubble with no reason.
-            require(HomebaseProtocol.fitsHeaderContent(content)) {
-                "forwarded header content is ${HomebaseProtocol.encryptedHeaderContentBytes(content)} bytes encrypted, over ${HomebaseProtocol.MaxHeaderContentBytes}"
-            }
-            MessageBuildResult(
-                headerContent = content,
-                payloadBundle = buildMediaPayloadBundle(sourceFile),
-            )
-        } else {
-            val messageAppData = try {
-                OdinSystemSerializer.deserialize<MessageAppData>(content)
-            } catch (e: Exception) {
-                throw IllegalArgumentException("Failed to deserialize source message content for $sourceMessageUniqueId: ${content.take(200)}", e)
-            }
-
-            val fullText = chatMessageStream.loadFullMessage(
-                conversationId = sourceFile.fileMetadata.appData.groupId!!,
-                messageId = sourceMessageUniqueId
-            ) ?: messageAppData.getMessage()
-
-            buildMessageContentAndBundle(
-                preVersionedMessageData = messageAppData.copy(
-                    replyPreview = null,
-                    message = JsonPrimitive(fullText),
-                    deliveryStatus = ChatDeliveryStatus.Sent.value,
-                    isEdited = false,
-                ),
-                payloadBundle = buildMediaPayloadBundle(sourceFile),
-                fileOperationsProvider = fileOperationsProvider
-            )
-        }
-
-        // The outbox deletes a sent row's files, so every target but the last sends its own copy. A file the upload
-        // never took is deleted here: staged copies live in outbox staging, which nothing else sweeps soon.
-        val bundle = built.payloadBundle
+        // Built once and shared by the targets; whatever no upload takes is deleted below.
+        val media = buildMediaPayloadBundle(sourceFile)
         var originalTried = false
         try {
+            val built = if (MessageContentParser.usesRawHeaderContent(typed)) {
+                // The descriptor IS the header content for these kinds. Round-tripping it through the
+                // MessageAppData envelope drops every field the descriptor requires, so the receiver
+                // parses the forward into a null descriptor and paints the unsupported-format chip.
+                //
+                // Size is re-checked here rather than trusted: a received card passed the *sending*
+                // client's limit, not ours, and the descriptor's own caps are in codepoints — ten
+                // non-BMP phones and ten emails clear isValid() at roughly 11 KB of UTF-8. Without
+                // this the forward throws out of validateMetadata inside a fire-and-forget send and
+                // surfaces as a failed bubble with no reason.
+                require(HomebaseProtocol.fitsHeaderContent(content)) {
+                    "forwarded header content is ${HomebaseProtocol.encryptedHeaderContentBytes(content)} bytes encrypted, over ${HomebaseProtocol.MaxHeaderContentBytes}"
+                }
+                MessageBuildResult(
+                    headerContent = content,
+                    payloadBundle = media,
+                )
+            } else {
+                val messageAppData = try {
+                    OdinSystemSerializer.deserialize<MessageAppData>(content)
+                } catch (e: Exception) {
+                    throw IllegalArgumentException("Failed to deserialize source message content for $sourceMessageUniqueId: ${content.take(200)}", e)
+                }
+
+                val fullText = chatMessageStream.loadFullMessage(
+                    conversationId = sourceFile.fileMetadata.appData.groupId!!,
+                    messageId = sourceMessageUniqueId
+                ) ?: messageAppData.getMessage()
+
+                buildMessageContentAndBundle(
+                    preVersionedMessageData = messageAppData.copy(
+                        replyPreview = null,
+                        message = JsonPrimitive(fullText),
+                        deliveryStatus = ChatDeliveryStatus.Sent.value,
+                        isEdited = false,
+                    ),
+                    payloadBundle = media,
+                    fileOperationsProvider = fileOperationsProvider
+                )
+            }
+
+            // The outbox deletes a sent row's files, so every target but the last sends its own copy.
+            val bundle = built.payloadBundle
+            // Stored payloads only decrypt under the source's key; anything else gets a key of its own.
+            val reusesSourceKey = bundle?.payloads.orEmpty().any { it.isPreEncrypted }
             return targetConversationIds.mapIndexed { index, conversationId ->
+                val messageId = Uuid.random()
                 val last = index == targetConversationIds.lastIndex
                 val own = if (last) bundle.also { originalTried = true } else bundle?.withStoredCopies(fileOperationsProvider)
                 try {
                     sendMessageInternal(
-                        messageUniqueId = Uuid.random(),
+                        messageUniqueId = messageId,
                         conversationId = conversationId,
                         content = built.headerContent,
                         notificationText = typed?.notificationLabel ?: "You have a new message",
@@ -925,16 +931,19 @@ class ChatMessageSenderService(
                         previousMessageUniqueId = null,
                         payloadBundle = own,
                         dataType = forwardedDataType,
-                        // The same key, so the stored payloads decrypt; a fresh IV for each file's own header.
-                        keyHeader = sourceFile.keyHeader.withNewIv(),
+                        // A fresh IV for each file's own header.
+                        keyHeader = if (reusesSourceKey) sourceFile.keyHeader.withNewIv() else KeyHeader.newRandom16(),
                     )
                 } catch (e: Throwable) {
-                    own?.deleteStored(fileOperationsProvider)
+                    // Once queued, the outbox row owns the files.
+                    withContext(NonCancellable) {
+                        if (outboxSync.pendingUploadType(chatDrive, messageId) == null) own?.deleteStored(fileOperationsProvider)
+                    }
                     throw e
                 }
             }
         } finally {
-            if (!originalTried) bundle?.deleteStored(fileOperationsProvider)
+            if (!originalTried) media?.deleteStored(fileOperationsProvider)
         }
     }
 
