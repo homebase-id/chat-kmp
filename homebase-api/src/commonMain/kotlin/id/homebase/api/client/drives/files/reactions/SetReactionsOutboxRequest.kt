@@ -17,7 +17,7 @@ data class SetReactionsOutboxRequest(
     val add: List<String>,
     val remove: List<String>,
     val recipients: List<OdinId>,
-    /** The original this file is a copy of; when set, the state is applied there instead of on the copy. */
+    /** The file on another identity the state is applied to; when set, [driveId] and [fileId] only key the row. */
     val peer: PeerReactionTarget? = null,
 )
 

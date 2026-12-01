@@ -163,6 +163,37 @@ class PostReactionFeedReferenceToggleTest {
         assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.add)
     }
 
+    // A collaborative channel's comments are read from the channel owner, not the post's writer.
+    @Test
+    fun toggleReaction_onACommentReadOverPeer_goesWhereTheCommentWasRead() = runFeedTest {
+        val post = feedReferencePost().copy(originalAuthor = OdinId("sam.example.com"))
+        val commentDrive = Uuid.random()
+        val comment = peerComment(post).copy(driveId = commentDrive)
+
+        service().toggleReaction(post, comment, "❤️", reacted = true)
+        advanceUntilIdle()
+
+        assertEquals(
+            PeerReactionTarget(OdinId("frodo.example.com"), commentDrive, comment.globalTransitId!!),
+            drainAllRows().single().decodeSetReactions().peer,
+        )
+    }
+
+    // Our own comment's local copy has no drive owner; the original is on the post's host.
+    @Test
+    fun toggleReaction_onOurOwnCommentsLocalCopy_goesToThePostsHost() = runFeedTest {
+        val post = feedReferencePost()
+        val comment = peerComment(post).copy(driveOwnerOdinId = null)
+
+        service().toggleReaction(post, comment, "❤️", reacted = true)
+        advanceUntilIdle()
+
+        assertEquals(
+            PeerReactionTarget(OdinId("frodo.example.com"), FeedProtocol.PublicChannelDriveAlias, comment.globalTransitId!!),
+            drainAllRows().single().decodeSetReactions().peer,
+        )
+    }
+
     @Test
     fun ownReactions_onACommentOfAFollowedPost_areReadFromTheOriginal() = runFeedTest {
         val post = feedReferencePost()

@@ -97,11 +97,13 @@ class PostReactionService(
         )
     }
 
-    // Like the web, a followed post's comment is reached on the post's host drive by the comment's own globalTransitId.
-    private fun commentPeerTarget(post: FeedPostItem, comment: PostCommentItem): PeerReactionTarget =
-        peerTarget(post).copy(
-            globalTransitId = checkNotNull(comment.globalTransitId) { "comment ${comment.id} has no globalTransitId" },
-        )
+    // Where the comment was read from when it came over peer, else the post's host; found there by its own gtid.
+    private fun commentPeerTarget(post: FeedPostItem, comment: PostCommentItem): PeerReactionTarget {
+        val globalTransitId = checkNotNull(comment.globalTransitId) { "comment ${comment.id} has no globalTransitId" }
+        val owner = comment.driveOwnerOdinId
+            ?: return peerTarget(post).copy(globalTransitId = globalTransitId)
+        return PeerReactionTarget(owner, comment.driveId, globalTransitId)
+    }
 
     suspend fun toggleReaction(
         post: FeedPostItem,

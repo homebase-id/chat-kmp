@@ -344,6 +344,7 @@ class PostDetailViewModel(
             for (comment in pending) {
                 val own = runCatching { reactionService.ownReactions(post, comment) }
                     .onFailure {
+                        commentOwnRequested -= comment.id
                         Logger.w(throwable = it, tag = TAG) { "comment ownReactions read failed for ${comment.id}: ${it.message}" }
                     }
                     .getOrNull() ?: continue
