@@ -2,17 +2,21 @@ package id.homebase.photobase.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.touchlab.kermit.Logger
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.photobase.backup.BackupSettings
 import id.homebase.photobase.backup.PhotoBackupController
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -47,6 +51,7 @@ sealed interface PhotobaseSetupUiAction {
     data class SetPhotoQuality(val quality: MediaQuality) : PhotobaseSetupUiAction
     data class SetVideoQuality(val quality: MediaQuality) : PhotobaseSetupUiAction
     data object QualityConfirmed : PhotobaseSetupUiAction
+    data object LibraryAccessChanged : PhotobaseSetupUiAction
 }
 
 /**
@@ -63,7 +68,12 @@ class PhotobaseSetupViewModel(
     private val _uiState = MutableStateFlow(PhotobaseSetupUiState())
     val uiState: StateFlow<PhotobaseSetupUiState> = _uiState.asStateFlow()
 
+    private val _libraryAccessRequests = Channel<Unit>(Channel.CONFLATED)
+    val libraryAccessRequests: Flow<Unit> = _libraryAccessRequests.receiveAsFlow()
+
     private var setupPaused = false
+    // Set from Continue until its write lands: a write queued before it can't bring the screen back.
+    private var confirmSent = false
 
     init {
         addCloseable(extendPermissionViewModel)
@@ -98,7 +108,7 @@ class PhotobaseSetupViewModel(
                 controller.settings.collect { settings ->
                     _uiState.update {
                         it.copy(
-                            qualityUnconfirmed = settings.qualityUnconfirmed,
+                            qualityUnconfirmed = settings.qualityUnconfirmed && !confirmSent,
                             quality = SendQuality(settings.photoQuality, settings.videoQuality),
                         )
                     }
@@ -163,7 +173,28 @@ class PhotobaseSetupViewModel(
             PhotobaseSetupUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
             is PhotobaseSetupUiAction.SetPhotoQuality -> backup?.update { it.copy(photoQuality = action.quality) }
             is PhotobaseSetupUiAction.SetVideoQuality -> backup?.update { it.copy(videoQuality = action.quality) }
-            PhotobaseSetupUiAction.QualityConfirmed -> backup?.update { it.copy(qualityUnconfirmed = false) }
+            // This screen only follows a fresh Photobase install, and installing it means wanting backup.
+            PhotobaseSetupUiAction.QualityConfirmed -> backup?.takeIf { !confirmSent && _uiState.value.qualityUnconfirmed }?.let { controller ->
+                confirmSent = true
+                _uiState.update { it.copy(qualityUnconfirmed = false) }
+                val before = controller.settings.value
+                val turnsOn = !before.enabled
+                Logger.i(tag = TAG) {
+                    "install quality confirmed: turning backup on=$turnsOn (was enabled=${before.enabled}, isSurelyOff=${controller.isSurelyOff})"
+                }
+                val write = controller.update(reason = "install Continue") {
+                    it.copy(qualityUnconfirmed = false, enabled = true)
+                }
+                viewModelScope.launch {
+                    write.join()
+                    confirmSent = false
+                    _uiState.update { it.copy(qualityUnconfirmed = controller.settings.value.qualityUnconfirmed) }
+                    if (turnsOn && controller.settings.value.enabled) _libraryAccessRequests.trySend(Unit)
+                }
+            }
+            PhotobaseSetupUiAction.LibraryAccessChanged -> backup?.onPermissionChanged()
         }
     }
 }
+
+private const val TAG = "PhotobaseSetup"

@@ -7,6 +7,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -103,6 +104,14 @@ class PhotoBackupController(
         scope.launch { run.refreshStatus() }
     }
 
+    /** A run paused for a permission goes on once it's granted. Any thread: iOS answers on the photo library's queue. */
+    fun onPermissionChanged() {
+        scope.launch(Dispatchers.Main) {
+            if (inForeground) onAppForeground()
+            refreshStatus()
+        }
+    }
+
     /** Off screen a foreground run has no time budget at all, so it stops and a background run takes over. */
     fun onAppBackground() {
         inForeground = false
@@ -173,11 +182,11 @@ class PhotoBackupController(
         }
     }
 
-    fun update(transform: (BackupSettings) -> BackupSettings) {
-        scope.launch {
-            val before = settingsStore.settings.value
-            settingsStore.update(transform)
-            val after = settingsStore.settings.value
+    /** Writes in call order: undispatched, each takes the store's queue before returning. */
+    fun update(reason: String = "settings", transform: (BackupSettings) -> BackupSettings): Job =
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val (before, after) = settingsStore.update(transform)
+            if (before.enabled != after.enabled) Logger.i(tag = TAG) { "backup turned ${if (after.enabled) "on" else "off"} by $reason" }
             triggers?.rearm(after)
             when {
                 before.enabled && !after.enabled -> {
@@ -191,7 +200,6 @@ class PhotoBackupController(
                 after.enabled && (before.albumIds != after.albumIds || before.onlyNewFromMs != after.onlyNewFromMs) -> backUpNow()
             }
         }
-    }
 
     /** Throws when the server can't be asked: the caller says so rather than showing a stale value as current. */
     suspend fun loadPushInterval() {
