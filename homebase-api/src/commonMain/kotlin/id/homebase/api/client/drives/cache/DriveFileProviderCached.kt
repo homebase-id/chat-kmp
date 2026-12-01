@@ -415,7 +415,7 @@ class DriveFileProviderCached(
                     null
                 }
             }
-            if (editor == null || sink == null) return@streamPayloadBody consume(body.decrypted(keyHeader, segments))
+            if (editor == null || sink == null) return@streamPayloadBody consume(body.bytes.decryptedPayload(body.encrypted, keyHeader, segments))
 
             var written = 0L
             var ok = true
@@ -425,7 +425,7 @@ class DriveFileProviderCached(
                 ok = written <= PayloadSizePolicy.RENDER_LIMIT_BYTES && runCatching { sink.write(chunk) }.isSuccess
             }
             try {
-                consume(body.copy(bytes = teed).decrypted(keyHeader, segments))
+                consume(teed.decryptedPayload(body.encrypted, keyHeader, segments))
             } catch (e: Throwable) {
                 ok = false
                 throw e

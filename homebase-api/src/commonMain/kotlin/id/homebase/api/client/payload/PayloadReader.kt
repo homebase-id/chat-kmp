@@ -91,10 +91,7 @@ class PayloadReader(
             peer.getPayloadChunkOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, chunkStart, chunkLength)
     }
 
-    /**
-     * The whole payload, decrypted, to [consume] as it streams in, at any size; false when it isn't there. [cache] as for
-     * [toFile]. An HLS video's [segments] each decrypt on their own, as they were encrypted.
-     */
+    /** The whole payload, decrypted, to [consume] as it streams in, at any size; false when it isn't there. [cache] as for [toFile]. */
     suspend fun stream(
         at: PayloadLocation,
         key: String,
@@ -137,8 +134,8 @@ class PayloadReader(
 
     /**
      * A received HLS video, downloaded and remuxed into an MP4 at [outputPath] (a file, or a `content://` entry the reader's
-     * file operations can write). [playlist] gives each segment's byte range and IV; without one that can, the payload
-     * decrypts as one stream and the remux skips the junk at each segment's start. False, logged, when the payload isn't there or isn't H.264/AAC in MPEG-TS; a file at
+     * file operations can write). Without a [playlist] to give each segment's byte range and IV, the payload decrypts as
+     * one stream and the remux skips the junk at each segment's start. False, logged, when the payload isn't there or isn't H.264/AAC in MPEG-TS; a file at
      * [outputPath] is then deleted, a `content://` entry is the caller's to discard. A failed download, decrypt or write throws.
      */
     suspend fun downloadHlsAsMp4(

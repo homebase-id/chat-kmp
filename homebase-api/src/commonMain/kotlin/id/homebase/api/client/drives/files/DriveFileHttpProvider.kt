@@ -93,7 +93,7 @@ public class DriveFileHttpProvider(
         onProgress: ((Float) -> Unit)?,
         segments: HlsSegments?,
         consume: suspend (Flow<ByteArray>) -> Unit,
-    ): Boolean = streamBody(path, onProgress) { body -> consume(body.decrypted(keyHeader, segments)) }
+    ): Boolean = streamBody(path, onProgress) { body -> consume(body.bytes.decryptedPayload(body.encrypted, keyHeader, segments)) }
 
     /** The payload as the server sends it, still encrypted, to [consume]; false when it 404s. */
     internal suspend fun streamPayloadBody(
@@ -505,11 +505,9 @@ internal suspend fun KeyHeader.decryptPayload(headers: Headers, bytes: ByteArray
 internal val Headers.payloadEncrypted: Boolean get() = this["payloadencrypted"]?.equals("true", ignoreCase = true) == true
 
 /** A payload body as it streams in: [bytes] are encrypted when [encrypted]. */
-internal data class StreamedBody(val contentType: String, val contentLength: Long?, val encrypted: Boolean, val bytes: Flow<ByteArray>) {
-    fun decrypted(keyHeader: KeyHeader, segments: HlsSegments? = null): Flow<ByteArray> = bytes.decryptedPayload(encrypted, keyHeader, segments)
-}
+internal data class StreamedBody(val contentType: String, val contentLength: Long?, val encrypted: Boolean, val bytes: Flow<ByteArray>)
 
-/** A payload's stored bytes decrypted unless plaintext: an HLS video's [segments] each on its own, as they were encrypted. */
+/** A payload's stored bytes, decrypted unless plaintext. */
 internal fun Flow<ByteArray>.decryptedPayload(encrypted: Boolean, keyHeader: KeyHeader, segments: HlsSegments?): Flow<ByteArray> = when {
     !encrypted -> this
     segments != null -> segments.decrypt(this, keyHeader.aesKey)

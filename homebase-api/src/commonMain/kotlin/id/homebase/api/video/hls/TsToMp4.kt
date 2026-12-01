@@ -109,9 +109,7 @@ internal class TsDemuxer {
 
     private fun take(): List<TsSample> = ready.toList().also { ready.clear() }
 
-    // Whole packets arrive when a download decrypts each segment on its own; a payload decrypted as one stream (no usable
-    // playlist) leaves pad bytes and a garbled first block at each segment's start. As ffmpeg does: in sync, take each
-    // packet that starts with the sync byte; out of it, skip to one that is followed by another, and say so.
+    // As ffmpeg does: in sync, take each packet that starts with the sync byte; out of it, skip to one followed by another.
     private fun packets(final: Boolean) {
         val used = pending.peek { b, size ->
             var at = 0

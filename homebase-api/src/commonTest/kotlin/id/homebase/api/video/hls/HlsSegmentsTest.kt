@@ -2,6 +2,7 @@ package id.homebase.api.video.hls
 
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
@@ -117,34 +118,36 @@ class HlsSegmentsTest {
 
     private val key = SecureByteArray(ByteArray(16) { (it * 7).toByte() })
 
-    // Each one encrypted alone under the playlist's IV (zero), as the segmenter stores them: 48, 32 and 32 bytes.
-    private suspend fun encryptedSegments(): List<Pair<ByteArray, ByteArray>> =
-        listOf(40, 20, 31).mapIndexed { n, size -> ByteArray(size) { (n * 64 + it).toByte() } }
-            .map { it to AesCbc.encrypt(it, key, ByteArray(16)) }
+    private val plain = listOf(40, 20, 31).mapIndexed { n, size -> ByteArray(size) { (n * 64 + it).toByte() } }
 
-    private fun chunked(bytes: ByteArray, size: Int) = (bytes.indices step size).map { bytes.copyOfRange(it, minOf(it + size, bytes.size)) }.asFlow()
+    // Each one encrypted alone under the playlist's IV (zero), as the segmenter stores them: 48, 32 and 32 bytes.
+    private suspend fun encrypted() = plain.map { AesCbc.encrypt(it, key, ByteArray(16)) }
+
+    private fun chunked(bytes: ByteArray, size: Int) = bytes.asList().chunked(size) { it.toByteArray() }.asFlow()
+
+    private suspend fun Flow<ByteArray>.joined() = toList().flatMap { it.toList() }
+
+    private val joinedPlain = plain.flatMap { it.toList() }
 
     @Test
     fun aStreamedPayloadDecryptsSegmentBySegmentHoweverItsChunksFall() = runTest {
-        val parts = encryptedSegments()
-        val stored = parts.fold(ByteArray(0)) { all, (_, cipher) -> all + cipher }
+        val stored = encrypted().reduce(ByteArray::plus)
         for (chunk in listOf(1, 7, 16, 50, stored.size)) {
-            val plain = segments.decrypt(chunked(stored, chunk), key).toList()
-            assertEquals(parts.map { it.first.toList() }, plain.map { it.toList() }, "chunks of $chunk")
+            assertEquals(joinedPlain, segments.decrypt(chunked(stored, chunk), key).joined(), "chunks of $chunk")
         }
     }
 
     @Test
     fun bytesBetweenAndAfterTheSegmentsAreDropped() = runTest {
-        val parts = encryptedSegments()
+        val (first, second, third) = encrypted()
         val gapped = HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:32@64"))
-        val stored = parts[0].second + ByteArray(16) { 0x47 } + parts[1].second + parts[2].second + ByteArray(5)
-        assertEquals(parts.map { it.first.toList() }, gapped.decrypt(chunked(stored, 10), key).toList().map { it.toList() })
+        val stored = first + ByteArray(16) { 0x47 } + second + third + ByteArray(5)
+        assertEquals(joinedPlain, gapped.decrypt(chunked(stored, 10), key).joined())
     }
 
     @Test
     fun aPayloadThatEndsInsideASegmentFails() = runTest {
-        val stored = encryptedSegments().fold(ByteArray(0)) { all, (_, cipher) -> all + cipher }
+        val stored = encrypted().reduce(ByteArray::plus)
         val failure = assertFailsWith<IllegalStateException> { segments.decrypt(chunked(stored.copyOf(stored.size - 8), 16), key).toList() }
         assertEquals("the payload ended inside segment 3 of 3", failure.message)
     }

@@ -28,6 +28,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import id.homebase.api.crypto.AesCbc
+import id.homebase.api.image.readU16
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -110,11 +111,11 @@ class HlsDownloadTest {
         return out.toByteArray() to playlist.lines().joinToString("\n") { if (it.startsWith("#EXT-X-BYTERANGE:")) ranges[next++] else it }
     }
 
-    private fun pid(ts: ByteArray, at: Int) = ((ts[at + 1].toInt() and 0x1F) shl 8) or (ts[at + 2].toInt() and 0xFF)
+    private fun pid(ts: ByteArray, at: Int) = readU16(ts, at + 1, little = false) and 0x1FFF
 
     @Test
     fun anHlsVideoIsExportedAsAnMp4WhateverTheAskedSuffix() = runTest {
-        val source = File(cache, "moov_first.mp4").apply { HlsDownloadTest::class.java.getResourceAsStream("/hls/moov_first.mp4")!!.use { i -> outputStream().use { i.copyTo(it) } } }
+        val source = hlsFixture(cache, "moov_first.mp4")
         val segmented = assertNotNull(HlsSegmenter.segmentAndEncrypt(fileOps, source.absolutePath, keyHeader))
         val current = DescriptorContentV1(kind = DescriptorContentV1.Kind.VIDEO)
             .withVideo(VideoMetadata(mimeType = "video/mp2t", isSegmented = true), original = false, playlistKey = PLAYLIST_KEY).encode()
@@ -145,7 +146,7 @@ class HlsDownloadTest {
     }
 
     private suspend fun check(name: String) {
-        val source = File(cache, name).apply { HlsDownloadTest::class.java.getResourceAsStream("/hls/$name")!!.use { i -> outputStream().use { i.copyTo(it) } } }
+        val source = hlsFixture(cache, name)
         val segmented = assertNotNull(HlsSegmenter.segmentAndEncrypt(fileOps, source.absolutePath, keyHeader))
         assertTrue(File(segmented.playlistPath).readText().split("#EXTINF").size > 2, "several segments, so boundaries are crossed")
         val stored = File(segmented.segmentsPath).readBytes()

@@ -160,30 +160,41 @@ object AesCbc {
             iv: ByteArray
     ): Flow<ByteArray> = channelFlow {
         require(key.isNotEmpty()) { "Key cannot be empty" }
-        require(iv.size == BLOCK_SIZE) { "IV must be $BLOCK_SIZE bytes" }
+        val decryptor = StreamDecryptor(cipher(key), iv)
+        dataStream.collect { incoming -> decryptor.update(incoming).takeIf { it.isNotEmpty() }?.let { send(it) } }
+        decryptor.finish()?.let { send(it) }
+    }
 
-        val cipher = cipher(key)
-        var carry = ByteArray(0)
-        var chainIv = iv
+    suspend fun streamDecryptor(key: SecureByteArray, iv: ByteArray): StreamDecryptor = StreamDecryptor(cipher(key.toByteArray()), iv)
 
-        dataStream.collect { incoming ->
-            if (incoming.isEmpty()) return@collect
+    /** One CBC stream at a time, fed in chunks of any size; [restart] begins the next under its own IV. */
+    class StreamDecryptor internal constructor(private val cipher: IvCipher, iv: ByteArray) {
+        private var carry = ByteArray(0)
+        private var chainIv = iv.also(::requireIv)
+
+        fun restart(iv: ByteArray) {
+            check(carry.isEmpty()) { "the stream before wasn't finished" }
+            chainIv = iv.also(::requireIv)
+        }
+
+        /** What [incoming] decides; the last 1..BLOCK_SIZE bytes wait, as the stream's last block carries its pad. */
+        suspend fun update(incoming: ByteArray): ByteArray {
+            if (incoming.isEmpty()) return incoming
             val combined = if (carry.isEmpty()) incoming else carry + incoming
-            // Hold back 1..BLOCK_SIZE bytes: the stream's last block carries the real PKCS7 pad.
             val processSize = ((combined.size - 1) / BLOCK_SIZE) * BLOCK_SIZE
-            if (processSize > 0) {
-                val blocks = combined.copyOfRange(0, processSize)
-                send(cipher.decryptRaw(chainIv, blocks))
-                chainIv = blocks.copyOfRange(processSize - BLOCK_SIZE, processSize)
-                carry = combined.copyOfRange(processSize, combined.size)
-            } else {
-                carry = combined
-            }
+            carry = combined.copyOfRange(processSize, combined.size)
+            if (processSize == 0) return ByteArray(0)
+            val blocks = combined.copyOfRange(0, processSize)
+            return cipher.decryptRaw(chainIv, blocks).also { chainIv = blocks.copyOfRange(processSize - BLOCK_SIZE, processSize) }
         }
 
-        if (carry.isNotEmpty()) {
-            send(cipher.decryptRaw(chainIv, carry).unpadded())
+        /** The stream's last block, unpadded; null when nothing was fed. */
+        suspend fun finish(): ByteArray? {
+            if (carry.isEmpty()) return null
+            return cipher.decryptRaw(chainIv, carry).unpadded().also { carry = ByteArray(0) }
         }
+
+        private fun requireIv(iv: ByteArray) = require(iv.size == BLOCK_SIZE) { "IV must be $BLOCK_SIZE bytes" }
     }
 
     /** Stream decrypt data with AES-CBC using SecureByteArray key. */

@@ -4,7 +4,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
-import id.homebase.api.util.ByteBuilder
 import id.homebase.api.video.VideoPrefetchDriveAccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -52,23 +51,24 @@ class HlsSegments(playlist: String) {
      */
     fun decrypt(stored: Flow<ByteArray>, key: SecureByteArray): Flow<ByteArray> = flow {
         check(inOrder) { "segments out of order" }
-        val held = ByteBuilder()
+        val cbc = AesCbc.streamDecryptor(key, all.first().iv)
         var at = 0L
         var index = 0
         stored.collect { chunk ->
-            var from = 0
-            while (from < chunk.size && index < all.size) {
+            val end = at + chunk.size
+            while (index < all.size) {
                 val segment = all[index]
-                val step = (if (at < segment.offset) segment.offset - at else segment.end - at).coerceAtMost((chunk.size - from).toLong()).toInt()
-                if (at >= segment.offset) held.add(chunk, from, step)
-                from += step
-                at += step
-                if (at == segment.end) {
-                    emit(AesCbc.decrypt(held.take(), key, segment.iv))
-                    index++
+                val from = maxOf(segment.offset, at)
+                val to = minOf(segment.end, end)
+                if (from < to) {
+                    val part = if (from == at && to == end) chunk else chunk.copyOfRange((from - at).toInt(), (to - at).toInt())
+                    cbc.update(part).takeIf { it.isNotEmpty() }?.let { emit(it) }
                 }
+                if (segment.end > end) break
+                cbc.finish()?.let { emit(it) }
+                all.getOrNull(++index)?.let { cbc.restart(it.iv) }
             }
-            at += chunk.size - from
+            at = end
         }
         check(index == all.size) { "the payload ended inside segment ${index + 1} of ${all.size}" }
     }
