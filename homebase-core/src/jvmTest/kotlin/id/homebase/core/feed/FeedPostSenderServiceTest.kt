@@ -227,6 +227,19 @@ class FeedPostSenderServiceTest {
     }
 
     @Test
+    fun createPost_repostOverTheBudget_dropsTheAbstractNotAnEmptyCaption() = runFeedTest {
+        val embed = EmbeddedPost(type = PostType.Article, caption = "t".repeat(4_500), abstract = "é".repeat(400))
+        val result = sender().createPost(channelDrive, "", emptyList(), postAcl(PostAudience.Public), embeddedPost = embed)
+        advanceUntilIdle()
+
+        val request = readRequest(result.uniqueId)
+        val content = request.metadata.appData.content!!
+        assertTrue(HomebaseProtocol.fitsHeaderContent(content))
+        assertEquals(null, OdinSystemSerializer.deserialize<PostContent>(content).embeddedPost?.abstract)
+        assertTrue(request.payloads.none { it.key == FeedProtocol.FullTextPayloadKey }, "empty caption must not become a pst_text payload")
+    }
+
+    @Test
     fun createPost_withNothingToPost_isRefused() = runFeedTest {
         assertFailsWith<IllegalArgumentException> {
             sender().createPost(channelDrive, "   ", emptyList(), postAcl(PostAudience.Public))
