@@ -52,6 +52,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,6 +134,14 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
+    // Web's popup blocker only allows a window opened in the tap itself, not from the event that follows it.
+    var preparedReport by remember { mutableStateOf<Any?>(null) }
+    val onAction: (SettingsUiAction) -> Unit = remember(viewModel, uriHandler) {
+        { action ->
+            if (action is SettingsUiAction.ReportProblemClicked) preparedReport = uriHandler.prepareOpenUrl()
+            viewModel.onAction(action)
+        }
+    }
 
     if (!uiState.hasPushRegistration) {
         val permissionManager = createPermissionsManager { _, _, _ -> }
@@ -155,7 +166,8 @@ fun SettingsScreen(
 
             is SettingsUiEvent.OpenUrlInApp -> {
                 viewModel.eventConsumed()
-                uriHandler.openPreparedUrlInApp(null, event.url)
+                uriHandler.openPreparedUrlInApp(preparedReport, event.url)
+                preparedReport = null
             }
 
             SettingsUiEvent.NavigateToProfileEdit -> {
@@ -172,7 +184,7 @@ fun SettingsScreen(
 
     SettingsUi(
         uiState = uiState,
-        onAction = viewModel::onAction,
+        onAction = onAction,
         actions = actions,
     )
 }

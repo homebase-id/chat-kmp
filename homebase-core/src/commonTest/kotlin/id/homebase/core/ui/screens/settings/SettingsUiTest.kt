@@ -160,6 +160,14 @@ class SettingsUiTest {
     }
 
     @Test
+    fun reportProblemFiresAction() = runComposeUiTest {
+        var fired = false
+        settings(onAction = { if (it is SettingsUiAction.ReportProblemClicked) fired = true })
+        tapRow("reportProblemButton")
+        assertTrue(fired)
+    }
+
+    @Test
     fun headerFallsBackToProfileEditWhileTheCardIsDarkLaunched() = runComposeUiTest {
         var fired = false
         settings(
