@@ -21,6 +21,7 @@ data class PostComposeUiState(
     val selectedChannelId: Uuid = FeedProtocol.PublicChannelDriveAlias,
     val selfOdinId: OdinId? = null,
     val selfName: String? = null,
+    val embeddedAuthorName: String? = null,
     val isPosting: Boolean = false,
     val embeddedPost: EmbeddedPost? = null,
 ) {
