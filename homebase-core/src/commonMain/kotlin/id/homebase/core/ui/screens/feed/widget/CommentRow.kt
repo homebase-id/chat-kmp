@@ -71,6 +71,7 @@ import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.onSecondaryPress
+import id.homebase.core.util.supportsHoverActions
 import id.homebase.core.widget.EmojiSelectorDialog
 import id.homebase.core.widget.ReactionMenuPopup
 import id.homebase.core.widget.WithTooltip
@@ -124,7 +125,7 @@ internal fun CommentRow(
         confirmDelete = false
         menuOpen = true
     }
-    val pointer = LocalCommentsInput.current?.pointer ?: false
+    val pointer = remember { supportsHoverActions() }
     val rowHover = remember { MutableInteractionSource() }
     val rowHovered by rowHover.collectIsHoveredAsState()
 
@@ -192,21 +193,19 @@ internal fun CommentRow(
                     }
                     CommentMedia(comment = comment)
                     if (canReply) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                contentAlignment = Alignment.CenterStart,
-                                modifier = Modifier
-                                    .clip(MaterialTheme.shapes.small)
-                                    .clickable(role = Role.Button, onClick = onReply)
-                                    .heightIn(min = 48.dp)
-                                    .padding(end = 16.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(MR.string.feed_comment_reply),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(role = Role.Button, onClick = onReply)
+                                .heightIn(min = 48.dp)
+                                .padding(end = 16.dp),
+                        ) {
+                            Text(
+                                text = stringResource(MR.string.feed_comment_reply),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     } else {
                         Spacer(modifier = Modifier.heightIn(min = 8.dp))
@@ -215,9 +214,9 @@ internal fun CommentRow(
             }
 
             // With a pointer the hover button has its own slot, so it never covers or shifts the text.
-            if (pointer) {
+            if (pointer && hasActions) {
                 Box(Modifier.size(48.dp)) {
-                    if (hasActions && rowHovered) {
+                    if (rowHovered) {
                         WithTooltip(moreActionsLabel) {
                             IconButton(onClick = openMenu) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = moreActionsLabel)
@@ -375,8 +374,6 @@ private fun CommentReactions(
             if (hoverSuppressed || quickMenu) return@LaunchedEffect
             openedByHover = true
             quickMenu = true
-            // Esc reaches the host only through focus; a composer that already has it keeps it.
-            if (input != null && !input.hasFocus) input.sink.requestFocus()
         } else if (!hovered && openedByHover && quickMenu) {
             delay(HoverCloseDelay)
             quickMenu = false
@@ -390,6 +387,8 @@ private fun CommentReactions(
         DisposableEffect(input) {
             val close: () -> Unit = { dismissByUser() }
             input.escape = close
+            // Esc reaches the host only through focus; a composer that already has it keeps it.
+            if (!input.hasFocus) input.sink.requestFocus()
             onDispose { if (input.escape === close) input.escape = null }
         }
     }

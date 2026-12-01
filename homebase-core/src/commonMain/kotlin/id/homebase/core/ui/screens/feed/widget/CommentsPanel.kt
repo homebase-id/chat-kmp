@@ -24,15 +24,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.pointerInput
-import id.homebase.core.util.isDesktop
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -250,13 +245,11 @@ internal fun CommentEvents(
     }
 }
 
-// Pointer presence and Esc for the comment rows: a hover-opened reaction picker can't take keys itself.
-internal class CommentsInput(pointer: Boolean) {
-    // Desktop always has one; elsewhere the first mouse move turns it on, once.
-    var pointer by mutableStateOf(pointer)
+// Esc for the comment rows: a hover-opened reaction picker can't take keys itself.
+internal class CommentsInput {
     var hasFocus = false
     var escape: (() -> Unit)? = null
-    // Takes focus for Esc when nothing in the comments holds it; unlike the heart, it does nothing on Space.
+    // Takes focus for Esc when nothing in the comments holds it.
     val sink = FocusRequester()
 }
 
@@ -264,7 +257,7 @@ internal val LocalCommentsInput = staticCompositionLocalOf<CommentsInput?> { nul
 
 @Composable
 internal fun CommentsInputHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val input = remember { CommentsInput(pointer = isDesktop()) }
+    val input = remember { CommentsInput() }
     CompositionLocalProvider(LocalCommentsInput provides input) {
         Box(
             modifier
@@ -277,18 +270,11 @@ internal fun CommentsInputHost(modifier: Modifier = Modifier, content: @Composab
                     } else {
                         false
                     }
-                }
-                .pointerInput(input) {
-                    awaitPointerEventScope {
-                        while (!input.pointer) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.any { it.type == PointerType.Mouse }) input.pointer = true
-                        }
-                    }
                 },
         ) {
             content()
-            Box(Modifier.focusRequester(input.sink).focusable())
+            // Out of Tab order unless a hover picker is open.
+            Box(Modifier.focusProperties { canFocus = input.escape != null }.focusRequester(input.sink).focusable())
         }
     }
 }
