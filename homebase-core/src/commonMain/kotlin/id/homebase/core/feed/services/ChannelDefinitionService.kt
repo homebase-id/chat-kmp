@@ -35,7 +35,7 @@ class ChannelDefinitionService(
     private val _channels = MutableStateFlow<Map<String, ChannelDefinition>>(emptyMap())
     val channels: StateFlow<Map<String, ChannelDefinition>> = _channels.asStateFlow()
 
-    // Public post channel drive only: the feed drive also holds followed identities' channels, which can't be posted to.
+    // Own post-channel drive only; the feed drive also holds followed identities' channels.
     private val _ownChannels = MutableStateFlow<Map<String, ChannelDefinition>>(emptyMap())
     val ownChannels: StateFlow<Map<String, ChannelDefinition>> = _ownChannels.asStateFlow()
 
