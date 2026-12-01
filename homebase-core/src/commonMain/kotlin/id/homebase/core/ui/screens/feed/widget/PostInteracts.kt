@@ -343,4 +343,5 @@ private fun ReactionSummary.toFacepile(): Facepile? {
     return Facepile(topEmojis, emojiCounts.sumOf { it.second })
 }
 
-internal val FeedQuickReactions = listOf("❤️", "😆", "😥").toImmutableList()
+internal const val FeedHeart = "❤️"
+internal val FeedQuickReactions = listOf(FeedHeart, "😆", "😥").toImmutableList()

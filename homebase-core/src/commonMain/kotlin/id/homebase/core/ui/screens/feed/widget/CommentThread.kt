@@ -23,8 +23,7 @@ private fun PostCommentItem.blockAction(
     return { onBlockAuthor(author) }
 }
 
-// [permission] is one verdict for the whole post; null (unresolved) leaves the heart visible. [canReply] is the
-// same gate the composer uses, so Reply never opens a reply with nowhere to write it.
+// [canReply] is the composer's own gate, so Reply never opens a reply with nowhere to write it.
 @Composable
 fun CommentThread(
     comments: List<PostCommentItem>,
@@ -48,8 +47,7 @@ fun CommentThread(
 
     @Composable
     fun ThreadRow(comment: PostCommentItem, isReply: Boolean) {
-        // Keyed by comment id, not position: the thread is live, and the row's remembered menu state would
-        // otherwise re-bind to whichever comment slid into the slot.
+        // Keyed by id: the thread is live, and remembered menu state would re-bind to whatever slid into the slot.
         key(comment.id) {
             val mine = isMine(comment)
             CommentRow(

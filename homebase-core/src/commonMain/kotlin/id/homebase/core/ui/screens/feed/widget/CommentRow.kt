@@ -53,14 +53,13 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
-import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.chat.widget.ChatMarkdown
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.feed.services.PostCommentItem
-import id.homebase.core.feed.services.decodeReactionEmoji
+import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.EmojiSelectorDialog
@@ -84,9 +83,6 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Instant
 
-internal const val COMMENT_HEART = "❤️"
-
-// Edit, Delete and Block live behind a long-press on the row, so the row itself carries only Reply and the heart.
 @Composable
 internal fun CommentRow(
     comment: PostCommentItem,
@@ -207,8 +203,7 @@ internal fun CommentRow(
         DropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
-            // Focusable so the popup owns input while it's open; without it the menu stayed open through
-            // repeated taps outside while hosted in the modal sheet.
+            // Not focusable, it stays open through taps outside while hosted in the modal sheet.
             properties = PopupProperties(focusable = true),
         ) {
             if (confirmDelete) {
@@ -246,7 +241,6 @@ internal fun CommentRow(
                             onStartEdit()
                         },
                     )
-                    // The web deletes straight from the menu; on touch that's one stray tap from losing it.
                     DropdownMenuItem(
                         text = { Text(stringResource(MR.string.delete)) },
                         leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
@@ -292,19 +286,13 @@ private fun CommentEditor(
     }
 }
 
-// Machine reactions (a leading `_` code) are skipped, matching the post's facepile.
 private class CommentTallies(val hearts: Int, val otherGlyphs: String, val otherTotal: Int)
 
 private fun ReactionSummary?.commentTallies(): CommentTallies {
-    val byEmoji = this?.reactions?.values.orEmpty()
-        .mapNotNull { entry ->
-            decodeReactionEmoji(entry.reactionContent)?.takeUnless { it.startsWith('_') }?.let { it to entry.count }
-        }
-        .groupBy({ it.first }, { it.second })
-        .mapValues { it.value.sum() }
-    val others = (byEmoji - COMMENT_HEART).entries.sortedByDescending { it.value }
+    val byEmoji = emojiCounts()
+    val others = (byEmoji - FeedHeart).entries.sortedByDescending { it.value }
     return CommentTallies(
-        hearts = byEmoji[COMMENT_HEART] ?: 0,
+        hearts = byEmoji[FeedHeart] ?: 0,
         otherGlyphs = others.take(3).joinToString(separator = "") { it.key },
         otherTotal = others.sumOf { it.value },
     )
@@ -321,7 +309,7 @@ private fun CommentReactions(
     val tallies = remember(summary) { summary.commentTallies() }
     if (!canReact && tallies.hearts == 0 && tallies.otherTotal == 0) return
 
-    val liked = COMMENT_HEART in ownReactions
+    val liked = FeedHeart in ownReactions
     var quickMenu by remember { mutableStateOf(false) }
     var fullPicker by remember { mutableStateOf(false) }
     val scale = remember { Animatable(1f) }
@@ -347,7 +335,7 @@ private fun CommentReactions(
                         onLongClickLabel = stringResource(MR.string.feed_post_react),
                         onLongClick = { quickMenu = true },
                         onClick = {
-                            onToggleReaction(COMMENT_HEART)
+                            onToggleReaction(FeedHeart)
                             scope.launch {
                                 scale.animateTo(1.3f, bounce)
                                 scale.animateTo(1f, bounce)
@@ -408,9 +396,7 @@ private fun CommentReactions(
 @Composable
 private fun CommentMedia(comment: PostCommentItem) {
     val mediaKey = comment.mediaPayloadKey ?: return
-    val mediaPayloads: List<PayloadDescriptor> =
-        comment.payloads.filter { it.key == mediaKey }
-    if (mediaPayloads.isEmpty()) return
+    val mediaPayloads = comment.payloads.filter { it.key == mediaKey }.ifEmpty { return }
 
     MomentMediaGallery(
         payloads = mediaPayloads,
