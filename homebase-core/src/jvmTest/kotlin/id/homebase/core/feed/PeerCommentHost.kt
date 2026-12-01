@@ -3,6 +3,7 @@ package id.homebase.core.feed
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.QueryBatchRequest
+import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
@@ -22,6 +23,8 @@ internal data class PeerComment(
     val groupId: Uuid,
     val body: String,
     val globalTransitId: Uuid = Uuid.random(),
+    val versionTag: Uuid? = null,
+    val reactionPreview: ReactionSummary? = null,
 )
 
 /** A followed author's comment thread lives on their drive: `/peer/<author>/…/query-batch`. */
@@ -66,7 +69,8 @@ private fun peerCommentJson(author: OdinId, peerDrive: Uuid, comment: PeerCommen
                 "encryptionVersion": 1, "iv": "AAAA", "encryptedAesKey": "AAAA"
               },
               "fileMetadata": {
-                "globalTransitId": "${comment.globalTransitId}",
+                "globalTransitId": "${comment.globalTransitId}", ${comment.versionTag?.let { "\"versionTag\": \"$it\"," }.orEmpty()}
+                ${comment.reactionPreview?.let { "\"reactionPreview\": ${OdinSystemSerializer.serialize(it)}," }.orEmpty()}
                 "created": 3000,
                 "updated": 3000,
                 "isEncrypted": false,

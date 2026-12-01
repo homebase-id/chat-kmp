@@ -2,6 +2,7 @@ package id.homebase.core.feed.services
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.files.ReactionEntry
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
@@ -50,7 +51,9 @@ class PostReactionService(
 
     // A followed post is set to [reacted], the state the caller now shows: there is no toggle over peer.
     suspend fun toggleReaction(post: FeedPostItem, emoji: String, reacted: Boolean): ToggleReactionResult {
-        if (isFollowedPost(post)) return setPeerReaction(post, post.fileId, peerTarget(post), emoji, reacted)
+        if (isFollowedPost(post)) {
+            return setReaction(reactionTarget(post.driveId, post.fileId, peer = peerTarget(post)), emoji, reacted)
+        }
         return toggleInternal(
             driveId = post.driveId,
             targetUniqueId = post.id,
@@ -59,25 +62,22 @@ class PostReactionService(
         )
     }
 
-    private suspend fun setPeerReaction(
-        post: FeedPostItem,
-        rowId: Uuid,
-        peer: PeerReactionTarget,
-        emoji: String,
-        reacted: Boolean,
-    ): ToggleReactionResult {
+    private fun reactionTarget(
+        driveId: Uuid,
+        fileId: Uuid,
+        peer: PeerReactionTarget? = null,
+        fileSystemType: FileSystemType? = null,
+    ) = SetReactionsOutboxRequest(driveId, fileId, emptyList(), emptyList(), emptyList(), peer, fileSystemType)
+
+    private suspend fun setReaction(target: SetReactionsOutboxRequest, emoji: String, reacted: Boolean): ToggleReactionResult {
         require(isValidEmoji(emoji)) { "not a reaction emoji" }
         val reactionJson = OdinSystemSerializer.serialize(ReactionContent(emoji = emoji))
         val reaction = listOf(reactionJson)
-        val request = SetReactionsOutboxRequest(
-            driveId = post.driveId,
-            fileId = rowId,
+        val request = target.copy(
             add = if (reacted) reaction else emptyList(),
             remove = if (reacted) emptyList() else reaction,
-            recipients = emptyList(),
-            peer = peer,
         )
-        val rowKey = Md5.toGuidId("post-reaction:$rowId:$reactionJson")
+        val rowKey = Md5.toGuidId("post-reaction:${target.fileId}:$reactionJson")
         // replaceEnqueue isn't atomic: unserialised, two quick taps can land in either order.
         val enqueued = followedPostEnqueue.withLock { outboxSync.replaceEnqueue(request, uniqueId = rowKey) }
         check(enqueued.enqueued) { "outbox enqueue -> $enqueued" }
@@ -96,6 +96,19 @@ class PostReactionService(
             globalTransitId = checkNotNull(post.globalTransitId) { "followed post ${post.id} has no globalTransitId" },
         )
     }
+
+    // On our own post the comment is in our drive's Comment file system, where most have no local row to toggle.
+    private fun commentTarget(post: FeedPostItem, comment: PostCommentItem): SetReactionsOutboxRequest =
+        if (isFollowedPost(post)) {
+            // By comment id, which both copies of our own comment share; their fileIds differ.
+            reactionTarget(post.driveId, comment.id, peer = commentPeerTarget(post, comment))
+        } else {
+            reactionTarget(comment.driveId, comment.fileId, fileSystemType = FileSystemType.Comment)
+        }
+
+    // An older comment on our own post is a Standard file with a local row.
+    private fun togglesLocally(post: FeedPostItem, comment: PostCommentItem) =
+        !isFollowedPost(post) && !comment.inCommentFileSystem
 
     // Where the comment was read from when it came over peer, else where PostCommentsService uploaded our own.
     private fun commentPeerTarget(post: FeedPostItem, comment: PostCommentItem): PeerReactionTarget {
@@ -116,7 +129,7 @@ class PostReactionService(
     private val commentsSetHere = mutableSetOf<Uuid>()
 
     suspend fun toggleReaction(post: FeedPostItem, comment: PostCommentItem, emoji: String): ToggleReactionResult {
-        if (!isFollowedPost(post)) {
+        if (togglesLocally(post, comment)) {
             return toggleInternal(
                 driveId = comment.driveId,
                 targetUniqueId = comment.id,
@@ -136,8 +149,7 @@ class PostReactionService(
             val reacted = emoji !in held
             _commentOwnReactions.update { it + (comment.id to if (reacted) held + emoji else held - emoji) }
             try {
-                // By comment id, which both copies of our own comment share; their fileIds differ.
-                setPeerReaction(post, comment.id, commentPeerTarget(post, comment), emoji, reacted)
+                setReaction(commentTarget(post, comment), emoji, reacted)
             } catch (e: Exception) {
                 if (self == commentOwnReactionsOf) {
                     _commentOwnReactions.update { it + (comment.id to held) }
@@ -150,7 +162,7 @@ class PostReactionService(
 
     // For display, once per comment; a tap reads again unless this process set it.
     suspend fun resolveOwnReactions(post: FeedPostItem, comment: PostCommentItem) {
-        if (!isFollowedPost(post)) return
+        if (togglesLocally(post, comment)) return
         val self = forgetOtherIdentity()
         if (comment.id in _commentOwnReactions.value) return
         val own = readOwnReactions(post, comment)
@@ -171,8 +183,13 @@ class PostReactionService(
     }
 
     // Throws without credentials: an empty list would be kept as "resolved, not reacted".
-    private suspend fun readOwnReactions(post: FeedPostItem, comment: PostCommentItem): List<String> =
-        peerOwnReactions(commentPeerTarget(post, comment), credentialsManager.requireActiveCredentials().domain)
+    private suspend fun readOwnReactions(post: FeedPostItem, comment: PostCommentItem): List<String> {
+        val self = credentialsManager.requireActiveCredentials().domain
+        val target = commentTarget(post, comment)
+        target.peer?.let { return peerOwnReactions(it, self) }
+        return reactionProvider.listReactionsByIdentity(target.driveId, target.fileId, self, target.fileSystemType)
+            .mapNotNull(::decodeReactionEmoji).distinct()
+    }
 
     private suspend fun peerOwnReactions(target: PeerReactionTarget, self: OdinId): List<String> =
         reactionProvider.listPeerReactionsByIdentity(target, self).mapNotNull(::decodeReactionEmoji).distinct()

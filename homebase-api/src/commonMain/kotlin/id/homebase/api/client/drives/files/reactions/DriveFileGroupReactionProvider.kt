@@ -3,6 +3,7 @@ package id.homebase.api.client.drives.files.reactions
 
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.files.ValidationUtil
 import id.homebase.api.client.websockets.InternalDriveFileId
 import id.homebase.api.common.OdinId
@@ -91,14 +92,15 @@ class DriveFileGroupReactionProvider(
         driveId: Uuid,
         fileId: Uuid,
         reaction: String,
-        recipients: List<OdinId>
+        recipients: List<OdinId>,
+        fileSystemType: FileSystemType? = null,
     ) {
         ValidationUtil.requireValidUuid(driveId, "driveId")
         ValidationUtil.requireValidUuid(fileId, "fileId")
         require(reaction.isNotBlank())
 
         val creds = requireCreds()
-        val endpoint = "/drives/$driveId/files/$fileId/group-reactions"
+        val endpoint = "/drives/$driveId/files/$fileId/group-reactions" + fileSystemQuery(fileSystemType)
 
         // "{\"emoji\":\"\uD83D\uDE2E\"}"
         val response = encryptedPostJson(
@@ -124,14 +126,15 @@ class DriveFileGroupReactionProvider(
         driveId: Uuid,
         fileId: Uuid,
         reaction: String,
-        recipients: List<OdinId>
+        recipients: List<OdinId>,
+        fileSystemType: FileSystemType? = null,
     ) {
         ValidationUtil.requireValidUuid(driveId, "driveId")
         ValidationUtil.requireValidUuid(fileId, "fileId")
         require(reaction.isNotBlank())
 
         val creds = requireCreds()
-        val endpoint = "/drives/$driveId/files/$fileId/group-reactions"
+        val endpoint = "/drives/$driveId/files/$fileId/group-reactions" + fileSystemQuery(fileSystemType)
 
         val response = encryptedDelete(
             url = apiUrl(creds.domain, endpoint),
@@ -282,14 +285,15 @@ class DriveFileGroupReactionProvider(
     suspend fun listReactionsByIdentity(
         driveId: Uuid,
         fileId: Uuid,
-        identity: OdinId
+        identity: OdinId,
+        fileSystemType: FileSystemType? = null,
     ): List<String> {
 
         ValidationUtil.requireValidUuid(driveId, "driveId")
         ValidationUtil.requireValidUuid(fileId, "fileId")
 
         val creds = requireCreds()
-        val endpoint = "/drives/$driveId/files/$fileId/group-reactions/by-identity"
+        val endpoint = "/drives/$driveId/files/$fileId/group-reactions/by-identity" + fileSystemQuery(fileSystemType)
 
         val response = encryptedGet(
             url = apiUrl(creds.domain, endpoint),
@@ -301,6 +305,7 @@ class DriveFileGroupReactionProvider(
         throwForFailure(response)
         return deserialize(response.body)
     }
+
+    // A Comment-file-system file is found only when the request names that file system.
+    private fun fileSystemQuery(fileSystemType: FileSystemType?) = fileSystemType?.let { "?xfst=$it" }.orEmpty()
 }
-
-

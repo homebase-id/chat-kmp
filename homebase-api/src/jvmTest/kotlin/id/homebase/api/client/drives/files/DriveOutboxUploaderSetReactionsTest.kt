@@ -4,6 +4,7 @@ import id.homebase.api.client.peer.PeerDriveUploadProvider
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
 import id.homebase.api.client.drives.files.reactions.PeerReactionTarget
@@ -47,12 +48,14 @@ class DriveOutboxUploaderSetReactionsTest {
 
     private val calls = mutableListOf<HttpMethod>()
     private val paths = mutableListOf<String>()
+    private val queries = mutableListOf<String>()
     private var addResponder: () -> Pair<String, HttpStatusCode> = { "{}" to HttpStatusCode.OK }
     private var peerHeld = "[]"
 
     private val mockEngine = MockEngine { request ->
         calls += request.method
         paths += request.url.encodedPath
+        queries += request.url.encodedQuery
         val (body, status) = when (request.method) {
             HttpMethod.Delete -> "{}" to HttpStatusCode.OK
             HttpMethod.Post if request.url.encodedPath.endsWith("/listbyidentity") -> peerHeld to HttpStatusCode.OK
@@ -109,7 +112,12 @@ class DriveOutboxUploaderSetReactionsTest {
         )
     }
 
-    private fun row(add: List<String>, remove: List<String>, peer: PeerReactionTarget? = null) = Outbox(
+    private fun row(
+        add: List<String>,
+        remove: List<String>,
+        peer: PeerReactionTarget? = null,
+        fileSystemType: FileSystemType? = null,
+    ) = Outbox(
         rowId = 1L,
         driveId = driveId,
         uniqueId = Uuid.random(),
@@ -128,6 +136,7 @@ class DriveOutboxUploaderSetReactionsTest {
                 remove = remove,
                 recipients = if (peer == null) listOf(OdinId("frodo.test")) else emptyList(),
                 peer = peer,
+                fileSystemType = fileSystemType,
             )
         ).encodeToByteArray(),
         files = null,
@@ -136,6 +145,18 @@ class DriveOutboxUploaderSetReactionsTest {
     private fun duplicateReaction400(): Pair<String, HttpStatusCode> =
         """{"status":400,"title":"Cannot add duplicate reaction","extensions":{"errorCode":"UnhandledScenario"}}""" to
             HttpStatusCode.BadRequest
+
+    // A comment in our own drive's Comment file system is only found when the request names that file system.
+    @Test
+    fun a_comment_file_system_reaction_names_the_file_system_on_every_call() = runTest {
+        uploader().upload(
+            row(add = listOf("""{"emoji":"✅"}"""), remove = listOf("""{"emoji":"🤔"}"""), fileSystemType = FileSystemType.Comment),
+            EventBus(),
+        )
+
+        assertEquals(listOf(HttpMethod.Delete, HttpMethod.Post), calls)
+        assertEquals(listOf("xfst=Comment", "xfst=Comment"), queries)
+    }
 
     @Test
     fun deletes_run_before_adds() = runTest {

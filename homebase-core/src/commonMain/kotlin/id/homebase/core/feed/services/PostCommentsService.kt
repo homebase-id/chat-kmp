@@ -14,6 +14,7 @@ import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.TargetDrive
+import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
@@ -96,6 +97,9 @@ class PostCommentsService(
         val local = mutableMapOf<Uuid, PostCommentItem>()
         var peer = mapOf<Uuid, PostCommentItem>()
             private set
+        // Our own post's server copies: a comment of ours written on another device has no local row to act on.
+        var serverFiles = mapOf<Uuid, HomebaseFile>()
+            private set
         // A refetch can still carry a comment we deleted, until the author's server applies the delete.
         private val deleted = mutableSetOf<Uuid>()
 
@@ -105,9 +109,9 @@ class PostCommentsService(
         // and the threading (older app replies sit under the post on the author's server). A reply whose
         // parent is gone, e.g. deleted by the author, is not shown.
         fun merged(): List<PostCommentItem> {
-            // On our own post the local row is the one sync, edits and reactions keep current.
+            // On our own post the local row keeps media and edits; others' reactions only reach the server copy.
             val all = peer + local.mapValues { (id, item) ->
-                if (ownPost) return@mapValues item
+                if (ownPost) return@mapValues peer[id]?.let { item.copy(reactionPreview = it.reactionPreview) } ?: item
                 peer[id]?.copy(
                     body = item.body,
                     versionTag = item.versionTag,
@@ -122,11 +126,18 @@ class PostCommentsService(
         }
 
         // The author's server groups a reply under its parent's globalTransitId; the thread nests by id.
-        fun replacePeer(fetched: Map<Uuid, PostCommentItem>) {
+        fun replacePeer(fetched: Map<Uuid, PostCommentItem>, files: List<HomebaseFile>) {
             val idByGlobalTransitId = fetched.values.mapNotNull { c -> c.globalTransitId?.let { it to c.id } }.toMap()
             peer = (fetched - deleted).mapValues { (_, c) ->
                 c.replyToId?.let(idByGlobalTransitId::get)?.let { c.copy(replyToId = it) } ?: c
             }
+            if (ownPost) serverFiles = files.mapNotNull { f -> f.fileMetadata.appData.uniqueId?.let { it to f } }.toMap()
+        }
+
+        fun editPeer(id: Uuid, body: String): Boolean {
+            val item = peer[id] ?: return false
+            peer = peer + (id to item.copy(body = body))
+            return true
         }
 
         // Sync keeps local entries current, so a database read never replaces one or revives a deleted one.
@@ -227,7 +238,7 @@ class PostCommentsService(
             diskCache.read(post.id)?.let { files ->
                 val items = files.toPeerItems(post.id, source, selfOdinId())
                 val topLevelIds = synchronized(lock) {
-                    state.replacePeer(items)
+                    state.replacePeer(items, files)
                     state.peer.values.filter { it.replyToId == null }.map { it.id }
                 }
                 // Our replies to the author's comments: our own rows are grouped under the parent's id.
@@ -378,7 +389,7 @@ class PostCommentsService(
             roundGroupIds = newTopLevelIds.filterNot { it in seenGroupIds }
             seenGroupIds.addAll(newTopLevelIds)
         }
-        synchronized(lock) { state.replacePeer(fetched) }
+        synchronized(lock) { state.replacePeer(fetched, fetchedFiles) }
         if (post.persistsComments) {
             val publicFiles = fetchedFiles.filterNot { it.serverFileIsEncrypted }.map { it.copy(keyHeader = KeyHeader.empty()) }
             diskCache.write(post.id, minOf(post.createdMs, post.userDateMs), publicFiles, diskGeneration)
@@ -552,8 +563,9 @@ class PostCommentsService(
         versionTag: Uuid,
         body: String,
     ): PostCommentResult {
-        val (drive, existing) = findCommentLocally(commentUniqueId)
-            ?: throw IllegalArgumentException("comment not found locally: $commentUniqueId")
+        val localRow = findCommentLocally(commentUniqueId)
+        val (drive, existing) = localRow ?: serverCopy(commentUniqueId)
+            ?: throw IllegalArgumentException("comment not found: $commentUniqueId")
         if (existing.fileMetadata.versionTag != versionTag) error("VersionTag mismatch")
 
         val groupId = existing.fileMetadata.appData.groupId
@@ -564,7 +576,7 @@ class PostCommentsService(
 
         // Resolve against the OWNING POST (hop a reply's groupId), never the parent commenter, so an edit to
         // a public comment stays unencrypted/Anonymous.
-        val (postDrive, post) = resolveOwningPost(groupId)
+        val (postDrive, post) = resolveOwningPost(commentUniqueId, groupId)
             ?: error("Owning post for comment $commentUniqueId not found locally; refusing to edit")
         val recipients = recipientsFromPost(post)
         val isLocalOnly = recipients.isEmpty()
@@ -629,6 +641,10 @@ class PostCommentsService(
         val enqueued = outboxSync.replaceEnqueue(request)
         if (!enqueued.enqueued) error("Failed to enqueue comment update (outbox: $enqueued)")
 
+        if (localRow == null) {
+            updateThreads { it.editPeer(commentUniqueId, body) }
+            return PostCommentResult(uniqueId = commentUniqueId)
+        }
         try {
             optimisticWriter.writeUpdate(
                 driveId = drive,
@@ -645,16 +661,37 @@ class PostCommentsService(
     }
 
     suspend fun removeComment(commentUniqueId: Uuid) {
-        val (drive, existing) = findCommentLocally(commentUniqueId) ?: run {
-            Logger.w(tag = TAG) { "removeComment: comment $commentUniqueId not found locally" }
+        val localRow = findCommentLocally(commentUniqueId)
+        val (drive, existing) = localRow ?: serverCopy(commentUniqueId) ?: run {
+            Logger.w(tag = TAG) { "removeComment: comment $commentUniqueId not found" }
             return
         }
         val recipients = existing.fileMetadata.appData.groupId
-            ?.let { recipientsFromPost(resolveOwningPost(it)?.second) }.orEmpty()
+            ?.let { recipientsFromPost(resolveOwningPost(commentUniqueId, it)?.second) }.orEmpty()
 
-        optimisticWriter.deleteFile(
-            drive, commentUniqueId, recipients.ifEmpty { null }, fileSystemType = existing.commentFileSystem,
+        if (localRow != null) {
+            optimisticWriter.deleteFile(
+                drive, commentUniqueId, recipients.ifEmpty { null }, fileSystemType = existing.commentFileSystem,
+            )
+            return
+        }
+        val request = DeleteLocalFilesByFileIdRequest(
+            driveId = drive,
+            fileIds = listOf(existing.fileId),
+            recipients = recipients.ifEmpty { null },
+            fileSystemType = existing.commentFileSystem,
         )
+        val enqueued = outboxSync.tryEnqueue(request)
+        if (!enqueued.enqueued) error("Failed to enqueue comment delete (outbox: $enqueued)")
+        updateThreads { it.remove(commentUniqueId) }
+    }
+
+    private suspend fun serverCopy(commentUniqueId: Uuid): Pair<Uuid, HomebaseFile>? =
+        synchronized(lock) { perPost.values.firstNotNullOfOrNull { it.serverFiles[commentUniqueId] } }
+            ?.let { it.driveId to it }
+
+    private fun updateThreads(change: (PerPostState) -> Boolean) {
+        synchronized(lock) { perPost.values.filter(change).toList() }.forEach(::emitSorted)
     }
 
 
@@ -705,8 +742,6 @@ class PostCommentsService(
         )
     }
 
-    // Only a comment written to the Comment file system carries a referencedFile; older ones stay Standard.
-    private val HomebaseFile.isCommentFile get() = fileMetadata.referencedFile != null
     private val HomebaseFile.commentFileSystem get() = if (isCommentFile) FileSystemType.Comment else null
 
     private suspend fun findOnFeedDrives(id: Uuid): Pair<Uuid, HomebaseFile>? {
@@ -725,6 +760,12 @@ class PostCommentsService(
         return index.selectByIdentityAndDriveAndGlobal(identityId, drive, id)
             ?.let { OdinSystemSerializer.deserialize<HomebaseFile>(it.jsonHeader) }
     }
+
+    // The thread a comment was shown in names its post, also when its parent is only on the author's drive.
+    private suspend fun resolveOwningPost(commentUniqueId: Uuid, groupId: Uuid): Pair<Uuid, HomebaseFile>? =
+        synchronized(lock) { perPost.values.firstOrNull { it.contains(commentUniqueId) }?.postId }
+            ?.let { findOnFeedDrives(it) }
+            ?: resolveOwningPost(groupId)
 
     // groupId is either the post id (top-level) or a parent COMMENT id (a reply); hop the reply to the post so
     // recipients/encryption always resolve against the post. The two can sit on different feed drives.

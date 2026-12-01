@@ -10,12 +10,16 @@ import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.drives.files.AppFileMetaData
 import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
+import id.homebase.api.client.drives.files.ReactionEntry
+import id.homebase.api.client.drives.files.ReactionSummary
+import id.homebase.api.client.drives.files.reactions.ReactionContent
 import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
+import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
@@ -623,6 +627,149 @@ class PostCommentsServiceTest {
         assertNull(only.replyToId)
         assertNull(only.driveOwnerOdinId, "the local row, which reactions update, is shown whole")
     }
+
+    // Sync never reads the Comment file system, so others' reactions on our comment are only on its server copy.
+    @Test
+    fun ownPost_ourOwnComment_showsTheReactionsOthersLeftOnItsServerCopy() = runFeedTest {
+        val postId = Uuid.random()
+        seedPost(postId)
+        advanceUntilIdle()
+        val gtid = postGtids.getValue(postId)
+        val commentId = Uuid.random()
+        val heart = OdinSystemSerializer.serialize(ReactionContent("❤️"))
+        val preview = ReactionSummary(reactions = mapOf(heart to ReactionEntry(heart, 2, heart)))
+        val self = env.credentialsManager.requireActiveCredentials().domain
+        val host = peerCommentHost(
+            env.credentialsManager, self,
+            listOf(PeerComment(commentId, groupId = gtid, body = "server copy", reactionPreview = preview)),
+        )
+        val service = service(host)
+        service.postComment(postId = postId, body = "mine", commentUniqueId = commentId)
+        advanceUntilIdle()
+
+        val comments = service.commentsFor(ownPost(postId).copy(globalTransitId = gtid, senderOdinId = self))
+        advanceUntilIdle()
+
+        // A sync event for our own row can emit before the server copy is merged in.
+        val only = withContext(Dispatchers.Default) {
+            withTimeout(10_000) { comments.filterNotNull().first { it.singleOrNull()?.reactionPreview != null } }
+        }.single()
+        assertEquals("mine", only.body)
+        assertEquals(preview, only.reactionPreview)
+    }
+
+    // Our own comment written on another device or the web: the loaded thread holds it, no local row does.
+    private suspend fun TestScope.ownPostThreadWithOurCommentFromElsewhere(
+        commentId: Uuid,
+        versionTag: Uuid,
+    ): Pair<PostCommentsService, StateFlow<List<PostCommentItem>?>> {
+        val postId = Uuid.random()
+        seedPost(postId)
+        advanceUntilIdle()
+        val gtid = postGtids.getValue(postId)
+        val self = env.credentialsManager.requireActiveCredentials().domain
+        val host = peerCommentHost(
+            env.credentialsManager, self,
+            listOf(PeerComment(commentId, groupId = gtid, body = "from the web", versionTag = versionTag)),
+        )
+        val service = service(host)
+        val comments = service.commentsFor(ownPost(postId).copy(globalTransitId = gtid, senderOdinId = self))
+        advanceUntilIdle()
+        assertEquals(listOf(commentId), awaitLoaded(comments).map { it.id })
+        return service to comments
+    }
+
+    @Test
+    fun ownPost_ourCommentWrittenElsewhere_isDeletedFromOurDrivesCommentFileSystem() = runFeedTest {
+        val commentId = Uuid.random()
+        val (service, comments) = ownPostThreadWithOurCommentFromElsewhere(commentId, Uuid.random())
+        val serverFileId = comments.value!!.single().fileId
+
+        service.removeComment(commentId)
+        advanceUntilIdle()
+
+        val delete = OdinSystemSerializer.deserialize<DeleteLocalFilesByFileIdRequest>(
+            drainOutbox().single { it.uploadType == DriveOutboxUploader.DeleteFile }.json.decodeToString()
+        )
+        assertEquals(channelDrive, delete.driveId)
+        assertEquals(listOf(serverFileId), delete.fileIds)
+        assertEquals(FileSystemType.Comment, delete.fileSystemType)
+        assertEquals(emptyList(), comments.value)
+    }
+
+    @Test
+    fun ownPost_ourCommentWrittenElsewhere_isEditedOnOurDrivesCommentFileSystem() = runFeedTest {
+        val commentId = Uuid.random()
+        val versionTag = Uuid.random()
+        val (service, comments) = ownPostThreadWithOurCommentFromElsewhere(commentId, versionTag)
+
+        service.updateComment(commentId, versionTag, "edited")
+        advanceUntilIdle()
+
+        val update = OdinSystemSerializer.deserialize<UpdateFileByUniqueIdRequest>(
+            env.outboxRow(channelDrive, commentId)!!.json.decodeToString()
+        )
+        assertEquals(FileSystemType.Comment, update.fileSystemType)
+        assertNull(update.metadata.appData.groupId, "the Comment writer refuses a groupId")
+        assertEquals(
+            "edited",
+            OdinSystemSerializer.deserialize<PostCommentContent>(update.metadata.appData.content!!).body,
+        )
+        assertEquals("edited", comments.value!!.single().body)
+    }
+
+    // The parent is only on the author's drive, so no local row leads from our reply to the post.
+    @Test
+    fun followedPost_ourReplyToACommentOnlyTheAuthorHas_isEditedAndDeletedTowardTheAuthor() = runFeedTest {
+        val author = OdinId("author.example.com")
+        val gtid = Uuid.random()
+        seedFollowedPost(gtid, author)
+        val parentId = Uuid.random()
+        val replyId = Uuid.random()
+        seedComment(replyId, groupId = parentId, body = "mine")
+        val identityId = env.credentialsManager.requireActiveCredentials().getIdentityId()
+        val versionTag = Uuid.random()
+        val local = env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, channelDrive, replyId)!!
+        MainIndexMetaHelpers.HomebaseFileProcessor(env.databaseManager).baseUpsertEntryZapZap(
+            identityId = identityId,
+            driveId = channelDrive,
+            fileHeaders = listOf(
+                local.copy(
+                    fileMetadata = local.fileMetadata.copy(
+                        versionTag = versionTag,
+                        updated = local.fileMetadata.updated.addMilliseconds(1),
+                    ),
+                ),
+            ),
+            cursor = null,
+        )
+        advanceUntilIdle()
+        val host = peerCommentHost(env.credentialsManager, author, listOf(PeerComment(parentId, groupId = gtid, body = "theirs")))
+        val service = service(host)
+        val followed = ownPost(gtid).copy(
+            driveId = feedDrive, senderOdinId = author, originalAuthor = author, globalTransitId = gtid,
+        )
+        val comments = service.commentsFor(followed)
+        advanceUntilIdle()
+        assertEquals(setOf(parentId, replyId), awaitLoaded(comments).map { it.id }.toSet())
+
+        service.updateComment(replyId, versionTag, "edited")
+        advanceUntilIdle()
+        val update = OdinSystemSerializer.deserialize<UpdateFileByUniqueIdRequest>(
+            env.outboxRow(channelDrive, replyId)!!.json.decodeToString()
+        )
+        assertEquals(listOf(author), update.instructions.recipients)
+
+        service.removeComment(replyId)
+        advanceUntilIdle()
+        val delete = OdinSystemSerializer.deserialize<DeleteLocalFilesByFileIdRequest>(
+            drainOutbox().single { it.uploadType == DriveOutboxUploader.DeleteFile }.json.decodeToString()
+        )
+        assertEquals(listOf(author), delete.recipients)
+    }
+
+    private suspend fun drainOutbox(): List<Outbox> =
+        buildList { while (true) add(env.databaseManager.outbox.checkout() ?: break) }
 
     private suspend fun readRequest(driveId: Uuid, uniqueId: Uuid): UploadFileRequest {
         val row: Outbox = env.outboxRow(driveId, uniqueId) ?: error("no outbox row for $uniqueId")

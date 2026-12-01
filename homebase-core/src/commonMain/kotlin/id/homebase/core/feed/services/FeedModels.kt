@@ -3,6 +3,7 @@ package id.homebase.core.feed.services
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.CommentPreview
 import id.homebase.api.client.drives.files.DataSource
@@ -126,6 +127,7 @@ data class PostCommentItem(
     val ownReactions: List<String>,
     /** Non-null for a server copy, whose media is read by globalTransitId from this identity's drive. */
     val driveOwnerOdinId: OdinId? = null,
+    val inCommentFileSystem: Boolean = false,
 )
 
 // Returns null only when the file carries neither a uniqueId nor a globalTransitId. A failed [PostContent]
@@ -227,8 +229,13 @@ fun HomebaseFile.toCommentItem(
         reactionPreview = fileMetadata.reactionPreview,
         ownReactions = ownReactions,
         driveOwnerOdinId = driveOwnerOdinId,
+        inCommentFileSystem = isCommentFile,
     )
 }
+
+// Our optimistic row of a Comment-file-system comment stays Standard; its referencedFile marks it.
+internal val HomebaseFile.isCommentFile get() =
+    fileSystemType == FileSystemType.Comment || fileMetadata.referencedFile != null
 
 /** Decode a reaction's stored `reactionContent` JSON to its bare emoji glyph, or null on failure. */
 internal fun decodeReactionEmoji(reactionContent: String): String? = runCatching {
