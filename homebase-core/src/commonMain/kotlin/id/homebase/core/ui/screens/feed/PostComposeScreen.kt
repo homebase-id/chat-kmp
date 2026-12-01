@@ -426,7 +426,7 @@ private fun ChannelButton(
                 text = selected.name,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).widthIn(max = 160.dp),
+                modifier = Modifier.weight(1f, fill = false),
             )
             Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
         }
@@ -444,7 +444,6 @@ private fun ChannelButton(
                         },
                         text = { Text(option.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         shapes = MenuDefaults.itemShape(index, channels.size),
-                        leadingIcon = { Icon(Icons.Outlined.Tag, contentDescription = null) },
                     )
                 }
             }

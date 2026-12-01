@@ -86,13 +86,15 @@ class PostComposeViewModel(
         viewModelScope.launch {
             val publicName = TranslationUtil.getString(MR.string.feed_compose_channel_public)
             val publicOption = ChannelOption(FeedProtocol.PublicChannelDriveAlias, publicName)
-            val others = channelService.channels.value
-                .mapNotNull { (id, def) ->
-                    val uuid = runCatching { Uuid.parse(id) }.getOrNull() ?: return@mapNotNull null
-                    if (uuid == FeedProtocol.PublicChannelDriveAlias) null else ChannelOption(uuid, def.name)
-                }
-                .sortedBy { it.name }
-            _uiState.update { it.copy(channels = listOf(publicOption) + others) }
+            channelService.channels.collect { definitions ->
+                val others = definitions
+                    .mapNotNull { (id, def) ->
+                        val uuid = runCatching { Uuid.parse(id) }.getOrNull() ?: return@mapNotNull null
+                        if (uuid == FeedProtocol.PublicChannelDriveAlias) null else ChannelOption(uuid, def.name)
+                    }
+                    .sortedBy { it.name }
+                _uiState.update { it.copy(channels = listOf(publicOption) + others) }
+            }
         }
     }
 
