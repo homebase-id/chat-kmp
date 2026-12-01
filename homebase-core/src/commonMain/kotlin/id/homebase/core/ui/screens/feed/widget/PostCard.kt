@@ -328,8 +328,18 @@ internal fun QuotedPost(
         embedded.authorOdinId?.takeIf { OdinId.isValid(it) }?.let { OdinId(it) }
     }
     val caption = embedded.caption?.trim().orEmpty()
-    val mediaPayloads = remember(embedded.payloads) {
-        embedded.payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
+    val isArticle = embedded.type == PostType.Article
+    // An article's payloads are every image inside it; the card shows only the cover.
+    val mediaPayloads = remember(isArticle, embedded.payloads, embedded.primaryMediaFile) {
+        val media = embedded.payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
+        if (isArticle) {
+            val coverKey = embedded.primaryMediaFile?.fileKey
+            listOfNotNull(
+                if (coverKey == null) media.firstOrNull { it.isImage() } else media.firstOrNull { it.key == coverKey && it.isImage() },
+            )
+        } else {
+            media
+        }
     }
     if (author == null && caption.isEmpty() && mediaPayloads.isEmpty()) return
 
@@ -346,7 +356,8 @@ internal fun QuotedPost(
         Column(
             modifier = if (openSource != null) Modifier.clickable(onClick = openSource) else Modifier,
         ) {
-            if (author != null || caption.isNotEmpty()) {
+            val captionBelowCover = isArticle && author != null && mediaPayloads.isNotEmpty()
+            if (author != null || (caption.isNotEmpty() && !captionBelowCover)) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     if (author != null) {
                         val name = authorName?.takeIf { it.isNotBlank() } ?: author.domainName
@@ -383,11 +394,11 @@ internal fun QuotedPost(
                             }
                         }
                     }
-                    if (caption.isNotEmpty()) {
+                    if (caption.isNotEmpty() && !captionBelowCover) {
                         Text(
                             text = caption,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = if (isArticle) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                            color = if (isArticle) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 4,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = if (author != null) 6.dp else 0.dp),
@@ -401,7 +412,18 @@ internal fun QuotedPost(
                 author = author,
                 selfOdinId = selfOdinId,
                 onClick = openSource,
+                asArticleCover = isArticle,
             )
+            if (captionBelowCover && caption.isNotEmpty()) {
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
         }
     }
 }
@@ -415,6 +437,7 @@ private fun QuotedPostMedia(
     author: OdinId?,
     selfOdinId: OdinId? = null,
     onClick: (() -> Unit)?,
+    asArticleCover: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (payloads.isEmpty() || author == null) return
@@ -435,6 +458,25 @@ private fun QuotedPostMedia(
         }
     }
 
+    val peer = if (author == selfOdinId) null else PeerFileRef(author, globalTransitId)
+    if (asArticleCover) {
+        MomentMediaItem(
+            payload = payloads.first(),
+            fileId = fileId,
+            driveId = driveId,
+            previewThumbnail = thumb,
+            keyHeader = KeyHeader.empty(),
+            isEncrypted = false,
+            modifier = modifier.fillMaxWidth().aspectRatio(2f).clearAndSetSemantics { testTag = ArticleHeaderTag },
+            shape = RectangleShape,
+            sharedTransitionScope = null,
+            animatedVisibilityScope = null,
+            messageId = fileId,
+            peer = peer,
+        )
+        return
+    }
+
     MomentMediaGallery(
         payloads = payloads,
         fileId = fileId,
@@ -450,7 +492,7 @@ private fun QuotedPostMedia(
         messageId = fileId,
         downloadingFiles = emptySet(),
         minAspect = FeedMinMediaAspect,
-        peer = if (author == selfOdinId) null else PeerFileRef(author, globalTransitId),
+        peer = peer,
     )
 }
 
