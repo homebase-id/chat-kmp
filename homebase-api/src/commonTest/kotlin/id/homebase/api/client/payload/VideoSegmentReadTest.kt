@@ -1,19 +1,10 @@
 package id.homebase.api.client.payload
 
 import id.homebase.api.client.KeyHeader
-import id.homebase.api.client.profile.FakeFileOperationsProvider
-import id.homebase.api.client.auth.ApiCredentials
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.file.systemFileSystem
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -47,31 +38,8 @@ class VideoSegmentReadTest {
         return Video(parts.reduce(ByteArray::plus), ranges)
     }
 
-    /** A server holding [video] from its first segment's start; nothing before it is ever asked for. */
-    private suspend fun readerServing(video: Video, encrypted: Boolean = true): PayloadReader {
-        val storedFrom = video.ranges.first().first
-        val size = storedFrom + video.stored.size
-        val credentials = CredentialsManager()
-        credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "token", SecureByteArray(ByteArray(16) { 5 })))
-        val http = HttpClient(MockEngine { request ->
-            // Every ranged route takes a start and a length in its path; 0 is odin-core's "to the end".
-            val (start, length) = request.url.encodedPath.split("/").takeLast(2).map { it.toLong() }
-            check(request.headers[HttpHeaders.Range] == null) { "a segment is read by its route, not widened by a Range header" }
-            val end = if (length == 0L) size else minOf(start + length, size)
-            check(start >= storedFrom) { "read from $start, before the stored bytes at $storedFrom" }
-            val body = video.stored.copyOfRange((start - storedFrom).toInt(), (end - storedFrom).toInt())
-            respond(
-                body,
-                HttpStatusCode.PartialContent,
-                headersOf(
-                    "payloadencrypted" to listOf("$encrypted"),
-                    HttpHeaders.ContentLength to listOf("${body.size}"),
-                    HttpHeaders.ContentRange to listOf("bytes $start-${end - 1}/$size"),
-                ),
-            )
-        })
-        return payloadReaderOver(http, credentials, FakeFileOperationsProvider("$cacheDir/${Uuid.random()}"))
-    }
+    private suspend fun readerServing(video: Video, encrypted: Boolean = true) =
+        payloadReaderServing(video.stored, "$cacheDir/${Uuid.random()}", storedFrom = video.ranges.first().first, encrypted = encrypted)
 
     private val own = PayloadLocation.Own(Uuid.random(), Uuid.random())
     private val peers = PayloadLocation.Peer(PeerFileRef(OdinId("sam.dotyou.cloud"), Uuid.random()), Uuid.random())
