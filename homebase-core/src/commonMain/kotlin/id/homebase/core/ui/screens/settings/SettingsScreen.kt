@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Error
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Redeem
@@ -95,6 +96,9 @@ import id.homebase.resources.settings_apps_desc
 import id.homebase.resources.settings_account_desc
 import id.homebase.resources.settings_help
 import id.homebase.resources.settings_help_desc
+import id.homebase.resources.settings_report_problem
+import id.homebase.resources.settings_report_problem_desc
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.resources.settings_keyboard
 import id.homebase.resources.settings_keyboard_desc
 import id.homebase.resources.settings_location_desc
@@ -323,6 +327,18 @@ fun SettingsUi(
                     title = stringResource(MR.string.settings_help),
                     supportingText = stringResource(MR.string.settings_help_desc),
                     action = SettingsRowAction.Navigate(actions.onHelp),
+                )
+            }
+            item {
+                val uriHandler = getUriHandler()
+                SettingsRow(
+                    modifier = Modifier.testTag("reportProblemButton"),
+                    icon = Icons.Outlined.Flag,
+                    title = stringResource(MR.string.settings_report_problem),
+                    supportingText = stringResource(MR.string.settings_report_problem_desc),
+                    action = SettingsRowAction.External {
+                        uriHandler.openPreparedUrlInApp(null, ReportingUrlProvider.DEFAULT_REPORT_URL)
+                    },
                 )
             }
             item {

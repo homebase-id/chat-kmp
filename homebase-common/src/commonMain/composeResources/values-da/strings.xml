@@ -1298,6 +1298,8 @@
     <string name="settings_storage_desc">Caches, database og medier</string>
     <string name="settings_storage_used">%1$s brugt på denne enhed</string>
     <string name="settings_help_desc">Logs og diagnostik</string>
+    <string name="settings_report_problem">Rapportér et problem</string>
+    <string name="settings_report_problem_desc">Misbrug, børnesikkerhed eller andre bekymringer</string>
     <string name="settings_logout_desc">Dine data forbliver på din identitet</string>
     <string name="settings_delete_account_desc">Permanent, i din ejer konsol</string>
 
