@@ -50,4 +50,16 @@ class CommentComposerTextTest {
         val typed = TextFieldValue("hi @Frodo.example.com there", selection = TextRange(3))
         assertEquals(typed, typed.withMention(OdinId("frodo.example.com")))
     }
+
+    @Test
+    fun withoutPrefixTakesTheMentionBackOutAndKeepsWhatWasTypedAfterIt() {
+        val value = TextFieldValue("@frodo.example.com nice").withoutPrefix("@frodo.example.com ")
+        assertEquals(TextFieldValue("nice", selection = TextRange(4)), value)
+    }
+
+    @Test
+    fun withoutPrefixLeavesTheTextAloneWhenTheUserEditedTheMention() {
+        val typed = TextFieldValue("@frodo nice", selection = TextRange(2))
+        assertEquals(typed, typed.withoutPrefix("@frodo.example.com "))
+    }
 }

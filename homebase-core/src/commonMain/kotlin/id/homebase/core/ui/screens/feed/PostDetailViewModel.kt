@@ -289,7 +289,9 @@ class PostDetailViewModel(
         viewModelScope.launch {
             try {
                 commentsService.removeComment(comment.id)
-                if (_replyingTo.value?.id == comment.id) _replyingTo.value = null
+                if (_replyingTo.value?.let { it.id == comment.id || it.threadRootId == comment.id } == true) {
+                    _replyingTo.value = null
+                }
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "deleteComment failed: ${e.message}" }
                 _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))

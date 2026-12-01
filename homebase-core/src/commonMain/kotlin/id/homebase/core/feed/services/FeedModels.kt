@@ -132,7 +132,7 @@ val PostCommentItem.threadRootId: Uuid get() = replyToId ?: id
 
 // The web nests a reply under the comment whose globalTransitId it references; null when the root isn't loaded.
 fun PostCommentItem.threadRootIn(comments: List<PostCommentItem>): PostCommentItem? =
-    comments.firstOrNull { it.id == threadRootId }
+    if (replyToId == null) this else comments.firstOrNull { it.id == replyToId }
 
 // Returns null only when the file carries neither a uniqueId nor a globalTransitId. A failed [PostContent]
 // parse yields a best-effort item rather than dropping the post entirely.

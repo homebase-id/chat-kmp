@@ -148,8 +148,17 @@ fun CommentComposer(
         }
     }
 
+    // Taken back out when the reply target changes or is cancelled, so it never mentions the wrong person.
+    var prefilledMention by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(replyMention) {
-        replyMention?.let { field = field.withMention(it) }
+        prefilledMention?.let { field = field.withoutPrefix(it) }
+        prefilledMention = null
+        val mention = replyMention ?: return@LaunchedEffect
+        val mentioned = field.withMention(mention)
+        if (mentioned != field) {
+            field = mentioned
+            prefilledMention = "@${mention.domainName} "
+        }
     }
 
     val stickers by stickerStream.stickers.collectAsStateWithLifecycle()
@@ -425,6 +434,12 @@ internal fun TextFieldValue.withMention(odinId: OdinId): TextFieldValue {
     if (mentionsIdentity(text, odinId.domainName)) return this
     val prefilled = "@${odinId.domainName} $text"
     return TextFieldValue(prefilled, selection = TextRange(prefilled.length))
+}
+
+internal fun TextFieldValue.withoutPrefix(prefix: String): TextFieldValue {
+    if (!text.startsWith(prefix)) return this
+    val rest = text.removePrefix(prefix)
+    return TextFieldValue(rest, selection = TextRange(rest.length))
 }
 
 internal fun TextFieldValue.backspace(): TextFieldValue {

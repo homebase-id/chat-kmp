@@ -77,7 +77,8 @@ fun LazyListScope.commentThreadItems(
             displayName = displayNameFor(author),
             isReply = isReply,
             isMine = mine,
-            canReply = canReply,
+            // An orphan's root isn't loaded, so an answer to it couldn't be filed under that root.
+            canReply = canReply && (isReply || comment.replyToId == null),
             canReact = permission?.allowsEmoji ?: true,
             isEditing = state.editingId == comment.id,
             onToggleReaction = { emoji -> onToggleCommentReaction(comment, emoji) },
