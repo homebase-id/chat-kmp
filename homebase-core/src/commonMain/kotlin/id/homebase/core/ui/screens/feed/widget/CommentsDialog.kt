@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
@@ -73,6 +74,7 @@ internal fun CommentsDialog(
     ) {
         SnackbarAboveInput(snackbarHostState) {
             PostDetailBody(
+                inDialog = true,
                 uiState = uiState,
                 channels = channels,
                 listState = listState,
@@ -144,7 +146,7 @@ internal fun FeedDialogSurface(title: String, onDismiss: () -> Unit, content: @C
         Column {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
+                modifier = Modifier.heightIn(min = 64.dp).padding(start = 24.dp, end = 12.dp),
             ) {
                 Text(
                     text = title,

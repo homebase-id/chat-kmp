@@ -23,6 +23,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.onNodeWithText
+import id.homebase.core.ui.screens.feed.widget.FeedDialog
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import kotlin.math.abs
@@ -278,8 +280,9 @@ class FeedWideLayoutScreenshotTest {
     }
 
     @Composable
-    private fun Thread() {
+    private fun Thread(inDialog: Boolean = false) {
         PostDetailBody(
+            inDialog = inDialog,
             uiState = PostDetailUiState(
                 post = posts[1],
                 comments = thread,
@@ -316,7 +319,7 @@ class FeedWideLayoutScreenshotTest {
                         PolishedFeed(wide = true, people = people, channels = emptyList())
                         // The Dialog's own window isn't in the captured scene, so its scrim and surface are drawn here.
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
-                            FeedDialogSurface(title = "Frodo Baggins's post", onDismiss = {}) { Thread() }
+                            FeedDialogSurface(title = "Frodo Baggins's post", onDismiss = {}) { Thread(inDialog = true) }
                         }
                     } else {
                         Surface { Thread() }
@@ -342,6 +345,11 @@ class FeedWideLayoutScreenshotTest {
         onAllNodesWithText("Always, Mr. Frodo.")[0].performMouseInput { moveTo(center) }
         waitForIdle()
         onAllNodesWithContentDescription("More actions").assertCountEquals(before + 1)
+        if (wide) {
+            // The 680dp dialog sits at 300; title, post and thread share its 24dp line (avatar 32 + gap 12).
+            assertEquals(324f, onNodeWithText("Frodo Baggins's post").fetchSemanticsNode().boundsInWindow.left)
+            assertEquals(368f, text.fetchSemanticsNode().boundsInWindow.left)
+        }
         // The post itself heads the thread.
         onAllNodesWithText(posts[1].caption, substring = true).assertCountEquals(if (wide) 2 else 1)
         save(name)
@@ -431,6 +439,25 @@ class FeedWideLayoutScreenshotTest {
             item.top - buttonBounds.bottom in 0f..24f && item.right > buttonBounds.left,
             "menu item $item, button $buttonBounds",
         )
+    }
+
+    @Test
+    fun feedDialogIsCentredWithItsHeaderOnM3Spacing() = runDesktopComposeUiTest(1280, 800) {
+        setContent {
+            HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+                FeedDialog(title = "Frodo Baggins's post", onDismiss = {}) { Text(FirstComment) }
+            }
+        }
+        waitForIdle()
+        val title = onNodeWithText("Frodo Baggins's post").fetchSemanticsNode().boundsInWindow
+        val close = onNodeWithContentDescription("Close").fetchSemanticsNode().boundsInWindow
+        // 680dp wide in a 1280dp window: 300dp either side.
+        assertEquals(324f, title.left)
+        // 12dp padding plus the 48dp touch target around the 40dp button.
+        assertEquals(1280f - 300f - 16f, close.right)
+        // The close button is centred in the header, which the 1dp divider follows.
+        val headerTop = close.center.y - 32f
+        assertEquals(64f + 1f, onNodeWithText(FirstComment).fetchSemanticsNode().boundsInWindow.top - headerTop)
     }
 
     @Test fun commentsDialogLight() = commentsShot("comments-dialog-1280-light", 1280, wide = true, dark = false)

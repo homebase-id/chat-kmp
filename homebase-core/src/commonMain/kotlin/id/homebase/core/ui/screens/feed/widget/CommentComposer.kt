@@ -72,6 +72,7 @@ import id.homebase.chat.services.sticker.StickerStream
 import id.homebase.chat.widget.StickerTray
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.IdentityAvatar
+import id.homebase.core.util.supportsHoverActions
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.files.materializeForUpload
 import id.homebase.core.ui.assets.HomebaseIcons
@@ -219,7 +220,8 @@ fun CommentComposer(
     val replyBanner = updateTransition(replyingToName, label = "reply-banner")
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth()) {
+        // A phone pattern: Instagram and Facebook on the web keep only the field's emoji button.
+        if (!remember { supportsHoverActions() }) Row(modifier = Modifier.fillMaxWidth()) {
             CommentQuickEmojis.forEach { emoji ->
                 Box(
                     contentAlignment = Alignment.Center,

@@ -284,6 +284,7 @@ internal fun PostDetailBody(
     // Null shows an article as its card, as the feed does.
     articlePage: (@Composable (FeedPostItem) -> Unit)? = null,
     onPostClick: () -> Unit = {},
+    inDialog: Boolean = false,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -326,7 +327,8 @@ internal fun PostDetailBody(
 
                 // Full width so the wheel scrolls over the margins too; the content keeps the feed's column.
                 else -> BoxWithConstraints {
-                    val side = ((maxWidth - FeedContentMaxWidth) / 2).coerceAtLeast(0.dp)
+                    // In the dialog the card's own 16dp puts the post and thread on the header's 24dp line.
+                    val side = if (inDialog) 8.dp else ((maxWidth - FeedContentMaxWidth) / 2).coerceAtLeast(0.dp)
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(horizontal = side),
@@ -365,7 +367,7 @@ internal fun PostDetailBody(
                                 showCommentPreview = false,
                             )
 
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = if (inDialog) 16.dp else 0.dp, vertical = 8.dp))
                         }
                         if (uiState.isLoadingComments) {
                             item(key = "skeleton") { CommentSkeletons() }
@@ -407,7 +409,12 @@ internal fun PostDetailBody(
                 modifier = Modifier.fillMaxWidth().keepSnackbarsAbove(),
             ) {
                 CommentComposer(
-                    modifier = Modifier.wrapContentWidth().widthIn(max = FeedContentMaxWidth),
+                    // The composer's own 12dp start and 8dp end put the avatar and icons on the dialog's 24dp line.
+                    modifier = if (inDialog) {
+                        Modifier.padding(start = 12.dp, end = 4.dp)
+                    } else {
+                        Modifier.wrapContentWidth().widthIn(max = FeedContentMaxWidth)
+                    },
                     onSend = actions.postComment,
                     replyingToName = uiState.replyingTo
                         ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
