@@ -8,6 +8,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,17 +36,27 @@ fun TouchPullToRefreshBox(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val guard = remember { NonTouchPullGuard() }
+    SideEffect { guard.refreshing = isRefreshing }
     Box(
         modifier
             .pointerInput(guard) {
                 awaitPointerEventScope {
+                    var pressedAt = Offset.Zero
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.first()
                         when (event.type) {
                             PointerEventType.PanStart -> guard.pullAllowed = true
                             PointerEventType.Scroll -> guard.pullAllowed = false
-                            PointerEventType.Press ->
+                            PointerEventType.Press -> {
                                 guard.pullAllowed = event.changes.any { it.pressed && it.type != PointerType.Mouse }
+                                pressedAt = change.position
+                            }
+                            // A tap sends no fling, so it has to end the pull window itself.
+                            PointerEventType.Release ->
+                                if ((change.position - pressedAt).getDistance() < viewConfiguration.touchSlop) {
+                                    guard.pullAllowed = false
+                                }
                         }
                     }
                 }
@@ -65,10 +76,15 @@ fun TouchPullToRefreshBox(
 
 private class NonTouchPullGuard : NestedScrollConnection {
     var pullAllowed = false
+    var refreshing = false
 
+    // While refreshing M3 consumes nothing, so the leftover belongs to the parents.
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (!pullAllowed && source == NestedScrollSource.UserInput && available.y > 0f) Offset(0f, available.y)
-        else Offset.Zero
+        if (!pullAllowed && !refreshing && source == NestedScrollSource.UserInput && available.y > 0f) {
+            Offset(0f, available.y)
+        } else {
+            Offset.Zero
+        }
 
     // Not on Release or PanEnd: the drag's queued deltas land after those, and the fling comes after the deltas.
     override suspend fun onPreFling(available: Velocity): Velocity {

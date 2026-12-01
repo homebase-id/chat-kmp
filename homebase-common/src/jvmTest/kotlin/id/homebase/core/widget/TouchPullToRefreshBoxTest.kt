@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -83,6 +84,15 @@ class TouchPullToRefreshBoxTest {
     @Test
     fun pageUpIntoTheTopLeavesTheIndicatorHidden() = runComposeUiTest {
         setList(firstItem = 1)
+        onNodeWithTag("row1").requestFocus()
+        onNodeWithTag("row1").performKeyInput { pressKey(Key.PageUp) }
+        assertSettledAtTheTopWithoutAPull()
+    }
+
+    @Test
+    fun pageUpAfterATouchTapLeavesTheIndicatorHidden() = runComposeUiTest {
+        setList(firstItem = 1)
+        onNodeWithTag("row1").performTouchInput { click() }
         onNodeWithTag("row1").requestFocus()
         onNodeWithTag("row1").performKeyInput { pressKey(Key.PageUp) }
         assertSettledAtTheTopWithoutAPull()
