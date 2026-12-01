@@ -57,6 +57,7 @@ import id.homebase.core.ui.screens.feed.widget.CommentComposer
 import id.homebase.core.ui.screens.feed.widget.ComposerFocusRequest
 import id.homebase.core.ui.screens.feed.widget.commentThreadItems
 import id.homebase.core.ui.screens.feed.widget.rememberCommentThreadState
+import id.homebase.core.ui.screens.feed.widget.threadOf
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
 import id.homebase.core.ui.screens.feed.widget.PostCard
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
@@ -105,6 +106,7 @@ fun PostDetailScreen(
     // a state remembered inside it would come back scrolled to the top.
     val postListState = rememberLazyListState()
     val threadState = rememberCommentThreadState()
+    val thread = remember(uiState.comments) { threadOf(uiState.comments) }
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
     val composerFocus = remember { ComposerFocusRequest() }
 
@@ -319,7 +321,7 @@ fun PostDetailScreen(
                                     }
                                     // Existing comments always render — reactAccess governs writing, not reading.
                                     commentThreadItems(
-                                        comments = uiState.comments,
+                                        thread = thread,
                                         state = threadState,
                                         displayNameFor = displayNameFor,
                                         isMine = { it.isAuthoredBy(uiState.selfOdinId) },

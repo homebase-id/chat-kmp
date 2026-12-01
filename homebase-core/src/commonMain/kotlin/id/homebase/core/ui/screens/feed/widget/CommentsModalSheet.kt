@@ -2,13 +2,13 @@ package id.homebase.core.ui.screens.feed.widget
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -104,6 +104,7 @@ fun CommentsModalSheet(
         val keyboardController = LocalSoftwareKeyboardController.current
         val commentsListState = rememberLazyListState()
         val threadState = rememberCommentThreadState()
+        val thread = remember(uiState.comments) { threadOf(uiState.comments) }
 
         // The sheet going away must take the keyboard with it. Covers every dismissal path (swipe, scrim, back, nav).
         DisposableEffect(Unit) {
@@ -153,7 +154,7 @@ fun CommentsModalSheet(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         commentThreadItems(
-                            comments = uiState.comments,
+                            thread = thread,
                             state = threadState,
                             displayNameFor = displayNameFor,
                             isMine = { it.isAuthoredBy(uiState.selfOdinId) },

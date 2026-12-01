@@ -55,7 +55,7 @@ internal fun threadOf(comments: List<PostCommentItem>): List<Pair<PostCommentIte
 
 // [canReply] is the composer's own gate, so Reply never opens a reply with nowhere to write it.
 fun LazyListScope.commentThreadItems(
-    comments: List<PostCommentItem>,
+    thread: List<Pair<PostCommentItem, List<PostCommentItem>>>,
     state: CommentThreadState,
     displayNameFor: (OdinId?) -> String,
     isMine: (PostCommentItem) -> Boolean,
@@ -97,7 +97,7 @@ fun LazyListScope.commentThreadItems(
     }
 
     // String keys: a Uuid isn't Bundle-saveable, which LazyColumn requires of keys on Android.
-    threadOf(comments).forEach { (comment, replies) ->
+    thread.forEach { (comment, replies) ->
         item(key = comment.id.toString()) { row(comment, false) }
         if (replies.isEmpty()) return@forEach
         val expanded = comment.id in state.expanded
@@ -124,8 +124,7 @@ private fun RepliesToggle(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 60.dp)
-            .heightIn(min = 40.dp),
+            .padding(start = 60.dp),
     ) {
         HorizontalDivider(
             modifier = Modifier.width(24.dp),
