@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import id.homebase.chat.widget.video.playsMotionClips
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +96,9 @@ import id.homebase.core.image.forGridTile
 import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 import id.homebase.photobase.gallery.GalleryLayout
 import id.homebase.photobase.gallery.PhotoGalleryItem
+import id.homebase.photobase.info.InfoButton
+import id.homebase.photobase.info.LiveButton
+import id.homebase.photobase.info.PhotoInfoSheet
 import id.homebase.core.util.formatMomentDate
 import id.homebase.resources.MR
 import kotlinx.datetime.LocalDate
@@ -286,6 +290,28 @@ fun PhotoGalleryScreen(
             )
         }
     }
+    var infoOn by remember { mutableStateOf<PhotoGalleryItem?>(null) }
+    var motionReplay by remember { mutableIntStateOf(0) }
+    // The sheet goes with its photo, or it opens again over the next one viewed.
+    LaunchedEffect(uiState.openedFileId) { infoOn = null }
+    val source = viewModel.photoInfo
+    // The gallery's newest copy, kept once seen, so the sheet follows a sync of its own edits wherever the photo goes.
+    val newest by remember(infoOn?.fileId) {
+        derivedStateOf { infoOn?.let { shown -> loaded.value.values.firstNotNullOfOrNull { day -> day.firstOrNull { it.fileId == shown.fileId } } } }
+    }
+    LaunchedEffect(newest) { newest?.let { infoOn = it } }
+    val item = infoOn
+    if (item != null && source != null && uiState.openedFileId != null) {
+        val albums by viewModel.albums.collectAsStateWithLifecycle()
+        PhotoInfoSheet(
+            item = item,
+            source = source,
+            albums = remember(albums, item) { albums.orEmpty().filter { it.id in item.tags }.map { it.name } },
+            backedUp = gallery != PhotoGallery.Bin,
+            editable = gallery != PhotoGallery.Bin,
+            onDismiss = { infoOn = null },
+        )
+    }
     // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
     val fadeSpec = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
     Box(Modifier.fillMaxSize()) {
@@ -300,6 +326,9 @@ fun PhotoGalleryScreen(
                         uiState.openedFileId, layout, loaded.value, onAction, moveToBin,
                         // A heart waits for the one before it, so a second tap can't send the same again.
                         heart = if (gallery == PhotoGallery.Bin) null else !uiState.busy,
+                        onInfo = { item: PhotoGalleryItem -> infoOn = item }.takeIf { source != null },
+                        motionReplay = motionReplay,
+                        onReplay = { motionReplay += 1 },
                         onUnreadPage = { memory.returnToSlot = it },
                         sharedTransitionScope = this@SharedTransitionLayout,
                         animatedVisibilityScope = this@AnimatedContent,
@@ -338,6 +367,9 @@ internal fun GalleryViewer(
     onMoveToBin: ((Uuid) -> Unit)?,
     /** Whether the heart is enabled; null shows none. */
     heart: Boolean?,
+    onInfo: ((PhotoGalleryItem) -> Unit)?,
+    motionReplay: Int,
+    onReplay: () -> Unit,
     onUnreadPage: (Pair<Int, Int>?) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
@@ -412,6 +444,8 @@ internal fun GalleryViewer(
                 onDelete = onMoveToBin,
                 extraActions = {
                     if (heart != null) FavoriteButton(item.favorite, enabled = heart) { onAction(PhotoGalleryUiAction.SetFavorite(!item.favorite, item.fileId)) }
+                    if (item.motion != null && playsMotionClips) LiveButton(onReplay)
+                    if (onInfo != null) InfoButton { onInfo(item) }
                 },
                 onDismiss = close,
                 sharedTransitionScope = null,
@@ -419,6 +453,7 @@ internal fun GalleryViewer(
                 showUIState = showUI,
                 // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
                 isFocused = settled && !animatedVisibilityScope.transition.isRunning,
+                motionReplay = if (settled) motionReplay else 0,
             )
             // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
             // The open video caches itself as it plays; preloading it too would download it twice.
