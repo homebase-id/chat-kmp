@@ -124,6 +124,8 @@ fun FeedTimelineScreen(
     val scope = rememberCoroutineScope()
     // null == comments sheet closed.
     var commentsPostId by remember { mutableStateOf<Uuid?>(null) }
+    // Set by the comment button, cleared once the dialog has scrolled to the thread.
+    var commentsAtThread by remember { mutableStateOf(false) }
     // Kept past dismissal: posting a comment is fire-and-forget on a VM that outlives the sheet, so a rejection
     // can land with the sheet already gone and its own collector dead.
     var lastCommentsPostId by remember { mutableStateOf<Uuid?>(null) }
@@ -302,9 +304,10 @@ fun FeedTimelineScreen(
                         onRefresh = viewModel::refresh,
                         onLoadMore = viewModel::loadMore,
                         onPostClick = viewModel::onPostClick,
-                        onOpenComments = {
-                            commentsPostId = it
-                            lastCommentsPostId = it
+                        onOpenComments = { id, atThread ->
+                            commentsPostId = id
+                            lastCommentsPostId = id
+                            commentsAtThread = atThread
                         },
                         onOpenMedia = { post, index, title ->
                             feedMediaOverlay(post, index, title)?.let { overlay = it }
@@ -352,6 +355,8 @@ fun FeedTimelineScreen(
                         commentsPostId = null
                         viewModel.onPostClick(pid)
                     },
+                    openAtThread = commentsAtThread,
+                    onOpenedAtThread = { commentsAtThread = false },
                 )
             } else {
                 CommentsModalSheet(
@@ -413,7 +418,7 @@ internal fun FeedTimelineList(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onPostClick: (Uuid) -> Unit,
-    onOpenComments: (Uuid) -> Unit,
+    onOpenComments: (Uuid, atThread: Boolean) -> Unit,
     onOpenMedia: (post: FeedPostItem, index: Int, title: String) -> Unit,
     onShowReactors: (FeedPostItem) -> Unit,
     onToggleReaction: (post: FeedPostItem, emoji: String) -> Unit,
@@ -470,9 +475,9 @@ internal fun FeedTimelineList(
                     isPublic = isPublicChannel(post.channelId),
                     onToggleReaction = { emoji -> onToggleReaction(post, emoji) },
                     onRepost = if (!post.isEncrypted) ({ onRepost(post) }) else null,
-                    onOpenComments = { onOpenComments(post.id) },
+                    onOpenComments = { onOpenComments(post.id, true) },
                     onShowReactors = { if (isArticle) onPostClick(post.id) else onShowReactors(post) },
-                    onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id) },
+                    onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id, false) },
                     onMediaClick = { index ->
                         if (isArticle) onPostClick(post.id)
                         else onOpenMedia(post, index, displayName)

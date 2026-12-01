@@ -40,10 +40,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
@@ -87,6 +90,7 @@ import id.homebase.resources.feed_post_detail_more_actions
 import id.homebase.resources.feed_post_detail_not_found
 import id.homebase.resources.feed_post_detail_title
 import id.homebase.resources.menu_back
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -285,6 +289,9 @@ internal fun PostDetailBody(
     articlePage: (@Composable (FeedPostItem) -> Unit)? = null,
     onPostClick: () -> Unit = {},
     inDialog: Boolean = false,
+    // Opened from the comment button: start at the thread once, then report it done.
+    openAtThread: Boolean = false,
+    onOpenedAtThread: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -332,6 +339,20 @@ internal fun PostDetailBody(
                     val textInset = if (inDialog) 24.dp else 16.dp
                     // Comment rows carry their own 16dp start; their end buttons, their own glyph padding.
                     val threadInset = textInset - 16.dp
+                    if (openAtThread) {
+                        val state by rememberUpdatedState(uiState)
+                        val density = LocalDensity.current
+                        LaunchedEffect(Unit) {
+                            snapshotFlow { state.isLoadingComments }.first { !it }
+                            // Only if the reader hasn't scrolled while the thread loaded.
+                            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                                // The action row and divider stay just above the thread.
+                                listState.scrollToItem(1, -with(density) { 72.dp.roundToPx() })
+                            }
+                            if (state.comments.isEmpty() && canComment) composerFocus.request()
+                            onOpenedAtThread()
+                        }
+                    }
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(horizontal = side),

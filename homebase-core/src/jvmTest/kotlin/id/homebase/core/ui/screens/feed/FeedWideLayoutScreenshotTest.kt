@@ -223,7 +223,7 @@ class FeedWideLayoutScreenshotTest {
                         onRefresh = {},
                         onLoadMore = {},
                         onPostClick = {},
-                        onOpenComments = {},
+                        onOpenComments = { _, _ -> },
                         onOpenMedia = { _, _, _ -> },
                         onShowReactors = {},
                         onToggleReaction = { _, _ -> },
@@ -280,11 +280,12 @@ class FeedWideLayoutScreenshotTest {
     }
 
     @Composable
-    private fun Thread(inDialog: Boolean = false) {
+    private fun Thread(inDialog: Boolean = false, post: FeedPostItem = posts[1], openAtThread: Boolean = false) {
         PostDetailBody(
             inDialog = inDialog,
+            openAtThread = openAtThread,
             uiState = PostDetailUiState(
-                post = posts[1],
+                post = post,
                 comments = thread,
                 selfOdinId = OdinId("frodo.baggins.demo.rocks"),
                 // The composer needs the sticker and file services; this test is about the rows.
@@ -459,6 +460,33 @@ class FeedWideLayoutScreenshotTest {
         // The close button is centred in the header, which the 1dp divider follows.
         val headerTop = close.center.y - 32f
         assertEquals(64f + 1f, onNodeWithText(FirstComment).fetchSemanticsNode().boundsInWindow.top - headerTop)
+    }
+
+    // A photo post's card fills a 600dp dialog, so its thread starts below the fold.
+    private fun tallPostDialog(openAtThread: Boolean, check: ComposeUiTest.() -> Unit) = runDesktopComposeUiTest(1280, 600) {
+        setContent {
+            HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+                Surface { Thread(inDialog = true, post = posts[0], openAtThread = openAtThread) }
+            }
+        }
+        waitForIdle()
+        check()
+    }
+
+    @Test
+    fun theCommentButtonOpensTheDialogAtTheThread() = tallPostDialog(openAtThread = true) {
+        val placed = onAllNodesWithText(FirstComment, useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.boundsInWindow }.filterNot { it.isEmpty }
+        assertTrue(placed.any { it.top >= 0f && it.bottom <= 600f }, "first comment at $placed")
+    }
+
+    @Test
+    fun thePostBodyOpensTheDialogAtTheTop() = tallPostDialog(openAtThread = false) {
+        onAllNodesWithText(posts[0].caption, substring = true).assertCountEquals(1)
+        // Lazy rows past the fold may be composed but not placed.
+        onAllNodesWithText(FirstComment, useUnmergedTree = true).fetchSemanticsNodes().forEach {
+            assertTrue(it.boundsInWindow.top >= 600f || it.boundsInWindow.isEmpty, "first comment above the fold at ${it.boundsInWindow}")
+        }
     }
 
     @Test fun commentsDialogLight() = commentsShot("comments-dialog-1280-light", 1280, wide = true, dark = false)

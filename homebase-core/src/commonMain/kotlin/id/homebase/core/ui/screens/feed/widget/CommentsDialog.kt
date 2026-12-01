@@ -62,6 +62,8 @@ internal fun CommentsDialog(
     onAuthorClick: (OdinId) -> Unit,
     onMediaClick: (post: FeedPostItem, index: Int, title: String) -> Unit,
     onOpenArticle: () -> Unit,
+    openAtThread: Boolean,
+    onOpenedAtThread: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val composerFocus = remember { ComposerFocusRequest() }
@@ -75,6 +77,8 @@ internal fun CommentsDialog(
         SnackbarAboveInput(snackbarHostState) {
             PostDetailBody(
                 inDialog = true,
+                openAtThread = openAtThread,
+                onOpenedAtThread = onOpenedAtThread,
                 uiState = uiState,
                 channels = channels,
                 listState = listState,
