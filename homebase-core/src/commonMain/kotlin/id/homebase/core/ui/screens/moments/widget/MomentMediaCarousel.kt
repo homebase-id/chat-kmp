@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
@@ -192,7 +193,9 @@ fun MomentMediaCarousel(
                 val maxHeight = feedMediaMaxHeight()
                 // Media-viewer black, not a theme role, so the letterbox reads as part of the media block.
                 modifier.fillMaxWidth().background(Color.Black).layout { measurable, constraints ->
-                    val height = minOf((constraints.maxWidth / aspect).roundToInt(), maxHeight.roundToPx())
+                    val height = constraints.constrainHeight(
+                        minOf((constraints.maxWidth / aspect).roundToInt(), maxHeight.roundToPx()),
+                    )
                     val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
                     layout(constraints.maxWidth, height) { placeable.place(0, 0) }
                 }
@@ -247,7 +250,7 @@ fun MomentMediaCarousel(
                     // suppress native player controls so horizontal swipes
                     // reach the carousel pager cleanly.
                     tapMode = MomentVideoTapMode.ButtonOnly,
-                    fitToContent = fitToContent,
+                    fitToContent = fitToContent || minAspect != null,
                 )
             } else {
                 MomentMediaItem(

@@ -25,7 +25,7 @@ import id.homebase.api.client.payload.PeerFileRef
 import kotlin.uuid.Uuid
 
 // Sizing is aspect-ratio driven so the gallery fills the parent's width, unlike the chat version which clamps
-// to a fixed bubble size. 2+ payloads become an Instagram-style carousel locked to the first payload's aspect.
+// to a fixed bubble size. 2+ payloads become an Instagram-style carousel.
 // Default `shape` is RectangleShape — the parent is expected to clip its own outer corners.
 @Composable
 fun MomentMediaGallery(
@@ -56,7 +56,8 @@ fun MomentMediaGallery(
     onVideoTap: ((PayloadDescriptor) -> Unit)? = null,
     // Set while the host card is shrunk for the comments sheet.
     fitToContent: Boolean = false,
-    // Null = no floor; the feed passes FeedMinMediaAspect to clamp very tall portraits.
+    // Null = Moments. The feed passes FeedMinMediaAspect: very tall portraits are clamped, the carousel takes the first
+    // item's frame in black, and photos get no inline zoom.
     minAspect: Float? = null,
     // A followed post's media is read from the author's drive; no default, so no caller can drop it.
     peer: PeerFileRef?,

@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -97,7 +98,7 @@ class FeedCarouselPointerTest {
     private var opens = 0
     private var likes = 0
 
-    private fun ComposeUiTest.showFeed(): LazyListState {
+    private fun ComposeUiTest.showFeed(items: List<PayloadDescriptor> = payloads): LazyListState {
         lateinit var listState: LazyListState
         setContent {
             HomebaseTheme {
@@ -106,7 +107,7 @@ class FeedCarouselPointerTest {
                     LazyColumn(state = listState) {
                         item {
                             MomentMediaGallery(
-                                payloads = payloads,
+                                payloads = items,
                                 fileId = Uuid.random(),
                                 driveId = Uuid.random(),
                                 keyHeader = KeyHeader.empty(),
@@ -180,6 +181,16 @@ class FeedCarouselPointerTest {
         waitForIdle()
         onAllNodesWithContentDescription(Next).assertCountEquals(1)
         onAllNodesWithContentDescription(Previous).assertCountEquals(1)
+    }
+
+    @Test
+    fun theFeedFrameFollowsTheFirstItem() = runDesktopComposeUiTest {
+        showFeed(
+            listOf(1600 to 900, 900 to 1200).mapIndexed { i, (w, h) ->
+                PayloadDescriptor(key = "pst_mdi$i", contentType = "image/jpeg", previewThumbnail = ThumbnailDescriptor(w, h, "image/png"))
+            },
+        )
+        onNodeWithTag(Carousel).assertHeightIsEqualTo(225.dp)
     }
 
     private companion object {
