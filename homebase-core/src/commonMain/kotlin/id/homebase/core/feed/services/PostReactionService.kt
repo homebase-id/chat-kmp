@@ -211,7 +211,7 @@ data class PostReactionSummary(
 )
 
 // The header preview is server-maintained and kept in step by the author's distribution even on a followed
-// post — unlike listReactors, which only sees our own identity's rows.
+// post; a listReactors read is capped at one page.
 fun ReactionSummary?.emojiCounts(): Map<String, Int> {
     val entries = this?.reactions?.values ?: return emptyMap()
     val counts = mutableMapOf<String, Int>()

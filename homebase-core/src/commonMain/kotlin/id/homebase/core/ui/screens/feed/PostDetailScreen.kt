@@ -357,7 +357,6 @@ fun PostDetailScreen(
             }
         }
 
-        // The detail screen has no contact-lookup dependency, so names fall back to the reactor's domain.
         uiState.reactorsSheet?.let { reactors ->
             ReactionsBottomSheet(
                 reactions = reactors,
