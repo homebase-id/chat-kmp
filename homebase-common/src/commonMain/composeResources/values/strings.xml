@@ -1730,7 +1730,6 @@
     <string name="settings_storage_desc">Caches, database and media</string>
     <string name="settings_storage_used">%1$s used on this device</string>
     <string name="settings_help_desc">Logs and diagnostics</string>
-    <string name="settings_report_problem">Report a problem</string>
     <string name="settings_report_problem_desc">Abuse, child safety or other concerns</string>
     <string name="settings_logout_desc">Your data stays on your identity</string>
     <string name="settings_delete_account_desc">Permanent, in your owner console</string>

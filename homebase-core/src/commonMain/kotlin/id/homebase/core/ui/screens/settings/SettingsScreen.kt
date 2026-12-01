@@ -96,9 +96,8 @@ import id.homebase.resources.settings_apps_desc
 import id.homebase.resources.settings_account_desc
 import id.homebase.resources.settings_help
 import id.homebase.resources.settings_help_desc
-import id.homebase.resources.settings_report_problem
+import id.homebase.resources.call_report_problem
 import id.homebase.resources.settings_report_problem_desc
-import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.resources.settings_keyboard
 import id.homebase.resources.settings_keyboard_desc
 import id.homebase.resources.settings_location_desc
@@ -152,6 +151,11 @@ fun SettingsScreen(
             is SettingsUiEvent.OpenUrl -> {
                 viewModel.eventConsumed()
                 uriHandler.openUrl(event.url)
+            }
+
+            is SettingsUiEvent.OpenUrlInApp -> {
+                viewModel.eventConsumed()
+                uriHandler.openPreparedUrlInApp(null, event.url)
             }
 
             SettingsUiEvent.NavigateToProfileEdit -> {
@@ -329,18 +333,17 @@ fun SettingsUi(
                     action = SettingsRowAction.Navigate(actions.onHelp),
                 )
             }
+
             item {
-                val uriHandler = getUriHandler()
                 SettingsRow(
                     modifier = Modifier.testTag("reportProblemButton"),
                     icon = Icons.Outlined.Flag,
-                    title = stringResource(MR.string.settings_report_problem),
+                    title = stringResource(MR.string.call_report_problem),
                     supportingText = stringResource(MR.string.settings_report_problem_desc),
-                    action = SettingsRowAction.External {
-                        uriHandler.openPreparedUrlInApp(null, ReportingUrlProvider.DEFAULT_REPORT_URL)
-                    },
+                    action = SettingsRowAction.External { onAction(SettingsUiAction.ReportProblemClicked) },
                 )
             }
+
             item {
                 Text(
                     text = stringResource(MR.string.app_version, uiState.appVersion),

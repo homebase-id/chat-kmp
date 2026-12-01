@@ -5,6 +5,7 @@ import id.homebase.core.photobase.PhotobasePreferences
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.OwnerSessionRepository
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.api.client.cache.CacheStats
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.contacts.ContactInfoGateway
@@ -147,6 +148,9 @@ class SettingsViewModel(
                     sendEvent(SettingsUiEvent.OpenUrl("https://${it.odinId.domainName}/owner/security"))
                 }
             }
+
+            SettingsUiAction.ReportProblemClicked ->
+                sendEvent(SettingsUiEvent.OpenUrlInApp(ReportingUrlProvider.DEFAULT_REPORT_URL))
 
             SettingsUiAction.DeleteAccount -> {
                 _uiState.update { it.copy(uiDialog = SettingsUiDialog.DeleteAccount) }
