@@ -1,13 +1,21 @@
 package id.homebase.core.feed
 
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.core.feed.services.EmbeddedPost
+import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostContent
 import id.homebase.core.feed.services.PostType
+import id.homebase.core.feed.services.ReactAccess
+import id.homebase.core.feed.services.toEmbeddedPostJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 // With `ignoreUnknownKeys` a misnamed field parses silently to null and blanks the quote card
 // instead of failing loudly, so these pin the exact web wire keys.
@@ -93,6 +101,69 @@ class EmbeddedPostSerializationTest {
         assertTrue(embedded.permalink!!.startsWith("https://frodo.dotyou.cloud/posts/"))
         assertEquals(listOf("pst_mdi_00", "pst_mdi_01"), embedded.payloads?.map { it.key })
         assertNotNull(embedded.previewThumbnail, "preview thumbnail object dropped")
+    }
+
+    // dotyoucore-js spreads the whole article content into the embed, so its abstract rides along.
+    @Test
+    fun webArticleRepostKeepsTheAbstract() {
+        val wire = """
+            {
+              "type": "Tweet",
+              "caption": "",
+              "channelId": "20d1b3c8-0000-4000-8000-0000000000aa",
+              "embeddedPost": {
+                "type": "Article",
+                "caption": "How the online Journal MCP works",
+                "abstract": "A tour of the server that lets an assistant read and write your notes.",
+                "authorOdinId": "frodo.dotyou.cloud"
+              }
+            }
+        """.trimIndent()
+
+        val embedded = assertNotNull(OdinSystemSerializer.deserialize<PostContent>(wire).embeddedPost)
+        val reencoded = OdinSystemSerializer.json.encodeToJsonElement(EmbeddedPost.serializer(), embedded).jsonObject
+
+        assertEquals(
+            "A tour of the server that lets an assistant read and write your notes.",
+            reencoded["abstract"]?.jsonPrimitive?.content,
+        )
+    }
+
+    @Test
+    fun repostingAnArticleCarriesItsSummary() {
+        val article = FeedPostItem(
+            id = Uuid.random(),
+            fileId = Uuid.random(),
+            globalTransitId = null,
+            driveId = Uuid.random(),
+            keyHeader = KeyHeader.empty(),
+            payloads = emptyList(),
+            caption = "How the online Journal MCP works",
+            type = PostType.Article,
+            channelId = Uuid.random().toString(),
+            slug = "journal-mcp",
+            reactAccess = ReactAccess.All,
+            embeddedPost = null,
+            userDateMs = 1_718_000_000_000L,
+            createdMs = 0,
+            previewThumbnail = null,
+            reactionPreview = null,
+            senderOdinId = null,
+            originalAuthor = OdinId("frodo.dotyou.cloud"),
+            versionTag = null,
+            ownReactions = emptyList(),
+            commentCount = 0,
+            isEncrypted = false,
+            acl = null,
+            articleSummary = "A tour of the server that lets an assistant read and write your notes.",
+        )
+
+        val embed = OdinSystemSerializer.json.parseToJsonElement(article.toEmbeddedPostJson()).jsonObject
+
+        assertEquals(
+            "A tour of the server that lets an assistant read and write your notes.",
+            embed["abstract"]?.jsonPrimitive?.content,
+        )
     }
 
     @Test
