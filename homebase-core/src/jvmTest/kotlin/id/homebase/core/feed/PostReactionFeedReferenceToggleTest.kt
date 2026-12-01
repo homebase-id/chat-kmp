@@ -147,7 +147,6 @@ class PostReactionFeedReferenceToggleTest {
         )
     }
 
-    // A comment on a followed post lives on the author's drive too, found there by its own globalTransitId.
     @Test
     fun toggleReaction_onACommentOfAFollowedPost_isSentToTheAuthorsOriginal() = runFeedTest {
         val post = feedReferencePost()

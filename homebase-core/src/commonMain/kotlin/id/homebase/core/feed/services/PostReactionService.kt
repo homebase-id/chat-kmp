@@ -50,7 +50,7 @@ class PostReactionService(
 
     // A followed post is set to [reacted], the state the caller now shows: there is no toggle over peer.
     suspend fun toggleReaction(post: FeedPostItem, emoji: String, reacted: Boolean): ToggleReactionResult {
-        if (post.driveId == feedDrive) return setPeerReaction(post.driveId, post.fileId, peerTarget(post), emoji, reacted)
+        if (isFollowedPost(post)) return setPeerReaction(post, post.fileId, peerTarget(post), emoji, reacted)
         return toggleInternal(
             driveId = post.driveId,
             targetUniqueId = post.id,
@@ -60,7 +60,7 @@ class PostReactionService(
     }
 
     private suspend fun setPeerReaction(
-        driveId: Uuid,
+        post: FeedPostItem,
         fileId: Uuid,
         peer: PeerReactionTarget,
         emoji: String,
@@ -70,7 +70,7 @@ class PostReactionService(
         val reactionJson = OdinSystemSerializer.serialize(ReactionContent(emoji = emoji))
         val reaction = listOf(reactionJson)
         val request = SetReactionsOutboxRequest(
-            driveId = driveId,
+            driveId = post.driveId,
             fileId = fileId,
             add = if (reacted) reaction else emptyList(),
             remove = if (reacted) emptyList() else reaction,
@@ -110,7 +110,7 @@ class PostReactionService(
         reacted: Boolean,
     ): ToggleReactionResult {
         if (isFollowedPost(post)) {
-            return setPeerReaction(post.driveId, comment.fileId, commentPeerTarget(post, comment), emoji, reacted)
+            return setPeerReaction(post, comment.fileId, commentPeerTarget(post, comment), emoji, reacted)
         }
         return toggleInternal(
             driveId = comment.driveId,
@@ -123,9 +123,11 @@ class PostReactionService(
     suspend fun ownReactions(post: FeedPostItem, comment: PostCommentItem): List<String> {
         if (!isFollowedPost(post)) return comment.ownReactions
         val self = credentialsManager.getActiveCredentials()?.domain ?: return emptyList()
-        return reactionProvider.listPeerReactionsByIdentity(commentPeerTarget(post, comment), self)
-            .mapNotNull(::decodeReactionEmoji).distinct()
+        return peerOwnReactions(commentPeerTarget(post, comment), self)
     }
+
+    private suspend fun peerOwnReactions(target: PeerReactionTarget, self: OdinId): List<String> =
+        reactionProvider.listPeerReactionsByIdentity(target, self).mapNotNull(::decodeReactionEmoji).distinct()
 
     // Throws on a refused enqueue so the caller can undo its optimistic flip; the local row is untouched by then.
     private suspend fun toggleInternal(
@@ -181,10 +183,7 @@ class PostReactionService(
     // null on every post header, so without this the like button can never render active.
     suspend fun ownReactions(post: FeedPostItem): List<String> {
         val self = credentialsManager.getActiveCredentials()?.domain ?: return emptyList()
-        if (isFollowedPost(post)) {
-            return reactionProvider.listPeerReactionsByIdentity(peerTarget(post), self)
-                .mapNotNull(::decodeReactionEmoji).distinct()
-        }
+        if (isFollowedPost(post)) return peerOwnReactions(peerTarget(post), self)
         return listReactors(post, null).filter { it.odinId == self }.map { it.emoji }.distinct()
     }
 

@@ -311,12 +311,8 @@ class PostDetailViewModel(
         }
     }
 
-    private fun flipOwnReaction(emoji: String) = _ownReactions.updateAndGet { current ->
-        val held = current.orEmpty()
-        if (emoji in held) held - emoji else held + emoji
-    }
+    private fun flipOwnReaction(emoji: String) = _ownReactions.updateAndGet { it.orEmpty().flipped(emoji) }
 
-    // A followed post's comment flips locally like the post; elsewhere the optimistic writer flips the local row.
     fun toggleCommentReaction(comment: PostCommentItem, emoji: String) {
         val post = uiState.value.post ?: return
         val followed = reactionService.isFollowedPost(post)
@@ -334,8 +330,7 @@ class PostDetailViewModel(
 
     private fun flipCommentOwnReaction(comment: PostCommentItem, emoji: String): Boolean {
         val next = _commentOwnReactions.updateAndGet { own ->
-            val held = own[comment.id] ?: comment.ownReactions
-            own + (comment.id to if (emoji in held) held - emoji else held + emoji)
+            own + (comment.id to (own[comment.id] ?: comment.ownReactions).flipped(emoji))
         }
         return emoji in next.getValue(comment.id)
     }
@@ -432,6 +427,8 @@ class PostDetailViewModel(
         }
     }
 }
+
+private fun List<String>.flipped(emoji: String) = if (emoji in this) this - emoji else this + emoji
 
 // [list] null == closed, non-null (possibly empty) == open.
 private data class ReactorsState(
