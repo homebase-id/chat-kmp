@@ -142,4 +142,19 @@ class ChannelDefinitionServiceTest {
 
         assertEquals(setOf(first.toString(), second.toString()), service.channels.value.keys)
     }
+
+    @Test
+    fun ownChannels_excludesChannelsOfFollowedIdentities() = runFeedTest {
+        val ownChannel = Uuid.random()
+        val followedChannel = Uuid.random()
+        seedDefinition(ownChannel, channelDrive, name = "Public Posts", slug = "public-posts")
+        seedDefinition(followedChannel, feedDrive, name = "Frodo's Channel", slug = "frodo")
+        advanceUntilIdle()
+
+        val service = newService()
+        advanceUntilIdle()
+
+        assertEquals(setOf(ownChannel.toString()), service.ownChannels.value.keys)
+        assertEquals(2, service.channels.value.size)
+    }
 }

@@ -86,7 +86,7 @@ class PostComposeViewModel(
         viewModelScope.launch {
             val publicName = TranslationUtil.getString(MR.string.feed_compose_channel_public)
             val publicOption = ChannelOption(FeedProtocol.PublicChannelDriveAlias, publicName)
-            channelService.channels.collect { definitions ->
+            channelService.ownChannels.collect { definitions ->
                 val others = definitions
                     .mapNotNull { (id, def) ->
                         val uuid = runCatching { Uuid.parse(id) }.getOrNull() ?: return@mapNotNull null

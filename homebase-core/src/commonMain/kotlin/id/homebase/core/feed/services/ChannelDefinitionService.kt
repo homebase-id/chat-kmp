@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
+// [ownChannels] is the public post channel drive alone: the feed drive also holds the channel definitions of
+// followed identities, which can be named but not posted to.
 // Both source drives are merged into one map keyed by the definition file's appData.uniqueId, which equals a
 // post's [FeedPostItem.channelId]. [refresh] is launched in init and is safe to call again.
 class ChannelDefinitionService(
@@ -35,6 +37,9 @@ class ChannelDefinitionService(
     private val _channels = MutableStateFlow<Map<String, ChannelDefinition>>(emptyMap())
     val channels: StateFlow<Map<String, ChannelDefinition>> = _channels.asStateFlow()
 
+    private val _ownChannels = MutableStateFlow<Map<String, ChannelDefinition>>(emptyMap())
+    val ownChannels: StateFlow<Map<String, ChannelDefinition>> = _ownChannels.asStateFlow()
+
     init {
         scope.launch { refresh() }
     }
@@ -47,6 +52,7 @@ class ChannelDefinitionService(
             val identityId = active.getIdentityId()
 
             val map = mutableMapOf<String, ChannelDefinition>()
+            val own = mutableMapOf<String, ChannelDefinition>()
             for (drive in setOf(feedDrive, channelDrive)) {
                 val result = QueryBatch(identityId).queryBatchAsync(
                     dbm = databaseManager,
@@ -68,10 +74,12 @@ class ChannelDefinitionService(
                                 .getOrNull()
                         } ?: return@forEach
                         map[id] = def
+                        if (drive == channelDrive) own[id] = def
                     }
             }
             Logger.i(tag = TAG) { "refresh: ${map.size} channel definitions" }
             _channels.value = map
+            _ownChannels.value = own
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "refresh failed: ${e.message}" }
         }
