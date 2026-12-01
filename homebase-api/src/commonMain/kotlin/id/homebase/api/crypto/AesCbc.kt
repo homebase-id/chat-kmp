@@ -61,13 +61,15 @@ object AesCbc {
         val cipher = cipher(key)
         val end = cipherText.size
         val before = if (end > BLOCK_SIZE) cipherText.copyOfRange(end - 2 * BLOCK_SIZE, end - BLOCK_SIZE) else iv
-        paddingOf(cipher.decryptRaw(before, cipherText.copyOfRange(end - BLOCK_SIZE, end)))
+        cipher.decryptRaw(before, cipherText.copyOfRange(end - BLOCK_SIZE, end)).padCount()
         return cipher.decryptWithIv(iv, cipherText)
     }
 
-    /** Decrypts whole blocks and keeps their padding, for a ranged read that starts or ends mid-stream. */
-    internal suspend fun decryptBlocks(blocks: ByteArray, key: SecureByteArray, iv: ByteArray): ByteArray =
-        cipher(key.unsafeBytes).decryptRaw(iv, blocks)
+    /** Decrypts whole blocks from mid-stream for a ranged read; strips the padding when they [endPayload]. */
+    internal suspend fun decryptBlocks(blocks: ByteArray, key: SecureByteArray, iv: ByteArray, endPayload: Boolean): ByteArray {
+        val plain = cipher(key.unsafeBytes).decryptRaw(iv, blocks)
+        return if (endPayload && plain.isNotEmpty()) plain.unpadded() else plain
+    }
 
     private suspend fun cipher(key: ByteArray): IvCipher = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher()
 
@@ -80,12 +82,14 @@ object AesCbc {
     }
 
     // Apple's provider checks only the last pad byte; every platform checks them all here.
-    private fun paddingOf(lastBlock: ByteArray): Int {
-        val pad = lastBlock.last()
+    private fun ByteArray.padCount(): Int {
+        val pad = last()
         val count = pad.toInt() and 0xff
-        check(count in 1..BLOCK_SIZE && (BLOCK_SIZE - count until BLOCK_SIZE).all { lastBlock[it] == pad }) { "Bad padding" }
+        check(count in 1..BLOCK_SIZE && (size - count until size).all { this[it] == pad }) { "Bad padding" }
         return count
     }
+
+    private fun ByteArray.unpadded(): ByteArray = copyOfRange(0, size - padCount())
 
     // ========================================================================
     // Stream Encryption/Decryption Functions
@@ -184,8 +188,7 @@ object AesCbc {
         }
 
         if (carry.isNotEmpty()) {
-            val last = cipher.decryptRaw(chainIv, carry)
-            send(last.copyOfRange(0, last.size - paddingOf(last)))
+            send(cipher.decryptRaw(chainIv, carry).unpadded())
         }
     }
 

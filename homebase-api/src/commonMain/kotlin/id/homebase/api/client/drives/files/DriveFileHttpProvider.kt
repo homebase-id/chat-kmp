@@ -207,7 +207,8 @@ public class DriveFileHttpProvider(
 
         val path =
             if (options.chunkStart != null)
-                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength ?: ""}"
+                // The route's length isn't optional; 0 is the server's "to the end".
+                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength ?: 0}"
             else
                 "/drives/$driveId/files/$fileId/payload/$key"
 
@@ -522,39 +523,32 @@ public class DriveFileHttpProvider(
     }
 
 
-    /** Decrypts chunked bytes with offset handling. */
+    /** Decrypts the response to a [range] request: the [chunkLength] bytes (or all) from the byte the caller asked for. */
     suspend fun decryptChunkedBytes(
         headers: Headers,
         responseBytes: ByteArray,
         keyHeader: KeyHeader,
-        startOffset: Int,
-        chunkStart: Int
+        range: RangeHeaderResult,
+        chunkLength: Long?,
     ): ByteArray {
-
         val payloadEncrypted =
             headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
+        if (!payloadEncrypted) return responseBytes.sliceFrom(range.startOffset, chunkLength)
 
-        if (payloadEncrypted) {
+        require(responseBytes.size >= 16) { "An encrypted range holds at least one block" }
+        // A range from 0 has the file's IV; any later one starts with the block before the bytes asked for.
+        val ivInResponse = requireNotNull(range.updatedChunkStart) { "Not a range request" } > 0
+        val iv = if (ivInResponse) responseBytes.copyOfRange(0, 16) else keyHeader.iv
+        val blocks = if (ivInResponse) responseBytes.copyOfRange(16, responseBytes.size) else responseBytes
+        // The cache keeps no Content-Range, so the end shows as an open range or one the server cut short.
+        val endPayload = range.requestedLength.let { it == null || responseBytes.size < it }
+        val plain = AesCbc.decryptBlocks(blocks, keyHeader.aesKey, iv, endPayload)
+        return plain.sliceFrom(range.startOffset - if (ivInResponse) 16 else 0, chunkLength)
+    }
 
-            val key = keyHeader.aesKey
-
-            require(responseBytes.size >= 16) { "An encrypted range holds at least one block" }
-            val (iv, blocks) =
-                if (chunkStart == 0) keyHeader.iv to responseBytes
-                else responseBytes.copyOfRange(0, 16) to responseBytes.copyOfRange(16, responseBytes.size)
-            val decryptedBytes = AesCbc.decryptBlocks(blocks, key, iv)
-
-            // Match TS behavior:
-            // decryptedBytes.slice(startOffset ? startOffset - 16 : 0)
-            val sliceStart =
-                if (startOffset > 0) maxOf(startOffset - 16, 0) else 0
-
-            return decryptedBytes.copyOfRange(sliceStart, decryptedBytes.size)
-
-        } else {
-            // Not encrypted → return raw bytes with offset
-            return responseBytes.copyOfRange(startOffset, responseBytes.size)
-        }
+    private fun ByteArray.sliceFrom(from: Int, length: Long?): ByteArray {
+        val start = minOf(from, size)
+        return copyOfRange(start, length?.let { (start + it).coerceIn(start.toLong(), size.toLong()).toInt() } ?: size)
     }
 
 
