@@ -147,12 +147,15 @@ class PostReactionFeedReferenceToggleTest {
         )
     }
 
+    private val noneHeld = "[]"
+    private val heartHeld = """["{\"emoji\":\"❤️\"}"]"""
+
     @Test
     fun toggleReaction_onACommentOfAFollowedPost_isSentToTheAuthorsOriginal() = runFeedTest {
         val post = feedReferencePost()
         val comment = peerComment(post)
 
-        service().toggleReaction(post, comment, "❤️", reacted = true)
+        service(body = noneHeld).toggleReaction(post, comment, "❤️")
         advanceUntilIdle()
 
         val request = drainAllRows().single().decodeSetReactions()
@@ -163,6 +166,19 @@ class PostReactionFeedReferenceToggleTest {
         assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.add)
     }
 
+    // No local row knows our reaction, so the first tap reads the original before deciding which way to go.
+    @Test
+    fun toggleReaction_onACommentWeAlreadyReactedTo_removesIt() = runFeedTest {
+        val post = feedReferencePost()
+
+        service(body = heartHeld).toggleReaction(post, peerComment(post), "❤️")
+        advanceUntilIdle()
+
+        val request = drainAllRows().single().decodeSetReactions()
+        assertEquals(emptyList(), request.add)
+        assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.remove)
+    }
+
     // A collaborative channel's comments are read from the channel owner, not the post's writer.
     @Test
     fun toggleReaction_onACommentReadOverPeer_goesWhereTheCommentWasRead() = runFeedTest {
@@ -170,7 +186,7 @@ class PostReactionFeedReferenceToggleTest {
         val commentDrive = Uuid.random()
         val comment = peerComment(post).copy(driveId = commentDrive)
 
-        service().toggleReaction(post, comment, "❤️", reacted = true)
+        service(body = noneHeld).toggleReaction(post, comment, "❤️")
         advanceUntilIdle()
 
         assertEquals(
@@ -185,7 +201,7 @@ class PostReactionFeedReferenceToggleTest {
         val post = feedReferencePost()
         val comment = peerComment(post).copy(driveOwnerOdinId = null)
 
-        service().toggleReaction(post, comment, "❤️", reacted = true)
+        service(body = noneHeld).toggleReaction(post, comment, "❤️")
         advanceUntilIdle()
 
         assertEquals(
@@ -194,27 +210,34 @@ class PostReactionFeedReferenceToggleTest {
         )
     }
 
+    // Our own comment shows as its local copy or the author's: one state, one row, and no re-read on the second tap.
     @Test
-    fun toggleReaction_onTwoCopiesOfOneComment_keepsOnlyTheLatestState() = runFeedTest {
+    fun toggleReaction_onTwoCopiesOfOneComment_sharesOneStateAndOneRow() = runFeedTest {
         val post = feedReferencePost()
         val authorsCopy = peerComment(post)
         val localCopy = authorsCopy.copy(fileId = Uuid.random(), driveOwnerOdinId = null)
+        val service = service(body = noneHeld)
 
-        service().toggleReaction(post, authorsCopy, "❤️", reacted = true)
-        service().toggleReaction(post, localCopy, "❤️", reacted = false)
+        service.toggleReaction(post, authorsCopy, "❤️")
+        service.toggleReaction(post, localCopy, "❤️")
         advanceUntilIdle()
 
         val request = drainAllRows().single().decodeSetReactions()
         assertEquals(emptyList(), request.add)
         assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.remove)
+        assertEquals(1, requested.size)
+        assertEquals(emptyList(), service.commentOwnReactions.value[authorsCopy.id])
     }
 
     @Test
-    fun ownReactions_onACommentOfAFollowedPost_areReadFromTheOriginal() = runFeedTest {
+    fun resolveOwnReactions_onACommentOfAFollowedPost_readsTheOriginal() = runFeedTest {
         val post = feedReferencePost()
         val comment = peerComment(post)
+        val service = service(body = heartHeld)
 
-        assertEquals(listOf("❤️"), service(body = """["{\"emoji\":\"❤️\"}"]""").ownReactions(post, comment))
+        service.resolveOwnReactions(post, comment)
+
+        assertEquals(listOf("❤️"), service.commentOwnReactions.value[comment.id])
         assertEquals(
             listOf("/api/v2/peer/frodo.example.com/drives/${FeedProtocol.PublicChannelDriveAlias}/files/by-gtid/${comment.globalTransitId}/reactions/listbyidentity"),
             requested,

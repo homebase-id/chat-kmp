@@ -46,7 +46,7 @@ class PostReactionService(
 
     private val followedPostEnqueue = Mutex()
 
-    fun isFollowedPost(post: FeedPostItem): Boolean = post.driveId == feedDrive
+    private fun isFollowedPost(post: FeedPostItem): Boolean = post.driveId == feedDrive
 
     // A followed post is set to [reacted], the state the caller now shows: there is no toggle over peer.
     suspend fun toggleReaction(post: FeedPostItem, emoji: String, reacted: Boolean): ToggleReactionResult {
@@ -106,29 +106,59 @@ class PostReactionService(
         return PeerReactionTarget(owner, comment.driveId, globalTransitId)
     }
 
-    suspend fun toggleReaction(
-        post: FeedPostItem,
-        comment: PostCommentItem,
-        emoji: String,
-        reacted: Boolean,
-    ): ToggleReactionResult {
-        if (isFollowedPost(post)) {
-            return setPeerReaction(post, comment.fileId, commentPeerTarget(post, comment), emoji, reacted)
+    // Our reactions on followed posts' comments, by comment id. No local row holds them, and every screen showing
+    // the post must agree on them, or a tap on one screen sends the opposite of what another just queued.
+    private val _commentOwnReactions = MutableStateFlow<Map<Uuid, List<String>>>(emptyMap())
+    val commentOwnReactions: StateFlow<Map<Uuid, List<String>>> = _commentOwnReactions.asStateFlow()
+
+    private val commentToggle = Mutex()
+
+    suspend fun toggleReaction(post: FeedPostItem, comment: PostCommentItem, emoji: String): ToggleReactionResult {
+        if (!isFollowedPost(post)) {
+            return toggleInternal(
+                driveId = comment.driveId,
+                targetUniqueId = comment.id,
+                authorOdinId = comment.authorOdinId,
+                emoji = emoji,
+            )
         }
-        return toggleInternal(
-            driveId = comment.driveId,
-            targetUniqueId = comment.id,
-            authorOdinId = comment.authorOdinId,
-            emoji = emoji,
-        )
+        // Serialised so each tap flips the state the previous one left, and a failure restores exactly its own.
+        return commentToggle.withLock {
+            forgetOtherIdentity()
+            val held = _commentOwnReactions.value[comment.id] ?: readOwnReactions(post, comment)
+            val reacted = emoji !in held
+            _commentOwnReactions.update { it + (comment.id to if (reacted) held + emoji else held - emoji) }
+            try {
+                setPeerReaction(post, comment.fileId, commentPeerTarget(post, comment), emoji, reacted)
+            } catch (e: Exception) {
+                _commentOwnReactions.update { it + (comment.id to held) }
+                throw e
+            }
+        }
     }
 
-    suspend fun ownReactions(post: FeedPostItem, comment: PostCommentItem): List<String> {
-        if (!isFollowedPost(post)) return comment.ownReactions
-        // Throws without credentials: an empty list would be kept as "resolved, not reacted".
-        val self = credentialsManager.requireActiveCredentials().domain
-        return peerOwnReactions(commentPeerTarget(post, comment), self)
+    // Once per comment: after that, what we set wins over a read that may predate its outbox send.
+    suspend fun resolveOwnReactions(post: FeedPostItem, comment: PostCommentItem) {
+        if (!isFollowedPost(post)) return
+        forgetOtherIdentity()
+        if (comment.id in _commentOwnReactions.value) return
+        val own = readOwnReactions(post, comment)
+        _commentOwnReactions.update { if (comment.id in it) it else it + (comment.id to own) }
     }
+
+    // A singleton outlives a sign-out; another identity's reactions must not light up.
+    private var commentOwnReactionsOf: OdinId? = null
+
+    private suspend fun forgetOtherIdentity() {
+        val self = credentialsManager.requireActiveCredentials().domain
+        if (self == commentOwnReactionsOf) return
+        commentOwnReactionsOf = self
+        _commentOwnReactions.value = emptyMap()
+    }
+
+    // Throws without credentials: an empty list would be kept as "resolved, not reacted".
+    private suspend fun readOwnReactions(post: FeedPostItem, comment: PostCommentItem): List<String> =
+        peerOwnReactions(commentPeerTarget(post, comment), credentialsManager.requireActiveCredentials().domain)
 
     private suspend fun peerOwnReactions(target: PeerReactionTarget, self: OdinId): List<String> =
         reactionProvider.listPeerReactionsByIdentity(target, self).mapNotNull(::decodeReactionEmoji).distinct()

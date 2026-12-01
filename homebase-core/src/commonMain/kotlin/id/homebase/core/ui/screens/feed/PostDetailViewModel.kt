@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -85,10 +86,7 @@ class PostDetailViewModel(
 
     private val _reactors = MutableStateFlow(ReactorsState())
 
-    // A followed post's comments live on the author's drive, so no local row carries our reaction to them.
-    private val _commentOwnReactions = MutableStateFlow<Map<Uuid, List<String>>>(emptyMap())
     private val commentOwnRequested = mutableSetOf<Uuid>()
-    private val commentTapReads = mutableSetOf<Uuid>()
 
     private val _events = MutableSharedFlow<PostDetailEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PostDetailEvent> = _events.asSharedFlow()
@@ -194,7 +192,7 @@ class PostDetailViewModel(
         }
         .onEach { it?.let(authorNames::resolveCommentAuthors) }
         .onStart { emit(null) }
-        .combine(_commentOwnReactions) { comments, own -> comments?.map { it.withOwnReactions(own[it.id]) } }
+        .combine(reactionService.commentOwnReactions) { comments, own -> comments?.map { it.withOwnReactions(own[it.id]) } }
 
     val uiState: StateFlow<PostDetailUiState> = combine(
         _post.onEach { _timelineEmitted.value = true },
@@ -313,60 +311,42 @@ class PostDetailViewModel(
         }
     }
 
-    private fun flipOwnReaction(emoji: String) = _ownReactions.updateAndGet { it.orEmpty().flipped(emoji) }
+    private fun flipOwnReaction(emoji: String) = _ownReactions.updateAndGet { current ->
+        val held = current.orEmpty()
+        if (emoji in held) held - emoji else held + emoji
+    }
 
     fun toggleCommentReaction(comment: PostCommentItem, emoji: String) {
         val post = uiState.value.post ?: return
-        val followed = reactionService.isFollowedPost(post)
-        // Unresolved, a tap would flip from an empty list and always add; the cached preview may predate our reaction.
-        val unresolved = followed && comment.id !in _commentOwnReactions.value
-        // A repeat tap while that read is in flight is the user waiting, not a second toggle.
-        if (unresolved && !commentTapReads.add(comment.id)) return
         viewModelScope.launch {
-            if (unresolved) {
-                readCommentOwnReactions(post, comment)
-                commentTapReads -= comment.id
-                if (comment.id !in _commentOwnReactions.value) {
-                    _events.tryEmit(PostDetailEvent.ShowSnackbar(null))
-                    return@launch
-                }
-            }
-            val reacted = if (followed) flipCommentOwnReaction(comment, emoji) else emoji !in comment.ownReactions
             try {
-                reactionService.toggleReaction(post, comment, emoji, reacted)
+                reactionService.toggleReaction(post, comment, emoji)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "toggleCommentReaction failed: ${e.message}" }
-                if (followed) flipCommentOwnReaction(comment, emoji)
                 _events.tryEmit(PostDetailEvent.ShowSnackbar(null))
             }
         }
     }
 
-    private fun flipCommentOwnReaction(comment: PostCommentItem, emoji: String): Boolean {
-        val next = _commentOwnReactions.updateAndGet { own ->
-            own + (comment.id to (own[comment.id] ?: comment.ownReactions).flipped(emoji))
-        }
-        return emoji in next.getValue(comment.id)
-    }
-
-    // Once per comment, like the post's own read: re-reading would race the outbox send and undo a tap.
+    // Capped like the timeline's resolver; a tap reads any comment left unresolved.
     private fun resolveCommentOwnReactions(post: FeedPostItem, comments: List<PostCommentItem>) {
-        if (!reactionService.isFollowedPost(post)) return
-        // Capped like the timeline's resolver; a tap reads any comment left unresolved.
         val pending = comments.filter { !it.reactionPreview?.reactions.isNullOrEmpty() && it.id !in commentOwnRequested }
             .take((CommentOwnReadLimit - commentOwnRequested.size).coerceAtLeast(0))
-        commentOwnRequested += pending.map { it.id }
         if (pending.isEmpty()) return
-        viewModelScope.launch { for (comment in pending) readCommentOwnReactions(post, comment) }
-    }
-
-    private suspend fun readCommentOwnReactions(post: FeedPostItem, comment: PostCommentItem) {
-        val own = runCatching { reactionService.ownReactions(post, comment) }
-            .onFailure {
-                Logger.w(throwable = it, tag = TAG) { "comment ownReactions read failed for ${comment.id}: ${it.message}" }
+        commentOwnRequested += pending.map { it.id }
+        viewModelScope.launch {
+            for (comment in pending) {
+                try {
+                    reactionService.resolveOwnReactions(post, comment)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(throwable = e, tag = TAG) { "comment own-reaction read failed for ${comment.id}: ${e.message}" }
+                }
             }
-            .getOrNull() ?: return
-        _commentOwnReactions.update { if (comment.id in it) it else it + (comment.id to own) }
+        }
     }
 
     private fun loadLiveReactions(post: FeedPostItem) {
@@ -444,8 +424,6 @@ class PostDetailViewModel(
         }
     }
 }
-
-private fun List<String>.flipped(emoji: String) = if (emoji in this) this - emoji else this + emoji
 
 // [list] null == closed, non-null (possibly empty) == open.
 private data class ReactorsState(
