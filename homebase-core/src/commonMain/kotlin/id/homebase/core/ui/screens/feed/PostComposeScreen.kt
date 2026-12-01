@@ -94,6 +94,7 @@ import id.homebase.resources.feed_compose_add_media
 import id.homebase.resources.feed_compose_article
 import id.homebase.resources.feed_compose_article_journal
 import id.homebase.resources.feed_compose_article_journal_hint
+import id.homebase.resources.feed_compose_article_opens_browser
 import id.homebase.resources.feed_compose_article_title
 import id.homebase.resources.feed_compose_attachment_image
 import id.homebase.resources.feed_compose_attachment_video
@@ -405,7 +406,7 @@ private fun ArticleButton(enabled: Boolean) {
             Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
             Text(stringResource(MR.string.feed_compose_article))
         }
-        DropdownMenuPopup(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenuPopup(expanded = open && enabled, onDismissRequest = { open = false }) {
             DropdownMenuGroup(
                 shapes = MenuDefaults.groupShape(0, 1),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -424,7 +425,12 @@ private fun ArticleButton(enabled: Boolean) {
                     text = { Text(stringResource(MR.string.feed_compose_article_journal)) },
                     shape = MenuDefaults.itemShape(0, 1).shape,
                     leadingIcon = { Icon(Icons.Outlined.EditNote, contentDescription = null) },
-                    trailingContent = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
+                    trailingContent = {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = stringResource(MR.string.feed_compose_article_opens_browser),
+                        )
+                    },
                     supportingText = {
                         Text(
                             stringResource(MR.string.feed_compose_article_journal_hint),

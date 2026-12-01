@@ -2393,6 +2393,7 @@
     <string name="feed_compose_article_title">Create an article</string>
     <string name="feed_compose_article_journal">Journal</string>
     <string name="feed_compose_article_journal_hint">Write a long-form article</string>
+    <string name="feed_compose_article_opens_browser">Opens in your browser</string>
     <string name="feed_timeline_compose_action">New post</string>
     <string name="feed_compose_react_all">Reactions &amp; comments</string>
     <string name="feed_compose_react_emoji_only">Reactions only</string>

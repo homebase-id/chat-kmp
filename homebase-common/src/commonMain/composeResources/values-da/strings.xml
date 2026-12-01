@@ -2468,6 +2468,7 @@
     <string name="feed_compose_article_title">Opret en artikel</string>
     <string name="feed_compose_article_journal">Journal</string>
     <string name="feed_compose_article_journal_hint">Skriv en længere artikel</string>
+    <string name="feed_compose_article_opens_browser">Åbner i din browser</string>
     <string name="feed_timeline_compose_action">Nyt opslag</string>
     <string name="chat_contact_card_save_homebase">Homebase-kontakter</string>
     <string name="chat_contact_card_update_homebase">Opdater Homebase-kontakt</string>
