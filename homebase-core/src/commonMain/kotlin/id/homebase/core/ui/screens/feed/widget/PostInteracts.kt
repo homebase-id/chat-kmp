@@ -108,7 +108,7 @@ fun PostInteracts(
                     onDismissRequest = { showQuickMenu = false },
                 ) {
                     ReactionMenu(
-                        userDefaultReactions = QUICK_REACTIONS,
+                        userDefaultReactions = FeedQuickReactions,
                         ownReactions = ownImmutable,
                         onSelect = { emoji ->
                             showQuickMenu = false
@@ -343,4 +343,4 @@ private fun ReactionSummary.toFacepile(): Facepile? {
     return Facepile(topEmojis, emojiCounts.sumOf { it.second })
 }
 
-private val QUICK_REACTIONS = listOf("❤️", "😆", "😥").toImmutableList()
+internal val FeedQuickReactions = listOf("❤️", "😆", "😥").toImmutableList()
