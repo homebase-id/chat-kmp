@@ -376,7 +376,7 @@ internal fun PostDetailBody(
                         if (uiState.isLoadingComments) {
                             item(key = "skeleton") { CommentSkeletons(Modifier.padding(horizontal = threadInset)) }
                         } else if (uiState.comments.isEmpty()) {
-                            item(key = "empty") { CommentsEmptyState(denial = commentDenial) }
+                            item(key = "empty") { CommentsEmptyState(denial = commentDenial, modifier = Modifier.padding(horizontal = threadInset)) }
                         }
                         // Existing comments always render — reactAccess governs writing, not reading.
                         commentThreadItems(

@@ -137,7 +137,8 @@ fun PostCard(
                 // for followed posts and renders wrong dates. createdMs still drives the timeline sort.
                 timestampMs = post.userDateMs,
                 onAuthorClick = onAuthorClick,
-                modifier = Modifier.padding(start = textInset, end = 4.dp, top = 8.dp),
+                // The overflow button's own 12dp puts its glyph on the text line.
+                modifier = Modifier.padding(start = textInset, end = textInset - 12.dp, top = 8.dp),
                 isPublic = isPublic,
                 isOwnPost = isOwnPost,
                 // Only the author sees the audience: on someone else's post the ACL we hold is just our copy's.
