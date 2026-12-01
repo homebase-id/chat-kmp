@@ -54,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,9 +137,11 @@ fun SettingsScreen(
     val uriHandler = getUriHandler()
     // Web's popup blocker only allows a window opened in the tap itself, not from the event that follows it.
     var preparedReport by remember { mutableStateOf<Any?>(null) }
-    val onAction: (SettingsUiAction) -> Unit = remember(viewModel, uriHandler) {
+    // Web and iOS build a new handler every composition; keying on it would rebuild this lambda each time.
+    val currentUriHandler by rememberUpdatedState(uriHandler)
+    val onAction: (SettingsUiAction) -> Unit = remember(viewModel) {
         { action ->
-            if (action is SettingsUiAction.ReportProblemClicked) preparedReport = uriHandler.prepareOpenUrl()
+            if (action is SettingsUiAction.ReportProblemClicked) preparedReport = currentUriHandler.prepareOpenUrl()
             viewModel.onAction(action)
         }
     }
