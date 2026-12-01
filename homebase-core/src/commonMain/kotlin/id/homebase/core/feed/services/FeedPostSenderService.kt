@@ -70,8 +70,7 @@ class FeedPostSenderService(
 
         val cappedEmbed = embeddedPost?.let { ep ->
             ep.copy(
-                // Web strips these too; the embed's own previewThumbnail already covers the card.
-                payloads = ep.payloads?.take(FeedProtocol.MaxEmbeddedPayloads)?.map { it.copy(previewThumbnail = null) },
+                payloads = ep.payloads?.take(FeedProtocol.MaxEmbeddedPayloads),
                 abstract = ep.abstract?.let { abstract ->
                     val max = FeedProtocol.MaxEmbeddedAbstractCodePoints
                     if (abstract.codePointCount() <= max) abstract else abstract.truncateToCodePoints(max - 1) + "…"
@@ -88,6 +87,7 @@ class FeedPostSenderService(
             reactAccess = reactAccess,
             primaryMedia = mediaBundle.payloads.firstOrNull()?.let { PrimaryMediaFile(it.key, type = it.contentType) },
             embeddedPost = cappedEmbed,
+            isEncrypted = isEncrypted,
         )
         val overflowPayload = overflowText?.let {
             PayloadFile(
@@ -145,7 +145,11 @@ class FeedPostSenderService(
         reactAccess: ReactAccess,
         primaryMedia: PrimaryMediaFile?,
         embeddedPost: EmbeddedPost? = null,
+        isEncrypted: Boolean,
     ): Pair<String, String?> {
+        fun fits(content: String) =
+            if (isEncrypted) HomebaseProtocol.fitsHeaderContent(content)
+            else content.encodeToByteArray().size <= HomebaseProtocol.MaxHeaderContentBytes
         fun serialize(cap: String, embed: EmbeddedPost?) = OdinSystemSerializer.serialize(
             PostContent(
                 version = FeedProtocol.PostVersion,
@@ -160,11 +164,11 @@ class FeedPostSenderService(
             ),
         )
         val full = serialize(caption, embeddedPost)
-        if (HomebaseProtocol.fitsHeaderContent(full)) return full to null
+        if (fits(full)) return full to null
         val shed = embeddedPost?.takeIf { it.abstract != null }?.copy(abstract = null)
-        if (shed != null) serialize(caption, shed).let { if (HomebaseProtocol.fitsHeaderContent(it)) return it to null }
+        if (shed != null) serialize(caption, shed).let { if (fits(it)) return it to null }
         val withoutCaption = serialize("", embeddedPost)
-        if (HomebaseProtocol.fitsHeaderContent(withoutCaption) || shed == null) return withoutCaption to caption.ifEmpty { null }
+        if (fits(withoutCaption) || shed == null) return withoutCaption to caption.ifEmpty { null }
         return serialize("", shed) to caption.ifEmpty { null }
     }
 

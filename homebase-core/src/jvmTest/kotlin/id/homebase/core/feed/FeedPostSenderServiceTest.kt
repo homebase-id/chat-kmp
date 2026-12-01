@@ -228,15 +228,26 @@ class FeedPostSenderServiceTest {
 
     @Test
     fun createPost_repostOverTheBudget_dropsTheAbstractNotAnEmptyCaption() = runFeedTest {
-        val embed = EmbeddedPost(type = PostType.Article, caption = "t".repeat(4_500), abstract = "é".repeat(400))
+        val embed = EmbeddedPost(type = PostType.Article, caption = "t".repeat(6_000), abstract = "é".repeat(400))
         val result = sender().createPost(channelDrive, "", emptyList(), postAcl(PostAudience.Public), embeddedPost = embed)
         advanceUntilIdle()
 
         val request = readRequest(result.uniqueId)
         val content = request.metadata.appData.content!!
-        assertTrue(HomebaseProtocol.fitsHeaderContent(content))
+        assertTrue(content.encodeToByteArray().size <= HomebaseProtocol.MaxHeaderContentBytes)
         assertEquals(null, OdinSystemSerializer.deserialize<PostContent>(content).embeddedPost?.abstract)
         assertTrue(request.payloads.none { it.key == FeedProtocol.FullTextPayloadKey }, "empty caption must not become a pst_text payload")
+    }
+
+    // Only an encrypted header grows past its plaintext; a public one is capped as written.
+    @Test
+    fun createPost_publicCaptionUnderThePlaintextCap_staysInline() = runFeedTest {
+        val result = sender().createPost(channelDrive, "x".repeat(6_000), emptyList(), postAcl(PostAudience.Public))
+        advanceUntilIdle()
+
+        val request = readRequest(result.uniqueId)
+        assertEquals("x".repeat(6_000), OdinSystemSerializer.deserialize<PostContent>(request.metadata.appData.content!!).caption)
+        assertTrue(request.payloads.none { it.key == FeedProtocol.FullTextPayloadKey })
     }
 
     @Test
