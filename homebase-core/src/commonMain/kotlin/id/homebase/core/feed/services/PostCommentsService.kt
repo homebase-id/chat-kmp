@@ -210,6 +210,7 @@ class PostCommentsService(
     }
 
     private suspend fun loadThread(post: FeedPostItem, state: PerPostState) {
+        val diskGeneration = diskCache.generation
         val localOk = loadLocalComments(post.id, state, startGroupIds = listOf(post.id))
         // A followed post's thread lives on the AUTHOR's drive, so the local passes find nothing. The disk copy
         // is shown at once and the network refreshes it.
@@ -225,7 +226,7 @@ class PostCommentsService(
                 emitSorted(state)
             }
         }
-        loadPeer(post, state, localOk)
+        loadPeer(post, state, localOk, diskGeneration)
     }
 
     // An encrypted post's comments arrive decrypted, so they stay in memory.
@@ -283,10 +284,10 @@ class PostCommentsService(
     }
 
     // On a refresh the UI keeps showing the cached thread while this runs; local comments are never removed.
-    private suspend fun loadPeer(post: FeedPostItem, state: PerPostState, localOk: Boolean) {
+    private suspend fun loadPeer(post: FeedPostItem, state: PerPostState, localOk: Boolean, diskGeneration: Int) {
         var loaded = false
         try {
-            val peerOk = loadPeerComments(post, state)
+            val peerOk = loadPeerComments(post, state, diskGeneration)
             // Our own replies to the author's comments are grouped under those comments' ids.
             val peerTopLevelIds = synchronized(lock) {
                 state.peer.values.filter { it.replyToId == null }.map { it.id }
@@ -306,12 +307,11 @@ class PostCommentsService(
 
     // Brokered through our own server with the author as ownerOdinId. Comments are the Comment file system
     // (fileType 801), selected by the X-ODIN-FILE-SYSTEM-TYPE header. A failed query keeps what was cached.
-    private suspend fun loadPeerComments(post: FeedPostItem, state: PerPostState): Boolean {
+    private suspend fun loadPeerComments(post: FeedPostItem, state: PerPostState, diskGeneration: Int): Boolean {
         val source = post.mediaSource()
         val (author, gtid) = source.peer ?: return true
         val channelDrive = source.driveId
 
-        val diskGeneration = diskCache.generation
         val fetched = mutableMapOf<Uuid, PostCommentItem>()
         val fetchedFiles = mutableListOf<HomebaseFile>()
         val seenGroupIds = mutableSetOf(gtid)

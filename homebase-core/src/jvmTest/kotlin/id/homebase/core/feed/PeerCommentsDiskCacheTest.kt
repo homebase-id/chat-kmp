@@ -135,4 +135,16 @@ class PeerCommentsDiskCacheTest {
 
         assertNull(cache.read(postId))
     }
+
+    @Test
+    fun aPostThatCrosses30Days_dropsItsOldCopy() = runTest {
+        val postId = Uuid.random()
+        val created = clock.now.toEpochMilliseconds()
+        cache.write(postId, created, listOf(comment(postId)), cache.generation)
+
+        clock += 31.days
+        cache.write(postId, created, listOf(comment(postId)), cache.generation)
+
+        assertNull(cache.read(postId))
+    }
 }
