@@ -144,6 +144,30 @@ class BackupLedgerTest {
     }
 
     @Test
+    fun aPhotoWaitingForItsCardIsDueOnceAListingSeesTheCardAgain() = runTest {
+        ledger.apply(fullListing(asset("card/images/1")), null)
+        ledger.deferUntilStorageBack(ledger.row("card/images/1")!!)
+
+        ledger.apply(listing(emptySet()) { false }, null)
+        assertEquals(false, ledger.hasPhotosDue(), "still out")
+
+        ledger.apply(fullListing(asset("card/images/1")), null)
+        assertEquals(true, ledger.hasPhotosDue())
+    }
+
+    @Test
+    fun aFailedPhotoThatLeavesTheAlbumChoiceIsForgottenUnlessItCrashedTheApp() = runTest {
+        ledger.apply(fullListing(asset("camera"), asset("failed"), asset("crashed")), null)
+        repeat(BackupLedger.MAX_ATTEMPTS) { ledger.recordFailure(ledger.row("failed")!!, "nope") }
+        ledger.markCrashedPreparing("crashed")
+
+        ledger.apply(listing(onDevice = setOf("camera", "failed", "crashed"), inChoice = setOf("camera")), null)
+
+        assertEquals(null, stateOf("failed"))
+        assertEquals(BackupState.Failed.code, stateOf("crashed"))
+    }
+
+    @Test
     fun aPhotoDeletedFromAMountedCardIsDeletedOnDevice() = runTest {
         ledger.apply(fullListing(asset("card/images/1"), asset("card/images/2")), null)
 

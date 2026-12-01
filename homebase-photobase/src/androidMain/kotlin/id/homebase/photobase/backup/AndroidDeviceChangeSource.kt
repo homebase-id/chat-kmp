@@ -56,7 +56,6 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         val kind = Kind.entries.firstOrNull { it.tag == parts.getOrNull(1) }
             ?: throw AssetPermanentlyUnavailableException("unknown asset id $assetId")
         fun storageOut() = parts[0] != MediaStore.VOLUME_EXTERNAL && parts[0] !in volumes()
-        if (storageOut()) throw StorageOutException()
         val rowId = parts[2].toLong()
         val base = contentUri(parts[0], kind)
         val uri = ContentUris.withAppendedId(base, rowId)

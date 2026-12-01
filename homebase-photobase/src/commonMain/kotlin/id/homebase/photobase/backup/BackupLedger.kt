@@ -72,12 +72,17 @@ class BackupLedger(
     suspend fun apply(changes: DeviceChanges, onlyNewFromMs: Long?) {
         var gone = changes.deletedIds.toSet()
         var forgotten = emptySet<String>()
+        var storageBack = emptyList<String>()
         changes.listing?.let { listing ->
             listing.onDevice?.let { onDevice ->
                 gone += store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).filter { listing.checked(it) && it !in onDevice }
             }
+            val unsent = store.selectIdsInStates(UNSENT).filter { listing.checked(it.deviceAssetId) }
             // Outside the album choice: kept if sent, forgotten if not, so a wider choice lists it as new again.
-            forgotten = store.selectIdsInStates(PENDING).filterTo(mutableSetOf()) { listing.checked(it) && it !in listing.inChoice } - gone
+            // One that crashed the app stays failed, or a wider choice would crash it again.
+            forgotten = unsent.filter { it.deviceAssetId !in listing.inChoice && it.lastError != CRASHED_PREPARING }
+                .mapTo(mutableSetOf()) { it.deviceAssetId } - gone
+            storageBack = unsent.filter { it.lastError == STORAGE_OUT }.map { it.deviceAssetId }
         }
         val listedAssets = changes.assets
         // A full listing can be a whole library, so one read beats a read per asset.
@@ -109,7 +114,8 @@ class BackupLedger(
             for (id in gone - listedAssets.map { it.id }.toSet()) {
                 setState(BackupState.DeletedOnDevice.code, null, 0, 0, id)
             }
-            for (id in forgotten) deleteInStates(id, PENDING)
+            for (id in forgotten) deleteInStates(id, UNSENT)
+            for (id in storageBack) clearBackoffOf(id, STORAGE_OUT)
         }
         if (restarts > 0) Logger.i(tag = TAG) { "restarted $restarts of ${listedAssets.size} listed" }
         changed()
@@ -416,7 +422,8 @@ class BackupLedger(
         private const val MAX_EARLY_VERDICTS = 64
         private val EARLY_VERDICT_LIFETIME = 1.minutes
         private val IN_OUTBOX = listOf(BackupState.Queued.code, BackupState.Uploading.code)
-        private val PENDING = listOf(BackupState.New.code, BackupState.Hashed.code)
+        // Not yet handed to the Outbox; LedgerCounts.unsent also counts what is in it.
+        private val UNSENT = listOf(BackupState.New.code, BackupState.Hashed.code, BackupState.Failed.code)
 
         fun backoff(attempts: Long): Duration {
             val doublings = (attempts - 1).coerceIn(0, 20).toInt()

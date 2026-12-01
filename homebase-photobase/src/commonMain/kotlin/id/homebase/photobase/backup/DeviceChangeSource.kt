@@ -112,8 +112,8 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   gallery's heart at its first backup only: a mark set later changes no `modifiedAtMs`, so it isn't sent again.
  * - Under [NoCloudDownloads], [export] doesn't download: an asset it can't read from the device throws
  *   [AssetNotOnDeviceException]. A platform that never downloads has nothing to do for this.
- * - An asset on storage that isn't there now, such as a card that is out, throws [StorageOutException] from [export],
- *   also when the storage goes during the export.
+ * - [export] of an asset on storage that isn't there now, such as a card that is out, throws [StorageOutException],
+ *   also when the storage goes during the call. A read of an exported part that fails later is an ordinary failure.
  */
 interface DeviceChangeSource {
     suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean): DeviceChanges
