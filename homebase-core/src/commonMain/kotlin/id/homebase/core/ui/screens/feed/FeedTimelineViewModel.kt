@@ -260,7 +260,7 @@ class FeedTimelineViewModel(
                 val reactors = reactionService.listReactors(post, null).map {
                     ReactionDisplayItem(
                         odinId = it.odinId.domainName,
-                        displayName = contactService.resolveByOdinId(it.odinId).name,
+                        displayName = contactService.resolveByOdinId(it.odinId).name.ifBlank { it.odinId.domainName },
                         emoji = it.emoji,
                     )
                 }
@@ -279,6 +279,8 @@ class FeedTimelineViewModel(
             }
         }
     }
+
+    fun resolveReactorName(id: OdinId) = authorNames.resolveReactor(id)
 
     fun dismissReactors() {
         _uiState.update {

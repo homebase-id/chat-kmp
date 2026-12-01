@@ -11,14 +11,23 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
@@ -45,15 +54,22 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.dialog
+import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isExpandedLayout
+import id.homebase.core.widget.WithTooltip
+import id.homebase.resources.MR
+import id.homebase.resources.close
 import kotlinx.coroutines.flow.first
+import org.jetbrains.compose.resources.stringResource
 
 /** False while a floating pane's enter animation runs: a pane is a dialog entry, RESUMED before its own animation ends. */
 internal val LocalPaneEntered = compositionLocalOf<State<Boolean>> { mutableStateOf(true) }
@@ -71,6 +87,7 @@ private val PaneMaxWidth = 980.dp
 private val PaneMaxHeight = 800.dp
 private const val PaneWidthFraction = 0.92f
 private const val PaneHeightFraction = 0.9f
+private const val DialogMaxHeightFraction = 0.85f
 
 /**
  * Registers [T] as a dialog destination on desktop/web — which is what keeps the screen underneath
@@ -82,6 +99,8 @@ private const val PaneHeightFraction = 0.9f
  *
  * [paneContent] defaults to [content]; pass it only when the floating form needs a different
  * layout (as settings does, which turns its list of sub-pages into a sidebar).
+ *
+ * [dialogWidth] floats a dialog of that width, as tall as its content, instead of the large pane.
  *
  * Escape always asks [LocalPaneCloseGuard] first; [confirmsClose] turns off the dialog layer's own
  * dismissal, which would bypass it, so the outside click asks too.
@@ -95,6 +114,7 @@ internal inline fun <reified T : Any> NavGraphBuilder.paneDestination(
     noinline onDismiss: () -> Unit,
     noinline paneContent: (@Composable () -> Unit)? = null,
     confirmsClose: Boolean = false,
+    dialogWidth: Dp? = null,
     noinline enterTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition?)? = null,
     noinline popExitTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition?)? = null,
     noinline content: @Composable () -> Unit,
@@ -112,6 +132,7 @@ internal inline fun <reified T : Any> NavGraphBuilder.paneDestination(
                 paneContent = paneContent ?: content,
                 content = content,
                 confirmsClose = confirmsClose,
+                dialogWidth = dialogWidth,
             )
         }
     } else {
@@ -127,6 +148,7 @@ internal fun FloatingPaneContainer(
     paneContent: @Composable () -> Unit,
     content: @Composable () -> Unit,
     confirmsClose: Boolean = false,
+    dialogWidth: Dp? = null,
 ) {
     val windowExpanded = isExpandedLayout()
     val fullWindow = remember { mutableStateOf({ false }) }
@@ -143,14 +165,19 @@ internal fun FloatingPaneContainer(
     // layer can report as an outside click; a fillMaxSize child would swallow the scrim tap.
     // widthIn must stay OUTSIDE fillMaxWidth: fill reports its own size upward, so an inner
     // widthIn constrains the child and is then ignored. The fraction is what leaves the margin.
-    val sizing = if (floating) {
-        Modifier
+    val sizing = when {
+        // A pane only floats at the expanded width, which always leaves a margin beside dialogWidth.
+        floating && dialogWidth != null -> Modifier.width(dialogWidth).layout { measurable, constraints ->
+            val maxHeight = (constraints.maxHeight * DialogMaxHeightFraction).toInt()
+            val placeable = measurable.measure(constraints.copy(maxHeight = maxHeight))
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
+        floating -> Modifier
             .widthIn(max = PaneMaxWidth)
             .fillMaxWidth(PaneWidthFraction)
             .heightIn(max = PaneMaxHeight)
             .fillMaxHeight(PaneHeightFraction)
-    } else {
-        Modifier.fillMaxSize()
+        else -> Modifier.fillMaxSize()
     }
 
     val appear = remember { MutableTransitionState(false).apply { targetState = true } }
@@ -214,5 +241,31 @@ internal fun FloatingPaneContainer(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun PaneHeader(title: String, onDismiss: () -> Unit, enabled: Boolean = true) {
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = Dimens.Spacing.gutter,
+                    end = Dimens.Spacing.item,
+                    top = Dimens.Spacing.item,
+                    bottom = Dimens.Spacing.item,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            val closeLabel = stringResource(MR.string.close)
+            WithTooltip(closeLabel) {
+                IconButton(onClick = onDismiss, enabled = enabled) {
+                    Icon(imageVector = Icons.Default.Close, contentDescription = closeLabel)
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }

@@ -80,6 +80,7 @@ fun HomebaseImage(
     error: @Composable (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     onLongPress: ((Offset) -> Unit)? = null,
+    onDoubleTap: (() -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     colorFilter: ColorFilter? = null,  // ← Add this par
@@ -180,6 +181,7 @@ fun HomebaseImage(
 
     val boxModifier = modifier.mediaGestures(
         onClick, onLongPress, mediaSharedKey(imageData.fileId, imageData.payloadKey), sharedTransitionScope, animatedVisibilityScope,
+        onDoubleTap,
     ).let { if (mayStepUp) it.onSizeChanged { size -> displaySize.value = ImageSize(size.width, size.height) } else it }
 
     Box(boxModifier, contentAlignment = alignment, propagateMinConstraints = true) {

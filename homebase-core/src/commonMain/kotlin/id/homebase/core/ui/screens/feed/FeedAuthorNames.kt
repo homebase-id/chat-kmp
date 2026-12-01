@@ -13,7 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-// Names for post and repost authors that aren't in ContactService (followed or reposted identities).
+// Names for post authors, commenters and reactors that ContactService doesn't name (a non-contact costs a
+// public-profile fetch).
 // Each id is looked up once per instance; a failed or nameless lookup is not retried.
 class FeedAuthorNames(
     private val scope: CoroutineScope,
@@ -38,6 +39,9 @@ class FeedAuthorNames(
     fun resolveCommentAuthors(comments: List<PostCommentItem>) {
         comments.mapNotNull { it.authorOdinId }.forEach(::resolve)
     }
+
+    // Asked by each reactor row as it comes on screen, so a long roster fetches only what's shown.
+    fun resolveReactor(id: OdinId) = resolve(id)
 
     private fun resolveWire(raw: String?) {
         if (raw != null && OdinId.isValid(raw)) resolve(OdinId(raw))

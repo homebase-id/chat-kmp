@@ -130,6 +130,12 @@ data class PostCommentItem(
     val inCommentFileSystem: Boolean = false,
 )
 
+val PostCommentItem.threadRootId: Uuid get() = replyToId ?: id
+
+// The web nests a reply under the comment whose globalTransitId it references; null when the root isn't loaded.
+fun PostCommentItem.threadRootIn(comments: List<PostCommentItem>): PostCommentItem? =
+    if (replyToId == null) this else comments.firstOrNull { it.id == replyToId }
+
 // Returns null only when the file carries neither a uniqueId nor a globalTransitId. A failed [PostContent]
 // parse yields a best-effort item rather than dropping the post entirely.
 fun HomebaseFile.toFeedPostItem(): FeedPostItem? {
@@ -280,8 +286,12 @@ fun FeedPostItem.toEmbeddedPostJson(): String {
         globalTransitId = globalTransitId?.toString(),
         permalink = permalink,
         userDate = userDateMs.takeIf { it > 0L },
-        payloads = payloads.take(FeedProtocol.MaxEmbeddedPayloads).ifEmpty { null },
+        // An article's other payloads are its inline images; a quote shows only the cover.
+        payloads = (if (type == PostType.Article) listOfNotNull(articleHeader) else payloads.take(FeedProtocol.MaxEmbeddedPayloads))
+            .ifEmpty { null },
+        primaryMediaFile = articleHeader?.let { PrimaryMediaFile(fileKey = it.key, type = it.contentType.orEmpty()) },
         previewThumbnail = thumbJson,
+        abstract = articleSummary,
     )
     return OdinSystemSerializer.json.encodeToString(EmbeddedPost.serializer(), embedded)
 }

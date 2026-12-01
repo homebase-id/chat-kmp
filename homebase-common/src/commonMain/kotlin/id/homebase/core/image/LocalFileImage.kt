@@ -55,10 +55,15 @@ fun Modifier.mediaGestures(
     sharedKey: String,
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
+    onDoubleTap: (() -> Unit)? = null,
 ): Modifier {
-    val tappable = if (onClick != null || onLongPress != null) {
-        pointerInput(onClick, onLongPress) {
-            detectTapGestures(onTap = { onClick?.invoke() }, onLongPress = { offset -> onLongPress?.invoke(offset) })
+    val tappable = if (onClick != null || onLongPress != null || onDoubleTap != null) {
+        pointerInput(onClick, onLongPress, onDoubleTap) {
+            detectTapGestures(
+                onTap = { onClick?.invoke() },
+                onDoubleTap = onDoubleTap?.let { handler -> { handler() } },
+                onLongPress = { offset -> onLongPress?.invoke(offset) },
+            )
         }
     } else {
         this
