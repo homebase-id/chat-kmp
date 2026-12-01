@@ -322,7 +322,6 @@ public class DriveFileProvider(
         key: String,
         chunkStart: Long,
         chunkLength: Long,
-        onDownloadProgress: ((Float) -> Unit)? = null,
     ): ByteApiResponse? {
         require(chunkStart >= 0 && chunkLength > 0) { "chunk must be a positive range" }
         val response = driveCache.getPayloadBytesRaw(
@@ -330,7 +329,6 @@ public class DriveFileProvider(
             fileId = fileId,
             key = key,
             options = PayloadOperationOptions(chunkStart = chunkStart, chunkLength = chunkLength),
-            onDownloadProgress = onDownloadProgress,
         )
         return response.takeIf { it.status != 404 }
     }
@@ -590,7 +588,7 @@ public class DriveFileProvider(
     ): ByteArray {
 
         val payloadEncrypted =
-            headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
+            headers.payloadEncrypted
 
         val encryptedHeader64 =
             headers["sharedsecretencryptedheader64"]

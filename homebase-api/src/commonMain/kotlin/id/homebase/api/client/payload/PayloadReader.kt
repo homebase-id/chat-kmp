@@ -7,6 +7,7 @@ import id.homebase.api.client.drives.files.BytesResponse
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ResendPayloadByteSource
+import id.homebase.api.client.drives.files.payloadEncrypted
 import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
@@ -81,19 +82,16 @@ class PayloadReader(
         keyHeader: KeyHeader,
         chunkStart: Long,
         chunkLength: Long,
-        onProgress: ((Float) -> Unit)? = null,
     ): ByteArray? {
-        val stored = chunk(at, key, chunkStart, chunkLength, onProgress) ?: return null
-        val encrypted = stored.headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
-        return if (encrypted) keyHeader.decrypt(stored.bytes) else stored.bytes
+        val stored = chunk(at, key, chunkStart, chunkLength) ?: return null
+        return if (stored.headers.payloadEncrypted) keyHeader.decrypt(stored.bytes) else stored.bytes
     }
 
-    private suspend fun chunk(at: PayloadLocation, key: String, chunkStart: Long, chunkLength: Long, onProgress: ((Float) -> Unit)? = null) =
-        when (at) {
-            is PayloadLocation.Own -> own.getPayloadChunk(at.driveId, at.fileId, key, chunkStart, chunkLength, onProgress)
-            is PayloadLocation.Peer ->
-                peer.getPayloadChunkOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, chunkStart, chunkLength, onProgress)
-        }
+    private suspend fun chunk(at: PayloadLocation, key: String, chunkStart: Long, chunkLength: Long) = when (at) {
+        is PayloadLocation.Own -> own.getPayloadChunk(at.driveId, at.fileId, key, chunkStart, chunkLength)
+        is PayloadLocation.Peer ->
+            peer.getPayloadChunkOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, chunkStart, chunkLength)
+    }
 
     /** The whole payload, decrypted, to [consume] as it streams in, at any size; false when it isn't there. [cache] as for [toFile]. */
     suspend fun stream(

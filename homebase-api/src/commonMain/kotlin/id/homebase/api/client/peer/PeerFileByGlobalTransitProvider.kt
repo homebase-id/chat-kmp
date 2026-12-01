@@ -147,16 +147,15 @@ class PeerFileByGlobalTransitProvider(
         payloadKey: String,
         chunkStart: Long,
         chunkLength: Long,
-        onDownloadProgress: ((Float) -> Unit)? = null,
     ): ByteApiResponse? {
         require(payloadKey.isNotBlank()) { "payloadKey must be defined" }
         require(chunkStart >= 0 && chunkLength > 0) { "chunk must be a positive range" }
         val creds = requireCreds()
-        val (remotePath, cacheKey) = chunkRoute(peer, driveId, globalTransitId, payloadKey, chunkStart, chunkLength, lastModified = null)
+        val (remotePath, cacheKey) = chunkRoute(peer, driveId, globalTransitId, payloadKey, chunkStart, chunkLength)
         val peerUrl = apiUrl(creds.domain, "/peer/$peer$remotePath")
         val response = try {
             driveCache.readHlsChunkThrough(cacheKey) {
-                fetchViaCdnOrPeer(peer, remotePath, peerUrl, creds.accessToken, maxBytes = null, onDownloadProgress)
+                fetchViaCdnOrPeer(peer, remotePath, peerUrl, creds.accessToken, maxBytes = null)
             }
         } catch (_: NotFoundException) {
             Logger.i(tag = TAG) { "404 (not shared / missing) url=$peerUrl" }
@@ -245,13 +244,12 @@ class PeerFileByGlobalTransitProvider(
         lastModified?.let { "${separator}lastModified=$it" }.orEmpty()
 
     // Both routes take the range as `/{start}/{length}` path segments rather than a Range header, so each
-    // segment is a distinct URL the edge can cache on its own. Unversioned, the decrypted and the encrypted read
-    // share an entry; the encrypted (iOS) read takes no lastModified yet.
+    // segment is a distinct URL the edge can cache on its own.
     private fun chunkRoute(
-        peer: OdinId, driveId: Uuid, globalTransitId: Uuid, payloadKey: String, start: Long, length: Long, lastModified: Long?,
+        peer: OdinId, driveId: Uuid, globalTransitId: Uuid, payloadKey: String, start: Long, length: Long,
     ): Pair<String, String> =
-        "/drives/$driveId/files/by-gtid/$globalTransitId/payload/$payloadKey/$start/$length${versionQuery(lastModified)}" to
-            peerCacheKey("chunk", peer, driveId, globalTransitId, payloadKey, start, length, lastModified)
+        "/drives/$driveId/files/by-gtid/$globalTransitId/payload/$payloadKey/$start/$length" to
+            peerCacheKey("chunk", peer, driveId, globalTransitId, payloadKey, start, length)
 
     // The peer segment keeps these off the own-drive keys: a followed post has no local fileId, and
     // two identities can publish the same gtid on same-aliased channel drives. The key is route-agnostic

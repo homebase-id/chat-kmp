@@ -18,7 +18,6 @@ import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
-import io.ktor.client.request.header
 import io.ktor.http.Headers
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -200,9 +199,8 @@ public class DriveFileHttpProvider(
 
         val path =
             if (options.chunkStart != null)
-                // The range as stored, which is how a player reads a video segment. The route's length isn't
-                // optional; 0 is the server's "to the end".
-                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength ?: 0}"
+                // The range as stored, which is how a player reads a video segment.
+                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${requireNotNull(options.chunkLength) { "A range needs its length" }}"
             else
                 "/drives/$driveId/files/$fileId/payload/$key"
 
@@ -497,8 +495,7 @@ public class DriveFileHttpProvider(
         bytes: ByteArray
     ): ByteArray {
 
-        val payloadEncrypted =
-            headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
+        val payloadEncrypted = headers.payloadEncrypted
 
 //        val encryptedHeader64 =
 //            headers["sharedsecretencryptedheader64"]
@@ -521,6 +518,9 @@ public class DriveFileHttpProvider(
     }
 
 }
+
+/** Whether a payload response's body is encrypted; a cache entry keeps this one header. */
+internal val Headers.payloadEncrypted: Boolean get() = this["payloadencrypted"]?.equals("true", ignoreCase = true) == true
 
 /** A payload body as it streams in: [bytes] are encrypted when [encrypted]. */
 internal data class StreamedBody(val contentType: String, val contentLength: Long?, val encrypted: Boolean, val bytes: Flow<ByteArray>) {

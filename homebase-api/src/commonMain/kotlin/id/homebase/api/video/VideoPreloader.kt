@@ -36,7 +36,8 @@ class VideoPreloader(
      * unblock the tap handler immediately when play is pressed.
      *
      * Decryption is deferred to playback — the player calls [VideoPrefetchDriveAccess.getPayloadBytesDecrypted]
-     * which hits the warm cache and decrypts in memory only.
+     * (or [VideoPrefetchDriveAccess.getSegmentDecrypted] per HLS segment), which hits the warm cache and decrypts in
+     * memory only.
      *
      * Concurrent calls for the same (fileId, payloadKey) serialize on a per-key mutex: the second
      * caller waits for the first to finish and then runs (hitting the disk cache, so it's a cheap
@@ -146,7 +147,7 @@ class VideoPreloader(
 
     /**
      * Waits for any in-progress preload to finish before returning, so the tap handler can
-     * call [VideoPrefetchDriveAccess.getPayloadBytesDecrypted] knowing the encrypted bytes are cached.
+     * read the payload knowing the encrypted bytes are cached.
      *
      * Always returns null — decryption now happens at playback time, not during preload.
      */

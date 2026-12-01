@@ -1,10 +1,7 @@
 package id.homebase.api.client.payload
 
 import id.homebase.api.client.KeyHeader
-import id.homebase.api.client.auth.ApiCredentials
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.systemFileSystem
 import id.homebase.api.video.videoAccess
@@ -69,8 +66,7 @@ class PayloadReaderTest {
     }
 
     private suspend fun reader(): PayloadReader {
-        val credentials = CredentialsManager()
-        credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "token", SecureByteArray(ByteArray(16) { 5 })))
+        val credentials = signedInCredentials()
         val http = HttpClient(MockEngine { request ->
             val url = request.url.toString().decodeURLQueryComponent()
             requests += url
@@ -171,10 +167,9 @@ class PayloadReaderTest {
     @Test
     fun anEditedImageOfAFollowedPostShowsItsNewThumb() = runTest { assertAnEditedImagesThumbIsReadAgain(peers) }
 
-    private suspend fun PayloadReader.progressReading(at: PayloadLocation, segment: Boolean = false): List<Float> {
+    private suspend fun PayloadReader.progressReading(at: PayloadLocation): List<Float> {
         val seen = mutableListOf<Float>()
-        if (segment) segment(at, key, KeyHeader.empty(), chunkStart = 0, chunkLength = served.size.toLong(), onProgress = { seen += it })
-        else bytes(at, key, KeyHeader.empty(), onProgress = { seen += it })
+        bytes(at, key, KeyHeader.empty(), onProgress = { seen += it })
         return seen
     }
 
@@ -182,13 +177,11 @@ class PayloadReaderTest {
     fun aDownloadReportsItsProgressWhereverItLives() = runTest {
         // Big enough to arrive in several reads, so progress moves before it ends.
         served = ByteArray(512 * 1024)
-        // One reader: a whole payload and a segment live in different caches, so each read below is a download.
         val reader = reader()
         for (at in listOf(own, peers)) {
-            for (seen in listOf(reader.progressReading(at), reader.progressReading(at, segment = true))) {
-                assertTrue(seen.any { it > 0f && it < 1f }, "moving, $at: $seen")
-                assertEquals(1f, seen.last(), "done, $at")
-            }
+            val seen = reader.progressReading(at)
+            assertTrue(seen.any { it > 0f && it < 1f }, "moving, $at: $seen")
+            assertEquals(1f, seen.last(), "done, $at")
         }
     }
 

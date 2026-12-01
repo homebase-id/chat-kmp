@@ -17,6 +17,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 
+internal suspend fun signedInCredentials() = CredentialsManager().apply {
+    setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "token", SecureByteArray(ByteArray(16) { 5 })))
+}
+
 /** A real PayloadReader over [http], with its own disk cache under [fileOps]. */
 internal fun payloadReaderOver(http: HttpClient, credentials: CredentialsManager, fileOps: FileOperationsProvider): PayloadReader {
     val cached = DriveFileProviderCached(http, credentials, fileOps)
@@ -33,8 +37,7 @@ internal fun payloadReaderOver(http: HttpClient, credentials: CredentialsManager
  */
 internal suspend fun payloadReaderServing(stored: ByteArray, cacheDir: String, storedFrom: Long = 0, encrypted: Boolean = true): PayloadReader {
     val size = storedFrom + stored.size
-    val credentials = CredentialsManager()
-    credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "token", SecureByteArray(ByteArray(16) { 5 })))
+    val credentials = signedInCredentials()
     val http = HttpClient(MockEngine { request ->
         // Every ranged route takes a start and a length in its path; 0 is odin-core's "to the end".
         val (start, length) = request.url.encodedPath.split("/").takeLast(2).map { it.toLong() }

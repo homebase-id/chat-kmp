@@ -10,6 +10,7 @@ import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.PayloadSizePolicy
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.files.BytesResponse
+import id.homebase.api.client.drives.files.payloadEncrypted
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.PayloadOperationOptions
@@ -730,8 +731,7 @@ class DriveFileProviderCached(
         val path = filePath.toPath()
 
         // Extract the payloadencrypted header - this is critical for decryption on cache reads
-        val payloadEncrypted =
-                value.headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
+        val payloadEncrypted = value.headers.payloadEncrypted
 
         fileSystem.write(path) {
             writeEntryHeader(value.status, value.contentType, payloadEncrypted)
@@ -956,7 +956,7 @@ class DriveFileProviderCached(
     ): String =
         // Not "payload": older builds kept ranges widened by a block under that key, and those must age out unread.
         if (chunkStart == null) listOf("payload", driveId, fileId, key, "full", "full").joinToString(":")
-        else listOf("range", driveId, fileId, key, chunkStart, chunkLength ?: "end").joinToString(":")
+        else listOf("range", driveId, fileId, key, chunkStart, chunkLength).joinToString(":")
 
     private fun DiskCache.Editor.stamp(version: Long?) = fileSystem.write(metadata) { writeUtf8(version?.toString().orEmpty()) }
 
