@@ -20,6 +20,16 @@ class BackupLedgerTest {
 
     private suspend fun stateOf(id: String) = ledger.row(id)?.state
 
+    private suspend fun backUp(vararg ids: String) = ids.forEach {
+        ledger.markHashed(it, "ff", Uuid.random(), 10)
+        ledger.markDone(it)
+    }
+
+    private fun listing(onDevice: Set<String>, inChoice: Set<String> = onDevice, readStorageOf: (String) -> Boolean = { true }) =
+        DeviceChanges(inChoice.map { asset(it) }, emptyList(), emptyMap(), DeviceListing(onDevice, inChoice, readStorageOf))
+
+    private val narrowedToCamera = listing(onDevice = setOf("camera", "whatsapp"), inChoice = setOf("camera"))
+
     @Test
     fun forgettingStartsTheCrashCountsAgain() = runTest {
         val id = Uuid.random()
@@ -31,8 +41,7 @@ class BackupLedgerTest {
     @Test
     fun reapplyingTheSameListingChangesNothing() = runTest {
         ledger.apply(fullListing(asset("a")), null)
-        ledger.markHashed("a", "ff", Uuid.random(), 10)
-        ledger.markDone("a")
+        backUp("a")
 
         ledger.apply(fullListing(asset("a")), null)
 
@@ -42,8 +51,7 @@ class BackupLedgerTest {
     @Test
     fun anEditedAssetIsHashedAgain() = runTest {
         ledger.apply(fullListing(asset("a")), null)
-        ledger.markHashed("a", "ff", Uuid.random(), 10)
-        ledger.markDone("a")
+        backUp("a")
 
         ledger.apply(DeviceChanges(listOf(asset("a", modifiedAtMs = 2000)), emptyList(), emptyMap(), null), null)
 
@@ -103,9 +111,6 @@ class BackupLedgerTest {
         assertEquals(BackupState.DeletedOnDevice.code, stateOf("a"))
     }
 
-    private fun listing(onDevice: Set<String>, inChoice: Set<String> = onDevice, readStorageOf: (String) -> Boolean = { true }) =
-        DeviceChanges(emptyList(), emptyList(), emptyMap(), DeviceListing(onDevice, inChoice, readStorageOf))
-
     @Test
     fun deletionsAreFoundByDiffingAgainstTheListing() = runTest {
         ledger.apply(fullListing(asset("a"), asset("b")), null)
@@ -114,11 +119,6 @@ class BackupLedgerTest {
 
         assertEquals(BackupState.DeletedOnDevice.code, stateOf("a"))
         assertEquals(BackupState.New.code, stateOf("b"))
-    }
-
-    private suspend fun backUp(vararg ids: String) = ids.forEach {
-        ledger.markHashed(it, "ff", Uuid.random(), 10)
-        ledger.markDone(it)
     }
 
     @Test
@@ -167,8 +167,6 @@ class BackupLedgerTest {
         assertEquals(BackupState.Done.code, stateOf("whatsapp"))
     }
 
-    private val narrowedToCamera = DeviceChanges(listOf(asset("camera")), emptyList(), emptyMap(), DeviceListing(setOf("camera", "whatsapp"), setOf("camera")))
-
     @Test
     fun aPhotoNotYetSentThatLeavesTheAlbumChoiceIsNotBackedUp() = runTest {
         ledger.apply(fullListing(asset("camera"), asset("whatsapp")), null)
@@ -185,7 +183,7 @@ class BackupLedgerTest {
         ledger.apply(fullListing(asset("camera"), asset("whatsapp")), null)
         backUp("camera", "whatsapp")
 
-        ledger.apply(DeviceChanges(listOf(asset("camera")), emptyList(), emptyMap(), DeviceListing(setOf("camera"), setOf("camera"))), null)
+        ledger.apply(listing(setOf("camera")), null)
 
         assertEquals(BackupState.DeletedOnDevice.code, stateOf("whatsapp"))
     }

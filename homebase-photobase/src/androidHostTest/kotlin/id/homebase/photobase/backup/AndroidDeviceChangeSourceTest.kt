@@ -75,9 +75,10 @@ class AndroidDeviceChangeSourceTest {
     class Ids : FakeMediaStore() {
         override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor =
             MatrixCursor(projection).apply {
-                if (projection?.toList() != listOf(MediaStore.MediaColumns._ID)) return@apply
-                addRow(arrayOf(1L))
-                if (!selection.orEmpty().contains(MediaStore.MediaColumns.RELATIVE_PATH)) addRow(arrayOf(2L))
+                if (projection?.toList() == listOf(MediaStore.MediaColumns._ID)) {
+                    addRow(arrayOf(1L))
+                    if (!selection.orEmpty().contains(MediaStore.MediaColumns.RELATIVE_PATH)) addRow(arrayOf(2L))
+                }
             }
     }
 

@@ -40,6 +40,9 @@ SELECT * FROM DeviceBackupAsset WHERE deviceAssetId = ?;
 selectAllIdsExcept:
 SELECT deviceAssetId FROM DeviceBackupAsset WHERE state != ?;
 
+selectIdsInStates:
+SELECT deviceAssetId FROM DeviceBackupAsset WHERE state IN ?;
+
 restart:
 UPDATE DeviceBackupAsset
 SET albumIds = :albumIds, mediaType = :mediaType, createdAt = :createdAt, modifiedAt = :modifiedAt, size = :size,

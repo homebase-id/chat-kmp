@@ -70,11 +70,13 @@ class BackupLedger(
      * a crash between the two redoes the delta, and re-applying it changes nothing.
      */
     suspend fun apply(changes: DeviceChanges, onlyNewFromMs: Long?) {
-        val listing = changes.listing
-        val known = listing?.let { store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).toSet() }.orEmpty()
-        val gone = changes.deletedIds.toSet() + known.filter { id -> listing!!.readStorageOf(id) && id !in listing.onDevice }
-        // Outside the album choice or on storage that's out: kept if sent, forgotten if not, so it comes back as new.
-        val unseen = listing?.let { known - it.inChoice - gone }.orEmpty()
+        var gone = changes.deletedIds.toSet()
+        var forgotten = emptySet<String>()
+        changes.listing?.let { listing ->
+            gone += store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).filter { listing.readStorageOf(it) && it !in listing.onDevice }
+            // Outside the album choice or on storage that's out: kept if sent, forgotten if not, so it comes back as new.
+            forgotten = store.selectIdsInStates(UNSENT).toSet() - listing.inChoice - gone
+        }
         val listedAssets = changes.assets
         // A full listing can be a whole library, so one read beats a read per asset.
         val existing = if (listedAssets.size > SINGLE_READ_LIMIT) {
@@ -105,7 +107,7 @@ class BackupLedger(
             for (id in gone - listedAssets.map { it.id }.toSet()) {
                 setState(BackupState.DeletedOnDevice.code, null, 0, 0, id)
             }
-            for (id in unseen) deleteInStates(id, UNSENT)
+            for (id in forgotten) deleteInStates(id, UNSENT)
         }
         if (restarts > 0) Logger.i(tag = TAG) { "restarted $restarts of ${listedAssets.size} listed" }
         changed()

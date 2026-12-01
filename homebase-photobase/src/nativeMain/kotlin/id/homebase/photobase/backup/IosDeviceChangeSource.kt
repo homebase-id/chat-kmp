@@ -57,23 +57,27 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean): DeviceChanges =
         withContext(Dispatchers.Default) {
             val newToken = encode(library.currentChangeToken)
-            val delta = if (AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)) checkpoint[TOKEN_KEY]?.let(::decode)?.let(::deltaSince) else null
+            val coversAll = AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)
+            val delta = if (coversAll) checkpoint[TOKEN_KEY]?.let(::decode)?.let(::deltaSince) else null
             if (delta != null) {
                 DeviceChanges(
                     assets((delta.inserted + delta.updated) - delta.deleted), delta.deleted.toList(), mapOf(TOKEN_KEY to newToken),
-                    listing = if (wantListing) listingOf(listAll(albumIds), albumIds) else null,
+                    listing = if (wantListing) listingOf(listAll(albumIds), coversAll) else null,
                 )
             } else {
                 val all = listAll(albumIds)
-                DeviceChanges(all, emptyList(), mapOf(TOKEN_KEY to newToken), listing = listingOf(all, albumIds))
+                DeviceChanges(all, emptyList(), mapOf(TOKEN_KEY to newToken), listing = listingOf(all, coversAll))
             }
         }
 
-    private fun listingOf(inChoice: List<DeviceAsset>, albumIds: Set<String>): DeviceListing {
+    private fun listingOf(inChoice: List<DeviceAsset>, coversAll: Boolean): DeviceListing {
         val inChoiceIds = inChoice.mapTo(mutableSetOf()) { it.id }
-        val onDevice = if (AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)) inChoiceIds else listAll(emptySet()).mapTo(mutableSetOf()) { it.id }
+        val onDevice = if (coversAll) inChoiceIds else PHAsset.fetchAssetsWithOptions(null).localIdentifiers()
         return DeviceListing(onDevice, inChoiceIds)
     }
+
+    private fun PHFetchResult.localIdentifiers(): Set<String> =
+        (0 until count.toInt()).mapTo(mutableSetOf()) { (objectAtIndex(it.toULong()) as PHAsset).localIdentifier }
 
     override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset = withContext(Dispatchers.Default) {
         val asset = PHAsset.fetchAssetsWithLocalIdentifiers(listOf(assetId), null).firstObject as? PHAsset

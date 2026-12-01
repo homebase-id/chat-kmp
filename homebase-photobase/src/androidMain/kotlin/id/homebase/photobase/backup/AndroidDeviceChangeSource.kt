@@ -188,16 +188,17 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
     }
 
     private fun listing(volumes: Set<String>, albumIds: Set<String>): DeviceListing {
-        val onDevice = ids(volumes, scopeSelection(setOf(AlbumScope.ALL)))
-        val inChoice = if (AlbumScope.of(albumIds).all) onDevice else ids(volumes, scopeSelection(albumIds))
+        val onDevice = ids(volumes, setOf(AlbumScope.ALL))
+        val inChoice = if (AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)) onDevice else ids(volumes, albumIds)
         return DeviceListing(onDevice, inChoice) { it.substringBefore('/') in volumes }
     }
 
-    private fun ids(volumes: Set<String>, scope: Pair<String, List<String>>): Set<String> {
+    private fun ids(volumes: Set<String>, albumIds: Set<String>): Set<String> {
         val ids = mutableSetOf<String>()
+        val (scope, args) = scopeSelection(albumIds)
         val queryArgs = Bundle().apply {
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, notPending(scope.first))
-            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, scope.second.toTypedArray())
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, notPending(scope))
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args.toTypedArray())
         }
         for (volume in volumes) {
             for (kind in Kind.entries) {
