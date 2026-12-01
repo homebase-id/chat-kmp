@@ -316,8 +316,12 @@ class PostDetailViewModel(
     fun toggleCommentReaction(comment: PostCommentItem, emoji: String) {
         val post = uiState.value.post ?: return
         val followed = reactionService.isFollowedPost(post)
-        val reacted = if (followed) flipCommentOwnReaction(comment, emoji) else emoji !in comment.ownReactions
         viewModelScope.launch {
+            // A tap that beats the background read would flip from an empty list and always add.
+            if (followed && comment.id !in _commentOwnReactions.value && !comment.reactionPreview?.reactions.isNullOrEmpty()) {
+                readCommentOwnReactions(post, comment)
+            }
+            val reacted = if (followed) flipCommentOwnReaction(comment, emoji) else emoji !in comment.ownReactions
             try {
                 reactionService.toggleReaction(post, comment, emoji, reacted)
             } catch (e: Exception) {
@@ -340,17 +344,16 @@ class PostDetailViewModel(
         if (!reactionService.isFollowedPost(post)) return
         val pending = comments.filter { !it.reactionPreview?.reactions.isNullOrEmpty() && commentOwnRequested.add(it.id) }
         if (pending.isEmpty()) return
-        viewModelScope.launch {
-            for (comment in pending) {
-                val own = runCatching { reactionService.ownReactions(post, comment) }
-                    .onFailure {
-                        commentOwnRequested -= comment.id
-                        Logger.w(throwable = it, tag = TAG) { "comment ownReactions read failed for ${comment.id}: ${it.message}" }
-                    }
-                    .getOrNull() ?: continue
-                _commentOwnReactions.update { if (comment.id in it) it else it + (comment.id to own) }
+        viewModelScope.launch { for (comment in pending) readCommentOwnReactions(post, comment) }
+    }
+
+    private suspend fun readCommentOwnReactions(post: FeedPostItem, comment: PostCommentItem) {
+        val own = runCatching { reactionService.ownReactions(post, comment) }
+            .onFailure {
+                Logger.w(throwable = it, tag = TAG) { "comment ownReactions read failed for ${comment.id}: ${it.message}" }
             }
-        }
+            .getOrNull() ?: return
+        _commentOwnReactions.update { if (comment.id in it) it else it + (comment.id to own) }
     }
 
     private fun loadLiveReactions(post: FeedPostItem) {
