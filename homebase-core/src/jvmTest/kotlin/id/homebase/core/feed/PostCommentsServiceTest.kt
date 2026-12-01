@@ -83,6 +83,7 @@ class PostCommentsServiceTest {
         driveQueryProvider = env.driveQueryProvider,
         scope = env.scope,
         userPreferences = env.userPreferences,
+        diskCache = env.peerCommentsDisk,
     )
 
     // A null senderOdinId keeps the over-peer comment load out of the picture.

@@ -71,6 +71,7 @@ class PostCommentsService(
     private val driveQueryProvider: DriveQueryProvider,
     private val scope: CoroutineScope,
     private val userPreferences: UserPreferences,
+    private val diskCache: PeerCommentsDiskCache,
     timeSource: TimeSource = TimeSource.Monotonic,
 ) {
 
@@ -78,7 +79,8 @@ class PostCommentsService(
         private const val TAG = "PostCommentsService"
         private const val ColdLoadPageSize = 1000
         private const val MaxPendingComments = 200
-        private const val MaxCachedThreads = 50
+        // A small memory layer: a public post's thread is also on disk.
+        private const val MaxCachedThreads = 10
         // Peer comments never reach us through sync, so a refetch is the only way to see new ones.
         private val PeerCommentsFreshFor = 2.minutes
         private val UnobservedThreadKeptFor = 30.minutes
@@ -172,7 +174,10 @@ class PostCommentsService(
         scope.launch {
             eventBus.events.collect { event ->
                 when (event) {
-                    is BackendEvent.SessionEnded -> reset()
+                    is BackendEvent.SessionEnded -> {
+                        reset()
+                        diskCache.clear()
+                    }
                     is BackendEvent.DataEvent.BatchReceived -> {
                         if (event.driveId !in sourceDrives) return@collect
                         processIncrementalBatch(event.batchData)
@@ -206,9 +211,25 @@ class PostCommentsService(
 
     private suspend fun loadThread(post: FeedPostItem, state: PerPostState) {
         val localOk = loadLocalComments(post.id, state, startGroupIds = listOf(post.id))
-        // A followed post's thread lives on the AUTHOR's drive, so the local passes find nothing.
+        // A followed post's thread lives on the AUTHOR's drive, so the local passes find nothing. The disk copy
+        // is shown at once and the network refreshes it.
+        val author = post.mediaSource().peer?.odinId
+        if (author != null && post.persistsComments && synchronized(lock) { state.peer.isEmpty() }) {
+            diskCache.read(post.id)?.let { files ->
+                synchronized(lock) { state.replacePeer(files.toPeerItems(post.id, author)) }
+                emitSorted(state)
+            }
+        }
         loadPeer(post, state, localOk)
     }
+
+    // An encrypted post's comments arrive decrypted, so they stay in memory.
+    private val FeedPostItem.persistsComments get() = !isEncrypted
+
+    private fun List<HomebaseFile>.toPeerItems(postId: Uuid, author: OdinId): Map<Uuid, PostCommentItem> =
+        filterNot { it.isSoftDeleted() }
+            .mapNotNull { it.toCommentItem(topLevelPostId = postId, driveOwnerOdinId = author) }
+            .associateBy { it.id }
 
     // Returns false when the pass failed, so the thread is reloaded on its next open.
     private suspend fun loadLocalComments(postId: Uuid, state: PerPostState, startGroupIds: List<Uuid>): Boolean {
@@ -286,6 +307,7 @@ class PostCommentsService(
         val channelDrive = source.driveId
 
         val fetched = mutableMapOf<Uuid, PostCommentItem>()
+        val fetchedFiles = mutableListOf<HomebaseFile>()
         val seenGroupIds = mutableSetOf(gtid)
         var roundGroupIds = listOf(gtid)
         repeat(2) {
@@ -316,10 +338,8 @@ class PostCommentsService(
                 }
                 return false
             }
-            response.searchResults
-                .filterNot { it.isSoftDeleted() }
-                .mapNotNull { it.toCommentItem(topLevelPostId = post.id, driveOwnerOdinId = author) }
-                .forEach { fetched[it.id] = it }
+            fetchedFiles += response.searchResults
+            fetched += response.searchResults.toPeerItems(post.id, author)
             val newTopLevelIds = synchronized(lock) { fetched.values + state.local.values }
                 .filter { it.replyToId == null }
                 .map { it.id }
@@ -327,6 +347,10 @@ class PostCommentsService(
             seenGroupIds.addAll(newTopLevelIds)
         }
         synchronized(lock) { state.replacePeer(fetched) }
+        if (post.persistsComments) {
+            val publicFiles = fetchedFiles.filterNot { it.serverFileIsEncrypted }.map { it.copy(keyHeader = KeyHeader.empty()) }
+            diskCache.write(post.id, post.createdMs, publicFiles)
+        }
         return true
     }
 

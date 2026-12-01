@@ -1,0 +1,116 @@
+package id.homebase.core.feed.services
+
+import co.touchlab.kermit.Logger
+import coil3.disk.DiskCache
+import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.file.CacheAudit
+import id.homebase.api.file.systemFileSystem
+import id.homebase.api.serialization.OdinSystemSerializer
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okio.FileSystem
+import okio.Path
+import okio.Path.Companion.toPath
+
+/**
+ * The author's comment files for public followed posts, in Coil's DiskCache like the profile and file caches,
+ * never in the database. A thread not read or written for [ExpireAfter] is deleted by the sweep that runs on
+ * the first use after launch; a post older than [MaxPostAge] is not written. On web the file system is in
+ * memory, so there the cache lasts as long as the page.
+ */
+class PeerCommentsDiskCache(
+    directory: Path,
+    private val fileSystem: FileSystem = systemFileSystem,
+    private val clock: Clock = Clock.System,
+) {
+    constructor(cacheDirectory: String) : this("$cacheDirectory/${CacheAudit.FEED_COMMENTS_DIR_NAME}".toPath())
+
+    companion object {
+        private const val TAG = "PeerCommentsDiskCache"
+        private const val MaxBytes = 20L * 1024 * 1024
+        // Coil's DiskCache can't list its keys, so the last access of every thread is kept in one entry.
+        private const val IndexKey = "index"
+        val ExpireAfter = 7.days
+        val MaxPostAge = 30.days
+    }
+
+    private val disk = DiskCache.Builder()
+        .directory(directory)
+        .fileSystem(fileSystem)
+        .maxSizeBytes(MaxBytes)
+        .build()
+    private val mutex = Mutex()
+    private var accessedAtMs: MutableMap<String, Long>? = null
+
+    suspend fun read(postId: Uuid): List<HomebaseFile>? = guarded(null) { index ->
+        val key = postId.toHexString()
+        val json = disk.openSnapshot(key)?.use { fileSystem.read(it.data) { readUtf8() } }
+            ?: return@guarded null
+        touch(index, key)
+        OdinSystemSerializer.deserialize<List<HomebaseFile>>(json)
+    }
+
+    suspend fun write(postId: Uuid, postCreatedMs: Long, files: List<HomebaseFile>) = guarded(Unit) { index ->
+        if (nowMs() - postCreatedMs > MaxPostAge.inWholeMilliseconds) return@guarded
+        val key = postId.toHexString()
+        putString(key, OdinSystemSerializer.serialize(files))
+        touch(index, key)
+    }
+
+    suspend fun clear() = mutex.withLock {
+        accessedAtMs = mutableMapOf()
+        try {
+            disk.clear()
+        } catch (e: Exception) {
+            Logger.w(tag = TAG, throwable = e) { "clear failed" }
+        }
+    }
+
+    private suspend fun <T> guarded(default: T, block: (MutableMap<String, Long>) -> T): T = mutex.withLock {
+        try {
+            block(accessedAtMs ?: loadAndSweep().also { accessedAtMs = it })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(tag = TAG, throwable = e) { "disk cache failed" }
+            default
+        }
+    }
+
+    private fun loadAndSweep(): MutableMap<String, Long> {
+        val stored = disk.openSnapshot(IndexKey)
+            ?.use { fileSystem.read(it.data) { readUtf8() } }
+            ?.let { OdinSystemSerializer.deserialize<Map<String, Long>>(it) }
+            .orEmpty()
+        val cutoff = nowMs() - ExpireAfter.inWholeMilliseconds
+        val (expired, kept) = stored.entries.partition { it.value < cutoff }
+        expired.forEach { disk.remove(it.key) }
+        val index = kept.associate { it.key to it.value }.toMutableMap()
+        if (expired.isNotEmpty()) saveIndex(index)
+        return index
+    }
+
+    private fun touch(index: MutableMap<String, Long>, key: String) {
+        index[key] = nowMs()
+        saveIndex(index)
+    }
+
+    private fun saveIndex(index: Map<String, Long>) = putString(IndexKey, OdinSystemSerializer.serialize(index))
+
+    private fun putString(key: String, value: String) {
+        val editor = disk.openEditor(key) ?: return
+        try {
+            fileSystem.write(editor.data) { writeUtf8(value) }
+            editor.commit()
+        } catch (e: Exception) {
+            editor.abort()
+            throw e
+        }
+    }
+
+    private fun nowMs() = clock.now().toEpochMilliseconds()
+}

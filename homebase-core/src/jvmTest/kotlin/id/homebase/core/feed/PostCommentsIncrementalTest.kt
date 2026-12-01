@@ -19,6 +19,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostCommentContent
+import id.homebase.core.feed.services.PeerCommentsDiskCache
 import id.homebase.core.feed.services.PostCommentsService
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
@@ -42,6 +43,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
@@ -74,6 +77,7 @@ class PostCommentsIncrementalTest {
     private fun TestScope.service(
         driveQueryProvider: DriveQueryProvider = env.driveQueryProvider,
         timeSource: TimeSource = TimeSource.Monotonic,
+        diskCache: PeerCommentsDiskCache = env.peerCommentsDisk,
     ) =
         PostCommentsService(
             databaseManager = env.databaseManager,
@@ -88,6 +92,7 @@ class PostCommentsIncrementalTest {
             // would leave it unsubscribed until the next dispatch and drop the test's batch.
             scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
             userPreferences = env.userPreferences,
+            diskCache = diskCache,
             timeSource = timeSource,
         )
 
@@ -286,12 +291,12 @@ class PostCommentsIncrementalTest {
         )
     }
 
-    private fun followedPost(author: OdinId, gtid: Uuid) = post(
+    private fun followedPost(author: OdinId, gtid: Uuid, encrypted: Boolean = false) = post(
         id = gtid,
         senderOdinId = author,
         globalTransitId = gtid,
         channelId = FeedProtocol.PublicChannelDriveAlias.toString(),
-    )
+    ).copy(isEncrypted = encrypted, createdMs = Clock.System.now().toEpochMilliseconds())
 
     private fun emptyPeerBatchJson(): String = """
         {
@@ -537,6 +542,55 @@ class PostCommentsIncrementalTest {
 
         assertEquals(listOf(ownReplyId, peerCommentId), loaded.map { it.id })
         assertEquals(peerCommentId, loaded.first().replyToId)
+    }
+
+    @Test
+    fun followedPost_aNewServiceShowsTheThreadFromDiskBeforeTheNetworkAnswers() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val gtid = Uuid.random()
+        val peerCommentId = Uuid.random()
+        val first = peerProvider { call ->
+            if (call == 1) {
+                peerBatchJson(author, FeedProtocol.PublicChannelDriveAlias, peerCommentId, gtid, "theirs")
+            } else {
+                emptyPeerBatchJson()
+            }
+        }
+        val loaded = service(first).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        awaitOffTestClock { loaded.filterNotNull().first { list -> list.any { it.id == peerCommentId } } }
+
+        val network = CompletableDeferred<Unit>()
+        val afterRestart = peerProvider {
+            network.await()
+            emptyPeerBatchJson()
+        }
+        val comments = service(afterRestart).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        val fromDisk = awaitOffTestClock { comments.filterNotNull().first() }
+        network.complete(Unit)
+
+        assertEquals(listOf("theirs"), fromDisk.map { it.body })
+    }
+
+    @Test
+    fun followedPost_anEncryptedPostsThreadIsNotWrittenToDisk() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val gtid = Uuid.random()
+        val peerCommentId = Uuid.random()
+        val provider = peerProvider { call ->
+            if (call == 1) {
+                peerBatchJson(author, FeedProtocol.PublicChannelDriveAlias, peerCommentId, gtid, "secret")
+            } else {
+                emptyPeerBatchJson()
+            }
+        }
+
+        val comments = service(provider).commentsFor(followedPost(author, gtid, encrypted = true))
+        advanceUntilIdle()
+        awaitOffTestClock { comments.filterNotNull().first { list -> list.any { it.id == peerCommentId } } }
+
+        assertNull(env.peerCommentsDisk.read(gtid))
     }
 
     @Test
