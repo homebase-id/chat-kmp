@@ -91,10 +91,26 @@ class PostCommentsService(
         // Local: own drives, kept live by sync. Peer: the author's drive, replaced whole by each refetch.
         val local = mutableMapOf<Uuid, PostCommentItem>()
         var peer = mapOf<Uuid, PostCommentItem>()
+            private set
+        // A refetch can still carry a comment we deleted, until the author's server applies the delete.
+        private val deleted = mutableSetOf<Uuid>()
 
         fun contains(id: Uuid) = id in local || id in peer
 
+        // The author's copy wins (it carries others' reactions), except a synced edit until the next refetch.
+        fun merged() = local + peer
+
+        fun replacePeer(fetched: Map<Uuid, PostCommentItem>) {
+            peer = fetched - deleted
+        }
+
+        fun putSynced(item: PostCommentItem) {
+            local[item.id] = item
+            if (item.id in peer) peer -= item.id
+        }
+
         fun remove(id: Uuid): Boolean {
+            deleted += id
             val inPeer = id in peer
             if (inPeer) peer -= id
             return local.remove(id) != null || inPeer
@@ -175,47 +191,55 @@ class PostCommentsService(
     }
 
     private suspend fun coldLoad(post: FeedPostItem, state: PerPostState) {
-        try {
-            loadLocalComments(post.id, state)
-        } catch (e: Exception) {
-            Logger.e(throwable = e, tag = TAG) { "Cold-load failed for post=${post.id}: ${e.message}" }
-        }
+        loadLocalComments(post.id, state, startGroupIds = listOf(post.id))
         // A followed post's thread lives on the AUTHOR's drive, so the local passes find nothing.
         loadPeer(post, state)
+        // Our own replies to the author's comments are grouped under those comments' ids.
+        val peerTopLevelIds = synchronized(lock) {
+            state.peer.values.filter { it.replyToId == null }.map { it.id }
+        }
+        if (peerTopLevelIds.isNotEmpty()) {
+            loadLocalComments(post.id, state, startGroupIds = peerTopLevelIds)
+            emitSorted(state)
+        }
     }
 
-    private suspend fun loadLocalComments(postId: Uuid, state: PerPostState) {
-        val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return
+    private suspend fun loadLocalComments(postId: Uuid, state: PerPostState, startGroupIds: List<Uuid>) {
+        try {
+            val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return
 
-        // Two passes: top-level (groupId == postId), then replies (groupId in the discovered comment ids).
-        // NEVER call queryBatchAsync with an empty group set — QueryBatch drops an empty groupIdAnyOf and
-        // returns every comment on the drive (cross-post leak).
-        for (drive in sourceDrives) {
-            val seenGroupIds = mutableSetOf(postId)
-            var roundGroupIds = listOf(postId)
-            repeat(2) {
-                if (roundGroupIds.isEmpty()) return@repeat   // nothing to query this pass — skip
-                val result = QueryBatch(identityId).queryBatchAsync(
-                    dbm = databaseManager,
-                    driveId = drive,
-                    noOfItems = ColdLoadPageSize,
-                    cursor = null,
-                    sortOrder = QueryBatchSortOrder.NewestFirst,
-                    sortField = QueryBatchSortField.UserDate,
-                    fileSystemType = 0,
-                    filetypesAnyOf = listOf(FeedProtocol.CommentFileType),
-                    groupIdAnyOf = roundGroupIds,
-                )
-                val items = result.records
-                    .filterNot { it.isSoftDeleted() }
-                    .mapNotNull { it.toCommentItem(topLevelPostId = postId) }
-                val newTopLevelIds = synchronized(lock) {
-                    items.forEach { state.local[it.id] = it }
-                    state.local.values.filter { it.replyToId == null }.map { it.id }
+            // Two passes: top-level (groupId == postId), then replies (groupId in the discovered comment ids).
+            // NEVER call queryBatchAsync with an empty group set — QueryBatch drops an empty groupIdAnyOf and
+            // returns every comment on the drive (cross-post leak).
+            for (drive in sourceDrives) {
+                val seenGroupIds = startGroupIds.toMutableSet()
+                var roundGroupIds = startGroupIds
+                repeat(2) {
+                    if (roundGroupIds.isEmpty()) return@repeat   // nothing to query this pass — skip
+                    val result = QueryBatch(identityId).queryBatchAsync(
+                        dbm = databaseManager,
+                        driveId = drive,
+                        noOfItems = ColdLoadPageSize,
+                        cursor = null,
+                        sortOrder = QueryBatchSortOrder.NewestFirst,
+                        sortField = QueryBatchSortField.UserDate,
+                        fileSystemType = 0,
+                        filetypesAnyOf = listOf(FeedProtocol.CommentFileType),
+                        groupIdAnyOf = roundGroupIds,
+                    )
+                    val items = result.records
+                        .filterNot { it.isSoftDeleted() }
+                        .mapNotNull { it.toCommentItem(topLevelPostId = postId) }
+                    val newTopLevelIds = synchronized(lock) {
+                        items.forEach { state.local[it.id] = it }
+                        state.local.values.filter { it.replyToId == null }.map { it.id }
+                    }
+                    roundGroupIds = newTopLevelIds.filterNot { it in seenGroupIds }
+                    seenGroupIds.addAll(newTopLevelIds)
                 }
-                roundGroupIds = newTopLevelIds.filterNot { it in seenGroupIds }
-                seenGroupIds.addAll(newTopLevelIds)
             }
+        } catch (e: Exception) {
+            Logger.e(throwable = e, tag = TAG) { "Cold-load failed for post=$postId: ${e.message}" }
         }
     }
 
@@ -272,11 +296,13 @@ class PostCommentsService(
                 .filterNot { it.isSoftDeleted() }
                 .mapNotNull { it.toCommentItem(topLevelPostId = post.id, driveOwnerOdinId = author) }
                 .forEach { fetched[it.id] = it }
-            val newTopLevelIds = fetched.values.filter { it.replyToId == null }.map { it.id }
+            val newTopLevelIds = synchronized(lock) { fetched.values + state.local.values }
+                .filter { it.replyToId == null }
+                .map { it.id }
             roundGroupIds = newTopLevelIds.filterNot { it in seenGroupIds }
             seenGroupIds.addAll(newTopLevelIds)
         }
-        synchronized(lock) { state.peer = fetched }
+        synchronized(lock) { state.replacePeer(fetched) }
         return true
     }
 
@@ -313,7 +339,7 @@ class PostCommentsService(
                     continue
                 }
                 val item = file.toCommentItem(topLevelPostId = ownerPostId) ?: continue
-                state.local[uniqueId] = item
+                state.putSynced(item)
                 dirty.add(state)
 
                 if (item.replyToId == null) {
@@ -325,7 +351,7 @@ class PostCommentsService(
                         } else {
                             val replyItem = reply.toCommentItem(topLevelPostId = ownerPostId)
                                 ?: return@forEach
-                            state.local[replyId] = replyItem
+                            state.putSynced(replyItem)
                             dirty.add(state)
                         }
                     }
@@ -337,7 +363,7 @@ class PostCommentsService(
     }
 
     private fun emitSorted(state: PerPostState) {
-        val sorted = synchronized(lock) { (state.peer + state.local).values.sortedBy { it.userDateMs } }
+        val sorted = synchronized(lock) { state.merged().values.sortedBy { it.userDateMs } }
         state.flow.value = sorted
     }
 

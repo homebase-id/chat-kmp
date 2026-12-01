@@ -230,20 +230,28 @@ class PostCommentsIncrementalTest {
         uniqueId: Uuid,
         groupId: Uuid,
         body: String,
-    ): String {
+    ): String = peerBatchJson(author, peerDrive, listOf(PeerComment(uniqueId, groupId, body)))
+
+    private data class PeerComment(val uniqueId: Uuid, val groupId: Uuid, val body: String)
+
+    private fun peerBatchJson(author: OdinId, peerDrive: Uuid, comments: List<PeerComment>): String = """
+        {
+          "invalidDrive": false,
+          "queryTime": 0,
+          "includeMetadataHeader": true,
+          "cursorState": null,
+          "hasMoreRows": false,
+          "searchResults": [${comments.joinToString(",") { peerCommentJson(author, peerDrive, it) }}]
+        }
+    """.trimIndent()
+
+    private fun peerCommentJson(author: OdinId, peerDrive: Uuid, comment: PeerComment): String {
         val content = JsonPrimitive(
             OdinSystemSerializer.serialize(
-                PostCommentContent(version = FeedProtocol.CommentVersion, body = body)
+                PostCommentContent(version = FeedProtocol.CommentVersion, body = comment.body)
             )
         ).toString()
         return """
-            {
-              "invalidDrive": false,
-              "queryTime": 0,
-              "includeMetadataHeader": true,
-              "cursorState": null,
-              "hasMoreRows": false,
-              "searchResults": [
                 {
                   "fileId": "${Uuid.random()}",
                   "driveId": "$peerDrive",
@@ -258,8 +266,8 @@ class PostCommentsIncrementalTest {
                     "isEncrypted": false,
                     "senderOdinId": "${author.domainName}",
                     "appData": {
-                      "uniqueId": "$uniqueId",
-                      "groupId": "$groupId",
+                      "uniqueId": "${comment.uniqueId}",
+                      "groupId": "${comment.groupId}",
                       "fileType": ${FeedProtocol.CommentFileType},
                       "userDate": 3000,
                       "content": $content
@@ -267,10 +275,23 @@ class PostCommentsIncrementalTest {
                   },
                   "serverMetadata": {}
                 }
-              ]
-            }
         """.trimIndent()
     }
+
+    private fun peerProvider(respond: suspend (call: Int) -> String): DriveQueryProvider {
+        var calls = 0
+        return DriveQueryProvider(
+            httpClient = HttpClient(MockEngine { respond(respond(++calls), HttpStatusCode.OK) }),
+            credentialsManager = env.credentialsManager,
+        )
+    }
+
+    private fun followedPost(author: OdinId, gtid: Uuid) = post(
+        id = gtid,
+        senderOdinId = author,
+        globalTransitId = gtid,
+        channelId = FeedProtocol.PublicChannelDriveAlias.toString(),
+    )
 
     private fun emptyPeerBatchJson(): String = """
         {
@@ -378,6 +399,106 @@ class PostCommentsIncrementalTest {
             stale.filterNotNull().first { list -> list.any { it.id == secondPeerId } }
         }
         assertEquals(setOf(localCommentId, secondPeerId), refreshed.map { it.id }.toSet())
+    }
+
+    @Test
+    fun followedPost_theAuthorsCopyOfAnOwnComment_winsUntilASyncedEdit() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val gtid = Uuid.random()
+        val ownId = Uuid.random()
+        seedLocalComment(ownId, groupId = gtid, body = "local copy")
+        advanceUntilIdle()
+        val provider = peerProvider { call ->
+            if (call == 1) {
+                peerBatchJson(author, FeedProtocol.PublicChannelDriveAlias, ownId, gtid, "author's copy")
+            } else {
+                emptyPeerBatchJson()
+            }
+        }
+
+        val comments = service(provider).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        awaitOffTestClock { comments.filterNotNull().first { list -> list.any { it.body == "author's copy" } } }
+
+        env.eventBus.emit(
+            BackendEvent.DataEvent.BatchReceived(
+                driveId = channelDrive,
+                batchData = listOf(commentFile(ownId, gtid, "edited", 4_000)),
+            )
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf("edited"), comments.value!!.map { it.body })
+    }
+
+    @Test
+    fun followedPost_aCommentDeletedHere_staysGoneWhenARefetchStillCarriesIt() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val peerDrive = FeedProtocol.PublicChannelDriveAlias
+        val gtid = Uuid.random()
+        val ownId = Uuid.random()
+        val laterId = Uuid.random()
+        val provider = peerProvider { call ->
+            when (call) {
+                1 -> peerBatchJson(author, peerDrive, ownId, gtid, "mine")
+                3 -> peerBatchJson(
+                    author, peerDrive,
+                    listOf(PeerComment(ownId, gtid, "mine"), PeerComment(laterId, gtid, "later")),
+                )
+                else -> emptyPeerBatchJson()
+            }
+        }
+        val clock = TestTimeSource()
+        val service = service(provider, clock)
+        val post = followedPost(author, gtid)
+
+        val comments = service.commentsFor(post)
+        advanceUntilIdle()
+        awaitOffTestClock { comments.filterNotNull().first { list -> list.any { it.id == ownId } } }
+
+        env.eventBus.emit(
+            BackendEvent.DataEvent.BatchReceived(
+                driveId = channelDrive,
+                batchData = listOf(commentFile(ownId, gtid, "mine", 3_000).copy(fileState = FileState.Deleted)),
+            )
+        )
+        advanceUntilIdle()
+        assertEquals(emptyList(), comments.value)
+
+        clock += 3.minutes
+        service.commentsFor(post)
+        advanceUntilIdle()
+        val refreshed = awaitOffTestClock {
+            comments.filterNotNull().first { list -> list.any { it.id == laterId } }
+        }
+
+        assertEquals(listOf(laterId), refreshed.map { it.id })
+    }
+
+    @Test
+    fun followedPost_ownReplyToTheAuthorsComment_isFoundByTheColdLoad() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val gtid = Uuid.random()
+        val peerCommentId = Uuid.random()
+        val ownReplyId = Uuid.random()
+        seedLocalComment(ownReplyId, groupId = peerCommentId, body = "my reply")
+        advanceUntilIdle()
+        val provider = peerProvider { call ->
+            if (call == 1) {
+                peerBatchJson(author, FeedProtocol.PublicChannelDriveAlias, peerCommentId, gtid, "theirs")
+            } else {
+                emptyPeerBatchJson()
+            }
+        }
+
+        val comments = service(provider).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        val loaded = awaitOffTestClock {
+            comments.filterNotNull().first { list -> list.any { it.id == ownReplyId } }
+        }
+
+        assertEquals(listOf(ownReplyId, peerCommentId), loaded.map { it.id })
+        assertEquals(peerCommentId, loaded.first().replyToId)
     }
 
     @Test
