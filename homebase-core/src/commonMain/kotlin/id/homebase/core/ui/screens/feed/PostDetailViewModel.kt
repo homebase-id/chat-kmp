@@ -66,6 +66,7 @@ class PostDetailViewModel(
 
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)
     private val _selfName = MutableStateFlow<String?>(null)
+    private val authorNames = FeedAuthorNames(viewModelScope, contactInfo)
     private val _replyingTo = MutableStateFlow<PostCommentItem?>(null)
 
     // Our own posts only: the group-reactions endpoint targets our own identity, so on a followed
@@ -113,6 +114,9 @@ class PostDetailViewModel(
         // The sticker tray's StickerStream preload is dropped on session-restore launches (an
         // AuthConnectionCoordinator race); start() is idempotent, so calling it here keeps the tray working.
         stickerStream.start()
+        viewModelScope.launch {
+            _post.filterNotNull().collect { authorNames.resolveAuthorsOf(listOf(it)) }
+        }
         // Reload whenever a sync batch bumps the header's reaction preview or replaces the file.
         viewModelScope.launch {
             _post.filterNotNull()
@@ -164,10 +168,10 @@ class PostDetailViewModel(
         _selfOdinId,
         _reactors,
         contactService.contacts,
-        _selfName,
+        combine(_selfName, authorNames.names, ::Pair),
         _postAux,
-    ) { self, reactors, contacts, selfName, (liveReactions, canReact, ownReactions) ->
-        val names = contacts.associate { it.odinId to it.name }.toMutableMap()
+    ) { self, reactors, contacts, (selfName, resolved), (liveReactions, canReact, ownReactions) ->
+        val names = FeedAuthorNames.withContactNames(resolved, contacts)
         if (self != null && !selfName.isNullOrBlank()) names[self] = selfName
         DetailAux(self, reactors, names.toMap(), liveReactions, canReact, ownReactions)
     }
@@ -179,6 +183,7 @@ class PostDetailViewModel(
             listOf(it.id, it.senderOdinId, it.globalTransitId, it.channelId)
         }
         .flatMapLatest { post -> commentsService.commentsFor(post) }
+        .onEach { it?.let(authorNames::resolveCommentAuthors) }
         .onStart { emit(null) }
 
     val uiState: StateFlow<PostDetailUiState> = combine(
