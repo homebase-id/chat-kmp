@@ -453,7 +453,7 @@ actual object FFmpegUtils {
         // ffmpeg's out_time_ms is in microseconds too, despite its name; out_time_us says so.
         if (onProgress != null && line.startsWith("out_time_us=")) {
             val outUs = line.removePrefix("out_time_us=").toLongOrNull()
-            if (outUs != null) onProgress((outUs / 1000f / totalDurationMs).coerceIn(0f, 1f))
+            if (outUs != null && totalDurationMs > 0) onProgress((outUs / 1000f / totalDurationMs).coerceIn(0f, 1f))
         }
     }
 

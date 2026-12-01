@@ -17,7 +17,7 @@ class FFmpegCompressProgressJvmTest {
         try {
             val source = File(dir, "source.mp4").absolutePath
             VideoTestHelper.exec(
-                FFmpegBinaryManager.ffmpegPath(), "-y", "-f", "lavfi", "-i", "testsrc2=duration=20:size=1280x720:rate=30",
+                FFmpegBinaryManager.ffmpegPath(), "-y", "-f", "lavfi", "-i", "testsrc2=duration=20:size=1920x1080:rate=30",
                 "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", source,
             )
 

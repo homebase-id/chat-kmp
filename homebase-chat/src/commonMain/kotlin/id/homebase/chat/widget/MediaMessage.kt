@@ -304,6 +304,15 @@ private fun UploadStatus.overlayPhase(): Any =
     if (this is UploadStatus.Uploading && progress >= 1f) "finalizing" else this::class
 
 @Composable
+internal fun VideoProcessingPhase.uploadLabel(): String = when (this) {
+    VideoProcessingPhase.THUMBNAIL -> stringResource(MR.string.upload_preparing)
+    VideoProcessingPhase.COMPRESSING -> stringResource(MR.string.upload_compressing)
+    VideoProcessingPhase.SEGMENTING -> stringResource(MR.string.upload_segmenting)
+    VideoProcessingPhase.ENCRYPTING -> stringResource(MR.string.upload_encrypting)
+    VideoProcessingPhase.COMPLETE -> stringResource(MR.string.upload_sending)
+}
+
+@Composable
 internal fun UploadProgressOverlay(status: UploadStatus, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f)),
@@ -365,13 +374,7 @@ internal fun UploadProgressOverlay(status: UploadStatus, modifier: Modifier = Mo
                         )
                     }
                     Text(
-                        text = when (status.phase) {
-                            VideoProcessingPhase.THUMBNAIL -> stringResource(MR.string.upload_preparing)
-                            VideoProcessingPhase.COMPRESSING -> stringResource(MR.string.upload_compressing)
-                            VideoProcessingPhase.SEGMENTING -> stringResource(MR.string.upload_segmenting)
-                            VideoProcessingPhase.ENCRYPTING -> stringResource(MR.string.upload_encrypting)
-                            VideoProcessingPhase.COMPLETE -> stringResource(MR.string.upload_sending)
-                        },
+                        text = status.phase.uploadLabel(),
                         color = Color.White.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.labelSmall,
                     )

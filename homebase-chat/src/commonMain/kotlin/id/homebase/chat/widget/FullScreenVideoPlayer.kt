@@ -53,7 +53,6 @@ import id.homebase.resources.cd_pause_video
 import id.homebase.resources.chat_message_video_thumbnail
 import id.homebase.resources.chat_options
 import id.homebase.resources.menu_back
-import id.homebase.resources.upload_compressing
 import id.homebase.resources.upload_done
 import id.homebase.resources.upload_preparing
 import id.homebase.resources.upload_sending
@@ -260,7 +259,7 @@ private fun FullScreenVideoTopBar(
             if (uploadStatus != null) {
                 val statusText = when (uploadStatus) {
                     UploadStatus.Preparing -> stringResource(MR.string.upload_preparing)
-                    is UploadStatus.Processing -> "${stringResource(MR.string.upload_compressing)} ${(uploadStatus.progress * 100).toInt()}%"
+                    is UploadStatus.Processing -> "${uploadStatus.phase.uploadLabel()} ${(uploadStatus.progress * 100).toInt()}%"
                     UploadStatus.Sending -> stringResource(MR.string.upload_sending)
                     is UploadStatus.Uploading -> "${stringResource(MR.string.upload_uploading)} ${(uploadStatus.progress * 100).toInt()}%"
                     UploadStatus.Completed -> stringResource(MR.string.upload_done)

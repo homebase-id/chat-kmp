@@ -3,18 +3,34 @@ package id.homebase.core.ui.screens.moments
 import id.homebase.api.video.VideoProcessingPhase
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class ProcessingStatusTest {
+    private val compressing = UploadStatus.Processing(0.5f, VideoProcessingPhase.COMPRESSING)
 
     @Test
-    fun aProcessedVideoIsSendingNotDone() {
-        assertEquals(UploadStatus.Sending, processingStatus(VideoProcessingPhase.COMPLETE, 0f))
+    fun aProcessedVideoWaitsForItsSendToBeQueued() {
+        assertNull(processingStatus(compressing, VideoProcessingPhase.COMPLETE, 0f))
     }
 
     @Test
-    fun everyOtherStepShowsItsProgress() {
-        VideoProcessingPhase.entries.filter { it != VideoProcessingPhase.COMPLETE }.forEach { phase ->
-            assertEquals(UploadStatus.Processing(0.4f, phase), processingStatus(phase, 0.4f))
+    fun aStepShowsItsProgress() {
+        assertEquals(UploadStatus.Processing(0.6f, VideoProcessingPhase.COMPRESSING), processingStatus(compressing, VideoProcessingPhase.COMPRESSING, 0.6f))
+        assertEquals(UploadStatus.Processing(0f, VideoProcessingPhase.THUMBNAIL), processingStatus(null, VideoProcessingPhase.THUMBNAIL, 0f))
+    }
+
+    @Test
+    fun aLateReportNeverStepsBack() {
+        assertNull(processingStatus(compressing, VideoProcessingPhase.COMPRESSING, 0.4f))
+        listOf(UploadStatus.Sending, UploadStatus.Uploading(0.3f), UploadStatus.Completed, UploadStatus.Failed(permanent = false)).forEach { later ->
+            assertNull(processingStatus(later, VideoProcessingPhase.SEGMENTING, 1f), "$later")
         }
+    }
+
+    // The next video of the same send starts its steps over.
+    @Test
+    fun aNewStepIsShownEvenIfItComesEarlierInTheList() {
+        val segmenting = UploadStatus.Processing(1f, VideoProcessingPhase.SEGMENTING)
+        assertEquals(UploadStatus.Processing(0f, VideoProcessingPhase.THUMBNAIL), processingStatus(segmenting, VideoProcessingPhase.THUMBNAIL, 0f))
     }
 }

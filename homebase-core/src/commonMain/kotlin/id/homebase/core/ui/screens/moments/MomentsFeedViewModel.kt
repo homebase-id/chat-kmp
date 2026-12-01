@@ -274,9 +274,8 @@ class MomentsFeedViewModel(
             eventBus.progress.filterIsInstance<BackendEvent.PayloadBundlingEvent.Video.PhaseProgress>()
                 .collect { event ->
                     _uiState.update { state ->
-                        state.copy(
-                            uploadProgress = (state.uploadProgress + (event.uniqueId to processingStatus(event.phase, event.progress))).toPersistentMap()
-                        )
+                        val next = processingStatus(state.uploadProgress[event.uniqueId], event.phase, event.progress) ?: return@update state
+                        state.copy(uploadProgress = (state.uploadProgress + (event.uniqueId to next)).toPersistentMap())
                     }
                 }
         }
@@ -295,15 +294,15 @@ class MomentsFeedViewModel(
         }
 
         // Once the moment is durably queued, leave "Preparing…" and show the
-        // generic "Sending…" spinner. Don't move backwards from
-        // Processing/Uploading/Completed if those somehow arrive first.
+        // generic "Sending…" spinner. Every video was processed before it was
+        // queued; don't move backwards from Uploading/Completed.
         viewModelScope.launch {
             eventBus.events.filter { it is BackendEvent.OutboxEvent.ItemEnqueued }
                 .collect { event ->
                     event as BackendEvent.OutboxEvent.ItemEnqueued
                     _uiState.update { state ->
                         val current = state.uploadProgress[event.uniqueId]
-                        if (current is UploadStatus.Preparing) {
+                        if (current is UploadStatus.Preparing || current is UploadStatus.Processing) {
                             state.copy(
                                 uploadProgress = (state.uploadProgress + (event.uniqueId to UploadStatus.Sending)).toPersistentMap()
                             )
