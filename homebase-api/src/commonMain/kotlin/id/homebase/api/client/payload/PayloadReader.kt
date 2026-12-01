@@ -15,6 +15,7 @@ import id.homebase.api.video.VideoCompressionService
 import id.homebase.api.video.hls.HlsSegments
 import id.homebase.api.video.isHlsVideo
 import id.homebase.api.video.videoMetadataFrom
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onEach
 import kotlin.uuid.Uuid
@@ -148,14 +149,25 @@ class PayloadReader(
         playlist: String?,
     ): Boolean {
         val label = "payload $payloadKey at $at"
-        val segments = playlist?.let(::HlsSegments)?.takeIf { it.inOrder }
-        if (segments == null) Logger.w(tag = "HlsSave") { "no usable playlist, decrypting as one stream: $label" }
-        var remuxed = false
-        val found = stream(at, payloadKey, keyHeader, cache, version = version, segments = segments) { ts ->
-            remuxed = VideoCompressionService.remuxTsToMp4(fileOps, ts, outputPath, label)
+        suspend fun save(segments: HlsSegments?): Boolean {
+            var remuxed = false
+            val found = stream(at, payloadKey, keyHeader, cache, version = version, segments = segments) { ts ->
+                remuxed = VideoCompressionService.remuxTsToMp4(fileOps, ts, outputPath, label)
+            }
+            if (!found) Logger.e(tag = "HlsSave") { "download/decrypt failed: $label" }
+            return found && remuxed
         }
-        if (!found) Logger.e(tag = "HlsSave") { "download/decrypt failed: $label" }
-        return found && remuxed
+        val segments = playlist?.let(::HlsSegments)?.takeIf { it.streamable }
+            ?: run {
+                Logger.w(tag = "HlsSave") { "no usable playlist, decrypting as one stream: $label" }
+                return save(null)
+            }
+        return try {
+            save(segments)
+        } catch (e: HlsSegments.Mismatch) {
+            Logger.w(tag = "HlsSave", throwable = e) { "the playlist doesn't match the payload, decrypting as one stream: $label" }
+            save(null)
+        }
     }
 
     /**
@@ -182,7 +194,15 @@ class PayloadReader(
     // Read as playback reads it: the current format's playlist payload, or an older descriptor's own.
     private suspend fun playlist(at: PayloadLocation, payload: PayloadDescriptor, keyHeader: KeyHeader): String? {
         val descriptor = payload.descriptorContent ?: return null
-        return videoMetadataFrom(descriptor, payload.key, payload.contentType) { key -> bytes(at, key, keyHeader)?.bytes?.decodeToString() }?.hlsPlaylist
+        return try {
+            videoMetadataFrom(descriptor, payload.key, payload.contentType) { key -> bytes(at, key, keyHeader)?.bytes?.decodeToString() }?.hlsPlaylist
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Saving doesn't need it: without one, the payload decrypts as one stream.
+            Logger.w(tag = "HlsSave", throwable = e) { "the playlist of payload ${payload.key} at $at can't be read" }
+            null
+        }
     }
 
     /** Our own payloads and thumbs as stored, still encrypted, for a resend to re-attach. */

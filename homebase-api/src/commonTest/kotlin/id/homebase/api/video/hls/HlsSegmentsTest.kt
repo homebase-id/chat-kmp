@@ -148,16 +148,25 @@ class HlsSegmentsTest {
     @Test
     fun aPayloadThatEndsInsideASegmentFails() = runTest {
         val stored = encrypted().reduce(ByteArray::plus)
-        val failure = assertFailsWith<IllegalStateException> { segments.decrypt(chunked(stored.copyOf(stored.size - 8), 16), key).toList() }
+        val failure = assertFailsWith<HlsSegments.Mismatch> { segments.decrypt(chunked(stored.copyOf(stored.size - 8), 16), key).toList() }
         assertEquals("the payload ended inside segment 3 of 3", failure.message)
     }
 
     @Test
-    fun onlySegmentsInPayloadOrderCanBeStreamed() = runTest {
-        assertTrue(segments.inOrder)
-        assertFalse(HlsSegments("#EXTM3U\nindex.ts\n").inOrder)
+    fun aRangeThatDoesNotEndOnItsSegmentsPadIsAMismatch() = runTest {
+        val stored = encrypted().reduce(ByteArray::plus)
+        val shifted = HlsSegments(playlist.replace("#EXT-X-BYTERANGE:48@0", "#EXT-X-BYTERANGE:64@0").replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:16@64"))
+        assertTrue(shifted.streamable)
+        assertFailsWith<HlsSegments.Mismatch> { shifted.decrypt(chunked(stored, 16), key).toList() }
+    }
+
+    @Test
+    fun onlyOrderedRangesOfWholeBlocksCanBeStreamed() = runTest {
+        assertTrue(segments.streamable)
+        assertFalse(HlsSegments("#EXTM3U\nindex.ts\n").streamable)
+        assertFalse(HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:30@48")).streamable)
         val overlapping = HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:32@40"))
-        assertFalse(overlapping.inOrder)
+        assertFalse(overlapping.streamable)
         assertFailsWith<IllegalStateException> { overlapping.decrypt(flowOf(ByteArray(112)), key).toList() }
     }
 
