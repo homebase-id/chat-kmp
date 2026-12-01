@@ -82,6 +82,24 @@ fun PostSkeleton(modifier: Modifier = Modifier) {
     }
 }
 
+const val COMMENT_SKELETON_COUNT = 3
+
+@Composable
+fun CommentSkeleton(modifier: Modifier = Modifier) {
+    val brush = rememberShimmerBrush()
+    Row(modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
+        ShimmerBlock(brush = brush, shape = CircleShape, modifier = Modifier.size(32.dp))
+        Spacer(Modifier.size(12.dp))
+        Column {
+            ShimmerBar(brush = brush, widthFraction = 0.35f, height = 12.dp)
+            Spacer(Modifier.height(8.dp))
+            ShimmerBar(brush = brush, widthFraction = 0.9f, height = 12.dp)
+            Spacer(Modifier.height(6.dp))
+            ShimmerBar(brush = brush, widthFraction = 0.6f, height = 12.dp)
+        }
+    }
+}
+
 @Composable
 private fun ShimmerBar(
     brush: ShimmerBrush,

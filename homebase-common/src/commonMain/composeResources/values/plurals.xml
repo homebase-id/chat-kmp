@@ -204,4 +204,8 @@
         <item quantity="one">View %1$d reply</item>
         <item quantity="other">View %1$d replies</item>
     </plurals>
+    <plurals name="feed_comments_title_count">
+        <item quantity="one">Comment · %1$d</item>
+        <item quantity="other">Comments · %1$d</item>
+    </plurals>
 </resources>
