@@ -5,12 +5,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
-/**
- * Comment threads by post id, in memory only. A thread younger than [freshFor] is served as is; an older
- * refreshable one is served and reloaded in the background. An unobserved thread is dropped once older than
- * [keepFor], and the least recently used unobserved ones go when there are more than [maxEntries]. Not
- * thread-safe: callers hold their own lock.
- */
+// In memory only, and not thread-safe: callers hold their own lock. An observed thread is never evicted.
 internal class CommentThreadCache<V : Any>(
     private val timeSource: TimeSource,
     private val maxEntries: Int,
@@ -28,7 +23,7 @@ internal class CommentThreadCache<V : Any>(
     // Insertion order is recency: an access moves the entry to the end.
     private val entries = LinkedHashMap<Uuid, Entry<V>>()
 
-    val values: List<V> get() = entries.values.map { it.value }
+    val values: Sequence<V> get() = entries.values.asSequence().map { it.value }
 
     operator fun get(key: Uuid): V? = entries[key]?.value
 
@@ -55,7 +50,7 @@ internal class CommentThreadCache<V : Any>(
         if (success) entry.loadedAt = timeSource.markNow()
     }
 
-    fun clear(): List<V> = values.also { entries.clear() }
+    fun clear(): List<V> = values.toList().also { entries.clear() }
 
     private fun sweep() {
         entries.entries.removeAll { (_, e) ->

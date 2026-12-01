@@ -95,10 +95,9 @@ class PostCommentsService(
         fun contains(id: Uuid) = id in local || id in peer
 
         fun remove(id: Uuid): Boolean {
-            val removed = contains(id)
-            local.remove(id)
-            peer -= id
-            return removed
+            val inPeer = id in peer
+            if (inPeer) peer -= id
+            return local.remove(id) != null || inPeer
         }
         // Null until the cold load finishes, so "no comments yet" is never shown for a thread still loading.
         val flow = MutableStateFlow<List<PostCommentItem>?>(null)
@@ -129,7 +128,7 @@ class PostCommentsService(
                 scope.launch { coldLoad(post, state) }
                 ensureSubscription()
             }
-            CommentThreadCache.Load.Refresh -> scope.launch { refreshPeer(post, state) }
+            CommentThreadCache.Load.Refresh -> scope.launch { loadPeer(post, state) }
             CommentThreadCache.Load.None -> {}
         }
         return state.flow.asStateFlow()
@@ -176,57 +175,57 @@ class PostCommentsService(
     }
 
     private suspend fun coldLoad(post: FeedPostItem, state: PerPostState) {
-        val postId = post.id
-        var loaded = false
         try {
-            val active = credentialsManager.getActiveCredentials() ?: return
-            val identityId = active.getIdentityId()
-
-            // Two passes: top-level (groupId == postId), then replies (groupId in the discovered comment ids).
-            // NEVER call queryBatchAsync with an empty group set — QueryBatch drops an empty groupIdAnyOf and
-            // returns every comment on the drive (cross-post leak).
-            for (drive in sourceDrives) {
-                val seenGroupIds = mutableSetOf(postId)
-                var roundGroupIds = listOf(postId)
-                repeat(2) {
-                    if (roundGroupIds.isEmpty()) return@repeat   // nothing to query this pass — skip
-                    val result = QueryBatch(identityId).queryBatchAsync(
-                        dbm = databaseManager,
-                        driveId = drive,
-                        noOfItems = ColdLoadPageSize,
-                        cursor = null,
-                        sortOrder = QueryBatchSortOrder.NewestFirst,
-                        sortField = QueryBatchSortField.UserDate,
-                        fileSystemType = 0,
-                        filetypesAnyOf = listOf(FeedProtocol.CommentFileType),
-                        groupIdAnyOf = roundGroupIds,
-                    )
-                    val items = result.records
-                        .filterNot { it.isSoftDeleted() }
-                        .mapNotNull { it.toCommentItem(topLevelPostId = postId) }
-                    val newTopLevelIds = synchronized(lock) {
-                        items.forEach { state.local[it.id] = it }
-                        state.local.values.filter { it.replyToId == null }.map { it.id }
-                    }
-                    roundGroupIds = newTopLevelIds.filterNot { it in seenGroupIds }
-                    seenGroupIds.addAll(newTopLevelIds)
-                }
-            }
-            // A followed post's thread lives on the AUTHOR's drive, so the local passes above find nothing.
-            loaded = loadPeerComments(post, state)
+            loadLocalComments(post.id, state)
         } catch (e: Exception) {
-            Logger.e(throwable = e, tag = TAG) { "Cold-load failed for post=$postId: ${e.message}" }
-        } finally {
-            synchronized(lock) { perPost.loaded(postId, state, loaded) }
-            emitSorted(state)
+            Logger.e(throwable = e, tag = TAG) { "Cold-load failed for post=${post.id}: ${e.message}" }
+        }
+        // A followed post's thread lives on the AUTHOR's drive, so the local passes find nothing.
+        loadPeer(post, state)
+    }
+
+    private suspend fun loadLocalComments(postId: Uuid, state: PerPostState) {
+        val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return
+
+        // Two passes: top-level (groupId == postId), then replies (groupId in the discovered comment ids).
+        // NEVER call queryBatchAsync with an empty group set — QueryBatch drops an empty groupIdAnyOf and
+        // returns every comment on the drive (cross-post leak).
+        for (drive in sourceDrives) {
+            val seenGroupIds = mutableSetOf(postId)
+            var roundGroupIds = listOf(postId)
+            repeat(2) {
+                if (roundGroupIds.isEmpty()) return@repeat   // nothing to query this pass — skip
+                val result = QueryBatch(identityId).queryBatchAsync(
+                    dbm = databaseManager,
+                    driveId = drive,
+                    noOfItems = ColdLoadPageSize,
+                    cursor = null,
+                    sortOrder = QueryBatchSortOrder.NewestFirst,
+                    sortField = QueryBatchSortField.UserDate,
+                    fileSystemType = 0,
+                    filetypesAnyOf = listOf(FeedProtocol.CommentFileType),
+                    groupIdAnyOf = roundGroupIds,
+                )
+                val items = result.records
+                    .filterNot { it.isSoftDeleted() }
+                    .mapNotNull { it.toCommentItem(topLevelPostId = postId) }
+                val newTopLevelIds = synchronized(lock) {
+                    items.forEach { state.local[it.id] = it }
+                    state.local.values.filter { it.replyToId == null }.map { it.id }
+                }
+                roundGroupIds = newTopLevelIds.filterNot { it in seenGroupIds }
+                seenGroupIds.addAll(newTopLevelIds)
+            }
         }
     }
 
-    // The UI keeps showing the cached thread while this runs; local comments are never touched.
-    private suspend fun refreshPeer(post: FeedPostItem, state: PerPostState) {
+    // On a refresh the UI keeps showing the cached thread while this runs; local comments are never touched.
+    private suspend fun loadPeer(post: FeedPostItem, state: PerPostState) {
         var loaded = false
         try {
             loaded = loadPeerComments(post, state)
+        } catch (e: Exception) {
+            Logger.e(throwable = e, tag = TAG) { "Peer comment load failed for post=${post.id}: ${e.message}" }
         } finally {
             synchronized(lock) { perPost.loaded(post.id, state, loaded) }
             emitSorted(state)
@@ -267,7 +266,6 @@ class PostCommentsService(
                 Logger.w(throwable = e, tag = TAG) {
                     "loadPeerComments: query failed post=${post.id} author=$author: ${e.message}"
                 }
-                synchronized(lock) { state.peer += fetched }
                 return false
             }
             response.searchResults
