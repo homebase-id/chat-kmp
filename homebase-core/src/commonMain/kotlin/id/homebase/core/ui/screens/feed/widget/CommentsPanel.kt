@@ -57,8 +57,7 @@ internal fun PostDetailUiState.displayNameFor(odinId: OdinId?): String =
 private fun PostDetailUiState.postAllowsComment(): Boolean =
     post == null || post.reactAccess == ReactAccess.All || post.reactAccess == ReactAccess.CommentOnly
 
-// One thread, two presentations: the compact modal sheet and the expanded side sheet beside the feed.
-// [onClose] adds the side sheet's close button; the modal sheet closes by drag, scrim or back.
+// [onClose] is the side sheet's close button; the modal sheet closes by drag, scrim or back.
 @Composable
 internal fun CommentsPanel(
     uiState: PostDetailUiState,
@@ -88,28 +87,26 @@ internal fun CommentsPanel(
         } else {
             stringResource(MR.string.feed_comments_title)
         }
-        if (onClose == null) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(
+                start = if (onClose == null) 16.dp else 24.dp,
+                end = if (onClose == null) 16.dp else 12.dp,
+                top = if (onClose == null) 8.dp else 12.dp,
+                bottom = if (onClose == null) 8.dp else 4.dp,
+            ),
+        ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = if (onClose == null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                textAlign = if (onClose == null) TextAlign.Center else TextAlign.Start,
+                modifier = Modifier.weight(1f),
             )
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
+            onClose?.let { close ->
                 val closeLabel = stringResource(MR.string.close)
                 WithTooltip(closeLabel) {
-                    IconButton(onClick = onClose) {
+                    IconButton(onClick = close) {
                         Icon(Icons.Filled.Close, contentDescription = closeLabel)
                     }
                 }
@@ -165,7 +162,6 @@ internal fun CommentsPanel(
     }
 }
 
-// Expanded-width presentation: a standard side sheet in the feed's side column.
 @Composable
 internal fun CommentsSidePane(
     viewModel: PostDetailViewModel,

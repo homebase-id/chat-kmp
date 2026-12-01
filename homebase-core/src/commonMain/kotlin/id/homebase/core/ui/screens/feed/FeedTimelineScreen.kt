@@ -126,7 +126,7 @@ fun FeedTimelineScreen(
     // Kept past dismissal: posting a comment is fire-and-forget on a VM that outlives the sheet, so a rejection
     // can land with the sheet already gone and its own collector dead.
     var lastCommentsPostId by remember { mutableStateOf<Uuid?>(null) }
-    // Resolved here, not inside the sheet or pane, so the collector below outlives a dismissal.
+    // Resolved here so the collector below outlives a dismissal.
     val commentsViewModel: PostDetailViewModel? = lastCommentsPostId?.let { pid ->
         koinViewModel(key = "feed-comments-$pid") { parametersOf(pid) }
     }
@@ -329,7 +329,7 @@ fun FeedTimelineScreen(
             val commentFailedMessage = stringResource(MR.string.feed_comment_action_failed)
             LaunchedEffect(commentsViewModel) {
                 commentsViewModel.events.collect { event ->
-                    // While the sheet or side pane is up it hosts its own snackbar; once dismissed the Scaffold's is the only
+                    // While the sheet or pane is up it hosts its own snackbar; once dismissed the Scaffold's is the only
                     // host left. Shown from a separate scope so a lingering snackbar can't stall the collector.
                     if (event is PostDetailEvent.ShowSnackbar && commentsPostId == null) {
                         scope.launch {

@@ -59,6 +59,7 @@ import id.homebase.core.ui.screens.feed.widget.CommentsEmptyState
 import id.homebase.core.ui.screens.feed.widget.commentDenial
 import id.homebase.core.ui.screens.feed.widget.ComposerFocusRequest
 import id.homebase.core.ui.screens.feed.widget.commentThreadItems
+import id.homebase.core.ui.screens.feed.widget.displayNameFor
 import id.homebase.core.ui.screens.feed.widget.rememberCommentThreadState
 import id.homebase.core.ui.screens.feed.widget.threadOf
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
@@ -149,10 +150,7 @@ fun PostDetailScreen(
     val canComment = !isArticle && postAllowsComment && uiState.canReact?.allowsComment != false
     val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact)
 
-    val displayNameFor: (OdinId?) -> String = { odinId ->
-        odinId?.let { id -> uiState.displayNames[id]?.takeIf { it.isNotBlank() } }
-            ?: odinId?.domainName.orEmpty()
-    }
+    val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
 
     FeedMediaFullScreenHost(overlay = overlay, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
         Scaffold(

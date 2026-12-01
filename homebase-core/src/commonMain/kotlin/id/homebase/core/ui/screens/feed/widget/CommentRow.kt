@@ -50,8 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -71,6 +69,7 @@ import id.homebase.core.feed.services.PostCommentItem
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.util.formatTimestamp
+import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.widget.EmojiSelectorDialog
 import id.homebase.core.widget.ReactionMenuPopup
 import id.homebase.core.widget.WithTooltip
@@ -136,7 +135,7 @@ internal fun CommentRow(
                         Modifier
                             .pointerInput(Unit) { detectTapGestures(onLongPress = { openMenu() }) }
                             // A mouse has no long-press habit; right-click is where desktop and web users look.
-                            .onSecondaryClick { openMenu() }
+                            .onSecondaryPress { openMenu() }
                             // Merged so screen readers focus the comment as one node that carries the action.
                             .semantics(mergeDescendants = true) {
                                 onLongClick(label = moreActionsLabel) { openMenu(); true }
@@ -352,15 +351,16 @@ private fun CommentReactions(
     val heartHovered by heartHover.collectIsHoveredAsState()
     val pickerHover = remember { MutableInteractionSource() }
     val pickerHovered by pickerHover.collectIsHoveredAsState()
-    // Only a hover-opened picker closes on hover exit; a right-click or long-press one waits for a pick or dismiss.
+    val hovered = heartHovered || pickerHovered
+    // Only a hover-opened picker closes on hover exit; a right-click or long-press one waits for a pick.
     var openedByHover by remember { mutableStateOf(false) }
-    LaunchedEffect(heartHovered, pickerHovered, canReact) {
+    LaunchedEffect(hovered, canReact) {
         if (!canReact) return@LaunchedEffect
-        if (heartHovered && !quickMenu) {
+        if (hovered && !quickMenu) {
             delay(HoverOpenDelay)
             openedByHover = true
             quickMenu = true
-        } else if (openedByHover && quickMenu && !heartHovered && !pickerHovered) {
+        } else if (!hovered && openedByHover && quickMenu) {
             delay(HoverCloseDelay)
             quickMenu = false
         }
@@ -380,7 +380,7 @@ private fun CommentReactions(
                 modifier = Modifier
                     .size(48.dp)
                     .semantics { toggleableState = ToggleableState(liked) }
-                    .then(if (canReact) Modifier.onSecondaryClick(openPicker) else Modifier)
+                    .then(if (canReact) Modifier.onSecondaryPress(openPicker) else Modifier)
                     .combinedClickable(
                         enabled = canReact,
                         role = Role.Checkbox,
@@ -407,7 +407,7 @@ private fun CommentReactions(
             ReactionMenuPopup(
                 expanded = quickMenu,
                 onDismissRequest = { quickMenu = false },
-                // A focusable popup would grab the pointer, so hovering off it could never close it.
+                // A focusable popup grabs the pointer, so hovering off it could never close it.
                 focusable = !openedByHover,
                 modifier = Modifier.hoverable(pickerHover),
                 userDefaultReactions = FeedQuickReactions,
@@ -452,21 +452,6 @@ private fun CommentReactions(
 
 private val HoverOpenDelay = 400.milliseconds
 private val HoverCloseDelay = 250.milliseconds
-
-// Unconsumed only, so a right-click on the heart doesn't also open the row's menu underneath it.
-private fun Modifier.onSecondaryClick(onClick: () -> Unit): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent()
-            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed &&
-                event.changes.none { it.isConsumed }
-            ) {
-                event.changes.forEach { it.consume() }
-                onClick()
-            }
-        }
-    }
-}
 
 @Composable
 private fun CommentMedia(comment: PostCommentItem) {
