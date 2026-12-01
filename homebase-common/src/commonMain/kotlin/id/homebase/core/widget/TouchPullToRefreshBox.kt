@@ -80,7 +80,7 @@ private class NonTouchPullGuard : NestedScrollConnection {
             Offset.Zero
         }
 
-    // Not on Release or PanEnd: the drag's queued deltas land after those, and the fling comes after the deltas.
+    // Cleared here, after the drag's queued deltas, so a pull just past the threshold isn't cut short.
     override suspend fun onPreFling(available: Velocity): Velocity {
         pullAllowed = false
         return Velocity.Zero
