@@ -117,6 +117,7 @@ fun PostCard(
     selfOdinId: OdinId? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    showCommentPreview: Boolean = true,
 ) {
     Column(
         modifier = modifier
@@ -205,12 +206,14 @@ fun PostCard(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
         )
 
-        PostCommentPreview(
-            summary = post.reactionPreview,
-            displayNames = displayNames,
-            onViewAll = onOpenComments,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
-        )
+        if (showCommentPreview) {
+            PostCommentPreview(
+                summary = post.reactionPreview,
+                displayNames = displayNames,
+                onViewAll = onOpenComments,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+            )
+        }
     }
 }
 

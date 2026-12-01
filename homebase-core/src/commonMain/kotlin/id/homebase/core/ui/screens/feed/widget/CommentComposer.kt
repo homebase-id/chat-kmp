@@ -87,6 +87,7 @@ fun CommentComposer(
     onCancelReply: () -> Unit = {},
     bottomPanel: KeyboardPanelState = rememberKeyboardPanelState(),
     keyboardHandledByHost: Boolean = false,
+    fieldFocusRequester: FocusRequester = remember { FocusRequester() },
 ) {
     val fileOps: FileOperationsProvider = koinInject()
     val stickerStream: StickerStream = koinInject()
@@ -101,7 +102,6 @@ fun CommentComposer(
     var sending by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val fieldFocusRequester = remember { FocusRequester() }
 
     // Keyed on the null-ness so a late display-name resolution doesn't re-fire it; the frame wait covers the
     // iOS first-responder race.

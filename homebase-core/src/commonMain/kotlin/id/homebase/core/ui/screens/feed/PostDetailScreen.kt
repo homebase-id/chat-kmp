@@ -38,6 +38,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
@@ -104,6 +106,8 @@ fun PostDetailScreen(
     // a state remembered inside it would come back scrolled to the top.
     val postScrollState = rememberScrollState()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
+    val composerFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -292,7 +296,12 @@ fun PostDetailScreen(
                                             )?.let { overlay = it }
                                         },
                                         onToggleReaction = viewModel::togglePostReaction,
-                                        onOpenComments = {},
+                                        onOpenComments = {
+                                            if (canComment) {
+                                                composerFocus.requestFocus()
+                                                keyboard?.show()
+                                            }
+                                        },
                                         onShowReactors = viewModel::showReactors,
                                         permission = uiState.canReact,
                                         sharedTransitionScope = sharedScope,
@@ -303,6 +312,7 @@ fun PostDetailScreen(
                                             ?.takeIf { OdinId.isValid(it) }
                                             ?.let { displayNameFor(OdinId(it)) },
                                         selfOdinId = uiState.selfOdinId,
+                                        showCommentPreview = false,
                                     )
 
                                     HorizontalDivider()
@@ -351,6 +361,7 @@ fun PostDetailScreen(
                                 replyingToName = uiState.replyingTo
                                     ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
                                 onCancelReply = viewModel::cancelReply,
+                                fieldFocusRequester = composerFocus,
                             )
                         }
                     }
