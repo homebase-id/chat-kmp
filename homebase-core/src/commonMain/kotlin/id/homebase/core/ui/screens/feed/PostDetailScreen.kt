@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,7 +47,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
+import id.homebase.chat.services.builder.AttachmentInput
+import id.homebase.core.feed.services.PostCommentItem
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.ChannelDefinitionService
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedProtocol
@@ -62,7 +68,6 @@ import id.homebase.core.ui.screens.feed.widget.CommentsEmptyState
 import id.homebase.core.ui.screens.feed.widget.commentDenial
 import id.homebase.core.ui.screens.feed.widget.ComposerFocusRequest
 import id.homebase.core.ui.screens.feed.widget.commentThreadItems
-import id.homebase.core.ui.screens.feed.widget.displayNameFor
 import id.homebase.core.ui.screens.feed.widget.rememberCommentThreadState
 import id.homebase.core.ui.screens.feed.widget.threadOf
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
@@ -107,8 +112,6 @@ fun PostDetailScreen(
     // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps this screen out of the composition, so
     // a state remembered inside it would come back scrolled to the top.
     val postListState = rememberLazyListState()
-    val threadState = rememberCommentThreadState()
-    val thread = remember(uiState.comments) { threadOf(uiState.comments) }
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
     val composerFocus = remember { ComposerFocusRequest() }
 
@@ -144,18 +147,6 @@ fun PostDetailScreen(
     }
 
     val post = uiState.post
-    // Two independent gates: the post says whether it accepts comments at all, the drive grants say whether
-    // THIS viewer may write one.
-    val postAllowsComment = post != null &&
-        (post.reactAccess == ReactAccess.All || post.reactAccess == ReactAccess.CommentOnly)
-    // Permissive while the verdict resolves: showing the composer and hiding it a beat later reads worse than
-    // a denied user seeing it briefly.
-    val isArticle = post?.type == PostType.Article
-    // An article's page carries its own comments.
-    val canComment = !isArticle && postAllowsComment && uiState.canReact?.allowsComment != false
-    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact)
-
-    val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
 
     FeedMediaFullScreenHost(overlay = overlay, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
         Scaffold(
@@ -244,139 +235,22 @@ fun PostDetailScreen(
             },
         ) { innerPadding ->
             SnackbarAboveInput(snackbarHostState, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
-                CommentsInputHost(Modifier.fillMaxSize()) { Column(modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        when {
-                            uiState.isLoading -> {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.align(Alignment.Center),
-                                )
-                            }
-
-                            post == null -> {
-                                Text(
-                                    text = stringResource(MR.string.feed_post_detail_not_found),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(24.dp),
-                                )
-                            }
-
-                            isArticle -> ArticleWebContent(
-                                post = post,
-                                isSystemDark = isSystemInDarkTheme(),
-                                onClosed = onBack,
-                            )
-
-                            // Full width so the wheel scrolls over the margins too; the content keeps the feed's column.
-                            else -> BoxWithConstraints {
-                                val side = ((maxWidth - FeedContentMaxWidth) / 2).coerceAtLeast(0.dp)
-                                LazyColumn(
-                                    state = postListState,
-                                    contentPadding = PaddingValues(horizontal = side),
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {
-                                    item(key = "post") {
-                                        val authorOdinId = post.originalAuthor ?: post.senderOdinId
-                                        val isPublicChannel = post.channelId.isBlank() ||
-                                            post.channelId == FeedProtocol.PublicChannelDriveAlias.toString()
-                                        val channelName = post.channelId
-                                            .takeUnless { isPublicChannel }
-                                            ?.let { channels[it]?.name }
-                                        PostCard(
-                                            post = post,
-                                            displayName = displayNameFor(authorOdinId),
-                                            channelName = channelName,
-                                            isPublic = isPublicChannel,
-                                            onPostClick = {},
-                                            onAuthorClick = viewModel::navigateToAuthor,
-                                            onMediaClick = { index ->
-                                                feedMediaOverlay(
-                                                    post = post,
-                                                    index = index,
-                                                    title = displayNameFor(authorOdinId),
-                                                )?.let { overlay = it }
-                                            },
-                                            onToggleReaction = viewModel::togglePostReaction,
-                                            onOpenComments = {
-                                                viewModel.cancelReply()
-                                                composerFocus.request()
-                                            },
-                                            onShowReactors = viewModel::showReactors,
-                                            permission = uiState.canReact,
-                                            sharedTransitionScope = sharedScope,
-                                            animatedVisibilityScope = visibilityScope,
-                                            displayNames = uiState.displayNames,
-                                            // Unvalidated wire data — OdinId() throws on a non-domain.
-                                            embeddedAuthorName = post.embeddedPost?.authorOdinId
-                                                ?.takeIf { OdinId.isValid(it) }
-                                                ?.let { displayNameFor(OdinId(it)) },
-                                            selfOdinId = uiState.selfOdinId,
-                                            showCommentPreview = false,
-                                        )
-
-                                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                                    }
-                                    if (uiState.isLoadingComments) {
-                                        item(key = "skeleton") { CommentSkeletons() }
-                                    } else if (uiState.comments.isEmpty()) {
-                                        item(key = "empty") { CommentsEmptyState(denial = commentDenial) }
-                                    }
-                                    // Existing comments always render — reactAccess governs writing, not reading.
-                                    commentThreadItems(
-                                        thread = thread,
-                                        state = threadState,
-                                        displayNameFor = displayNameFor,
-                                        isMine = { it.isAuthoredBy(uiState.selfOdinId) },
-                                        onToggleCommentReaction = viewModel::toggleCommentReaction,
-                                        onReply = { comment ->
-                                            viewModel.startReply(comment)
-                                            composerFocus.request()
-                                        },
-                                        onEdit = { comment, newBody ->
-                                            viewModel.editComment(comment, newBody)
-                                        },
-                                        onDelete = viewModel::deleteComment,
-                                        canReply = canComment,
-                                        permission = uiState.canReact,
-                                        onBlockAuthor = { author ->
-                                            uiState.selfOdinId?.let {
-                                                uriHandler.openUrl(it.buildBlockUrl(author))
-                                            }
-                                        },
-                                    )
-                                    if (uiState.comments.isNotEmpty() && commentDenial != null) {
-                                        item(key = "denial") { CommentDenialNote(commentDenial) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (canComment) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth().keepSnackbarsAbove(),
-                        ) {
-                            CommentComposer(
-                                modifier = Modifier.wrapContentWidth().widthIn(max = FeedContentMaxWidth),
-                                onSend = { text, attachment ->
-                                    viewModel.postComment(text, attachment)
-                                },
-                                replyingToName = uiState.replyingTo
-                                    ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
-                                replyMention = uiState.replyMention,
-                                onCancelReply = viewModel::cancelReply,
-                                focusRequest = composerFocus,
-                                selfOdinId = uiState.selfOdinId,
-                                selfName = uiState.selfOdinId?.let(displayNameFor),
-                                draft = viewModel.commentDraft,
-                            )
-                        }
-                    }
-                } }
+                PostDetailBody(
+                    uiState = uiState,
+                    channels = channels,
+                    listState = postListState,
+                    composerFocus = composerFocus,
+                    draft = viewModel.commentDraft,
+                    actions = remember(viewModel) { viewModel.actions() },
+                    onMediaClick = { mediaPost, index, title ->
+                        feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it }
+                    },
+                    articlePage = { article ->
+                        ArticleWebContent(post = article, isSystemDark = isSystemInDarkTheme(), onClosed = onBack)
+                    },
+                    sharedTransitionScope = sharedScope,
+                    animatedVisibilityScope = visibilityScope,
+                )
             }
         }
 
@@ -392,3 +266,181 @@ fun PostDetailScreen(
         }
     }
 }
+
+// The post and its comment thread with the composer pinned below: the post page and the wide feed's comments
+// dialog both render this.
+@Composable
+internal fun PostDetailBody(
+    uiState: PostDetailUiState,
+    channels: Map<String, ChannelDefinition>,
+    listState: LazyListState,
+    composerFocus: ComposerFocusRequest,
+    draft: CommentDraft,
+    actions: PostDetailActions,
+    onMediaClick: (post: FeedPostItem, index: Int, title: String) -> Unit,
+    modifier: Modifier = Modifier,
+    // Null shows an article as its card, as the feed does.
+    articlePage: (@Composable (FeedPostItem) -> Unit)? = null,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+) {
+    val uriHandler = getUriHandler()
+    val threadState = rememberCommentThreadState()
+    val thread = remember(uiState.comments) { threadOf(uiState.comments) }
+    val post = uiState.post
+    // Two independent gates: the post says whether it accepts comments at all, the drive grants say whether
+    // THIS viewer may write one.
+    val postAllowsComment = post != null &&
+        (post.reactAccess == ReactAccess.All || post.reactAccess == ReactAccess.CommentOnly)
+    // An article's page carries its own comments.
+    val showsArticlePage = post?.type == PostType.Article && articlePage != null
+    // Permissive while the verdict resolves: showing the composer and hiding it a beat later reads worse than
+    // a denied user seeing it briefly.
+    val canComment = !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false
+    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact)
+    val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
+
+    CommentsInputHost(modifier.fillMaxSize()) { Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.weight(1f)) {
+            when {
+                uiState.isLoading -> {
+                    CircularProgressIndicator(
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+
+                post == null -> {
+                    Text(
+                        text = stringResource(MR.string.feed_post_detail_not_found),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(24.dp),
+                    )
+                }
+
+                showsArticlePage -> articlePage(post)
+
+                // Full width so the wheel scrolls over the margins too; the content keeps the feed's column.
+                else -> BoxWithConstraints {
+                    val side = ((maxWidth - FeedContentMaxWidth) / 2).coerceAtLeast(0.dp)
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(horizontal = side),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        item(key = "post") {
+                            val authorOdinId = post.originalAuthor ?: post.senderOdinId
+                            val isPublicChannel = post.channelId.isBlank() ||
+                                post.channelId == FeedProtocol.PublicChannelDriveAlias.toString()
+                            val channelName = post.channelId
+                                .takeUnless { isPublicChannel }
+                                ?.let { channels[it]?.name }
+                            PostCard(
+                                post = post,
+                                displayName = displayNameFor(authorOdinId),
+                                channelName = channelName,
+                                isPublic = isPublicChannel,
+                                onPostClick = {},
+                                onAuthorClick = actions.navigateToAuthor,
+                                onMediaClick = { index -> onMediaClick(post, index, displayNameFor(authorOdinId)) },
+                                onToggleReaction = actions.togglePostReaction,
+                                onOpenComments = {
+                                    actions.cancelReply()
+                                    composerFocus.request()
+                                },
+                                onShowReactors = actions.showReactors,
+                                permission = uiState.canReact,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                displayNames = uiState.displayNames,
+                                // Unvalidated wire data — OdinId() throws on a non-domain.
+                                embeddedAuthorName = post.embeddedPost?.authorOdinId
+                                    ?.takeIf { OdinId.isValid(it) }
+                                    ?.let { displayNameFor(OdinId(it)) },
+                                selfOdinId = uiState.selfOdinId,
+                                showCommentPreview = false,
+                            )
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        }
+                        if (uiState.isLoadingComments) {
+                            item(key = "skeleton") { CommentSkeletons() }
+                        } else if (uiState.comments.isEmpty()) {
+                            item(key = "empty") { CommentsEmptyState(denial = commentDenial) }
+                        }
+                        // Existing comments always render — reactAccess governs writing, not reading.
+                        commentThreadItems(
+                            thread = thread,
+                            state = threadState,
+                            displayNameFor = displayNameFor,
+                            isMine = { it.isAuthoredBy(uiState.selfOdinId) },
+                            onToggleCommentReaction = actions.toggleCommentReaction,
+                            onReply = { comment ->
+                                actions.startReply(comment)
+                                composerFocus.request()
+                            },
+                            onEdit = actions.editComment,
+                            onDelete = actions.deleteComment,
+                            canReply = canComment,
+                            permission = uiState.canReact,
+                            onBlockAuthor = { author ->
+                                uiState.selfOdinId?.let {
+                                    uriHandler.openUrl(it.buildBlockUrl(author))
+                                }
+                            },
+                        )
+                        if (uiState.comments.isNotEmpty() && commentDenial != null) {
+                            item(key = "denial") { CommentDenialNote(commentDenial) }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (canComment) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth().keepSnackbarsAbove(),
+            ) {
+                CommentComposer(
+                    modifier = Modifier.wrapContentWidth().widthIn(max = FeedContentMaxWidth),
+                    onSend = actions.postComment,
+                    replyingToName = uiState.replyingTo
+                        ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
+                    replyMention = uiState.replyMention,
+                    onCancelReply = actions.cancelReply,
+                    focusRequest = composerFocus,
+                    selfOdinId = uiState.selfOdinId,
+                    selfName = uiState.selfOdinId?.let(displayNameFor),
+                    draft = draft,
+                )
+            }
+        }
+    } }
+}
+
+internal class PostDetailActions(
+    val navigateToAuthor: () -> Unit,
+    val togglePostReaction: (String) -> Unit,
+    val showReactors: () -> Unit,
+    val toggleCommentReaction: (PostCommentItem, String) -> Unit,
+    val startReply: (PostCommentItem) -> Unit,
+    val cancelReply: () -> Unit,
+    val editComment: (PostCommentItem, String) -> Unit,
+    val deleteComment: (PostCommentItem) -> Unit,
+    val postComment: (String, AttachmentInput?) -> Unit,
+)
+
+internal fun PostDetailViewModel.actions() = PostDetailActions(
+    navigateToAuthor = ::navigateToAuthor,
+    togglePostReaction = ::togglePostReaction,
+    showReactors = ::showReactors,
+    toggleCommentReaction = ::toggleCommentReaction,
+    startReply = ::startReply,
+    cancelReply = ::cancelReply,
+    editComment = ::editComment,
+    deleteComment = ::deleteComment,
+    postComment = ::postComment,
+)

@@ -36,3 +36,6 @@ class CommentDraft {
     var field by mutableStateOf(TextFieldValue())
     var pickedImage by mutableStateOf<PlatformFile?>(null)
 }
+
+internal fun PostDetailUiState.displayNameFor(odinId: OdinId?): String =
+    odinId?.let { id -> displayNames[id]?.takeIf { it.isNotBlank() } } ?: odinId?.domainName.orEmpty()

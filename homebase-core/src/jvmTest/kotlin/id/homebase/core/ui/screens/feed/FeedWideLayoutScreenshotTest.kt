@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -30,7 +28,9 @@ import id.homebase.core.settings.UserPreferences
 import java.util.prefs.Preferences
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.PostCommentItem
-import id.homebase.core.ui.screens.feed.widget.CommentsPanel
+import id.homebase.core.ui.screens.feed.widget.ComposerFocusRequest
+import id.homebase.core.ui.screens.feed.widget.FeedDialogSurface
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -189,19 +189,11 @@ class FeedWideLayoutScreenshotTest {
 
     @OptIn(ExperimentalSharedTransitionApi::class)
     @Composable
-    private fun PolishedFeed(wide: Boolean, people: List<SuggestedPerson>, channels: List<String>, comments: Boolean = false) {
+    private fun PolishedFeed(wide: Boolean, people: List<SuggestedPerson>, channels: List<String>) {
         FeedColumns(
             wide = wide,
             modifier = if (wide) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier,
             suggestions = {
-                if (comments) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = MaterialTheme.shapes.large,
-                        modifier = Modifier.fillMaxSize().padding(vertical = FeedColumnGap),
-                    ) { Thread(onClose = {}) }
-                    return@FeedColumns
-                }
                 FeedSuggestionsColumn(
                     people = people,
                     channelNames = channels,
@@ -279,24 +271,22 @@ class FeedWideLayoutScreenshotTest {
     }
 
     @Composable
-    private fun Thread(onClose: (() -> Unit)?) {
-        CommentsPanel(
+    private fun Thread() {
+        PostDetailBody(
             uiState = PostDetailUiState(
-                post = posts.first(),
+                post = posts[1],
                 comments = thread,
                 selfOdinId = OdinId("frodo.baggins.demo.rocks"),
-                canReact = CanReact.All,
+                // The composer needs the sticker and file services; this test is about the rows.
+                canReact = CanReact.EmojiOnly,
                 displayNames = names.mapKeys { OdinId(it.key) },
             ),
-            snackbarHostState = remember { SnackbarHostState() },
-            onToggleCommentReaction = { _, _ -> },
-            onReply = {},
-            onEdit = { _, _ -> },
-            onDelete = {},
-            onBlockAuthor = {},
-            composer = {},
-            onClose = onClose,
-            modifier = Modifier.fillMaxSize(),
+            channels = emptyMap(),
+            listState = rememberLazyListState(),
+            composerFocus = remember { ComposerFocusRequest() },
+            draft = remember { CommentDraft() },
+            actions = PostDetailActions({}, {}, {}, { _, _ -> }, {}, {}, { _, _ -> }, {}, { _, _ -> }),
+            onMediaClick = { _, _, _ -> },
         )
     }
 
@@ -305,9 +295,13 @@ class FeedWideLayoutScreenshotTest {
             HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
                 Box(Modifier.width(width.dp).height(900.dp)) {
                     if (wide) {
-                        PolishedFeed(wide = true, people = people, channels = emptyList(), comments = true)
+                        PolishedFeed(wide = true, people = people, channels = emptyList())
+                        // The Dialog's own window isn't in the captured scene, so its scrim and surface are drawn here.
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
+                            FeedDialogSurface(title = "Frodo Baggins's post", onDismiss = {}) { Thread() }
+                        }
                     } else {
-                        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { Thread(onClose = null) }
+                        Surface { Thread() }
                     }
                 }
             }
@@ -330,6 +324,8 @@ class FeedWideLayoutScreenshotTest {
         onAllNodesWithText("Always, Mr. Frodo.")[0].performMouseInput { moveTo(center) }
         waitForIdle()
         onAllNodesWithContentDescription("More actions").assertCountEquals(before + 1)
+        // The post itself heads the thread.
+        onAllNodesWithText(posts[1].caption, substring = true).assertCountEquals(if (wide) 2 else 1)
         save(name)
     }
 
@@ -337,7 +333,7 @@ class FeedWideLayoutScreenshotTest {
     fun heartHoverPickerStaysShutAfterClickOrEscUntilThePointerReturns() = runDesktopComposeUiTest(411, 900) {
         setContent {
             HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
-                Surface { Thread(onClose = null) }
+                Surface { Thread() }
             }
         }
         waitForIdle()
@@ -368,10 +364,10 @@ class FeedWideLayoutScreenshotTest {
         onAllNodes(picker).assertCountEquals(0)
     }
 
-    @Test fun commentsSideSheetLight() = commentsShot("comments-side-1280-light", 1280, wide = true, dark = false)
-    @Test fun commentsSideSheetDark() = commentsShot("comments-side-1280-dark", 1280, wide = true, dark = true)
-    @Test fun commentsCompactLight() = commentsShot("comments-compact-411-light", 411, wide = false, dark = false)
-    @Test fun commentsCompactDark() = commentsShot("comments-compact-411-dark", 411, wide = false, dark = true)
+    @Test fun commentsDialogLight() = commentsShot("comments-dialog-1280-light", 1280, wide = true, dark = false)
+    @Test fun commentsDialogDark() = commentsShot("comments-dialog-1280-dark", 1280, wide = true, dark = true)
+    @Test fun commentsPostPageLight() = commentsShot("comments-post-411-light", 411, wide = false, dark = false)
+    @Test fun commentsPostPageDark() = commentsShot("comments-post-411-dark", 411, wide = false, dark = true)
 
     private fun polishShot(name: String, width: Int, height: Int, wide: Boolean, dark: Boolean, empty: Boolean = false) =
         runDesktopComposeUiTest(width, height) {
