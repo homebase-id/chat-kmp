@@ -17,6 +17,8 @@ import id.homebase.chat.services.decodeReactionCode
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.photobase.PhotobaseProtocol
 import kotlin.uuid.Uuid
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -54,6 +56,7 @@ class PhotoActionService(
     private val commentToggle = Mutex()
     // Whose reactions ownOnComments holds: a sign-in as someone else starts it afresh.
     private var heldFor: OdinId? = null
+    private val lock = SynchronizedObject()
 
     /** Toggles our [emoji] on a photo, by its unique id. */
     suspend fun toggleReaction(photoId: Uuid, emoji: String): ToggleReactionResultType {
@@ -105,7 +108,7 @@ class PhotoActionService(
 
     private suspend fun readOwn(fileId: Uuid): List<String> {
         val self = credentialsManager.getActiveCredentials()?.domain ?: return emptyList()
-        synchronized(this) {
+        synchronized(lock) {
             if (heldFor != self) {
                 ownOnComments.value = emptyMap()
                 heldFor = self

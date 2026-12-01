@@ -40,6 +40,9 @@ import id.homebase.upload.MediaUpdateSpec
 import id.homebase.upload.MediaUploadSpec
 import id.homebase.upload.UploadOutcome
 import id.homebase.upload.UploadService
+import kotlin.uuid.Uuid
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -52,7 +55,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.merge
 import kotlinx.serialization.Serializable
-import kotlin.uuid.Uuid
 
 @Serializable
 data class PhotoCommentContent(val version: Int, val body: String)
@@ -99,6 +101,8 @@ class PhotoCommentsService(
     private val drive = PhotobaseProtocol.DriveAlias
     private val targetDrive = TargetDrive(PhotobaseProtocol.DriveAlias, PhotobaseProtocol.DriveType)
     private val changed = MutableSharedFlow<Uuid>(extraBufferCapacity = 16)
+    // Guards serverCopies, deleted, edits and heldFor.
+    private val lock = SynchronizedObject()
     // The server's copies as last read, for an edit or delete of one this device never had.
     private val serverCopies = mutableMapOf<Uuid, Pair<Uuid, HomebaseFile>>()
     // Deleted here, and dropped from what the server returns until its delete lands.
@@ -155,8 +159,8 @@ class PhotoCommentsService(
         // Null when the server couldn't be asked.
         val server = byUniqueId(identityId, photoId)?.let { serverComments(it) }
         val self = credentials.domain
-        val dropped = synchronized(deleted) { deleted.toSet() } + gone.mapNotNull { it.fileMetadata.appData.uniqueId }
-        synchronized(serverCopies) { server?.forEach { file -> file.fileMetadata.appData.uniqueId?.let { serverCopies[it] = photoId to file } } }
+        val dropped = synchronized(lock) { deleted.toSet() } + gone.mapNotNull { it.fileMetadata.appData.uniqueId }
+        synchronized(lock) { server?.forEach { file -> file.fileMetadata.appData.uniqueId?.let { serverCopies[it] = photoId to file } } }
         val comments = server.orEmpty().mapNotNull { it.toPhotoComment(photoId, self, onServer = true) }.associateBy { it.id }.toMutableMap()
         for (row in kept) {
             val mine = row.toPhotoComment(photoId, self) ?: continue
@@ -169,8 +173,8 @@ class PhotoCommentsService(
             comments[mine.id] = mine.copy(fileId = theirs?.fileId, reactions = theirs?.reactions, versionTag = theirs?.versionTag ?: mine.versionTag)
         }
         // Edits of comments with no row here, shown while their send waits; one that landed or failed is done.
-        val waiting = synchronized(edits) { edits.toMap() }.filterKeys { isSending(it) }
-        synchronized(edits) { edits.keys.retainAll(waiting.keys) }
+        val waiting = synchronized(lock) { edits.toMap() }.filterKeys { isSending(it) }
+        synchronized(lock) { edits.keys.retainAll(waiting.keys) }
         waiting.forEach { (id, body) -> comments[id]?.let { comments[id] = it.copy(body = body) } }
         return comments.values.filterNot { it.id in dropped }.sortedBy { it.userDateMs }.takeLast(MAX_COMMENTS)
     }
@@ -238,13 +242,13 @@ class PhotoCommentsService(
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
         forgetUnless(identityId)
         val local = byUniqueId(identityId, commentId)
-        val known = synchronized(serverCopies) { serverCopies[commentId] }
+        val known = synchronized(lock) { serverCopies[commentId] }
         val photoId = local?.fileMetadata?.appData?.groupId ?: known?.first ?: throw IllegalArgumentException("comment not found: $commentId")
         // The server's tag as it is now: the one shown can predate our own last edit.
         byUniqueId(identityId, photoId)?.let { serverComments(it) }?.forEach { file ->
-            file.fileMetadata.appData.uniqueId?.let { synchronized(serverCopies) { serverCopies[it] = photoId to file } }
+            file.fileMetadata.appData.uniqueId?.let { synchronized(lock) { serverCopies[it] = photoId to file } }
         }
-        val server = synchronized(serverCopies) { serverCopies[commentId] }
+        val server = synchronized(lock) { serverCopies[commentId] }
         val existing = server?.second ?: local ?: throw IllegalArgumentException("comment not found: $commentId")
         val currentTag = existing.fileMetadata.versionTag ?: versionTag
         val recipients = audience.of(photoId)
@@ -266,7 +270,7 @@ class PhotoCommentsService(
             scope = scope,
         )
         check(outcome is UploadOutcome.Enqueued) { "comment edit not queued: $outcome" }
-        synchronized(edits) { edits[commentId] = body }
+        synchronized(lock) { edits[commentId] = body }
         changed.tryEmit(photoId)
     }
 
@@ -274,7 +278,7 @@ class PhotoCommentsService(
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
         forgetUnless(identityId)
         val local = byUniqueId(identityId, commentId)
-        val server = synchronized(serverCopies) { serverCopies[commentId] }
+        val server = synchronized(lock) { serverCopies[commentId] }
         val photoId = local?.fileMetadata?.appData?.groupId ?: server?.first ?: return
         val recipients = audience.of(photoId).takeIf { it.isNotEmpty() }
         // A comment still waiting to go up never reaches the server; one going up now has no server id yet to delete.
@@ -283,7 +287,7 @@ class PhotoCommentsService(
         // Never sent, or sent without word back (no versionTag) and not seen on the server since: it's only here.
         if (cancel == CancelOutcome.CancelledCreate || (server == null && local != null && local.fileMetadata.versionTag == null)) {
             optimisticWriter.writeDeleteAlreadyQueued(drive, commentId)
-            synchronized(deleted) { deleted += commentId }
+            synchronized(lock) { deleted += commentId }
             changed.tryEmit(photoId)
             return
         }
@@ -295,15 +299,15 @@ class PhotoCommentsService(
         } else if (local != null) {
             optimisticWriter.deleteFile(drive, commentId, recipients, fileSystemType = FileSystemType.Comment)
         }
-        synchronized(deleted) { deleted += commentId }
+        synchronized(lock) { deleted += commentId }
         changed.tryEmit(photoId)
     }
 
-    private fun forgetUnless(identityId: Uuid) = synchronized(serverCopies) {
+    private fun forgetUnless(identityId: Uuid) = synchronized(lock) {
         if (heldFor == identityId) return@synchronized
         serverCopies.clear()
-        synchronized(deleted) { deleted.clear() }
-        synchronized(edits) { edits.clear() }
+        deleted.clear()
+        edits.clear()
         heldFor = identityId
     }
 
