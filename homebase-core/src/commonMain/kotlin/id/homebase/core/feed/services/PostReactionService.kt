@@ -77,7 +77,7 @@ class PostReactionService(
             recipients = emptyList(),
             peer = peer,
         )
-        // Keyed on the original: our own comment can be on screen as its local copy or the author's, two fileIds.
+        // By the original: our own comment's two copies have two fileIds.
         val rowKey = Md5.toGuidId("post-reaction:${peer.globalTransitId}:$reactionJson")
         // replaceEnqueue isn't atomic: unserialised, two quick taps can land in either order.
         val enqueued = followedPostEnqueue.withLock { outboxSync.replaceEnqueue(request, uniqueId = rowKey) }
@@ -106,8 +106,7 @@ class PostReactionService(
         return PeerReactionTarget(owner, comment.driveId, globalTransitId)
     }
 
-    // Our reactions on followed posts' comments, by comment id. No local row holds them, and every screen showing
-    // the post must agree on them, or a tap on one screen sends the opposite of what another just queued.
+    // No local row holds these, and every screen showing the post must flip the same state.
     private val _commentOwnReactions = MutableStateFlow<Map<Uuid, List<String>>>(emptyMap())
     val commentOwnReactions: StateFlow<Map<Uuid, List<String>>> = _commentOwnReactions.asStateFlow()
 
@@ -222,7 +221,7 @@ class PostReactionService(
     }
 
     suspend fun listReactors(post: FeedPostItem, emoji: String? = null): List<EmojiReaction> {
-        if (post.driveId != feedDrive) return reactorsFor(post.driveId, post.fileId, post.id, emoji)
+        if (!isFollowedPost(post)) return reactorsFor(post.driveId, post.fileId, post.id, emoji)
         return reactionProvider.listPeerReactions(peerTarget(post)).mapNotNull {
             val glyph = decodeReactionEmoji(it.reactionContent) ?: return@mapNotNull null
             if (emoji != null && glyph != emoji) return@mapNotNull null
