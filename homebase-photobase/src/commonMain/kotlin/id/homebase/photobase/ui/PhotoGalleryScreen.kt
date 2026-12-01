@@ -1,5 +1,10 @@
 package id.homebase.photobase.ui
 
+import id.homebase.chat.widget.ViewerMenuItem
+import androidx.compose.material.icons.outlined.MotionPhotosOn
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -38,6 +43,10 @@ import id.homebase.chat.widget.video.VideoPreloadEffect
 import id.homebase.chat.widget.video.toVideoData
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import id.homebase.resources.photobase_info_replay
+import id.homebase.resources.photobase_album_add
+import id.homebase.resources.photobase_comments_open
+import id.homebase.resources.photobase_info_open
 import id.homebase.resources.photobase_gallery_retry
 import id.homebase.resources.photobase_gallery_load_failed
 import androidx.compose.material3.TextButton
@@ -96,8 +105,6 @@ import id.homebase.core.image.forGridTile
 import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 import id.homebase.photobase.gallery.GalleryLayout
 import id.homebase.photobase.gallery.PhotoGalleryItem
-import id.homebase.photobase.info.InfoButton
-import id.homebase.photobase.info.LiveButton
 import id.homebase.photobase.info.PhotoInfoSheet
 import id.homebase.core.util.formatMomentDate
 import id.homebase.resources.MR
@@ -458,11 +465,8 @@ internal fun GalleryViewer(
             is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                 data = viewer,
                 onDelete = onMoveToBin,
-                extraActions = {
-                    PhotoActions(item, photoActions, onAction, onAddToAlbum, onComments)
-                    if (item.motion != null && playsMotionClips) LiveButton(onReplay)
-                    if (onInfo != null) InfoButton { onInfo(item) }
-                },
+                extraActions = { FavoriteAction(item, photoActions, onAction) },
+                menuItems = photoMenu(item, photoActions, onAddToAlbum, onComments, onInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
                 onDismiss = close,
                 sharedTransitionScope = null,
                 animatedVisibilityScope = null,
@@ -474,7 +478,12 @@ internal fun GalleryViewer(
             // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
             // The open video caches itself as it plays; preloading it too would download it twice.
             is FullScreenOverlay.VideoPlayerData -> if (settled) {
-                FullScreenVideoPlayer(data = viewer, onDismiss = close, extraActions = { PhotoActions(item, photoActions, onAction, onAddToAlbum, onComments) })
+                FullScreenVideoPlayer(
+                    data = viewer,
+                    onDismiss = close,
+                    extraActions = { FavoriteAction(item, photoActions, onAction) },
+                    menuItems = photoMenu(item, photoActions, onAddToAlbum, onComments, onInfo = null, onReplay = null),
+                )
             } else {
                 VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
                 VideoStill(item)
@@ -485,19 +494,28 @@ internal fun GalleryViewer(
 }
 
 @Composable
-private fun PhotoActions(
+private fun FavoriteAction(item: PhotoGalleryItem, enabled: Boolean?, onAction: (PhotoGalleryUiAction) -> Unit) {
+    if (enabled != null) FavoriteButton(item.favorite, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(!item.favorite, item.fileId)) }
+}
+
+@Composable
+private fun photoMenu(
     item: PhotoGalleryItem,
     enabled: Boolean?,
-    onAction: (PhotoGalleryUiAction) -> Unit,
     onAddToAlbum: (Uuid) -> Unit,
     onComments: ((photoId: Uuid) -> Unit)?,
-) {
-    if (enabled != null) {
-        FavoriteButton(item.favorite, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(!item.favorite, item.fileId)) }
-        AlbumButton(enabled) { onAddToAlbum(item.fileId) }
-    }
+    onInfo: ((PhotoGalleryItem) -> Unit)?,
+    onReplay: (() -> Unit)?,
+): List<ViewerMenuItem> {
     val photoId = item.uniqueId
-    if (onComments != null && photoId != null) CommentsButton { onComments(photoId) }
+    return listOfNotNull(
+        onInfo?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_open), Icons.Outlined.Info) { it(item) } },
+        onComments?.takeIf { photoId != null }?.let {
+            ViewerMenuItem(stringResource(MR.string.photobase_comments_open), Icons.Outlined.ChatBubbleOutline) { it(photoId!!) }
+        },
+        enabled?.let { ViewerMenuItem(stringResource(MR.string.photobase_album_add), Icons.Outlined.LibraryAdd, it) { onAddToAlbum(item.fileId) } },
+        onReplay?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_replay), Icons.Outlined.MotionPhotosOn, onClick = it) },
+    )
 }
 
 @Composable

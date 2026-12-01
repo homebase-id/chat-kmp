@@ -21,7 +21,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Exposure
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.PhotoAlbum
@@ -63,7 +62,6 @@ import id.homebase.core.util.formatTime
 import id.homebase.core.util.offsetLabel
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.photobase.gallery.PhotoGalleryItem
-import id.homebase.photobase.ui.ToolbarAction
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_info_accuracy
 import id.homebase.resources.photobase_info_speed
@@ -491,12 +489,3 @@ private fun InfoRow(
 }
 
 
-@Composable
-fun InfoButton(onClick: () -> Unit) {
-    ToolbarAction(Icons.Outlined.Info, MR.string.photobase_info_open, enabled = true, onClick)
-}
-
-@Composable
-fun LiveButton(onClick: () -> Unit) {
-    ToolbarAction(Icons.Outlined.MotionPhotosOn, MR.string.photobase_info_replay, enabled = true, onClick)
-}

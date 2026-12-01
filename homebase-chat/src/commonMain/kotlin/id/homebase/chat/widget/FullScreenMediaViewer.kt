@@ -112,6 +112,7 @@ fun FullScreenMediaViewer(
     onDismiss: () -> Unit,
     onNavigateToMessage: (() -> Unit)? = null,
     extraActions: @Composable () -> Unit = {},
+    menuItems: List<ViewerMenuItem> = emptyList(),
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     // A host paging several viewers shares one, so hidden chrome stays hidden across a swipe.
@@ -288,7 +289,7 @@ fun FullScreenMediaViewer(
                         ?.let { it is DescriptorContent.ImageFile && it.isSticker } == true
                     val vaultAction = currentImageAction(onSaveToVault)
                     val hasMenuItems = onSave != null || onDelete != null ||
-                        onNavigateToMessage != null || currentIsSticker || vaultAction != null || copyAction != null
+                        onNavigateToMessage != null || currentIsSticker || vaultAction != null || copyAction != null || menuItems.isNotEmpty()
                     if (hasMenuItems) {
                         Box {
                             IconButton(onClick = {
@@ -302,6 +303,7 @@ fun FullScreenMediaViewer(
                             FullScreenMediaMenu(
                                 showMenu = showMenu,
                                 dismissMenu = { showMenu = false },
+                                hostItems = menuItems,
                                 onSave = onSave?.let { save ->
                                     {
                                         showMenu = false

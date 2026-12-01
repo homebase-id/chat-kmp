@@ -73,6 +73,7 @@ fun FullScreenVideoPlayer(
     modifier: Modifier = Modifier,
     uploadStatus: UploadStatus? = null,
     extraActions: @Composable () -> Unit = {},
+    menuItems: List<ViewerMenuItem> = emptyList(),
 ) {
     var isPlaying by remember(data) { mutableStateOf(true) }
     var progress by remember(data) { mutableFloatStateOf(0f) }
@@ -94,6 +95,7 @@ fun FullScreenVideoPlayer(
             isDownloading = isDownloading,
             uploadStatus = uploadStatus,
             extraActions = extraActions,
+            menuItems = menuItems,
             modifier = barModifier,
         )
     }
@@ -237,6 +239,7 @@ private fun FullScreenVideoTopBar(
     isDownloading: Boolean,
     uploadStatus: UploadStatus?,
     extraActions: @Composable () -> Unit,
+    menuItems: List<ViewerMenuItem>,
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -278,7 +281,7 @@ private fun FullScreenVideoTopBar(
                     modifier = Modifier.padding(end = 8.dp),
                 )
             }
-            if (onSave != null) {
+            if (onSave != null || menuItems.isNotEmpty()) {
                 Box {
                     IconButton(onClick = { showMenu = true }) {
                         Icon(
@@ -290,9 +293,12 @@ private fun FullScreenVideoTopBar(
                     FullScreenMediaMenu(
                         showMenu = showMenu,
                         dismissMenu = { showMenu = false },
-                        onSave = {
-                            showMenu = false
-                            onSave()
+                        hostItems = menuItems,
+                        onSave = onSave?.let { save ->
+                            {
+                                showMenu = false
+                                save()
+                            }
                         },
                     )
                 }
