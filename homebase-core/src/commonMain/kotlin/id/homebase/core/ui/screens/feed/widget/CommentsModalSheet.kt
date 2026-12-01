@@ -1,6 +1,8 @@
 package id.homebase.core.ui.screens.feed.widget
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -125,7 +127,8 @@ fun CommentsModalSheet(
         }
 
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
-            val count = post?.commentCount ?: 0
+            // The loaded list only: the header preview's total counts rows the list drops, so it would jump.
+            val count = if (uiState.isLoadingComments) 0 else uiState.comments.size
             Text(
                 text = if (count > 0) {
                     pluralStringResource(MR.plurals.feed_comments_title_count, count, count)
@@ -140,12 +143,14 @@ fun CommentsModalSheet(
 
             Box(modifier = Modifier.weight(1f)) {
                 when {
-                    uiState.isLoadingComments -> CommentSkeletons()
+                    // The stateIn seed has no post yet; without this the first frame is the empty state.
+                    uiState.isLoadingComments || post == null -> CommentSkeletons()
 
                     // Reading comments is never gated — only writing is.
                     uiState.comments.isEmpty() -> CommentsEmptyState(
                         denial = commentDenial,
-                        modifier = Modifier.align(Alignment.Center),
+                        // Scrolls so the keyboard squeezing the region can't clip it.
+                        modifier = Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()),
                     )
 
                     else -> LazyColumn(
