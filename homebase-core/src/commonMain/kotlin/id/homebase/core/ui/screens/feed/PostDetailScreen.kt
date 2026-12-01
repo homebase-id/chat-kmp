@@ -23,6 +23,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -54,6 +55,7 @@ import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.feed.widget.CommentComposer
+import id.homebase.core.ui.screens.feed.widget.ComposerFocusRequest
 import id.homebase.core.ui.screens.feed.widget.CommentThread
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
 import id.homebase.core.ui.screens.feed.widget.PostCard
@@ -103,6 +105,7 @@ fun PostDetailScreen(
     // a state remembered inside it would come back scrolled to the top.
     val postScrollState = rememberScrollState()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
+    val composerFocus = remember { ComposerFocusRequest() }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -291,7 +294,10 @@ fun PostDetailScreen(
                                             )?.let { overlay = it }
                                         },
                                         onToggleReaction = viewModel::togglePostReaction,
-                                        onOpenComments = {},
+                                        onOpenComments = {
+                                            viewModel.cancelReply()
+                                            composerFocus.request()
+                                        },
                                         onShowReactors = viewModel::showReactors,
                                         permission = uiState.canReact,
                                         sharedTransitionScope = sharedScope,
@@ -302,20 +308,32 @@ fun PostDetailScreen(
                                             ?.takeIf { OdinId.isValid(it) }
                                             ?.let { displayNameFor(OdinId(it)) },
                                         selfOdinId = uiState.selfOdinId,
+                                        showCommentPreview = false,
                                     )
 
                                     HorizontalDivider()
+                                    if (uiState.isLoadingComments) {
+                                        LoadingIndicator(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterHorizontally)
+                                                .padding(16.dp),
+                                        )
+                                    }
                                     // Existing comments always render — reactAccess governs writing, not reading.
                                     CommentThread(
                                         comments = uiState.comments,
                                         displayNameFor = displayNameFor,
                                         isMine = { it.isAuthoredBy(uiState.selfOdinId) },
                                         onToggleCommentReaction = viewModel::toggleCommentReaction,
-                                        onReply = viewModel::startReply,
+                                        onReply = { comment ->
+                                            viewModel.startReply(comment)
+                                            composerFocus.request()
+                                        },
                                         onEdit = { comment, newBody ->
                                             viewModel.editComment(comment, newBody)
                                         },
                                         onDelete = viewModel::deleteComment,
+                                        canReply = canComment,
                                         permission = uiState.canReact,
                                         onBlockAuthor = { author ->
                                             uiState.selfOdinId?.let {
@@ -350,6 +368,7 @@ fun PostDetailScreen(
                                 replyingToName = uiState.replyingTo
                                     ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
                                 onCancelReply = viewModel::cancelReply,
+                                focusRequest = composerFocus,
                             )
                         }
                     }

@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +88,7 @@ fun CommentComposer(
     onCancelReply: () -> Unit = {},
     bottomPanel: KeyboardPanelState = rememberKeyboardPanelState(),
     keyboardHandledByHost: Boolean = false,
+    focusRequest: ComposerFocusRequest = remember { ComposerFocusRequest() },
 ) {
     val fileOps: FileOperationsProvider = koinInject()
     val stickerStream: StickerStream = koinInject()
@@ -102,14 +104,20 @@ fun CommentComposer(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val fieldFocusRequester = remember { FocusRequester() }
+    // The frame wait covers the iOS first-responder race.
+    suspend fun focusField() {
+        withFrameNanos {}
+        fieldFocusRequester.requestFocus()
+        keyboard?.show()
+    }
 
-    // Keyed on the null-ness so a late display-name resolution doesn't re-fire it; the frame wait covers the
-    // iOS first-responder race.
-    LaunchedEffect(replyingToName != null) {
-        if (replyingToName != null) {
-            withFrameNanos {}
-            fieldFocusRequester.requestFocus()
-            keyboard?.show()
+    LaunchedEffect(focusRequest.pending) {
+        if (focusRequest.pending) {
+            try {
+                focusField()
+            } finally {
+                focusRequest.pending = false
+            }
         }
     }
 
@@ -325,6 +333,17 @@ fun CommentComposer(
                 }
             }
         }
+    }
+}
+
+// Consumed once handled: the detail screen's composer leaves and re-enters composition around the media
+// viewer, and a request that replayed there would raise the keyboard unasked.
+@Stable
+class ComposerFocusRequest {
+    internal var pending by mutableStateOf(false)
+
+    fun request() {
+        pending = true
     }
 }
 

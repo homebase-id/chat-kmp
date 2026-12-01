@@ -88,6 +88,7 @@ fun CommentsModalSheet(
 
     // Read the IME *outside* the sheet: an iOS sheet is lifted onto the keyboard and reads it as 0 inside.
     val composerPanel = rememberKeyboardPanelState()
+    val composerFocus = remember { ComposerFocusRequest() }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -155,9 +156,13 @@ fun CommentsModalSheet(
                             displayNameFor = displayNameFor,
                             isMine = { it.isAuthoredBy(uiState.selfOdinId) },
                             onToggleCommentReaction = viewModel::toggleCommentReaction,
-                            onReply = viewModel::startReply,
+                            onReply = { comment ->
+                                viewModel.startReply(comment)
+                                composerFocus.request()
+                            },
                             onEdit = { comment, newBody -> viewModel.editComment(comment, newBody) },
                             onDelete = viewModel::deleteComment,
+                            canReply = canComment,
                             permission = uiState.canReact,
                             onBlockAuthor = { author ->
                                 uiState.selfOdinId?.let {
@@ -190,6 +195,7 @@ fun CommentsModalSheet(
                         onCancelReply = viewModel::cancelReply,
                         bottomPanel = composerPanel,
                         keyboardHandledByHost = true,
+                        focusRequest = composerFocus,
                     )
                 }
             }
