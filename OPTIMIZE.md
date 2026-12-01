@@ -515,11 +515,13 @@ decode comes on top. So decodes in which Lanczos reads more than 24 MP run one a
   in the background, so the screen doesn't blank; a thread under 2 minutes old in memory isn't
   refetched. Unobserved memory threads go at 30 minutes; an observed one is never evicted.
   - **What goes to disk:** only public posts' threads; a secured post's comments arrive
-    decrypted and stay in memory. A post older than 30 days is not written.
+    decrypted and stay in memory. A post older than 30 days (by the older of its created and
+    user dates) is not written, and its old copy is dropped.
   - **Expiry:** a thread not read or written for 7 days is deleted by the sweep on the first use
     after launch (an index entry holds each thread's last access; `DiskCache` can't list keys).
   - **Clearing:** logout (`SessionEnded`, and the logout cache sweep, since the directory is in
-    `CacheAudit.KNOWN_CACHE_DIRS`) and the Storage screen's "Clear caches".
+    `CacheAudit.KNOWN_CACHE_DIRS`) and the Storage screen's "Clear caches". A clear bumps a
+    generation, so a fetch in flight at logout can't write the thread back.
   - **Web:** `systemFileSystem` is in memory there, so the disk layer lasts as long as the page.
   - **Merging:** comments from our own drives stay in a separate map that sync keeps live, so a
     refetch can't drop a comment the user just posted. For an own comment both copies exist: our

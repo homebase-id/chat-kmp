@@ -12,8 +12,10 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toPath
@@ -50,6 +52,10 @@ class PeerCommentsDiskCache(
     private val mutex = Mutex()
     private var accessedAtMs: MutableMap<String, Long>? = null
 
+    // Bumped by [clear]; a write from a load that started before it (a logout mid-fetch) is dropped.
+    var generation = 0
+        private set
+
     suspend fun read(postId: Uuid): List<HomebaseFile>? = guarded(null) { index ->
         val key = postId.toHexString()
         val json = disk.openSnapshot(key)?.use { fileSystem.read(it.data) { readUtf8() } }
@@ -58,14 +64,25 @@ class PeerCommentsDiskCache(
         OdinSystemSerializer.deserialize<List<HomebaseFile>>(json)
     }
 
-    suspend fun write(postId: Uuid, postCreatedMs: Long, files: List<HomebaseFile>) = guarded(Unit) { index ->
-        if (nowMs() - postCreatedMs > MaxPostAge.inWholeMilliseconds) return@guarded
-        val key = postId.toHexString()
-        putString(key, OdinSystemSerializer.serialize(files))
-        touch(index, key)
-    }
+    suspend fun write(postId: Uuid, postCreatedMs: Long, files: List<HomebaseFile>, generation: Int) =
+        guarded(Unit) { index ->
+            if (generation != this.generation) return@guarded
+            val key = postId.toHexString()
+            if (nowMs() - postCreatedMs > MaxPostAge.inWholeMilliseconds) {
+                if (index.remove(key) != null) {
+                    disk.remove(key)
+                    saveIndex(index)
+                }
+                return@guarded
+            }
+                putString(key, OdinSystemSerializer.serialize(files))
+            touch(index, key)
+        }
 
-    suspend fun clear() = mutex.withLock {
+    suspend fun clear() = withContext(Dispatchers.Default) { clearLocked() }
+
+    private suspend fun clearLocked() = mutex.withLock {
+        generation++
         accessedAtMs = mutableMapOf()
         try {
             disk.clearIncludingOrphans()
@@ -86,10 +103,17 @@ class PeerCommentsDiskCache(
     }
 
     private fun loadAndSweep(): MutableMap<String, Long> {
-        val stored = disk.openSnapshot(IndexKey)
-            ?.use { fileSystem.read(it.data) { readUtf8() } }
-            ?.let { OdinSystemSerializer.deserialize<Map<String, Long>>(it) }
-            .orEmpty()
+        val stored = try {
+            disk.openSnapshot(IndexKey)
+                ?.use { fileSystem.read(it.data) { readUtf8() } }
+                ?.let { OdinSystemSerializer.deserialize<Map<String, Long>>(it) }
+                .orEmpty()
+        } catch (e: Exception) {
+            // Without a readable index nothing would ever expire, so start over.
+            Logger.w(tag = TAG, throwable = e) { "unreadable index, clearing" }
+            disk.clearIncludingOrphans()
+            emptyMap()
+        }
         val cutoff = nowMs() - ExpireAfter.inWholeMilliseconds
         val index = stored.filterValues { it >= cutoff }.toMutableMap()
         val expired = stored.keys - index.keys

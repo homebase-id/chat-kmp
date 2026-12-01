@@ -70,7 +70,7 @@ class PeerCommentsDiskCacheTest {
     fun aWrittenThread_isReadBackAfterARestart() = runTest {
         val postId = Uuid.random()
         val files = listOf(comment(postId))
-        cache.write(postId, recentPost, files)
+        cache.write(postId, recentPost, files, cache.generation)
         relaunch()
 
         assertEquals(files.map { it.fileMetadata.appData.uniqueId }, cache.read(postId)?.map { it.fileMetadata.appData.uniqueId })
@@ -80,9 +80,9 @@ class PeerCommentsDiskCacheTest {
     fun aThreadNotAccessedFor7Days_isDeletedOnTheNextLaunch() = runTest {
         val stale = Uuid.random()
         val recent = Uuid.random()
-        cache.write(stale, recentPost, listOf(comment(stale)))
+        cache.write(stale, recentPost, listOf(comment(stale)), cache.generation)
         clock += 5.days
-        cache.write(recent, recentPost, listOf(comment(recent)))
+        cache.write(recent, recentPost, listOf(comment(recent)), cache.generation)
 
         clock += 3.days
         relaunch()
@@ -94,7 +94,7 @@ class PeerCommentsDiskCacheTest {
     @Test
     fun aReadCountsAsAccess() = runTest {
         val postId = Uuid.random()
-        cache.write(postId, recentPost, listOf(comment(postId)))
+        cache.write(postId, recentPost, listOf(comment(postId)), cache.generation)
         clock += 6.days
         relaunch()
         assertNotNull(cache.read(postId))
@@ -109,7 +109,7 @@ class PeerCommentsDiskCacheTest {
     fun aPostOlderThan30Days_isNotWritten() = runTest {
         val postId = Uuid.random()
         val oldPost = clock.now.toEpochMilliseconds() - 31.days.inWholeMilliseconds
-        cache.write(postId, oldPost, listOf(comment(postId)))
+        cache.write(postId, oldPost, listOf(comment(postId)), cache.generation)
 
         assertNull(cache.read(postId))
     }
@@ -117,10 +117,21 @@ class PeerCommentsDiskCacheTest {
     @Test
     fun clear_removesEveryThread() = runTest {
         val postId = Uuid.random()
-        cache.write(postId, recentPost, listOf(comment(postId)))
+        cache.write(postId, recentPost, listOf(comment(postId)), cache.generation)
 
         cache.clear()
         relaunch()
+
+        assertNull(cache.read(postId))
+    }
+
+    @Test
+    fun aWriteFromALoadStartedBeforeClear_isDropped() = runTest {
+        val postId = Uuid.random()
+        val startedUnder = cache.generation
+
+        cache.clear()
+        cache.write(postId, recentPost, listOf(comment(postId)), startedUnder)
 
         assertNull(cache.read(postId))
     }

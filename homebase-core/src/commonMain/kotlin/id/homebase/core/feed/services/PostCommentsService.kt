@@ -216,7 +216,12 @@ class PostCommentsService(
         val author = post.mediaSource().peer?.odinId
         if (author != null && post.persistsComments && synchronized(lock) { state.peer.isEmpty() }) {
             diskCache.read(post.id)?.let { files ->
-                synchronized(lock) { state.replacePeer(files.toPeerItems(post.id, author)) }
+                val topLevelIds = synchronized(lock) {
+                    state.replacePeer(files.toPeerItems(post.id, author))
+                    state.peer.values.filter { it.replyToId == null }.map { it.id }
+                }
+                // Our replies to the author's comments: the author's copy files them under the post.
+                if (topLevelIds.isNotEmpty()) loadLocalComments(post.id, state, startGroupIds = topLevelIds)
                 emitSorted(state)
             }
         }
@@ -306,6 +311,7 @@ class PostCommentsService(
         val (author, gtid) = source.peer ?: return true
         val channelDrive = source.driveId
 
+        val diskGeneration = diskCache.generation
         val fetched = mutableMapOf<Uuid, PostCommentItem>()
         val fetchedFiles = mutableListOf<HomebaseFile>()
         val seenGroupIds = mutableSetOf(gtid)
@@ -349,7 +355,7 @@ class PostCommentsService(
         synchronized(lock) { state.replacePeer(fetched) }
         if (post.persistsComments) {
             val publicFiles = fetchedFiles.filterNot { it.serverFileIsEncrypted }.map { it.copy(keyHeader = KeyHeader.empty()) }
-            diskCache.write(post.id, post.createdMs, publicFiles)
+            diskCache.write(post.id, minOf(post.createdMs, post.userDateMs), publicFiles, diskGeneration)
         }
         return true
     }

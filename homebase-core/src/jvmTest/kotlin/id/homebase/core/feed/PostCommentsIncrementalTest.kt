@@ -296,7 +296,7 @@ class PostCommentsIncrementalTest {
         senderOdinId = author,
         globalTransitId = gtid,
         channelId = FeedProtocol.PublicChannelDriveAlias.toString(),
-    ).copy(isEncrypted = encrypted, createdMs = Clock.System.now().toEpochMilliseconds())
+    ).let { val now = Clock.System.now().toEpochMilliseconds(); it.copy(isEncrypted = encrypted, createdMs = now, userDateMs = now) }
 
     private fun emptyPeerBatchJson(): String = """
         {
@@ -571,6 +571,41 @@ class PostCommentsIncrementalTest {
         network.complete(Unit)
 
         assertEquals(listOf("theirs"), fromDisk.map { it.body })
+    }
+
+    @Test
+    fun followedPost_fromDisk_anOwnReplyIsAlreadyNested() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val gtid = Uuid.random()
+        val peerCommentId = Uuid.random()
+        val ownReplyId = Uuid.random()
+        seedLocalComment(ownReplyId, groupId = peerCommentId, body = "my reply")
+        advanceUntilIdle()
+        val first = peerProvider { call ->
+            if (call == 1) {
+                peerBatchJson(
+                    author, FeedProtocol.PublicChannelDriveAlias,
+                    listOf(PeerComment(peerCommentId, gtid, "theirs"), PeerComment(ownReplyId, gtid, "my reply")),
+                )
+            } else {
+                emptyPeerBatchJson()
+            }
+        }
+        val loaded = service(first).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        awaitOffTestClock { loaded.filterNotNull().first { list -> list.any { it.id == peerCommentId } } }
+
+        val network = CompletableDeferred<Unit>()
+        val afterRestart = peerProvider {
+            network.await()
+            emptyPeerBatchJson()
+        }
+        val comments = service(afterRestart).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        val fromDisk = awaitOffTestClock { comments.filterNotNull().first() }
+        network.complete(Unit)
+
+        assertEquals(peerCommentId, fromDisk.single { it.id == ownReplyId }.replyToId)
     }
 
     @Test
