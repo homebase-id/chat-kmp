@@ -310,7 +310,7 @@ fun PostDetailScreen(
                                             showCommentPreview = false,
                                         )
 
-                                        HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
+                                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                                     }
                                     if (uiState.isLoadingComments) {
                                         item(key = "loading") {

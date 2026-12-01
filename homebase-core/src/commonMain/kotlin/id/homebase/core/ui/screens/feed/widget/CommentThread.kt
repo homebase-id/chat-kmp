@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import id.homebase.api.common.OdinId
@@ -133,6 +134,7 @@ private fun RepliesToggle(
         Box(
             contentAlignment = Alignment.CenterStart,
             modifier = Modifier
+                .clip(MaterialTheme.shapes.small)
                 .clickable(role = Role.Button, onClick = onClick)
                 .heightIn(min = 48.dp)
                 .padding(horizontal = 12.dp),

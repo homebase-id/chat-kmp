@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -285,7 +286,8 @@ private fun CommentEditor(
     onSave: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var draft by remember { mutableStateOf(initial) }
+    // Saveable: a lazy row scrolled off or collapsed away is disposed, and the draft with it.
+    var draft by rememberSaveable { mutableStateOf(initial) }
     OutlinedTextField(
         value = draft,
         onValueChange = { draft = it },
