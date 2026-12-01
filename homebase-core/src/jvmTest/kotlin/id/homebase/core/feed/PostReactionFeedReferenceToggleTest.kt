@@ -1,5 +1,6 @@
 package id.homebase.core.feed
 
+import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.files.DriveOutboxUploader
@@ -22,13 +23,16 @@ import id.homebase.core.feed.services.ReactAccess
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.parseQueryString
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 
@@ -62,7 +66,16 @@ class PostReactionFeedReferenceToggleTest {
         reactionProvider = DriveFileGroupReactionProvider(
             HttpClient(MockEngine {
                 requested += it.url.encodedPath
-                fileSystems += it.url.parameters["xfst"]
+                // The server replaces a GET's query with the decrypted ss parameter.
+                val query = if (it.method == HttpMethod.Get) {
+                    it.url.parameters["ss"]?.let { ss ->
+                        val secret = env.credentialsManager.requireActiveCredentials().sharedSecret.unsafeBytes
+                        parseQueryString(CryptoHelper.decryptContentAsString(ss, secret))
+                    }
+                } else {
+                    it.url.parameters
+                }
+                fileSystems += query?.get("xfst")
                 respond(body, HttpStatusCode.OK)
             }),
             env.credentialsManager,
@@ -282,6 +295,18 @@ class PostReactionFeedReferenceToggleTest {
             requested,
         )
         assertEquals(listOf<String?>("Comment"), fileSystems)
+    }
+
+    // Until its upload lands, our new comment's fileId is a client id the server has never seen.
+    @Test
+    fun toggleReaction_onOurCommentNotYetUploaded_isRefused() = runFeedTest {
+        val post = ownPost()
+        val comment = ownPostComment(post).copy(globalTransitId = null)
+
+        assertFailsWith<IllegalStateException> { service(body = noneHeld).toggleReaction(post, comment, "❤️") }
+        advanceUntilIdle()
+
+        assertEquals(emptyList(), drainAllRows())
     }
 
     @Test

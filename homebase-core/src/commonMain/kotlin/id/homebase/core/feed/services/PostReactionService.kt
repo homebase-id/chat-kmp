@@ -103,6 +103,8 @@ class PostReactionService(
             // By comment id, which both copies of our own comment share; their fileIds differ.
             reactionTarget(post.driveId, comment.id, peer = commentPeerTarget(post, comment))
         } else {
+            // Until the upload lands, fileId is a client id the server has never seen.
+            checkNotNull(comment.globalTransitId) { "comment ${comment.id} is not uploaded yet" }
             reactionTarget(comment.driveId, comment.fileId, fileSystemType = FileSystemType.Comment)
         }
 

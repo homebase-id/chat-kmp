@@ -134,9 +134,11 @@ class PostCommentsService(
             if (ownPost) serverFiles = files.mapNotNull { f -> f.fileMetadata.appData.uniqueId?.let { it to f } }.toMap()
         }
 
+        // The server copy's versionTag is stale once the edit is sent; the next refetch brings the new one.
         fun editPeer(id: Uuid, body: String): Boolean {
             val item = peer[id] ?: return false
             peer = peer + (id to item.copy(body = body))
+            serverFiles = serverFiles - id
             return true
         }
 
@@ -686,7 +688,7 @@ class PostCommentsService(
         updateThreads { it.remove(commentUniqueId) }
     }
 
-    private suspend fun serverCopy(commentUniqueId: Uuid): Pair<Uuid, HomebaseFile>? =
+    private fun serverCopy(commentUniqueId: Uuid): Pair<Uuid, HomebaseFile>? =
         synchronized(lock) { perPost.values.firstNotNullOfOrNull { it.serverFiles[commentUniqueId] } }
             ?.let { it.driveId to it }
 

@@ -294,13 +294,14 @@ class DriveFileGroupReactionProvider(
         ValidationUtil.requireValidUuid(fileId, "fileId")
 
         val creds = requireCreds()
-        val endpoint = "/drives/$driveId/files/$fileId/group-reactions/by-identity" + fileSystemType.xfstQuery
+        val endpoint = "/drives/$driveId/files/$fileId/group-reactions/by-identity"
 
         val response = encryptedGet(
             url = apiUrl(creds.domain, endpoint),
             token = creds.accessToken,
             secret = creds.secret,
-            queryString = "identity=${identity.domainName}",
+            // The server replaces a GET's query with the decrypted one, so xfst goes inside it.
+            queryString = "identity=${identity.domainName}" + fileSystemType?.let { "&xfst=$it" }.orEmpty(),
         )
 
         throwForFailure(response)

@@ -716,6 +716,8 @@ class PostCommentsServiceTest {
             OdinSystemSerializer.deserialize<PostCommentContent>(update.metadata.appData.content!!).body,
         )
         assertEquals("edited", comments.value!!.single().body)
+        // Once sent, the server has a new versionTag only a refetch brings; the old one would conflict.
+        assertFailsWith<IllegalArgumentException> { service.updateComment(commentId, versionTag, "again") }
     }
 
     // The parent is only on the author's drive, so no local row leads from our reply to the post.
