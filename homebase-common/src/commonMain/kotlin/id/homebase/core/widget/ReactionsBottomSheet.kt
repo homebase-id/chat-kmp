@@ -62,7 +62,7 @@ data class ReactionDisplayItem(
     val emoji: String,
 )
 
-// [summaryCounts] labels the chips when the caller's [reactions] roster is partial; null tallies the roster.
+// [summaryCounts] labels the chips when the caller has exact tallies; a roster read is capped. Null tallies the roster.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReactionsBottomSheet(

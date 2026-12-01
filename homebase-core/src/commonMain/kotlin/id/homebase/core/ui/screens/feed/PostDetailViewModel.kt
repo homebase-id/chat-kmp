@@ -397,7 +397,7 @@ class PostDetailViewModel(
 private data class ReactorsState(
     val list: List<ReactionDisplayItem>? = null,
     val loading: Boolean = false,
-    /** Authoritative per-emoji tallies off the post header; the roster can't be trusted for these. */
+    /** Exact per-emoji tallies off the post header; a roster read is capped at one page. */
     val counts: Map<String, Int> = emptyMap(),
 )
 
