@@ -71,6 +71,7 @@ import id.homebase.core.util.getUriHandler
 import id.homebase.core.widget.ReactionsBottomSheet
 import id.homebase.core.widget.TouchPullToRefreshBox
 import id.homebase.core.ui.screens.feed.widget.CommentsModalSheet
+import id.homebase.core.ui.screens.feed.widget.CommentsSidePane
 import id.homebase.core.ui.screens.feed.widget.FEED_SKELETON_COUNT
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
 import id.homebase.core.ui.screens.feed.widget.FeedMessageState
@@ -125,6 +126,11 @@ fun FeedTimelineScreen(
     // Kept past dismissal: posting a comment is fire-and-forget on a VM that outlives the sheet, so a rejection
     // can land with the sheet already gone and its own collector dead.
     var lastCommentsPostId by remember { mutableStateOf<Uuid?>(null) }
+    // Resolved here, not inside the sheet or pane, so the collector below outlives a dismissal.
+    val commentsViewModel: PostDetailViewModel? = lastCommentsPostId?.let { pid ->
+        koinViewModel(key = "feed-comments-$pid") { parametersOf(pid) }
+    }
+    val wide = isExpandedLayout()
     // Pre-opened popup for the report flow: opened synchronously in the click handler so Safari's
     // popup blocker accepts it, navigated once the ViewModel resolves the reporting URL.
     var preparedUrl by remember { mutableStateOf<Any?>(null) }
@@ -225,7 +231,6 @@ fun FeedTimelineScreen(
                 else -> FeedBody.Posts
             }
             val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-            val wide = isExpandedLayout()
             val channelNames = remember(channels) { channels.values.map { it.name }.sorted() }
             FeedColumns(
                 wide = wide,
@@ -233,12 +238,22 @@ fun FeedTimelineScreen(
                     if (wide) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier,
                 ),
                 suggestions = {
-                    FeedSuggestionsPane(
-                        channelNames = channelNames,
-                        onPersonClick = onAuthorClick,
-                        onSeeAll = onNavigateToFollowing,
-                        snackbarHostState = snackbarHostState,
-                    )
+                    val paneViewModel = commentsViewModel?.takeIf { commentsPostId != null }
+                    if (paneViewModel != null) {
+                        CommentsSidePane(
+                            viewModel = paneViewModel,
+                            onClose = { commentsPostId = null },
+                            onAuthorClick = onAuthorClick,
+                            modifier = Modifier.fillMaxSize().padding(vertical = FeedColumnGap),
+                        )
+                    } else {
+                        FeedSuggestionsPane(
+                            channelNames = channelNames,
+                            onPersonClick = onAuthorClick,
+                            onSeeAll = onNavigateToFollowing,
+                            snackbarHostState = snackbarHostState,
+                        )
+                    }
                 },
             ) {
             AnimatedContent(
@@ -309,14 +324,12 @@ fun FeedTimelineScreen(
             }
         }
 
-        lastCommentsPostId?.let { pid ->
-            // Resolved here, not inside the sheet, so the collector below outlives a dismissal.
-            val commentsViewModel: PostDetailViewModel =
-                koinViewModel(key = "feed-comments-$pid") { parametersOf(pid) }
+        val pid = lastCommentsPostId
+        if (pid != null && commentsViewModel != null) {
             val commentFailedMessage = stringResource(MR.string.feed_comment_action_failed)
             LaunchedEffect(commentsViewModel) {
                 commentsViewModel.events.collect { event ->
-                    // While the sheet is up it hosts its own snackbar; once dismissed the Scaffold's is the only
+                    // While the sheet or side pane is up it hosts its own snackbar; once dismissed the Scaffold's is the only
                     // host left. Shown from a separate scope so a lingering snackbar can't stall the collector.
                     if (event is PostDetailEvent.ShowSnackbar && commentsPostId == null) {
                         scope.launch {
@@ -326,7 +339,7 @@ fun FeedTimelineScreen(
                 }
             }
 
-            if (commentsPostId != null) {
+            if (commentsPostId != null && !wide) {
                 CommentsModalSheet(
                     postId = pid,
                     onDismiss = { commentsPostId = null },

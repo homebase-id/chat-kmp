@@ -11,7 +11,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performMouseInput
+import id.homebase.core.feed.services.CanReact
+import id.homebase.core.feed.services.PostCommentItem
+import id.homebase.core.ui.screens.feed.widget.CommentsPanel
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -163,11 +173,19 @@ class FeedWideLayoutScreenshotTest {
 
     @OptIn(ExperimentalSharedTransitionApi::class)
     @Composable
-    private fun PolishedFeed(wide: Boolean, people: List<SuggestedPerson>, channels: List<String>) {
+    private fun PolishedFeed(wide: Boolean, people: List<SuggestedPerson>, channels: List<String>, comments: Boolean = false) {
         FeedColumns(
             wide = wide,
             modifier = if (wide) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier,
             suggestions = {
+                if (comments) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxSize().padding(vertical = FeedColumnGap),
+                    ) { Thread(onClose = {}) }
+                    return@FeedColumns
+                }
                 FeedSuggestionsColumn(
                     people = people,
                     channelNames = channels,
@@ -210,6 +228,87 @@ class FeedWideLayoutScreenshotTest {
             }
         }
     }
+
+    private fun comment(author: String, body: String, minutesAgo: Int, hearts: Int = 0, replyTo: Uuid? = null) = PostCommentItem(
+        id = Uuid.random(),
+        postId = Uuid.random(),
+        senderOdinId = OdinId(author),
+        originalAuthor = OdinId(author),
+        body = body,
+        mediaPayloadKey = null,
+        replyToId = replyTo,
+        userDateMs = 1_762_000_000_000 + minutesAgo * 60_000L,
+        createdMs = 1_762_000_000_000 + minutesAgo * 60_000L,
+        fileId = Uuid.random(),
+        driveId = Uuid.random(),
+        globalTransitId = null,
+        keyHeader = KeyHeader.empty(),
+        isEncrypted = false,
+        payloads = emptyList(),
+        previewThumbnail = null,
+        versionTag = null,
+        reactionPreview = ReactionSummary(
+            reactions = if (hearts > 0) mapOf("h" to ReactionEntry("h", hearts, "\u2764\uFE0F")) else emptyMap(),
+        ),
+        ownReactions = emptyList(),
+    )
+
+    private val thread by lazy {
+        val first = comment("frodo.baggins.demo.rocks", "Save me a seat by the fire.", 1, hearts = 2)
+        listOf(
+            first,
+            comment("samwise.gamgee.demo.rocks", "Always, Mr. Frodo.", 2, replyTo = first.id),
+            comment("pippin.took.demo.rocks", "And a second breakfast, if there's room.", 3, hearts = 1),
+        )
+    }
+
+    @Composable
+    private fun Thread(onClose: (() -> Unit)?) {
+        CommentsPanel(
+            uiState = PostDetailUiState(
+                post = posts.first(),
+                comments = thread,
+                selfOdinId = OdinId("frodo.baggins.demo.rocks"),
+                canReact = CanReact.All,
+                displayNames = names.mapKeys { OdinId(it.key) },
+            ),
+            snackbarHostState = remember { SnackbarHostState() },
+            onToggleCommentReaction = { _, _ -> },
+            onReply = {},
+            onEdit = { _, _ -> },
+            onDelete = {},
+            onBlockAuthor = {},
+            composer = {},
+            onClose = onClose,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+
+    private fun commentsShot(name: String, width: Int, wide: Boolean, dark: Boolean) = runDesktopComposeUiTest(width, 900) {
+        setContent {
+            HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
+                Box(Modifier.width(width.dp).height(900.dp)) {
+                    if (wide) {
+                        PolishedFeed(wide = true, people = people, channels = emptyList(), comments = true)
+                    } else {
+                        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { Thread(onClose = null) }
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        // Hover the first comment: its overflow button only shows for a pointer. Post cards carry their own.
+        val before = onAllNodesWithContentDescription("More actions").fetchSemanticsNodes().size
+        onAllNodesWithText("Save me a seat by the fire.")[0].performMouseInput { moveTo(center) }
+        waitForIdle()
+        onAllNodesWithContentDescription("More actions").assertCountEquals(before + 1)
+        save(name)
+    }
+
+    @Test fun commentsSideSheetLight() = commentsShot("comments-side-1280-light", 1280, wide = true, dark = false)
+    @Test fun commentsSideSheetDark() = commentsShot("comments-side-1280-dark", 1280, wide = true, dark = true)
+    @Test fun commentsCompactLight() = commentsShot("comments-compact-411-light", 411, wide = false, dark = false)
+    @Test fun commentsCompactDark() = commentsShot("comments-compact-411-dark", 411, wide = false, dark = true)
 
     private fun polishShot(name: String, width: Int, height: Int, wide: Boolean, dark: Boolean, empty: Boolean = false) =
         runDesktopComposeUiTest(width, height) {

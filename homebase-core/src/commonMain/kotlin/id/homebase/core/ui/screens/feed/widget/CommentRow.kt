@@ -4,6 +4,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -26,6 +30,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -33,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +73,7 @@ import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.EmojiSelectorDialog
 import id.homebase.core.widget.ReactionMenuPopup
+import id.homebase.core.widget.WithTooltip
 import id.homebase.core.widget.keepSnackbarsAbove
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
@@ -82,8 +89,10 @@ import id.homebase.resources.feed_post_detail_more_actions
 import id.homebase.resources.feed_post_react
 import id.homebase.resources.save
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
 @Composable
@@ -115,8 +124,10 @@ internal fun CommentRow(
         confirmDelete = false
         menuOpen = true
     }
+    val rowHover = remember { MutableInteractionSource() }
+    val rowHovered by rowHover.collectIsHoveredAsState()
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth().hoverable(rowHover)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -125,16 +136,7 @@ internal fun CommentRow(
                         Modifier
                             .pointerInput(Unit) { detectTapGestures(onLongPress = { openMenu() }) }
                             // A mouse has no long-press habit; right-click is where desktop and web users look.
-                            .pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
-                                            openMenu()
-                                        }
-                                    }
-                                }
-                            }
+                            .onSecondaryClick { openMenu() }
                             // Merged so screen readers focus the comment as one node that carries the action.
                             .semantics(mergeDescendants = true) {
                                 onLongClick(label = moreActionsLabel) { openMenu(); true }
@@ -215,6 +217,17 @@ internal fun CommentRow(
                 canReact = canReact && !isEditing,
                 onToggleReaction = onToggleReaction,
             )
+        }
+
+        // Pointer devices only: touch never hovers, and keeps the long-press.
+        if (hasActions && (rowHovered || menuOpen)) {
+            Box(Modifier.align(Alignment.TopEnd).padding(end = 52.dp)) {
+                WithTooltip(moreActionsLabel) {
+                    IconButton(onClick = openMenu) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = moreActionsLabel)
+                    }
+                }
+            }
         }
 
         DropdownMenu(
@@ -335,6 +348,27 @@ private fun CommentReactions(
     val bounce = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val scope = rememberCoroutineScope()
     val ownImmutable = remember(ownReactions) { ownReactions.toImmutableList() }
+    val heartHover = remember { MutableInteractionSource() }
+    val heartHovered by heartHover.collectIsHoveredAsState()
+    val pickerHover = remember { MutableInteractionSource() }
+    val pickerHovered by pickerHover.collectIsHoveredAsState()
+    // Only a hover-opened picker closes on hover exit; a right-click or long-press one waits for a pick or dismiss.
+    var openedByHover by remember { mutableStateOf(false) }
+    LaunchedEffect(heartHovered, pickerHovered, canReact) {
+        if (!canReact) return@LaunchedEffect
+        if (heartHovered && !quickMenu) {
+            delay(HoverOpenDelay)
+            openedByHover = true
+            quickMenu = true
+        } else if (openedByHover && quickMenu && !heartHovered && !pickerHovered) {
+            delay(HoverCloseDelay)
+            quickMenu = false
+        }
+    }
+    val openPicker = {
+        openedByHover = false
+        quickMenu = true
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -346,13 +380,14 @@ private fun CommentReactions(
                 modifier = Modifier
                     .size(48.dp)
                     .semantics { toggleableState = ToggleableState(liked) }
+                    .then(if (canReact) Modifier.onSecondaryClick(openPicker) else Modifier)
                     .combinedClickable(
                         enabled = canReact,
                         role = Role.Checkbox,
-                        interactionSource = null,
+                        interactionSource = heartHover,
                         indication = ripple(bounded = false, radius = 20.dp),
                         onLongClickLabel = stringResource(MR.string.feed_post_react),
-                        onLongClick = { quickMenu = true },
+                        onLongClick = openPicker,
                         onClick = {
                             onToggleReaction(FeedHeart)
                             scope.launch {
@@ -372,6 +407,9 @@ private fun CommentReactions(
             ReactionMenuPopup(
                 expanded = quickMenu,
                 onDismissRequest = { quickMenu = false },
+                // A focusable popup would grab the pointer, so hovering off it could never close it.
+                focusable = !openedByHover,
+                modifier = Modifier.hoverable(pickerHover),
                 userDefaultReactions = FeedQuickReactions,
                 ownReactions = ownImmutable,
                 onSelect = { emoji ->
@@ -409,6 +447,24 @@ private fun CommentReactions(
                 onToggleReaction(emoji)
             },
         )
+    }
+}
+
+private val HoverOpenDelay = 400.milliseconds
+private val HoverCloseDelay = 250.milliseconds
+
+// Unconsumed only, so a right-click on the heart doesn't also open the row's menu underneath it.
+private fun Modifier.onSecondaryClick(onClick: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed &&
+                event.changes.none { it.isConsumed }
+            ) {
+                event.changes.forEach { it.consume() }
+                onClick()
+            }
+        }
     }
 }
 
