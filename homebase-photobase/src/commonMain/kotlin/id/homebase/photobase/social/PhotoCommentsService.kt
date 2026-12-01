@@ -41,11 +41,13 @@ import id.homebase.upload.UploadOutcome
 import id.homebase.upload.UploadService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.merge
 import kotlinx.serialization.Serializable
 import kotlin.uuid.Uuid
@@ -101,10 +103,11 @@ class PhotoCommentsService(
     private val deleted = mutableSetOf<Uuid>()
 
     /** The photo's comments, oldest first, read again on our own changes and on a sync of them. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun commentsOf(photoId: Uuid): Flow<List<PhotoComment>> = merge(
         eventBus.rereadOn(drive, { it.isCommentOn(photoId) }) { },
         changed.filter { it == photoId }.map { },
-    ).map { read(photoId) }
+    ).mapLatest { read(photoId) }
 
     /** Reads the photo's comments again, after their reactions changed. */
     fun refresh(photoId: Uuid) {
@@ -112,7 +115,8 @@ class PhotoCommentsService(
     }
 
     private suspend fun read(photoId: Uuid): List<PhotoComment> {
-        val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return emptyList()
+        val credentials = credentialsManager.getActiveCredentials() ?: return emptyList()
+        val identityId = credentials.getIdentityId()
         val local = QueryBatch(identityId).queryBatchAsync(
             dbm = databaseManager,
             driveId = drive,
@@ -125,17 +129,16 @@ class PhotoCommentsService(
             fileState = FileStateFilter.All,
         ).records
         val (gone, kept) = local.partition { it.isSoftDeleted() }
-        val server = photo(identityId, photoId)?.let { serverComments(it) }.orEmpty()
-        val self = credentialsManager.getActiveCredentials()?.domain
+        val server = byUniqueId(identityId, photoId)?.let { serverComments(it) }.orEmpty()
+        val self = credentials.domain
         val dropped = synchronized(deleted) { deleted.toSet() } + gone.mapNotNull { it.fileMetadata.appData.uniqueId }
         synchronized(serverCopies) { server.forEach { file -> file.fileMetadata.appData.uniqueId?.let { serverCopies[it] = photoId to file } } }
-        val serverFiles = server.associateBy { it.fileMetadata.appData.uniqueId }
+        val serverUpdated = server.associate { it.fileMetadata.appData.uniqueId to it.fileMetadata.updated.milliseconds }
         val comments = server.mapNotNull { it.toPhotoComment(photoId, self, onServer = true) }.associateBy { it.id }.toMutableMap()
         // Ours as written here stand until the server's copy is as new.
         for (row in kept) {
             val mine = row.toPhotoComment(photoId, self) ?: continue
-            val there = serverFiles[mine.id]
-            if (there != null && there.fileMetadata.updated.milliseconds >= row.fileMetadata.updated.milliseconds) continue
+            if ((serverUpdated[mine.id] ?: Long.MIN_VALUE) >= row.fileMetadata.updated.milliseconds) continue
             val theirs = comments[mine.id]
             comments[mine.id] = mine.copy(fileId = theirs?.fileId, reactions = theirs?.reactions, versionTag = theirs?.versionTag ?: mine.versionTag)
         }
@@ -171,7 +174,7 @@ class PhotoCommentsService(
 
     suspend fun post(photoId: Uuid, body: String, commentId: Uuid = Uuid.random()) {
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-        val photo = photo(identityId, photoId) ?: error("photo $photoId isn't here")
+        val photo = byUniqueId(identityId, photoId) ?: error("photo $photoId isn't here")
         val photoGlobalTransitId = photo.fileMetadata.globalTransitId ?: error("photo $photoId isn't on the server yet")
         val recipients = audience.of(photoId)
         val metadata = metadata(
@@ -202,10 +205,11 @@ class PhotoCommentsService(
 
     suspend fun edit(commentId: Uuid, versionTag: Uuid, body: String) {
         val local = local(commentId)
+        val server = synchronized(serverCopies) { serverCopies[commentId] }
         val (photoId, existing) = local?.let { row -> (row.fileMetadata.appData.groupId ?: error("comment $commentId has no photo")) to row }
-            ?: synchronized(serverCopies) { serverCopies[commentId] }
+            ?: server
             ?: throw IllegalArgumentException("comment not found: $commentId")
-        val serverTag = synchronized(serverCopies) { serverCopies[commentId] }?.second?.fileMetadata?.versionTag
+        val serverTag = server?.second?.fileMetadata?.versionTag
         check(versionTag == existing.fileMetadata.versionTag || versionTag == serverTag) { "VersionTag mismatch" }
         val recipients = audience.of(photoId)
         val userDate = existing.fileMetadata.appData.userDate ?: existing.fileMetadata.created.milliseconds
@@ -214,7 +218,7 @@ class PhotoCommentsService(
             MediaUpdateSpec(
                 driveId = drive,
                 uniqueId = commentId,
-                keyHeader = KeyHeader(iv = ByteArrayUtil.getRndByteArray(16), aesKey = existing.keyHeader.aesKey),
+                keyHeader = existing.keyHeader.withNewIv(),
                 metadata = metadata.withoutGroup(),
                 optimisticMetadata = metadata,
                 requestFileSystemType = FileSystemType.Comment,
@@ -244,13 +248,11 @@ class PhotoCommentsService(
         changed.tryEmit(photoId)
     }
 
-    private suspend fun photo(identityId: Uuid, photoId: Uuid): HomebaseFile? =
-        databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, drive, photoId)
+    private suspend fun byUniqueId(identityId: Uuid, uniqueId: Uuid): HomebaseFile? =
+        databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, drive, uniqueId)
 
-    private suspend fun local(commentId: Uuid): HomebaseFile? {
-        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-        return databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, drive, commentId)
-    }
+    private suspend fun local(commentId: Uuid): HomebaseFile? =
+        byUniqueId(credentialsManager.requireActiveCredentials().getIdentityId(), commentId)
 
     private fun metadata(
         commentId: Uuid, photoId: Uuid, body: String, userDate: Long, recipients: List<OdinId>, versionTag: Uuid?,

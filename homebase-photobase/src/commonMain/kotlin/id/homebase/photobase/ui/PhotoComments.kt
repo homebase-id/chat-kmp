@@ -80,6 +80,10 @@ internal fun PhotoComments(
     var editing by remember { mutableStateOf<PhotoComment?>(null) }
     var draft by remember { mutableStateOf("") }
     var showing by remember(photoId) { mutableIntStateOf(FIRST_SHOWN) }
+    val startReacting = { reaction: (String) -> PhotoGalleryUiAction ->
+        reactingTo = reaction
+        pickingAll = false
+    }
     val react = { reaction: (String) -> PhotoGalleryUiAction, emoji: String ->
         onAction(reaction(emoji))
         reactingTo = null
@@ -88,7 +92,7 @@ internal fun PhotoComments(
     Column(modifier.fillMaxWidth()) {
         Reactions(
             photoReactions,
-            onReact = { reactingTo = { emoji -> PhotoGalleryUiAction.ToggleReaction(photoId, emoji) }; pickingAll = false },
+            onReact = { startReacting { emoji -> PhotoGalleryUiAction.ToggleReaction(photoId, emoji) } },
             modifier = Modifier.padding(horizontal = 12.dp),
         )
         reactingTo?.let { target ->
@@ -113,17 +117,6 @@ internal fun PhotoComments(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
             else -> {
-                val row: @Composable (PhotoComment) -> Unit = { comment ->
-                    CommentRow(
-                        comment,
-                        remember(comment) { commentReactionsOf(comment) },
-                        // A comment takes reactions once the server has it.
-                        onReact = { reactingTo = { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) }; pickingAll = false }
-                            .takeIf { comment.fileId != null },
-                        onEdit = { editing = comment; draft = comment.body }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
-                        onDelete = { onAction(PhotoGalleryUiAction.DeleteComment(comment.id)) }.takeIf { comment.senderOdinId == null },
-                    )
-                }
                 // The earlier ones come in above, where they belong in the thread.
                 val earlier = (list.size - showing).coerceAtMost(SHOWN_MORE)
                 val expanded = showing > FIRST_SHOWN && list.size > FIRST_SHOWN
@@ -139,7 +132,19 @@ internal fun PhotoComments(
                         }
                     }
                 }
-                list.takeLast(showing).forEach { comment -> key(comment.id) { row(comment) } }
+                list.takeLast(showing).forEach { comment ->
+                    key(comment.id) {
+                        CommentRow(
+                            comment,
+                            remember(comment) { commentReactionsOf(comment) },
+                            // A comment takes reactions once the server has it.
+                            onReact = { startReacting { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) } }
+                                .takeIf { comment.fileId != null },
+                            onEdit = { editing = comment; draft = comment.body }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
+                            onDelete = { onAction(PhotoGalleryUiAction.DeleteComment(comment.id)) }.takeIf { comment.senderOdinId == null },
+                        )
+                    }
+                }
             }
         }
         CommentField(

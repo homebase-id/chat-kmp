@@ -70,7 +70,7 @@ fun ExtendPermissionDialog(
                     stringResource(MR.string.permissions_install),
                 )
             } else {
-                val reasons = state.missingDrives.mapNotNull { driveAccessReasons[it] }.distinct().map { stringResource(it) }
+                val reasons = state.missingDriveAliases.mapNotNull { driveAccessReasons[it] }.distinct().map { stringResource(it) }
                 val body = if (reasons.isEmpty()) {
                     stringResource(MR.string.permissions_missing_body, state.appName)
                 } else {

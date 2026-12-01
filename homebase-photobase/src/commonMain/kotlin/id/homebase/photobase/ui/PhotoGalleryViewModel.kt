@@ -129,7 +129,6 @@ sealed interface PhotoGalleryUiAction {
     data object RemoveSelectedFromAlbum : PhotoGalleryUiAction
     data class RenameAlbum(val name: String) : PhotoGalleryUiAction
     data object DeleteAlbum : PhotoGalleryUiAction
-    /** On a photo or a comment, by unique id. */
     data class ToggleReaction(val photoId: Uuid, val emoji: String) : PhotoGalleryUiAction
     data class ToggleCommentReaction(val comment: PhotoComment, val emoji: String) : PhotoGalleryUiAction
     data class PostComment(val photoId: Uuid, val body: String) : PhotoGalleryUiAction

@@ -19,6 +19,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
@@ -63,11 +64,8 @@ class PhotoActionService(
             val own = ownOnComments.value[comment.id] ?: readOwn(fileId)
             val reacted = emoji !in own
             val recipients = audience.of(comment.photoId)
-            if (reacted) {
-                reactionProvider.addReaction(drive, fileId, reactionOf(emoji), recipients, FileSystemType.Comment)
-            } else {
-                reactionProvider.deleteReaction(drive, fileId, reactionOf(emoji), recipients, FileSystemType.Comment)
-            }
+            val send = if (reacted) reactionProvider::addReaction else reactionProvider::deleteReaction
+            send(drive, fileId, reactionOf(emoji), recipients, FileSystemType.Comment)
             ownOnComments.update { it + (comment.id to if (reacted) own + emoji else own - emoji) }
             if (reacted) ToggleReactionResultType.Added else ToggleReactionResultType.Deleted
         }
@@ -81,7 +79,9 @@ class PhotoActionService(
     fun reactionsOf(comment: PhotoComment): Flow<PhotoReactions> =
         ownOnComments
             .onStart { seedOwn(comment) }
-            .map { PhotoReactions(comment.reactions, it[comment.id].orEmpty().toImmutableList()) }
+            .map { it[comment.id].orEmpty() }
+            .distinctUntilChanged()
+            .map { PhotoReactions(comment.reactions, it.toImmutableList()) }
 
     private suspend fun seedOwn(comment: PhotoComment) {
         val fileId = comment.fileId ?: return
@@ -97,9 +97,9 @@ class PhotoActionService(
 
     private fun reactionOf(emoji: String) = OdinSystemSerializer.serialize(ReactionContent(emoji = emoji))
 
-    private suspend fun read(targetId: Uuid): PhotoReactions {
+    private suspend fun read(photoId: Uuid): PhotoReactions {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return PhotoReactions()
-        val file = databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, drive, targetId) ?: return PhotoReactions()
+        val file = databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, drive, photoId) ?: return PhotoReactions()
         return file.toPhotoReactions()
     }
 }

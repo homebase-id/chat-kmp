@@ -198,7 +198,7 @@ class ExtendPermissionViewModel(
                         ExtendPermissionUiState.ShowDialog(
                             appName = config.appName,
                             installs = details.installs,
-                            missingDrives = details.missingDrives.map { it.alias },
+                            missingDriveAliases = details.missingDrives.map { it.alias },
                         )
                     _permissionsChecked.value = true
                 }
@@ -262,8 +262,7 @@ sealed interface ExtendPermissionUiState {
     data object Idle : ExtendPermissionUiState
 
     /** Missing permissions detected, dialog should be shown. */
-    /** [missingDrives]: the aliases of the drives it lacks access to. */
-    data class ShowDialog(val appName: String, val installs: String? = null, val missingDrives: List<String> = emptyList()) : ExtendPermissionUiState
+    data class ShowDialog(val appName: String, val installs: String? = null, val missingDriveAliases: List<String> = emptyList()) : ExtendPermissionUiState
 
     /** User dismissed the dialog. */
     data object Dismissed : ExtendPermissionUiState
