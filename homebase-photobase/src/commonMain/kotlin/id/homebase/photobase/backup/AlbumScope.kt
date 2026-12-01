@@ -24,7 +24,7 @@ fun albumsLeftOut(albumIds: Set<String>, albums: List<DeviceAlbum>, cameraCovers
     return albums.filter { it.id !in scope.albumIds && it.itemCount > 0 }
 }
 
-/** The choice after adding [id]; the rest of the choice, the camera roll included, stays. */
+/** The choice after adding [id] where the camera roll doesn't hold every album; the rest, the camera roll included, stays. */
 fun addBackupAlbum(albumIds: Set<String>, id: String): Set<String> = albumIds.ifEmpty { setOf(AlbumScope.CAMERA) } + id
 
 /**

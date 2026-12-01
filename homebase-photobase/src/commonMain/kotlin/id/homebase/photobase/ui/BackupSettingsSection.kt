@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.widget.SettingsRow
@@ -48,8 +50,10 @@ import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.photobase_backup_album_add
+import id.homebase.resources.photobase_backup_album_add_named
 import id.homebase.resources.photobase_backup_album_items
 import id.homebase.resources.photobase_backup_albums_left_out
+import id.homebase.resources.photobase_backup_albums_left_out_only_new
 import id.homebase.resources.photobase_backup_charging_only
 import id.homebase.resources.photobase_backup_quality_confirm_body
 import id.homebase.resources.photobase_quality_confirm_start
@@ -97,7 +101,7 @@ fun BackupSettingsSection(
     LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
     // Without photo access there is nothing to count, and asking could raise the system prompt.
     val canLeaveAlbumsOut = settings.enabled && !uiState.cameraCoversAllAlbums && uiState.status.libraryAccess != LibraryAccess.None
-    LaunchedEffect(canLeaveAlbumsOut) { if (canLeaveAlbumsOut) onAction(BackupSettingsUiAction.LoadAlbums) }
+    LaunchedEffect(canLeaveAlbumsOut, uiState.status.libraryAccess) { if (canLeaveAlbumsOut) onAction(BackupSettingsUiAction.LoadAlbums) }
     uiState.confirmQuality?.let { quality ->
         ConfirmQualityDialog(
             quality = quality,
@@ -133,8 +137,8 @@ fun BackupSettingsSection(
         }
     }
     val albumsLeftOut = uiState.albumsLeftOut
-    if (settings.enabled && albumsLeftOut.isNotEmpty()) {
-        AlbumsLeftOut(albumsLeftOut, rowColor) { onAction(BackupSettingsUiAction.AddAlbum(it)) }
+    if (canLeaveAlbumsOut && albumsLeftOut.isNotEmpty()) {
+        AlbumsLeftOut(albumsLeftOut, onlyNew = settings.onlyNewFromMs != null, rowColor) { onAction(BackupSettingsUiAction.AddAlbum(it)) }
     }
     RowGroup {
         SendQualityRows(
@@ -207,22 +211,28 @@ fun BackupSettingsSection(
 }
 
 @Composable
-private fun AlbumsLeftOut(albums: List<DeviceAlbum>, rowColor: Color, onAdd: (String) -> Unit) {
-    val itemCount = albums.sumOf { it.itemCount }
-    val items = pluralStringResource(MR.plurals.photobase_backup_album_items, itemCount, itemCount)
-    SettingsSectionHeader(
-        pluralStringResource(MR.plurals.photobase_backup_albums_left_out, albums.size, albums.size, items),
-        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-    )
+private fun AlbumsLeftOut(albums: List<DeviceAlbum>, onlyNew: Boolean, rowColor: Color, onAdd: (String) -> Unit) {
+    // With only new photos backed up, adding a folder uploads none of what it holds now, so its count isn't promised.
+    val header = if (onlyNew) {
+        pluralStringResource(MR.plurals.photobase_backup_albums_left_out_only_new, albums.size, albums.size)
+    } else {
+        val itemCount = albums.sumOf { it.itemCount }
+        val items = pluralStringResource(MR.plurals.photobase_backup_album_items, itemCount, itemCount)
+        pluralStringResource(MR.plurals.photobase_backup_albums_left_out, albums.size, albums.size, items)
+    }
+    SettingsSectionHeader(header, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
     RowGroup {
         for (album in albums) {
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = rowColor),
-                supportingContent = {
-                    Text(pluralStringResource(MR.plurals.photobase_backup_album_items, album.itemCount, album.itemCount))
+                supportingContent = if (onlyNew) null else {
+                    { Text(pluralStringResource(MR.plurals.photobase_backup_album_items, album.itemCount, album.itemCount)) }
                 },
                 trailingContent = {
-                    TextButton(onClick = { onAdd(album.id) }) { Text(stringResource(MR.string.photobase_backup_album_add)) }
+                    val label = stringResource(MR.string.photobase_backup_album_add_named, album.name)
+                    TextButton(onClick = { onAdd(album.id) }, modifier = Modifier.semantics { contentDescription = label }) {
+                        Text(stringResource(MR.string.photobase_backup_album_add))
+                    }
                 },
             ) { Text(album.name) }
         }

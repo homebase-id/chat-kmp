@@ -11,6 +11,7 @@ import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.backup.addBackupAlbum
 import id.homebase.photobase.backup.albumsLeftOut
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +63,8 @@ class BackupSettingsViewModel(
     )
     val uiState: StateFlow<BackupSettingsUiState> = _uiState.asStateFlow()
 
+    private var albumsLoad: Job? = null
+
     private val _photoLocationRequests = Channel<Unit>(Channel.CONFLATED)
     val photoLocationRequests: Flow<Unit> = _photoLocationRequests.receiveAsFlow()
 
@@ -106,9 +109,12 @@ class BackupSettingsViewModel(
             is BackupSettingsUiAction.AddAlbum -> controller.update { it.copy(albumIds = addBackupAlbum(it.albumIds, action.albumId)) }
             is BackupSettingsUiAction.SetPhotoQuality -> controller.update { it.copy(photoQuality = action.quality) }
             is BackupSettingsUiAction.SetVideoQuality -> controller.update { it.copy(videoQuality = action.quality) }
-            BackupSettingsUiAction.LoadAlbums -> viewModelScope.launch {
-                val albums = controller.albums()
-                _uiState.update { it.copy(albums = albums) }
+            BackupSettingsUiAction.LoadAlbums -> {
+                albumsLoad?.cancel()
+                albumsLoad = viewModelScope.launch {
+                    val albums = controller.albums()
+                    _uiState.update { it.copy(albums = albums) }
+                }
             }
             BackupSettingsUiAction.BackUpNow -> controller.backUpNow()
             BackupSettingsUiAction.RecheckDriveAndBackUp -> controller.recheckDriveAndBackUp()

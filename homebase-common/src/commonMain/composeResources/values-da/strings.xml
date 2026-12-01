@@ -3434,6 +3434,7 @@
     <string name="photobase_backup_albums_default">Kamera</string>
     <string name="photobase_backup_albums_all">Alle albummer</string>
     <string name="photobase_backup_album_add">Tag backup</string>
+    <string name="photobase_backup_album_add_named">Tag backup af %1$s</string>
     <string name="photobase_backup_wifi_only">Kun Wi-Fi</string>
     <string name="photobase_backup_videos_cellular">Videoer over mobildata</string>
     <string name="photobase_backup_charging_only">Kun under opladning</string>
