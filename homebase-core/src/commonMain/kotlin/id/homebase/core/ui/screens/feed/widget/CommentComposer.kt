@@ -182,6 +182,7 @@ fun CommentComposer(
                         .toImageAttachmentInput(fileOps)
                     onSend(body, attachment)
                     field = TextFieldValue()
+                    prefilledMention = null
                 } finally {
                     sending = false
                 }
@@ -204,6 +205,7 @@ fun CommentComposer(
                     }
                     onSend(body, attachment)
                     field = TextFieldValue()
+                    prefilledMention = null
                     if (pickedImage == image) pickedImage = null
                 } finally {
                     sending = false

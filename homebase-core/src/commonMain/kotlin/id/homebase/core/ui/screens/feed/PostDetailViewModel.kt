@@ -73,6 +73,8 @@ class PostDetailViewModel(
     private val _selfName = MutableStateFlow<String?>(null)
     private val authorNames = FeedAuthorNames(viewModelScope, contactInfo)
     private val _replyingTo = MutableStateFlow<PostCommentItem?>(null)
+    // Read when Reply is tapped, with the root on screen: by send time a reload may have dropped it from the list.
+    private var replyRootGlobalTransitId: Uuid? = null
 
     // Our own posts only: the group-reactions endpoint targets our own identity, so on a followed
     // post it reads our feed-drive copy and undercounts. Someone else's post trusts the header.
@@ -237,7 +239,7 @@ class PostDetailViewModel(
         val body = text.trim()
         if (body.isEmpty() && attachment == null) return
         val replyTo = _replyingTo.value
-        val comments = uiState.value.comments
+        val rootGlobalTransitId = replyRootGlobalTransitId
         viewModelScope.launch {
             try {
                 commentsService.postComment(
@@ -245,9 +247,10 @@ class PostDetailViewModel(
                     body = body,
                     attachment = attachment,
                     replyToCommentId = replyTo?.threadRootId,
-                    replyToGlobalTransitId = replyTo?.threadRootIn(comments)?.globalTransitId,
+                    replyToGlobalTransitId = rootGlobalTransitId,
                 )
-                _replyingTo.value = null
+                // Only this send's target: Reply may have aimed the composer elsewhere while it uploaded.
+                _replyingTo.compareAndSet(replyTo, null)
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "postComment failed: ${e.message}" }
                 _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
@@ -256,6 +259,7 @@ class PostDetailViewModel(
     }
 
     fun startReply(comment: PostCommentItem) {
+        replyRootGlobalTransitId = comment.threadRootIn(uiState.value.comments)?.globalTransitId
         _replyingTo.value = comment
     }
 
