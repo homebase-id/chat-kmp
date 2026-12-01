@@ -415,6 +415,8 @@ class PostDetailViewModel(
         }
     }
 
+    fun resolveReactorName(id: OdinId) = authorNames.resolveReactor(id)
+
     fun dismissReactors() {
         _reactors.value = ReactorsState()
     }
