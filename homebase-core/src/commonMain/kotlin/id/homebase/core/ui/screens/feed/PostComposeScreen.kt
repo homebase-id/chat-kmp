@@ -127,7 +127,7 @@ import kotlin.uuid.Uuid
 
 private val ComposerMaxWidth = 640.dp
 
-internal val PostComposeDialogWidth = 580.dp
+internal val PostComposeDialogWidth = 680.dp
 
 // Journal's PWA "New Note" shortcut: opens straight into a fresh note.
 private const val JournalNewArticleUrl = "https://journal.cloudx.run/?action=new"
@@ -236,7 +236,7 @@ internal fun PostComposeContent(
             state = state,
             onCaptionChange = onCaptionChange,
             onRemoveAttachment = onRemoveAttachment,
-            emptyCaptionMinHeight = 240.dp,
+            emptyCaptionMinHeight = 360.dp,
             modifier = Modifier.weight(1f, fill = false),
         )
         SnackbarHost(snackbarHostState)
