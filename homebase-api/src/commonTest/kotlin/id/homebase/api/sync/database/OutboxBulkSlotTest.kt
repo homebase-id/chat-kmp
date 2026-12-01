@@ -164,14 +164,31 @@ class OutboxBulkSlotTest {
     }
 
     @Test
-    fun aHoldThatNeverAnswersDoesNotStallTheOutbox() = run { db, sync, uploader ->
+    fun aWorkerCancelledBeforeItRunsGivesBackItsPermit() = run { db, sync, uploader ->
+        repeat(3) {
+            assertTrue(sync.send(), "send ${it + 1} got a permit")
+            workers.coroutineContext.job.cancelChildren()
+            drain()
+        }
+
+        val message = db.enqueue(priority = 1)
+        assertTrue(sync.send(), "a send after three workers cancelled before they ran still gets a permit")
+        drain()
+        assertEquals(listOf(message), uploader.uploaded.map { it.uniqueId })
+        assertIs<BackendEvent.OutboxEvent.Completed>(bus.events.replayCache.last())
+    }
+
+    @Test
+    fun aHoldThatNeverAnswersKeepsBulkHeldAndChatSending() = run { db, sync, uploader ->
         sync.holdBulkSends = { awaitCancellation() }
         val bulk = db.enqueue(OUTBOX_BULK_PRIORITY)
+        val message = db.enqueue(priority = 1)
 
         assertTrue(sync.send())
         drain()
 
-        assertEquals(listOf(bulk), uploader.uploaded.map { it.uniqueId })
+        assertEquals(listOf(message), uploader.uploaded.map { it.uniqueId })
+        assertEquals(0L, db.outbox.selectByUniqueId(bulk)?.checkOutCount)
         assertIs<BackendEvent.OutboxEvent.Completed>(bus.events.replayCache.last())
     }
 }

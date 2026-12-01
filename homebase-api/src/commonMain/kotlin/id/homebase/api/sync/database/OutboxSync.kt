@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
@@ -190,8 +191,9 @@ class OutboxSync(
     /** True keeps bulk rows queued, without spending a retry. An upload already under way isn't recalled. */
     var holdBulkSends: (suspend () -> Boolean)? = null
 
+    // Held until a check first answers: a Wi-Fi-only backup must not start on cellular because the check is stuck.
     @kotlin.concurrent.Volatile
-    private var lastHold = false
+    private var lastHold = true
 
     // The send() function spawns a thread when it acquires the lock.
     // Then send() returns true if it begins processing in a thread, and false if
@@ -219,12 +221,15 @@ class OutboxSync(
             return false
         }
 
-        scope.launch {
+        // ATOMIC and NonCancellable: a worker cancelled before it counted itself in must still reach the finally, and only once counted.
+        scope.launch(start = CoroutineStart.ATOMIC) {
             try {
-                counterMutex.withLock {
-                    if (activeThreads.incrementAndGet() == 1) {
-                        backgroundAssertion = beginBackgroundAssertion()
-                        eventBus.emit(BackendEvent.OutboxEvent.Started)
+                withContext(NonCancellable) {
+                    counterMutex.withLock {
+                        if (activeThreads.incrementAndGet() == 1) {
+                            backgroundAssertion = beginBackgroundAssertion()
+                            eventBus.emit(BackendEvent.OutboxEvent.Started)
+                        }
                     }
                 }
                 outboxSend()
@@ -235,7 +240,13 @@ class OutboxSync(
                 try {
                     withContext(NonCancellable) {
                         // Held rows have no next time: waking for them would find nothing to check out, over and over.
-                        val nextBelowPriority = if (holdsBulkSends()) OUTBOX_BULK_PRIORITY else Long.MAX_VALUE
+                        val held = try {
+                            holdsBulkSends()
+                        } catch (e: Exception) {
+                            Logger.w(throwable = e) { "OutboxSync: bulk hold check failed; keeping its last answer" }
+                            lastHold
+                        }
+                        val nextBelowPriority = if (held) OUTBOX_BULK_PRIORITY else Long.MAX_VALUE
                         counterMutex.withLock {
                             if (activeThreads.decrementAndGet() == 0) {
                                 // Before nextScheduled()/emit, and before the backoff sleep
