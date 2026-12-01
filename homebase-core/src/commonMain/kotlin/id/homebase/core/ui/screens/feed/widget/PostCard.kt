@@ -106,6 +106,7 @@ fun PostCard(
     onRepost: (() -> Unit)? = null,
     onExpandFetchFullText: (suspend () -> String?)? = null,
     embeddedAuthorName: String? = null,
+    displayNames: Map<OdinId, String> = emptyMap(),
     isPublic: Boolean = false,
     isOwnPost: Boolean = false,
     onEditPost: (() -> Unit)? = null,
@@ -206,6 +207,7 @@ fun PostCard(
 
         PostCommentPreview(
             summary = post.reactionPreview,
+            displayNames = displayNames,
             onViewAll = onOpenComments,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
         )
@@ -270,6 +272,7 @@ private fun ArticleCardBody(
 @Composable
 private fun PostCommentPreview(
     summary: ReactionSummary?,
+    displayNames: Map<OdinId, String>,
     onViewAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -277,7 +280,9 @@ private fun PostCommentPreview(
     // Drop media-only / unparseable rows rather than show an empty line.
     val shown = summary?.comments.orEmpty()
         .map { comment ->
-            comment.odinId to if (comment.isEncrypted) encryptedLabel else comment.previewBody()
+            val name = comment.odinId.takeIf { OdinId.isValid(it) }
+                ?.let { displayNames[OdinId(it)]?.takeIf { n -> n.isNotBlank() } }
+            (name ?: comment.odinId) to if (comment.isEncrypted) encryptedLabel else comment.previewBody()
         }
         .filter { it.second.isNotBlank() }
         .takeLast(3)

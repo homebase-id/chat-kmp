@@ -297,6 +297,7 @@ fun PostDetailScreen(
                                         permission = uiState.canReact,
                                         sharedTransitionScope = sharedScope,
                                         animatedVisibilityScope = visibilityScope,
+                                        displayNames = uiState.displayNames,
                                         // Unvalidated wire data — OdinId() throws on a non-domain.
                                         embeddedAuthorName = post.embeddedPost?.authorOdinId
                                             ?.takeIf { OdinId.isValid(it) }

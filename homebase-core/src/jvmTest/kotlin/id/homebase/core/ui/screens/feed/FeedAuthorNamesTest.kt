@@ -1,6 +1,8 @@
 package id.homebase.core.ui.screens.feed
 
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.files.CommentPreview
+import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.ContactUiModel
 import id.homebase.core.feed.services.EmbeddedPost
@@ -26,18 +28,19 @@ class FeedAuthorNamesTest {
             post(sender = "frodo.baggins.demo.rocks", embeddedAuthor = "michael.seifert.page"),
             post(sender = "frodo.baggins.demo.rocks", embeddedAuthor = "michael.seifert.page"),
             post(sender = "frodo.baggins.demo.rocks", embeddedAuthor = "not a domain"),
-            post(sender = null, embeddedAuthor = "nameless.page"),
+            post(sender = null, embeddedAuthor = "nameless.page", commenters = listOf("samwise.gamgee.demo.rocks", "bad commenter")),
         )
 
         names.resolveAuthorsOf(posts)
         names.resolveAuthorsOf(posts)
         advanceUntilIdle()
 
-        assertEquals(3, calls.size)
+        assertEquals(4, calls.size)
         assertEquals(
             mapOf(
                 OdinId("frodo.baggins.demo.rocks") to "Name of frodo.baggins.demo.rocks",
                 OdinId("michael.seifert.page") to "Name of michael.seifert.page",
+                OdinId("samwise.gamgee.demo.rocks") to "Name of samwise.gamgee.demo.rocks",
             ),
             names.names.value,
         )
@@ -55,7 +58,7 @@ class FeedAuthorNamesTest {
         assertEquals("Sam", merged[OdinId("sam.gamgee.demo.rocks")])
     }
 
-    private fun post(sender: String?, embeddedAuthor: String?) = FeedPostItem(
+    private fun post(sender: String?, embeddedAuthor: String?, commenters: List<String> = emptyList()) = FeedPostItem(
         id = Uuid.random(),
         fileId = Uuid.random(),
         globalTransitId = null,
@@ -71,7 +74,11 @@ class FeedAuthorNamesTest {
         userDateMs = 0,
         createdMs = 0,
         previewThumbnail = null,
-        reactionPreview = null,
+        reactionPreview = ReactionSummary(
+            comments = commenters.map {
+                CommentPreview(created = 0, updated = 0, fileId = "f", isEncrypted = false, odinId = it, content = "")
+            },
+        ),
         senderOdinId = sender?.let { OdinId(it) },
         originalAuthor = null,
         versionTag = null,

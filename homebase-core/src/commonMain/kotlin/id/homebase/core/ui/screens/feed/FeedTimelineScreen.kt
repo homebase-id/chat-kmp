@@ -460,6 +460,7 @@ internal fun FeedTimelineList(
                     },
                     onAuthorClick = { if (author != null) onAuthorClick(author) },
                     // OdinId's constructor throws on a non-domain and the embed's author is unvalidated wire data.
+                    displayNames = displayNames,
                     embeddedAuthorName = post.embeddedPost?.authorOdinId
                         ?.takeIf { OdinId.isValid(it) }
                         ?.let { displayNames[OdinId(it)]?.takeIf { n -> n.isNotBlank() } },

@@ -183,6 +183,7 @@ class PostDetailViewModel(
             listOf(it.id, it.senderOdinId, it.globalTransitId, it.channelId)
         }
         .flatMapLatest { post -> commentsService.commentsFor(post) }
+        .onEach { it?.let(authorNames::resolveCommentAuthors) }
         .onStart { emit(null) }
 
     val uiState: StateFlow<PostDetailUiState> = combine(
