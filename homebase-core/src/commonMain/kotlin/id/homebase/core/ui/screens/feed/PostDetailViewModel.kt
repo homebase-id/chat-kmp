@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -48,6 +49,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 private const val TAG = "PostDetailViewModel"
+private const val CommentOwnReadLimit = 30
 
 // Sourced from the live timeline, not a DB re-query, so an edit replaying from another device re-renders for free.
 class PostDetailViewModel(
@@ -83,6 +85,8 @@ class PostDetailViewModel(
     private val _postAux = combine(_liveReactionSummary, _canReact, _ownReactions, ::Triple)
 
     private val _reactors = MutableStateFlow(ReactorsState())
+
+    private val commentOwnRequested = mutableSetOf<Uuid>()
 
     private val _events = MutableSharedFlow<PostDetailEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PostDetailEvent> = _events.asSharedFlow()
@@ -183,9 +187,12 @@ class PostDetailViewModel(
         .distinctUntilChangedBy {
             listOf(it.id, it.senderOdinId, it.globalTransitId, it.channelId)
         }
-        .flatMapLatest { post -> commentsService.commentsFor(post) }
+        .flatMapLatest { post ->
+            commentsService.commentsFor(post).onEach { it?.let { comments -> resolveCommentOwnReactions(post, comments) } }
+        }
         .onEach { it?.let(authorNames::resolveCommentAuthors) }
         .onStart { emit(null) }
+        .combine(reactionService.commentOwnReactions) { comments, own -> comments?.map { it.withOwnReactions(own[it.id]) } }
 
     val uiState: StateFlow<PostDetailUiState> = combine(
         _post.onEach { _timelineEmitted.value = true },
@@ -309,12 +316,34 @@ class PostDetailViewModel(
     }
 
     fun toggleCommentReaction(comment: PostCommentItem, emoji: String) {
+        val post = uiState.value.post ?: return
         viewModelScope.launch {
             try {
-                reactionService.toggleReaction(comment, emoji)
+                reactionService.toggleReaction(post, comment, emoji)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "toggleCommentReaction failed: ${e.message}" }
                 _events.tryEmit(PostDetailEvent.ShowSnackbar(null))
+            }
+        }
+    }
+
+    // Capped like the timeline's resolver; a tap reads any comment left unresolved.
+    private fun resolveCommentOwnReactions(post: FeedPostItem, comments: List<PostCommentItem>) {
+        val pending = comments.filter { !it.reactionPreview?.reactions.isNullOrEmpty() && it.id !in commentOwnRequested }
+            .take((CommentOwnReadLimit - commentOwnRequested.size).coerceAtLeast(0))
+        if (pending.isEmpty()) return
+        commentOwnRequested += pending.map { it.id }
+        viewModelScope.launch {
+            for (comment in pending) {
+                try {
+                    reactionService.resolveOwnReactions(post, comment)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(throwable = e, tag = TAG) { "comment own-reaction read failed for ${comment.id}: ${e.message}" }
+                }
             }
         }
     }

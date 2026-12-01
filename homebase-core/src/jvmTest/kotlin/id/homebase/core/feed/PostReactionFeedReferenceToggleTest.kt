@@ -14,6 +14,7 @@ import id.homebase.api.sync.database.Outbox
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedProtocol
+import id.homebase.core.feed.services.PostCommentItem
 import id.homebase.core.feed.services.PostReactionService
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
@@ -146,6 +147,103 @@ class PostReactionFeedReferenceToggleTest {
         )
     }
 
+    private val noneHeld = "[]"
+    private val heartHeld = """["{\"emoji\":\"❤️\"}"]"""
+
+    @Test
+    fun toggleReaction_onACommentOfAFollowedPost_isSentToTheAuthorsOriginal() = runFeedTest {
+        val post = feedReferencePost()
+        val comment = peerComment(post)
+
+        service(body = noneHeld).toggleReaction(post, comment, "❤️")
+        advanceUntilIdle()
+
+        val request = drainAllRows().single().decodeSetReactions()
+        assertEquals(
+            PeerReactionTarget(OdinId("frodo.example.com"), FeedProtocol.PublicChannelDriveAlias, comment.globalTransitId!!),
+            request.peer,
+        )
+        assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.add)
+    }
+
+    // No local row knows our reaction, so the first tap reads the original before deciding which way to go.
+    @Test
+    fun toggleReaction_onACommentWeAlreadyReactedTo_removesIt() = runFeedTest {
+        val post = feedReferencePost()
+
+        service(body = heartHeld).toggleReaction(post, peerComment(post), "❤️")
+        advanceUntilIdle()
+
+        val request = drainAllRows().single().decodeSetReactions()
+        assertEquals(emptyList(), request.add)
+        assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.remove)
+    }
+
+    // A collaborative channel's comments are read from the channel owner, not the post's writer.
+    @Test
+    fun toggleReaction_onACommentReadOverPeer_goesWhereTheCommentWasRead() = runFeedTest {
+        val post = feedReferencePost().copy(originalAuthor = OdinId("sam.example.com"))
+        val commentDrive = Uuid.random()
+        val comment = peerComment(post).copy(driveId = commentDrive)
+
+        service(body = noneHeld).toggleReaction(post, comment, "❤️")
+        advanceUntilIdle()
+
+        assertEquals(
+            PeerReactionTarget(OdinId("frodo.example.com"), commentDrive, comment.globalTransitId!!),
+            drainAllRows().single().decodeSetReactions().peer,
+        )
+    }
+
+    // Our own comment's local copy has no drive owner; the original is on the post's host.
+    @Test
+    fun toggleReaction_onOurOwnCommentsLocalCopy_goesToThePostsHost() = runFeedTest {
+        val post = feedReferencePost()
+        val comment = peerComment(post).copy(driveOwnerOdinId = null)
+
+        service(body = noneHeld).toggleReaction(post, comment, "❤️")
+        advanceUntilIdle()
+
+        assertEquals(
+            PeerReactionTarget(OdinId("frodo.example.com"), FeedProtocol.PublicChannelDriveAlias, comment.globalTransitId!!),
+            drainAllRows().single().decodeSetReactions().peer,
+        )
+    }
+
+    // Our own comment shows as its local copy or the author's: one state, one row, and no re-read on the second tap.
+    @Test
+    fun toggleReaction_onTwoCopiesOfOneComment_sharesOneStateAndOneRow() = runFeedTest {
+        val post = feedReferencePost()
+        val authorsCopy = peerComment(post)
+        val localCopy = authorsCopy.copy(fileId = Uuid.random(), driveOwnerOdinId = null)
+        val service = service(body = noneHeld)
+
+        service.toggleReaction(post, authorsCopy, "❤️")
+        service.toggleReaction(post, localCopy, "❤️")
+        advanceUntilIdle()
+
+        val request = drainAllRows().single().decodeSetReactions()
+        assertEquals(emptyList(), request.add)
+        assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.remove)
+        assertEquals(1, requested.size)
+        assertEquals(emptyList(), service.commentOwnReactions.value[authorsCopy.id])
+    }
+
+    @Test
+    fun resolveOwnReactions_onACommentOfAFollowedPost_readsTheOriginal() = runFeedTest {
+        val post = feedReferencePost()
+        val comment = peerComment(post)
+        val service = service(body = heartHeld)
+
+        service.resolveOwnReactions(post, comment)
+
+        assertEquals(listOf("❤️"), service.commentOwnReactions.value[comment.id])
+        assertEquals(
+            listOf("/api/v2/peer/frodo.example.com/drives/${FeedProtocol.PublicChannelDriveAlias}/files/by-gtid/${comment.globalTransitId}/reactions/listbyidentity"),
+            requested,
+        )
+    }
+
     @Test
     fun toggleReaction_stillDeclines_whenAnOwnPostIsMissingLocally() = runFeedTest {
         val orphan = feedReferencePost().copy(id = Uuid.random(), driveId = FeedProtocol.PublicChannelDriveAlias)
@@ -187,6 +285,29 @@ class PostReactionFeedReferenceToggleTest {
         isEncrypted = false,
         acl = null,
     ) }
+
+    private fun peerComment(post: FeedPostItem) = PostCommentItem(
+        id = Uuid.random(),
+        postId = post.id,
+        senderOdinId = OdinId("sam.example.com"),
+        originalAuthor = OdinId("sam.example.com"),
+        body = "a comment",
+        mediaPayloadKey = null,
+        replyToId = null,
+        userDateMs = 0,
+        createdMs = 0,
+        fileId = Uuid.random(),
+        driveId = FeedProtocol.PublicChannelDriveAlias,
+        globalTransitId = Uuid.random(),
+        keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16))),
+        isEncrypted = false,
+        payloads = emptyList(),
+        previewThumbnail = null,
+        versionTag = null,
+        reactionPreview = null,
+        ownReactions = emptyList(),
+        driveOwnerOdinId = OdinId("frodo.example.com"),
+    )
 
     private suspend fun drainAllRows(): List<Outbox> {
         val seen = mutableListOf<Outbox>()
