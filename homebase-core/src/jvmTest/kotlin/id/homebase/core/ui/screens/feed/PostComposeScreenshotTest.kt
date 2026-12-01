@@ -19,8 +19,6 @@ import coil3.request.ErrorResult
 import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.AttachmentPendingFile
-import id.homebase.core.feed.services.FeedProtocol
-import id.homebase.core.feed.services.PostAudience
 import id.homebase.core.ui.theme.HomebaseTheme
 import io.github.vinceglb.filekit.PlatformFile
 import java.awt.GradientPaint
@@ -60,15 +58,6 @@ class PostComposeScreenshotTest {
     }
 
     private val base = PostComposeUiState(
-        channels = listOf(
-            ChannelOption(FeedProtocol.PublicChannelDriveAlias, "Public Posts"),
-            ChannelOption(Uuid.random(), "Shire Notes"),
-        ),
-        circles = listOf(
-            CircleOption("fellowship", "The Fellowship"),
-            CircleOption("hobbits", "Hobbiton neighbours"),
-            CircleOption("family", "Baggins family"),
-        ),
         selfOdinId = OdinId("frodo.baggins.demo.rocks"),
         selfName = "Frodo Baggins",
     )
@@ -77,8 +66,6 @@ class PostComposeScreenshotTest {
         base.copy(
             caption = "Back from the Prancing Pony. Second breakfast was a triumph, and the view over the Brandywine at dusk was worth every step.",
             attachments = listOf(photo(1), photo(2), photo(3)),
-            audience = PostAudience.Circles,
-            selectedCircleIds = setOf("fellowship", "family"),
         )
     }
 
@@ -125,9 +112,6 @@ class PostComposeScreenshotTest {
                     onAddMedia = {},
                     onCamera = {},
                     onRemoveAttachment = {},
-                    onSelectChannel = {},
-                    onPickPublic = {},
-                    onPickCircles = {},
                 )
             }
         }
@@ -168,11 +152,9 @@ class PostComposeScreenshotTest {
             }
             runDesktopComposeUiTest(size.first, size.second) {
                 show(filled, dark)
-                onAllNodes(hasText("Circles (2)")).onFirst().performClick()
+                onAllNodes(hasText("Article")).onFirst().performClick()
                 waitForIdle()
-                onAllNodes(hasText("Circles")).onFirst().performClick()
-                waitForIdle()
-                save("circles-$widthName-$theme")
+                save("article-$widthName-$theme")
             }
         }
     }

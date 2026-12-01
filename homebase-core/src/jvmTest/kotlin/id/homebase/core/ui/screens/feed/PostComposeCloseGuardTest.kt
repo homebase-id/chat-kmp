@@ -56,9 +56,6 @@ class PostComposeCloseGuardTest {
                     onAddMedia = {},
                     onCamera = {},
                     onRemoveAttachment = {},
-                    onSelectChannel = {},
-                    onPickPublic = {},
-                    onPickCircles = {},
                 )
             }
             Surface {

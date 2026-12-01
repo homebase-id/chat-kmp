@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
@@ -15,7 +14,6 @@ import id.homebase.core.ui.navigation.Route
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.chat.conversationlist.revokePlayableUrl
 import id.homebase.chat.conversationlist.toPlayableUrl
-import id.homebase.core.feed.services.ChannelDefinitionService
 import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedProtocol
@@ -24,7 +22,6 @@ import id.homebase.core.feed.services.postAcl
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.ui.screens.moments.toAttachmentInput
 import id.homebase.resources.MR
-import id.homebase.resources.feed_compose_channel_public
 import id.homebase.resources.feed_compose_post_failed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,10 +39,8 @@ private const val TAG = "PostComposeViewModel"
 class PostComposeViewModel(
     savedStateHandle: SavedStateHandle,
     private val postSender: FeedPostSenderService,
-    private val channelService: ChannelDefinitionService,
     private val credentialsManager: CredentialsManager,
     private val contactInfo: ContactInfoGateway,
-    private val connectionProvider: ConnectionNetworkProvider,
     private val fileOperationsProvider: FileOperationsProvider,
 ) : ViewModel() {
 
@@ -63,8 +58,6 @@ class PostComposeViewModel(
     val events: SharedFlow<PostComposeEvent> = _events.asSharedFlow()
 
     init {
-        loadChannels()
-        loadCircles()
         resolveAuthor()
     }
 
@@ -77,34 +70,6 @@ class PostComposeViewModel(
             if (!name.isNullOrBlank()) _uiState.update { it.copy(selfName = name) }
         }
     }
-
-    private fun loadChannels() {
-        viewModelScope.launch {
-            val publicName = TranslationUtil.getString(MR.string.feed_compose_channel_public)
-            val publicOption = ChannelOption(FeedProtocol.PublicChannelDriveAlias, publicName)
-            val others = channelService.channels.value
-                .mapNotNull { (id, def) ->
-                    val uuid = runCatching { Uuid.parse(id) }.getOrNull() ?: return@mapNotNull null
-                    if (uuid == FeedProtocol.PublicChannelDriveAlias) null else ChannelOption(uuid, def.name)
-                }
-                .sortedBy { it.name }
-            _uiState.update { it.copy(channels = listOf(publicOption) + others) }
-        }
-    }
-
-    private fun loadCircles() {
-        viewModelScope.launch {
-            val circles = runCatching { connectionProvider.getCirclesWithMembers() }
-                .onFailure { Logger.w(throwable = it, tag = TAG) { "circle list failed" } }
-                .getOrDefault(emptyList())
-                .filter { !it.circle.disabled }
-                .map { CircleOption(it.circle.id, it.circle.name) }
-                .sortedBy { it.name.lowercase() }
-            _uiState.update { it.copy(circles = circles) }
-        }
-    }
-
-    fun selectChannel(id: Uuid) = _uiState.update { it.copy(selectedChannelId = id) }
 
     fun onCaptionChange(text: String) = _uiState.update { it.copy(caption = text) }
 
@@ -138,13 +103,6 @@ class PostComposeViewModel(
         state.copy(attachments = state.attachments.filterNot { it.attachmentId == attachmentId })
     }
 
-    fun pickPublic() = _uiState.update { it.copy(audience = PostAudience.Public) }
-
-    fun pickCircles(circleIds: Set<String>) = _uiState.update {
-        if (circleIds.isEmpty()) it.copy(audience = PostAudience.Public, selectedCircleIds = emptySet())
-        else it.copy(audience = PostAudience.Circles, selectedCircleIds = circleIds)
-    }
-
     fun submit() {
         val state = _uiState.value
         if (!state.canPost) return
@@ -153,10 +111,10 @@ class PostComposeViewModel(
         viewModelScope.launch {
             try {
                 postSender.createPost(
-                    channelId = state.selectedChannelId,
+                    channelId = FeedProtocol.PublicChannelDriveAlias,
                     caption = state.caption,
                     attachments = state.attachments.map { it.toAttachmentInput(fileOperationsProvider) },
-                    acl = postAcl(state.audience, state.selectedCircleIds.toList()),
+                    acl = postAcl(PostAudience.Public),
                     embeddedPost = embeddedPost,
                 )
                 _events.tryEmit(PostComposeEvent.Dismiss)
