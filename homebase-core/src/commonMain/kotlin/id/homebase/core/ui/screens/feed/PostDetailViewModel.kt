@@ -114,10 +114,10 @@ class PostDetailViewModel(
         // The sticker tray's StickerStream preload is dropped on session-restore launches (an
         // AuthConnectionCoordinator race); start() is idempotent, so calling it here keeps the tray working.
         stickerStream.start()
-        // Reload whenever a sync batch bumps the header's reaction preview or replaces the file.
         viewModelScope.launch {
             _post.filterNotNull().collect { authorNames.resolveAuthorsOf(listOf(it)) }
         }
+        // Reload whenever a sync batch bumps the header's reaction preview or replaces the file.
         viewModelScope.launch {
             _post.filterNotNull()
                 .distinctUntilChanged { a, b ->
