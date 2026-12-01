@@ -7,6 +7,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.ConnectionNetworkProvider
@@ -33,6 +34,9 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+
+// filesync_share_note's English text: the field below the list.
+private const val NOTE_LABEL = "Message (optional)"
 
 @OptIn(ExperimentalTestApi::class)
 class FilesyncShareWithSheetTest {
@@ -77,27 +81,34 @@ class FilesyncShareWithSheetTest {
     }
 
     private fun ComposeUiTest.assertTheShareButtonIsWholeAndShown() {
-        val button = onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsDisplayed().fetchSemanticsNode()
+        // boundsInRoot is what's left after clipping: a button cut by the sheet's edge shows less than it measures.
+        val shown = onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.height
         val minimum = with(density) { ButtonDefaults.MinHeight.toPx() }
-        assertTrue(button.size.height >= minimum, "the Share button is ${button.size.height}px tall, under ${minimum}px")
+        assertTrue(shown >= minimum, "${shown}px of the Share button is shown, under ${minimum}px")
+    }
+
+    private fun ComposeUiTest.assertTheListAndItsButtonsAreShown() {
         onNodeWithText("Group 1").assertIsDisplayed()
+        assertTheShareButtonIsWholeAndShown()
     }
 
     @Test
     fun aLongListLeavesTheShareButtonWhole() = runDesktopComposeUiTest(1024, 768) {
         longListSheet()
-        assertTheShareButtonIsWholeAndShown()
+        assertTheListAndItsButtonsAreShown()
     }
 
     @Test
     fun aShortWindowScrollsTheSheetRatherThanSqueezeTheButtons() = runDesktopComposeUiTest(1024, 420) {
         longListSheet()
+        assertTheListAndItsButtonsAreShown()
+        onNodeWithText(NOTE_LABEL, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         assertTheShareButtonIsWholeAndShown()
     }
 
     @Test
     fun onAPhoneTheSheetKeepsItsButtonsToo() = runDesktopComposeUiTest(360, 560) {
         longListSheet()
-        assertTheShareButtonIsWholeAndShown()
+        assertTheListAndItsButtonsAreShown()
     }
 }
