@@ -103,18 +103,106 @@ class BackupLedgerTest {
         assertEquals(BackupState.DeletedOnDevice.code, stateOf("a"))
     }
 
+    private fun listing(onDevice: Set<String>, inChoice: Set<String> = onDevice, readStorageOf: (String) -> Boolean = { true }) =
+        DeviceChanges(emptyList(), emptyList(), emptyMap(), DeviceListing(onDevice, inChoice, readStorageOf))
+
     @Test
-    fun deletionsAreFoundByDiffingAgainstTheCurrentIds() = runTest {
+    fun deletionsAreFoundByDiffingAgainstTheListing() = runTest {
         ledger.apply(fullListing(asset("a"), asset("b")), null)
 
-        ledger.apply(DeviceChanges(emptyList(), emptyList(), emptyMap(), setOf("b")), null)
+        ledger.apply(listing(setOf("b")), null)
 
         assertEquals(BackupState.DeletedOnDevice.code, stateOf("a"))
         assertEquals(BackupState.New.code, stateOf("b"))
     }
 
+    private suspend fun backUp(vararg ids: String) = ids.forEach {
+        ledger.markHashed(it, "ff", Uuid.random(), 10)
+        ledger.markDone(it)
+    }
+
     @Test
-    fun aDeltaWithoutCurrentIdsDeletesNothing() = runTest {
+    fun aRemovedSdCardLeavesItsPhotosAlone() = runTest {
+        ledger.apply(fullListing(asset("phone/images/1"), asset("card/images/1")), null)
+        backUp("phone/images/1", "card/images/1")
+
+        ledger.apply(listing(setOf("phone/images/1")) { it.startsWith("phone/") }, null)
+        assertEquals(BackupState.Done.code, stateOf("card/images/1"))
+
+        ledger.apply(fullListing(asset("phone/images/1"), asset("card/images/1")), null)
+        assertEquals(BackupState.Done.code, stateOf("card/images/1"))
+    }
+
+    @Test
+    fun aPhotoDeletedFromAMountedCardIsDeletedOnDevice() = runTest {
+        ledger.apply(fullListing(asset("card/images/1"), asset("card/images/2")), null)
+
+        ledger.apply(listing(setOf("card/images/2")) { it.startsWith("card/") }, null)
+
+        assertEquals(BackupState.DeletedOnDevice.code, stateOf("card/images/1"))
+    }
+
+    @Test
+    fun aPhotoNotYetSentOnACardThatIsOutComesBackAsNew() = runTest {
+        ledger.apply(fullListing(asset("card/images/1")), null)
+        ledger.recordFailure(ledger.row("card/images/1")!!, "asset gone")
+
+        ledger.apply(listing(emptySet()) { false }, null)
+        assertEquals(null, stateOf("card/images/1"), "not left due while its card is out")
+
+        ledger.apply(fullListing(asset("card/images/1")), null)
+        assertEquals(BackupState.New.code, stateOf("card/images/1"))
+        assertEquals(0, ledger.row("card/images/1")!!.attempts)
+    }
+
+    @Test
+    fun narrowingThenWideningTheAlbumChoiceRestartsNothing() = runTest {
+        ledger.apply(fullListing(asset("camera"), asset("whatsapp")), null)
+        backUp("camera", "whatsapp")
+
+        ledger.apply(narrowedToCamera, null)
+        assertEquals(BackupState.Done.code, stateOf("whatsapp"))
+
+        ledger.apply(fullListing(asset("camera"), asset("whatsapp")), null)
+        assertEquals(BackupState.Done.code, stateOf("whatsapp"))
+    }
+
+    private val narrowedToCamera = DeviceChanges(listOf(asset("camera")), emptyList(), emptyMap(), DeviceListing(setOf("camera", "whatsapp"), setOf("camera")))
+
+    @Test
+    fun aPhotoNotYetSentThatLeavesTheAlbumChoiceIsNotBackedUp() = runTest {
+        ledger.apply(fullListing(asset("camera"), asset("whatsapp")), null)
+        ledger.markHashed("whatsapp", "ff", Uuid.random(), 10)
+
+        ledger.apply(narrowedToCamera, null)
+
+        assertEquals(null, stateOf("whatsapp"))
+        assertEquals(1, ledger.counts().pending)
+    }
+
+    @Test
+    fun aPhotoDeletedOutsideTheAlbumChoiceIsDeletedOnDevice() = runTest {
+        ledger.apply(fullListing(asset("camera"), asset("whatsapp")), null)
+        backUp("camera", "whatsapp")
+
+        ledger.apply(DeviceChanges(listOf(asset("camera")), emptyList(), emptyMap(), DeviceListing(setOf("camera"), setOf("camera"))), null)
+
+        assertEquals(BackupState.DeletedOnDevice.code, stateOf("whatsapp"))
+    }
+
+    @Test
+    fun aPhotoInOutboxThatLeavesTheAlbumChoiceIsStillSent() = runTest {
+        ledger.apply(fullListing(asset("camera"), asset("whatsapp")), null)
+        ledger.markHashed("whatsapp", "ff", Uuid.random(), 10)
+        ledger.markQueued("whatsapp")
+
+        ledger.apply(narrowedToCamera, null)
+
+        assertEquals(BackupState.Queued.code, stateOf("whatsapp"))
+    }
+
+    @Test
+    fun aDeltaWithoutAListingDeletesNothing() = runTest {
         ledger.apply(fullListing(asset("a")), null)
 
         ledger.apply(DeviceChanges(emptyList(), emptyList(), emptyMap(), null), null)

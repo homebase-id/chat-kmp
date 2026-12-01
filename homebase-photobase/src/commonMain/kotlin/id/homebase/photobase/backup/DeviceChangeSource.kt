@@ -26,9 +26,16 @@ data class DeviceChanges(
     val assets: List<DeviceAsset>,
     val deletedIds: List<String>,
     val newCheckpoint: Map<String, String>,
-    /** Every asset id on the device in scope; null when this pass didn't list them. The ledger diffs against it. */
-    val currentIds: Set<String>?,
+    /** Null when this pass didn't list the device. */
+    val listing: DeviceListing?,
 )
+
+/**
+ * The ids a pass could see, for the ledger to tell a deleted photo from one it merely didn't see.
+ * [onDevice] is every asset id on the storage the pass read, whatever the album choice; [inChoice] is the part of it in
+ * the album choice. [readStorageOf] is false for an id on storage the pass couldn't read, such as an SD card that is out.
+ */
+class DeviceListing(val onDevice: Set<String>, val inChoice: Set<String>, val readStorageOf: (String) -> Boolean = { true })
 
 data class DeviceAlbum(val id: String, val name: String)
 
@@ -76,9 +83,12 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  * - An asset edited on the device comes back in `assets`, with a new `modifiedAtMs`. Where the platform can
  *   tell, `modifiedAtMs` stays put for changes that leave the exported bytes alone (favourite, album, analysis):
  *   a new value makes the ledger read the asset again.
- * - When [wantCurrentIds] is true, `currentIds` is the complete id set in scope, so deletions can
- *   be found even where the OS's own delta doesn't report them. It can be expensive; short budgets
- *   don't ask for it.
+ * - When [wantListing] is true, or the pass listed everything, `listing` is a [DeviceListing], so deletions can be found
+ *   even where the OS's own delta doesn't report them. It can be expensive; short budgets don't ask for it.
+ *   A photo missing from `onDevice` must be gone from the device, never just outside the album choice or on storage
+ *   that isn't there now: the ledger marks it deleted. Android 10+ lists every mounted volume and says no other one
+ *   was read; Android 9 has a single external volume, so a card that is out can't be told from deleted photos there.
+ *   iOS has no removable storage: everything is read.
  * - `newCheckpoint` covers everything returned, and is safe to store only after the result has
  *   been committed to the ledger. Interrupted callers redo the work rather than skip it.
  * - [albumIds] is read with [AlbumScope.of]: the camera roll, every album, and albums by id, in any mix; empty is
@@ -99,7 +109,7 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   [AssetNotOnDeviceException]. A platform that never downloads has nothing to do for this.
  */
 interface DeviceChangeSource {
-    suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean): DeviceChanges
+    suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean): DeviceChanges
 
     suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset
 

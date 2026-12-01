@@ -25,12 +25,13 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         Video("video", BackupMediaType.Video),
     }
 
-    override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean): DeviceChanges =
+    override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean): DeviceChanges =
         withContext(Dispatchers.IO) {
             val assets = mutableListOf<DeviceAsset>()
             val next = mutableMapOf<String, String>()
             var isFull = false
-            for (volume in volumes()) {
+            val volumes = volumes()
+            for (volume in volumes) {
                 val version = versionOf(volume)
                 val stored = checkpoint[volume]?.split(SEPARATOR)
                 val sinceGeneration = stored?.takeIf { it.size == 2 && it[0] == version && version != null }?.get(1)?.toLongOrNull()
@@ -44,8 +45,8 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
                 }
                 if (version != null) next[volume] = "$version$SEPARATOR$highest"
             }
-            val currentIds = if (wantCurrentIds || isFull) allIds(albumIds) else null
-            DeviceChanges(assets, emptyList(), next, currentIds)
+            val listing = if (wantListing || isFull) listing(volumes, albumIds) else null
+            DeviceChanges(assets, emptyList(), next, listing)
         }
 
     override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset = withContext(Dispatchers.IO) {
@@ -186,14 +187,19 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         }
     }
 
-    private fun allIds(albumIds: Set<String>): Set<String> {
+    private fun listing(volumes: Set<String>, albumIds: Set<String>): DeviceListing {
+        val onDevice = ids(volumes, scopeSelection(setOf(AlbumScope.ALL)))
+        val inChoice = if (AlbumScope.of(albumIds).all) onDevice else ids(volumes, scopeSelection(albumIds))
+        return DeviceListing(onDevice, inChoice) { it.substringBefore('/') in volumes }
+    }
+
+    private fun ids(volumes: Set<String>, scope: Pair<String, List<String>>): Set<String> {
         val ids = mutableSetOf<String>()
-        val (scope, args) = scopeSelection(albumIds)
         val queryArgs = Bundle().apply {
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, notPending(scope))
-            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args.toTypedArray())
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, notPending(scope.first))
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, scope.second.toTypedArray())
         }
-        for (volume in volumes()) {
+        for (volume in volumes) {
             for (kind in Kind.entries) {
                 resolver.query(contentUri(volume, kind), arrayOf(MediaStore.MediaColumns._ID), queryArgs, null)?.use { cursor ->
                     while (cursor.moveToNext()) ids += "$volume/${kind.tag}/${cursor.getLong(0)}"

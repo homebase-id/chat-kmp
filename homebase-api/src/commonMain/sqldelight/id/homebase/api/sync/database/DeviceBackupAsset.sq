@@ -46,6 +46,9 @@ SET albumIds = :albumIds, mediaType = :mediaType, createdAt = :createdAt, modifi
     state = :state, uniqueId = NULL, attempts = 0, lastError = NULL, nextAttemptAt = 0, uploadTaskId = NULL
 WHERE deviceAssetId = :deviceAssetId;
 
+deleteInStates:
+DELETE FROM DeviceBackupAsset WHERE deviceAssetId = ? AND state IN ?;
+
 updateAlbums:
 UPDATE DeviceBackupAsset SET albumIds = ? WHERE deviceAssetId = ?;
 
