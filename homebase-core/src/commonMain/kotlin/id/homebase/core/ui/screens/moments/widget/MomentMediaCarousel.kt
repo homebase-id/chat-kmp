@@ -176,13 +176,13 @@ fun MomentMediaCarousel(
         }
     }
 
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val scope = rememberCoroutineScope()
     // When shrunk for the comments sheet the host gives us an explicit (1/3)
     // height — fill it instead of re-imposing the standardised carousel aspect,
     // which would otherwise keep the carousel at its full width/aspect height
     // and ignore the band (the single-image and video paths already honor this).
-    val hoverSource = remember { MutableInteractionSource() }
-    val hovered by hoverSource.collectIsHoveredAsState()
-    val scope = rememberCoroutineScope()
     Box(
         modifier = (if (fitToContent) modifier.fillMaxSize() else modifier.fillMaxWidth().aspectRatio(aspect))
             .hoverable(hoverSource),
