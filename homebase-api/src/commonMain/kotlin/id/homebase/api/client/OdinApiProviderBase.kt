@@ -9,6 +9,8 @@ import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.post
 import io.ktor.client.request.request
 import io.ktor.http.HttpMethod
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.atomicfu.atomic
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -343,6 +345,9 @@ abstract class OdinApiProviderBase(
         requireHostInUrl(url)
         val total = formData.contentLength
         val sent = atomic(0L)
+        val started = TimeSource.Monotonic.markNow()
+        // "Finalizing" in the app is the time from the last byte sent to the answer: these split the two.
+        val bodySent = atomic<TimeMark?>(null)
         val stalled = {
             UploadStalledException(uploadStallTimeout, sent.value, total).also {
                 Logger.w(tag = "HttpIO") { "${method.value} $url: ${it.message}" }
@@ -360,6 +365,9 @@ abstract class OdinApiProviderBase(
 
                         onUpload { bytesSent, totalBytes ->
                             sent.value = bytesSent
+                            if (total != null && bytesSent >= total && bodySent.compareAndSet(null, TimeSource.Monotonic.markNow())) {
+                                Logger.i(tag = "HttpIO") { "${method.value} $url: body of $total bytes sent in ${started.elapsedNow()}" }
+                            }
                             // Without a length the end of the body is unknowable, so the first byte disarms it.
                             progress(total == null || bytesSent >= total)
                             onProgress?.invoke(bytesSent, totalBytes)
@@ -368,6 +376,8 @@ abstract class OdinApiProviderBase(
                 },
                 secret = null
             )
+        }.also {
+            bodySent.value?.let { mark -> Logger.i(tag = "HttpIO") { "${method.value} $url: answered ${mark.elapsedNow()} after the last byte" } }
         }
     }
 
