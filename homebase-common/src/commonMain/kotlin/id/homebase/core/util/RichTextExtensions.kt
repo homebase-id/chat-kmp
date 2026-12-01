@@ -24,10 +24,15 @@ fun RichTextState.programmaticBackspace() {
     }
 
     val end = selection.start
-    var start = end
+    val start = precedingGraphemeStart(text, end)
 
+    removeTextRange(TextRange(start = start, end = end))
+}
+
+// Where the glyph ending at [offset] starts: walks back over skin tones, ZWJ joins and variation selectors.
+fun precedingGraphemeStart(text: String, offset: Int): Int {
     // --- STEP 1: Move back over the first "unit" ---
-    start = findPrecedingCharacterStart(text, start)
+    var start = findPrecedingCharacterStart(text, offset)
 
     // --- STEP 2: Check if what we just passed is a Modifier or Joiner ---
     // If it is, we need to keep moving 'start' backwards to include the base emoji
@@ -44,8 +49,7 @@ fun RichTextState.programmaticBackspace() {
             break
         }
     }
-
-    removeTextRange(TextRange(start = start, end = end))
+    return start
 }
 
 /**

@@ -47,6 +47,33 @@ class LocalHlsServerJvmTest {
     }
 
     @Test
+    fun aDecryptedSegmentShorterThanItsRangeSaysWhereItEnds() {
+        val segments = startLocalHlsServer(dir, totalSize = 112) { _, length -> ByteArray(length.toInt() - 12) }
+        val connection = URI(segments.playlistUrl("index.ts")).toURL().openConnection() as HttpURLConnection
+        try {
+            connection.setRequestProperty("Range", "bytes=32-111")
+            assertEquals(206, connection.responseCode)
+            assertEquals("bytes 32-99/112", connection.getHeaderField("Content-Range"))
+            assertEquals(68, connection.inputStream.readBytes().size)
+        } finally {
+            connection.disconnect()
+            segments.stop(0)
+        }
+    }
+
+    @Test
+    fun aReadWithoutARangeIsAnsweredAsARangeFromTheStart() {
+        val connection = URI(server.playlistUrl("index.ts")).toURL().openConnection() as HttpURLConnection
+        try {
+            assertEquals(206, connection.responseCode)
+            assertEquals("bytes 0-3/4", connection.getHeaderField("Content-Range"))
+            assertEquals(4, connection.inputStream.readBytes().size)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test
     fun refusesConnectionsOnNonLoopbackInterfaces() {
         val lanAddresses = NetworkInterface.networkInterfaces().toList()
             .filter { it.isUp && !it.isLoopback }

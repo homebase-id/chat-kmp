@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -42,11 +43,13 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 private const val TAG = "PostDetailViewModel"
+private const val CommentOwnReadLimit = 30
 
 // Sourced from the live timeline, not a DB re-query, so an edit replaying from another device re-renders for free.
 class PostDetailViewModel(
@@ -66,6 +69,7 @@ class PostDetailViewModel(
 
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)
     private val _selfName = MutableStateFlow<String?>(null)
+    private val authorNames = FeedAuthorNames(viewModelScope, contactInfo)
     private val _replyingTo = MutableStateFlow<PostCommentItem?>(null)
 
     // Our own posts only: the group-reactions endpoint targets our own identity, so on a followed
@@ -81,6 +85,8 @@ class PostDetailViewModel(
     private val _postAux = combine(_liveReactionSummary, _canReact, _ownReactions, ::Triple)
 
     private val _reactors = MutableStateFlow(ReactorsState())
+
+    private val commentOwnRequested = mutableSetOf<Uuid>()
 
     private val _events = MutableSharedFlow<PostDetailEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PostDetailEvent> = _events.asSharedFlow()
@@ -113,6 +119,9 @@ class PostDetailViewModel(
         // The sticker tray's StickerStream preload is dropped on session-restore launches (an
         // AuthConnectionCoordinator race); start() is idempotent, so calling it here keeps the tray working.
         stickerStream.start()
+        viewModelScope.launch {
+            _post.filterNotNull().collect { authorNames.resolveAuthorsOf(listOf(it)) }
+        }
         // Reload whenever a sync batch bumps the header's reaction preview or replaces the file.
         viewModelScope.launch {
             _post.filterNotNull()
@@ -164,10 +173,10 @@ class PostDetailViewModel(
         _selfOdinId,
         _reactors,
         contactService.contacts,
-        _selfName,
+        combine(_selfName, authorNames.names, ::Pair),
         _postAux,
-    ) { self, reactors, contacts, selfName, (liveReactions, canReact, ownReactions) ->
-        val names = contacts.associate { it.odinId to it.name }.toMutableMap()
+    ) { self, reactors, contacts, (selfName, resolved), (liveReactions, canReact, ownReactions) ->
+        val names = FeedAuthorNames.withContactNames(resolved, contacts)
         if (self != null && !selfName.isNullOrBlank()) names[self] = selfName
         DetailAux(self, reactors, names.toMap(), liveReactions, canReact, ownReactions)
     }
@@ -178,8 +187,12 @@ class PostDetailViewModel(
         .distinctUntilChangedBy {
             listOf(it.id, it.senderOdinId, it.globalTransitId, it.channelId)
         }
-        .flatMapLatest { post -> commentsService.commentsFor(post) }
+        .flatMapLatest { post ->
+            commentsService.commentsFor(post).onEach { it?.let { comments -> resolveCommentOwnReactions(post, comments) } }
+        }
+        .onEach { it?.let(authorNames::resolveCommentAuthors) }
         .onStart { emit(null) }
+        .combine(reactionService.commentOwnReactions) { comments, own -> comments?.map { it.withOwnReactions(own[it.id]) } }
 
     val uiState: StateFlow<PostDetailUiState> = combine(
         _post.onEach { _timelineEmitted.value = true },
@@ -208,7 +221,6 @@ class PostDetailViewModel(
             reactorsSheet = aux.reactors.list,
             isReactorsLoading = aux.reactors.loading,
             reactorsCounts = aux.reactors.counts,
-            reactorsPartial = aux.reactors.partial,
             canReact = aux.canReact,
             errorMessage = null,
         )
@@ -222,14 +234,15 @@ class PostDetailViewModel(
     fun postComment(text: String, attachment: AttachmentInput?) {
         val body = text.trim()
         if (body.isEmpty() && attachment == null) return
-        val replyTo = _replyingTo.value?.id
+        val replyTo = _replyingTo.value
         viewModelScope.launch {
             try {
                 commentsService.postComment(
                     postId = findPost(timelineService.timeline.value)?.id ?: postId,
                     body = body,
                     attachment = attachment,
-                    replyToCommentId = replyTo,
+                    replyToCommentId = replyTo?.id,
+                    replyToGlobalTransitId = replyTo?.globalTransitId,
                 )
                 _replyingTo.value = null
             } catch (e: Exception) {
@@ -285,10 +298,10 @@ class PostDetailViewModel(
     // Local flip: the header tally only moves once the author redistributes, so nothing else would light this up.
     fun togglePostReaction(emoji: String) {
         val post = uiState.value.post ?: return
-        flipOwnReaction(emoji)
+        val reacted = emoji in flipOwnReaction(emoji).orEmpty()
         viewModelScope.launch {
             try {
-                reactionService.toggleReaction(post, emoji)
+                reactionService.toggleReaction(post, emoji, reacted)
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "togglePostReaction failed: ${e.message}" }
                 flipOwnReaction(emoji)
@@ -298,18 +311,40 @@ class PostDetailViewModel(
         }
     }
 
-    private fun flipOwnReaction(emoji: String) = _ownReactions.update { current ->
+    private fun flipOwnReaction(emoji: String) = _ownReactions.updateAndGet { current ->
         val held = current.orEmpty()
         if (emoji in held) held - emoji else held + emoji
     }
 
     fun toggleCommentReaction(comment: PostCommentItem, emoji: String) {
+        val post = uiState.value.post ?: return
         viewModelScope.launch {
             try {
-                reactionService.toggleReaction(comment, emoji)
+                reactionService.toggleReaction(post, comment, emoji)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "toggleCommentReaction failed: ${e.message}" }
                 _events.tryEmit(PostDetailEvent.ShowSnackbar(null))
+            }
+        }
+    }
+
+    // Capped like the timeline's resolver; a tap reads any comment left unresolved.
+    private fun resolveCommentOwnReactions(post: FeedPostItem, comments: List<PostCommentItem>) {
+        val pending = comments.filter { !it.reactionPreview?.reactions.isNullOrEmpty() && it.id !in commentOwnRequested }
+            .take((CommentOwnReadLimit - commentOwnRequested.size).coerceAtLeast(0))
+        if (pending.isEmpty()) return
+        commentOwnRequested += pending.map { it.id }
+        viewModelScope.launch {
+            for (comment in pending) {
+                try {
+                    reactionService.resolveOwnReactions(post, comment)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(throwable = e, tag = TAG) { "comment own-reaction read failed for ${comment.id}: ${e.message}" }
+                }
             }
         }
     }
@@ -326,12 +361,10 @@ class PostDetailViewModel(
 
     fun showReactors() {
         val post = uiState.value.post ?: return
-        // The roster only sees our own identity's rows on a followed post, so it is flagged partial.
         val opened = ReactorsState(
             list = emptyList(),
             loading = true,
             counts = post.reactionPreview.emojiCounts(),
-            partial = !post.isAuthoredBy(_selfOdinId.value),
         )
         _reactors.value = opened
         viewModelScope.launch {
@@ -394,9 +427,8 @@ class PostDetailViewModel(
 private data class ReactorsState(
     val list: List<ReactionDisplayItem>? = null,
     val loading: Boolean = false,
-    /** Authoritative per-emoji tallies off the post header; the roster can't be trusted for these. */
+    /** Exact per-emoji tallies off the post header; a roster read is capped at one page. */
     val counts: Map<String, Int> = emptyMap(),
-    val partial: Boolean = false,
 )
 
 private data class DetailAux(

@@ -2345,11 +2345,9 @@
     <string name="feed_post_repost">Repost</string>
     <string name="feed_post_react">React</string>
     <string name="feed_post_show_reactors">See who reacted</string>
-    <string name="feed_reactors_partial">This post lives on another identity, so only the totals are available here — not everyone who reacted.</string>
     <string name="feed_channel_locked">Restricted channel</string>
     <string name="feed_compose_channel">Channel</string>
     <string name="feed_compose_channel_public">Public</string>
-    <string name="feed_compose_audience">Audience</string>
     <string name="feed_comment_hint">Write a comment…</string>
     <string name="feed_comment_emoji">Emoji</string>
     <string name="feed_comment_attach_image">Attach image</string>
@@ -2361,6 +2359,9 @@
     <string name="feed_reply_cancel">Cancel reply</string>
     <string name="feed_comment_like">Like</string>
     <string name="feed_comment_reply">Reply</string>
+    <string name="feed_comment_hide_replies">Hide replies</string>
+    <string name="feed_comment_time">· %1$s</string>
+    <string name="feed_comment_other_reactions">%1$s %2$d</string>
 
     <!-- Native feed: timeline -->
     <string name="feed_timeline_title">Feed</string>
@@ -2392,11 +2393,11 @@
     <string name="feed_compose_audience_registered">Registered users</string>
     <string name="feed_compose_audience_connections">Connections</string>
     <string name="feed_compose_audience_owner">Only me</string>
-    <string name="feed_compose_audience_public">Public</string>
-    <string name="feed_compose_audience_circles">Circles</string>
-    <string name="feed_compose_audience_circles_count">Circles (%1$d)</string>
-    <string name="feed_compose_circles_title">Share with circles</string>
-    <string name="feed_compose_circles_empty">You have no circles yet. Create one in your contacts to share a post with it.</string>
+    <string name="feed_compose_article">Article</string>
+    <string name="feed_compose_article_title">Create an article</string>
+    <string name="feed_compose_article_journal">Journal</string>
+    <string name="feed_compose_article_journal_hint">Write a long-form article</string>
+    <string name="feed_compose_article_opens_browser">Opens in your browser</string>
     <string name="feed_timeline_compose_action">New post</string>
     <string name="feed_compose_react_all">Reactions &amp; comments</string>
     <string name="feed_compose_react_emoji_only">Reactions only</string>
@@ -2419,7 +2420,8 @@
     <string name="feed_comment_denied_no_access">You do not have the necessary access to comment on this post.</string>
     <string name="feed_comment_denied_unknown">We couldn't determine whether you can comment on this post.</string>
     <string name="feed_comments_title">Comments</string>
-    <string name="feed_post_empty_comments">No comments yet — be the first to comment.</string>
+    <string name="feed_comments_empty_title">No comments yet</string>
+    <string name="feed_comments_empty_body">Be the first to comment.</string>
     <string name="feed_open_article">Open article</string>
     <string name="feed_view_all_comments">View all comments</string>
     <string name="feed_comment_encrypted">Encrypted comment</string>

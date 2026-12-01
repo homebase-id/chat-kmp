@@ -286,6 +286,7 @@ import id.homebase.core.feed.services.ChannelPostQueryService
 import id.homebase.core.feed.services.FeedPermissionService
 import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedTimelineService
+import id.homebase.core.feed.services.PeerCommentsDiskCache
 import id.homebase.core.feed.services.PostCommentsService
 import id.homebase.core.feed.services.PostReactionService
 import id.homebase.api.reporting.ReportingUrlProvider
@@ -461,7 +462,8 @@ val appModule = module {
     singleOf(::ChannelDefinitionService)
     singleOf(::ChannelPostQueryService)
     singleOf(::FeedPostSenderService)
-    singleOf(::PostCommentsService)
+    single { PeerCommentsDiskCache(get<FileOperationsProvider>().getCacheDirectory()) }
+    single { PostCommentsService(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::PostReactionService)
     singleOf(::FeedPermissionService)
     singleOf(::ReportingUrlProvider)

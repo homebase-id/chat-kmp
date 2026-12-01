@@ -126,7 +126,7 @@ class PostReactionServiceTest {
         val post = seedPost()
         advanceUntilIdle()
 
-        val result = service().toggleReaction(post, "❤️")
+        val result = service().toggleReaction(post, "❤️", reacted = true)
         advanceUntilIdle()
 
         // The optimistic writer reported a real toggle (added) — proves writeReactionToggle ran.

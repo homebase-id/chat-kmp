@@ -507,6 +507,26 @@ decode comes on top. So decodes in which Lanczos reads more than 24 MP run one a
   for a batch's written rows, chunked under SQLite's variable limit, would keep the UNIQUE safety
   and drop most of the 2 statements per row. Measure with DbPerfBench first.
 - **`cache_size` is unset** (default about 2 MB per connection).
+- **Comments on followed posts are cached, never stored in `OdinDatabase`** (2026-12-01).
+  They live on the author's drive and never reach us through sync, so they are volatile.
+  `PostCommentsService` keeps a small memory layer, `CommentThreadCache` (LRU of 10 threads), in
+  front of `PeerCommentsDiskCache` (Coil's `DiskCache`, like the profile and file caches, 20 MB,
+  directory `homebase-feed-comments-v1`). Opening a thread shows memory, else disk, and refetches
+  in the background, so the screen doesn't blank; a thread under 2 minutes old in memory isn't
+  refetched. Unobserved memory threads go at 30 minutes; an observed one is never evicted.
+  - **What goes to disk:** only public posts' threads; a secured post's comments arrive
+    decrypted and stay in memory. A post older than 30 days (by the older of its created and
+    user dates) is not written, and its old copy is dropped.
+  - **Expiry:** a thread not read or written for 7 days is deleted by the sweep on the first use
+    after launch (an index entry holds each thread's last access; `DiskCache` can't list keys).
+  - **Clearing:** logout (`SessionEnded`, and the logout cache sweep, since the directory is in
+    `CacheAudit.KNOWN_CACHE_DIRS`) and the Storage screen's "Clear caches". A clear bumps a
+    generation, so a fetch in flight at logout can't write the thread back.
+  - **Web:** `systemFileSystem` is in memory there, so the disk layer lasts as long as the page.
+  - **Merging:** comments from our own drives stay in a separate map that sync keeps live, so a
+    refetch can't drop a comment the user just posted. For an own comment both copies exist: our
+    file's text, versionTag (an edit checks it) and threading win, the author's copy routes media
+    and reactions. Ids deleted here are filtered out of refetches and disk reads.
 - **Desktop cold start.** The 2026-10-18 log showed about 12 s on an empty DB (DB→Koin
   3.5 s), but that was a cold JVM. On 2026-10-23, with a warm build and the pooled driver:
   `main()`→DB 0.4 s, →Koin 1.3 s, →Compose entered 1.9 s. Measure on a packaged build before

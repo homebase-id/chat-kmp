@@ -76,7 +76,8 @@ class AdaptiveSheetScope internal constructor(
  * Presents transient content adaptively: a bottom sheet on compact (phone) widths,
  * a centered constrained dialog on medium+ widths (tablet / desktop), where a
  * full-width bottom sheet looks wrong. Callers supply the same inner content for
- * both — typically a scrollable Column with its own padding.
+ * both — typically a Column with its own padding whose body scrolls while its buttons stay
+ * outside the scroll: the sheet caps its height, and an unscrolled body squeezes them out.
  *
  * Close from [content] with [AdaptiveSheetScope.dismiss]: flipping the caller's flag directly
  * removes the sheet from composition, so it vanishes instead of animating out. On the wide branch
