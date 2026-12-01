@@ -335,6 +335,7 @@ internal fun QuotedPost(
     }
     val caption = embedded.caption?.trim().orEmpty()
     val isArticle = embedded.type == PostType.Article
+    val summary = embedded.abstract?.trim()?.takeIf { isArticle && it.isNotEmpty() }
     // An article's payloads are every image inside it; the card shows only the cover.
     val mediaPayloads = remember(isArticle, embedded.payloads, embedded.primaryMediaFile) {
         val media = embedded.payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
@@ -409,6 +410,7 @@ internal fun QuotedPost(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = if (author != null) 6.dp else 0.dp),
                         )
+                        summary?.let { QuotedArticleSummary(it) }
                     }
                 }
             }
@@ -421,17 +423,31 @@ internal fun QuotedPost(
                 asArticleCover = isArticle,
             )
             if (captionBelowCover && caption.isNotEmpty()) {
-                Text(
-                    text = caption,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Text(
+                        text = caption,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    summary?.let { QuotedArticleSummary(it) }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun QuotedArticleSummary(summary: String) {
+    Text(
+        text = summary,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 4.dp),
+    )
 }
 
 // The quoted post's bytes live on the SOURCE author's drive — a third identity — so this reads over peer by
