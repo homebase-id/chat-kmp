@@ -441,7 +441,9 @@ class PostCommentsServiceTest {
             listOf(PeerComment(parentId, groupId = gtid, body = "theirs", globalTransitId = parentGtid)),
         )
         val service = service(host)
-        val followed = ownPost(gtid).copy(senderOdinId = author, originalAuthor = author, globalTransitId = gtid)
+        val followed = ownPost(gtid).copy(
+            driveId = feedDrive, senderOdinId = author, originalAuthor = author, globalTransitId = gtid,
+        )
         val comments = service.commentsFor(followed)
         advanceUntilIdle()
         val parent = awaitLoaded(comments).single()
@@ -581,14 +583,15 @@ class PostCommentsServiceTest {
             requests,
         )
 
-        val comments = service(host).commentsFor(ownPost(postId).copy(globalTransitId = gtid))
+        val self = env.credentialsManager.requireActiveCredentials().domain
+        val comments = service(host).commentsFor(ownPost(postId).copy(globalTransitId = gtid, senderOdinId = self))
         advanceUntilIdle()
 
         val loaded = awaitLoaded(comments).associateBy { it.id }
         assertEquals(setOf(parentId, replyId), loaded.keys)
         assertNull(loaded.getValue(parentId).replyToId)
         assertEquals(parentId, loaded.getValue(replyId).replyToId)
-        assertNull(loaded.getValue(parentId).driveOwnerOdinId, "the comment lives on our own drive")
+        assertEquals(self, loaded.getValue(parentId).driveOwnerOdinId, "media is read by globalTransitId from our drive")
         assertTrue(requests.isNotEmpty())
         requests.forEach {
             assertFalse("/peer/" in it.url.encodedPath, "our own drive is queried directly")

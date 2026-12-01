@@ -104,7 +104,7 @@ class PostCommentsIncrementalTest {
         id = id,
         fileId = Uuid.random(),
         globalTransitId = globalTransitId,
-        driveId = channelDrive,
+        driveId = if (senderOdinId != null) SystemDriveConstants.feedDrive.alias else channelDrive,
         keyHeader = keyHeader(),
         payloads = emptyList(),
         caption = "",

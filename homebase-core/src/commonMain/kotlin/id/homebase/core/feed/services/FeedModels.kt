@@ -124,7 +124,7 @@ data class PostCommentItem(
     val versionTag: Uuid?,
     val reactionPreview: ReactionSummary?,
     val ownReactions: List<String>,
-    /** Non-null when the comment lives on another identity's drive (peer comment on a followed post). */
+    /** Non-null for a server copy, read by globalTransitId: the author's drive, or our own Comment file system. */
     val driveOwnerOdinId: OdinId? = null,
 )
 
