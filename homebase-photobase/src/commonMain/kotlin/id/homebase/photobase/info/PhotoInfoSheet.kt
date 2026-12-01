@@ -21,12 +21,13 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Exposure
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -63,7 +64,6 @@ import id.homebase.core.util.formatTime
 import id.homebase.core.util.offsetLabel
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.photobase.gallery.PhotoGalleryItem
-import id.homebase.photobase.ui.ToolbarAction
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_info_accuracy
 import id.homebase.resources.photobase_info_speed
@@ -171,6 +171,8 @@ fun PhotoInfoSheet(
     backedUp: Boolean,
     editable: Boolean,
     onDismiss: () -> Unit,
+    /** Its reactions and comments, first under the title. */
+    comments: (@Composable () -> Unit)? = null,
 ) {
     // One per screen: the photo before's reads are dropped when another opens, and all of them when the sheet closes.
     val viewModel = viewModel(key = "photo-info") { PhotoInfoViewModel(source) }
@@ -200,6 +202,10 @@ fun PhotoInfoSheet(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
                 )
+            }
+            if (comments != null) {
+                comments()
+                HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             }
             WhenRow(taken, onEdit = { editing = Editing.Time(taken.first, taken.second) }.takeIf { canEditTime })
             val location = uiState?.location
@@ -318,16 +324,17 @@ private fun LocationDetailsRow(location: MediaLocation, exif: ImageMetadata?) {
 @Composable
 private fun FileRow(item: PhotoGalleryItem) {
     val file = remember(item.payload) { fileFacts(item.payload) }
+    val video = item.payload.isVideo()
     val details = buildList {
         file.type?.let { add(it) }
         qualityLabel(file.quality, file.untouched)?.let { add(it) }
         if (file.width != null && file.height != null) {
-            megapixels(file.width, file.height)?.let { add(stringResource(MR.string.photobase_info_megapixels, it)) }
+            if (!video) megapixels(file.width, file.height)?.let { add(stringResource(MR.string.photobase_info_megapixels, it)) }
             add(stringResource(MR.string.photobase_info_dimensions, file.width, file.height))
         }
         file.bytes?.let { add(formatBytes(it)) }
     }
-    InfoRow(Icons.Outlined.Image, file.name, details)
+    InfoRow(if (video) Icons.Outlined.Videocam else Icons.Outlined.Image, file.name, details)
 }
 
 @Composable
@@ -491,12 +498,3 @@ private fun InfoRow(
 }
 
 
-@Composable
-fun InfoButton(onClick: () -> Unit) {
-    ToolbarAction(Icons.Outlined.Info, MR.string.photobase_info_open, enabled = true, onClick)
-}
-
-@Composable
-fun LiveButton(onClick: () -> Unit) {
-    ToolbarAction(Icons.Outlined.MotionPhotosOn, MR.string.photobase_info_replay, enabled = true, onClick)
-}
