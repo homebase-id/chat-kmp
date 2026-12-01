@@ -24,6 +24,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import kotlin.math.abs
 import androidx.compose.ui.input.key.Key
 import kotlin.test.assertFalse
@@ -391,26 +392,37 @@ class FeedWideLayoutScreenshotTest {
         return onAllNodesWithText(FirstComment, useUnmergedTree = true)[0]
     }
 
+    // Short enough that the menu has no room below the comment and opens above the click instead.
+    private fun rightClickMenu(windowHeight: Int, check: (menu: Rect, click: Offset) -> Boolean) =
+        runDesktopComposeUiTest(900, windowHeight) {
+            val text = firstComment()
+            val bounds = text.fetchSemanticsNode().boundsInWindow
+            val at = Offset(bounds.width * 0.6f, bounds.height / 2)
+            text.performMouseInput { rightClick(at) }
+            waitForIdle()
+            val click = bounds.topLeft + at
+            val first = onNodeWithText("Edit").fetchSemanticsNode().boundsInWindow
+            val menu = Rect(first.topLeft, onNodeWithText("Delete").fetchSemanticsNode().boundsInWindow.bottomRight)
+            assertTrue(abs(menu.left - click.x) < 24 && check(menu, click), "menu $menu, click $click")
+        }
+
     @Test
-    fun commentMenuOpensAtTheRightClick() = runDesktopComposeUiTest(900, 900) {
-        val text = firstComment()
-        val bounds = text.fetchSemanticsNode().boundsInWindow
-        val at = Offset(bounds.width * 0.6f, bounds.height / 2)
-        text.performMouseInput { rightClick(at) }
-        waitForIdle()
-        val click = bounds.topLeft + at
-        val item = onNodeWithText("Edit").fetchSemanticsNode().boundsInWindow
-        assertTrue(abs(item.left - click.x) < 24 && item.top - click.y in 0f..24f, "menu item $item, click $click")
-    }
+    fun commentMenuOpensBelowTheRightClick() = rightClickMenu(900) { menu, click -> menu.top - click.y in 0f..24f }
+
+    @Test
+    fun commentMenuOpensAboveTheRightClickNearTheBottom() =
+        rightClickMenu(300) { menu, click -> click.y - menu.bottom in 0f..24f }
 
     @Test
     fun commentMenuHangsFromTheOverflowButton() = runDesktopComposeUiTest(900, 900) {
-        firstComment().performMouseInput { moveTo(center) }
+        val text = firstComment()
+        val row = text.fetchSemanticsNode().boundsInWindow
+        text.performMouseInput { moveTo(center) }
         waitForIdle()
         val more = onAllNodesWithContentDescription("More actions")
-        val button = more[more.fetchSemanticsNodes().size - 1]
-        val buttonBounds = button.fetchSemanticsNode().boundsInWindow
-        button.performMouseInput { click(center) }
+        val index = more.fetchSemanticsNodes().indexOfFirst { it.boundsInWindow.top < row.bottom && it.boundsInWindow.bottom > row.top }
+        val buttonBounds = more[index].fetchSemanticsNode().boundsInWindow
+        more[index].performMouseInput { click(center) }
         waitForIdle()
         val item = onNodeWithText("Edit").fetchSemanticsNode().boundsInWindow
         assertTrue(

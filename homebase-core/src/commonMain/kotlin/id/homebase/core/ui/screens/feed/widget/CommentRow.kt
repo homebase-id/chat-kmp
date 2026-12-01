@@ -61,8 +61,6 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.isSpecified
-import androidx.compose.ui.unit.isUnspecified
 import androidx.compose.ui.window.PopupProperties
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.client.payload.PeerFileRef
@@ -120,25 +118,27 @@ internal fun CommentRow(
 ) {
     val author = comment.originalAuthor ?: comment.senderOdinId
     val hasActions = (isMine || onBlock != null) && !isEditing
-    // Null while closed; Unspecified when the ⋮ opened it, so it hangs from the ⋮ rather than the row.
-    var menuAt by remember { mutableStateOf<DpOffset?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    // Kept through dismissal so the closing menu fades where it opened.
+    var menuFrom by remember { mutableStateOf(MenuFrom.Row) }
+    var clickAt by remember { mutableStateOf(DpOffset.Zero) }
     var confirmDelete by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val moreActionsLabel = stringResource(MR.string.feed_post_detail_more_actions)
-    val openMenu = { at: DpOffset ->
+    val openMenu = { from: MenuFrom ->
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         confirmDelete = false
-        menuAt = at
+        menuFrom = from
+        menuOpen = true
     }
     val pointer = remember { supportsHoverActions() }
     val rowHover = remember { MutableInteractionSource() }
     val rowHovered by rowHover.collectIsHoveredAsState()
 
-    val commentMenu: @Composable (Boolean, DpOffset) -> Unit = { expanded, offset ->
+    val commentMenu: @Composable (MenuFrom) -> Unit = { from ->
         DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { menuAt = null },
-            offset = offset,
+            expanded = menuOpen && menuFrom == from,
+            onDismissRequest = { menuOpen = false },
             // Without focus the popup stayed open through taps outside while hosted in the modal sheet.
             properties = PopupProperties(focusable = true),
         ) {
@@ -154,7 +154,7 @@ internal fun CommentRow(
                 // Cancel takes the slot Delete just held, so a double tap can't confirm.
                 DropdownMenuItem(
                     text = { Text(stringResource(MR.string.cancel)) },
-                    onClick = { menuAt = null },
+                    onClick = { menuOpen = false },
                 )
                 DropdownMenuItem(
                     text = { Text(stringResource(MR.string.delete)) },
@@ -164,7 +164,7 @@ internal fun CommentRow(
                         leadingIconColor = MaterialTheme.colorScheme.error,
                     ),
                     onClick = {
-                        menuAt = null
+                        menuOpen = false
                         onDelete()
                     },
                 )
@@ -174,7 +174,7 @@ internal fun CommentRow(
                         text = { Text(stringResource(MR.string.edit)) },
                         leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                         onClick = {
-                            menuAt = null
+                            menuOpen = false
                             onStartEdit()
                         },
                     )
@@ -189,7 +189,7 @@ internal fun CommentRow(
                         text = { Text(stringResource(MR.string.feed_post_block)) },
                         leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
                         onClick = {
-                            menuAt = null
+                            menuOpen = false
                             block()
                         },
                     )
@@ -205,12 +205,15 @@ internal fun CommentRow(
                 .then(
                     if (hasActions) {
                         Modifier
-                            .pointerInput(Unit) { detectTapGestures(onLongPress = { openMenu(DpOffset.Zero) }) }
+                            .pointerInput(Unit) { detectTapGestures(onLongPress = { openMenu(MenuFrom.Row) }) }
                             // A mouse has no long-press habit; right-click is where desktop and web users look.
-                            .onSecondaryPressAt(openMenu)
+                            .onSecondaryPressAt {
+                                clickAt = it
+                                openMenu(MenuFrom.Pointer)
+                            }
                             // Merged so screen readers focus the comment as one node that carries the action.
                             .semantics(mergeDescendants = true) {
-                                onLongClick(label = moreActionsLabel) { openMenu(DpOffset.Zero); true }
+                                onLongClick(label = moreActionsLabel) { openMenu(MenuFrom.Row); true }
                             }
                     } else {
                         Modifier
@@ -285,10 +288,10 @@ internal fun CommentRow(
             // With a pointer the hover button has its own slot, so it never covers or shifts the text.
             if (pointer && hasActions) {
                 Box(Modifier.size(48.dp)) {
-                    commentMenu(menuAt?.isUnspecified == true, DpOffset.Zero)
+                    commentMenu(MenuFrom.Button)
                     if (rowHovered) {
                         WithTooltip(moreActionsLabel) {
-                            IconButton(onClick = { openMenu(DpOffset.Unspecified) }) {
+                            IconButton(onClick = { openMenu(MenuFrom.Button) }) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = moreActionsLabel)
                             }
                         }
@@ -304,9 +307,13 @@ internal fun CommentRow(
             )
         }
 
-        commentMenu(menuAt?.isSpecified == true, menuAt ?: DpOffset.Zero)
+        commentMenu(MenuFrom.Row)
+        // A zero-size anchor at the click, so the menu's own flip above keeps it at the pointer.
+        Box(Modifier.offset(clickAt.x, clickAt.y)) { commentMenu(MenuFrom.Pointer) }
     }
 }
+
+private enum class MenuFrom { Row, Pointer, Button }
 
 @Composable
 private fun CommentEditor(

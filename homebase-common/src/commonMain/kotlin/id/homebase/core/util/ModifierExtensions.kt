@@ -47,10 +47,10 @@ expect fun Modifier.horizontalResizeCursor(): Modifier
 fun Modifier.onSecondaryPress(onPress: () -> Unit): Modifier = onSecondaryPressAt { onPress() }
 
 /**
- * [onSecondaryPress] that also hands over the pointer as the `offset` of a `DropdownMenu` anchored to this
- * element, so the menu opens at the click the way desktop context menus do.
+ * [onSecondaryPress] that also hands over where the pointer was, from this element's top and start edges as
+ * [androidx.compose.foundation.layout.offset] takes it, so a context menu anchored there opens at the click.
  */
-fun Modifier.onSecondaryPressAt(onPress: (menuOffset: DpOffset) -> Unit): Modifier =
+fun Modifier.onSecondaryPressAt(onPress: (at: DpOffset) -> Unit): Modifier =
     this then SecondaryPressElement(onPress)
 
 // A node, so a fresh [onPress] each recomposition swaps the callback instead of restarting the pointer loop.
@@ -70,10 +70,9 @@ private class SecondaryPressNode(var onPress: (DpOffset) -> Unit) : DelegatingNo
                     if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed &&
                         event.changes.none { it.isConsumed }
                     ) {
-                        // In RTL a DropdownMenu offsets from its anchor's end edge.
                         val at = event.changes.first().position
                         val x = if (requireLayoutDirection() == LayoutDirection.Rtl) size.width - at.x else at.x
-                        onPress(DpOffset(x.toDp(), (at.y - size.height).toDp()))
+                        onPress(DpOffset(x.toDp(), at.y.toDp()))
                         event.changes.forEach { it.consume() }
                     }
                 }
