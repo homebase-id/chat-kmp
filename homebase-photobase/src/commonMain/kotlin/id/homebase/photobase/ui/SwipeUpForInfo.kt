@@ -19,11 +19,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-/**
- * A drag that starts within 45° of straight up lifts the page by [lift] and, let go far enough up or flung up, calls
- * [onSwipeUp]; any other drag is left to the content and the pager. The direction is decided at the pointer slop in
- * the Initial pass, before a pager around the page could take the drag for its sideways part.
- */
+/** Decides at the pointer slop in the Initial pass, before a pager around the page could take the drag for its sideways part. */
 @Composable
 internal fun Modifier.swipeUpForInfo(
     lift: Animatable<Float, AnimationVector1D>,
@@ -83,5 +79,4 @@ private val SWIPE_UP_DISTANCE = 64.dp
 // The pager's own fling threshold.
 private val SWIPE_UP_FLING_VELOCITY = 400.dp
 
-// The page moves half as far as the finger.
 private const val SWIPE_UP_FOLLOW = 0.5f
