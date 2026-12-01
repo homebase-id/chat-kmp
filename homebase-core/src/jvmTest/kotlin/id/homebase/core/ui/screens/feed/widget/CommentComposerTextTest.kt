@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.feed.widget
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import id.homebase.api.common.OdinId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -30,5 +31,23 @@ class CommentComposerTextTest {
         for (glyph in listOf("👍🏽", "👨‍👩‍👧", "🏳️‍🌈")) {
             assertEquals("a", TextFieldValue("a$glyph", selection = TextRange(1 + glyph.length)).backspace().text, glyph)
         }
+    }
+
+    @Test
+    fun withMentionPrefillsTheMentionAndASpaceWithTheCursorAtTheEnd() {
+        val value = TextFieldValue().withMention(OdinId("frodo.example.com"))
+        assertEquals(TextFieldValue("@frodo.example.com ", selection = TextRange(19)), value)
+    }
+
+    @Test
+    fun withMentionKeepsWhatTheUserTypedAfterTheMention() {
+        val value = TextFieldValue("nice", selection = TextRange(2)).withMention(OdinId("frodo.example.com"))
+        assertEquals(TextFieldValue("@frodo.example.com nice", selection = TextRange(23)), value)
+    }
+
+    @Test
+    fun withMentionDoesNotRepeatAMentionAlreadyTyped() {
+        val typed = TextFieldValue("hi @Frodo.example.com there", selection = TextRange(3))
+        assertEquals(typed, typed.withMention(OdinId("frodo.example.com")))
     }
 }

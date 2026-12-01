@@ -23,6 +23,8 @@ import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.feed.services.isAuthoredBy
+import id.homebase.core.feed.services.threadRootId
+import id.homebase.core.feed.services.threadRootIn
 import id.homebase.core.feed.services.withOwnReactions
 import id.homebase.core.widget.ReactionDisplayItem
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -235,14 +237,15 @@ class PostDetailViewModel(
         val body = text.trim()
         if (body.isEmpty() && attachment == null) return
         val replyTo = _replyingTo.value
+        val comments = uiState.value.comments
         viewModelScope.launch {
             try {
                 commentsService.postComment(
                     postId = findPost(timelineService.timeline.value)?.id ?: postId,
                     body = body,
                     attachment = attachment,
-                    replyToCommentId = replyTo?.id,
-                    replyToGlobalTransitId = replyTo?.globalTransitId,
+                    replyToCommentId = replyTo?.threadRootId,
+                    replyToGlobalTransitId = replyTo?.threadRootIn(comments)?.globalTransitId,
                 )
                 _replyingTo.value = null
             } catch (e: Exception) {

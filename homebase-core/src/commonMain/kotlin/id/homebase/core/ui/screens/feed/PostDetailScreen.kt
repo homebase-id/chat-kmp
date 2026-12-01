@@ -48,6 +48,7 @@ import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.isAuthoredBy
+import id.homebase.core.feed.services.threadRootId
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.feed.widget.CommentComposer
@@ -351,10 +352,14 @@ fun PostDetailScreen(
                         ) {
                             CommentComposer(
                                 onSend = { text, attachment ->
+                                    uiState.replyingTo?.let { threadState.expanded += it.threadRootId }
                                     viewModel.postComment(text, attachment)
                                 },
                                 replyingToName = uiState.replyingTo
                                     ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
+                                replyMention = uiState.replyingTo
+                                    ?.takeIf { it.replyToId != null }
+                                    ?.let { it.originalAuthor ?: it.senderOdinId },
                                 onCancelReply = viewModel::cancelReply,
                                 focusRequest = composerFocus,
                                 selfOdinId = uiState.selfOdinId,

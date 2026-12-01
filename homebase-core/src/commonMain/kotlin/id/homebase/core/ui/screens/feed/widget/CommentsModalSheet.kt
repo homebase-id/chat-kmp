@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.isAuthoredBy
+import id.homebase.core.feed.services.threadRootId
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.rememberKeyboardPanelState
@@ -197,9 +198,15 @@ fun CommentsModalSheet(
                         .sheetComposerInset(composerPanel, WindowInsets.ime),
                 ) {
                     CommentComposer(
-                        onSend = { text, attachment -> viewModel.postComment(text, attachment) },
+                        onSend = { text, attachment ->
+                            uiState.replyingTo?.let { threadState.expanded += it.threadRootId }
+                            viewModel.postComment(text, attachment)
+                        },
                         replyingToName = uiState.replyingTo
                             ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
+                        replyMention = uiState.replyingTo
+                            ?.takeIf { it.replyToId != null }
+                            ?.let { it.originalAuthor ?: it.senderOdinId },
                         onCancelReply = viewModel::cancelReply,
                         bottomPanel = composerPanel,
                         keyboardHandledByHost = true,

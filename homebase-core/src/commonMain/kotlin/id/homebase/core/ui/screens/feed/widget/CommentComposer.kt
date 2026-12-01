@@ -107,6 +107,7 @@ fun CommentComposer(
     onSend: (text: String, attachment: AttachmentInput?) -> Unit,
     modifier: Modifier = Modifier,
     replyingToName: String? = null,
+    replyMention: OdinId? = null,
     onCancelReply: () -> Unit = {},
     bottomPanel: KeyboardPanelState = rememberKeyboardPanelState(),
     keyboardHandledByHost: Boolean = false,
@@ -144,6 +145,10 @@ fun CommentComposer(
                 focusRequest.pending = false
             }
         }
+    }
+
+    LaunchedEffect(replyMention) {
+        replyMention?.let { field = field.withMention(it) }
     }
 
     val stickers by stickerStream.stickers.collectAsStateWithLifecycle()
@@ -414,6 +419,16 @@ internal fun TextFieldValue.insert(insert: String): TextFieldValue {
         selection = TextRange(start + insert.length),
     )
 }
+
+// Leaves the text alone when it already names the person.
+internal fun TextFieldValue.withMention(odinId: OdinId): TextFieldValue {
+    val mention = "@${odinId.domainName}"
+    if (text.split(Whitespace).any { it.equals(mention, ignoreCase = true) }) return this
+    val prefilled = "$mention $text"
+    return TextFieldValue(prefilled, selection = TextRange(prefilled.length))
+}
+
+private val Whitespace = Regex("\\s+")
 
 internal fun TextFieldValue.backspace(): TextFieldValue {
     if (!selection.collapsed) return insert("")

@@ -31,6 +31,8 @@ import id.homebase.core.feed.services.PostContent
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.PostCommentItem
+import id.homebase.core.feed.services.threadRootId
+import id.homebase.core.feed.services.threadRootIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -425,6 +427,43 @@ class PostCommentsServiceTest {
         advanceUntilIdle()
 
         assertEquals(parentGtid, readRequest(channelDrive, replyId).metadata.referencedFile?.globalTransitId)
+    }
+
+    @Test
+    fun replyToAReply_onAFollowedPost_referencesTheRootsGlobalTransitIdAndNestsUnderTheRoot() = runFeedTest {
+        val author = OdinId("author.example.com")
+        val gtid = Uuid.random()
+        seedFollowedPost(gtid, author)
+        advanceUntilIdle()
+        val rootId = Uuid.random()
+        val rootGtid = Uuid.random()
+        val replyGtid = Uuid.random()
+        val host = peerCommentHost(
+            env.credentialsManager, author,
+            listOf(
+                PeerComment(rootId, groupId = gtid, body = "root", globalTransitId = rootGtid),
+                PeerComment(Uuid.random(), groupId = rootGtid, body = "a reply", globalTransitId = replyGtid),
+            ),
+        )
+        val service = service(host)
+        val followed = ownPost(gtid).copy(senderOdinId = author, originalAuthor = author, globalTransitId = gtid)
+        val comments = service.commentsFor(followed)
+        advanceUntilIdle()
+        val loaded = awaitLoaded(comments)
+        val reply = loaded.single { it.globalTransitId == replyGtid }
+
+        val answerId = Uuid.random()
+        service.postComment(
+            postId = gtid, body = "@author.example.com thanks", replyToCommentId = reply.threadRootId,
+            replyToGlobalTransitId = reply.threadRootIn(loaded)?.globalTransitId, commentUniqueId = answerId,
+        )
+        advanceUntilIdle()
+
+        assertEquals(rootGtid, readRequest(channelDrive, answerId).metadata.referencedFile?.globalTransitId)
+        val answer = withContext(Dispatchers.Default) {
+            withTimeout(10_000) { comments.filterNotNull().first { list -> list.any { it.id == answerId } } }
+        }.single { it.id == answerId }
+        assertEquals(rootId, answer.replyToId)
     }
 
     @Test
