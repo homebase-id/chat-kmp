@@ -163,9 +163,8 @@ internal fun FeedDialogSurface(
             .widthIn(max = maxWidth)
             .fillMaxWidth()
             .layout { measurable, constraints ->
-                val placeable = measurable.measure(
-                    constraints.copy(maxHeight = (constraints.maxHeight * maxHeightFraction).toInt()),
-                )
+                val cap = if (constraints.hasBoundedHeight) (constraints.maxHeight * maxHeightFraction).toInt() else constraints.maxHeight
+                val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = cap))
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             },
     ) {

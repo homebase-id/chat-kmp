@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -89,7 +90,7 @@ class PostReactionsScreenshotTest {
                             contentAlignment = Alignment.Center,
                         ) {
                             FeedDialogSurface(title = "Reactions", onDismiss = {}, maxWidth = 520.dp, maxHeightFraction = 0.8f) {
-                                Reactions(Modifier.padding(horizontal = 16.dp))
+                                Reactions(horizontalInset = 16.dp)
                             }
                         }
                     } else {
@@ -114,13 +115,13 @@ class PostReactionsScreenshotTest {
     }
 
     @Composable
-    private fun ColumnScope.Reactions(modifier: Modifier = Modifier) = PostReactions(
+    private fun ColumnScope.Reactions(horizontalInset: Dp = 0.dp) = PostReactions(
         reactions = roster,
         isLoading = false,
         ownerOdinId = "frodo.baggins.demo.rocks",
         summaryCounts = mapOf(heart to 2, laugh to 2, party to 2),
         onContactClick = {},
-        modifier = modifier,
+        horizontalInset = horizontalInset,
     )
 
     private fun ComposeUiTest.save(name: String) {

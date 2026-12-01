@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -21,7 +23,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.homebase.api.common.OdinId
 import id.homebase.core.avatars.AvatarOptions
@@ -68,10 +76,14 @@ internal fun PostReactionsSheet(
             maxWidth = 520.dp,
             maxHeightFraction = 0.8f,
         ) {
-            PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, openProfile, Modifier.padding(horizontal = 16.dp))
+            PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, openProfile, horizontalInset = 16.dp)
         }
     } else {
-        ModalBottomSheet(onDismissRequest = onDismiss, sheetMaxWidth = 640.dp) {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberBottomSheetState(SheetValue.Hidden),
+            sheetMaxWidth = 640.dp,
+        ) {
             Column(Modifier.fillMaxWidth().fillMaxHeight(0.87f).padding(horizontal = 16.dp)) {
                 Text(
                     text = stringResource(MR.string.chat_reactions_title),
@@ -94,7 +106,7 @@ internal fun ColumnScope.PostReactions(
     ownerOdinId: String?,
     summaryCounts: Map<String, Int>?,
     onContactClick: (odinId: String) -> Unit,
-    modifier: Modifier = Modifier,
+    horizontalInset: Dp = 0.dp,
 ) {
     // "_"-prefixed codes are machine reactions (poll votes), shown by their own bubble.
     val shown = remember(reactions) { reactions.filterNot { it.emoji.startsWith('_') } }
@@ -110,10 +122,14 @@ internal fun ColumnScope.PostReactions(
     var filter by remember { mutableStateOf<String?>(null) }
     val visible = remember(people, filter) { people.filter { filter == null || filter in it.emojis } }
 
-    if (isLoading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
+    // Only grows, so a chip tap or a late roster doesn't resize the centred dialog under the pointer.
+    var listMinHeight by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+
+    if (isLoading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = horizontalInset, vertical = 4.dp))
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = horizontalInset),
     ) {
         FilterChip(
             selected = filter == null,
@@ -128,23 +144,28 @@ internal fun ColumnScope.PostReactions(
             )
         }
     }
-    LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
+    LazyColumn(
+        modifier = Modifier
+            .weight(1f, fill = false)
+            .heightIn(min = listMinHeight)
+            .onSizeChanged { size -> with(density) { listMinHeight = maxOf(listMinHeight, size.height.toDp()) } },
+        contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp),
+    ) {
         items(visible, key = { it.odinId }) { person ->
-            ReactorRow(person, isOwner = person.odinId == ownerOdinId, onClick = { onContactClick(person.odinId) }, modifier)
+            ReactorRow(person, isOwner = person.odinId == ownerOdinId, onClick = { onContactClick(person.odinId) }, horizontalInset)
         }
     }
 }
 
 @Composable
-private fun ReactorRow(person: Reactor, isOwner: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun ReactorRow(person: Reactor, isOwner: Boolean, onClick: () -> Unit, horizontalInset: Dp) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = !isOwner, onClick = onClick)
+            .then(if (isOwner) Modifier else Modifier.clickable(onClick = onClick))
             // Inside the click target, so the hover band spans the dialog's full width.
-            .then(modifier)
-            .padding(vertical = 10.dp),
+            .padding(horizontal = horizontalInset, vertical = 10.dp),
     ) {
         val options = AvatarOptions(size = 40.dp)
         if (isOwner) {
@@ -164,8 +185,16 @@ private fun ReactorRow(person: Reactor, isOwner: Boolean, onClick: () -> Unit, m
             text = (if (isOwner) stringResource(MR.string.you) else person.displayName).withEmojiFont(),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Text(text = person.emojis.joinToString(" ").withEmojiFont(), style = MaterialTheme.typography.titleLarge)
+        Text(
+            text = person.emojis.joinToString(" ").withEmojiFont(),
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 8.dp).widthIn(max = 160.dp),
+        )
     }
 }
