@@ -77,8 +77,7 @@ class FeedTimelineViewModel(
 
     val displayNames: StateFlow<Map<OdinId, String>> =
         combine(contactService.contacts, _selfName, authorNames.names) { contacts, self, resolved ->
-            val names = resolved.toMutableMap()
-            contacts.forEach { names[it.odinId] = it.name }
+            val names = FeedAuthorNames.withContactNames(resolved, contacts)
             if (self != null) names[self.first] = self.second
             names.toMap()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())

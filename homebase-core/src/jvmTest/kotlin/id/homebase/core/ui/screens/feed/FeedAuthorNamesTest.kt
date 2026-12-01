@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.feed
 
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.common.OdinId
+import id.homebase.chat.data.ContactUiModel
 import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
@@ -40,6 +41,18 @@ class FeedAuthorNamesTest {
             ),
             names.names.value,
         )
+    }
+
+    @Test
+    fun domainNamedContactDoesNotHideResolvedName() {
+        val unsaved = ContactUiModel.fallbackFor(OdinId("michael.seifert.page"))
+        val saved = ContactUiModel.fallbackFor(OdinId("sam.gamgee.demo.rocks")).copy(name = "Sam")
+        val merged = FeedAuthorNames.withContactNames(
+            mapOf(OdinId("michael.seifert.page") to "Michael Seifert"),
+            listOf(unsaved, saved),
+        )
+        assertEquals("Michael Seifert", merged[OdinId("michael.seifert.page")])
+        assertEquals("Sam", merged[OdinId("sam.gamgee.demo.rocks")])
     }
 
     private fun post(sender: String?, embeddedAuthor: String?) = FeedPostItem(

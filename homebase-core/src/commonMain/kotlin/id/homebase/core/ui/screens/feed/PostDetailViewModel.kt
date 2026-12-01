@@ -171,8 +171,7 @@ class PostDetailViewModel(
         combine(_selfName, authorNames.names, ::Pair),
         _postAux,
     ) { self, reactors, contacts, (selfName, resolved), (liveReactions, canReact, ownReactions) ->
-        val names = resolved.toMutableMap()
-        contacts.forEach { names[it.odinId] = it.name }
+        val names = FeedAuthorNames.withContactNames(resolved, contacts)
         if (self != null && !selfName.isNullOrBlank()) names[self] = selfName
         DetailAux(self, reactors, names.toMap(), liveReactions, canReact, ownReactions)
     }

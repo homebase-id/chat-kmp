@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.feed
 
 import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.common.OdinId
+import id.homebase.chat.data.ContactUiModel
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.authorOdinId
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,15 @@ class FeedAuthorNames(
         scope.launch {
             val name = runCatching { lookup(id) }.getOrNull()
             if (!name.isNullOrBlank()) _names.update { it + (id to name) }
+        }
+    }
+
+    companion object {
+        // An unsaved connection's contact row is named by its domain, which must not hide a resolved name.
+        fun withContactNames(resolved: Map<OdinId, String>, contacts: List<ContactUiModel>): MutableMap<OdinId, String> {
+            val names = resolved.toMutableMap()
+            contacts.forEach { if (it.name != it.odinId.domainName) names[it.odinId] = it.name }
+            return names
         }
     }
 }
