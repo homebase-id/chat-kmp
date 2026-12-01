@@ -110,22 +110,26 @@ private val RUN_ONLY_PAUSES = setOf(
     BackupPauseReason.WaitingForCharging,
     BackupPauseReason.LowBattery,
     BackupPauseReason.LowPowerMode,
+    BackupPauseReason.TooHot,
 )
 
-fun backupPhaseOf(status: BackupStatus, backupEnabled: Boolean): BackupPhase = when {
-    !backupEnabled -> BackupPhase.Off
-    // A run checks every pause before it starts work, so a reason still set is the last run's.
-    status.isRunning -> BackupPhase.Working
-    status.pauseReason == BackupPauseReason.BackupOff -> BackupPhase.Off
-    // These hold back only new runs: the Outbox goes on sending.
-    status.isSending && status.pauseReason in RUN_ONLY_PAUSES -> BackupPhase.Working
-    status.pauseReason != null -> BackupPhase.Paused(status.pauseReason)
-    status.isSending -> BackupPhase.Working
-    status.failedCount > 0 -> BackupPhase.Failing(status.failedCount)
-    status.isAllBackedUp -> BackupPhase.UpToDate
-    status.pendingCount > 0 && status.heldVideos != null -> BackupPhase.VideosHeld(status.heldVideos)
-    status.pendingCount > 0 && status.backgroundRefreshOff -> BackupPhase.BackgroundRefreshOff
-    else -> BackupPhase.Waiting
+fun backupPhaseOf(status: BackupStatus, backupEnabled: Boolean): BackupPhase {
+    if (!backupEnabled) return BackupPhase.Off
+    // With the setting on, a BackupOff reason is left over from before it was turned back on.
+    val pause = status.pauseReason.takeUnless { it == BackupPauseReason.BackupOff }
+    return when {
+        // A run checks every pause before it starts work, so a reason still set is the last run's.
+        status.isRunning -> BackupPhase.Working
+        // These hold back only new runs: the Outbox goes on sending.
+        status.isSending && pause in RUN_ONLY_PAUSES -> BackupPhase.Working
+        pause != null -> BackupPhase.Paused(pause)
+        status.isSending -> BackupPhase.Working
+        status.failedCount > 0 -> BackupPhase.Failing(status.failedCount)
+        status.isAllBackedUp -> BackupPhase.UpToDate
+        status.pendingCount > 0 && status.heldVideos != null -> BackupPhase.VideosHeld(status.heldVideos)
+        status.pendingCount > 0 && status.backgroundRefreshOff -> BackupPhase.BackgroundRefreshOff
+        else -> BackupPhase.Waiting
+    }
 }
 
 /** What the gallery header shows; null shows nothing. */

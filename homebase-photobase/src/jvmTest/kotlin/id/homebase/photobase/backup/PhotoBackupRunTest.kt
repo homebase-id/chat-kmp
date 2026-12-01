@@ -1159,6 +1159,10 @@ class PhotoBackupRunTest {
         run.refreshStatus()
         assertEquals(HeldVideos.Wifi, run.status.value.heldVideos)
 
+        settings = settings.copy(wifiOnly = true, videosOnCellular = true)
+        run.refreshStatus()
+        assertEquals(HeldVideos.Wifi, run.status.value.heldVideos)
+
         ledger.apply(fullListing(large, small, asset("photo")), onlyNewFromMs = null)
         run.refreshStatus()
         assertNull(run.status.value.heldVideos)

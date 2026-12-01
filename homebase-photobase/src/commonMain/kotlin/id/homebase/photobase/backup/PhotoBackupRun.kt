@@ -160,7 +160,9 @@ class PhotoBackupRun(
 
     /** Null when a background run would find something to start on. */
     private suspend fun heldVideos(): HeldVideos? {
-        val backgroundLimit = backgroundVideoBytes(settings(), probe.state())
+        val current = settings()
+        val state = probe.state()
+        val backgroundLimit = backgroundVideoBytes(current, state).takeUnless { current.wifiOnly && !state.isUnmetered }
         return when {
             ledger.hasPendingWithin(backgroundLimit) -> null
             backgroundLimit != null -> HeldVideos.AppOpen

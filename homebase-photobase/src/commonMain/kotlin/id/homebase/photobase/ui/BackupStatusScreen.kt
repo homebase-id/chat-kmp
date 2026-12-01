@@ -387,7 +387,7 @@ internal fun backupStatusSummary(status: BackupStatus, backupEnabled: Boolean): 
 }
 
 private fun showsBackgroundRefreshCaveat(status: BackupStatus, phase: BackupPhase): Boolean =
-    status.backgroundRefreshOff && phase != BackupPhase.BackgroundRefreshOff
+    status.backgroundRefreshOff && phase != BackupPhase.BackgroundRefreshOff && phase != BackupPhase.VideosHeld(HeldVideos.AppOpen)
 
 internal sealed interface BackupHeadline {
     data class Plain(val resource: StringResource) : BackupHeadline

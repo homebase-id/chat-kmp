@@ -75,10 +75,16 @@ class BackupHeadlineTest {
             BackupIndicator.Working,
         ),
         Case(
-            "off by the last run",
+            "turned back on, no run yet",
             workLeft.copy(pauseReason = BackupPauseReason.BackupOff),
-            plain(MR.string.photobase_status_paused_off),
-            BackupIndicator.Paused,
+            plain(MR.string.photobase_status_up_to_date),
+            BackupIndicator.Waiting,
+        ),
+        Case(
+            "uploads going after the phone got too hot",
+            workLeft.copy(pauseReason = BackupPauseReason.TooHot, uploadingCount = 1),
+            plain(MR.string.photobase_status_running),
+            BackupIndicator.Working,
         ),
         Case("uploads going", workLeft.copy(uploadingCount = 1), plain(MR.string.photobase_status_running), BackupIndicator.Working),
         Case(

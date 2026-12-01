@@ -20,7 +20,6 @@ class BackupIndicatorTest {
     @Test
     fun backupOffOrSignedOutShowsNothingInTheGallery() {
         assertNull(galleryIndicator(done, backupEnabled = false))
-        assertNull(galleryIndicator(BackupStatus(pauseReason = BackupPauseReason.BackupOff)))
         assertNull(galleryIndicator(BackupStatus(pauseReason = BackupPauseReason.SignedOut)))
     }
 
