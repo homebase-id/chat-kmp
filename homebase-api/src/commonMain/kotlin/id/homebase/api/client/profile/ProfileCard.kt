@@ -3,9 +3,9 @@ package id.homebase.api.client.profile
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
+// Defaults: an identity may publish only some fields, e.g. just {"name": ...}.
 @Serializable
 @Immutable
-// Defaults: an identity may publish only some fields, e.g. just {"name": ...}.
 data class ProfileCard(
     val image: String = "", // expected format: https://{host}/pub/image
     val givenName: String? = null,
