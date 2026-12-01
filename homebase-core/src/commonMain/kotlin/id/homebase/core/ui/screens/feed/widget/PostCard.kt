@@ -354,7 +354,7 @@ internal fun QuotedPost(
         Column(
             modifier = if (openSource != null) Modifier.clickable(onClick = openSource) else Modifier,
         ) {
-            val captionBelowCover = isArticle && mediaPayloads.isNotEmpty()
+            val captionBelowCover = isArticle && author != null && mediaPayloads.isNotEmpty()
             if (author != null || (caption.isNotEmpty() && !captionBelowCover)) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     if (author != null) {
