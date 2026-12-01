@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import co.touchlab.kermit.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -52,9 +53,9 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
 
     override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset = withContext(Dispatchers.IO) {
         val parts = assetId.split("/")
-        if (parts[0] != MediaStore.VOLUME_EXTERNAL && parts[0] !in volumes()) throw AssetNotOnDeviceException()
         val kind = Kind.entries.firstOrNull { it.tag == parts.getOrNull(1) }
             ?: throw AssetPermanentlyUnavailableException("unknown asset id $assetId")
+        if (parts[0] != MediaStore.VOLUME_EXTERNAL && parts[0] !in volumes()) throw AssetNotOnDeviceException()
         val rowId = parts[2].toLong()
         val base = contentUri(parts[0], kind)
         val uri = ContentUris.withAppendedId(base, rowId)
@@ -225,6 +226,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             query()
         } catch (e: IllegalArgumentException) {
             if (volume in volumes()) throw e
+            Logger.w(tag = TAG, throwable = e) { "volume $volume went away while listing" }
             null
         }
         if (cursor == null) unanswered += volume
@@ -233,6 +235,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
 
     private companion object {
         const val SEPARATOR = "|"
+        const val TAG = "AndroidDeviceChangeSource"
         const val CAMERA_BUCKET = "Camera"
         const val CAMERA_PATH = "DCIM/"
         // Environment.DIRECTORY_SCREENSHOTS, which needs API 29.

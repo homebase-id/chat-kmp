@@ -135,6 +135,7 @@ class AndroidDeviceChangeSourceTest {
         addPrimaryVolume()
 
         assertTrue(runCatching { AndroidDeviceChangeSource(context).export("1234-abcd/images/5", BackupMediaType.Image) }.exceptionOrNull() is AssetNotOnDeviceException)
+        assertTrue(runCatching { AndroidDeviceChangeSource(context).export("garbage", BackupMediaType.Image) }.exceptionOrNull() is AssetPermanentlyUnavailableException)
     }
 
     // One volume, two kinds: albums, the scan, and the device and album-choice listings make eight queries.

@@ -73,9 +73,11 @@ class BackupLedger(
         var gone = changes.deletedIds.toSet()
         var forgotten = emptySet<String>()
         changes.listing?.let { listing ->
-            gone += store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).filter { listing.checked(it) && it !in listing.onDevice }
+            listing.onDevice?.let { onDevice ->
+                gone += store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).filter { listing.checked(it) && it !in onDevice }
+            }
             // Outside the album choice: kept if sent, forgotten if not, so a wider choice lists it as new again.
-            forgotten = store.selectIdsInStates(UNSENT).filterTo(mutableSetOf()) { it in listing.onDevice && it !in listing.inChoice }
+            forgotten = store.selectIdsInStates(UNSENT).filterTo(mutableSetOf()) { listing.checked(it) && it !in listing.inChoice } - gone
         }
         val listedAssets = changes.assets
         // A full listing can be a whole library, so one read beats a read per asset.

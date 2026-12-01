@@ -48,13 +48,11 @@ internal fun fullListing(vararg assets: DeviceAsset, checkpoint: Map<String, Str
 
 internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChangeSource {
     val checkpointsSeen = mutableListOf<Map<String, String>>()
-    val listingsWanted = mutableListOf<Boolean>()
     var failure: Exception? = null
     val onlyInCloud = mutableSetOf<String>()
 
     override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean): DeviceChanges {
         checkpointsSeen += checkpoint
-        listingsWanted += wantListing
         failure?.let { throw it }
         return next
     }

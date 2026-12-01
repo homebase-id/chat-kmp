@@ -186,6 +186,17 @@ class BackupLedgerTest {
     }
 
     @Test
+    fun aListingOfOnlyTheAlbumChoiceForgetsWhatLeftItAndDeletesNothing() = runTest {
+        ledger.apply(fullListing(asset("camera"), asset("whatsapp"), asset("sent")), null)
+        backUp("sent")
+
+        ledger.apply(DeviceChanges(listOf(asset("camera")), emptyList(), emptyMap(), DeviceListing(null, setOf("camera"))), null)
+
+        assertEquals(null, stateOf("whatsapp"))
+        assertEquals(BackupState.Done.code, stateOf("sent"))
+    }
+
+    @Test
     fun aPhotoInOutboxThatLeavesTheAlbumChoiceIsStillSent() = runTest {
         ledger.apply(fullListing(asset("camera"), asset("whatsapp")), null)
         ledger.markHashed("whatsapp", "ff", Uuid.random(), 10)
