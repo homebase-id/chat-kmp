@@ -402,7 +402,7 @@ class PostCommentsIncrementalTest {
     }
 
     @Test
-    fun followedPost_anOwnComment_showsTheLocalFileAndSyncedEdits() = runFeedTest {
+    fun followedPost_anOwnComment_keepsOurTextAndTheAuthorsRouting() = runFeedTest {
         val author = OdinId("frodo.homebase.id")
         val gtid = Uuid.random()
         val ownId = Uuid.random()
@@ -418,8 +418,11 @@ class PostCommentsIncrementalTest {
 
         val comments = service(provider).commentsFor(followedPost(author, gtid))
         advanceUntilIdle()
-        val loaded = awaitOffTestClock { comments.filterNotNull().first() }
-        assertEquals(listOf("local copy"), loaded.map { it.body }, "edit and delete act on our own file")
+        // Media and reactions go to the author's copy.
+        val loaded = awaitOffTestClock {
+            comments.filterNotNull().first { list -> list.any { it.driveOwnerOdinId == author } }
+        }
+        assertEquals(listOf("local copy"), loaded.map { it.body }, "an edit acts on our own file")
 
         env.eventBus.emit(
             BackendEvent.DataEvent.BatchReceived(

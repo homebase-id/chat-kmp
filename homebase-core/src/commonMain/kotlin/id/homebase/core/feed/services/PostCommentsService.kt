@@ -98,11 +98,11 @@ class PostCommentsService(
 
         fun contains(id: Uuid) = id in local || id in peer
 
-        // Our own file wins (edit and delete act on it); the author's copy only lends others' reactions.
-        // A reply whose parent is gone, e.g. deleted by the author, is not shown.
+        // The author's copy routes media and reactions; our file owns the text and the versionTag an edit
+        // checks. A reply whose parent is gone, e.g. deleted by the author, is not shown.
         fun merged(): List<PostCommentItem> {
             val all = peer + local.mapValues { (id, item) ->
-                peer[id]?.reactionPreview?.let { item.copy(reactionPreview = it) } ?: item
+                peer[id]?.copy(body = item.body, versionTag = item.versionTag) ?: item
             }
             return all.values.filter { it.replyToId == null || it.replyToId in all }
         }
@@ -111,8 +111,13 @@ class PostCommentsService(
             peer = fetched - deleted
         }
 
+        // A database read that started before a sync delete must not bring the comment back.
+        fun putLocal(item: PostCommentItem) {
+            if (item.id !in deleted) local[item.id] = item
+        }
+
         fun remove(id: Uuid): Boolean {
-            deleted += id
+            if (contains(id)) deleted += id
             val inPeer = id in peer
             if (inPeer) peer -= id
             return local.remove(id) != null || inPeer
@@ -225,19 +230,21 @@ class PostCommentsService(
                         .filterNot { it.isSoftDeleted() }
                         .mapNotNull { it.toCommentItem(topLevelPostId = postId) }
                     val newTopLevelIds = synchronized(lock) {
-                        items.forEach { state.local[it.id] = it }
+                        items.forEach { state.putLocal(it) }
                         state.local.values.filter { it.replyToId == null }.map { it.id }
                     }
                     roundGroupIds = newTopLevelIds.filterNot { it in seenGroupIds }
                     seenGroupIds.addAll(newTopLevelIds)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Cold-load failed for post=$postId: ${e.message}" }
         }
     }
 
-    // On a refresh the UI keeps showing the cached thread while this runs; local comments are never touched.
+    // On a refresh the UI keeps showing the cached thread while this runs; local comments are never removed.
     private suspend fun loadPeer(post: FeedPostItem, state: PerPostState) {
         var loaded = false
         try {
