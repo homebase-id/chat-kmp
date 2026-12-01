@@ -5,6 +5,8 @@ import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -62,7 +64,8 @@ private val FilesyncShareTarget.icon: ImageVector
 internal fun FilesyncShareSheet(choice: FilesyncShareChoice, onShare: (FilesyncShareTarget) -> Unit, onDismiss: () -> Unit) {
     val nodes = choice.nodes
     AdaptiveSheet(onDismiss = onDismiss, maxWidth = 360.dp) {
-        Column(modifier = Modifier.padding(bottom = 16.dp)) {
+        // A phone on its side has room for only a few of the choices.
+        Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Text(
                 text = if (nodes.size == 1) {
                     nodes.single().name
