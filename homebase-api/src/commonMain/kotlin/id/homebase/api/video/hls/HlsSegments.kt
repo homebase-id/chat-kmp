@@ -2,8 +2,12 @@ package id.homebase.api.video.hls
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.common.SecureByteArray
+import id.homebase.api.crypto.AesCbc
 import id.homebase.api.video.VideoPrefetchDriveAccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlin.uuid.Uuid
 
 /**
@@ -36,6 +40,48 @@ class HlsSegments(playlist: String) {
             }
             sequence++
         }
+    }
+
+    /** A playlist whose ranges don't decrypt the payload they were read with. */
+    class Mismatch(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+    /** The segments tile the payload from its start, whole AES blocks each, so it can be decrypted as it streams in. */
+    val streamable: Boolean = all.isNotEmpty() && all.first().offset == 0L && all.all { it.length % 16 == 0L } &&
+        all.zipWithNext().all { (a, b) -> b.offset == a.end }
+
+    /**
+     * The whole stored payload, as it streams in, decrypted one segment at a time under each one's IV, so no segment's
+     * padding or first block is lost at a boundary. Needs [streamable]. A segment that doesn't unpad, or a payload that
+     * ends inside one or runs past the last, throws [Mismatch]; a wrong IV only garbles each segment's first block.
+     */
+    fun decrypt(stored: Flow<ByteArray>, key: SecureByteArray): Flow<ByteArray> = flow {
+        check(streamable) { "segments not streamable" }
+        val cbc = AesCbc.streamDecryptor(key, all.first().iv)
+        var at = 0L
+        var index = 0
+        stored.collect { chunk ->
+            val end = at + chunk.size
+            while (index < all.size) {
+                val segment = all[index]
+                val from = maxOf(segment.offset, at)
+                val to = minOf(segment.end, end)
+                if (from < to) {
+                    val part = if (from == at && to == end) chunk else chunk.copyOfRange((from - at).toInt(), (to - at).toInt())
+                    cbc.update(part).takeIf { it.isNotEmpty() }?.let { emit(it) }
+                }
+                if (segment.end > end) break
+                val last = try {
+                    cbc.finish()
+                } catch (e: IllegalStateException) {
+                    throw Mismatch("segment ${index + 1} of ${all.size} doesn't decrypt", e)
+                }
+                last?.let { emit(it) }
+                all.getOrNull(++index)?.let { cbc.restart(it.iv) }
+            }
+            if (index == all.size && end > all.last().end) throw Mismatch("the payload runs past its last segment")
+            at = end
+        }
+        if (index < all.size) throw Mismatch("the payload ended inside segment ${index + 1} of ${all.size}")
     }
 
     /** Up to [length] bytes from [start], within the one segment holding it: decrypted, it no longer fills its range. */
