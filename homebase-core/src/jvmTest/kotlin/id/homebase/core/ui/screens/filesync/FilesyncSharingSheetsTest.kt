@@ -86,12 +86,14 @@ class FilesyncSharingSheetsTest {
         setContent { MaterialTheme { FilesyncShareWithSheet(sharing) {} } }
     }
 
-    private fun ComposeUiTest.assertTheShareButtonIsWholeAndShown() {
-        // boundsInRoot is what's left after clipping: a button cut by the sheet's edge shows less than it measures.
-        val shown = onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.height
+    // boundsInRoot is what's left after clipping: a button cut by the sheet's edge shows less than it measures.
+    private fun ComposeUiTest.assertButtonShownWhole(tag: String, name: String) {
+        val shown = onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.height
         val minimum = with(density) { ButtonDefaults.MinHeight.toPx() }
-        assertTrue(shown >= minimum, "${shown}px of the Share button is shown, under ${minimum}px")
+        assertTrue(shown >= minimum, "${shown}px of the $name button is shown, under ${minimum}px")
     }
+
+    private fun ComposeUiTest.assertTheShareButtonIsWholeAndShown() = assertButtonShownWhole(FILESYNC_SHARE_SEND_TAG, "Share")
 
     private fun ComposeUiTest.assertTheListAndItsButtonsAreShown() {
         onNodeWithText("Group 1").assertIsDisplayed()
@@ -123,11 +125,7 @@ class FilesyncSharingSheetsTest {
         setContent { MaterialTheme { GroupMembersSheet(group, onDismiss = {}, onSave = {}) } }
     }
 
-    private fun ComposeUiTest.assertTheGroupSaveButtonIsWholeAndShown() {
-        val shown = onNodeWithTag(FILESYNC_GROUP_SAVE_TAG).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.height
-        val minimum = with(density) { ButtonDefaults.MinHeight.toPx() }
-        assertTrue(shown >= minimum, "${shown}px of the Save button is shown, under ${minimum}px")
-    }
+    private fun ComposeUiTest.assertTheGroupSaveButtonIsWholeAndShown() = assertButtonShownWhole(FILESYNC_GROUP_SAVE_TAG, "Save")
 
     @Test
     fun aBigGroupInAShortWindowLeavesSaveWhole() = runDesktopComposeUiTest(1024, 420) {

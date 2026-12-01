@@ -14,8 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -942,12 +942,7 @@ private fun HealProgressSheetContent(
             )
             Spacer(modifier = Modifier.height(16.dp))
             if (items.isEmpty()) {
-                // Two distinct empty states:
-                //  - !finished → we're still probing peers (retryErrorPeersIfAny is
-                //    in flight before the plan is built); rows haven't been seeded yet.
-                //  - finished → heal completed with zero actions; either everyone is
-                //    PresentAuthoredByMe or remaining peers were unreachable. The
-                //    "already in sync" wording is honest for the common case.
+                // Unfinished: peers are still being probed. Finished: nothing needed sending.
                 Text(
                     text = stringResource(
                         if (finished) MR.string.chat_group_heal_already_in_sync

@@ -575,7 +575,7 @@ internal fun GroupMembersSheet(group: FilesyncAudience.Group, onDismiss: () -> U
     val people = rememberPeople(search.text.toString().trim(), first = group.members.mapTo(HashSet()) { it.domainName }, extra = group.members)
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true, maxWidth = 420.dp) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // As in the share sheet: everything but the buttons scrolls, so a short sheet never squeezes them.
+            // Everything but the buttons scrolls, so a short sheet (a small window, a keyboard) never squeezes them.
             Column(
                 modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
