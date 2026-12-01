@@ -8,9 +8,11 @@ import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DescriptorContentV1
 import id.homebase.api.client.drives.files.DriveFileProvider
+import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.upload.UploadFileMetadata
+import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.SecureByteArray
@@ -843,6 +845,76 @@ class OutboxBackupUploaderTest {
         assertEquals(HandOffResult.ChangedUnderUs, uploader.handOff(row, uniqueId))
 
         assertEquals(0, encryptor.calls)
+    }
+
+    private suspend fun heartRows() = db.outbox.selectUntriedByDriveAndType(PhotobaseProtocol.DriveAlias, DriveOutboxUploader.TagUntouchedFile)
+
+    @Test
+    fun aPhotoThePhoneMarkedFavouriteGetsTheGalleryHeartAfterItsUploadIfItsTagsAreUntouched() = runTest {
+        val bytes = jpeg(640, 480)
+        val (row, uniqueId) = rowFor("a", BackupMediaType.Image, bytes)
+        val uploader = backgroundScope.uploader(listOf(ExportedPart(ExportedPartRole.Primary, file("p.jpg", bytes), "image/jpeg", false)), facts = LibraryFacts(favorite = true))
+
+        assertEquals(HandOffResult.Queued, uploader.handOff(row, uniqueId))
+
+        val heart = heartRows().single()
+        assertEquals(uniqueId, heart.dependencyUniqueId, "it waits for the photo")
+        assertEquals(OUTBOX_BULK_PRIORITY, heart.priority)
+        assertEquals(
+            TagUntouchedFileOutboxRequest(PhotobaseProtocol.DriveAlias, uniqueId, listOf(PhotobaseProtocol.FavoriteTag)),
+            OutboxSerializer.decode<TagUntouchedFileOutboxRequest>(heart),
+        )
+    }
+
+    @Test
+    fun aVideoThePhoneMarkedFavouriteGetsTheGalleryHeartToo() = runTest {
+        val bytes = "video bytes".encodeToByteArray()
+        val (row, uniqueId) = rowFor("a", BackupMediaType.Video, bytes)
+        val uploader = backgroundScope.uploader(listOf(ExportedPart(ExportedPartRole.Primary, file("v.mp4", bytes), "video/mp4", false)), PreviewingEncryptor(), facts = LibraryFacts(favorite = true))
+
+        assertEquals(HandOffResult.Queued, uploader.handOff(row, uniqueId))
+
+        assertEquals(uniqueId, OutboxSerializer.decode<TagUntouchedFileOutboxRequest>(heartRows().single()).uniqueId)
+    }
+
+    @Test
+    fun aPhotoNotMarkedFavouriteOrWhereThePhoneCantSayGetsNoHeart() = runTest {
+        for ((id, height, favorite) in listOf(Triple("a", 480, false), Triple("b", 481, null))) {
+            val bytes = jpeg(640, height)
+            val (row, uniqueId) = rowFor(id, BackupMediaType.Image, bytes)
+            val uploader = backgroundScope.uploader(listOf(ExportedPart(ExportedPartRole.Primary, file("$id.jpg", bytes), "image/jpeg", false)), facts = LibraryFacts(favorite = favorite))
+
+            assertEquals(HandOffResult.Queued, uploader.handOff(row, uniqueId))
+        }
+
+        assertTrue(heartRows().isEmpty())
+    }
+
+    @Test
+    fun aFavouriteThatChangedBeforeItsUploadGetsNoHeart() = runTest {
+        val (row, uniqueId) = rowFor("a", BackupMediaType.Image, jpeg(400, 300))
+        val uploader = backgroundScope.uploader(
+            listOf(ExportedPart(ExportedPartRole.Primary, file("p.jpg", jpeg(401, 300)), "image/jpeg", false)),
+            photoQuality = MediaQuality.STANDARD,
+            facts = LibraryFacts(favorite = true),
+        )
+
+        assertEquals(HandOffResult.ChangedUnderUs, uploader.handOff(row, uniqueId))
+
+        assertTrue(heartRows().isEmpty())
+    }
+
+    @Test
+    fun aFavouriteHandedOffTwiceQueuesOneHeart() = runTest {
+        val bytes = jpeg(640, 480)
+        val (row, uniqueId) = rowFor("a", BackupMediaType.Image, bytes)
+        val uploader = backgroundScope.uploader(listOf(ExportedPart(ExportedPartRole.Primary, file("p.jpg", bytes), "image/jpeg", false)), facts = LibraryFacts(favorite = true))
+
+        uploader.handOff(row, uniqueId)
+        uploader.handOff(row, uniqueId)
+
+        assertEquals(1, heartRows().size)
+        queuedRequest(uniqueId).second.payloads.forEach { File(it.filePath).delete() }
     }
 
     @Test
