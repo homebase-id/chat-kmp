@@ -32,6 +32,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
+import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.ui.screens.feed.PostDetailBody
 import id.homebase.core.ui.screens.feed.PostDetailEvent
 import id.homebase.core.ui.screens.feed.displayNameFor
@@ -44,6 +45,7 @@ import id.homebase.resources.MR
 import id.homebase.resources.close
 import id.homebase.resources.feed_comment_action_failed
 import id.homebase.resources.feed_comments_dialog_title
+import id.homebase.resources.feed_comments_title
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -54,19 +56,19 @@ internal fun CommentsDialog(
     channels: Map<String, ChannelDefinition>,
     listState: LazyListState,
     threadState: CommentThreadState,
+    snackbarHostState: SnackbarHostState,
     onDismiss: () -> Unit,
     onAuthorClick: (OdinId) -> Unit,
     onMediaClick: (post: FeedPostItem, index: Int, title: String) -> Unit,
     onOpenArticle: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
     val composerFocus = remember { ComposerFocusRequest() }
 
     FeedDialog(
-        title = uiState.post?.let {
-            stringResource(MR.string.feed_comments_dialog_title, uiState.displayNameFor(it.originalAuthor ?: it.senderOdinId))
-        }.orEmpty(),
+        title = uiState.post?.authorOdinId
+            ?.let { stringResource(MR.string.feed_comments_dialog_title, uiState.displayNameFor(it)) }
+            ?: stringResource(MR.string.feed_comments_title),
         onDismiss = onDismiss,
     ) {
         SnackbarAboveInput(snackbarHostState) {

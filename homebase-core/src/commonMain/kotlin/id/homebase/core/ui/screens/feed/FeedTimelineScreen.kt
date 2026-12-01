@@ -191,7 +191,10 @@ fun FeedTimelineScreen(
     val commentsViewModel: PostDetailViewModel? = lastCommentsPostId?.let { pid ->
         koinViewModel(key = "feed-comments-$pid") { parametersOf(pid) }
     }
-    commentsViewModel?.uiState?.collectAsStateWithLifecycle()
+    // Keeps the thread live behind the photo viewer; closed comments let it stop, so a reopen refreshes.
+    if (commentsPostId != null) commentsViewModel?.uiState?.collectAsStateWithLifecycle()
+    // The dialog's, held here so an error raised while a photo hides the dialog shows when it returns.
+    val commentsSnackbar = remember(lastCommentsPostId) { SnackbarHostState() }
     val commentFailedMessage = stringResource(MR.string.feed_comment_action_failed)
     LaunchedEffect(commentsViewModel) {
         commentsViewModel?.events?.collect { event ->
@@ -199,9 +202,8 @@ fun FeedTimelineScreen(
             // Shown from a separate scope so a lingering snackbar can't stall the collector.
             if (event is PostDetailEvent.PostGone) commentsPostId = null
             if (event is PostDetailEvent.ShowSnackbar && (commentsPostId == null || overlay != null)) {
-                scope.launch {
-                    snackbarHostState.showSnackbar(event.message ?: commentFailedMessage)
-                }
+                val host = if (commentsPostId == null) snackbarHostState else commentsSnackbar
+                scope.launch { host.showSnackbar(event.message ?: commentFailedMessage) }
             }
         }
     }
@@ -342,6 +344,7 @@ fun FeedTimelineScreen(
                     channels = channels,
                     listState = commentsListState,
                     threadState = commentsThreadState,
+                    snackbarHostState = commentsSnackbar,
                     onDismiss = { commentsPostId = null },
                     onAuthorClick = onAuthorClick,
                     onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it } },
