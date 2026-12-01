@@ -48,6 +48,13 @@ interface FileSystemHandler {
     fun openPreparedUrl(prepared: Any?, url: String, onError: (Throwable) -> Unit = { OpenUrlFailures.report() }) =
         openUrl(url, onError)
 
+    /**
+     * Like [openPreparedUrl], but with no prepared window the page opens in [InAppBrowser]. [onError]
+     * runs whenever nothing opens, on every platform.
+     */
+    fun openPreparedUrlInApp(prepared: Any?, url: String, onError: (Throwable) -> Unit = { OpenUrlFailures.report() }) =
+        InAppBrowser.open(url, onError)
+
     /** Closes a window opened by [prepareOpenUrl] without navigating it (e.g. the fetch failed). */
     fun closePreparedUrl(prepared: Any?) {}
 

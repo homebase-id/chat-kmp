@@ -18,6 +18,7 @@ import id.homebase.api.client.notifications.SchedulePushNotificationRequest
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UpdateLocalAppdataContentOutboxRequest
 import id.homebase.api.client.drives.upload.UpdateLocalMetadataTagsOutboxRequest
+import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.client.drives.upload.hlsScratchDir
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.drives.upload.cleanupHlsScratch
@@ -65,6 +66,7 @@ private fun uploadTypeName(t: Long): String = when (t) {
     DriveOutboxUploader.DeleteFilesByGroupId -> "DeleteFilesByGroupId"
     DriveOutboxUploader.SetReactions -> "SetReactions"
     DriveOutboxUploader.TransformKeyHeaders -> "TransformKeyHeaders"
+    DriveOutboxUploader.TagUntouchedFile -> "TagUntouchedFile"
     else -> "Unknown"
 }
 
@@ -711,7 +713,7 @@ class OutboxSync(
          *  Shown in Message Info as "Attempt N of MAX_ATTEMPTS". */
         public const val MAX_ATTEMPTS: Int = 20
 
-        private val SILENT_UPLOAD_TYPES = setOf(DriveOutboxUploader.TransformKeyHeaders)
+        private val SILENT_UPLOAD_TYPES = setOf(DriveOutboxUploader.TransformKeyHeaders, DriveOutboxUploader.TagUntouchedFile)
 
         // When a 507 carries no Retry-After; the server sends an hour
         private const val STORAGE_FULL_RETRY_SECONDS = 3600L
@@ -725,6 +727,12 @@ class OutboxSync(
 
         internal fun localAppDataFollowUpKey(fileId: Uuid): Uuid = fileId.toLongs { msb, lsb ->
             Uuid.fromLongs(msb, lsb xor LOCAL_APP_DATA_FOLLOW_UP_MASK)
+        }
+
+        private const val TAG_UNTOUCHED_FILE_MASK = 0x544147554E544348L
+
+        internal fun tagUntouchedFileKey(uniqueId: Uuid): Uuid = uniqueId.toLongs { msb, lsb ->
+            Uuid.fromLongs(msb, lsb xor TAG_UNTOUCHED_FILE_MASK)
         }
     }
 
@@ -994,6 +1002,19 @@ class OutboxSync(
         }
         return kickIfEnqueued(result, sendNow)
     }
+
+    /** Waits on the file's own row; one per file, so queued again it's AlreadyQueued. */
+    public suspend fun tryEnqueue(request: TagUntouchedFileOutboxRequest, priority: Long, sendNow: Boolean): EnqueueResult = kickIfEnqueued(
+        tryEnqueue(
+            driveId = request.driveId,
+            uniqueId = tagUntouchedFileKey(request.uniqueId),
+            dependencyUniqueId = request.uniqueId,
+            priority = priority,
+            uploadType = DriveOutboxUploader.TagUntouchedFile,
+            json = OutboxSerializer.serialize(request)
+        ),
+        sendNow,
+    )
 
     public suspend fun tryEnqueue(
         request: ToggleReactionOutboxRequest,

@@ -18,7 +18,7 @@ import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.FeedTimelineService
 import id.homebase.core.feed.services.PostOwnReactionResolver
 import id.homebase.core.feed.services.PostReactionService
-import id.homebase.core.feed.services.ReportingUrlProvider
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.feed.services.isAuthoredBy
@@ -310,7 +310,7 @@ class FeedTimelineViewModel(
         viewModelScope.launch {
             val url = reportingUrlProvider.reportUrlFor(author)
             _events.tryEmit(
-                if (url != null) FeedTimelineEvent.OpenUrl(url) else FeedTimelineEvent.ShowSnackbar(MR.string.feed_open_link_failed),
+                if (url != null) FeedTimelineEvent.OpenReport(url) else FeedTimelineEvent.ShowSnackbar(MR.string.feed_open_link_failed),
             )
         }
     }
@@ -320,6 +320,5 @@ sealed interface FeedTimelineEvent {
     data class NavigateToDetail(val postId: Uuid) : FeedTimelineEvent
     data class ShowSnackbar(val messageKey: StringResource) : FeedTimelineEvent
 
-    /** Hand off to the browser — abuse reporting lives on the author's host, not in-app. */
-    data class OpenUrl(val url: String) : FeedTimelineEvent
+    data class OpenReport(val url: String) : FeedTimelineEvent
 }

@@ -207,7 +207,8 @@ public class DriveFileHttpProvider(
 
         val path =
             if (options.chunkStart != null)
-                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength ?: ""}"
+                // The route's length isn't optional; 0 is the server's "to the end".
+                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength ?: 0}"
             else
                 "/drives/$driveId/files/$fileId/payload/$key"
 
@@ -413,11 +414,12 @@ public class DriveFileHttpProvider(
         perFileBatch(driveId, "update-archival-status-batch", files.size, OdinSystemSerializer.serialize(FileVersionTagBatch(files, status)))
 
     /**
-     * Adds [add] and removes [remove] in each of [fileIds]' local tags, on top of whatever tags each holds: no version
-     * is checked, and a file already as asked counts as done.
+     * Adds [add] and removes [remove] in each of [fileIds]' local tags, on top of whatever tags each holds, and a file
+     * already as asked counts as done. With [localVersionTag] each file changes only at that local version ([Uuid.NIL]:
+     * its local data was never written), else its answer is versionTagMismatch.
      */
-    suspend fun updateLocalTags(driveId: Uuid, fileIds: List<Uuid>, add: List<Uuid>, remove: List<Uuid>): PerFileBatchResult =
-        perFileBatch(driveId, "update-local-tags-batch", fileIds.size, OdinSystemSerializer.serialize(LocalTagsBatch(add, remove, fileIds.map(::LocalTagsFile))))
+    suspend fun updateLocalTags(driveId: Uuid, fileIds: List<Uuid>, add: List<Uuid>, remove: List<Uuid>, localVersionTag: Uuid? = null): PerFileBatchResult =
+        perFileBatch(driveId, "update-local-tags-batch", fileIds.size, OdinSystemSerializer.serialize(LocalTagsBatch(add, remove, fileIds.map { LocalTagsFile(it, localVersionTag) })))
 
     /** One answer per file, in order; one file's answer never stops the others. At most [FILE_BATCH] per call. */
     private suspend fun perFileBatch(driveId: Uuid, endpoint: String, files: Int, jsonBody: String): PerFileBatchResult {
@@ -521,92 +523,34 @@ public class DriveFileHttpProvider(
     }
 
 
-    /** Decrypts chunked bytes with offset handling. */
+    /** Decrypts the response to a [range] request: the [chunkLength] bytes (or all) from the byte the caller asked for. */
     suspend fun decryptChunkedBytes(
         headers: Headers,
         responseBytes: ByteArray,
         keyHeader: KeyHeader,
-        startOffset: Int,
-        chunkStart: Int
+        range: RangeHeaderResult,
+        chunkLength: Long?,
     ): ByteArray {
-
         val payloadEncrypted =
             headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
+        if (!payloadEncrypted) return responseBytes.sliceFrom(range.startOffset, chunkLength)
 
-        if (payloadEncrypted) {
-
-            val key = keyHeader.aesKey
-
-            val (iv, cipher) = run {
-                val padding = ByteArray(16) { 16 }
-
-                val encryptedPadding =
-                    AesCbc.encrypt(
-                        padding,
-                        key,
-                        iv = responseBytes.copyOfRange(
-                            responseBytes.size - 16,
-                            responseBytes.size
-                        )
-                    ).copyOfRange(0, 16)
-
-                if (chunkStart == 0) {
-                    // First block
-                    Pair(
-                        keyHeader.iv,
-                        mergeByteArrays(
-                            listOf(responseBytes, encryptedPadding)
-                        )
-                    )
-                } else {
-                    // Middle blocks
-                    Pair(
-                        responseBytes.copyOfRange(0, 16),
-                        mergeByteArrays(
-                            listOf(
-                                responseBytes.copyOfRange(16, responseBytes.size),
-                                encryptedPadding
-                            )
-                        )
-                    )
-                }
-            }
-
-            val decryptedBytes = AesCbc.decrypt(cipher, key, iv)
-
-            // Match TS behavior:
-            // decryptedBytes.slice(startOffset ? startOffset - 16 : 0)
-            val sliceStart =
-                if (startOffset > 0) maxOf(startOffset - 16, 0) else 0
-
-            return decryptedBytes.copyOfRange(sliceStart, decryptedBytes.size)
-
-        } else {
-            // Not encrypted → return raw bytes with offset
-            return responseBytes.copyOfRange(startOffset, responseBytes.size)
-        }
+        require(responseBytes.size >= 16) { "An encrypted range holds at least one block" }
+        // A range from 0 has the file's IV; any later one starts with the block before the bytes asked for.
+        val ivInResponse = requireNotNull(range.updatedChunkStart) { "Not a range request" } > 0
+        val iv = if (ivInResponse) responseBytes.copyOfRange(0, 16) else keyHeader.iv
+        val blocks = if (ivInResponse) responseBytes.copyOfRange(16, responseBytes.size) else responseBytes
+        // The cache keeps no Content-Range, so the end shows as an open range or one the server cut short.
+        val endPayload = range.requestedLength.let { it == null || responseBytes.size < it }
+        val plain = AesCbc.decryptBlocks(blocks, keyHeader.aesKey, iv, endPayload)
+        return plain.sliceFrom(range.startOffset - if (ivInResponse) 16 else 0, chunkLength)
     }
 
-
-    fun mergeByteArrays(chunks: List<ByteArray>): ByteArray {
-        var size = 0
-        for (chunk in chunks) {
-            size += chunk.size
-        }
-
-        val merged = ByteArray(size)
-        var offset = 0
-
-        for (chunk in chunks) {
-            chunk.copyInto(
-                destination = merged,
-                destinationOffset = offset
-            )
-            offset += chunk.size
-        }
-
-        return merged
+    private fun ByteArray.sliceFrom(from: Int, length: Long?): ByteArray {
+        val start = minOf(from, size)
+        return copyOfRange(start, length?.let { (start + it).coerceIn(start.toLong(), size.toLong()).toInt() } ?: size)
     }
+
 
     private suspend fun decryptUsingKeyHeader(
         encryptedBytes: ByteArray,

@@ -86,12 +86,15 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  * - [albums] lists what can be chosen beside the camera roll. Android 10+: folders outside `DCIM/`, which the camera
  *   roll is; Android 9 has no folder paths, so the camera roll is the `Camera` folder and the rest of `DCIM/` is listed.
  *   iOS: the user's albums, leaving out iCloud shared albums (reduced copies, often of other people's photos).
+ * - An asset another app is still writing is left out where the platform marks it (Android 10+'s pending rows).
+ *   Android 9 has no such mark, so it lists the asset as soon as MediaStore does.
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no
  *   location or metadata removed. An asset that no longer exists throws
  *   [AssetPermanentlyUnavailableException]. A Live Photo returns the still first, then the video.
  * - [export] also returns the library's [LibraryFacts], null or empty where the platform has no such fact: the
  *   folder is Android's; [PhotoKinds] are iOS's media subtypes and burst, and on Android a screenshot is an image
- *   in the `Screenshots` folder; the favourite mark is iOS's and Android 11's.
+ *   in the `Screenshots` folder; the favourite mark is iOS's and Android 11's. A photo marked favourite gets the
+ *   gallery's heart at its first backup only: a mark set later changes no `modifiedAtMs`, so it isn't sent again.
  * - Under [NoCloudDownloads], [export] doesn't download: an asset it can't read from the device throws
  *   [AssetNotOnDeviceException]. A platform that never downloads has nothing to do for this.
  */

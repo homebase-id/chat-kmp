@@ -157,8 +157,8 @@ fun FeedTimelineScreen(
                     uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
                     onNavigateToDetail(event.postId)
                 }
-                is FeedTimelineEvent.OpenUrl -> {
-                    uriHandler.openPreparedUrl(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
+                is FeedTimelineEvent.OpenReport -> {
+                    uriHandler.openPreparedUrlInApp(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
                     preparedUrl = null
                 }
                 is FeedTimelineEvent.ShowSnackbar -> {

@@ -1,6 +1,7 @@
 package id.homebase.photobase.ui
 
 import id.homebase.api.image.MediaQuality
+import id.homebase.api.image.SendQuality
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.homebase.photobase.backup.BackupSettings
@@ -9,8 +10,11 @@ import id.homebase.photobase.backup.BatteryGuidance
 import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.PhotoBackupController
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -21,6 +25,7 @@ data class BackupSettingsUiState(
     val albums: List<DeviceAlbum> = emptyList(),
     val cameraCoversAllAlbums: Boolean = false,
     val batteryGuidance: BatteryGuidance? = null,
+    val confirmQuality: SendQuality? = null,
 )
 
 sealed interface BackupSettingsUiAction {
@@ -33,6 +38,9 @@ sealed interface BackupSettingsUiAction {
     data class SetAlbums(val albumIds: Set<String>) : BackupSettingsUiAction
     data class SetPhotoQuality(val quality: MediaQuality) : BackupSettingsUiAction
     data class SetVideoQuality(val quality: MediaQuality) : BackupSettingsUiAction
+    data class ConfirmQuality(val photo: MediaQuality, val video: MediaQuality) : BackupSettingsUiAction
+    data class ChooseQuality(val quality: SendQuality) : BackupSettingsUiAction
+    data object CancelQuality : BackupSettingsUiAction
     data object LoadAlbums : BackupSettingsUiAction
     data object BackUpNow : BackupSettingsUiAction
     data object RecheckDriveAndBackUp : BackupSettingsUiAction
@@ -49,6 +57,9 @@ class BackupSettingsViewModel(
     )
     val uiState: StateFlow<BackupSettingsUiState> = _uiState.asStateFlow()
 
+    private val _photoLocationRequests = Channel<Unit>(Channel.CONFLATED)
+    val photoLocationRequests: Flow<Unit> = _photoLocationRequests.receiveAsFlow()
+
     init {
         viewModelScope.launch {
             controller.settings.collect { settings -> _uiState.update { it.copy(settings = settings) } }
@@ -63,7 +74,22 @@ class BackupSettingsViewModel(
 
     fun onAction(action: BackupSettingsUiAction) {
         when (action) {
-            is BackupSettingsUiAction.SetEnabled -> controller.update { it.copy(enabled = action.enabled) }
+            is BackupSettingsUiAction.SetEnabled -> {
+                val settings = controller.settings.value
+                when {
+                    !action.enabled -> controller.update(reason = "the backup switch") { it.copy(enabled = false) }
+                    else -> _uiState.update { it.copy(confirmQuality = SendQuality(settings.photoQuality, settings.videoQuality)) }
+                }
+            }
+            // One write: a run must never start with the qualities from before.
+            is BackupSettingsUiAction.ConfirmQuality -> if (_uiState.value.confirmQuality != null) {
+                _uiState.update { it.copy(confirmQuality = null) }
+                turnOn { it.copy(photoQuality = action.photo, videoQuality = action.video, enabled = true) }
+            }
+            is BackupSettingsUiAction.ChooseQuality -> _uiState.update { state ->
+                state.copy(confirmQuality = state.confirmQuality?.let { action.quality })
+            }
+            BackupSettingsUiAction.CancelQuality -> _uiState.update { it.copy(confirmQuality = null) }
             is BackupSettingsUiAction.SetWifiOnly -> controller.update { it.copy(wifiOnly = action.wifiOnly) }
             is BackupSettingsUiAction.SetVideosOnCellular -> controller.update { it.copy(videosOnCellular = action.allowed) }
             is BackupSettingsUiAction.SetChargingOnly -> controller.update { it.copy(chargingOnly = action.chargingOnly) }
@@ -81,10 +107,12 @@ class BackupSettingsViewModel(
             BackupSettingsUiAction.BackUpNow -> controller.backUpNow()
             BackupSettingsUiAction.RecheckDriveAndBackUp -> controller.recheckDriveAndBackUp()
             BackupSettingsUiAction.RetryFailures -> controller.retryFailures()
-            BackupSettingsUiAction.PermissionChanged -> {
-                controller.onAppForeground()
-                controller.refreshStatus()
-            }
+            BackupSettingsUiAction.PermissionChanged -> controller.onPermissionChanged()
         }
+    }
+
+    private fun turnOn(transform: (BackupSettings) -> BackupSettings) {
+        controller.update(reason = "the backup switch", transform = transform)
+        if (_uiState.value.status.photoLocationsWithheld) _photoLocationRequests.trySend(Unit)
     }
 }

@@ -2,6 +2,7 @@ package id.homebase.api.client.drives.files
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
+import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.ServerException
 import id.homebase.api.client.isExistingFileWithUniqueId
@@ -15,6 +16,7 @@ import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.upload.CreateFileResult
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.drives.upload.PayloadUploadReceipt
+import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.LocalAppData
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
@@ -52,6 +54,7 @@ class DriveOutboxUploader(
     private val databaseManager: DatabaseManager,
     private val credentialsManager: CredentialsManager,
     private val peerUploadProvider: PeerDriveUploadProvider,
+    private val fileHttpProvider: DriveFileHttpProvider,
 ) : OutboxUploader {
 
     override suspend fun upload(
@@ -71,6 +74,7 @@ class DriveOutboxUploader(
                 SetReactions -> setReactions(outboxRecord)
                 DeleteFilesByGroupId -> deleteFilesByGroupId(outboxRecord)
                 TransformKeyHeaders -> transformKeyHeaders(outboxRecord)
+                TagUntouchedFile -> tagUntouchedFile(outboxRecord)
             }
         } catch (e: ClientException) {
             // Always rethrow — never swallow a terminal error by returning
@@ -511,6 +515,19 @@ class DriveOutboxUploader(
         }
     }
 
+    // The file can still be on its way by a route of its own (an iOS background upload), so not there yet is retried.
+    private suspend fun tagUntouchedFile(outboxRecord: Outbox) {
+        val request = OutboxSerializer.decode<TagUntouchedFileOutboxRequest>(outboxRecord)
+        val file = fileProvider.getFileHeaderByUid(request.driveId, request.uniqueId) ?: throw FileNotThereYetException(request.uniqueId)
+        val answer = fileHttpProvider.updateLocalTags(request.driveId, listOf(file.fileId), add = request.tags, remove = emptyList(), localVersionTag = Uuid.NIL)
+            .results.single()
+        when (answer.errorCode) {
+            null, OdinClientErrorCode.FileNotFound -> Unit
+            OdinClientErrorCode.VersionTagMismatch -> Logger.i(tag = TAG) { "tagUntouchedFile: ${request.uniqueId}'s local data was written already, left as it is" }
+            else -> throw IllegalStateException("tagUntouchedFile: ${request.uniqueId} refused: ${answer.errorCode}")
+        }
+    }
+
     private suspend fun toggleReaction(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<ToggleReactionOutboxRequest>(outboxRecord)
         reactionProvider.toggleReaction(
@@ -603,6 +620,7 @@ class DriveOutboxUploader(
         const val SetReactions = 12L
         const val TransformKeyHeaders = 13L
         const val UploadNewFileOverPeer = 14L
+        const val TagUntouchedFile = 15L
     }
 }
 
@@ -612,6 +630,8 @@ internal fun keyHeaderTransformFailure(e: Exception): Exception = when {
     e is ServerException && e.status in 500..599 && e.status !in 502..504 -> KeyHeaderTransformRefused(e)
     else -> e
 }
+
+class FileNotThereYetException(uniqueId: Uuid) : Exception("no file with uniqueId $uniqueId yet")
 
 /** A key header transform the server refused: never retried, another device converts the files later. */
 class KeyHeaderTransformRefused(cause: Throwable) : Exception("key header transform refused: ${cause.message}", cause)

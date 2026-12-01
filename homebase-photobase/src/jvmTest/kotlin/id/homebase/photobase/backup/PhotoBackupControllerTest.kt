@@ -7,9 +7,7 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.notifications.ScheduledPushNotificationProvider
-import id.homebase.api.sync.database.Outbox
 import id.homebase.api.sync.database.OutboxSync
-import id.homebase.api.sync.database.OutboxUploader
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.PhotobaseConfigFile
 import id.homebase.photobase.PhotobaseRecord
@@ -21,13 +19,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,43 +46,6 @@ class PhotoBackupControllerTest {
 
     @AfterTest
     fun close() = db.close()
-
-    private class RecordingTriggers : BackupTriggers {
-        var otherPushes = false
-        override val usesOtherPushes: Boolean get() = otherPushes
-
-        val armed = mutableListOf<BackupSettings>()
-        val wakes = mutableListOf<Duration>()
-        var takesUserRuns = true
-        var userRuns = 0
-        var rescans = false
-        var continuations = 0
-
-        override fun continueSoon(settings: BackupSettings) {
-            continuations++
-        }
-
-        override val rescansAfterBackgroundWake: Boolean get() = rescans
-
-        override fun rearm(settings: BackupSettings) {
-            armed += settings
-        }
-
-        override suspend fun onWake(remaining: Duration, run: suspend (BackupRunRequest) -> Unit) {
-            wakes += remaining
-        }
-
-        override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
-            userRuns++
-            return takesUserRuns
-        }
-
-        override fun batteryGuidance(): BatteryGuidance? = null
-    }
-
-    private object Offline : OutboxUploader {
-        override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) = error("offline")
-    }
 
     private val configUploads = mutableListOf<UploadFileRequest>()
     private var configSaveFailure: Exception? = null
@@ -119,7 +81,7 @@ class PhotoBackupControllerTest {
                 }),
                 credentials,
             ),
-            OutboxSync(db, Offline, eventBus, backgroundScope).also { it.setOnline(false) },
+            OutboxSync(db, OfflineUploader, eventBus, backgroundScope).also { it.setOnline(false) },
         ) { 1_000 }
         val configFile = PhotobaseConfigFile(
             PhotobaseRecord(
@@ -232,6 +194,35 @@ class PhotoBackupControllerTest {
         controller.onAppForeground(runAfter = 10.seconds)
         runCurrent()
         assertTrue(scans() > afterFirst, "coming back later doesn't wait")
+    }
+
+    @Test
+    fun aPermissionAnswerRunsBackupOnlyWhileTheAppIsInTheForeground() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            controller.onAppForeground()
+            runCurrent()
+            advanceTimeBy(10.seconds)
+            runCurrent()
+            val scans = { source.checkpointsSeen.size }
+
+            val inForeground = scans()
+            controller.onPermissionChanged()
+            runCurrent()
+            assertTrue(scans() > inForeground, "a grant in the foreground runs the backup it was paused for")
+
+            advanceTimeBy(10.seconds)
+            runCurrent()
+            controller.onAppBackground()
+            val inBackground = scans()
+            controller.onPermissionChanged()
+            runCurrent()
+            assertEquals(inBackground, scans(), "an answer after leaving the app must not start a foreground run")
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

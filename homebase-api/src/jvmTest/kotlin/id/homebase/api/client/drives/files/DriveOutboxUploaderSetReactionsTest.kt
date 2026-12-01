@@ -100,6 +100,7 @@ class DriveOutboxUploaderSetReactionsTest {
             databaseManager = dbm,
             credentialsManager = credentialsManager,
             peerUploadProvider = PeerDriveUploadProvider(httpClient, credentialsManager, fileOps),
+            fileHttpProvider = DriveFileHttpProvider(httpClient, credentialsManager),
         )
     }
 

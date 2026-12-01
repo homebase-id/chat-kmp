@@ -19,7 +19,7 @@ import id.homebase.core.feed.services.PostCommentsService
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.FeedPermissionService
 import id.homebase.core.feed.services.PostReactionService
-import id.homebase.core.feed.services.ReportingUrlProvider
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.feed.services.isAuthoredBy
@@ -385,7 +385,7 @@ class PostDetailViewModel(
         val author = uiState.value.post?.authorOdinId ?: return
         viewModelScope.launch {
             val url = reportingUrlProvider.reportUrlFor(author)
-            _events.tryEmit(if (url != null) PostDetailEvent.OpenUrl(url) else PostDetailEvent.OpenUrlFailed)
+            _events.tryEmit(if (url != null) PostDetailEvent.OpenReport(url) else PostDetailEvent.OpenReportFailed)
         }
     }
 }
@@ -413,7 +413,6 @@ sealed interface PostDetailEvent {
     data class ShowSnackbar(val message: String?) : PostDetailEvent
     data class NavigateToAuthor(val odinId: OdinId) : PostDetailEvent
 
-    /** Hand off to the browser — abuse reporting lives on the author's host, not in-app. */
-    data class OpenUrl(val url: String) : PostDetailEvent
-    data object OpenUrlFailed : PostDetailEvent
+    data class OpenReport(val url: String) : PostDetailEvent
+    data object OpenReportFailed : PostDetailEvent
 }

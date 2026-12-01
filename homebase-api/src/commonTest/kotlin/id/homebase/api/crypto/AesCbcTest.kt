@@ -3,6 +3,7 @@ package id.homebase.api.crypto
 
 import id.homebase.api.common.SecureByteArray
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
@@ -178,6 +179,36 @@ class AesCbcTest {
             // browsers' Web Crypto surfaces its OperationError as kotlin.Throwable,
             // not kotlin.Exception, in wasmJs.
         }
+    }
+
+    @Test
+    fun aWrongKeyWhosePaddingOnlyEndsLikeAFullBlockIsRefused() = runTest {
+        // Under this wrong key the last block ends in 0x10 but its other 15 bytes don't.
+        val ciphertext = "9bb5f601884fcd6f6e29b23f82cca77aed83e78428f8510691163c71b04ed6f373f71242800250cc3280809060a0b37d".hexToByteArray()
+        val iv = ByteArray(16) { (16 + it).toByte() }
+
+        val plaintext = ByteArray(32) { (32 + it).toByte() }
+        val rightKey = ByteArray(16) { it.toByte() }
+        val wrongKey = "1ee0ebf56fabd2a106c4c165c3d74781".hexToByteArray()
+
+        assertContentEquals(plaintext, AesCbc.decrypt(ciphertext, rightKey, iv))
+        assertFails { AesCbc.decrypt(ciphertext, wrongKey, iv) }
+        assertContentEquals(plaintext, AesCbc.streamDecryptWithCbc(flowOf(ciphertext), rightKey, iv).toList().reduce(ByteArray::plus))
+        assertFails { AesCbc.streamDecryptWithCbc(flowOf(ciphertext), wrongKey, iv).toList() }
+    }
+
+    @Test
+    fun aRangeOfBlocksDecryptsFromTheBlockBeforeItAndOnlyTheLastLosesItsPadding() = runTest {
+        val key = ByteArrayUtil.getRndByteArray(16)
+        val iv = ByteArrayUtil.getRndByteArray(16)
+        val plaintext = ByteArrayUtil.getRndByteArray(64)
+        val ciphertext = AesCbc.encrypt(plaintext, key, iv)
+        fun range(from: Int, to: Int) = ciphertext.copyOfRange(from, to)
+
+        assertContentEquals(plaintext.copyOfRange(0, 32), AesCbc.decryptBlocks(range(0, 32), SecureByteArray(key), iv, endPayload = false))
+        assertContentEquals(plaintext.copyOfRange(16, 48), AesCbc.decryptBlocks(range(16, 48), SecureByteArray(key), range(0, 16), endPayload = false))
+        assertContentEquals(ByteArray(16) { 16 }, AesCbc.decryptBlocks(range(64, 80), SecureByteArray(key), range(48, 64), endPayload = false))
+        assertContentEquals(plaintext.copyOfRange(32, 64), AesCbc.decryptBlocks(range(32, 80), SecureByteArray(key), range(16, 32), endPayload = true))
     }
 
     // ========================================================================
