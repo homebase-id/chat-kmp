@@ -1,6 +1,7 @@
 package id.homebase.chat.widget
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -48,6 +49,7 @@ internal fun GifPasteSheet(
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            Spacer(Modifier.height(16.dp))
             AsyncImage(
                 model = bytes,
                 imageLoader = imageLoader,
@@ -57,9 +59,9 @@ internal fun GifPasteSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .height(200.dp)
-                    .padding(vertical = 16.dp),
+                    .height(168.dp),
             )
+            Spacer(Modifier.height(16.dp))
             StickerOptionRow(
                 icon = HomebaseIcons.StickerOutlined,
                 label = stringResource(MR.string.chat_gif_paste_as_sticker),
