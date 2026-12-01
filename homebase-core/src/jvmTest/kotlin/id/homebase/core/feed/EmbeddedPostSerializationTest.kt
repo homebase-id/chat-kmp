@@ -121,12 +121,8 @@ class EmbeddedPostSerializationTest {
         """.trimIndent()
 
         val embedded = assertNotNull(OdinSystemSerializer.deserialize<PostContent>(wire).embeddedPost)
-        val reencoded = OdinSystemSerializer.json.encodeToJsonElement(EmbeddedPost.serializer(), embedded).jsonObject
 
-        assertEquals(
-            "A tour of the server that lets an assistant read and write your notes.",
-            reencoded["abstract"]?.jsonPrimitive?.content,
-        )
+        assertEquals("A tour of the server that lets an assistant read and write your notes.", embedded.abstract)
     }
 
     @Test

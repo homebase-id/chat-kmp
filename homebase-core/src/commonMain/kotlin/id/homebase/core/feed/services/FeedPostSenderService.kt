@@ -16,6 +16,7 @@ import id.homebase.api.crypto.Md5
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.OutboxSync
+import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.outbox.MutationOutcome
@@ -67,7 +68,10 @@ class FeedPostSenderService(
         ) { index, _ -> FeedProtocol.mediaPayloadKey(index) }
 
         val cappedEmbed = embeddedPost?.let { ep ->
-            ep.copy(payloads = ep.payloads?.take(FeedProtocol.MaxEmbeddedPayloads))
+            ep.copy(
+                payloads = ep.payloads?.take(FeedProtocol.MaxEmbeddedPayloads),
+                abstract = ep.abstract?.truncateToCodePoints(FeedProtocol.MaxEmbeddedAbstractCodePoints),
+            )
         }
 
         val (descriptor, overflowText) = buildDescriptor(

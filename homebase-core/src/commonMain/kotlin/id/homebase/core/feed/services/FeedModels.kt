@@ -15,7 +15,6 @@ import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.util.truncateToCodePoints
 import kotlin.uuid.Uuid
 
 // Envelope identity ([senderOdinId], [originalAuthor], [createdMs]) comes from the HomebaseFile, never the
@@ -266,8 +265,6 @@ fun FeedPostItem.mediaSource(): PostMediaSource {
     }
 }
 
-private const val EmbeddedAbstractMaxCodePoints = 400
-
 fun FeedPostItem.toEmbeddedPostJson(): String {
     val author = authorOdinId
     val thumbJson = previewThumbnail?.let {
@@ -285,8 +282,7 @@ fun FeedPostItem.toEmbeddedPostJson(): String {
         userDate = userDateMs.takeIf { it > 0L },
         payloads = payloads.take(FeedProtocol.MaxEmbeddedPayloads).ifEmpty { null },
         previewThumbnail = thumbJson,
-        // Web caps the abstract it shows at 400 characters; more would only eat the 7 KB header.
-        abstract = articleSummary?.truncateToCodePoints(EmbeddedAbstractMaxCodePoints),
+        abstract = articleSummary,
     )
     return OdinSystemSerializer.json.encodeToString(EmbeddedPost.serializer(), embedded)
 }

@@ -23,6 +23,7 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.Outbox
+import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostContent
@@ -202,6 +203,16 @@ class FeedPostSenderServiceTest {
         assertTrue(request.payloads.any { it.key == FeedProtocol.FullTextPayloadKey })
         val content = OdinSystemSerializer.deserialize<PostContent>(request.metadata.appData.content!!)
         assertEquals("", content.caption)
+    }
+
+    @Test
+    fun createPost_repostedArticle_capsItsAbstract() = runFeedTest {
+        val embed = EmbeddedPost(type = PostType.Article, caption = "Long read", abstract = "y".repeat(1_000))
+        val result = sender().createPost(channelDrive, "", emptyList(), postAcl(PostAudience.Public), embeddedPost = embed)
+        advanceUntilIdle()
+
+        val content = OdinSystemSerializer.deserialize<PostContent>(readRequest(result.uniqueId).metadata.appData.content!!)
+        assertEquals("y".repeat(FeedProtocol.MaxEmbeddedAbstractCodePoints), content.embeddedPost?.abstract)
     }
 
     @Test

@@ -69,6 +69,7 @@ import id.homebase.core.feed.services.EmbeddedPost
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -257,12 +258,9 @@ private fun ArticleCardBody(
             )
         }
         post.articleSummary?.let { summary ->
-            Text(
-                text = summary,
+            ArticleSummary(
+                summary = summary,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
             )
         }
@@ -439,16 +437,20 @@ internal fun QuotedPost(
 }
 
 @Composable
-private fun QuotedArticleSummary(summary: String) {
+private fun ArticleSummary(summary: String, style: TextStyle, modifier: Modifier = Modifier) {
     Text(
         text = summary,
-        style = MaterialTheme.typography.bodyMedium,
+        style = style,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(top = 4.dp),
+        modifier = modifier,
     )
 }
+
+@Composable
+private fun QuotedArticleSummary(summary: String) =
+    ArticleSummary(summary, MaterialTheme.typography.bodyMedium, Modifier.padding(top = 4.dp))
 
 // The quoted post's bytes live on the SOURCE author's drive — a third identity — so this reads over peer by
 // the embed's globalTransitId. Older/trimmed embeds carry no payload list at all.
