@@ -265,9 +265,9 @@ class FeedTimelineViewModel(
                         emoji = it.emoji,
                     )
                 }
+                if (_uiState.value.reactorsSheet != null) authorNames.resolveReactors(roster)
                 _uiState.update {
                     if (it.reactorsSheet != null) {
-                        authorNames.resolveReactors(roster)
                         it.copy(reactorsSheet = reactors, isReactorsLoading = false)
                     } else {
                         it
@@ -283,6 +283,7 @@ class FeedTimelineViewModel(
     }
 
     fun dismissReactors() {
+        authorNames.cancelReactors()
         _uiState.update {
             it.copy(
                 reactorsSheet = null,

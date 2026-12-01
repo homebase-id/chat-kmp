@@ -418,6 +418,7 @@ class PostDetailViewModel(
     }
 
     fun dismissReactors() {
+        authorNames.cancelReactors()
         _reactors.value = ReactorsState()
     }
 

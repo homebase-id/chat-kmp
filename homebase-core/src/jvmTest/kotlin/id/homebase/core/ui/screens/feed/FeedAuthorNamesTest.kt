@@ -90,6 +90,25 @@ class FeedAuthorNamesTest {
     }
 
     @Test
+    fun cancelledReactorLookupsAreAskedForAgain() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val calls = mutableListOf<OdinId>()
+        val names = FeedAuthorNames(this) { id -> calls += id; gate.await(); "Name of ${id.domainName}" }
+        val roster = (1..8).map { EmojiReaction(Uuid.random(), "❤️", OdinId("reactor$it.demo.rocks"), UnixTimeUtc(0)) }
+
+        names.resolveReactors(roster)
+        advanceUntilIdle()
+        names.cancelReactors()
+        advanceUntilIdle()
+        assertEquals(6, calls.size)
+
+        names.resolveReactors(roster)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(8, names.names.value.size)
+    }
+
+    @Test
     fun domainNamedContactDoesNotHideResolvedName() {
         val unsaved = ContactUiModel.fallbackFor(OdinId("michael.seifert.page"))
         val saved = ContactUiModel.fallbackFor(OdinId("sam.gamgee.demo.rocks")).copy(name = "Sam")
