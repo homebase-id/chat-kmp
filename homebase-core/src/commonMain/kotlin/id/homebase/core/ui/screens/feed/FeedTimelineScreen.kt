@@ -127,7 +127,6 @@ fun FeedTimelineScreen(
     // Kept past dismissal: posting a comment is fire-and-forget on a VM that outlives the sheet, so a rejection
     // can land with the sheet already gone and its own collector dead.
     var lastCommentsPostId by remember { mutableStateOf<Uuid?>(null) }
-    // Outside the media host, which drops its content while a photo is open, so the dialog comes back where it was.
     val commentsListState = remember(commentsPostId) { LazyListState() }
     val commentsThreadState = remember(commentsPostId) { CommentThreadState() }
     // Pre-opened popup for the report flow: opened synchronously in the click handler so Safari's
@@ -186,6 +185,26 @@ fun FeedTimelineScreen(
     }
 
     ExtendPermissionDialog(viewModel = viewModel.extendPermissionViewModel)
+
+    // Above the media host, which drops its content while a photo is open: the collector and the dialog's state
+    // must outlive that, and a rejection can land after the sheet is gone.
+    val commentsViewModel: PostDetailViewModel? = lastCommentsPostId?.let { pid ->
+        koinViewModel(key = "feed-comments-$pid") { parametersOf(pid) }
+    }
+    commentsViewModel?.uiState?.collectAsStateWithLifecycle()
+    val commentFailedMessage = stringResource(MR.string.feed_comment_action_failed)
+    LaunchedEffect(commentsViewModel) {
+        commentsViewModel?.events?.collect { event ->
+            // While the sheet or dialog is up it hosts its own snackbar; otherwise the Scaffold's is the only one.
+            // Shown from a separate scope so a lingering snackbar can't stall the collector.
+            if (event is PostDetailEvent.PostGone) commentsPostId = null
+            if (event is PostDetailEvent.ShowSnackbar && (commentsPostId == null || overlay != null)) {
+                scope.launch {
+                    snackbarHostState.showSnackbar(event.message ?: commentFailedMessage)
+                }
+            }
+        }
+    }
 
     FeedMediaFullScreenHost(overlay = overlay, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
         Scaffold(
@@ -314,48 +333,30 @@ fun FeedTimelineScreen(
             }
         }
 
-        lastCommentsPostId?.let { pid ->
-            // Resolved here, not inside the sheet, so the collector below outlives a dismissal.
-            val commentsViewModel: PostDetailViewModel =
-                koinViewModel(key = "feed-comments-$pid") { parametersOf(pid) }
-            val commentFailedMessage = stringResource(MR.string.feed_comment_action_failed)
-            LaunchedEffect(commentsViewModel) {
-                commentsViewModel.events.collect { event ->
-                    // While the sheet or dialog is up it hosts its own snackbar; once dismissed the Scaffold's is the only
-                    // host left. Shown from a separate scope so a lingering snackbar can't stall the collector.
-                    if (event is PostDetailEvent.PostGone) commentsPostId = null
-                    // The photo viewer drops the dialog along with its host.
-                    if (event is PostDetailEvent.ShowSnackbar && (commentsPostId == null || overlay != null)) {
-                        scope.launch {
-                            snackbarHostState.showSnackbar(event.message ?: commentFailedMessage)
-                        }
-                    }
-                }
-            }
-
-            if (commentsPostId != null) {
-                if (isExpandedLayout()) {
-                    CommentsDialog(
-                        viewModel = commentsViewModel,
-                        channels = channels,
-                        listState = commentsListState,
-                        threadState = commentsThreadState,
-                        onDismiss = { commentsPostId = null },
-                        onAuthorClick = onAuthorClick,
-                        onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it } },
-                        onOpenArticle = {
-                            commentsPostId = null
-                            viewModel.onPostClick(pid)
-                        },
-                    )
-                } else {
-                    CommentsModalSheet(
-                        postId = pid,
-                        onDismiss = { commentsPostId = null },
-                        onAuthorClick = onAuthorClick,
-                        viewModel = commentsViewModel,
-                    )
-                }
+        val pid = lastCommentsPostId
+        // Hidden, not dismissed, while a photo from it is open: its window would sit over the viewer.
+        if (pid != null && commentsViewModel != null && commentsPostId != null && overlay == null) {
+            if (isExpandedLayout()) {
+                CommentsDialog(
+                    viewModel = commentsViewModel,
+                    channels = channels,
+                    listState = commentsListState,
+                    threadState = commentsThreadState,
+                    onDismiss = { commentsPostId = null },
+                    onAuthorClick = onAuthorClick,
+                    onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it } },
+                    onOpenArticle = {
+                        commentsPostId = null
+                        viewModel.onPostClick(pid)
+                    },
+                )
+            } else {
+                CommentsModalSheet(
+                    postId = pid,
+                    onDismiss = { commentsPostId = null },
+                    onAuthorClick = onAuthorClick,
+                    viewModel = commentsViewModel,
+                )
             }
         }
 
