@@ -140,9 +140,7 @@ fun CommentsModalSheet(
 
             Box(modifier = Modifier.weight(1f)) {
                 when {
-                    uiState.isLoadingComments -> Column {
-                        repeat(COMMENT_SKELETON_COUNT) { CommentSkeleton() }
-                    }
+                    uiState.isLoadingComments -> CommentSkeletons()
 
                     // Reading comments is never gated — only writing is.
                     uiState.comments.isEmpty() -> CommentsEmptyState(
@@ -204,18 +202,7 @@ fun CommentsModalSheet(
                     )
                 }
             } else if (uiState.comments.isNotEmpty()) {
-                commentDenial?.let { reason ->
-                    Text(
-                        text = stringResource(reason),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(16.dp),
-                    )
-                }
+                commentDenial?.let { CommentDenialNote(it, Modifier.navigationBarsPadding()) }
             }
         }
     }

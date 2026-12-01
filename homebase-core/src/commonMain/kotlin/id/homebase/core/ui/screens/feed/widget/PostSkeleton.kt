@@ -82,20 +82,23 @@ fun PostSkeleton(modifier: Modifier = Modifier) {
     }
 }
 
-const val COMMENT_SKELETON_COUNT = 3
-
+// One brush for all rows, so they sweep as one wave.
 @Composable
-fun CommentSkeleton(modifier: Modifier = Modifier) {
+fun CommentSkeletons(modifier: Modifier = Modifier, count: Int = 3) {
     val brush = rememberShimmerBrush()
-    Row(modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
-        ShimmerBlock(brush = brush, shape = CircleShape, modifier = Modifier.size(32.dp))
-        Spacer(Modifier.size(12.dp))
-        Column {
-            ShimmerBar(brush = brush, widthFraction = 0.35f, height = 12.dp)
-            Spacer(Modifier.height(8.dp))
-            ShimmerBar(brush = brush, widthFraction = 0.9f, height = 12.dp)
-            Spacer(Modifier.height(6.dp))
-            ShimmerBar(brush = brush, widthFraction = 0.6f, height = 12.dp)
+    Column(modifier = modifier.fillMaxWidth()) {
+        repeat(count) {
+            Row(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
+                ShimmerBlock(brush = brush, shape = CircleShape, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.size(12.dp))
+                Column {
+                    ShimmerBar(brush = brush, widthFraction = 0.35f, height = 12.dp)
+                    Spacer(Modifier.height(8.dp))
+                    ShimmerBar(brush = brush, widthFraction = 0.9f, height = 12.dp)
+                    Spacer(Modifier.height(6.dp))
+                    ShimmerBar(brush = brush, widthFraction = 0.6f, height = 12.dp)
+                }
+            }
         }
     }
 }

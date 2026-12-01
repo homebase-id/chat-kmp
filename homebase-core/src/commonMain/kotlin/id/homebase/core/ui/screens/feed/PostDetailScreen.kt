@@ -50,9 +50,9 @@ import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
-import id.homebase.core.ui.screens.feed.widget.COMMENT_SKELETON_COUNT
 import id.homebase.core.ui.screens.feed.widget.CommentComposer
-import id.homebase.core.ui.screens.feed.widget.CommentSkeleton
+import id.homebase.core.ui.screens.feed.widget.CommentDenialNote
+import id.homebase.core.ui.screens.feed.widget.CommentSkeletons
 import id.homebase.core.ui.screens.feed.widget.CommentsEmptyState
 import id.homebase.core.ui.screens.feed.widget.commentDenial
 import id.homebase.core.ui.screens.feed.widget.ComposerFocusRequest
@@ -309,7 +309,7 @@ fun PostDetailScreen(
                                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                                     }
                                     if (uiState.isLoadingComments) {
-                                        items(COMMENT_SKELETON_COUNT, key = { "skeleton-$it" }) { CommentSkeleton() }
+                                        item(key = "skeleton") { CommentSkeletons() }
                                     } else if (uiState.comments.isEmpty()) {
                                         item(key = "empty") { CommentsEmptyState(denial = commentDenial) }
                                     }
@@ -336,17 +336,8 @@ fun PostDetailScreen(
                                             }
                                         },
                                     )
-                                    if (uiState.comments.isNotEmpty()) commentDenial?.let { reason ->
-                                        item(key = "denial") {
-                                            Text(
-                                                text = stringResource(reason),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(24.dp),
-                                            )
-                                        }
+                                    if (uiState.comments.isNotEmpty() && commentDenial != null) {
+                                        item(key = "denial") { CommentDenialNote(commentDenial) }
                                     }
                                 }
                             }
