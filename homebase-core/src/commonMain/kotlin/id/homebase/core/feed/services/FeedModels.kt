@@ -193,6 +193,8 @@ internal fun HomebaseFile.ownPrimaryMedia(content: PostContent): PayloadDescript
 fun HomebaseFile.toCommentItem(
     topLevelPostId: Uuid,
     driveOwnerOdinId: OdinId? = null,
+    // A server-side comment is grouped under the post's globalTransitId, which differs from our own post's id.
+    topLevelGroupId: Uuid = topLevelPostId,
 ): PostCommentItem? {
     val appData = fileMetadata.appData
     val uniqueId = appData.uniqueId ?: return null
@@ -200,7 +202,7 @@ fun HomebaseFile.toCommentItem(
     val content = appData.content?.let { raw ->
         runCatching { OdinSystemSerializer.deserialize<PostCommentContent>(raw) }.getOrNull()
     }
-    val isReply = groupId != topLevelPostId
+    val isReply = groupId != topLevelGroupId
     val ownReactions = fileMetadata.localAppData?.localReactions
         ?.mapNotNull { raw -> decodeReactionEmoji(raw) }
         .orEmpty()

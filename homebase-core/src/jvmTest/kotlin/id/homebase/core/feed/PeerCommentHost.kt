@@ -11,6 +11,7 @@ import id.homebase.core.feed.services.PostCommentContent
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import kotlinx.serialization.json.JsonPrimitive
@@ -88,9 +89,11 @@ internal fun peerCommentHost(
     credentialsManager: CredentialsManager,
     author: OdinId,
     comments: List<PeerComment>,
+    requests: MutableList<HttpRequestData> = mutableListOf(),
 ): DriveQueryProvider = DriveQueryProvider(
     httpClient = HttpClient(
         MockEngine { request ->
+            requests += request
             val secret = credentialsManager.requireActiveCredentials().sharedSecret.unsafeBytes
             val json = CryptoHelper.decryptContentAsString((request.body as TextContent).text, secret)
             val asked = OdinSystemSerializer.deserialize<QueryBatchRequest>(json).queryParams.groupId.orEmpty().toSet()
