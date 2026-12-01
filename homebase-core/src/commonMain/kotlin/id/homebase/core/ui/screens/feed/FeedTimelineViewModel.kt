@@ -257,15 +257,13 @@ class FeedTimelineViewModel(
         }
         viewModelScope.launch {
             try {
-                val roster = reactionService.listReactors(post, null)
-                val reactors = roster.map {
+                val reactors = reactionService.listReactors(post, null).map {
                     ReactionDisplayItem(
                         odinId = it.odinId.domainName,
                         displayName = contactService.resolveByOdinId(it.odinId).name.ifBlank { it.odinId.domainName },
                         emoji = it.emoji,
                     )
                 }
-                if (_uiState.value.reactorsSheet != null) authorNames.resolveReactors(roster)
                 _uiState.update {
                     if (it.reactorsSheet != null) {
                         it.copy(reactorsSheet = reactors, isReactorsLoading = false)
@@ -282,8 +280,9 @@ class FeedTimelineViewModel(
         }
     }
 
+    fun resolveReactorName(id: OdinId) = authorNames.resolveReactor(id)
+
     fun dismissReactors() {
-        authorNames.cancelReactors()
         _uiState.update {
             it.copy(
                 reactorsSheet = null,
