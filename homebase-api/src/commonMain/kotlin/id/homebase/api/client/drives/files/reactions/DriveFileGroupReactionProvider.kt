@@ -3,6 +3,8 @@ package id.homebase.api.client.drives.files.reactions
 
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.FileSystemType
+import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.files.ValidationUtil
 import id.homebase.api.client.websockets.InternalDriveFileId
 import id.homebase.api.common.OdinId
@@ -91,14 +93,15 @@ class DriveFileGroupReactionProvider(
         driveId: Uuid,
         fileId: Uuid,
         reaction: String,
-        recipients: List<OdinId>
+        recipients: List<OdinId>,
+        fileSystemType: FileSystemType? = null,
     ) {
         ValidationUtil.requireValidUuid(driveId, "driveId")
         ValidationUtil.requireValidUuid(fileId, "fileId")
         require(reaction.isNotBlank())
 
         val creds = requireCreds()
-        val endpoint = "/drives/$driveId/files/$fileId/group-reactions"
+        val endpoint = "/drives/$driveId/files/$fileId/group-reactions" + fileSystemType.xfstQuery
 
         // "{\"emoji\":\"\uD83D\uDE2E\"}"
         val response = encryptedPostJson(
@@ -124,14 +127,15 @@ class DriveFileGroupReactionProvider(
         driveId: Uuid,
         fileId: Uuid,
         reaction: String,
-        recipients: List<OdinId>
+        recipients: List<OdinId>,
+        fileSystemType: FileSystemType? = null,
     ) {
         ValidationUtil.requireValidUuid(driveId, "driveId")
         ValidationUtil.requireValidUuid(fileId, "fileId")
         require(reaction.isNotBlank())
 
         val creds = requireCreds()
-        val endpoint = "/drives/$driveId/files/$fileId/group-reactions"
+        val endpoint = "/drives/$driveId/files/$fileId/group-reactions" + fileSystemType.xfstQuery
 
         val response = encryptedDelete(
             url = apiUrl(creds.domain, endpoint),
@@ -282,7 +286,8 @@ class DriveFileGroupReactionProvider(
     suspend fun listReactionsByIdentity(
         driveId: Uuid,
         fileId: Uuid,
-        identity: OdinId
+        identity: OdinId,
+        fileSystemType: FileSystemType? = null,
     ): List<String> {
 
         ValidationUtil.requireValidUuid(driveId, "driveId")
@@ -295,12 +300,12 @@ class DriveFileGroupReactionProvider(
             url = apiUrl(creds.domain, endpoint),
             token = creds.accessToken,
             secret = creds.secret,
-            queryString = "identity=${identity.domainName}",
+            // The server replaces a GET's query with the decrypted one, so xfst goes inside it.
+            queryString = "identity=${identity.domainName}" + fileSystemType?.let { "&xfst=$it" }.orEmpty(),
         )
 
         throwForFailure(response)
         return deserialize(response.body)
     }
 }
-
 

@@ -1,5 +1,6 @@
 package id.homebase.api.client.drives.files.reactions
 
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.common.OdinId
 import kotlinx.serialization.Serializable
 import kotlin.uuid.Uuid
@@ -19,6 +20,7 @@ data class SetReactionsOutboxRequest(
     val recipients: List<OdinId>,
     /** The file on another identity the state is applied to; when set, [driveId] and [fileId] are informational. */
     val peer: PeerReactionTarget? = null,
+    val fileSystemType: FileSystemType? = null,
 )
 
 @Serializable

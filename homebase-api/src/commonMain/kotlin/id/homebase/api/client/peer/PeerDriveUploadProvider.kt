@@ -7,6 +7,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.UploadProgress
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.upload.TransferUploadStatus
 import id.homebase.api.client.drives.upload.TransitInstructionSet
 import id.homebase.api.client.drives.upload.TransitUploadResult
@@ -108,7 +109,7 @@ class PeerDriveUploadProvider(
         // body is the same V1 transit bundle (TransitInstructionSet with remoteTargetDrive +
         // recipients, then metadata, then payload/thumbnail parts).
         val owner = recipients.first()
-        val url = apiUrl(creds.domain, "/peer/$owner/drives/${remoteTargetDrive.alias}/files/send" + (request.fileSystemType?.let { "?xfst=$it" } ?: ""))
+        val url = apiUrl(creds.domain, "/peer/$owner/drives/${remoteTargetDrive.alias}/files/send" + request.fileSystemType.xfstQuery)
         Logger.i(tag = TAG) {
             "uploadFileOverPeer: POST $url recipients=${recipients.map { it.domainName }} " +
                 "remoteDrive=$remoteTargetDrive"

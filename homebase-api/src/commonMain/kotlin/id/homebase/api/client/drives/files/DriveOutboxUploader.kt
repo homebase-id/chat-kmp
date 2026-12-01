@@ -590,6 +590,7 @@ class DriveOutboxUploader(
                         fileId = request.fileId,
                         reaction = reaction,
                         recipients = request.recipients,
+                        fileSystemType = request.fileSystemType,
                     )
                     Logger.i("$TAG setReactions: row=$row deleted $reaction")
                 } catch (t: Throwable) {
@@ -604,6 +605,7 @@ class DriveOutboxUploader(
                         fileId = request.fileId,
                         reaction = reaction,
                         recipients = request.recipients,
+                        fileSystemType = request.fileSystemType,
                     )
                     Logger.i("$TAG setReactions: row=$row added $reaction")
                 } catch (e: ClientException) {
