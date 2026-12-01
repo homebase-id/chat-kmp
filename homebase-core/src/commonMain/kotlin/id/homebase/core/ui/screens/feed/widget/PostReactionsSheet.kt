@@ -1,0 +1,167 @@
+package id.homebase.core.ui.screens.feed.widget
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import id.homebase.api.common.OdinId
+import id.homebase.core.avatars.AvatarOptions
+import id.homebase.core.avatars.IdentityAvatar
+import id.homebase.core.avatars.OwnerAvatar
+import id.homebase.core.ui.theme.withEmojiFont
+import id.homebase.core.util.initials
+import id.homebase.core.util.isExpandedLayout
+import id.homebase.core.widget.ReactionDisplayItem
+import id.homebase.resources.MR
+import id.homebase.resources.chat_reactions_all
+import id.homebase.resources.chat_reactions_title
+import id.homebase.resources.feed_reactions_chip
+import id.homebase.resources.you
+import org.jetbrains.compose.resources.stringResource
+
+// Who reacted to a post: a dialog on wide windows, a bottom sheet on compact ones.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PostReactionsSheet(
+    reactions: List<ReactionDisplayItem>,
+    isLoading: Boolean,
+    ownerOdinId: String?,
+    summaryCounts: Map<String, Int>?,
+    onContactClick: (odinId: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (isExpandedLayout()) {
+        FeedDialog(
+            title = stringResource(MR.string.chat_reactions_title),
+            onDismiss = onDismiss,
+            maxWidth = 520.dp,
+            maxHeightFraction = 0.8f,
+        ) {
+            PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, onContactClick, Modifier.padding(horizontal = 16.dp))
+        }
+    } else {
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetMaxWidth = 640.dp) {
+            BoxWithConstraints {
+                Column(Modifier.fillMaxWidth().height(maxHeight * 0.87f).padding(horizontal = 16.dp)) {
+                    Text(
+                        text = stringResource(MR.string.chat_reactions_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, onContactClick)
+                }
+            }
+        }
+    }
+}
+
+private class Reactor(val odinId: String, val displayName: String, val emojis: List<String>)
+
+@Composable
+internal fun ColumnScope.PostReactions(
+    reactions: List<ReactionDisplayItem>,
+    isLoading: Boolean,
+    ownerOdinId: String?,
+    summaryCounts: Map<String, Int>?,
+    onContactClick: (odinId: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // "_"-prefixed codes are machine reactions (poll votes), shown by their own bubble.
+    val shown = remember(reactions) { reactions.filterNot { it.emoji.startsWith('_') } }
+    val people = remember(shown, ownerOdinId) {
+        shown.groupBy { it.odinId }
+            .map { (odinId, own) -> Reactor(odinId, own.first().displayName, own.map { it.emoji }.distinct()) }
+            .sortedByDescending { it.odinId == ownerOdinId }
+    }
+    // The header's tallies are exact; the roster read is capped.
+    val counts = remember(shown, summaryCounts) {
+        summaryCounts?.takeIf { it.isNotEmpty() } ?: shown.groupingBy { it.emoji }.eachCount()
+    }
+    var filter by remember { mutableStateOf<String?>(null) }
+
+    if (isLoading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    ) {
+        FilterChip(
+            selected = filter == null,
+            onClick = { filter = null },
+            label = { Text(stringResource(MR.string.chat_reactions_all)) },
+        )
+        counts.forEach { (emoji, count) ->
+            FilterChip(
+                selected = filter == emoji,
+                onClick = { filter = emoji },
+                label = { Text(stringResource(MR.string.feed_reactions_chip, emoji, count).withEmojiFont()) },
+            )
+        }
+    }
+    LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
+        items(people.filter { filter == null || filter in it.emojis }, key = { it.odinId }) { person ->
+            val isOwner = person.odinId == ownerOdinId
+            ReactorRow(person, isOwner, onClick = if (isOwner) null else { { onContactClick(person.odinId) } }, modifier)
+        }
+    }
+}
+
+@Composable
+private fun ReactorRow(person: Reactor, isOwner: Boolean, onClick: (() -> Unit)?, modifier: Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(modifier)
+            .padding(vertical = 10.dp),
+    ) {
+        val options = AvatarOptions(size = 40.dp)
+        if (isOwner) {
+            OwnerAvatar(
+                odinId = OdinId(person.odinId),
+                profileImageData = null,
+                initials = person.displayName.initials(),
+                options = options,
+                sharedTransitionScope = null,
+                animatedVisibilityScope = null,
+            )
+        } else {
+            IdentityAvatar(odinId = OdinId(person.odinId), displayName = person.displayName, options = options)
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = (if (isOwner) stringResource(MR.string.you) else person.displayName).withEmojiFont(),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(text = person.emojis.joinToString(" ").withEmojiFont(), style = MaterialTheme.typography.titleLarge)
+    }
+}

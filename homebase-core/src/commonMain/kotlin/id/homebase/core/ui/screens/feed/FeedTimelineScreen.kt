@@ -68,7 +68,6 @@ import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.util.getUriHandler
-import id.homebase.core.widget.ReactionsBottomSheet
 import id.homebase.core.widget.TouchPullToRefreshBox
 import id.homebase.core.ui.screens.feed.widget.CommentsModalSheet
 import id.homebase.core.ui.screens.feed.widget.CommentThreadState
@@ -77,6 +76,7 @@ import id.homebase.core.ui.screens.feed.widget.FEED_SKELETON_COUNT
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
 import id.homebase.core.ui.screens.feed.widget.FeedMessageState
 import id.homebase.core.ui.screens.feed.widget.PostCard
+import id.homebase.core.ui.screens.feed.widget.PostReactionsSheet
 import id.homebase.core.ui.screens.feed.widget.PostSkeleton
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
 import id.homebase.resources.MR
@@ -369,12 +369,16 @@ fun FeedTimelineScreen(
         }
 
         uiState.reactorsSheet?.let { reactors ->
-            ReactionsBottomSheet(
+            PostReactionsSheet(
                 reactions = reactors,
                 isLoading = uiState.isReactorsLoading,
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
-                onContactClick = { onAuthorClick(OdinId(it)) },
+                // Closed first: a dialog would stay over the profile while it slides in.
+                onContactClick = {
+                    viewModel.dismissReactors()
+                    onAuthorClick(OdinId(it))
+                },
                 onDismiss = viewModel::dismissReactors,
             )
         }

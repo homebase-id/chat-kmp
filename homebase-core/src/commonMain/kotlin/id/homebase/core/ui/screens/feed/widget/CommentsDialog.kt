@@ -2,7 +2,7 @@ package id.homebase.core.ui.screens.feed.widget
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -24,7 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -39,7 +41,6 @@ import id.homebase.core.ui.screens.feed.PostDetailEvent
 import id.homebase.core.ui.screens.feed.displayNameFor
 import id.homebase.core.ui.screens.feed.PostDetailViewModel
 import id.homebase.core.ui.screens.feed.actions
-import id.homebase.core.widget.ReactionsBottomSheet
 import id.homebase.core.widget.SnackbarAboveInput
 import id.homebase.core.widget.WithTooltip
 import id.homebase.resources.MR
@@ -91,7 +92,7 @@ internal fun CommentsDialog(
             )
         }
         uiState.reactorsSheet?.let { reactors ->
-            ReactionsBottomSheet(
+            PostReactionsSheet(
                 reactions = reactors,
                 isLoading = uiState.isReactorsLoading,
                 ownerOdinId = uiState.selfOdinId?.domainName,
@@ -132,20 +133,42 @@ internal fun CommentEvents(
 }
 
 @Composable
-internal fun FeedDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun FeedDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    maxWidth: Dp = 680.dp,
+    maxHeightFraction: Float = 0.9f,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        FeedDialogSurface(title, onDismiss, content)
+        FeedDialogSurface(title, onDismiss, maxWidth, maxHeightFraction, content)
     }
 }
 
 // Outside the Dialog so a screenshot test can draw it on the scene it captures.
 @Composable
-internal fun FeedDialogSurface(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun FeedDialogSurface(
+    title: String,
+    onDismiss: () -> Unit,
+    maxWidth: Dp = 680.dp,
+    maxHeightFraction: Float = 0.9f,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Surface(
         // The post card draws on surface; any other tone frames it as a card inside the dialog.
         color = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(0.9f),
+        // Wraps its content up to the cap; content that fills (the post thread) takes all of it.
+        modifier = Modifier
+            .padding(horizontal = 24.dp)
+            .widthIn(max = maxWidth)
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(
+                    constraints.copy(maxHeight = (constraints.maxHeight * maxHeightFraction).toInt()),
+                )
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            },
     ) {
         Column {
             Row(

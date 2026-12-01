@@ -77,7 +77,7 @@ import id.homebase.core.ui.screens.feed.widget.threadOf
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
 import id.homebase.core.ui.screens.feed.widget.PostCard
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
-import id.homebase.core.widget.ReactionsBottomSheet
+import id.homebase.core.ui.screens.feed.widget.PostReactionsSheet
 import id.homebase.core.widget.SnackbarAboveInput
 import id.homebase.core.widget.keepSnackbarsAbove
 import id.homebase.resources.MR
@@ -262,12 +262,16 @@ fun PostDetailScreen(
         }
 
         uiState.reactorsSheet?.let { reactors ->
-            ReactionsBottomSheet(
+            PostReactionsSheet(
                 reactions = reactors,
                 isLoading = uiState.isReactorsLoading,
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
-                onContactClick = { onAuthorClick(OdinId(it)) },
+                // Closed first: a dialog would stay over the profile while it slides in.
+                onContactClick = {
+                    viewModel.dismissReactors()
+                    onAuthorClick(OdinId(it))
+                },
                 onDismiss = viewModel::dismissReactors,
             )
         }
