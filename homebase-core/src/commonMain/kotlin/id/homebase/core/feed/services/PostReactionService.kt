@@ -46,10 +46,11 @@ class PostReactionService(
 
     private val followedPostEnqueue = Mutex()
 
+    fun isFollowedPost(post: FeedPostItem): Boolean = post.driveId == feedDrive
 
     // A followed post is set to [reacted], the state the caller now shows: there is no toggle over peer.
     suspend fun toggleReaction(post: FeedPostItem, emoji: String, reacted: Boolean): ToggleReactionResult {
-        if (post.driveId == feedDrive) return setFollowedPostReaction(post, emoji, reacted)
+        if (post.driveId == feedDrive) return setPeerReaction(post.driveId, post.fileId, peerTarget(post), emoji, reacted)
         return toggleInternal(
             driveId = post.driveId,
             targetUniqueId = post.id,
@@ -58,20 +59,25 @@ class PostReactionService(
         )
     }
 
-    private suspend fun setFollowedPostReaction(post: FeedPostItem, emoji: String, reacted: Boolean): ToggleReactionResult {
+    private suspend fun setPeerReaction(
+        driveId: Uuid,
+        fileId: Uuid,
+        peer: PeerReactionTarget,
+        emoji: String,
+        reacted: Boolean,
+    ): ToggleReactionResult {
         require(isValidEmoji(emoji)) { "not a reaction emoji" }
-        val peer = peerTarget(post)
         val reactionJson = OdinSystemSerializer.serialize(ReactionContent(emoji = emoji))
         val reaction = listOf(reactionJson)
         val request = SetReactionsOutboxRequest(
-            driveId = post.driveId,
-            fileId = post.fileId,
+            driveId = driveId,
+            fileId = fileId,
             add = if (reacted) reaction else emptyList(),
             remove = if (reacted) emptyList() else reaction,
             recipients = emptyList(),
             peer = peer,
         )
-        val rowKey = Md5.toGuidId("post-reaction:${post.fileId}:$reactionJson")
+        val rowKey = Md5.toGuidId("post-reaction:$fileId:$reactionJson")
         // replaceEnqueue isn't atomic: unserialised, two quick taps can land in either order.
         val enqueued = followedPostEnqueue.withLock { outboxSync.replaceEnqueue(request, uniqueId = rowKey) }
         check(enqueued.enqueued) { "outbox enqueue -> $enqueued" }
@@ -91,13 +97,35 @@ class PostReactionService(
         )
     }
 
-    suspend fun toggleReaction(comment: PostCommentItem, emoji: String): ToggleReactionResult =
-        toggleInternal(
+    // Like the web, a followed post's comment is reached on the post's host drive by the comment's own globalTransitId.
+    private fun commentPeerTarget(post: FeedPostItem, comment: PostCommentItem): PeerReactionTarget =
+        peerTarget(post).copy(
+            globalTransitId = checkNotNull(comment.globalTransitId) { "comment ${comment.id} has no globalTransitId" },
+        )
+
+    suspend fun toggleReaction(
+        post: FeedPostItem,
+        comment: PostCommentItem,
+        emoji: String,
+        reacted: Boolean,
+    ): ToggleReactionResult {
+        if (isFollowedPost(post)) {
+            return setPeerReaction(post.driveId, comment.fileId, commentPeerTarget(post, comment), emoji, reacted)
+        }
+        return toggleInternal(
             driveId = comment.driveId,
             targetUniqueId = comment.id,
             authorOdinId = comment.authorOdinId,
             emoji = emoji,
         )
+    }
+
+    suspend fun ownReactions(post: FeedPostItem, comment: PostCommentItem): List<String> {
+        if (!isFollowedPost(post)) return comment.ownReactions
+        val self = credentialsManager.getActiveCredentials()?.domain ?: return emptyList()
+        return reactionProvider.listPeerReactionsByIdentity(commentPeerTarget(post, comment), self)
+            .mapNotNull(::decodeReactionEmoji).distinct()
+    }
 
     // Throws on a refused enqueue so the caller can undo its optimistic flip; the local row is untouched by then.
     private suspend fun toggleInternal(
@@ -153,7 +181,7 @@ class PostReactionService(
     // null on every post header, so without this the like button can never render active.
     suspend fun ownReactions(post: FeedPostItem): List<String> {
         val self = credentialsManager.getActiveCredentials()?.domain ?: return emptyList()
-        if (post.driveId == feedDrive) {
+        if (isFollowedPost(post)) {
             return reactionProvider.listPeerReactionsByIdentity(peerTarget(post), self)
                 .mapNotNull(::decodeReactionEmoji).distinct()
         }
@@ -281,8 +309,17 @@ class PostOwnReactionResolver(private val reactions: PostReactionService) {
 // One-directional: never lowers a count, never blanks a row, so an unresolved post ([own] null) renders as before.
 fun FeedPostItem.withOwnReactions(own: List<String>?): FeedPostItem {
     if (own.isNullOrEmpty()) return this
-    val header = reactionPreview
-    val listed = header?.reactions?.values
+    return copy(ownReactions = own, reactionPreview = reactionPreview.including(own))
+}
+
+// [own] null is unresolved; an empty list is resolved and replaces whatever our local copy held.
+fun PostCommentItem.withOwnReactions(own: List<String>?): PostCommentItem {
+    if (own == null) return this
+    return copy(ownReactions = own, reactionPreview = reactionPreview.including(own))
+}
+
+private fun ReactionSummary?.including(own: List<String>): ReactionSummary? {
+    val listed = this?.reactions?.values
         ?.mapNotNull { decodeReactionEmoji(it.reactionContent) }
         .orEmpty()
         .toSet()
@@ -290,12 +327,6 @@ fun FeedPostItem.withOwnReactions(own: List<String>?): FeedPostItem {
         val raw = OdinSystemSerializer.serialize(ReactionContent(emoji = glyph))
         raw to ReactionEntry(key = raw, count = 1, reactionContent = raw)
     }
-    return copy(
-        ownReactions = own,
-        reactionPreview = if (missing.isEmpty()) {
-            header
-        } else {
-            (header ?: ReactionSummary()).copy(reactions = header?.reactions.orEmpty() + missing)
-        },
-    )
+    if (missing.isEmpty()) return this
+    return (this ?: ReactionSummary()).copy(reactions = this?.reactions.orEmpty() + missing)
 }

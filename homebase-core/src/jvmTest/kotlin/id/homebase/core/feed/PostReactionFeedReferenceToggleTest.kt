@@ -14,6 +14,7 @@ import id.homebase.api.sync.database.Outbox
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedProtocol
+import id.homebase.core.feed.services.PostCommentItem
 import id.homebase.core.feed.services.PostReactionService
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
@@ -146,6 +147,35 @@ class PostReactionFeedReferenceToggleTest {
         )
     }
 
+    // A comment on a followed post lives on the author's drive too, found there by its own globalTransitId.
+    @Test
+    fun toggleReaction_onACommentOfAFollowedPost_isSentToTheAuthorsOriginal() = runFeedTest {
+        val post = feedReferencePost()
+        val comment = peerComment(post)
+
+        service().toggleReaction(post, comment, "❤️", reacted = true)
+        advanceUntilIdle()
+
+        val request = drainAllRows().single().decodeSetReactions()
+        assertEquals(
+            PeerReactionTarget(OdinId("frodo.example.com"), FeedProtocol.PublicChannelDriveAlias, comment.globalTransitId!!),
+            request.peer,
+        )
+        assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.add)
+    }
+
+    @Test
+    fun ownReactions_onACommentOfAFollowedPost_areReadFromTheOriginal() = runFeedTest {
+        val post = feedReferencePost()
+        val comment = peerComment(post)
+
+        assertEquals(listOf("❤️"), service(body = """["{\"emoji\":\"❤️\"}"]""").ownReactions(post, comment))
+        assertEquals(
+            listOf("/api/v2/peer/frodo.example.com/drives/${FeedProtocol.PublicChannelDriveAlias}/files/by-gtid/${comment.globalTransitId}/reactions/listbyidentity"),
+            requested,
+        )
+    }
+
     @Test
     fun toggleReaction_stillDeclines_whenAnOwnPostIsMissingLocally() = runFeedTest {
         val orphan = feedReferencePost().copy(id = Uuid.random(), driveId = FeedProtocol.PublicChannelDriveAlias)
@@ -187,6 +217,29 @@ class PostReactionFeedReferenceToggleTest {
         isEncrypted = false,
         acl = null,
     ) }
+
+    private fun peerComment(post: FeedPostItem) = PostCommentItem(
+        id = Uuid.random(),
+        postId = post.id,
+        senderOdinId = OdinId("sam.example.com"),
+        originalAuthor = OdinId("sam.example.com"),
+        body = "a comment",
+        mediaPayloadKey = null,
+        replyToId = null,
+        userDateMs = 0,
+        createdMs = 0,
+        fileId = Uuid.random(),
+        driveId = FeedProtocol.PublicChannelDriveAlias,
+        globalTransitId = Uuid.random(),
+        keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16))),
+        isEncrypted = false,
+        payloads = emptyList(),
+        previewThumbnail = null,
+        versionTag = null,
+        reactionPreview = null,
+        ownReactions = emptyList(),
+        driveOwnerOdinId = OdinId("frodo.example.com"),
+    )
 
     private suspend fun drainAllRows(): List<Outbox> {
         val seen = mutableListOf<Outbox>()

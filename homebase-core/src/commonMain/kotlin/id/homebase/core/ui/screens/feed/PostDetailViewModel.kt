@@ -84,6 +84,10 @@ class PostDetailViewModel(
 
     private val _reactors = MutableStateFlow(ReactorsState())
 
+    // A followed post's comments live on the author's drive, so no local row carries our reaction to them.
+    private val _commentOwnReactions = MutableStateFlow<Map<Uuid, List<String>>>(emptyMap())
+    private val commentOwnRequested = mutableSetOf<Uuid>()
+
     private val _events = MutableSharedFlow<PostDetailEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PostDetailEvent> = _events.asSharedFlow()
 
@@ -183,9 +187,12 @@ class PostDetailViewModel(
         .distinctUntilChangedBy {
             listOf(it.id, it.senderOdinId, it.globalTransitId, it.channelId)
         }
-        .flatMapLatest { post -> commentsService.commentsFor(post) }
+        .flatMapLatest { post ->
+            commentsService.commentsFor(post).onEach { it?.let { comments -> resolveCommentOwnReactions(post, comments) } }
+        }
         .onEach { it?.let(authorNames::resolveCommentAuthors) }
         .onStart { emit(null) }
+        .combine(_commentOwnReactions) { comments, own -> comments?.map { it.withOwnReactions(own[it.id]) } }
 
     val uiState: StateFlow<PostDetailUiState> = combine(
         _post.onEach { _timelineEmitted.value = true },
@@ -309,13 +316,43 @@ class PostDetailViewModel(
         if (emoji in held) held - emoji else held + emoji
     }
 
+    // A followed post's comment flips locally like the post; elsewhere the optimistic writer flips the local row.
     fun toggleCommentReaction(comment: PostCommentItem, emoji: String) {
+        val post = uiState.value.post ?: return
+        val followed = reactionService.isFollowedPost(post)
+        val reacted = if (followed) flipCommentOwnReaction(comment, emoji) else emoji !in comment.ownReactions
         viewModelScope.launch {
             try {
-                reactionService.toggleReaction(comment, emoji)
+                reactionService.toggleReaction(post, comment, emoji, reacted)
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "toggleCommentReaction failed: ${e.message}" }
+                if (followed) flipCommentOwnReaction(comment, emoji)
                 _events.tryEmit(PostDetailEvent.ShowSnackbar(null))
+            }
+        }
+    }
+
+    private fun flipCommentOwnReaction(comment: PostCommentItem, emoji: String): Boolean {
+        val next = _commentOwnReactions.updateAndGet { own ->
+            val held = own[comment.id] ?: comment.ownReactions
+            own + (comment.id to if (emoji in held) held - emoji else held + emoji)
+        }
+        return emoji in next.getValue(comment.id)
+    }
+
+    // Once per comment, like the post's own read: re-reading would race the outbox send and undo a tap.
+    private fun resolveCommentOwnReactions(post: FeedPostItem, comments: List<PostCommentItem>) {
+        if (!reactionService.isFollowedPost(post)) return
+        val pending = comments.filter { !it.reactionPreview?.reactions.isNullOrEmpty() && commentOwnRequested.add(it.id) }
+        if (pending.isEmpty()) return
+        viewModelScope.launch {
+            for (comment in pending) {
+                val own = runCatching { reactionService.ownReactions(post, comment) }
+                    .onFailure {
+                        Logger.w(throwable = it, tag = TAG) { "comment ownReactions read failed for ${comment.id}: ${it.message}" }
+                    }
+                    .getOrNull() ?: continue
+                _commentOwnReactions.update { if (comment.id in it) it else it + (comment.id to own) }
             }
         }
     }
