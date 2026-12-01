@@ -1,14 +1,25 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
@@ -17,12 +28,14 @@ import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -32,31 +45,40 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.core.files.materializeForUpload
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.toImageAttachmentInput
 import id.homebase.chat.services.sticker.SavedSticker
 import id.homebase.chat.services.sticker.StickerService
 import id.homebase.chat.services.sticker.StickerStream
 import id.homebase.chat.widget.StickerTray
+import id.homebase.core.avatars.AvatarOptions
+import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.clipboard.platformFileFromPath
+import id.homebase.core.files.materializeForUpload
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.StickerFilled
 import id.homebase.core.ui.assets.StickerOutlined
 import id.homebase.core.util.KeyboardPanelState
 import id.homebase.core.util.keyboardPanelSlot
+import id.homebase.core.util.precedingGraphemeStart
 import id.homebase.core.util.rememberKeyboardPanelState
 import id.homebase.core.widget.EmojiSelection
 import id.homebase.resources.MR
@@ -89,13 +111,16 @@ fun CommentComposer(
     bottomPanel: KeyboardPanelState = rememberKeyboardPanelState(),
     keyboardHandledByHost: Boolean = false,
     focusRequest: ComposerFocusRequest = remember { ComposerFocusRequest() },
+    selfOdinId: OdinId? = null,
+    selfName: String? = null,
 ) {
     val fileOps: FileOperationsProvider = koinInject()
     val stickerStream: StickerStream = koinInject()
     val stickerService: StickerService = koinInject()
     val scope = rememberCoroutineScope()
 
-    var text by remember { mutableStateOf("") }
+    var field by remember { mutableStateOf(TextFieldValue()) }
+    val text = field.text
     var pickedImage by remember { mutableStateOf<PlatformFile?>(null) }
     var expressionTab by remember { mutableStateOf(ExpressionTab.Emoji) }
     // Send is async and text/pickedImage only clear once it finishes, so without this an impatient second tap
@@ -141,7 +166,7 @@ fun CommentComposer(
                         .materializeForUpload(fileOps)
                         .toImageAttachmentInput(fileOps)
                     onSend(body, attachment)
-                    text = ""
+                    field = TextFieldValue()
                 } finally {
                     sending = false
                 }
@@ -149,18 +174,62 @@ fun CommentComposer(
         }
     }
 
-    val canSend = (text.isNotBlank() || pickedImage != null) && !sending
+    val hasContent = text.isNotBlank() || pickedImage != null
+    val send: () -> Unit = {
+        // `sending` is re-read live here: the `enabled` disable only lands on the next recomposition.
+        if (!sending) {
+            sending = true
+            val body = text.trim()
+            val image = pickedImage
+            scope.launch {
+                try {
+                    val attachment = image?.let {
+                        it.materializeForUpload(fileOps)
+                            .toImageAttachmentInput(fileOps)
+                    }
+                    onSend(body, attachment)
+                    field = TextFieldValue()
+                    if (pickedImage == image) pickedImage = null
+                } finally {
+                    sending = false
+                }
+            }
+        }
+    }
+    val motion = MaterialTheme.motionScheme
+    val replyBanner = updateTransition(replyingToName, label = "reply-banner")
 
     Column(modifier = modifier.fillMaxWidth()) {
-        if (replyingToName != null) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            CommentQuickEmojis.forEach { emoji ->
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(enabled = !sending, role = Role.Button) { field = field.insert(emoji) },
+                ) {
+                    Text(text = emoji, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
+
+        replyBanner.AnimatedVisibility(
+            visible = { it != null },
+            enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+            exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.defaultEffectsSpec()),
+        ) {
+            // Exiting, the target is already null; keep the name that was showing.
+            val name = replyBanner.targetState ?: replyBanner.currentState ?: return@AnimatedVisibility
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(MR.string.feed_comment_replying_to, replyingToName),
+                    text = stringResource(MR.string.feed_comment_replying_to, name),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -174,7 +243,6 @@ fun CommentComposer(
                         focusManager.clearFocus()
                         keyboard?.hide()
                     },
-                    modifier = Modifier.size(28.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -187,14 +255,12 @@ fun CommentComposer(
 
         pickedImage?.let { image ->
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp)),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -206,12 +272,9 @@ fun CommentComposer(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    IconButton(
-                        onClick = { pickedImage = null },
-                        modifier = Modifier.size(28.dp),
-                    ) {
+                    IconButton(onClick = { pickedImage = null }) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = stringResource(
@@ -227,80 +290,77 @@ fun CommentComposer(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
+            // Decorative, and holds its slot so the field doesn't shift when credentials land.
+            Box(modifier = Modifier.size(32.dp).clearAndSetSemantics {}) {
+                selfOdinId?.let { self ->
+                    IdentityAvatar(odinId = self, displayName = selfName, options = AvatarOptions(size = 32.dp))
+                }
+            }
+            TextField(
+                value = field,
+                onValueChange = { field = it },
+                // The send clears the field when it lands, so edits made meanwhile would be lost.
+                readOnly = sending,
                 placeholder = { Text(stringResource(MR.string.feed_comment_hint)) },
                 // Tapping into the field closes the expression panel; the keyboard reclaims the space.
                 modifier = Modifier
                     .weight(1f)
                     .focusRequester(fieldFocusRequester)
                     .onFocusChanged { if (it.isFocused) bottomPanel.closeForKeyboard() },
-                shape = RoundedCornerShape(24.dp),
+                shape = MaterialTheme.shapes.extraLarge,
                 maxLines = 4,
-                leadingIcon = {
-                    // Opening the panel drops field focus and hides the keyboard so the panel takes its place.
-                    IconButton(onClick = {
-                        if (bottomPanel.isOpen) {
-                            bottomPanel.close()
-                        } else {
-                            keyboard?.hide()
-                            focusManager.clearFocus()
-                            bottomPanel.open()
-                        }
-                    }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Mood,
-                            contentDescription = stringResource(MR.string.feed_comment_emoji),
-                        )
-                    }
+                textStyle = MaterialTheme.typography.bodyLarge,
+                colors = MaterialTheme.colorScheme.surfaceContainerHighest.let { pill ->
+                    TextFieldDefaults.colors(
+                        focusedContainerColor = pill,
+                        unfocusedContainerColor = pill,
+                        disabledContainerColor = pill,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                    )
                 },
                 trailingIcon = {
-                    IconButton(onClick = { imagePicker.launch() }) {
-                        Icon(
-                            imageVector = Icons.Outlined.AddPhotoAlternate,
-                            contentDescription = stringResource(
-                                MR.string.feed_comment_attach_image
-                            ),
-                        )
+                    Row {
+                        // Opening the panel drops field focus and hides the keyboard so the panel takes its place.
+                        IconButton(onClick = {
+                            if (bottomPanel.isOpen) {
+                                bottomPanel.close()
+                            } else {
+                                keyboard?.hide()
+                                focusManager.clearFocus()
+                                bottomPanel.open()
+                            }
+                        }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Mood,
+                                contentDescription = stringResource(MR.string.feed_comment_emoji),
+                            )
+                        }
+                        IconButton(onClick = { imagePicker.launch() }) {
+                            Icon(
+                                imageVector = Icons.Outlined.AddPhotoAlternate,
+                                contentDescription = stringResource(MR.string.feed_comment_attach_image),
+                            )
+                        }
                     }
                 },
             )
-
-            Box {
-                IconButton(
-                    // `sending` is re-read live here: the `enabled` disable only lands on the next recomposition.
-                    onClick = {
-                        if (!sending) {
-                            sending = true
-                            val body = text.trim()
-                            val image = pickedImage
-                            scope.launch {
-                                try {
-                                    val attachment = image?.let {
-                                        it.materializeForUpload(fileOps)
-                                            .toImageAttachmentInput(fileOps)
-                                    }
-                                    onSend(body, attachment)
-                                    text = ""
-                                    pickedImage = null
-                                } finally {
-                                    sending = false
-                                }
-                            }
-                        }
-                    },
-                    enabled = canSend,
-                ) {
+            AnimatedVisibility(
+                visible = hasContent,
+                enter = expandHorizontally(motion.fastSpatialSpec()) + scaleIn(motion.fastSpatialSpec()) +
+                    fadeIn(motion.fastEffectsSpec()),
+                exit = shrinkHorizontally(motion.fastSpatialSpec()) + scaleOut(motion.fastSpatialSpec()) +
+                    fadeOut(motion.fastEffectsSpec()),
+            ) {
+                FilledIconButton(onClick = send, enabled = hasContent && !sending) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
                         contentDescription = stringResource(MR.string.feed_comment_send),
-                        tint = if (canSend) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -313,8 +373,8 @@ fun CommentComposer(
                     ExpressionTab.Emoji -> EmojiSelection(
                         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
                         messageInputMode = true,
-                        onBackSpace = { text = text.dropLast(1) },
-                        onEmojiSelected = { emoji -> text += emoji },
+                        onBackSpace = { if (!sending) field = field.backspace() },
+                        onEmojiSelected = { emoji -> if (!sending) field = field.insert(emoji) },
                     )
                     // ponytail: long-press (remove) + import are chat-library affordances not relevant when
                     // picking a sticker for a comment; both are hidden.
@@ -346,6 +406,23 @@ class ComposerFocusRequest {
         pending = true
     }
 }
+
+internal fun TextFieldValue.insert(insert: String): TextFieldValue {
+    val start = selection.min
+    return TextFieldValue(
+        text = text.replaceRange(start, selection.max, insert),
+        selection = TextRange(start + insert.length),
+    )
+}
+
+internal fun TextFieldValue.backspace(): TextFieldValue {
+    if (!selection.collapsed) return insert("")
+    if (selection.start == 0) return this
+    val start = precedingGraphemeStart(text, selection.start)
+    return TextFieldValue(text = text.removeRange(start, selection.start), selection = TextRange(start))
+}
+
+private val CommentQuickEmojis = listOf("❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂")
 
 private enum class ExpressionTab { Emoji, Stickers }
 
