@@ -320,7 +320,8 @@ fun PhotoGalleryScreen(
             backedUp = gallery != PhotoGallery.Bin,
             editable = gallery != PhotoGallery.Bin,
             onDismiss = { infoOn = null },
-            comments = item.uniqueId?.takeIf { viewModel.canComment && gallery != PhotoGallery.Bin }?.let { photoId ->
+            // A photo takes comments once the server has it: they point at its globalTransitId.
+            comments = item.uniqueId?.takeIf { item.globalTransitId != null && viewModel.canComment && gallery != PhotoGallery.Bin }?.let { photoId ->
                 {
                     PhotoComments(
                         photoId = photoId,

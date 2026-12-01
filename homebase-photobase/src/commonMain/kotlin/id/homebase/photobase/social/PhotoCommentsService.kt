@@ -27,6 +27,7 @@ import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.common.toSecureByteArray
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.sync.database.CancelOutcome
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.EnqueueResult
 import id.homebase.api.sync.database.OutboxSync
@@ -101,6 +102,10 @@ class PhotoCommentsService(
     private val serverCopies = mutableMapOf<Uuid, Pair<Uuid, HomebaseFile>>()
     // Deleted here, and dropped from what the server returns until its delete lands.
     private val deleted = mutableSetOf<Uuid>()
+    // Our edits, by comment, with the versionTag each changed: shown until the server's copy moves past it.
+    private val edits = mutableMapOf<Uuid, Pair<String, Uuid>>()
+    // Whose comments the above hold: a sign-in as someone else starts them afresh.
+    private var heldFor: Uuid? = null
 
     /** The photo's comments, oldest first, read again on our own changes and on a sync of them. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -117,6 +122,7 @@ class PhotoCommentsService(
     private suspend fun read(photoId: Uuid): List<PhotoComment> {
         val credentials = credentialsManager.getActiveCredentials() ?: return emptyList()
         val identityId = credentials.getIdentityId()
+        forgetUnless(identityId)
         val local = QueryBatch(identityId).queryBatchAsync(
             dbm = databaseManager,
             driveId = drive,
@@ -129,23 +135,27 @@ class PhotoCommentsService(
             fileState = FileStateFilter.All,
         ).records
         val (gone, kept) = local.partition { it.isSoftDeleted() }
-        val server = byUniqueId(identityId, photoId)?.let { serverComments(it) }.orEmpty()
+        // Null when the server couldn't be asked.
+        val server = byUniqueId(identityId, photoId)?.let { serverComments(it) }
         val self = credentials.domain
         val dropped = synchronized(deleted) { deleted.toSet() } + gone.mapNotNull { it.fileMetadata.appData.uniqueId }
-        synchronized(serverCopies) { server.forEach { file -> file.fileMetadata.appData.uniqueId?.let { serverCopies[it] = photoId to file } } }
-        val serverUpdated = server.associate { it.fileMetadata.appData.uniqueId to it.fileMetadata.updated.milliseconds }
-        val comments = server.mapNotNull { it.toPhotoComment(photoId, self, onServer = true) }.associateBy { it.id }.toMutableMap()
-        // Ours as written here stand until the server's copy is as new.
+        synchronized(serverCopies) { server?.forEach { file -> file.fileMetadata.appData.uniqueId?.let { serverCopies[it] = photoId to file } } }
+        val comments = server.orEmpty().mapNotNull { it.toPhotoComment(photoId, self, onServer = true) }.associateBy { it.id }.toMutableMap()
         for (row in kept) {
             val mine = row.toPhotoComment(photoId, self) ?: continue
-            if ((serverUpdated[mine.id] ?: Long.MIN_VALUE) >= row.fileMetadata.updated.milliseconds) continue
-            val theirs = comments[mine.id]
-            comments[mine.id] = mine.copy(fileId = theirs?.fileId, reactions = theirs?.reactions, versionTag = theirs?.versionTag ?: mine.versionTag)
+            if (mine.id in comments) continue
+            // Once the server had it (a versionTag), its absence there is a delete made elsewhere.
+            if (server != null && row.fileMetadata.versionTag != null) continue
+            comments[mine.id] = mine
+        }
+        synchronized(edits) {
+            edits.entries.removeAll { (id, edit) -> comments[id]?.let { it.versionTag != edit.second } == true }
+            edits.forEach { (id, edit) -> comments[id]?.let { comments[id] = it.copy(body = edit.first) } }
         }
         return comments.values.filterNot { it.id in dropped }.sortedBy { it.userDateMs }.takeLast(MAX_COMMENTS)
     }
 
-    private suspend fun serverComments(photo: HomebaseFile): List<HomebaseFile> {
+    private suspend fun serverComments(photo: HomebaseFile): List<HomebaseFile>? {
         val photoGlobalTransitId = photo.fileMetadata.globalTransitId ?: return emptyList()
         return try {
             driveQueryProvider.queryBatch(
@@ -168,7 +178,7 @@ class PhotoCommentsService(
         } catch (e: Exception) {
             // Offline the device's own still show.
             Logger.w(throwable = e, tag = TAG) { "comments on $photoGlobalTransitId not read: ${e.message}" }
-            emptyList()
+            null
         }
     }
 
@@ -230,6 +240,7 @@ class PhotoCommentsService(
             scope = scope,
         )
         check(outcome is UploadOutcome.Enqueued) { "comment edit not queued: $outcome" }
+        synchronized(edits) { edits[commentId] = body to versionTag }
         changed.tryEmit(photoId)
     }
 
@@ -238,6 +249,15 @@ class PhotoCommentsService(
         val server = synchronized(serverCopies) { serverCopies[commentId] }
         val photoId = local?.fileMetadata?.appData?.groupId ?: server?.first ?: return
         val recipients = audience.of(photoId).takeIf { it.isNotEmpty() }
+        // A comment still waiting to go up never reaches the server; one going up now has no server id yet to delete.
+        val cancel = outboxSync.cancelPending(drive, commentId)
+        check(cancel !is CancelOutcome.InFlight || !cancel.isCreate) { "comment $commentId is still going up" }
+        if (cancel == CancelOutcome.CancelledCreate || (local != null && local.fileMetadata.versionTag == null)) {
+            optimisticWriter.writeDeleteAlreadyQueued(drive, commentId)
+            synchronized(deleted) { deleted += commentId }
+            changed.tryEmit(photoId)
+            return
+        }
         if (local != null) {
             optimisticWriter.deleteFile(drive, commentId, recipients, fileSystemType = FileSystemType.Comment)
         } else if (server != null) {
@@ -246,6 +266,14 @@ class PhotoCommentsService(
         }
         synchronized(deleted) { deleted += commentId }
         changed.tryEmit(photoId)
+    }
+
+    private fun forgetUnless(identityId: Uuid) {
+        if (heldFor == identityId) return
+        synchronized(serverCopies) { serverCopies.clear() }
+        synchronized(deleted) { deleted.clear() }
+        synchronized(edits) { edits.clear() }
+        heldFor = identityId
     }
 
     private suspend fun byUniqueId(identityId: Uuid, uniqueId: Uuid): HomebaseFile? =

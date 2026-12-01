@@ -16,7 +16,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -96,6 +98,7 @@ class GalleryViewerArrowKeysTest {
         loaded: Map<Int, List<PhotoGalleryItem>> = mapOf(day to photos),
         layout: GalleryLayout = GalleryLayout(LibraryDays(intArrayOf(day), intArrayOf(loaded.getValue(day).size)), newestFirst = true),
         asking: State<Boolean> = mutableStateOf(false),
+        onInfo: ((PhotoGalleryItem) -> Unit)? = null,
     ): () -> Int? {
         val opened = mutableStateOf(loaded.getValue(layout.locate(0).first)[0].fileId)
         val unread = mutableStateOf<Pair<Int, Int>?>(null)
@@ -113,7 +116,7 @@ class GalleryViewerArrowKeysTest {
                                     onMoveToBin = null,
                                     photoActions = null,
                                     onAddToAlbum = {},
-                                    onInfo = null,
+                                    onInfo = onInfo,
                                     motionReplay = 0,
                                     onReplay = {},
                                     onUnreadPage = { unread.value = it },
@@ -165,6 +168,16 @@ class GalleryViewerArrowKeysTest {
         )
         repeat(3) { press(Key.DirectionRight) }
         assertEquals(3, shown())
+    }
+
+    @Test
+    fun aSwipeUpOpensInfoForThePhotoShownNow() = runComposeUiTest {
+        var info: PhotoGalleryItem? = null
+        showViewer(onInfo = { info = it })
+        press(Key.DirectionRight)
+        onRoot().performTouchInput { swipeUp() }
+        waitForIdle()
+        assertEquals(photos[1].fileId, info?.fileId)
     }
 
     private fun video() = galleryItem().copy(payload = PayloadDescriptor(key = "photo_main", contentType = "video/mp4"))
