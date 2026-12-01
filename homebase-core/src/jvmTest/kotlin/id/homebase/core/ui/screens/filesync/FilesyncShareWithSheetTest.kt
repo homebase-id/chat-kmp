@@ -1,14 +1,17 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.ConnectionNetworkProvider
-import id.homebase.api.common.OdinId
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.chat.services.convo.contact.ConnectionCacheRepository
 import id.homebase.chat.services.convo.contact.ConnectionService
@@ -19,7 +22,9 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -39,6 +44,7 @@ class FilesyncShareWithSheetTest {
     @BeforeTest
     fun koin() {
         val credentials = CredentialsManager()
+        stopKoin()
         startKoin {
             modules(module {
                 single {
@@ -56,22 +62,42 @@ class FilesyncShareWithSheetTest {
     @AfterTest
     fun stop() {
         stopKoin()
-        scope.cancel()
+        runBlocking { scope.coroutineContext.job.cancelAndJoin() }
         http.close()
         database.close()
     }
 
-    @Test
-    fun aLongListLeavesTheShareButtonWhole() = runComposeUiTest {
+    private fun ComposeUiTest.longListSheet() {
         val sharing = FilesyncSharingState(
             on = true,
             offered = FilesyncAccess.entries,
             recipients = (1..20).map { FilesyncAudience.Group(Uuid.random(), "Group $it", listOf(OdinId("member$it.example.com"))) },
         )
         setContent { MaterialTheme { FilesyncShareWithSheet(sharing) {} } }
+    }
 
-        val button = onNodeWithTag(FILESYNC_SHARE_SEND_TAG).fetchSemanticsNode()
-        val minimum = with(density) { 40.dp.toPx() }
+    private fun ComposeUiTest.assertTheShareButtonIsWholeAndShown() {
+        val button = onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsDisplayed().fetchSemanticsNode()
+        val minimum = with(density) { ButtonDefaults.MinHeight.toPx() }
         assertTrue(button.size.height >= minimum, "the Share button is ${button.size.height}px tall, under ${minimum}px")
+        onNodeWithText("Group 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun aLongListLeavesTheShareButtonWhole() = runDesktopComposeUiTest(1024, 768) {
+        longListSheet()
+        assertTheShareButtonIsWholeAndShown()
+    }
+
+    @Test
+    fun aShortWindowScrollsTheSheetRatherThanSqueezeTheButtons() = runDesktopComposeUiTest(1024, 420) {
+        longListSheet()
+        assertTheShareButtonIsWholeAndShown()
+    }
+
+    @Test
+    fun onAPhoneTheSheetKeepsItsButtonsToo() = runDesktopComposeUiTest(360, 560) {
+        longListSheet()
+        assertTheShareButtonIsWholeAndShown()
     }
 }
