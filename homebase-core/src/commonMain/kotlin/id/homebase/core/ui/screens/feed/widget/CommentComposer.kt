@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,7 +88,7 @@ fun CommentComposer(
     onCancelReply: () -> Unit = {},
     bottomPanel: KeyboardPanelState = rememberKeyboardPanelState(),
     keyboardHandledByHost: Boolean = false,
-    focusRequests: Int = 0,
+    focusRequest: ComposerFocusRequest = remember { ComposerFocusRequest() },
 ) {
     val fileOps: FileOperationsProvider = koinInject()
     val stickerStream: StickerStream = koinInject()
@@ -110,12 +111,11 @@ fun CommentComposer(
         keyboard?.show()
     }
 
-    // Keyed on the null-ness so a late display-name resolution doesn't re-fire it.
-    LaunchedEffect(replyingToName != null) {
-        if (replyingToName != null) focusField()
-    }
-    LaunchedEffect(focusRequests) {
-        if (focusRequests > 0) focusField()
+    LaunchedEffect(focusRequest.pending) {
+        if (focusRequest.pending) {
+            focusField()
+            focusRequest.pending = false
+        }
     }
 
     val stickers by stickerStream.stickers.collectAsStateWithLifecycle()
@@ -330,6 +330,17 @@ fun CommentComposer(
                 }
             }
         }
+    }
+}
+
+// Consumed once handled: the detail screen's composer leaves and re-enters composition around the media
+// viewer, and a request that replayed there would raise the keyboard unasked.
+@Stable
+class ComposerFocusRequest {
+    internal var pending by mutableStateOf(false)
+
+    fun request() {
+        pending = true
     }
 }
 
