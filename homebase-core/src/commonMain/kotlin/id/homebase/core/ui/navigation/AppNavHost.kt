@@ -1237,6 +1237,11 @@ fun AppNavHost(
                                 onDismiss = { navController.popBackStack() },
                                 confirmsClose = true,
                                 dialogWidth = PostComposeDialogWidth,
+                                paneContent = {
+                                    if (isAuthenticated) {
+                                        PostComposeScreen(onClose = { navController.popBackStack() }, dialog = true)
+                                    }
+                                },
                                 enterTransition = { slideInVertically(initialOffsetY = { it }) },
                                 popExitTransition = { slideOutVertically(targetOffsetY = { it }) },
                             ) {

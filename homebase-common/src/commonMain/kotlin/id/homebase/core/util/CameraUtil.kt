@@ -26,7 +26,7 @@ fun rememberCameraManager(
 }
 
 interface PlatformCameraManager {
-    /** False where this platform has no camera, so [launch] does nothing and its button should not show. */
+    /** False where [launch] does nothing; hide the camera button then. */
     val supported: Boolean get() = true
 
     fun launch()

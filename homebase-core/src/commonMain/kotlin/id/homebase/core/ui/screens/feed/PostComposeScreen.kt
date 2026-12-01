@@ -89,7 +89,7 @@ import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.api.file.contentType
 import id.homebase.core.camera.CameraModes
 import id.homebase.core.ui.navigation.LocalPaneCloseGuard
-import id.homebase.core.ui.navigation.LocalPaneFullWindow
+import id.homebase.core.ui.navigation.PaneHeader
 import id.homebase.core.ui.screens.feed.widget.QuotedPost
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.rememberCameraManager
@@ -112,7 +112,6 @@ import id.homebase.resources.feed_compose_caption_placeholder_repost
 import id.homebase.resources.feed_compose_post
 import id.homebase.resources.feed_compose_posting
 import id.homebase.resources.feed_compose_remove_attachment
-import id.homebase.resources.close
 import id.homebase.resources.feed_compose_title
 import id.homebase.resources.menu_back
 import io.github.vinceglb.filekit.PlatformFile
@@ -137,6 +136,7 @@ private const val JournalNewArticleUrl = "https://journal.cloudx.run/?action=new
 fun PostComposeScreen(
     viewModel: PostComposeViewModel = koinViewModel(),
     onClose: () -> Unit,
+    dialog: Boolean = false,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -171,6 +171,7 @@ fun PostComposeScreen(
         onCamera = if (cameraLauncher.supported) cameraLauncher::launch else null,
         onRemoveAttachment = viewModel::removeAttachment,
         onSelectChannel = viewModel::selectChannel,
+        dialog = dialog,
     )
 }
 
@@ -186,6 +187,7 @@ internal fun PostComposeContent(
     onCamera: (() -> Unit)?,
     onRemoveAttachment: (Uuid) -> Unit,
     onSelectChannel: (Uuid) -> Unit,
+    dialog: Boolean = false,
 ) {
     var discardConfirmOpen by remember { mutableStateOf(false) }
     val takeOverClose: () -> Boolean = {
@@ -218,56 +220,39 @@ internal fun PostComposeContent(
     }
 
     val requestClose = { if (!takeOverClose()) onClose() }
-    val actions: @Composable RowScope.() -> Unit = {
-        ComposerActions(state, onAddMedia, onCamera, onSelectChannel)
-    }
 
-    if (LocalPaneFullWindow.current != null) {
-        Box {
-            Column {
-                Box {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(MR.string.feed_compose_title),
-                            style = MaterialTheme.typography.headlineSmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        val closeLabel = stringResource(MR.string.close)
-                        WithTooltip(closeLabel) {
-                            IconButton(onClick = requestClose, enabled = !state.isPosting, shapes = IconButtonDefaults.shapes()) {
-                                Icon(Icons.Default.Close, contentDescription = closeLabel)
-                            }
-                        }
-                    }
-                    if (state.isPosting) {
-                        LinearWavyProgressIndicator(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth())
-                    }
-                }
-                ComposerBody(
-                    state = state,
-                    onCaptionChange = onCaptionChange,
-                    onRemoveAttachment = onRemoveAttachment,
-                    emptyCaptionMinHeight = 240.dp,
-                    modifier = Modifier.weight(1f, fill = false),
+    if (dialog) Box {
+        Column {
+            Box {
+                PaneHeader(
+                    title = stringResource(MR.string.feed_compose_title),
+                    onDismiss = requestClose,
+                    enabled = !state.isPosting,
                 )
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { actions() }
-                    PostButton(state = state, onPost = onPost)
+                if (state.isPosting) {
+                    LinearWavyProgressIndicator(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth())
                 }
             }
-            SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+            ComposerBody(
+                state = state,
+                onCaptionChange = onCaptionChange,
+                onRemoveAttachment = onRemoveAttachment,
+                emptyCaptionMinHeight = 240.dp,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            HorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    ComposerActions(state, onAddMedia, onCamera, onSelectChannel)
+                }
+                PostButton(state = state, onPost = onPost)
+            }
         }
-        return
-    }
-
-    Scaffold(
+        SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+    } else Scaffold(
         modifier = Modifier.imePadding(),
         topBar = {
             Box(
@@ -307,7 +292,9 @@ internal fun PostComposeContent(
                 contentAlignment = Alignment.Center,
             ) {
                 Box(modifier = Modifier.widthIn(max = ComposerMaxWidth).fillMaxWidth()) {
-                    HorizontalFloatingToolbar(expanded = true, content = actions)
+                    HorizontalFloatingToolbar(expanded = true) {
+                        ComposerActions(state, onAddMedia, onCamera, onSelectChannel)
+                    }
                 }
             }
         },

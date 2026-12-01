@@ -113,23 +113,23 @@ class PostComposeScreenshotTest {
         HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
             Surface {
                 // The real pane container, so the wide shots show the composer as the dialog it opens as.
-                val composer = @Composable {
-                    PostComposeContent(
-                        state = state,
-                        snackbarHostState = remember { SnackbarHostState() },
-                        onClose = {},
-                        onPost = {},
-                        onCaptionChange = {},
-                        onAddMedia = {},
-                        onCamera = {},
-                        onRemoveAttachment = {},
-                        onSelectChannel = {},
-                    )
-                }
+                @Composable
+                fun composer(dialog: Boolean) = PostComposeContent(
+                    state = state,
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onClose = {},
+                    onPost = {},
+                    onCaptionChange = {},
+                    onAddMedia = {},
+                    onCamera = {},
+                    onRemoveAttachment = {},
+                    onSelectChannel = {},
+                    dialog = dialog,
+                )
                 FloatingPaneContainer(
                     onDismiss = {},
-                    paneContent = composer,
-                    content = composer,
+                    paneContent = { composer(dialog = true) },
+                    content = { composer(dialog = false) },
                     confirmsClose = true,
                     dialogWidth = PostComposeDialogWidth,
                 )
