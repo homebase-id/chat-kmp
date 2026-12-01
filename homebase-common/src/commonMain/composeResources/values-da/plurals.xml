@@ -52,4 +52,12 @@
         <item quantity="one">%1$d billede</item>
         <item quantity="other">%1$d billeder</item>
     </plurals>
+    <plurals name="feed_comment_view_replies">
+        <item quantity="one">Se %1$d svar</item>
+        <item quantity="other">Se %1$d svar</item>
+    </plurals>
+    <plurals name="feed_comments_title_count">
+        <item quantity="one">Kommentar · %1$d</item>
+        <item quantity="other">Kommentarer · %1$d</item>
+    </plurals>
 </resources>

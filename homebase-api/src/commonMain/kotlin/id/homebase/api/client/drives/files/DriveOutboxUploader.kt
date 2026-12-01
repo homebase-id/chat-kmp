@@ -96,7 +96,7 @@ class DriveOutboxUploader(
         }
     }
 
-    // The file lands on the drive owner's host, so nothing is written or adopted on our own drive.
+    // The file is the drive owner's, so our placeholder takes only the shared gtid, the one name a reaction can use.
     private suspend fun uploadNewFileOverPeer(outboxRecord: Outbox, eventBus: EventBus) {
         val request = OutboxSerializer.decode<UploadFileRequest>(outboxRecord)
         request.validateForUpload()
@@ -111,6 +111,36 @@ class DriveOutboxUploader(
                 "remoteGtid=${result?.remoteGlobalTransitIdFileIdentifier?.globalTransitId} " +
                 "recipientStatus=${result?.recipientStatus?.entries?.joinToString { "${it.key}=${it.value}" }}"
         )
+        val remoteGtid = result?.remoteGlobalTransitIdFileIdentifier?.globalTransitId ?: return
+        // Best-effort, MUST never throw: the file is sent, and a throw here would re-send it.
+        runCatching { adoptGlobalTransitId(request, remoteGtid, eventBus) }.onFailure {
+            Logger.w("$TAG uploadNewFileOverPeer: gtid adopt failed (non-fatal) uniqueId=${request.metadata.appData.uniqueId}", it)
+        }
+    }
+
+    private suspend fun adoptGlobalTransitId(request: UploadFileRequest, globalTransitId: Uuid, eventBus: EventBus) =
+        adoptIntoLocalRow(request, eventBus) { local ->
+            if (local.fileMetadata.globalTransitId != null) return@adoptIntoLocalRow null
+            local.copy(fileMetadata = local.fileMetadata.copy(globalTransitId = globalTransitId))
+        }
+
+    // [adopt] returns null when the row already holds what it would set; `updated` is bumped so the upsert wins.
+    private suspend fun adoptIntoLocalRow(
+        request: UploadFileRequest,
+        eventBus: EventBus,
+        adopt: (HomebaseFile) -> HomebaseFile?,
+    ) {
+        val uniqueId = request.metadata.appData.uniqueId ?: return
+        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
+        val local = databaseManager.driveMainIndex
+            .selectHomebaseFileByUnique(identityId, request.driveId, uniqueId) ?: return
+        val adopted = adopt(local) ?: return
+        val bumped = adopted.copy(
+            fileMetadata = adopted.fileMetadata.copy(updated = local.fileMetadata.updated.addMilliseconds(1)),
+        )
+        val written = MainIndexMetaHelpers.HomebaseFileProcessor(databaseManager)
+            .baseUpsertEntryZapZap(identityId, request.driveId, listOf(bumped), cursor = null)
+        if (written.isNotEmpty()) eventBus.emit(BackendEvent.DataEvent.BatchReceived(request.driveId, written))
     }
 
     private suspend fun uploadNewFile(outboxRecord: Outbox, eventBus: EventBus) {
@@ -220,24 +250,17 @@ class DriveOutboxUploader(
 
     // Sync never reads the Comment file system, so this is the only way the local copy learns the fileId and
     // versionTag its edit and delete are addressed by. Runs after the rekey, which keys off the optimistic fileId.
-    private suspend fun adoptServerIdentity(request: UploadFileRequest, result: CreateFileResult, eventBus: EventBus) {
-        val uniqueId = request.metadata.appData.uniqueId ?: return
-        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-        val local = databaseManager.driveMainIndex
-            .selectHomebaseFileByUnique(identityId, request.driveId, uniqueId) ?: return
-        if (local.fileMetadata.versionTag != null) return
-        val adopted = local.copy(
-            fileId = result.fileId,
-            fileMetadata = local.fileMetadata.copy(
-                versionTag = result.newVersionTag,
-                globalTransitId = result.globalTransitId ?: local.fileMetadata.globalTransitId,
-                updated = local.fileMetadata.updated.addMilliseconds(1),
-            ),
-        )
-        val written = MainIndexMetaHelpers.HomebaseFileProcessor(databaseManager)
-            .baseUpsertEntryZapZap(identityId, request.driveId, listOf(adopted), cursor = null)
-        if (written.isNotEmpty()) eventBus.emit(BackendEvent.DataEvent.BatchReceived(request.driveId, written))
-    }
+    private suspend fun adoptServerIdentity(request: UploadFileRequest, result: CreateFileResult, eventBus: EventBus) =
+        adoptIntoLocalRow(request, eventBus) { local ->
+            if (local.fileMetadata.versionTag != null) return@adoptIntoLocalRow null
+            local.copy(
+                fileId = result.fileId,
+                fileMetadata = local.fileMetadata.copy(
+                    versionTag = result.newVersionTag,
+                    globalTransitId = result.globalTransitId ?: local.fileMetadata.globalTransitId,
+                ),
+            )
+        }
 
     // region Recovery: missing conversation file — retry UploadNewFile as update
     /**
@@ -550,7 +573,7 @@ class DriveOutboxUploader(
     private suspend fun setReactions(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<SetReactionsOutboxRequest>(outboxRecord)
         val lock = reactionSetLocksGuard.withLock {
-            reactionSetLocks.getOrPut(request.fileId) { Mutex() }
+            reactionSetLocks.getOrPut(request.peer?.globalTransitId ?: request.fileId) { Mutex() }
         }
         val row = outboxRecord.uniqueId
         Logger.i(

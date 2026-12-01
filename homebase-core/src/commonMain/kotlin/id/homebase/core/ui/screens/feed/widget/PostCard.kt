@@ -83,8 +83,6 @@ import id.homebase.resources.feed_open_article
 import id.homebase.resources.feed_view_all_comments
 import org.jetbrains.compose.resources.stringResource
 
-private const val DOUBLE_TAP_EMOJI = "❤️"
-
 // Aspect floor (width/height) for a single feed image: a 4:5 frame, the Instagram "portrait max 4:5"
 // convention, so the next post always peeks below; the detail view still shows the image uncropped.
 internal const val FeedMinMediaAspect = MaxFeedMediaAspect
@@ -117,6 +115,7 @@ fun PostCard(
     selfOdinId: OdinId? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    showCommentPreview: Boolean = true,
 ) {
     Column(
         modifier = modifier
@@ -185,7 +184,7 @@ fun PostCard(
             PostMedia(
                 post = post,
                 onMediaClick = onMediaClick,
-                onDoubleTapLike = { if (DOUBLE_TAP_EMOJI !in post.ownReactions) onToggleReaction(DOUBLE_TAP_EMOJI) },
+                onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -205,12 +204,14 @@ fun PostCard(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
         )
 
-        PostCommentPreview(
-            summary = post.reactionPreview,
-            displayNames = displayNames,
-            onViewAll = onOpenComments,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
-        )
+        if (showCommentPreview) {
+            PostCommentPreview(
+                summary = post.reactionPreview,
+                displayNames = displayNames,
+                onViewAll = onOpenComments,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+            )
+        }
     }
 }
 

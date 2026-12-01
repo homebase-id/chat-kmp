@@ -62,7 +62,7 @@ data class ReactionDisplayItem(
     val emoji: String,
 )
 
-// [summaryCounts] labels the chips when the caller's [reactions] roster is partial; null tallies the roster.
+// [summaryCounts] labels the chips when the caller has exact tallies; a roster read is capped. Null tallies the roster.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReactionsBottomSheet(
@@ -72,7 +72,6 @@ fun ReactionsBottomSheet(
     onContactClick: (odinId: String) -> Unit,
     onAddReaction: ((String) -> Unit)? = null,
     summaryCounts: Map<String, Int>? = null,
-    footnote: String? = null,
     onDismiss: () -> Unit,
 ) {
     var showEmojiPicker by remember { mutableStateOf(false) }
@@ -97,15 +96,6 @@ fun ReactionsBottomSheet(
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-
-                footnote?.let {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 

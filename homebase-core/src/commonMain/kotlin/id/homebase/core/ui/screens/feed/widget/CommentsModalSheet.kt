@@ -1,17 +1,20 @@
 package id.homebase.core.ui.screens.feed.widget
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
@@ -45,9 +48,9 @@ import id.homebase.core.widget.rememberExpandedSheetState
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_action_failed
 import id.homebase.resources.feed_comments_title
-import id.homebase.resources.feed_post_detail_comments_disabled
-import id.homebase.resources.feed_post_empty_comments
+import id.homebase.resources.feed_comments_title_count
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -84,9 +87,11 @@ fun CommentsModalSheet(
         post.reactAccess == ReactAccess.All ||
         post.reactAccess == ReactAccess.CommentOnly
     val canComment = postAllowsComment && uiState.canReact?.allowsComment != false
+    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact)
 
-    // Read the IME *outside* the sheet: the sheet imePadding()s its own content, which then reads WindowInsets.ime as 0.
+    // Read the IME *outside* the sheet: an iOS sheet is lifted onto the keyboard and reads it as 0 inside.
     val composerPanel = rememberKeyboardPanelState()
+    val composerFocus = remember { ComposerFocusRequest() }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -99,7 +104,9 @@ fun CommentsModalSheet(
         // manager doesn't drive the IME that's actually up.
         val focusManager = LocalFocusManager.current
         val keyboardController = LocalSoftwareKeyboardController.current
-        val commentsScrollState = rememberScrollState()
+        val commentsListState = rememberLazyListState()
+        val threadState = rememberCommentThreadState()
+        val thread = remember(uiState.comments) { threadOf(uiState.comments) }
 
         // The sheet going away must take the keyboard with it. Covers every dismissal path (swipe, scrim, back, nav).
         DisposableEffect(Unit) {
@@ -110,8 +117,8 @@ fun CommentsModalSheet(
         }
 
         // With the composer pinned, scrolling the thread is the only way to put the keyboard away short of sending.
-        LaunchedEffect(commentsScrollState) {
-            snapshotFlow { commentsScrollState.isScrollInProgress }.collect { scrolling ->
+        LaunchedEffect(commentsListState) {
+            snapshotFlow { commentsListState.isScrollInProgress }.collect { scrolling ->
                 if (scrolling) {
                     focusManager.clearFocus()
                     keyboardController?.hide()
@@ -120,43 +127,50 @@ fun CommentsModalSheet(
         }
 
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
+            // The loaded list only: the header preview's total counts rows the list drops, so it would jump.
+            val count = if (uiState.isLoadingComments) 0 else uiState.comments.size
             Text(
-                text = stringResource(MR.string.feed_comments_title),
+                text = if (count > 0) {
+                    pluralStringResource(MR.plurals.feed_comments_title_count, count, count)
+                } else {
+                    stringResource(MR.string.feed_comments_title)
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            HorizontalDivider()
 
             Box(modifier = Modifier.weight(1f)) {
                 when {
-                    uiState.isLoadingComments -> LoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                    // The stateIn seed has no post yet; without this the first frame is the empty state.
+                    uiState.isLoadingComments || post == null -> CommentSkeletons()
 
                     // Reading comments is never gated — only writing is.
-                    uiState.comments.isEmpty() -> CenteredHint(
-                        text = stringResource(
-                            if (canComment) {
-                                MR.string.feed_post_empty_comments
-                            } else {
-                                MR.string.feed_post_detail_comments_disabled
-                            },
-                        ),
+                    uiState.comments.isEmpty() -> CommentsEmptyState(
+                        denial = commentDenial,
+                        // Scrolls so the keyboard squeezing the region can't clip it.
+                        modifier = Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()),
                     )
 
-                    else -> Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(commentsScrollState)
-                            .padding(vertical = 8.dp),
+                    else -> LazyColumn(
+                        state = commentsListState,
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        modifier = Modifier.fillMaxSize(),
                     ) {
-                        CommentThread(
-                            comments = uiState.comments,
+                        commentThreadItems(
+                            thread = thread,
+                            state = threadState,
                             displayNameFor = displayNameFor,
                             isMine = { it.isAuthoredBy(uiState.selfOdinId) },
                             onToggleCommentReaction = viewModel::toggleCommentReaction,
-                            onReply = viewModel::startReply,
+                            onReply = { comment ->
+                                viewModel.startReply(comment)
+                                composerFocus.request()
+                            },
                             onEdit = { comment, newBody -> viewModel.editComment(comment, newBody) },
                             onDelete = viewModel::deleteComment,
+                            canReply = canComment,
                             permission = uiState.canReact,
                             onBlockAuthor = { author ->
                                 uiState.selfOdinId?.let {
@@ -177,10 +191,10 @@ fun CommentsModalSheet(
 
             if (canComment) {
                 Surface(
-                    tonalElevation = 2.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .sheetComposerInset(composerPanel),
+                        .sheetComposerInset(composerPanel, WindowInsets.ime),
                 ) {
                     CommentComposer(
                         onSend = { text, attachment -> viewModel.postComment(text, attachment) },
@@ -189,8 +203,13 @@ fun CommentsModalSheet(
                         onCancelReply = viewModel::cancelReply,
                         bottomPanel = composerPanel,
                         keyboardHandledByHost = true,
+                        focusRequest = composerFocus,
+                        selfOdinId = uiState.selfOdinId,
+                        selfName = uiState.selfOdinId?.let(displayNameFor),
                     )
                 }
+            } else if (uiState.comments.isNotEmpty()) {
+                commentDenial?.let { CommentDenialNote(it, Modifier.navigationBarsPadding()) }
             }
         }
     }
@@ -207,15 +226,4 @@ fun CommentsModalSheet(
             }
         }
     }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.BoxScope.CenteredHint(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.align(Alignment.Center).padding(24.dp),
-    )
 }
