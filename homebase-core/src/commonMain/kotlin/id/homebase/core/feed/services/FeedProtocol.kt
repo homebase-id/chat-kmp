@@ -41,6 +41,9 @@ object FeedProtocol {
 
     const val MaxEmbeddedPayloads = 6
 
+    /** Web shows at most 400 characters of an abstract; more would only eat the header budget. */
+    const val MaxEmbeddedAbstractCodePoints = 400
+
 
     /** Shared by every channel drive. */
     val ChannelDriveType: Uuid = Uuid.parse("8f448716-e34c-edf9-0141-45e043ca6612")
