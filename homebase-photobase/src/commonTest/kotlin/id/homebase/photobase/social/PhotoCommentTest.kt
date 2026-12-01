@@ -1,7 +1,7 @@
 package id.homebase.photobase.social
 
 import id.homebase.api.HomebaseProtocol
-import id.homebase.api.client.drives.FileSystemType
+import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.gallery.galleryTestFile
@@ -49,10 +49,20 @@ class PhotoCommentTest {
     @Test
     fun onlyTheServersCopyCarriesTheFileIdItsReactionsAreOn() {
         assertNull(comment().toPhotoComment(photoId)!!.fileId)
-        val server = comment(groupId = Uuid.random()).copy(fileSystemType = FileSystemType.Comment)
-        val read = server.toPhotoComment(photoId)!!
+        val server = comment(groupId = Uuid.random())
+        val read = server.toPhotoComment(photoId, onServer = true)!!
         assertEquals(server.fileId, read.fileId)
         assertEquals(photoId, read.photoId)
+    }
+
+    @Test
+    fun ourOwnCommentShowsAsOursAndAnotherNamesItsAuthor() {
+        val self = OdinId("frodo.example.com")
+        val ours = comment().let { it.copy(fileMetadata = it.fileMetadata.copy(originalAuthor = self)) }
+        assertNull(ours.toPhotoComment(photoId, self)!!.senderOdinId)
+        val sam = OdinId("sam.example.com")
+        val theirs = comment().let { it.copy(fileMetadata = it.fileMetadata.copy(originalAuthor = sam)) }
+        assertEquals(sam, theirs.toPhotoComment(photoId, self)!!.senderOdinId)
     }
 
     @Test

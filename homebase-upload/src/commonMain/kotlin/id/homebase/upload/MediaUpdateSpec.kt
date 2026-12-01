@@ -33,6 +33,8 @@ data class MediaUpdateSpec(
     val optimisticMetadata: UploadFileMetadata? = null,
     /** The file system the server holds the file in, when not Standard. */
     val requestFileSystemType: FileSystemType? = null,
+    /** Encrypted with the key of the file it comments on, as a Comment on a SelectiveShare drive must be. */
+    val withCommentedFileKey: Boolean = false,
     /** Plaintext NEW payloads to append/overwrite; the service encrypts them. Null = header-only. */
     val bundle: PayloadBundle? = null,
     /**

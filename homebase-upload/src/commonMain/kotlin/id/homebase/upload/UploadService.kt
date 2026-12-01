@@ -83,6 +83,7 @@ class UploadService(
                 existingFileIsSuccess = spec.existingFileIsSuccess,
                 fileSystemType = spec.requestFileSystemType,
                 sealDescriptorContent = spec.sealDescriptorContent,
+                withCommentedFileKey = spec.withCommentedFileKey,
             )
             return PreparedUpload(spec, request, sent, encryptor)
         } catch (e: Throwable) {
@@ -252,6 +253,7 @@ class UploadService(
                 payloads = payloads.ifEmpty { null },
                 thumbnails = thumbnails.ifEmpty { null },
                 fileSystemType = spec.requestFileSystemType,
+                withCommentedFileKey = spec.withCommentedFileKey,
             )
             withContext(NonCancellable) {
                 if (spec.replace) {

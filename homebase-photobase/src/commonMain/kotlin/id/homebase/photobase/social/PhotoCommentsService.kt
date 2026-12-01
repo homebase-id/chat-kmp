@@ -24,6 +24,7 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.common.toSecureByteArray
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
@@ -124,14 +125,15 @@ class PhotoCommentsService(
             fileState = FileStateFilter.All,
         ).records
         val (gone, kept) = local.partition { it.isSoftDeleted() }
-        val server = photo(identityId, photoId)?.fileMetadata?.globalTransitId?.let { serverComments(it) }.orEmpty()
+        val server = photo(identityId, photoId)?.let { serverComments(it) }.orEmpty()
+        val self = credentialsManager.getActiveCredentials()?.domain
         val dropped = synchronized(deleted) { deleted.toSet() } + gone.mapNotNull { it.fileMetadata.appData.uniqueId }
         synchronized(serverCopies) { server.forEach { file -> file.fileMetadata.appData.uniqueId?.let { serverCopies[it] = photoId to file } } }
         val serverFiles = server.associateBy { it.fileMetadata.appData.uniqueId }
-        val comments = server.mapNotNull { it.toPhotoComment(photoId) }.associateBy { it.id }.toMutableMap()
+        val comments = server.mapNotNull { it.toPhotoComment(photoId, self, onServer = true) }.associateBy { it.id }.toMutableMap()
         // Ours as written here stand until the server's copy is as new.
         for (row in kept) {
-            val mine = row.toPhotoComment(photoId) ?: continue
+            val mine = row.toPhotoComment(photoId, self) ?: continue
             val there = serverFiles[mine.id]
             if (there != null && there.fileMetadata.updated.milliseconds >= row.fileMetadata.updated.milliseconds) continue
             val theirs = comments[mine.id]
@@ -140,32 +142,37 @@ class PhotoCommentsService(
         return comments.values.filterNot { it.id in dropped }.sortedBy { it.userDateMs }.takeLast(MAX_COMMENTS)
     }
 
-    private suspend fun serverComments(photoGlobalTransitId: Uuid): List<HomebaseFile> = try {
-        driveQueryProvider.queryBatch(
-            driveId = drive,
-            request = QueryBatchRequest(
-                queryParams = FileQueryParams(fileType = listOf(PhotobaseProtocol.CommentFileType), groupId = listOf(photoGlobalTransitId)),
-                resultOptionsRequest = QueryBatchResultOptionsRequest(
-                    maxRecords = MAX_COMMENTS,
-                    includeMetadataHeader = true,
-                    ordering = QueryBatchSortOrder.NewestFirst,
-                    sorting = QueryBatchSortField.UserDate,
+    private suspend fun serverComments(photo: HomebaseFile): List<HomebaseFile> {
+        val photoGlobalTransitId = photo.fileMetadata.globalTransitId ?: return emptyList()
+        return try {
+            driveQueryProvider.queryBatch(
+                driveId = drive,
+                request = QueryBatchRequest(
+                    queryParams = FileQueryParams(fileType = listOf(PhotobaseProtocol.CommentFileType), groupId = listOf(photoGlobalTransitId)),
+                    resultOptionsRequest = QueryBatchResultOptionsRequest(
+                        maxRecords = MAX_COMMENTS,
+                        includeMetadataHeader = true,
+                        ordering = QueryBatchSortOrder.NewestFirst,
+                        sorting = QueryBatchSortField.UserDate,
+                    ),
                 ),
-            ),
-            fileSystemType = FileSystemType.Comment,
-        ).searchResults
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        // Offline the device's own still show.
-        Logger.w(throwable = e, tag = TAG) { "comments on $photoGlobalTransitId not read: ${e.message}" }
-        emptyList()
+                fileSystemType = FileSystemType.Comment,
+                // Each is locked with the photo's key.
+                externalFileKey = { _, _, _, _ -> photo.keyHeader.aesKey },
+            ).searchResults
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Offline the device's own still show.
+            Logger.w(throwable = e, tag = TAG) { "comments on $photoGlobalTransitId not read: ${e.message}" }
+            emptyList()
+        }
     }
 
     suspend fun post(photoId: Uuid, body: String, commentId: Uuid = Uuid.random()) {
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-        val photoGlobalTransitId = photo(identityId, photoId)?.fileMetadata?.globalTransitId
-            ?: error("photo $photoId isn't on the server yet")
+        val photo = photo(identityId, photoId) ?: error("photo $photoId isn't here")
+        val photoGlobalTransitId = photo.fileMetadata.globalTransitId ?: error("photo $photoId isn't on the server yet")
         val recipients = audience.of(photoId)
         val metadata = metadata(
             commentId, photoId, body, UnixTimeUtc.now().milliseconds, recipients, versionTag = null,
@@ -175,7 +182,8 @@ class PhotoCommentsService(
             MediaUploadSpec(
                 driveId = drive,
                 uniqueId = commentId,
-                keyHeader = KeyHeader.newRandom16(),
+                // The Photos drive is SelectiveShare: a comment there is locked with the photo's key.
+                keyHeader = KeyHeader(ByteArrayUtil.getRndByteArray(16), photo.keyHeader.aesKey.toByteArray().toSecureByteArray()),
                 bundle = null,
                 // The Comment writer refuses a groupId; the device's copy keeps it, to be found by its photo.
                 metadata = metadata.withoutGroup(),
@@ -183,6 +191,7 @@ class PhotoCommentsService(
                 transit = recipients.takeIf { it.isNotEmpty() }?.let { TransitOptions(recipients = it, sendContents = SendContents.All) },
                 originalRecipientCount = recipients.size,
                 requestFileSystemType = FileSystemType.Comment,
+                withCommentedFileKey = true,
                 seedCache = false,
             ),
             scope = scope,
@@ -209,6 +218,7 @@ class PhotoCommentsService(
                 metadata = metadata.withoutGroup(),
                 optimisticMetadata = metadata,
                 requestFileSystemType = FileSystemType.Comment,
+                withCommentedFileKey = true,
                 recipients = recipients,
                 replace = true,
                 writeOptimistic = local != null,
@@ -284,8 +294,11 @@ internal fun commentContent(body: String): String =
 internal fun HomebaseFile.isCommentOn(photoId: Uuid): Boolean =
     fileMetadata.appData.fileType == PhotobaseProtocol.CommentFileType && fileMetadata.appData.groupId == photoId
 
-/** [photoId] is the photo's own id: the server's copy groups by the photo's globalTransitId instead. */
-internal fun HomebaseFile.toPhotoComment(photoId: Uuid): PhotoComment? {
+/**
+ * [photoId] is the photo's own id: the server's copy groups by the photo's globalTransitId instead. The server names
+ * [self] as the author of our own, which shows as ours.
+ */
+internal fun HomebaseFile.toPhotoComment(photoId: Uuid, self: OdinId? = null, onServer: Boolean = false): PhotoComment? {
     val appData = fileMetadata.appData
     if (appData.fileType != PhotobaseProtocol.CommentFileType) return null
     val id = appData.uniqueId ?: return null
@@ -293,11 +306,11 @@ internal fun HomebaseFile.toPhotoComment(photoId: Uuid): PhotoComment? {
     return PhotoComment(
         id = id,
         photoId = photoId,
-        senderOdinId = fileMetadata.senderOdinId,
+        senderOdinId = (fileMetadata.originalAuthor ?: fileMetadata.senderOdinId)?.takeIf { it != self },
         body = content?.body.orEmpty(),
         userDateMs = sqlUserDateMs(),
         versionTag = fileMetadata.versionTag,
-        fileId = fileId.takeIf { fileSystemType == FileSystemType.Comment },
+        fileId = fileId.takeIf { onServer },
         reactions = fileMetadata.reactionPreview,
     )
 }
