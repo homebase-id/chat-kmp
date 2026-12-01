@@ -2,12 +2,14 @@ package id.homebase.core.feed.services
 
 import co.touchlab.kermit.Logger
 import coil3.disk.DiskCache
+import id.homebase.api.client.cache.clearIncludingOrphans
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.file.CacheAudit
 import id.homebase.api.file.systemFileSystem
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -36,6 +38,8 @@ class PeerCommentsDiskCache(
         private const val IndexKey = "index"
         val ExpireAfter = 7.days
         val MaxPostAge = 30.days
+        // A read only rewrites the index once this much has passed, far below ExpireAfter.
+        private val TouchEvery = 1.hours
     }
 
     private val disk = DiskCache.Builder()
@@ -50,7 +54,7 @@ class PeerCommentsDiskCache(
         val key = postId.toHexString()
         val json = disk.openSnapshot(key)?.use { fileSystem.read(it.data) { readUtf8() } }
             ?: return@guarded null
-        touch(index, key)
+        if (nowMs() - (index[key] ?: 0L) >= TouchEvery.inWholeMilliseconds) touch(index, key)
         OdinSystemSerializer.deserialize<List<HomebaseFile>>(json)
     }
 
@@ -64,7 +68,7 @@ class PeerCommentsDiskCache(
     suspend fun clear() = mutex.withLock {
         accessedAtMs = mutableMapOf()
         try {
-            disk.clear()
+            disk.clearIncludingOrphans()
         } catch (e: Exception) {
             Logger.w(tag = TAG, throwable = e) { "clear failed" }
         }
@@ -87,9 +91,9 @@ class PeerCommentsDiskCache(
             ?.let { OdinSystemSerializer.deserialize<Map<String, Long>>(it) }
             .orEmpty()
         val cutoff = nowMs() - ExpireAfter.inWholeMilliseconds
-        val (expired, kept) = stored.entries.partition { it.value < cutoff }
-        expired.forEach { disk.remove(it.key) }
-        val index = kept.associate { it.key to it.value }.toMutableMap()
+        val index = stored.filterValues { it >= cutoff }.toMutableMap()
+        val expired = stored.keys - index.keys
+        expired.forEach { disk.remove(it) }
         if (expired.isNotEmpty()) saveIndex(index)
         return index
     }
