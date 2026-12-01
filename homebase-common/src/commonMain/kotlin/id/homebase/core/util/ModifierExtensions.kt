@@ -70,7 +70,7 @@ private class SecondaryPressNode(var onPress: (DpOffset) -> Unit) : DelegatingNo
                     if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed &&
                         event.changes.none { it.isConsumed }
                     ) {
-                        // A DropdownMenu hangs below its anchor and from its end edge in RTL.
+                        // In RTL a DropdownMenu offsets from its anchor's end edge.
                         val at = event.changes.first().position
                         val x = if (requireLayoutDirection() == LayoutDirection.Rtl) size.width - at.x else at.x
                         onPress(DpOffset(x.toDp(), (at.y - size.height).toDp()))
