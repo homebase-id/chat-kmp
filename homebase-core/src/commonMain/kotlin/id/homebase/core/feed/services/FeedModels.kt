@@ -124,7 +124,7 @@ data class PostCommentItem(
     val versionTag: Uuid?,
     val reactionPreview: ReactionSummary?,
     val ownReactions: List<String>,
-    /** Non-null for a server copy, read by globalTransitId: the author's drive, or our own Comment file system. */
+    /** Non-null for a server copy, whose media is read by globalTransitId from this identity's drive. */
     val driveOwnerOdinId: OdinId? = null,
 )
 

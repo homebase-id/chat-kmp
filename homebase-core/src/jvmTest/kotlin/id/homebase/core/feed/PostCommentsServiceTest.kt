@@ -591,7 +591,7 @@ class PostCommentsServiceTest {
         assertEquals(setOf(parentId, replyId), loaded.keys)
         assertNull(loaded.getValue(parentId).replyToId)
         assertEquals(parentId, loaded.getValue(replyId).replyToId)
-        assertEquals(self, loaded.getValue(parentId).driveOwnerOdinId, "media is read by globalTransitId from our drive")
+        assertEquals(self, loaded.getValue(parentId).driveOwnerOdinId, "media is read by globalTransitId")
         assertTrue(requests.isNotEmpty())
         requests.forEach {
             assertFalse("/peer/" in it.url.encodedPath, "our own drive is queried directly")
@@ -621,6 +621,7 @@ class PostCommentsServiceTest {
         assertEquals(commentId, only.id)
         assertEquals("mine", only.body)
         assertNull(only.replyToId)
+        assertNull(only.driveOwnerOdinId, "the local row, which reactions update, is shown whole")
     }
 
     private suspend fun readRequest(driveId: Uuid, uniqueId: Uuid): UploadFileRequest {

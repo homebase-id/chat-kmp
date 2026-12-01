@@ -91,7 +91,7 @@ class PostCommentsService(
     private val channelDrive = SystemDriveConstants.publicPostChannelDrive.alias
     private val sourceDrives = setOf(feedDrive, channelDrive)
 
-    private class PerPostState(val postId: Uuid) {
+    private class PerPostState(val postId: Uuid, private val ownPost: Boolean) {
         // Local: own drives, kept live by sync. Peer: the thread's ThreadSource, replaced whole by each refetch.
         val local = mutableMapOf<Uuid, PostCommentItem>()
         var peer = mapOf<Uuid, PostCommentItem>()
@@ -105,7 +105,9 @@ class PostCommentsService(
         // and the threading (older app replies sit under the post on the author's server). A reply whose
         // parent is gone, e.g. deleted by the author, is not shown.
         fun merged(): List<PostCommentItem> {
+            // On our own post the local row is the one sync, edits and reactions keep current.
             val all = peer + local.mapValues { (id, item) ->
+                if (ownPost) return@mapValues item
                 peer[id]?.copy(
                     body = item.body,
                     versionTag = item.versionTag,
@@ -163,7 +165,7 @@ class PostCommentsService(
     // Takes the whole post, not just its id: routing a peer cold-load needs its globalTransitId and channel.
     fun commentsFor(post: FeedPostItem): StateFlow<List<PostCommentItem>?> {
         val (state, load) = synchronized(lock) {
-            perPost.acquire(post.id, refreshable = post.threadSource() != null) { PerPostState(post.id) }
+            perPost.acquire(post.id, refreshable = post.threadSource() != null) { PerPostState(post.id, ownPost = post.driveId != feedDrive) }
         }
         if (load == CommentThreadCache.Load.None) return state.flow.asStateFlow()
         // A refresh reruns the local pass too: it retries one that failed, and only adds what sync missed.
@@ -239,7 +241,7 @@ class PostCommentsService(
     // An encrypted post's comments arrive decrypted, so they stay in memory.
     private val FeedPostItem.persistsComments get() = !isEncrypted
 
-    // Our own server copy's media is read by globalTransitId too, like our own post's.
+    // Our own server copies are read by globalTransitId, the route followed posts' comment photos take on their host.
     private fun List<HomebaseFile>.toPeerItems(postId: Uuid, source: ThreadSource, self: OdinId?): Map<Uuid, PostCommentItem> =
         filterNot { it.isSoftDeleted() }
             .mapNotNull {
