@@ -309,8 +309,7 @@ class DriveFileProviderCached(
                             raw.headers,
                             raw.bytes,
                             keyHeader,
-                            startOffset = rangeResult.startOffset,
-                            chunkStart = (chunkStart ?: 0).toInt()
+                            rangeResult,
                     )
 
             val sliceEnd = chunkLength?.toInt() ?: decrypted.size

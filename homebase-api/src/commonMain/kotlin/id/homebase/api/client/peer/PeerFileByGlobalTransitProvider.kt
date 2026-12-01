@@ -182,8 +182,7 @@ class PeerFileByGlobalTransitProvider(
             response.headers,
             response.bytes,
             keyHeader,
-            startOffset = range.startOffset,
-            chunkStart = chunkStart.toInt(),
+            range,
         )
         val wanted = chunkLength?.toInt() ?: decrypted.size
         return BytesResponse(
