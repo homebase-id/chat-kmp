@@ -18,8 +18,6 @@ data class FeedTimelineUiState(
     val isLoadingMore: Boolean = false,
     val reactorsSheet: List<ReactionDisplayItem>? = null,
     val isReactorsLoading: Boolean = false,
-    /** The roster only lists our own identity's rows on someone else's post, so chips are labelled from here. */
     val reactorsCounts: Map<String, Int> = emptyMap(),
-    val reactorsPartial: Boolean = false,
     val selfOdinId: OdinId? = null,
 )

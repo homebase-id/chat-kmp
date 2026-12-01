@@ -70,7 +70,6 @@ import id.homebase.resources.feed_open_link_failed
 import id.homebase.resources.feed_post_block
 import id.homebase.resources.feed_post_detail_comments_disabled
 import id.homebase.resources.feed_post_report
-import id.homebase.resources.feed_reactors_partial
 import id.homebase.resources.feed_post_detail_delete
 import id.homebase.resources.feed_post_detail_more_actions
 import id.homebase.resources.feed_post_detail_not_found
@@ -358,15 +357,12 @@ fun PostDetailScreen(
             }
         }
 
-        // The detail screen has no contact-lookup dependency, so names fall back to the reactor's domain.
         uiState.reactorsSheet?.let { reactors ->
             ReactionsBottomSheet(
                 reactions = reactors,
                 isLoading = uiState.isReactorsLoading,
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
-                footnote = stringResource(MR.string.feed_reactors_partial)
-                    .takeIf { uiState.reactorsPartial },
                 onContactClick = { onAuthorClick(OdinId(it)) },
                 onDismiss = viewModel::dismissReactors,
             )

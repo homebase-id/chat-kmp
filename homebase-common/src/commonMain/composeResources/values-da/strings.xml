@@ -2732,7 +2732,6 @@
     <string name="feed_post_repost">Del igen</string>
     <string name="feed_post_react">Reagér</string>
     <string name="feed_post_show_reactors">Se, hvem der har reageret</string>
-    <string name="feed_reactors_partial">Dette opslag ligger på en anden identitet, så kun det samlede antal er tilgængeligt her — ikke alle, der har reageret.</string>
     <string name="feed_channel_locked">Begrænset kanal</string>
     <string name="feed_comment_hint">Skriv en kommentar…</string>
     <string name="feed_comment_emoji">Emoji</string>
