@@ -12,6 +12,7 @@ import id.homebase.api.client.drives.files.BytesResponse
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.reportDownloadProgress
 import id.homebase.api.common.OdinId
+import id.homebase.api.video.hls.HlsSegments
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
@@ -95,12 +96,13 @@ class PeerFileByGlobalTransitProvider(
         keyHeader: KeyHeader,
         onProgress: ((Float) -> Unit)? = null,
         lastModified: Long? = null,
+        segments: HlsSegments? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
     ): Boolean {
         require(payloadKey.isNotBlank()) { "payloadKey must be defined" }
         return driveFileHttpProvider.streamDecrypted(
             "/peer/$peer/drives/$driveId/files/by-gtid/$globalTransitId/payload/$payloadKey${versionQuery(lastModified)}",
-            keyHeader, onProgress, consume,
+            keyHeader, onProgress, segments, consume,
         )
     }
 

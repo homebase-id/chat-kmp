@@ -10,14 +10,15 @@ import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.PayloadSizePolicy
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.files.BytesResponse
+import id.homebase.api.client.drives.files.decryptedPayload
 import id.homebase.api.client.drives.files.payloadEncrypted
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.PayloadOperationOptions
-import id.homebase.api.crypto.AesCbc
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.file.systemFileSystem
+import id.homebase.api.video.hls.HlsSegments
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -336,17 +337,18 @@ class DriveFileProviderCached(
             onProgress: ((Float) -> Unit)? = null,
             cache: Boolean = false,
             lastModified: Long? = null,
+            segments: HlsSegments? = null,
             consume: suspend (Flow<ByteArray>) -> Unit,
     ): Boolean {
         if (fileId in ephemeralFiles) {
-            return delegate.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, lastModified, consume)
+            return delegate.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, lastModified, segments, consume)
         }
         val cacheKey = buildPayloadCacheKey(driveId, fileId, key, null, null)
         val snapshot = payloadDiskCache.openSnapshot(cacheKey.toDiskKey())?.takeIfHolds(lastModified)
                 ?: return if (cache) {
-                    streamIntoCache(driveId, fileId, key, cacheKey, keyHeader, onProgress, lastModified, consume)
+                    streamIntoCache(driveId, fileId, key, cacheKey, keyHeader, onProgress, lastModified, segments, consume)
                 } else {
-                    delegate.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, lastModified, consume)
+                    delegate.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, lastModified, segments, consume)
                 }
 
         return snapshot.use { snap ->
@@ -374,7 +376,7 @@ class DriveFileProviderCached(
                 }
             }
 
-            consume(if (encrypted) AesCbc.streamDecryptWithCbc(cachedFlow, keyHeader.aesKey, keyHeader.iv) else cachedFlow)
+            consume(cachedFlow.decryptedPayload(encrypted, keyHeader, segments))
             // Cache hit is local-disk speed — progress jumps straight to done.
             onProgress?.invoke(1f)
             true
@@ -391,6 +393,7 @@ class DriveFileProviderCached(
             keyHeader: KeyHeader,
             onProgress: ((Float) -> Unit)?,
             lastModified: Long?,
+            segments: HlsSegments?,
             consume: suspend (Flow<ByteArray>) -> Unit,
     ): Boolean {
         val startedGeneration = generation
@@ -412,7 +415,7 @@ class DriveFileProviderCached(
                     null
                 }
             }
-            if (editor == null || sink == null) return@streamPayloadBody consume(body.decrypted(keyHeader))
+            if (editor == null || sink == null) return@streamPayloadBody consume(body.decrypted(keyHeader, segments))
 
             var written = 0L
             var ok = true
@@ -422,7 +425,7 @@ class DriveFileProviderCached(
                 ok = written <= PayloadSizePolicy.RENDER_LIMIT_BYTES && runCatching { sink.write(chunk) }.isSuccess
             }
             try {
-                consume(body.copy(bytes = teed).decrypted(keyHeader))
+                consume(body.copy(bytes = teed).decrypted(keyHeader, segments))
             } catch (e: Throwable) {
                 ok = false
                 throw e

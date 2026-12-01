@@ -2,8 +2,13 @@ package id.homebase.api.video.hls
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.common.SecureByteArray
+import id.homebase.api.crypto.AesCbc
+import id.homebase.api.util.ByteBuilder
 import id.homebase.api.video.VideoPrefetchDriveAccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlin.uuid.Uuid
 
 /**
@@ -36,6 +41,36 @@ class HlsSegments(playlist: String) {
             }
             sequence++
         }
+    }
+
+    /** The segments lie in the payload in order and don't overlap, so it can be decrypted as it streams in. */
+    val inOrder: Boolean = all.isNotEmpty() && all.zipWithNext().all { (a, b) -> b.offset >= a.end }
+
+    /**
+     * The whole stored payload, as it streams in, decrypted one segment at a time under each one's IV, so no segment's
+     * padding or first block is lost at a boundary. Bytes outside every segment are dropped. Needs [inOrder].
+     */
+    fun decrypt(stored: Flow<ByteArray>, key: SecureByteArray): Flow<ByteArray> = flow {
+        check(inOrder) { "segments out of order" }
+        val held = ByteBuilder()
+        var at = 0L
+        var index = 0
+        stored.collect { chunk ->
+            var from = 0
+            while (from < chunk.size && index < all.size) {
+                val segment = all[index]
+                val step = (if (at < segment.offset) segment.offset - at else segment.end - at).coerceAtMost((chunk.size - from).toLong()).toInt()
+                if (at >= segment.offset) held.add(chunk, from, step)
+                from += step
+                at += step
+                if (at == segment.end) {
+                    emit(AesCbc.decrypt(held.take(), key, segment.iv))
+                    index++
+                }
+            }
+            at += chunk.size - from
+        }
+        check(index == all.size) { "the payload ended inside segment ${index + 1} of ${all.size}" }
     }
 
     /** Up to [length] bytes from [start], within the one segment holding it: decrypted, it no longer fills its range. */

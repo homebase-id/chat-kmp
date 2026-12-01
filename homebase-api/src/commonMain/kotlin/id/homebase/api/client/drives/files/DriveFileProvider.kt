@@ -16,6 +16,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.video.hls.HlsSegments
 import io.ktor.client.HttpClient
 import io.ktor.client.request.options
 import io.ktor.http.Headers
@@ -363,8 +364,9 @@ public class DriveFileProvider(
         onProgress: ((Float) -> Unit)? = null,
         cache: Boolean = false,
         lastModified: Long? = null,
+        segments: HlsSegments? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
-    ): Boolean = driveCache.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified, consume)
+    ): Boolean = driveCache.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified, segments, consume)
 
     internal suspend fun getThumbBytesDecrypted(
         driveId: Uuid,

@@ -1,5 +1,9 @@
 package id.homebase.api.video.hls
 
+import co.touchlab.kermit.LogWriter
+import co.touchlab.kermit.Logger
+import co.touchlab.kermit.Severity
+import co.touchlab.kermit.platformLogWriter
 import id.homebase.api.TestTempDirs
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.ApiCredentials
@@ -83,7 +87,9 @@ class HlsDownloadTest {
         val (stored, playlist) = withoutLaterTables(File(segmented.segmentsPath).readBytes(), File(segmented.playlistPath).readText())
 
         val mp4 = File(cache, "saved.mp4")
-        assertTrue(server(stored).downloadHlsAsMp4(PayloadLocation.Own(DRIVE, FILE), "chat_web0", keyHeader, mp4.absolutePath, cache = false, playlist = playlist))
+        assertWholePackets {
+            assertTrue(server(stored).downloadHlsAsMp4(PayloadLocation.Own(DRIVE, FILE), "chat_web0", keyHeader, mp4.absolutePath, cache = false, playlist = playlist))
+        }
         assertSameMedia(fileOps, source, mp4)
     }
 
@@ -111,7 +117,7 @@ class HlsDownloadTest {
         val source = File(cache, "moov_first.mp4").apply { HlsDownloadTest::class.java.getResourceAsStream("/hls/moov_first.mp4")!!.use { i -> outputStream().use { i.copyTo(it) } } }
         val segmented = assertNotNull(HlsSegmenter.segmentAndEncrypt(fileOps, source.absolutePath, keyHeader))
         val current = DescriptorContentV1(kind = DescriptorContentV1.Kind.VIDEO)
-            .withVideo(VideoMetadata(mimeType = "video/mp2t", isSegmented = true), original = false, playlistKey = "pls_0001").encode()
+            .withVideo(VideoMetadata(mimeType = "video/mp2t", isSegmented = true), original = false, playlistKey = PLAYLIST_KEY).encode()
         val descriptors = listOf(current, """{"mimeType":"video/mp2t","isSegmented":true}""")
         for (descriptor in descriptors) {
             val payload = PayloadDescriptor(key = "chat_web0", contentType = "video/mp2t", descriptorContent = descriptor)
@@ -120,8 +126,10 @@ class HlsDownloadTest {
             assertEquals("clip.mp4", payload.playableFileName("clip.mov"))
             assertEquals("video.mp4", payload.playableFileName(null))
 
-            val service = PayloadDownloadService(server(File(segmented.segmentsPath).readBytes()), fileOps)
-            val exported = assertNotNull(service.exportPlayable(DRIVE, FILE, payload, keyHeader, ExportDestination.ShareOutbound(".ts")))
+            val service = PayloadDownloadService(server(File(segmented.segmentsPath).readBytes(), File(segmented.playlistPath).readText()), fileOps)
+            val export = suspend { assertNotNull(service.exportPlayable(DRIVE, FILE, payload, keyHeader, ExportDestination.ShareOutbound(".ts"))) }
+            // The current format's playlist is a payload of its own; the older descriptor names none, so it decrypts as one stream.
+            val exported = if (descriptor == current) assertWholePackets { export() } else export()
             assertTrue(exported.endsWith(".mp4"), exported)
             assertSameMedia(fileOps, source, File(exported))
         }
@@ -145,17 +153,38 @@ class HlsDownloadTest {
         tsUses.clear() // the fixture's own segmenting writes one
         val mp4 = File(cache, "saved.mp4")
         val playlist = File(segmented.playlistPath).readText()
-        assertTrue(server(stored).downloadHlsAsMp4(PayloadLocation.Own(DRIVE, FILE), "chat_web0", keyHeader, mp4.absolutePath, cache = false, playlist = playlist))
+        assertWholePackets {
+            assertTrue(server(stored).downloadHlsAsMp4(PayloadLocation.Own(DRIVE, FILE), "chat_web0", keyHeader, mp4.absolutePath, cache = false, playlist = playlist))
+        }
         assertSameMedia(fileOps, source, mp4)
         assertEquals(emptyList(), tsUses, "the download is remuxed as it arrives, with no .ts written or read")
     }
 
-    /** A reader whose server holds [stored]: whole, or the byte range a request asks for. */
-    private suspend fun server(stored: ByteArray): PayloadReader {
+    /** Runs [block], failing if the save had to decrypt as one stream or skip bytes to find whole TS packets. */
+    private suspend fun <T> assertWholePackets(block: suspend () -> T): T {
+        val warnings = mutableListOf<String>()
+        Logger.setLogWriters(listOf(object : LogWriter() {
+            override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
+                if (severity >= Severity.Warn && tag == "HlsSave") warnings += message
+            }
+        }))
+        return try {
+            block()
+        } finally {
+            Logger.setLogWriters(listOf(platformLogWriter()))
+        }.also { assertEquals(emptyList(), warnings) }
+    }
+
+    /** A reader whose server holds [stored]: whole, or the byte range a request asks for; and [playlist] as [PLAYLIST_KEY]. */
+    private suspend fun server(stored: ByteArray, playlist: String? = null): PayloadReader {
+        val encryptedPlaylist = playlist?.let { AesCbc.encrypt(it.encodeToByteArray(), keyHeader.aesKey, keyHeader.iv) }
         val credentials = CredentialsManager().also {
             it.setActiveCredentials(ApiCredentials.create(OdinId("frodobaggins.me"), "t", SecureByteArray(ByteArray(32) { 1 })))
         }
         val http = HttpClient(MockEngine { request ->
+            if (encryptedPlaylist != null && request.url.encodedPath.endsWith("/$PLAYLIST_KEY")) {
+                return@MockEngine respond(encryptedPlaylist, HttpStatusCode.OK, headersOf("payloadencrypted" to listOf("true")))
+            }
             val range = request.headers["Range"]?.removePrefix("bytes=")?.split("-")
             val from = range?.getOrNull(0)?.toIntOrNull() ?: 0
             val to = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(stored.size) ?: stored.size
@@ -174,5 +203,6 @@ class HlsDownloadTest {
     private companion object {
         val DRIVE = Uuid.parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
         val FILE = Uuid.parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+        const val PLAYLIST_KEY = "pls_0001"
     }
 }

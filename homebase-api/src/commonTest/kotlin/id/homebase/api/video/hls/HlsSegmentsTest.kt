@@ -1,10 +1,18 @@
 package id.homebase.api.video.hls
 
+import id.homebase.api.common.SecureByteArray
+import id.homebase.api.crypto.AesCbc
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class HlsSegmentsTest {
 
@@ -105,6 +113,49 @@ class HlsSegmentsTest {
     @Test
     fun aSegmentThatIsNotThereMakesTheReadNotThere() = runTest {
         assertNull(segments.read(0, 48) { null })
+    }
+
+    private val key = SecureByteArray(ByteArray(16) { (it * 7).toByte() })
+
+    // Each one encrypted alone under the playlist's IV (zero), as the segmenter stores them: 48, 32 and 32 bytes.
+    private suspend fun encryptedSegments(): List<Pair<ByteArray, ByteArray>> =
+        listOf(40, 20, 31).mapIndexed { n, size -> ByteArray(size) { (n * 64 + it).toByte() } }
+            .map { it to AesCbc.encrypt(it, key, ByteArray(16)) }
+
+    private fun chunked(bytes: ByteArray, size: Int) = (bytes.indices step size).map { bytes.copyOfRange(it, minOf(it + size, bytes.size)) }.asFlow()
+
+    @Test
+    fun aStreamedPayloadDecryptsSegmentBySegmentHoweverItsChunksFall() = runTest {
+        val parts = encryptedSegments()
+        val stored = parts.fold(ByteArray(0)) { all, (_, cipher) -> all + cipher }
+        for (chunk in listOf(1, 7, 16, 50, stored.size)) {
+            val plain = segments.decrypt(chunked(stored, chunk), key).toList()
+            assertEquals(parts.map { it.first.toList() }, plain.map { it.toList() }, "chunks of $chunk")
+        }
+    }
+
+    @Test
+    fun bytesBetweenAndAfterTheSegmentsAreDropped() = runTest {
+        val parts = encryptedSegments()
+        val gapped = HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:32@64"))
+        val stored = parts[0].second + ByteArray(16) { 0x47 } + parts[1].second + parts[2].second + ByteArray(5)
+        assertEquals(parts.map { it.first.toList() }, gapped.decrypt(chunked(stored, 10), key).toList().map { it.toList() })
+    }
+
+    @Test
+    fun aPayloadThatEndsInsideASegmentFails() = runTest {
+        val stored = encryptedSegments().fold(ByteArray(0)) { all, (_, cipher) -> all + cipher }
+        val failure = assertFailsWith<IllegalStateException> { segments.decrypt(chunked(stored.copyOf(stored.size - 8), 16), key).toList() }
+        assertEquals("the payload ended inside segment 3 of 3", failure.message)
+    }
+
+    @Test
+    fun onlySegmentsInPayloadOrderCanBeStreamed() = runTest {
+        assertTrue(segments.inOrder)
+        assertFalse(HlsSegments("#EXTM3U\nindex.ts\n").inOrder)
+        val overlapping = HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:32@40"))
+        assertFalse(overlapping.inOrder)
+        assertFailsWith<IllegalStateException> { overlapping.decrypt(flowOf(ByteArray(112)), key).toList() }
     }
 
     @Test

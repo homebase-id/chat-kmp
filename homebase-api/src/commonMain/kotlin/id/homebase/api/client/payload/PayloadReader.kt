@@ -12,7 +12,9 @@ import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.video.VideoCompressionService
+import id.homebase.api.video.hls.HlsSegments
 import id.homebase.api.video.isHlsVideo
+import id.homebase.api.video.videoMetadataFrom
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onEach
 import kotlin.uuid.Uuid
@@ -89,7 +91,10 @@ class PayloadReader(
             peer.getPayloadChunkOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, chunkStart, chunkLength)
     }
 
-    /** The whole payload, decrypted, to [consume] as it streams in, at any size; false when it isn't there. [cache] as for [toFile]. */
+    /**
+     * The whole payload, decrypted, to [consume] as it streams in, at any size; false when it isn't there. [cache] as for
+     * [toFile]. An HLS video's [segments] each decrypt on their own, as they were encrypted.
+     */
     suspend fun stream(
         at: PayloadLocation,
         key: String,
@@ -97,10 +102,11 @@ class PayloadReader(
         cache: Boolean,
         onProgress: ((Float) -> Unit)? = null,
         version: Long? = null,
+        segments: HlsSegments? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
     ): Boolean = when (at) {
-        is PayloadLocation.Own -> own.streamPayloadDecrypted(at.driveId, at.fileId, key, keyHeader, onProgress, cache, version, consume)
-        is PayloadLocation.Peer -> peer.streamPayloadDecrypted(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version, consume)
+        is PayloadLocation.Own -> own.streamPayloadDecrypted(at.driveId, at.fileId, key, keyHeader, onProgress, cache, version, segments, consume)
+        is PayloadLocation.Peer -> peer.streamPayloadDecrypted(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version, segments, consume)
     }
 
     /**
@@ -131,7 +137,8 @@ class PayloadReader(
 
     /**
      * A received HLS video, downloaded and remuxed into an MP4 at [outputPath] (a file, or a `content://` entry the reader's
-     * file operations can write). [playlist] gives each segment's byte range and IV. False, logged, when the payload isn't there or isn't H.264/AAC in MPEG-TS; a file at
+     * file operations can write). [playlist] gives each segment's byte range and IV; without one that can, the payload
+     * decrypts as one stream and the remux skips the junk at each segment's start. False, logged, when the payload isn't there or isn't H.264/AAC in MPEG-TS; a file at
      * [outputPath] is then deleted, a `content://` entry is the caller's to discard. A failed download, decrypt or write throws.
      */
     suspend fun downloadHlsAsMp4(
@@ -144,8 +151,10 @@ class PayloadReader(
         playlist: String?,
     ): Boolean {
         val label = "payload $payloadKey at $at"
+        val segments = playlist?.let(::HlsSegments)?.takeIf { it.inOrder }
+        if (segments == null) Logger.w(tag = "HlsSave") { "no usable playlist, decrypting as one stream: $label" }
         var remuxed = false
-        val found = stream(at, payloadKey, keyHeader, cache, version = version) { ts ->
+        val found = stream(at, payloadKey, keyHeader, cache, version = version, segments = segments) { ts ->
             remuxed = VideoCompressionService.remuxTsToMp4(fileOps, ts, outputPath, label)
         }
         if (!found) Logger.e(tag = "HlsSave") { "download/decrypt failed: $label" }
@@ -167,10 +176,16 @@ class PayloadReader(
         // An unkept save takes whatever copy is kept, so it works offline.
         val version = payload.version.takeIf { cache }
         return if (payload.isHlsVideo) {
-            downloadHlsAsMp4(at, payload.key, keyHeader, outputPath, cache, version, playlist = null)
+            downloadHlsAsMp4(at, payload.key, keyHeader, outputPath, cache, version, playlist(at, payload, keyHeader))
         } else {
             toFile(at, payload.key, keyHeader, outputPath, cache, version = version)
         }
+    }
+
+    // Read as playback reads it: the current format's playlist payload, or an older descriptor's own.
+    private suspend fun playlist(at: PayloadLocation, payload: PayloadDescriptor, keyHeader: KeyHeader): String? {
+        val descriptor = payload.descriptorContent ?: return null
+        return videoMetadataFrom(descriptor, payload.key, payload.contentType) { key -> bytes(at, key, keyHeader)?.bytes?.decodeToString() }?.hlsPlaylist
     }
 
     /** Our own payloads and thumbs as stored, still encrypted, for a resend to re-attach. */

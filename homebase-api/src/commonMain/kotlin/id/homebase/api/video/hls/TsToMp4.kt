@@ -1,5 +1,6 @@
 package id.homebase.api.video.hls
 
+import co.touchlab.kermit.Logger
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.image.readU16
 import id.homebase.api.util.ByteBuilder
@@ -86,6 +87,7 @@ internal class TsDemuxer {
     private var lastVideo90k = -1L
     private var lastAudio90k = -1L
     private var synced = false
+    private var skipped = 0L
 
     /** The stream type of audio that isn't ADTS AAC, which this can't copy; -1 when there's none. */
     val unsupportedAudioType get() = unsupportedAudio
@@ -107,9 +109,9 @@ internal class TsDemuxer {
 
     private fun take(): List<TsSample> = ready.toList().also { ready.clear() }
 
-    // A download decrypts the whole payload as one CBC stream while each HLS segment was encrypted on its own, so
-    // every segment boundary leaves pad bytes and a garbled first block (the segment's PAT). As ffmpeg does: in sync,
-    // take each packet that starts with the sync byte; out of it, skip to one that is followed by another.
+    // Whole packets arrive when a download decrypts each segment on its own; a payload decrypted as one stream (no usable
+    // playlist) leaves pad bytes and a garbled first block at each segment's start. As ffmpeg does: in sync, take each
+    // packet that starts with the sync byte; out of it, skip to one that is followed by another, and say so.
     private fun packets(final: Boolean) {
         val used = pending.peek { b, size ->
             var at = 0
@@ -117,16 +119,20 @@ internal class TsDemuxer {
                 val next = at + PACKET
                 if (b[at].toInt() != SYNC) {
                     synced = false
+                    skipped++
                     at++
                     continue
                 }
                 if (!synced) {
                     if (next >= size && !final) break
                     if (next < size && b[next].toInt() != SYNC) {
+                        skipped++
                         at++
                         continue
                     }
                     synced = true
+                    if (skipped > 0) Logger.w(tag = "HlsSave") { "TS out of sync: skipped $skipped bytes" }
+                    skipped = 0
                 }
                 packet(b, at)
                 at = next
