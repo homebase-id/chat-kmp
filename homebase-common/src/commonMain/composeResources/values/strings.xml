@@ -2033,6 +2033,8 @@
     <string name="location_history_map_disclosure">Map tiles are fetched from OpenStreetMap — the viewed area becomes visible to their servers.</string>
     <string name="location_history_previous_day">Previous day</string>
     <string name="location_history_next_day">Next day</string>
+    <string name="media_carousel_previous">Previous item</string>
+    <string name="media_carousel_next">Next item</string>
     <string name="location_history_pick_date">Pick a date</string>
     <string name="location_history_delete_day">Delete history this day</string>
     <string name="location_history_delete_title">Delete this day?</string>

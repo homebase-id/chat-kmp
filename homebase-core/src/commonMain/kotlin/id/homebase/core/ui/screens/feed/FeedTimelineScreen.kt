@@ -39,8 +39,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import id.homebase.core.feed.services.authorOdinId
@@ -71,6 +69,7 @@ import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.widget.ReactionsBottomSheet
+import id.homebase.core.widget.TouchPullToRefreshBox
 import id.homebase.core.ui.screens.feed.widget.CommentsModalSheet
 import id.homebase.core.ui.screens.feed.widget.FEED_SKELETON_COUNT
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
@@ -379,7 +378,6 @@ private fun FeedWidthContainer(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FeedTimelineList(
     uiState: FeedTimelineUiState,
@@ -406,8 +404,6 @@ internal fun FeedTimelineList(
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) {
-    val pullState = rememberPullToRefreshState()
-
     // The snapshotFlow body returns a coarse Boolean "near the end" key, which snapshotFlow already self-dedups
     // — so no trailing distinctUntilChanged.
     LaunchedEffect(listState, uiState.endReached, uiState.posts.size) {
@@ -416,10 +412,9 @@ internal fun FeedTimelineList(
             .collect { shouldLoad -> if (shouldLoad) onLoadMore() }
     }
 
-    PullToRefreshBox(
+    TouchPullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
         onRefresh = onRefresh,
-        state = pullState,
         modifier = modifier,
     ) {
       // The darker band fills the full width while the post column is centered and capped, so the gaps between

@@ -200,6 +200,7 @@ fun CommentsModalSheet(
                         onSend = { text, attachment -> viewModel.postComment(text, attachment) },
                         replyingToName = uiState.replyingTo
                             ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
+                        replyMention = uiState.replyMention,
                         onCancelReply = viewModel::cancelReply,
                         bottomPanel = composerPanel,
                         keyboardHandledByHost = true,

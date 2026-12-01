@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import id.homebase.api.common.OdinId
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.PostCommentItem
+import id.homebase.core.feed.services.threadRootId
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_hide_replies
 import id.homebase.resources.feed_comment_view_replies
@@ -76,13 +77,13 @@ fun LazyListScope.commentThreadItems(
             displayName = displayNameFor(author),
             isReply = isReply,
             isMine = mine,
-            // An orphan is a reply itself; threading is one level deep.
-            canReply = comment.replyToId == null && canReply,
+            // An orphan's root isn't loaded, so an answer to it couldn't be filed under that root.
+            canReply = canReply && (isReply || comment.replyToId == null),
             canReact = permission?.allowsEmoji ?: true,
             isEditing = state.editingId == comment.id,
             onToggleReaction = { emoji -> onToggleCommentReaction(comment, emoji) },
             onReply = {
-                state.expanded += comment.id
+                state.expanded += comment.threadRootId
                 onReply(comment)
             },
             onStartEdit = { state.editingId = comment.id },

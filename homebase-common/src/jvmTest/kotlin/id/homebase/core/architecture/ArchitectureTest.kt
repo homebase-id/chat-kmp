@@ -286,6 +286,13 @@ class ArchitectureTest {
     }
 
     @Test
+    fun `Pull-to-refresh goes through TouchPullToRefreshBox`() {
+        productionFilesExcept(setOf("TouchPullToRefreshBox")).assertFalse(
+            additionalMessage = "M3's pull-to-refresh sticks half-shown after a mouse wheel or PageUp scroll. Use TouchPullToRefreshBox."
+        ) { it.text.contains(Regex("""androidx\.compose\.material3\.pulltorefresh\.(\*|PullToRefreshBox\b|pullToRefresh\b)""")) }
+    }
+
+    @Test
     fun `Do not allow calling close on httpClient`() {
         Konsist.scopeFromProject()
             .files
