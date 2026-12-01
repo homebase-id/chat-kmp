@@ -61,7 +61,7 @@ class PostReactionService(
 
     private suspend fun setPeerReaction(
         post: FeedPostItem,
-        fileId: Uuid,
+        rowId: Uuid,
         peer: PeerReactionTarget,
         emoji: String,
         reacted: Boolean,
@@ -71,14 +71,13 @@ class PostReactionService(
         val reaction = listOf(reactionJson)
         val request = SetReactionsOutboxRequest(
             driveId = post.driveId,
-            fileId = fileId,
+            fileId = rowId,
             add = if (reacted) reaction else emptyList(),
             remove = if (reacted) emptyList() else reaction,
             recipients = emptyList(),
             peer = peer,
         )
-        // By the original: our own comment's two copies have two fileIds.
-        val rowKey = Md5.toGuidId("post-reaction:${peer.globalTransitId}:$reactionJson")
+        val rowKey = Md5.toGuidId("post-reaction:$rowId:$reactionJson")
         // replaceEnqueue isn't atomic: unserialised, two quick taps can land in either order.
         val enqueued = followedPostEnqueue.withLock { outboxSync.replaceEnqueue(request, uniqueId = rowKey) }
         check(enqueued.enqueued) { "outbox enqueue -> $enqueued" }
@@ -104,7 +103,7 @@ class PostReactionService(
         comment.driveOwnerOdinId?.let { return PeerReactionTarget(it, comment.driveId, globalTransitId) }
         return PeerReactionTarget(
             odinId = checkNotNull(post.authorOdinId) { "followed post ${post.id} has no author" },
-            driveId = post.channelId.toUuidOrNull() ?: post.driveId,
+            driveId = post.channelId.toUuidOrNull() ?: FeedProtocol.PublicChannelDriveAlias,
             globalTransitId = globalTransitId,
         )
     }
@@ -125,18 +124,20 @@ class PostReactionService(
                 emoji = emoji,
             )
         }
-        forgetOtherIdentity()
+        val self = forgetOtherIdentity()
         // Read outside the lock so one slow host doesn't stall every other tap. Only state this process set is
         // trusted over a fresh read: a background read can be stale against another device.
         val fresh = if (comment.id in commentsSetHere) null else readOwnReactions(post, comment)
         // Serialised so each tap flips the state the previous one left, and a failure restores exactly its own.
         return commentToggle.withLock {
+            check(self == commentOwnReactionsOf) { "signed-in identity changed during the tap" }
             val firstSet = commentsSetHere.add(comment.id)
-            val held = if (firstSet) checkNotNull(fresh) else _commentOwnReactions.value[comment.id].orEmpty()
+            val held = if (firstSet) fresh ?: readOwnReactions(post, comment) else _commentOwnReactions.value[comment.id].orEmpty()
             val reacted = emoji !in held
             _commentOwnReactions.update { it + (comment.id to if (reacted) held + emoji else held - emoji) }
             try {
-                setPeerReaction(post, comment.fileId, commentPeerTarget(post, comment), emoji, reacted)
+                // By comment id, which both copies of our own comment share; their fileIds differ.
+                setPeerReaction(post, comment.id, commentPeerTarget(post, comment), emoji, reacted)
             } catch (e: Exception) {
                 _commentOwnReactions.update { it + (comment.id to held) }
                 if (firstSet) commentsSetHere -= comment.id
@@ -148,21 +149,23 @@ class PostReactionService(
     // For display, once per comment; a tap reads again unless this process set it.
     suspend fun resolveOwnReactions(post: FeedPostItem, comment: PostCommentItem) {
         if (!isFollowedPost(post)) return
-        forgetOtherIdentity()
+        val self = forgetOtherIdentity()
         if (comment.id in _commentOwnReactions.value) return
         val own = readOwnReactions(post, comment)
+        if (self != commentOwnReactionsOf) return
         _commentOwnReactions.update { if (comment.id in it) it else it + (comment.id to own) }
     }
 
     // A singleton outlives a sign-out; another identity's reactions must not light up.
     private var commentOwnReactionsOf: OdinId? = null
 
-    private suspend fun forgetOtherIdentity() {
+    private suspend fun forgetOtherIdentity(): OdinId {
         val self = credentialsManager.requireActiveCredentials().domain
-        if (self == commentOwnReactionsOf) return
+        if (self == commentOwnReactionsOf) return self
         commentOwnReactionsOf = self
         _commentOwnReactions.value = emptyMap()
         commentsSetHere.clear()
+        return self
     }
 
     // Throws without credentials: an empty list would be kept as "resolved, not reacted".
