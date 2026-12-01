@@ -2,21 +2,26 @@ package id.homebase.core.ui.screens.feed.widget
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
@@ -52,6 +57,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,7 +120,8 @@ fun CommentComposer(
     val stickerService: StickerService = koinInject()
     val scope = rememberCoroutineScope()
 
-    var text by remember { mutableStateOf("") }
+    var field by remember { mutableStateOf(TextFieldValue()) }
+    val text = field.text
     var pickedImage by remember { mutableStateOf<PlatformFile?>(null) }
     var expressionTab by remember { mutableStateOf(ExpressionTab.Emoji) }
     // Send is async and text/pickedImage only clear once it finishes, so without this an impatient second tap
@@ -158,7 +167,7 @@ fun CommentComposer(
                         .materializeForUpload(fileOps)
                         .toImageAttachmentInput(fileOps)
                     onSend(body, attachment)
-                    text = ""
+                    field = field.clearedIfStill(body)
                 } finally {
                     sending = false
                 }
@@ -180,7 +189,7 @@ fun CommentComposer(
                             .toImageAttachmentInput(fileOps)
                     }
                     onSend(body, attachment)
-                    text = ""
+                    field = field.clearedIfStill(body)
                     pickedImage = null
                 } finally {
                     sending = false
@@ -192,15 +201,20 @@ fun CommentComposer(
     val replyBanner = updateTransition(replyingToName, label = "reply-banner")
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp),
+        ) {
             CommentQuickEmojis.forEach { emoji ->
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(MaterialTheme.shapes.medium)
-                        .clickable(role = Role.Button) { text += emoji },
+                        .clickable(role = Role.Button) { field = field.insert(emoji) },
                 ) {
                     Text(text = emoji, style = MaterialTheme.typography.titleLarge)
                 }
@@ -286,12 +300,15 @@ fun CommentComposer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            selfOdinId?.let { self ->
-                IdentityAvatar(odinId = self, displayName = selfName, options = AvatarOptions(size = 32.dp))
+            // Decorative, and holds its slot so the field doesn't shift when credentials land.
+            Box(modifier = Modifier.size(32.dp).clearAndSetSemantics {}) {
+                selfOdinId?.let { self ->
+                    IdentityAvatar(odinId = self, displayName = selfName, options = AvatarOptions(size = 32.dp))
+                }
             }
             TextField(
-                value = text,
-                onValueChange = { text = it },
+                value = field,
+                onValueChange = { field = it },
                 placeholder = { Text(stringResource(MR.string.feed_comment_hint)) },
                 // Tapping into the field closes the expression panel; the keyboard reclaims the space.
                 modifier = Modifier
@@ -339,10 +356,12 @@ fun CommentComposer(
             )
             AnimatedVisibility(
                 visible = hasContent,
-                enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
-                exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                enter = expandHorizontally(motion.fastSpatialSpec()) + scaleIn(motion.fastSpatialSpec()) +
+                    fadeIn(motion.fastEffectsSpec()),
+                exit = shrinkHorizontally(motion.fastSpatialSpec()) + scaleOut(motion.fastSpatialSpec()) +
+                    fadeOut(motion.fastEffectsSpec()),
             ) {
-                FilledIconButton(onClick = send, enabled = !sending) {
+                FilledIconButton(onClick = send, enabled = hasContent && !sending) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
                         contentDescription = stringResource(MR.string.feed_comment_send),
@@ -358,8 +377,8 @@ fun CommentComposer(
                     ExpressionTab.Emoji -> EmojiSelection(
                         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
                         messageInputMode = true,
-                        onBackSpace = { text = text.dropLast(1) },
-                        onEmojiSelected = { emoji -> text += emoji },
+                        onBackSpace = { field = field.backspace() },
+                        onEmojiSelected = { emoji -> field = field.insert(emoji) },
                     )
                     // ponytail: long-press (remove) + import are chat-library affordances not relevant when
                     // picking a sticker for a comment; both are hidden.
@@ -391,6 +410,31 @@ class ComposerFocusRequest {
         pending = true
     }
 }
+
+internal fun TextFieldValue.insert(insert: String): TextFieldValue {
+    val start = selection.min
+    return TextFieldValue(
+        text = text.replaceRange(start, selection.max, insert),
+        selection = TextRange(start + insert.length),
+    )
+}
+
+// One code point, plus the base glyph when what goes is a variation selector, so ❤️ goes whole.
+internal fun TextFieldValue.backspace(): TextFieldValue {
+    if (!selection.collapsed) return insert("")
+    var start = selection.start
+    fun stepBack() {
+        start -= if (start >= 2 && text[start - 1].isLowSurrogate() && text[start - 2].isHighSurrogate()) 2 else 1
+    }
+    if (start == 0) return this
+    stepBack()
+    if (text[start] == '\uFE0F' && start > 0) stepBack()
+    return TextFieldValue(text = text.removeRange(start, selection.start), selection = TextRange(start))
+}
+
+// Text typed while the send ran stays in the field.
+internal fun TextFieldValue.clearedIfStill(sent: String): TextFieldValue =
+    if (text.trim() == sent) TextFieldValue() else this
 
 private val CommentQuickEmojis = listOf("❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂")
 
