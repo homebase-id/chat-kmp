@@ -181,10 +181,13 @@ actual fun VideoPlayerSurface(
                         val segments = HlsSegments(content.originalPlaylist)
                         val server = startLocalHlsServer(dir, content.metadata.fileSize) { start, length ->
                             Logger.d(tag = "VideoHLS") { "hls chunk request: fileId=${data.fileId} key=${data.payloadKey} chunkStart=$start chunkLength=$length" }
-                            runBlocking {
-                                segments.read(start, length) { range ->
-                                    videoAccess.getSegmentDecrypted(data.driveId, data.fileId, data.payloadKey, data.keyHeader, range.first, range.last - range.first + 1)
+                            try {
+                                runBlocking {
+                                    segments.read(start, length) { videoAccess.getSegmentDecrypted(data.driveId, data.fileId, data.payloadKey, data.keyHeader, it.offset, it.length) }
                                 }
+                            } catch (e: Exception) {
+                                Logger.e(tag = "VideoHLS", throwable = e) { "segment read failed: fileId=${data.fileId} key=${data.payloadKey} chunkStart=$start chunkLength=$length" }
+                                null
                             }
                         }
                         httpServer = server
@@ -274,11 +277,9 @@ internal fun startLocalHlsServer(
             exchange.responseBody.close()
             return@createContext
         }
-        if (rangeHeader != null) {
-            // A decrypted segment is its byte range less its padding.
-            exchange.responseHeaders.add("Content-Range", "bytes $start-${start + bytes.size - 1}/$totalSize")
-        }
-        exchange.sendResponseHeaders(if (rangeHeader != null) 206 else 200, bytes.size.toLong())
+        // A decrypted segment is its byte range less its padding, and a read never runs past one segment.
+        exchange.responseHeaders.add("Content-Range", "bytes $start-${start + bytes.size - 1}/$totalSize")
+        exchange.sendResponseHeaders(206, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
     }
     executor = Executors.newFixedThreadPool(4)

@@ -120,13 +120,13 @@ class VideoPreloader(
             Logger.d(tag = "VideoIO") { "hls preload skipped — no playlist in metadata for ${data.fileId}/${data.payloadKey}" }
             return
         }
-        val first = HlsSegments(playlist).ranges.firstOrNull()
+        val first = HlsSegments(playlist).all.firstOrNull()
         if (first == null) {
             Logger.d(tag = "VideoIO") { "hls preload skipped — no #EXT-X-BYTERANGE in playlist for ${data.fileId}/${data.payloadKey}" }
             return
         }
-        val length = first.last - first.first + 1
-        val offset = first.first
+        val length = first.length
+        val offset = first.offset
 
         Logger.d(tag = "VideoIO") { "hls preload seg0 start: fileId=${data.fileId} key=${data.payloadKey} offset=$offset length=$length" }
         access.prefetchPayloadChunk(

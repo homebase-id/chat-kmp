@@ -24,34 +24,36 @@ class HlsSegmentsTest {
         #EXT-X-ENDLIST
     """.trimIndent()
     private val segments = HlsSegments(playlist)
-    private val read = mutableListOf<LongRange>()
+    private val read = mutableListOf<HlsSegments.Segment>()
+    private val first = HlsSegments.Segment(0, 48)
+    private val second = HlsSegments.Segment(48, 32)
 
-    private fun plain(range: LongRange) = ByteArray((range.last - range.first + 1 - 4).toInt()) { (range.first + it).toByte() }
+    private fun plain(segment: HlsSegments.Segment) = ByteArray((segment.length - 4).toInt()) { (segment.offset + it).toByte() }
 
     private suspend fun read(start: Long, length: Long?) = segments.read(start, length) { read += it; plain(it) }
 
     @Test
     fun eachByteRangeIsASegmentAndOneWithoutAnOffsetFollowsTheOneBefore() {
-        assertEquals(listOf(0L..47L, 48L..79L, 80L..111L), segments.ranges)
+        assertEquals(listOf(first, second, HlsSegments.Segment(80, 32)), segments.all)
     }
 
     @Test
     fun aWholeSegmentIsThatSegmentDecrypted() = runTest {
-        assertContentEquals(plain(48L..79L), read(48, 32))
-        assertEquals(listOf(48L..79L), read)
+        assertContentEquals(plain(second), read(48, 32))
+        assertEquals(listOf(second), read)
     }
 
     @Test
     fun aReadResumedInsideASegmentDecryptsItWholeAndStartsWhereItLeftOff() = runTest {
-        assertContentEquals(plain(48L..79L).copyOfRange(10, 28), read(58, 22))
-        assertEquals(listOf(48L..79L), read)
+        assertContentEquals(plain(second).copyOfRange(10, 28), read(58, 22))
+        assertEquals(listOf(second), read)
     }
 
     @Test
     fun aReadRunningPastItsSegmentGetsThatSegmentsEndOnly() = runTest {
-        assertContentEquals(plain(0L..47L).copyOfRange(4, 44), read(4, null))
-        assertContentEquals(plain(0L..47L), read(0, 112))
-        assertEquals(listOf(0L..47L, 0L..47L), read)
+        assertContentEquals(plain(first).copyOfRange(4, 44), read(4, null))
+        assertContentEquals(plain(first), read(0, 112))
+        assertEquals(listOf(first, first), read)
     }
 
     @Test
@@ -67,5 +69,10 @@ class HlsSegmentsTest {
     @Test
     fun aSegmentThatIsNotThereMakesTheReadNotThere() = runTest {
         assertNull(segments.read(0, 48) { null })
+    }
+
+    @Test
+    fun aPlaylistWithoutByteRangesHasNoSegmentToRead() = runTest {
+        assertNull(HlsSegments("#EXTM3U\nindex.ts\n").read(0, 48) { error("no segment to read") })
     }
 }

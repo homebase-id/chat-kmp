@@ -590,11 +590,17 @@ private class HomebaseVideoDataSource(
             val chunkStart = dataSpec.position
             val chunkLength = dataSpec.length.takeIf { it != C.LENGTH_UNSET.toLong() }
             Logger.d(tag = "VideoHLS") { "exo chunk request: fileId=$fileId key=$payloadKey chunkStart=$chunkStart chunkLength=$chunkLength path=$path" }
-            runBlocking(Dispatchers.IO) {
-                segments.read(chunkStart, chunkLength) { range ->
-                    videoAccess.getSegmentDecrypted(driveId, fileId, payloadKey, keyHeader, range.first, range.last - range.first + 1)
+            val read = try {
+                runBlocking(Dispatchers.IO) {
+                    segments.read(chunkStart, chunkLength) { videoAccess.getSegmentDecrypted(driveId, fileId, payloadKey, keyHeader, it.offset, it.length) }
                 }
-            } ?: throw IOException("Failed to fetch video chunk at position=$chunkStart")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(tag = "VideoHLS", throwable = e) { "segment read failed: fileId=$fileId key=$payloadKey chunkStart=$chunkStart chunkLength=$chunkLength" }
+                null
+            }
+            read ?: throw IOException("Failed to fetch video chunk at position=$chunkStart")
         }
         readPosition = 0
         // A decrypted segment is shorter than its range by its padding; like Media3's own AES source, say so by not saying.

@@ -62,11 +62,11 @@ class LocalHlsServerJvmTest {
     }
 
     @Test
-    fun aReadWithoutARangeIsAnsweredWithoutAContentRange() {
+    fun aReadWithoutARangeIsAnsweredAsARangeFromTheStart() {
         val connection = URI(server.playlistUrl("index.ts")).toURL().openConnection() as HttpURLConnection
         try {
-            assertEquals(200, connection.responseCode)
-            assertEquals(null, connection.getHeaderField("Content-Range"))
+            assertEquals(206, connection.responseCode)
+            assertEquals("bytes 0-3/4", connection.getHeaderField("Content-Range"))
             assertEquals(4, connection.inputStream.readBytes().size)
         } finally {
             connection.disconnect()
