@@ -23,6 +23,8 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import id.homebase.api.crypto.AesCbc
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import kotlin.random.Random
@@ -72,6 +74,38 @@ class HlsDownloadTest {
     @Test
     fun aSourceWithItsIndexLastToo() = runTest { check("moov_last.mp4") }
 
+    // Our segmenter starts every segment with the program tables, which a whole-stream decrypt garbles harmlessly;
+    // another segmenter's segment may start straight with video, which it can't afford to lose.
+    @Test
+    fun segmentsThatStartWithVideoAreSavedWhole() = runTest {
+        val source = hlsFixture(cache, "moov_first.mp4")
+        val segmented = assertNotNull(HlsSegmenter.segmentAndEncrypt(fileOps, source.absolutePath, keyHeader))
+        val (stored, playlist) = withoutLaterTables(File(segmented.segmentsPath).readBytes(), File(segmented.playlistPath).readText())
+
+        val mp4 = File(cache, "saved.mp4")
+        assertTrue(server(stored).downloadHlsAsMp4(PayloadLocation.Own(DRIVE, FILE), "chat_web0", keyHeader, mp4.absolutePath, cache = false, playlist = playlist))
+        assertSameMedia(fileOps, source, mp4)
+    }
+
+    /** [stored] re-cut so every segment after the first starts with video: its PAT and PMT dropped, re-encrypted alone. */
+    private suspend fun withoutLaterTables(stored: ByteArray, playlist: String): Pair<ByteArray, String> {
+        val out = ByteArrayOutputStream()
+        val ranges = HlsSegments(playlist).all.mapIndexed { index, segment ->
+            var plain = AesCbc.decrypt(stored.copyOfRange(segment.offset.toInt(), segment.end.toInt()), keyHeader.aesKey, segment.iv)
+            if (index > 0) {
+                assertEquals(listOf(0, 0x1000), listOf(pid(plain, 0), pid(plain, 188)), "segment $index starts with its PAT and PMT")
+                plain = plain.copyOfRange(2 * 188, plain.size)
+            }
+            val cipher = AesCbc.encrypt(plain, keyHeader.aesKey, segment.iv)
+            "#EXT-X-BYTERANGE:${cipher.size}@${out.size()}".also { out.write(cipher) }
+        }
+        assertTrue(ranges.size > 2, "several segments, so boundaries are crossed")
+        var next = 0
+        return out.toByteArray() to playlist.lines().joinToString("\n") { if (it.startsWith("#EXT-X-BYTERANGE:")) ranges[next++] else it }
+    }
+
+    private fun pid(ts: ByteArray, at: Int) = ((ts[at + 1].toInt() and 0x1F) shl 8) or (ts[at + 2].toInt() and 0xFF)
+
     @Test
     fun anHlsVideoIsExportedAsAnMp4WhateverTheAskedSuffix() = runTest {
         val source = File(cache, "moov_first.mp4").apply { HlsDownloadTest::class.java.getResourceAsStream("/hls/moov_first.mp4")!!.use { i -> outputStream().use { i.copyTo(it) } } }
@@ -110,7 +144,8 @@ class HlsDownloadTest {
 
         tsUses.clear() // the fixture's own segmenting writes one
         val mp4 = File(cache, "saved.mp4")
-        assertTrue(server(stored).downloadHlsAsMp4(PayloadLocation.Own(DRIVE, FILE), "chat_web0", keyHeader, mp4.absolutePath, cache = false))
+        val playlist = File(segmented.playlistPath).readText()
+        assertTrue(server(stored).downloadHlsAsMp4(PayloadLocation.Own(DRIVE, FILE), "chat_web0", keyHeader, mp4.absolutePath, cache = false, playlist = playlist))
         assertSameMedia(fileOps, source, mp4)
         assertEquals(emptyList(), tsUses, "the download is remuxed as it arrives, with no .ts written or read")
     }

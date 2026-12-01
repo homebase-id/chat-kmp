@@ -131,7 +131,7 @@ class PayloadReader(
 
     /**
      * A received HLS video, downloaded and remuxed into an MP4 at [outputPath] (a file, or a `content://` entry the reader's
-     * file operations can write). False, logged, when the payload isn't there or isn't H.264/AAC in MPEG-TS; a file at
+     * file operations can write). [playlist] gives each segment's byte range and IV. False, logged, when the payload isn't there or isn't H.264/AAC in MPEG-TS; a file at
      * [outputPath] is then deleted, a `content://` entry is the caller's to discard. A failed download, decrypt or write throws.
      */
     suspend fun downloadHlsAsMp4(
@@ -141,6 +141,7 @@ class PayloadReader(
         outputPath: String,
         cache: Boolean,
         version: Long? = null,
+        playlist: String?,
     ): Boolean {
         val label = "payload $payloadKey at $at"
         var remuxed = false
@@ -166,7 +167,7 @@ class PayloadReader(
         // An unkept save takes whatever copy is kept, so it works offline.
         val version = payload.version.takeIf { cache }
         return if (payload.isHlsVideo) {
-            downloadHlsAsMp4(at, payload.key, keyHeader, outputPath, cache, version)
+            downloadHlsAsMp4(at, payload.key, keyHeader, outputPath, cache, version, playlist = null)
         } else {
             toFile(at, payload.key, keyHeader, outputPath, cache, version = version)
         }
