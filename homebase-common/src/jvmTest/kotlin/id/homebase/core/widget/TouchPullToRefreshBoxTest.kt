@@ -25,7 +25,7 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class, ExperimentalMaterial3Api::class)
 class TouchPullToRefreshBoxTest {
 
-    private fun ComposeUiTest.setList(firstItem: Int, onRefresh: () -> Unit): () -> PullToRefreshState {
+    private fun ComposeUiTest.setList(firstItem: Int, onRefresh: () -> Unit): PullToRefreshState {
         lateinit var state: PullToRefreshState
         setContent {
             state = rememberPullToRefreshState()
@@ -43,11 +43,10 @@ class TouchPullToRefreshBoxTest {
                 }
             }
         }
-        return { state }
+        return state
     }
 
-    // The wheel only scrolls a list that can still move, so the pull comes from the leftover of a hard scroll
-    // that reaches the top, not from wheeling at the top.
+    // A wheel at the top does nothing; the pull comes from the leftover of a scroll that reaches the top.
     @Test
     fun aHardWheelScrollIntoTheTopLeavesTheIndicatorHidden() = runComposeUiTest {
         var refreshes = 0
@@ -57,7 +56,7 @@ class TouchPullToRefreshBoxTest {
         mainClock.advanceTimeBy(5_000)
         waitForIdle()
 
-        assertEquals(0f, state().distanceFraction)
+        assertEquals(0f, state.distanceFraction)
         assertEquals(0, refreshes)
     }
 

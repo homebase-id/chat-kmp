@@ -58,7 +58,6 @@ fun TouchPullToRefreshBox(
     }
 }
 
-/** Swallows the downward overscroll of a wheel scroll at the top, the only scroll pullToRefresh turns into a pull. */
 private class WheelOverscrollGuard : NestedScrollConnection {
     var wheelScrolling = false
 
