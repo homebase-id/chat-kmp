@@ -14,6 +14,7 @@ import id.homebase.core.ui.navigation.Route
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.chat.conversationlist.revokePlayableUrl
 import id.homebase.chat.conversationlist.toPlayableUrl
+import id.homebase.core.feed.services.ChannelDefinitionService
 import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedProtocol
@@ -22,6 +23,7 @@ import id.homebase.core.feed.services.postAcl
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.ui.screens.moments.toAttachmentInput
 import id.homebase.resources.MR
+import id.homebase.resources.feed_compose_channel_public
 import id.homebase.resources.feed_compose_post_failed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,6 +41,7 @@ private const val TAG = "PostComposeViewModel"
 class PostComposeViewModel(
     savedStateHandle: SavedStateHandle,
     private val postSender: FeedPostSenderService,
+    private val channelService: ChannelDefinitionService,
     private val credentialsManager: CredentialsManager,
     private val contactInfo: ContactInfoGateway,
     private val fileOperationsProvider: FileOperationsProvider,
@@ -58,6 +61,7 @@ class PostComposeViewModel(
     val events: SharedFlow<PostComposeEvent> = _events.asSharedFlow()
 
     init {
+        loadChannels()
         resolveAuthor()
     }
 
@@ -70,6 +74,22 @@ class PostComposeViewModel(
             if (!name.isNullOrBlank()) _uiState.update { it.copy(selfName = name) }
         }
     }
+
+    private fun loadChannels() {
+        viewModelScope.launch {
+            val publicName = TranslationUtil.getString(MR.string.feed_compose_channel_public)
+            val publicOption = ChannelOption(FeedProtocol.PublicChannelDriveAlias, publicName)
+            val others = channelService.channels.value
+                .mapNotNull { (id, def) ->
+                    val uuid = runCatching { Uuid.parse(id) }.getOrNull() ?: return@mapNotNull null
+                    if (uuid == FeedProtocol.PublicChannelDriveAlias) null else ChannelOption(uuid, def.name)
+                }
+                .sortedBy { it.name }
+            _uiState.update { it.copy(channels = listOf(publicOption) + others) }
+        }
+    }
+
+    fun selectChannel(id: Uuid) = _uiState.update { it.copy(selectedChannelId = id) }
 
     fun onCaptionChange(text: String) = _uiState.update { it.copy(caption = text) }
 
@@ -111,7 +131,7 @@ class PostComposeViewModel(
         viewModelScope.launch {
             try {
                 postSender.createPost(
-                    channelId = FeedProtocol.PublicChannelDriveAlias,
+                    channelId = state.selectedChannelId,
                     caption = state.caption,
                     attachments = state.attachments.map { it.toAttachmentInput(fileOperationsProvider) },
                     acl = postAcl(PostAudience.Public),

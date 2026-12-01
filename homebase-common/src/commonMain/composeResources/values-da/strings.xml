@@ -2464,6 +2464,8 @@
     <string name="feed_compose_attachment_image">Vedhæftning</string>
     <string name="feed_compose_attachment_video">Videovedhæftning</string>
     <string name="feed_compose_remove_attachment">Fjern vedhæftning</string>
+    <string name="feed_compose_channel">Kanal</string>
+    <string name="feed_compose_channel_public">Offentlig</string>
     <string name="feed_compose_article">Artikel</string>
     <string name="feed_compose_article_title">Opret en artikel</string>
     <string name="feed_compose_article_journal">Journal</string>
