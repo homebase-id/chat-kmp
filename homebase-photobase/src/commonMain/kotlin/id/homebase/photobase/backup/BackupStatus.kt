@@ -103,10 +103,18 @@ private val NEEDS_THE_USER = setOf(
     BackupPauseReason.NeedsSignIn,
 )
 
+private val RUN_ONLY_PAUSES = setOf(
+    BackupPauseReason.WaitingForCharging,
+    BackupPauseReason.LowBattery,
+    BackupPauseReason.LowPowerMode,
+)
+
 fun backupPhaseOf(status: BackupStatus, backupEnabled: Boolean): BackupPhase = when {
     !backupEnabled || status.pauseReason == BackupPauseReason.BackupOff -> BackupPhase.Off
     // A run checks every pause before it starts work, so a reason still set is the last run's.
     status.isRunning -> BackupPhase.Working
+    // These hold back only new runs: the Outbox goes on sending.
+    status.uploadingCount > 0 && status.pauseReason in RUN_ONLY_PAUSES -> BackupPhase.Working
     status.pauseReason != null -> BackupPhase.Paused(status.pauseReason)
     // The Outbox carries on with what it was handed after the run ends.
     status.uploadingCount > 0 || status.working.isNotEmpty() -> BackupPhase.Working

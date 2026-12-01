@@ -61,7 +61,7 @@
         <item quantity="other">Kommentarer · %1$d</item>
     </plurals>
     <plurals name="photobase_status_failing">
-        <item quantity="one">%1$d billede fejler gentagne gange</item>
-        <item quantity="other">%1$d billeder fejler gentagne gange</item>
+        <item quantity="one">%1$d billede eller video fejler gentagne gange</item>
+        <item quantity="other">%1$d billeder eller videoer fejler gentagne gange</item>
     </plurals>
 </resources>

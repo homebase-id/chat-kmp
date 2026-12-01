@@ -11,6 +11,7 @@ import id.homebase.resources.MR
 import id.homebase.resources.photobase_status_all_backed_up
 import id.homebase.resources.photobase_status_failing
 import id.homebase.resources.photobase_status_paused_background_refresh
+import id.homebase.resources.photobase_status_paused_library
 import id.homebase.resources.photobase_status_paused_network
 import id.homebase.resources.photobase_status_paused_off
 import id.homebase.resources.photobase_status_paused_storage
@@ -51,6 +52,19 @@ class BackupHeadlineTest {
             workLeft.copy(pauseReason = BackupPauseReason.NoNetwork, uploadingCount = 1),
             plain(MR.string.photobase_status_paused_network),
             BackupIndicator.Paused,
+        ),
+        Case(
+            "uploads going after a pause that holds back only runs",
+            workLeft.copy(pauseReason = BackupPauseReason.WaitingForCharging, uploadingCount = 1),
+            plain(MR.string.photobase_status_running),
+            BackupIndicator.Working,
+        ),
+        Case("uploads going", workLeft.copy(uploadingCount = 1), plain(MR.string.photobase_status_running), BackupIndicator.Working),
+        Case(
+            "no access to the photos",
+            workLeft.copy(pauseReason = BackupPauseReason.NoLibraryAccess),
+            plain(MR.string.photobase_status_paused_library),
+            BackupIndicator.NeedsAttention,
         ),
         Case(
             "paused until the user acts",
