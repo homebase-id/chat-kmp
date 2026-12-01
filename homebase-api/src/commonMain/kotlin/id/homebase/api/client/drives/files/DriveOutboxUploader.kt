@@ -555,6 +555,18 @@ class DriveOutboxUploader(
                 "remove=${request.remove} add=${request.add} recipients=${request.recipients.size}"
         )
         lock.withLock {
+            // Peer first: when the author is unreachable our own copy stays untouched until the retry gets through.
+            request.peer?.let { peer ->
+                request.remove.forEach { reactionProvider.deletePeerReaction(peer, it) }
+                request.add.forEach { reaction ->
+                    try {
+                        reactionProvider.addPeerReaction(peer, reaction)
+                    } catch (e: ClientException) {
+                        if (!e.isDuplicateReaction()) throw e
+                    }
+                }
+                Logger.i("$TAG setReactions: row=$row applied on ${peer.odinId}")
+            }
             for (reaction in request.remove) {
                 try {
                     reactionProvider.deleteReaction(

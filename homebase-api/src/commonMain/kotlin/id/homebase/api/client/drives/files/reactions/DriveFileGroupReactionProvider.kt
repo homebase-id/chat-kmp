@@ -33,6 +33,9 @@ data class DeleteGroupReactionRequest(
 )
 
 @Serializable
+data class PeerReactionRequest(val reaction: String)
+
+@Serializable
 data class GroupReactionItem(
     val reactionContent: String,
     val odinId: OdinId,
@@ -221,6 +224,30 @@ class DriveFileGroupReactionProvider(
 
         throwForFailure(response)
         return deserialize(response.body)
+    }
+
+    // -------------------- PEER (a file another identity hosts) --------------------
+
+    suspend fun addPeerReaction(target: PeerReactionTarget, reaction: String) =
+        postPeerReaction(target, "add", reaction)
+
+    suspend fun deletePeerReaction(target: PeerReactionTarget, reaction: String) =
+        postPeerReaction(target, "delete", reaction)
+
+    private suspend fun postPeerReaction(target: PeerReactionTarget, action: String, reaction: String) {
+        require(reaction.isNotBlank())
+        val creds = requireCreds()
+        val endpoint = "/peer/${target.odinId.domainName}/drives/${target.driveId}" +
+            "/files/by-gtid/${target.globalTransitId}/reactions/$action"
+
+        val response = encryptedPostJson(
+            url = apiUrl(creds.domain, endpoint),
+            token = creds.accessToken,
+            jsonBody = OdinSystemSerializer.serialize(PeerReactionRequest(reaction)),
+            secret = creds.secret
+        )
+
+        throwForFailure(response)
     }
 
     // -------------------- LIST BY IDENTITY --------------------

@@ -6,6 +6,7 @@ import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
+import id.homebase.api.client.drives.files.reactions.PeerReactionTarget
 import id.homebase.api.client.drives.files.reactions.SetReactionsOutboxRequest
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.eventbus.EventBus
@@ -45,10 +46,12 @@ class DriveOutboxUploaderSetReactionsTest {
     private val fileId = Uuid.parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
 
     private val calls = mutableListOf<HttpMethod>()
+    private val paths = mutableListOf<String>()
     private var addResponder: () -> Pair<String, HttpStatusCode> = { "{}" to HttpStatusCode.OK }
 
     private val mockEngine = MockEngine { request ->
         calls += request.method
+        paths += request.url.encodedPath
         val (body, status) = when (request.method) {
             HttpMethod.Delete -> "{}" to HttpStatusCode.OK
             HttpMethod.Post -> addResponder()
@@ -104,7 +107,7 @@ class DriveOutboxUploaderSetReactionsTest {
         )
     }
 
-    private fun row(add: List<String>, remove: List<String>) = Outbox(
+    private fun row(add: List<String>, remove: List<String>, peer: PeerReactionTarget? = null) = Outbox(
         rowId = 1L,
         driveId = driveId,
         uniqueId = Uuid.random(),
@@ -121,7 +124,8 @@ class DriveOutboxUploaderSetReactionsTest {
                 fileId = fileId,
                 add = add,
                 remove = remove,
-                recipients = listOf(OdinId("frodo.test")),
+                recipients = if (peer == null) listOf(OdinId("frodo.test")) else emptyList(),
+                peer = peer,
             )
         ).encodeToByteArray(),
         files = null,
@@ -157,5 +161,25 @@ class DriveOutboxUploaderSetReactionsTest {
         assertFailsWith<ClientException> {
             uploader().upload(row(add = listOf("""{"emoji":"✅"}"""), remove = emptyList()), EventBus())
         }
+    }
+
+    @Test
+    fun a_feed_copy_reaction_is_sent_to_the_authors_channel_drive_before_our_copy() = runTest {
+        val channel = Uuid.parse("cccccccc-cccc-cccc-cccc-cccccccccccc")
+        val gtid = Uuid.parse("dddddddd-dddd-dddd-dddd-dddddddddddd")
+        val peer = PeerReactionTarget(OdinId("frodo.test"), channel, gtid)
+
+        uploader().upload(row(add = listOf("""{"emoji":"✅"}"""), remove = listOf("""{"emoji":"🤔"}"""), peer = peer), EventBus())
+
+        val peerRoot = "/api/v2/peer/frodo.test/drives/$channel/files/by-gtid/$gtid/reactions"
+        assertEquals(
+            listOf(
+                "$peerRoot/delete",
+                "$peerRoot/add",
+                "/api/v2/drives/$driveId/files/$fileId/group-reactions",
+                "/api/v2/drives/$driveId/files/$fileId/group-reactions",
+            ),
+            paths,
+        )
     }
 }

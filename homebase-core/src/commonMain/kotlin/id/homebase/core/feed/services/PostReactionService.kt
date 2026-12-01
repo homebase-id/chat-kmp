@@ -5,17 +5,21 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.files.ReactionEntry
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
+import id.homebase.api.client.drives.files.reactions.PeerReactionTarget
 import id.homebase.api.client.drives.files.reactions.ReactionContent
-import id.homebase.api.client.drives.files.reactions.ToggleReactionOutboxRequest
+import id.homebase.api.client.drives.files.reactions.SetReactionsOutboxRequest
 import id.homebase.api.client.drives.files.reactions.ToggleReactionResult
+import id.homebase.api.client.drives.files.reactions.ToggleReactionResultType
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.crypto.Md5
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.enqueued
 import id.homebase.api.util.codePointCount
 import id.homebase.chat.services.outbox.MutationOutcome
 import id.homebase.chat.services.outbox.OptimisticWriter
+import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.widget.EmojiReaction
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,37 +40,59 @@ class PostReactionService(
         private const val MaxEmojiCodePoints = 12
     }
 
+    private val feedDrive = feedLabeledDrive.drive.alias
 
-    suspend fun toggleReaction(post: FeedPostItem, emoji: String): ToggleReactionResult =
-        toggleInternal(
+
+    // [reacted] is the state the caller now shows: a followed post is set to it, as there's no toggle over peer.
+    suspend fun toggleReaction(post: FeedPostItem, emoji: String, reacted: Boolean): ToggleReactionResult {
+        if (post.driveId == feedDrive) return setFollowedPostReaction(post, emoji, reacted)
+        return toggleInternal(
             driveId = post.driveId,
             targetUniqueId = post.id,
-            fileId = post.fileId,
-            // toFeedPostItem falls back to the globalTransitId when the file carries no uniqueId — a followed post.
-            hasUniqueId = post.id != post.globalTransitId,
             authorOdinId = post.authorOdinId,
             emoji = emoji,
         )
+    }
+
+    private suspend fun setFollowedPostReaction(post: FeedPostItem, emoji: String, reacted: Boolean): ToggleReactionResult {
+        require(isValidEmoji(emoji)) { "not a reaction emoji" }
+        val peer = PeerReactionTarget(
+            odinId = checkNotNull(post.authorOdinId) { "followed post ${post.id} has no author" },
+            driveId = post.channelId.ifBlank { null }?.let(Uuid::parse) ?: FeedProtocol.PublicChannelDriveAlias,
+            globalTransitId = checkNotNull(post.globalTransitId) { "followed post ${post.id} has no globalTransitId" },
+        )
+        val reactionJson = OdinSystemSerializer.serialize(ReactionContent(emoji = emoji))
+        val reaction = listOf(reactionJson)
+        val enqueued = outboxSync.replaceEnqueue(
+            request = SetReactionsOutboxRequest(
+                driveId = post.driveId,
+                fileId = post.fileId,
+                add = if (reacted) reaction else emptyList(),
+                remove = if (reacted) emptyList() else reaction,
+                recipients = emptyList(),
+                peer = peer,
+            ),
+            uniqueId = Md5.toGuidId("post-reaction:${post.fileId}:$reactionJson"),
+        )
+        check(enqueued.enqueued) { "outbox enqueue -> $enqueued" }
+        return ToggleReactionResult(
+            resultType = if (reacted) ToggleReactionResultType.Added else ToggleReactionResultType.Deleted,
+        )
+    }
 
     suspend fun toggleReaction(comment: PostCommentItem, emoji: String): ToggleReactionResult =
         toggleInternal(
             driveId = comment.driveId,
             targetUniqueId = comment.id,
-            fileId = comment.fileId,
-            // `toCommentItem` drops a comment file with no uniqueId, so this id is always one.
-            hasUniqueId = true,
             authorOdinId = comment.authorOdinId,
             emoji = emoji,
         )
 
-    // A followed post has no uniqueId, so the optimistic write can never resolve its row. That miss must
-    // not block the send, which only needs (driveId, fileId). Throws on a refused enqueue so the caller
-    // can undo the optimistic UI flip it made before calling; the local row is untouched by then.
+    // Throws on a refused enqueue so the caller can undo the optimistic UI flip it made before calling; the
+    // local row is untouched by then.
     private suspend fun toggleInternal(
         driveId: Uuid,
         targetUniqueId: Uuid,
-        fileId: Uuid,
-        hasUniqueId: Boolean,
         authorOdinId: OdinId?,
         emoji: String,
     ): ToggleReactionResult {
@@ -81,17 +107,7 @@ class PostReactionService(
         when (outcome) {
             MutationOutcome.Queued -> Unit
             is MutationOutcome.Refused -> throw IllegalStateException("outbox enqueue refused", outcome.cause)
-            MutationOutcome.NoRow -> if (!hasUniqueId) {
-                val enqueued = outboxSync.tryEnqueue(
-                    request = ToggleReactionOutboxRequest(
-                        driveId = driveId,
-                        fileId = fileId,
-                        reaction = reactionJson,
-                        recipients = recipients,
-                    ),
-                )
-                check(enqueued.enqueued) { "outbox enqueue -> $enqueued" }
-            }
+            MutationOutcome.NoRow -> Unit
         }
         return ToggleReactionResult(resultType = resultType)
     }

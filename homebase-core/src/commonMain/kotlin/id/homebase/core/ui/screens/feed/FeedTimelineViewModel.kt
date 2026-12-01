@@ -232,9 +232,10 @@ class FeedTimelineViewModel(
     fun onToggleReaction(post: FeedPostItem, emoji: String) {
         val raw = rawPosts.firstOrNull { it.id == post.id } ?: post
         ownReactionResolver.applyLocalToggle(raw, emoji)
+        val reacted = emoji in ownReactionResolver.ownReactions.value[raw.fileId].orEmpty()
         viewModelScope.launch {
             try {
-                reactionService.toggleReaction(raw, emoji)
+                reactionService.toggleReaction(raw, emoji, reacted)
             } catch (t: Throwable) {
                 Logger.e(throwable = t, tag = TAG) {
                     "toggleReaction failed for post=${post.id} emoji=$emoji: ${t.message}"

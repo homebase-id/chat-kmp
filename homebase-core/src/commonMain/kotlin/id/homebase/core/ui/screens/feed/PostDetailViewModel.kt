@@ -286,9 +286,10 @@ class PostDetailViewModel(
     fun togglePostReaction(emoji: String) {
         val post = uiState.value.post ?: return
         flipOwnReaction(emoji)
+        val reacted = emoji in _ownReactions.value.orEmpty()
         viewModelScope.launch {
             try {
-                reactionService.toggleReaction(post, emoji)
+                reactionService.toggleReaction(post, emoji, reacted)
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "togglePostReaction failed: ${e.message}" }
                 flipOwnReaction(emoji)
