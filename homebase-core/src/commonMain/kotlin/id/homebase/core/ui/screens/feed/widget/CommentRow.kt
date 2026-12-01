@@ -65,7 +65,7 @@ import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.EmojiSelectorDialog
-import id.homebase.core.widget.ReactionMenu
+import id.homebase.core.widget.ReactionMenuPopup
 import id.homebase.core.widget.keepSnackbarsAbove
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
@@ -367,20 +367,20 @@ private fun CommentReactions(
                     modifier = Modifier.size(18.dp).scale(scale.value),
                 )
             }
-            DropdownMenu(expanded = quickMenu, onDismissRequest = { quickMenu = false }) {
-                ReactionMenu(
-                    userDefaultReactions = FeedQuickReactions,
-                    ownReactions = ownImmutable,
-                    onSelect = { emoji ->
-                        quickMenu = false
-                        onToggleReaction(emoji)
-                    },
-                    onShowAllEmojis = {
-                        quickMenu = false
-                        fullPicker = true
-                    },
-                )
-            }
+            ReactionMenuPopup(
+                expanded = quickMenu,
+                onDismissRequest = { quickMenu = false },
+                userDefaultReactions = FeedQuickReactions,
+                ownReactions = ownImmutable,
+                onSelect = { emoji ->
+                    quickMenu = false
+                    onToggleReaction(emoji)
+                },
+                onShowAllEmojis = {
+                    quickMenu = false
+                    fullPicker = true
+                },
+            )
         }
         if (tallies.hearts > 0) {
             Text(

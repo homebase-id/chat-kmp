@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import id.homebase.core.ui.theme.withEmojiFont
 import id.homebase.core.widget.AddReactionChip
 import id.homebase.core.widget.EmojiSelectorDialog
-import id.homebase.core.widget.ReactionMenu
+import id.homebase.core.widget.ReactionMenuPopup
 import id.homebase.core.widget.composerKeyHandler
 import id.homebase.core.settings.rememberEnterSendsMessage
 import id.homebase.resources.MR
@@ -113,19 +112,19 @@ private fun Reactions(discussion: FilesyncDiscussion, onAction: (FilesyncUiActio
         if (discussion.canAddReaction) {
             Box(modifier = Modifier.align(Alignment.CenterVertically)) {
                 AddReactionChip(onClick = { picking = true })
-                DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
-                    ReactionMenu(
-                        ownReactions = discussion.mine.toImmutableList(),
-                        onSelect = { emoji ->
-                            picking = false
-                            toggle(emoji)
-                        },
-                        onShowAllEmojis = {
-                            picking = false
-                            pickingAll = true
-                        },
-                    )
-                }
+                ReactionMenuPopup(
+                    expanded = picking,
+                    onDismissRequest = { picking = false },
+                    ownReactions = discussion.mine.toImmutableList(),
+                    onSelect = { emoji ->
+                        picking = false
+                        toggle(emoji)
+                    },
+                    onShowAllEmojis = {
+                        picking = false
+                        pickingAll = true
+                    },
+                )
             }
         }
     }
