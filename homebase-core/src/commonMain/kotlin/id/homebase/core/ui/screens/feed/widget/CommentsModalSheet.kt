@@ -26,7 +26,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,14 +41,12 @@ import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.rememberKeyboardPanelState
 import id.homebase.core.util.sheetComposerInset
-import id.homebase.core.ui.screens.feed.PostDetailEvent
 import id.homebase.core.ui.screens.feed.PostDetailViewModel
+import id.homebase.core.ui.screens.feed.displayNameFor
 import id.homebase.core.widget.rememberExpandedSheetState
 import id.homebase.resources.MR
-import id.homebase.resources.feed_comment_action_failed
 import id.homebase.resources.feed_comments_title
 import id.homebase.resources.feed_comments_title_count
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -74,13 +71,7 @@ fun CommentsModalSheet(
     // The sheet needs its OWN host: the timeline's Scaffold snackbar renders behind it (a separate window on
     // Android), so a failed post/edit/delete would otherwise vanish.
     val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
-
-    val displayNameFor: (OdinId?) -> String = { odinId ->
-        odinId?.let { id -> uiState.displayNames[id]?.takeIf { it.isNotBlank() } }
-            ?: odinId?.domainName.orEmpty()
-    }
+    val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
 
     val post = uiState.post
     val postAllowsComment = post == null ||
@@ -126,7 +117,7 @@ fun CommentsModalSheet(
             }
         }
 
-        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
+        CommentsInputHost(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) { Column(modifier = Modifier.fillMaxSize()) {
             // The loaded list only: the header preview's total counts rows the list drops, so it would jump.
             val count = if (uiState.isLoadingComments) 0 else uiState.comments.size
             Text(
@@ -207,24 +198,14 @@ fun CommentsModalSheet(
                         focusRequest = composerFocus,
                         selfOdinId = uiState.selfOdinId,
                         selfName = uiState.selfOdinId?.let(displayNameFor),
+                        draft = viewModel.commentDraft,
                     )
                 }
             } else if (uiState.comments.isNotEmpty()) {
                 commentDenial?.let { CommentDenialNote(it, Modifier.navigationBarsPadding()) }
             }
-        }
+        } }
     }
 
-    // Shown from a separate scope so a lingering snackbar can't stall the collector and swallow the next event.
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is PostDetailEvent.NavigateToAuthor -> onAuthorClick(event.odinId)
-                is PostDetailEvent.ShowSnackbar -> scope.launch {
-                    snackbarHostState.showSnackbar(event.message ?: actionFailedMessage)
-                }
-                else -> Unit
-            }
-        }
-    }
+    CommentEvents(viewModel, snackbarHostState, onAuthorClick)
 }

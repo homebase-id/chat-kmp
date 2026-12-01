@@ -9,6 +9,7 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.client.profile.ProfileCard
 import id.homebase.api.client.profile.PublicProfileProviderCached
+import id.homebase.api.client.profile.displayName
 import id.homebase.api.common.OdinId
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.ExperimentalUuidApi
@@ -28,9 +29,7 @@ class ContactInfoGateway internal constructor(
 
     suspend fun displayName(odinId: OdinId): String? {
         localContact(odinId)?.content?.name.resolveDisplayName()?.let { return it }
-        return runCatching { publicProfiles.getPublicProfile(odinId)?.name }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
+        return runCatching { publicProfiles.getPublicProfile(odinId)?.displayName() }.getOrNull()
     }
 
     suspend fun avatarBytes(odinId: OdinId): ByteArray? {

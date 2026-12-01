@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
@@ -117,6 +118,8 @@ fun PostCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     showCommentPreview: Boolean = true,
+    // Text, links and the action row; media always spans the card.
+    textInset: Dp = 16.dp,
 ) {
     Column(
         modifier = modifier
@@ -134,7 +137,8 @@ fun PostCard(
                 // for followed posts and renders wrong dates. createdMs still drives the timeline sort.
                 timestampMs = post.userDateMs,
                 onAuthorClick = onAuthorClick,
-                modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp),
+                // Leaves the overflow button's own 12dp, so its glyph (when it has one) sits on the text line.
+                modifier = Modifier.padding(start = textInset, end = textInset - 12.dp, top = 8.dp),
                 isPublic = isPublic,
                 isOwnPost = isOwnPost,
                 // Only the author sees the audience: on someone else's post the ACL we hold is just our copy's.
@@ -150,6 +154,7 @@ fun PostCard(
             ArticleCardBody(
                 post = post,
                 onClick = onPostClick,
+                textInset = textInset,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             )
         } else {
@@ -163,7 +168,7 @@ fun PostCard(
                 PostBody(
                     caption = post.caption,
                     onExpandFetchFullText = onExpandFetchFullText,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = textInset, vertical = 8.dp),
                 )
             }
 
@@ -172,14 +177,14 @@ fun PostCard(
                     embedded = embedded,
                     authorName = embeddedAuthorName,
                     selfOdinId = selfOdinId,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = textInset, vertical = 4.dp),
                 )
             }
 
             // Mutually exclusive with media: the sender saves one or the other.
             PostLinkPreview(
                 post = post,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = textInset, vertical = 4.dp),
             )
 
             PostMedia(
@@ -202,7 +207,8 @@ fun PostCard(
             onShowReactors = onShowReactors,
             onRepost = onRepost,
             permission = permission,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            // The icon buttons' own 8dp puts their glyphs on the text line.
+            modifier = Modifier.padding(horizontal = textInset - 8.dp, vertical = 2.dp),
         )
 
         if (showCommentPreview) {
@@ -210,7 +216,7 @@ fun PostCard(
                 summary = post.reactionPreview,
                 displayNames = displayNames,
                 onViewAll = onOpenComments,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                modifier = Modifier.padding(start = textInset, end = textInset, bottom = 6.dp),
             )
         }
     }
@@ -222,6 +228,7 @@ internal const val ArticleHeaderTag = "articleHeader"
 private fun ArticleCardBody(
     post: FeedPostItem,
     onClick: () -> Unit,
+    textInset: Dp,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -254,14 +261,14 @@ private fun ArticleCardBody(
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = textInset),
             )
         }
         post.articleSummary?.let { summary ->
             ArticleSummary(
                 summary = summary,
                 style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                modifier = Modifier.padding(start = textInset, end = textInset, top = 4.dp),
             )
         }
     }

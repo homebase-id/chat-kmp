@@ -75,12 +75,14 @@ import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.files.materializeForUpload
 import id.homebase.core.ui.assets.HomebaseIcons
+import id.homebase.core.ui.screens.feed.CommentDraft
 import id.homebase.core.ui.assets.StickerFilled
 import id.homebase.core.ui.assets.StickerOutlined
 import id.homebase.core.util.KeyboardPanelState
 import id.homebase.core.util.keyboardPanelSlot
 import id.homebase.core.util.precedingGraphemeStart
 import id.homebase.core.util.rememberKeyboardPanelState
+import id.homebase.core.util.supportsHoverActions
 import id.homebase.core.widget.EmojiSelection
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_attach_image
@@ -115,15 +117,16 @@ fun CommentComposer(
     focusRequest: ComposerFocusRequest = remember { ComposerFocusRequest() },
     selfOdinId: OdinId? = null,
     selfName: String? = null,
+    draft: CommentDraft = remember { CommentDraft() },
 ) {
     val fileOps: FileOperationsProvider = koinInject()
     val stickerStream: StickerStream = koinInject()
     val stickerService: StickerService = koinInject()
     val scope = rememberCoroutineScope()
 
-    var field by remember { mutableStateOf(TextFieldValue()) }
+    var field by draft::field
     val text = field.text
-    var pickedImage by remember { mutableStateOf<PlatformFile?>(null) }
+    var pickedImage by draft::pickedImage
     var expressionTab by remember { mutableStateOf(ExpressionTab.Emoji) }
     // Send is async and text/pickedImage only clear once it finishes, so without this an impatient second tap
     // posts a duplicate — each postComment mints its own uniqueId.
@@ -217,7 +220,9 @@ fun CommentComposer(
     val replyBanner = updateTransition(replyingToName, label = "reply-banner")
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth()) {
+        // A phone pattern; pointer devices keep only the field's emoji button.
+        val quickEmojis = remember { !supportsHoverActions() }
+        if (quickEmojis) Row(modifier = Modifier.fillMaxWidth()) {
             CommentQuickEmojis.forEach { emoji ->
                 Box(
                     contentAlignment = Alignment.Center,
