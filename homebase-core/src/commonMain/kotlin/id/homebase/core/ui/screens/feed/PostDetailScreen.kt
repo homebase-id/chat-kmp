@@ -22,7 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -42,9 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.ChannelDefinitionService
-import id.homebase.core.feed.services.DenyReason
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostType
@@ -54,6 +51,10 @@ import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.feed.widget.CommentComposer
+import id.homebase.core.ui.screens.feed.widget.CommentDenialNote
+import id.homebase.core.ui.screens.feed.widget.CommentSkeletons
+import id.homebase.core.ui.screens.feed.widget.CommentsEmptyState
+import id.homebase.core.ui.screens.feed.widget.commentDenial
 import id.homebase.core.ui.screens.feed.widget.ComposerFocusRequest
 import id.homebase.core.ui.screens.feed.widget.commentThreadItems
 import id.homebase.core.ui.screens.feed.widget.rememberCommentThreadState
@@ -66,12 +67,8 @@ import id.homebase.core.widget.SnackbarAboveInput
 import id.homebase.core.widget.keepSnackbarsAbove
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_action_failed
-import id.homebase.resources.feed_comment_denied_anonymous
-import id.homebase.resources.feed_comment_denied_no_access
-import id.homebase.resources.feed_comment_denied_unknown
 import id.homebase.resources.feed_open_link_failed
 import id.homebase.resources.feed_post_block
-import id.homebase.resources.feed_post_detail_comments_disabled
 import id.homebase.resources.feed_post_report
 import id.homebase.resources.feed_post_detail_delete
 import id.homebase.resources.feed_post_detail_more_actions
@@ -79,7 +76,6 @@ import id.homebase.resources.feed_post_detail_not_found
 import id.homebase.resources.feed_post_detail_title
 import id.homebase.resources.menu_back
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -313,11 +309,9 @@ fun PostDetailScreen(
                                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                                     }
                                     if (uiState.isLoadingComments) {
-                                        item(key = "loading") {
-                                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                                LoadingIndicator(modifier = Modifier.padding(16.dp))
-                                            }
-                                        }
+                                        item(key = "skeleton") { CommentSkeletons() }
+                                    } else if (uiState.comments.isEmpty()) {
+                                        item(key = "empty") { CommentsEmptyState(denial = commentDenial) }
                                     }
                                     // Existing comments always render — reactAccess governs writing, not reading.
                                     commentThreadItems(
@@ -342,17 +336,8 @@ fun PostDetailScreen(
                                             }
                                         },
                                     )
-                                    commentDenial?.let { reason ->
-                                        item(key = "denial") {
-                                            Text(
-                                                text = stringResource(reason),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(24.dp),
-                                            )
-                                        }
+                                    if (uiState.comments.isNotEmpty() && commentDenial != null) {
+                                        item(key = "denial") { CommentDenialNote(commentDenial) }
                                     }
                                 }
                             }
@@ -389,23 +374,5 @@ fun PostDetailScreen(
                 onDismiss = viewModel::dismissReactors,
             )
         }
-    }
-}
-
-// Null while the verdict is still resolving — no message beats a message that flips a moment later.
-private fun commentDenial(
-    hasPost: Boolean,
-    postAllowsComment: Boolean,
-    canReact: CanReact?,
-): StringResource? = when {
-    !hasPost -> null
-    !postAllowsComment -> MR.string.feed_post_detail_comments_disabled
-    canReact == null || canReact.allowsComment -> null
-    canReact !is CanReact.Denied -> MR.string.feed_post_detail_comments_disabled
-    else -> when (canReact.reason) {
-        DenyReason.NotAuthenticated -> MR.string.feed_comment_denied_anonymous
-        DenyReason.NotAuthorized -> MR.string.feed_comment_denied_no_access
-        DenyReason.DisabledOnPost -> MR.string.feed_post_detail_comments_disabled
-        DenyReason.Unknown -> MR.string.feed_comment_denied_unknown
     }
 }

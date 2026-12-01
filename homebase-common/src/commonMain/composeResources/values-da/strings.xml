@@ -2782,7 +2782,8 @@
     <string name="feed_comment_denied_no_access">Du har ikke den nødvendige adgang til at kommentere dette opslag.</string>
     <string name="feed_comment_denied_unknown">Vi kunne ikke afgøre, om du kan kommentere dette opslag.</string>
     <string name="feed_comments_title">Kommentarer</string>
-    <string name="feed_post_empty_comments">Ingen kommentarer endnu — vær den første til at kommentere.</string>
+    <string name="feed_comments_empty_title">Ingen kommentarer endnu</string>
+    <string name="feed_comments_empty_body">Vær den første til at kommentere.</string>
     <string name="feed_view_all_comments">Se alle kommentarer</string>
     <string name="feed_comment_encrypted">Krypteret kommentar</string>
     <string name="feed_open_link_failed">Kunne ikke åbne linket.</string>
