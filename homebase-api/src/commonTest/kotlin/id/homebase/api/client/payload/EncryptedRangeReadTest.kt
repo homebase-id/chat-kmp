@@ -40,8 +40,12 @@ class EncryptedRangeReadTest {
      */
     private suspend fun readerServing(base: Long): PayloadReader {
         val before = ByteArray(16) { (0xA0 + it).toByte() }
-        val stored = if (base == 0L) AesCbc.encrypt(plain, keyHeader.aesKey, keyHeader.iv) else before + AesCbc.encrypt(plain, keyHeader.aesKey, before)
-        val storedFrom = if (base == 0L) 0L else base - 16
+        return if (base == 0L) readerServing(AesCbc.encrypt(plain, keyHeader.aesKey, keyHeader.iv))
+        else readerServing(before + AesCbc.encrypt(plain, keyHeader.aesKey, before), storedFrom = base - 16)
+    }
+
+    /** A server holding [stored] from byte [storedFrom] of the payload to its end. */
+    private suspend fun readerServing(stored: ByteArray, storedFrom: Long = 0): PayloadReader {
         val size = storedFrom + stored.size
 
         val credentials = CredentialsManager()
@@ -98,5 +102,39 @@ class EncryptedRangeReadTest {
     @Test
     fun aRangeStartingAtAMultipleOf4GiBIsDecryptedFromTheBlockBeforeIt() = runTest {
         assertRangeReads(base = 1L shl 32, chunkStart = 1L shl 32, chunkLength = 40, expected = plain.copyOfRange(0, 40))
+    }
+
+    // As HlsSegmenter and ffmpeg's -hls_key_info_file store a video: each segment encrypted on its own under the
+    // payload's key and IV, one after another, and the playlist addresses each by its byte range.
+    private val segments = listOf(100, 70, 45).map { size -> ByteArray(size) { (it * 11 + size).toByte() } }
+
+    private suspend fun hlsPayload(): Pair<ByteArray, List<LongRange>> {
+        val encrypted = segments.map { AesCbc.encrypt(it, keyHeader.aesKey, keyHeader.iv) }
+        val ranges = encrypted.runningFold(0L) { at, segment -> at + segment.size }.zipWithNext { a, b -> a until b }
+        return encrypted.reduce(ByteArray::plus) to ranges
+    }
+
+    @Test
+    fun eachSegmentOfAVideoDecryptsToTheSegmentThatWasEncrypted() = runTest {
+        val (stored, ranges) = hlsPayload()
+        val reader = readerServing(stored)
+        for (at in listOf(own, peers)) {
+            ranges.forEachIndexed { i, range ->
+                val read = reader.bytes(at, "vid", keyHeader, chunkStart = range.first, chunkLength = range.last - range.first + 1)?.bytes
+                assertContentEquals(segments[i], read, "${at::class.simpleName} segment $i")
+            }
+        }
+    }
+
+    @Test
+    fun eachSegmentOfAVideoReadsAsStoredForAPlayerThatDecryptsIt() = runTest {
+        val (stored, ranges) = hlsPayload()
+        val reader = readerServing(stored)
+        for (at in listOf(own, peers)) {
+            ranges.forEachIndexed { i, range ->
+                val read = reader.encryptedChunk(at, "vid", chunkStart = range.first, chunkLength = range.last - range.first + 1)
+                assertContentEquals(stored.copyOfRange(range.first.toInt(), range.last.toInt() + 1), read, "${at::class.simpleName} segment $i")
+            }
+        }
     }
 }
