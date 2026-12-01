@@ -112,6 +112,7 @@ fun FullScreenMediaViewer(
     onDismiss: () -> Unit,
     onNavigateToMessage: (() -> Unit)? = null,
     extraActions: @Composable () -> Unit = {},
+    menuItems: List<ViewerMenuItem> = emptyList(),
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     // A host paging several viewers shares one, so hidden chrome stays hidden across a swipe.
@@ -247,17 +248,16 @@ fun FullScreenMediaViewer(
                 modifier = Modifier.align(Alignment.TopCenter),
                 title = {
                     Column {
-                        Text(
-                            text = data.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
                         val qualityLabel = currentPayload?.badgedQuality()?.let { stringResource(it.label) }
                         val timestamp = formatTimestamp(data.userDate)
-                        Text(
-                            text = if (qualityLabel != null) "$timestamp · $qualityLabel" else timestamp,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                        val shownDate = if (qualityLabel != null) "$timestamp · $qualityLabel" else timestamp
+                        // Without a name the date is the title, or the bar sits lopsided.
+                        if (data.title.isNotBlank()) {
+                            Text(text = data.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(text = shownDate, style = MaterialTheme.typography.labelMedium)
+                        } else {
+                            Text(text = shownDate, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
                     }
 
                 },
@@ -288,7 +288,7 @@ fun FullScreenMediaViewer(
                         ?.let { it is DescriptorContent.ImageFile && it.isSticker } == true
                     val vaultAction = currentImageAction(onSaveToVault)
                     val hasMenuItems = onSave != null || onDelete != null ||
-                        onNavigateToMessage != null || currentIsSticker || vaultAction != null || copyAction != null
+                        onNavigateToMessage != null || currentIsSticker || vaultAction != null || copyAction != null || menuItems.isNotEmpty()
                     if (hasMenuItems) {
                         Box {
                             IconButton(onClick = {
@@ -302,6 +302,7 @@ fun FullScreenMediaViewer(
                             FullScreenMediaMenu(
                                 showMenu = showMenu,
                                 dismissMenu = { showMenu = false },
+                                hostItems = menuItems,
                                 onSave = onSave?.let { save ->
                                     {
                                         showMenu = false
