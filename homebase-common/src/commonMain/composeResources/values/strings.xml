@@ -2349,7 +2349,6 @@
     <string name="feed_channel_locked">Restricted channel</string>
     <string name="feed_compose_channel">Channel</string>
     <string name="feed_compose_channel_public">Public</string>
-    <string name="feed_compose_audience">Audience</string>
     <string name="feed_comment_hint">Write a comment…</string>
     <string name="feed_comment_emoji">Emoji</string>
     <string name="feed_comment_attach_image">Attach image</string>
@@ -2392,11 +2391,11 @@
     <string name="feed_compose_audience_registered">Registered users</string>
     <string name="feed_compose_audience_connections">Connections</string>
     <string name="feed_compose_audience_owner">Only me</string>
-    <string name="feed_compose_audience_public">Public</string>
-    <string name="feed_compose_audience_circles">Circles</string>
-    <string name="feed_compose_audience_circles_count">Circles (%1$d)</string>
-    <string name="feed_compose_circles_title">Share with circles</string>
-    <string name="feed_compose_circles_empty">You have no circles yet. Create one in your contacts to share a post with it.</string>
+    <string name="feed_compose_article">Article</string>
+    <string name="feed_compose_article_title">Create an article</string>
+    <string name="feed_compose_article_journal">Journal</string>
+    <string name="feed_compose_article_journal_hint">Write a long-form article</string>
+    <string name="feed_compose_article_opens_browser">Opens in your browser</string>
     <string name="feed_timeline_compose_action">New post</string>
     <string name="feed_compose_react_all">Reactions &amp; comments</string>
     <string name="feed_compose_react_emoji_only">Reactions only</string>
