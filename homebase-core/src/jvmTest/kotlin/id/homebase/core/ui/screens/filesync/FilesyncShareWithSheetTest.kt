@@ -32,8 +32,10 @@ import kotlin.uuid.Uuid
 @OptIn(ExperimentalTestApi::class)
 class FilesyncShareWithSheetTest {
     private val scope = CoroutineScope(SupervisorJob())
+    private val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
+    private val database = DatabaseManager({ newInMemoryJdbcDriver() })
 
-    // The sheet reads connected people from it; none are connected, so the groups fill the list.
+    // rememberPeople injects it.
     @BeforeTest
     fun koin() {
         val credentials = CredentialsManager()
@@ -41,13 +43,10 @@ class FilesyncShareWithSheetTest {
             modules(module {
                 single {
                     ConnectionService(
-                        provider = ConnectionNetworkProvider(HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }), credentials),
+                        provider = ConnectionNetworkProvider(http, credentials),
                         eventBus = EventBus(),
                         scope = scope,
-                        cache = ConnectionCacheRepository(
-                            DatabaseManager({ newInMemoryJdbcDriver() }),
-                            credentials,
-                        ),
+                        cache = ConnectionCacheRepository(database, credentials),
                     )
                 }
             })
@@ -58,6 +57,8 @@ class FilesyncShareWithSheetTest {
     fun stop() {
         stopKoin()
         scope.cancel()
+        http.close()
+        database.close()
     }
 
     @Test

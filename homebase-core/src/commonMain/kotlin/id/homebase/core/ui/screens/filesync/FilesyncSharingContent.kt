@@ -68,8 +68,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -177,9 +177,9 @@ private fun expiryText(expiresAt: Long?): String {
     }
 }
 
-/** Whom to share the files with, and how; first asks to turn sharing on when it's off. */
 internal const val FILESYNC_SHARE_SEND_TAG = "filesyncShareSend"
 
+/** Whom to share the files with, and how; first asks to turn sharing on when it's off. */
 @Composable
 internal fun FilesyncShareWithSheet(sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
     AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissShareWith) }, maxWidth = 420.dp) {
