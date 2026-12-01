@@ -144,29 +144,20 @@ class TemporalDriveReadProvider(
      * shared-secret on the wire — it returns the still-encrypted bytes plus the
      * `sharedsecretencryptedheader64` header, which [DriveFileProvider.decryptBytes] uses to recover
      * the key header and decrypt. Returns null when the file is outside the window or missing.
-     *
-     * [chunkStart]/[chunkLength] request a byterange (both or neither).
      */
     suspend fun temporalGetPayload(
         peer: OdinId,
         driveId: Uuid,
         fileId: Uuid,
         payloadKey: String,
-        chunkStart: Long? = null,
-        chunkLength: Long? = null,
     ): BytesResponse? {
         require(payloadKey.isNotBlank()) { "payloadKey must be defined" }
         val creds = requireCreds()
-        val base = "/peer/$peer/drives/$driveId/temporal/files/$fileId/payload/$payloadKey"
-        val path = if (chunkStart != null) "$base/$chunkStart/${chunkLength ?: ""}" else base
-        val url = apiUrl(creds.domain, path)
+        val url = apiUrl(creds.domain, "/peer/$peer/drives/$driveId/temporal/files/$fileId/payload/$payloadKey")
         Logger.i(tag = TAG) { "temporalGetPayload: GET peer=${peer.domainName} drive=$driveId file=$fileId key=$payloadKey" }
 
-        // Full reads are size-guarded (#845) — location payloads are tiny, so this is
-        // pure defense; range reads stay uncapped (bounded by their chunkLength).
-        val response = requestBytes(
-            maxBytes = if (chunkStart == null) PayloadSizePolicy.RENDER_LIMIT_BYTES else null
-        ) {
+        // Location payloads are tiny; the cap is only a defence.
+        val response = requestBytes(maxBytes = PayloadSizePolicy.RENDER_LIMIT_BYTES) {
             httpClient.get(url) { bearerAuth(creds.accessToken) }
         }
         if (response.status == 404) {
