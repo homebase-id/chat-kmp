@@ -29,6 +29,10 @@ doc first, then walk the log against the **Triage Order** at the bottom.
 
 ### Playback (iOS)
 
+> **Out of date.** iOS no longer decrypts or zero-pads anything: `LocalVideoServer` keeps `#EXT-X-KEY` (the key as a
+> `data:` URI), serves each segment's stored bytes from `PayloadReader.encryptedChunk` untouched, and AVPlayer
+> decrypts them with stock HLS-AES-128. The resource loader below, its zero-padding and its log lines are gone.
+
 `homebase-chat/src/nativeMain/.../video/VideoPlayerSurface.native.kt`:
 - `resolveVideoContent(...)` decides HLS vs MP4. Branches:
   - HLS path: serves a stripped playlist (with `#EXT-X-KEY` lines removed) +

@@ -9,7 +9,6 @@ import id.homebase.api.client.PayloadSizePolicy
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.BytesResponse
-import id.homebase.api.client.drives.files.DriveFileHelpers
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.reportDownloadProgress
 import id.homebase.api.common.OdinId
@@ -137,70 +136,22 @@ class PeerFileByGlobalTransitProvider(
     }
 
     /**
-     * Ranged read backing video playback. Null on 404.
-     *
-     * Ranges land in the isolated HLS chunk cache (#845), the same one local playback uses, so a replay
-     * or a scrub back does not re-pull the segment.
-     *
-     * [chunkStart]/[chunkLength] name the range the CALLER wants. An encrypted payload is AES-CBC, so the
-     * request is widened to block boundaries and the surplus trimmed off here.
+     * A range of the payload exactly as stored, still encrypted: a video segment, as a player reads it by its
+     * playlist byte range. Null on 404. Ranges land in the HLS chunk cache, so a replay or a scrub back doesn't
+     * fetch the segment again.
      */
     internal suspend fun getPayloadChunkOverPeerByGlobalTransitId(
         peer: OdinId,
         driveId: Uuid,
         globalTransitId: Uuid,
         payloadKey: String,
-        keyHeader: KeyHeader,
-        chunkStart: Long,
-        chunkLength: Long?,
-        onDownloadProgress: ((Float) -> Unit)?,
-        lastModified: Long?,
-    ): BytesResponse? {
-        require(payloadKey.isNotBlank()) { "payloadKey must be defined" }
-        require(chunkStart >= 0) { "chunkStart must be >= 0" }
-        val creds = requireCreds()
-
-        val range = DriveFileHelpers.getRangeHeader(chunkStart, chunkLength)
-        val start = range.updatedChunkStart ?: 0L
-        // The route's length isn't optional and older peers don't read 0 as "to the end"; this reaches it within 2 GiB.
-        val length = range.requestedLength ?: Int.MAX_VALUE.toLong()
-
-        val (remotePath, cacheKey) = chunkRoute(peer, driveId, globalTransitId, payloadKey, start, length, lastModified)
-        val peerUrl = apiUrl(creds.domain, "/peer/$peer$remotePath")
-        val response = try {
-            driveCache.readHlsChunkThrough(cacheKey) {
-                fetchViaCdnOrPeer(peer, remotePath, peerUrl, creds.accessToken, maxBytes = null, onDownloadProgress)
-            }
-        } catch (_: NotFoundException) {
-            Logger.i(tag = TAG) { "404 (not shared / missing) url=$peerUrl" }
-            return null
-        }
-        if (response.status == 404) return null
-
-        return BytesResponse(
-            bytes = driveFileHttpProvider.decryptChunkedBytes(response.headers, response.bytes, keyHeader, range, chunkLength),
-            contentType = response.contentType,
-        )
-    }
-
-    /**
-     * Ranged read that returns the bytes exactly as stored, still encrypted. Null on 404.
-     *
-     * iOS hands AVPlayer stock HLS-AES-128 and lets it decrypt, so its local video server must proxy
-     * ciphertext untouched — no block-alignment widening, because the caller wants the literal range.
-     */
-    internal suspend fun getPayloadChunkEncryptedOverPeerByGlobalTransitId(
-        peer: OdinId,
-        driveId: Uuid,
-        globalTransitId: Uuid,
-        payloadKey: String,
         chunkStart: Long,
         chunkLength: Long,
-    ): ByteArray? {
+    ): ByteApiResponse? {
         require(payloadKey.isNotBlank()) { "payloadKey must be defined" }
         require(chunkStart >= 0 && chunkLength > 0) { "chunk must be a positive range" }
         val creds = requireCreds()
-        val (remotePath, cacheKey) = chunkRoute(peer, driveId, globalTransitId, payloadKey, chunkStart, chunkLength, lastModified = null)
+        val (remotePath, cacheKey) = chunkRoute(peer, driveId, globalTransitId, payloadKey, chunkStart, chunkLength)
         val peerUrl = apiUrl(creds.domain, "/peer/$peer$remotePath")
         val response = try {
             driveCache.readHlsChunkThrough(cacheKey) {
@@ -210,7 +161,7 @@ class PeerFileByGlobalTransitProvider(
             Logger.i(tag = TAG) { "404 (not shared / missing) url=$peerUrl" }
             return null
         }
-        return if (response.status == 404) null else response.bytes
+        return response.takeIf { it.status != 404 }
     }
 
     // Runs inside the disk cache's fill lambda, so the CDN attempt and the peer fallback share one cache
@@ -293,13 +244,12 @@ class PeerFileByGlobalTransitProvider(
         lastModified?.let { "${separator}lastModified=$it" }.orEmpty()
 
     // Both routes take the range as `/{start}/{length}` path segments rather than a Range header, so each
-    // segment is a distinct URL the edge can cache on its own. Unversioned, the decrypted and the encrypted read
-    // share an entry; the encrypted (iOS) read takes no lastModified yet.
+    // segment is a distinct URL the edge can cache on its own.
     private fun chunkRoute(
-        peer: OdinId, driveId: Uuid, globalTransitId: Uuid, payloadKey: String, start: Long, length: Long, lastModified: Long?,
+        peer: OdinId, driveId: Uuid, globalTransitId: Uuid, payloadKey: String, start: Long, length: Long,
     ): Pair<String, String> =
-        "/drives/$driveId/files/by-gtid/$globalTransitId/payload/$payloadKey/$start/$length${versionQuery(lastModified)}" to
-            peerCacheKey("chunk", peer, driveId, globalTransitId, payloadKey, start, length, lastModified)
+        "/drives/$driveId/files/by-gtid/$globalTransitId/payload/$payloadKey/$start/$length" to
+            peerCacheKey("chunk", peer, driveId, globalTransitId, payloadKey, start, length)
 
     // The peer segment keeps these off the own-drive keys: a followed post has no local fileId, and
     // two identities can publish the same gtid on same-aliased channel drives. The key is route-agnostic

@@ -197,20 +197,6 @@ class AesCbcTest {
         assertFails { AesCbc.streamDecryptWithCbc(flowOf(ciphertext), wrongKey, iv).toList() }
     }
 
-    @Test
-    fun aRangeOfBlocksDecryptsFromTheBlockBeforeItAndOnlyTheLastLosesItsPadding() = runTest {
-        val key = ByteArrayUtil.getRndByteArray(16)
-        val iv = ByteArrayUtil.getRndByteArray(16)
-        val plaintext = ByteArrayUtil.getRndByteArray(64)
-        val ciphertext = AesCbc.encrypt(plaintext, key, iv)
-        fun range(from: Int, to: Int) = ciphertext.copyOfRange(from, to)
-
-        assertContentEquals(plaintext.copyOfRange(0, 32), AesCbc.decryptBlocks(range(0, 32), SecureByteArray(key), iv, endPayload = false))
-        assertContentEquals(plaintext.copyOfRange(16, 48), AesCbc.decryptBlocks(range(16, 48), SecureByteArray(key), range(0, 16), endPayload = false))
-        assertContentEquals(ByteArray(16) { 16 }, AesCbc.decryptBlocks(range(64, 80), SecureByteArray(key), range(48, 64), endPayload = false))
-        assertContentEquals(plaintext.copyOfRange(32, 64), AesCbc.decryptBlocks(range(32, 80), SecureByteArray(key), range(16, 32), endPayload = true))
-    }
-
     // ========================================================================
     // Real-World Scenarios
     // ========================================================================

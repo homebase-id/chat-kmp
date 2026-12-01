@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.PayloadTooLargeException
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.video.hls.HlsSegments
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +37,8 @@ class VideoPreloader(
      * unblock the tap handler immediately when play is pressed.
      *
      * Decryption is deferred to playback — the player calls [VideoPrefetchDriveAccess.getPayloadBytesDecrypted]
-     * which hits the warm cache and decrypts in memory only.
+     * (or [VideoPrefetchDriveAccess.getSegmentDecrypted] per HLS segment), which hits the warm cache and decrypts in
+     * memory only.
      *
      * Concurrent calls for the same (fileId, payloadKey) serialize on a per-key mutex: the second
      * caller waits for the first to finish and then runs (hitting the disk cache, so it's a cheap
@@ -118,15 +120,13 @@ class VideoPreloader(
             Logger.d(tag = "VideoIO") { "hls preload skipped — no playlist in metadata for ${data.fileId}/${data.payloadKey}" }
             return
         }
-        // FFmpeg always emits the explicit `<len>@<offset>` form for segment 0. The implicit
-        // `<len>` form only appears for segments that follow another segment contiguously.
-        val match = FIRST_BYTERANGE_REGEX.find(playlist)
-        if (match == null) {
+        val first = HlsSegments(playlist).all.firstOrNull()
+        if (first == null) {
             Logger.d(tag = "VideoIO") { "hls preload skipped — no #EXT-X-BYTERANGE in playlist for ${data.fileId}/${data.payloadKey}" }
             return
         }
-        val length = match.groupValues[1].toLong()
-        val offset = match.groupValues[2].toLong()
+        val length = first.length
+        val offset = first.offset
 
         Logger.d(tag = "VideoIO") { "hls preload seg0 start: fileId=${data.fileId} key=${data.payloadKey} offset=$offset length=$length" }
         access.prefetchPayloadChunk(
@@ -140,13 +140,9 @@ class VideoPreloader(
         Logger.d(tag = "VideoIO") { "hls preload seg0 complete: fileId=${data.fileId} key=${data.payloadKey} offset=$offset length=$length" }
     }
 
-    private companion object {
-        private val FIRST_BYTERANGE_REGEX = Regex("""#EXT-X-BYTERANGE:(\d+)@(\d+)""")
-    }
-
     /**
      * Waits for any in-progress preload to finish before returning, so the tap handler can
-     * call [VideoPrefetchDriveAccess.getPayloadBytesDecrypted] knowing the encrypted bytes are cached.
+     * read the payload knowing the encrypted bytes are cached.
      *
      * Always returns null — decryption now happens at playback time, not during preload.
      */

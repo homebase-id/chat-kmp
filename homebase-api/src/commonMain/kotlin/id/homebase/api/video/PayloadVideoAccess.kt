@@ -24,10 +24,17 @@ fun PayloadReader.videoAccess(at: PayloadLocation): VideoPrefetchDriveAccess = o
         fileId: Uuid,
         key: String,
         keyHeader: KeyHeader,
-        chunkStart: Long?,
-        chunkLength: Long?,
         onDownloadProgress: ((Float) -> Unit)?,
-    ) = bytes(at, key, keyHeader, chunkStart, chunkLength, onDownloadProgress)
+    ) = bytes(at, key, keyHeader, onDownloadProgress)
+
+    override suspend fun getSegmentDecrypted(
+        driveId: Uuid,
+        fileId: Uuid,
+        key: String,
+        keyHeader: KeyHeader,
+        chunkStart: Long,
+        chunkLength: Long,
+    ) = segment(at, key, keyHeader, chunkStart, chunkLength)
 
     override suspend fun streamPayloadDecryptedToPath(
         driveId: Uuid,

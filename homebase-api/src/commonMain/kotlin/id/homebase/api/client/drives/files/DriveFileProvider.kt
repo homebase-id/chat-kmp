@@ -1,6 +1,7 @@
 package id.homebase.api.client.drives.files
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.ByteApiResponse
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.OdinApiProviderBase
@@ -31,7 +32,12 @@ data class PayloadOperationOptions(
     val chunkStart: Long? = null,
     val chunkLength: Long? = null,
     val lastModified: Long? = null  // TODO: <-- what is this? Cheapo versionTag check??
-)
+) {
+    init {
+        // A range read is uncapped, and the route reads a length of 0 as "to the end".
+        require(chunkStart == null || (chunkStart >= 0 && chunkLength != null && chunkLength > 0)) { "A range needs a start and a positive length" }
+    }
+}
 
 /** Response containing bytes and their content type. */
 data class BytesResponse(val bytes: ByteArray, val contentType: String) {
@@ -197,14 +203,10 @@ public class DriveFileProvider(
         fileId: Uuid,
         key: String,
         keyHeader: KeyHeader,
-        chunkStart: Long? = null,
-        chunkLength: Long? = null,
         onDownloadProgress: ((Float) -> Unit)? = null,
         lastModified: Long? = null,
     ): BytesResponse? {
-        return driveCache.getPayloadBytesDecrypted(
-            driveId, fileId, key, keyHeader, chunkStart, chunkLength, onDownloadProgress, lastModified
-        )
+        return driveCache.getPayloadBytesDecrypted(driveId, fileId, key, keyHeader, onDownloadProgress, lastModified)
     }
 
     /**
@@ -316,28 +318,27 @@ public class DriveFileProvider(
     ) = driveCache.rekeyCachedFile(driveId, oldFileId, newFileId, payloads)
 
     /**
-     * Fetch the raw (still-encrypted) bytes for a specific byterange of a payload, going through
-     * the disk cache. Used by the iOS HLS resource loader, which decrypts each HLS segment as a
-     * standalone AES-CBC blob (FFmpeg encrypts each segment independently with PKCS7 padding).
+     * A range of the payload exactly as stored, still encrypted, through the chunk cache: a video segment, as a
+     * player reads it by its playlist byte range. Null on 404.
      */
-    internal suspend fun getPayloadBytesEncryptedChunk(
+    internal suspend fun getPayloadChunk(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
         chunkStart: Long,
         chunkLength: Long,
-    ): ByteArray? {
-        val response = driveCache.getPayloadBytesRaw(
-            driveId = driveId,
-            fileId = fileId,
-            key = key,
-            options = id.homebase.api.client.drives.files.PayloadOperationOptions(
-                chunkStart = chunkStart,
-                chunkLength = chunkLength,
-            ),
-        )
-        if (response.status == 404) return null
-        return response.bytes
+    ): ByteApiResponse? {
+        val response = try {
+            driveCache.getPayloadBytesRaw(
+                driveId = driveId,
+                fileId = fileId,
+                key = key,
+                options = PayloadOperationOptions(chunkStart = chunkStart, chunkLength = chunkLength),
+            )
+        } catch (_: NotFoundException) {
+            return null
+        }
+        return response.takeIf { it.status != 404 }
     }
 
     internal suspend fun streamPayloadDecryptedToPath(
@@ -595,7 +596,7 @@ public class DriveFileProvider(
     ): ByteArray {
 
         val payloadEncrypted =
-            headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
+            headers.payloadEncrypted
 
         val encryptedHeader64 =
             headers["sharedsecretencryptedheader64"]
