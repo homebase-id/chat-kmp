@@ -45,6 +45,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.runTest
@@ -208,6 +209,7 @@ class ChatMessageSenderServiceForwardTest {
         override suspend fun discard(bundle: PayloadBundle) = Unit
 
         val seen = mutableListOf<Map<String, ByteArray>>()
+        val paths = mutableListOf<String>()
         override suspend fun encryptBundle(
             uniqueId: Uuid,
             bundle: PayloadBundle?,
@@ -216,6 +218,7 @@ class ChatMessageSenderServiceForwardTest {
             hashes: ContentHashes?,
         ): PayloadBundle {
             seen += bundle?.payloads.orEmpty().associate { it.key to File(it.filePath).readBytes() }
+            paths += bundle?.payloads.orEmpty().map { it.filePath }
             return PayloadBundle(payloads = emptyList(), thumbnails = emptyList(), previewThumbs = emptyList())
         }
     }
@@ -238,9 +241,10 @@ class ChatMessageSenderServiceForwardTest {
         }
     }
 
-    // A player reads an HLS video by its playlist's byte ranges, each decrypted on its own under the playlist's IV.
-    @Test
-    fun `a forwarded HLS video still decrypts segment by segment under its playlist`() = runTest {
+    private class HlsForward(val plain: List<ByteArray>, val playlist: String, val sent: Pair<SecureByteArray, Map<String, Pair<ByteArray, ByteArray>>>, val paths: List<String>)
+
+    /** Forwards an HLS video of separately encrypted segments, stored on [sourceDrive] (the chat drive when null). */
+    private suspend fun forwardHls(sourceDrive: Uuid? = null): HlsForward {
         val sourceKey = KeyHeader.newRandom16()
         val iv = ByteArray(16) { (it * 3).toByte() }
         val plain = listOf(5000, 3000, 4000).map { ByteArray(it).also(Random::nextBytes) }
@@ -260,16 +264,20 @@ class ChatMessageSenderServiceForwardTest {
         val fileOps = DiskFileOperationsProvider()
         val recorder = SealingRecorder(fileOps)
         val lookup = DbBackedLookup()
+        val paths = mutableListOf<String>()
         fileOps.use { ChatMessageSenderServiceTestFixture().use { fixture ->
             val service = fixture.build(
                 messageLookup = { _: DatabaseManager -> lookup },
                 encryptorOverride = recorder,
-                engineHandler = { respond(stored, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/octet-stream")) },
+                engineHandler = { request ->
+                    paths += request.url.encodedPath
+                    respond(stored, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/octet-stream"))
+                },
                 fileOps = fileOps,
             )
             val source = HomebaseFile(
                 fileId = Uuid.random(),
-                driveId = fixture.chatDriveId,
+                driveId = sourceDrive ?: fixture.chatDriveId,
                 fileState = FileState.Active,
                 fileSystemType = FileSystemType.Standard,
                 keyHeader = sourceKey,
@@ -283,13 +291,31 @@ class ChatMessageSenderServiceForwardTest {
 
             service.forwardMessage(Uuid.random(), listOf(fixture.seedConversation(others = listOf("carol.test"))))
         } }
+        return HlsForward(plain, playlist, recorder.sent.single(), paths)
+    }
 
-        val (key, payloads) = recorder.sent.single()
+    // A player reads an HLS video by its playlist's byte ranges, each decrypted on its own under the playlist's IV.
+    private suspend fun HlsForward.assertEachSegmentDecrypts() {
+        val (key, payloads) = sent
         val (sentIv, sentBytes) = payloads.getValue("chat_web0")
         HlsSegments(playlist).all.forEachIndexed { n, segment ->
-            assertContentEquals(iv, sentIv, "the payload keeps the IV its playlist names")
+            assertContentEquals(segment.iv, sentIv, "the payload keeps the IV its playlist names")
             assertContentEquals(plain[n], AesCbc.decrypt(sentBytes.copyOfRange(segment.offset.toInt(), segment.end.toInt()), key, segment.iv), "segment $n")
         }
+    }
+
+    @Test
+    fun `a forwarded HLS video still decrypts segment by segment under its playlist`() = runTest {
+        forwardHls().assertEachSegmentDecrypts()
+    }
+
+    // The bundle is built from the source file alone, so any app's file can be carried into a chat this way.
+    @Test
+    fun `a file on another app's drive forwards the same way, read from its own drive`() = runTest {
+        val vault = Uuid.random()
+        val forward = forwardHls(sourceDrive = vault)
+        forward.assertEachSegmentDecrypts()
+        assertTrue(forward.paths.isNotEmpty() && forward.paths.all { "/drives/$vault/" in it }, forward.paths.toString())
     }
 
     private class MediaForwardFixture(val sizeBytes: Int) {
@@ -301,7 +327,8 @@ class ChatMessageSenderServiceForwardTest {
         var payloadGets = 0
         var thumbGets = 0
         private var cachedBody: ByteArray? = null
-        private suspend fun body(): ByteArray =
+        /** The payload as the server stores it: what a forward sends on. */
+        suspend fun body(): ByteArray =
             cachedBody ?: KeyHeader(iv = iv, aesKey = sourceKey.aesKey).encryptDataAes(plaintext).also { cachedBody = it }
 
         val handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { request ->
@@ -369,7 +396,7 @@ class ChatMessageSenderServiceForwardTest {
         forwardMedia(media, listOf(listOf("carol.test")))
 
         assertEquals(1, media.encryptor.seen.size)
-        assertContentEquals(media.plaintext, media.encryptor.seen.single().getValue("chat_web0"))
+        assertTrue(media.body().contentEquals(media.encryptor.seen.single().getValue("chat_web0")), "the payload goes on as stored")
     }
 
     @Test
@@ -379,8 +406,9 @@ class ChatMessageSenderServiceForwardTest {
         forwardMedia(media, listOf(listOf("carol.test"), listOf("dave.test", "erin.test")))
 
         assertEquals(2, media.encryptor.seen.size)
-        media.encryptor.seen.forEach { assertContentEquals(media.plaintext, it.getValue("chat_web0")) }
+        media.encryptor.seen.forEach { assertTrue(media.body().contentEquals(it.getValue("chat_web0")), "every target sends it as stored") }
         assertEquals(1, media.payloadGets, "the payload is downloaded once and shared by the targets")
+        assertEquals(2, media.encryptor.paths.toSet().size, "each target's row owns its file: the outbox deletes it once sent")
     }
 
     @Test
@@ -389,8 +417,8 @@ class ChatMessageSenderServiceForwardTest {
 
         forwardMedia(media, listOf(listOf("carol.test")), withThumb = true)
 
-        assertContentEquals(media.plaintext, media.encryptor.seen.single().getValue("chat_web0"))
-        assertEquals(emptyList(), media.fileOps.inMemoryWrites.filter { it.startsWith("fwd_") })
+        assertTrue(media.body().contentEquals(media.encryptor.seen.single().getValue("chat_web0")), "the payload goes on as stored")
+        assertEquals(emptyList(), media.fileOps.inMemoryWrites.filter { it.contains("fwd_") })
         assertEquals(1, media.thumbGets, "the thumbnail still travels with the forward")
     }
 }

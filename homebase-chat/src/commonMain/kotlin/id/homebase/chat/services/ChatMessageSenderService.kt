@@ -1,8 +1,8 @@
 package id.homebase.chat.services
-import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.upload.PayloadCacheSeeder
 import id.homebase.upload.PayloadBundleEncryptor
+import id.homebase.upload.storedPayloadBundle
 import id.homebase.upload.thumbnailDescriptorsFor
 import id.homebase.upload.PayloadBundle
 
@@ -13,12 +13,9 @@ import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.PayloadDescriptor
-import id.homebase.api.client.drives.files.ExportDestination
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
-import id.homebase.api.client.drives.files.ThumbnailFile
-import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.PayloadDeleteKey
 import id.homebase.api.client.drives.upload.PushNotificationOptions
@@ -44,6 +41,7 @@ import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.chat.services.convo.ConversationParticipantLookup
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.config.chatTargetDrive
+import id.homebase.upload.withStoredCopies
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -271,6 +269,7 @@ class ChatMessageSenderService(
         additionalRecipients: List<OdinId> = emptyList(),
         userDate: UnixTimeUtc? = null,
         recipientOverride: List<OdinId>? = null,
+        sourceKeyHeader: KeyHeader? = null,
     ): SendMessageResult {
         Logger.d(tag = TAG) { "sendMessageInternal: starting message=$messageUniqueId conversation=$conversationId" }
 
@@ -284,7 +283,7 @@ class ChatMessageSenderService(
             error("Cannot send messages to a group you have left")
         }
 
-        val keyHeader = KeyHeader.newRandom16()
+        val keyHeader = sourceKeyHeader ?: KeyHeader.newRandom16()
         val (recipients, isLocalOnly) = resolveRecipients(
             conversationId = conversationId,
             additionalRecipients = additionalRecipients,
@@ -911,7 +910,8 @@ class ChatMessageSenderService(
             )
         }
 
-        return targetConversationIds.map { conversationId ->
+        // The outbox deletes a sent row's files, so every target but the last sends its own copy.
+        return targetConversationIds.mapIndexed { index, conversationId ->
             sendMessageInternal(
                 messageUniqueId = Uuid.random(),
                 conversationId = conversationId,
@@ -919,76 +919,16 @@ class ChatMessageSenderService(
                 notificationText = typed?.notificationLabel ?: "You have a new message",
                 pushNotification = typed?.pushesToRecipient ?: true,
                 previousMessageUniqueId = null,
-                payloadBundle = built.payloadBundle,
+                payloadBundle = if (index == targetConversationIds.lastIndex) built.payloadBundle else built.payloadBundle?.withStoredCopies(fileOperationsProvider),
                 dataType = forwardedDataType,
+                sourceKeyHeader = sourceFile.keyHeader,
             )
         }
     }
 
-    @OptIn(ExperimentalEncodingApi::class)
-    private suspend fun buildMediaPayloadBundle(source: HomebaseFile): PayloadBundle? {
-        val mediaDescriptors = source.fileMetadata.payloads
-            ?.filter { !it.keyEquals(ChatProtocol.DefaultPayloadKey) }
-            ?: return null
-
-        if (mediaDescriptors.isEmpty()) return null
-
-        val payloadFiles = mutableListOf<PayloadFile>()
-        val thumbnailFiles = mutableListOf<ThumbnailFile>()
-        val previewThumbs = mutableListOf<EmbeddedThumb>()
-
-        for (descriptor in mediaDescriptors) {
-            val ivBytes = descriptor.iv?.bytes ?: continue
-            val keyHeader = KeyHeader(iv = ivBytes, aesKey = source.keyHeader.aesKey)
-
-            val tempPath = payloadDownloadService.exportToTemp(
-                driveId = chatDrive,
-                fileId = source.fileId,
-                key = descriptor.key,
-                keyHeader = keyHeader,
-                destination = ExportDestination.UploadTemp("fwd_${descriptor.key}", ""),
-            ) ?: continue
-
-            payloadFiles += PayloadFile(
-                key = descriptor.key,
-                filePath = tempPath,
-                contentType = descriptor.contentType ?: "",
-                descriptorContent = descriptor.descriptorContent,
-                previewThumbnail = descriptor.previewThumbnail?.toEmbeddedThumb(),
-                skipVideoProcessing = true,
-            )
-
-            descriptor.previewThumbnail?.toEmbeddedThumb()?.let { previewThumbs += it }
-
-            descriptor.thumbnails?.forEach { thumb ->
-                val width = thumb.pixelWidth ?: return@forEach
-                val height = thumb.pixelHeight ?: return@forEach
-                val thumbResponse = payloadReader.thumb(
-                    at = PayloadLocation.Own(chatDrive, source.fileId),
-                    key = descriptor.key,
-                    keyHeader = keyHeader,
-                    width = width,
-                    height = height,
-                    lastModified = descriptor.lastModified
-                ) ?: return@forEach
-                thumbnailFiles += ThumbnailFile(
-                    pixelWidth = width,
-                    pixelHeight = height,
-                    thumbnailBytes = thumbResponse.bytes,
-                    key = descriptor.key,
-                    contentType = thumbResponse.contentType
-                )
-            }
-        }
-
-        if (payloadFiles.isEmpty()) return null
-
-        return PayloadBundle(
-            payloads = payloadFiles,
-            thumbnails = thumbnailFiles,
-            previewThumbs = previewThumbs
-        )
-    }
+    // The default payload is a long message's text, which the forward rebuilds from the full text.
+    private suspend fun buildMediaPayloadBundle(source: HomebaseFile): PayloadBundle? =
+        storedPayloadBundle(source, payloadDownloadService, payloadReader) { !it.keyEquals(ChatProtocol.DefaultPayloadKey) }
 
     suspend fun buildMessageContentAndBundle(
         preVersionedMessageData: MessageAppData,

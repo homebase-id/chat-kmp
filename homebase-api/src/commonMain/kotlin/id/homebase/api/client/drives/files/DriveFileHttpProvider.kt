@@ -68,24 +68,6 @@ public class DriveFileHttpProvider(
     }
 
     // ==================== GET METHODS ====================
-    /** Hands the decrypted payload to [consume] as it arrives; false when it 404s. */
-    internal suspend fun streamPayloadDecrypted(
-        driveId: Uuid,
-        fileId: Uuid,
-        key: String,
-        keyHeader: KeyHeader,
-        onProgress: ((Float) -> Unit)? = null,
-        lastModified: Long? = null,
-        segments: HlsSegments? = null,
-        consume: suspend (Flow<ByteArray>) -> Unit,
-    ): Boolean {
-
-        ValidationUtil.requireValidUuid(driveId, "driveId")
-        ValidationUtil.requireValidUuid(fileId, "fileId")
-        require(key.isNotBlank()) { "Key must be defined" }
-        return streamDecrypted(payloadPath(driveId, fileId, key, lastModified), keyHeader, onProgress, segments, consume)
-    }
-
     /** The whole body at [path] to [consume], decrypted unless the server flags it plaintext; false on 404. */
     internal suspend fun streamDecrypted(
         path: String,
