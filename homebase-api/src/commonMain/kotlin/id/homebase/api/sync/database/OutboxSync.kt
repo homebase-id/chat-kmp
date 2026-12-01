@@ -43,7 +43,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.*
@@ -191,10 +193,6 @@ class OutboxSync(
     /** True keeps bulk rows queued, without spending a retry. An upload already under way isn't recalled. */
     var holdBulkSends: (suspend () -> Boolean)? = null
 
-    // Held until a check first answers: a Wi-Fi-only backup must not start on cellular because the check is stuck.
-    @kotlin.concurrent.Volatile
-    private var lastHold = true
-
     // The send() function spawns a thread when it acquires the lock.
     // Then send() returns true if it begins processing in a thread, and false if
     // another thread is already processing.
@@ -243,8 +241,8 @@ class OutboxSync(
                         val held = try {
                             holdsBulkSends()
                         } catch (e: Exception) {
-                            Logger.w(throwable = e) { "OutboxSync: bulk hold check failed; keeping its last answer" }
-                            lastHold
+                            Logger.w(throwable = e) { "OutboxSync: bulk hold check failed; holding bulk rows" }
+                            true
                         }
                         val nextBelowPriority = if (held) OUTBOX_BULK_PRIORITY else Long.MAX_VALUE
                         counterMutex.withLock {
@@ -266,6 +264,7 @@ class OutboxSync(
                 if (nextSend != null) {
                     val delay = nextSend!!.milliseconds - UnixTimeUtc.now().milliseconds
                     delay(delay) // Put the thread to sleep
+                    currentCoroutineContext().ensureActive() // delay() of a due row returns without checking
                     send()
                 }
             }
@@ -281,10 +280,10 @@ class OutboxSync(
         return checkoutMutex.withLock { checkoutWithinBulkSlots() }
     }
 
-    // A check that never answers (an iOS path monitor) keeps the last answer rather than stall the worker.
+    // An unanswered check holds: a Wi-Fi-only backup must not start on cellular because the check is stuck.
     private suspend fun holdsBulkSends(): Boolean {
         val hold = holdBulkSends ?: return false
-        return (withTimeoutOrNull(HOLD_CHECK_TIMEOUT) { hold() } ?: lastHold).also { lastHold = it }
+        return withTimeoutOrNull(HOLD_CHECK_TIMEOUT) { hold() } ?: true
     }
 
     private suspend fun checkoutWithinBulkSlots(): Outbox? =

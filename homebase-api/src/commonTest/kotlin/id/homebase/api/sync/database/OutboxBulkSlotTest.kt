@@ -5,6 +5,7 @@ import id.homebase.api.client.eventbus.EventBus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
@@ -175,6 +176,19 @@ class OutboxBulkSlotTest {
         assertTrue(sync.send(), "a send after three workers cancelled before they ran still gets a permit")
         drain()
         assertEquals(listOf(message), uploader.uploaded.map { it.uniqueId })
+        assertIs<BackendEvent.OutboxEvent.Completed>(bus.events.replayCache.last())
+    }
+
+    @Test
+    fun aCancelledOutboxStopsInsteadOfRestartingWorkers() = run { db, sync, uploader ->
+        repeat(6) { db.enqueue(priority = 1) }
+        sync.send()
+        runCurrent()
+
+        workers.cancel()
+        drain()
+
+        assertTrue(uploader.uploaded.isEmpty(), "no upload finished after the cancel")
         assertIs<BackendEvent.OutboxEvent.Completed>(bus.events.replayCache.last())
     }
 
