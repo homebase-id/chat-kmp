@@ -21,6 +21,7 @@ class OutboxUploadTypeIdsTest {
             DriveOutboxUploader.DeleteFilesByGroupId,
             DriveOutboxUploader.SetReactions,
             DriveOutboxUploader.TransformKeyHeaders,
+            DriveOutboxUploader.TagUntouchedFile,
         )
         val push = listOf(
             ScheduledPushOutboxUploader.SchedulePush,

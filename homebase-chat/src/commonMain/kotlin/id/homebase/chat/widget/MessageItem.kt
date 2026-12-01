@@ -147,7 +147,7 @@ fun MessageItem(
         }
     } else null
     val onReport =
-        remember(message.id) { { onUiAction(ConversationListUiAction.ReportContent) } }
+        remember(message.id) { { onUiAction(ConversationListUiAction.ReportContent(message.originalAuthor)) } }
     // Routed out because the contact editor lives in :homebase-core, like the location share. Both
     // sides get it: forward a card to yourself and the copy you own must still be savable.
     val onSaveContactCard = remember(message.id) {

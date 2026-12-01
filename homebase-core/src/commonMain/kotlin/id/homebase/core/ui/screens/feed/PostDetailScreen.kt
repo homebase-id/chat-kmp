@@ -116,11 +116,11 @@ fun PostDetailScreen(
                     uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
                     onAuthorClick(event.odinId)
                 }
-                is PostDetailEvent.OpenUrl -> {
-                    uriHandler.openPreparedUrl(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
+                is PostDetailEvent.OpenReport -> {
+                    uriHandler.openPreparedUrlInApp(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
                     preparedUrl = null
                 }
-                is PostDetailEvent.OpenUrlFailed -> {
+                is PostDetailEvent.OpenReportFailed -> {
                     uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
                     scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) }
                 }

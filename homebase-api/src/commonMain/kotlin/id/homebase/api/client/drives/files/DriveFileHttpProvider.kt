@@ -413,11 +413,12 @@ public class DriveFileHttpProvider(
         perFileBatch(driveId, "update-archival-status-batch", files.size, OdinSystemSerializer.serialize(FileVersionTagBatch(files, status)))
 
     /**
-     * Adds [add] and removes [remove] in each of [fileIds]' local tags, on top of whatever tags each holds: no version
-     * is checked, and a file already as asked counts as done.
+     * Adds [add] and removes [remove] in each of [fileIds]' local tags, on top of whatever tags each holds, and a file
+     * already as asked counts as done. With [localVersionTag] each file changes only at that local version ([Uuid.NIL]:
+     * its local data was never written), else its answer is versionTagMismatch.
      */
-    suspend fun updateLocalTags(driveId: Uuid, fileIds: List<Uuid>, add: List<Uuid>, remove: List<Uuid>): PerFileBatchResult =
-        perFileBatch(driveId, "update-local-tags-batch", fileIds.size, OdinSystemSerializer.serialize(LocalTagsBatch(add, remove, fileIds.map(::LocalTagsFile))))
+    suspend fun updateLocalTags(driveId: Uuid, fileIds: List<Uuid>, add: List<Uuid>, remove: List<Uuid>, localVersionTag: Uuid? = null): PerFileBatchResult =
+        perFileBatch(driveId, "update-local-tags-batch", fileIds.size, OdinSystemSerializer.serialize(LocalTagsBatch(add, remove, fileIds.map { LocalTagsFile(it, localVersionTag) })))
 
     /** One answer per file, in order; one file's answer never stops the others. At most [FILE_BATCH] per call. */
     private suspend fun perFileBatch(driveId: Uuid, endpoint: String, files: Int, jsonBody: String): PerFileBatchResult {
@@ -537,42 +538,11 @@ public class DriveFileHttpProvider(
 
             val key = keyHeader.aesKey
 
-            val (iv, cipher) = run {
-                val padding = ByteArray(16) { 16 }
-
-                val encryptedPadding =
-                    AesCbc.encrypt(
-                        padding,
-                        key,
-                        iv = responseBytes.copyOfRange(
-                            responseBytes.size - 16,
-                            responseBytes.size
-                        )
-                    ).copyOfRange(0, 16)
-
-                if (chunkStart == 0) {
-                    // First block
-                    Pair(
-                        keyHeader.iv,
-                        mergeByteArrays(
-                            listOf(responseBytes, encryptedPadding)
-                        )
-                    )
-                } else {
-                    // Middle blocks
-                    Pair(
-                        responseBytes.copyOfRange(0, 16),
-                        mergeByteArrays(
-                            listOf(
-                                responseBytes.copyOfRange(16, responseBytes.size),
-                                encryptedPadding
-                            )
-                        )
-                    )
-                }
-            }
-
-            val decryptedBytes = AesCbc.decrypt(cipher, key, iv)
+            require(responseBytes.size >= 16) { "An encrypted range holds at least one block" }
+            val (iv, blocks) =
+                if (chunkStart == 0) keyHeader.iv to responseBytes
+                else responseBytes.copyOfRange(0, 16) to responseBytes.copyOfRange(16, responseBytes.size)
+            val decryptedBytes = AesCbc.decryptBlocks(blocks, key, iv)
 
             // Match TS behavior:
             // decryptedBytes.slice(startOffset ? startOffset - 16 : 0)
@@ -587,26 +557,6 @@ public class DriveFileHttpProvider(
         }
     }
 
-
-    fun mergeByteArrays(chunks: List<ByteArray>): ByteArray {
-        var size = 0
-        for (chunk in chunks) {
-            size += chunk.size
-        }
-
-        val merged = ByteArray(size)
-        var offset = 0
-
-        for (chunk in chunks) {
-            chunk.copyInto(
-                destination = merged,
-                destinationOffset = offset
-            )
-            offset += chunk.size
-        }
-
-        return merged
-    }
 
     private suspend fun decryptUsingKeyHeader(
         encryptedBytes: ByteArray,
