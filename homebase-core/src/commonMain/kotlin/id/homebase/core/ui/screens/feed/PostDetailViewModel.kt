@@ -66,6 +66,7 @@ class PostDetailViewModel(
 
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)
     private val _selfName = MutableStateFlow<String?>(null)
+    private val authorNames = FeedAuthorNames(viewModelScope, contactInfo)
     private val _replyingTo = MutableStateFlow<PostCommentItem?>(null)
 
     // Our own posts only: the group-reactions endpoint targets our own identity, so on a followed
@@ -114,6 +115,9 @@ class PostDetailViewModel(
         // AuthConnectionCoordinator race); start() is idempotent, so calling it here keeps the tray working.
         stickerStream.start()
         // Reload whenever a sync batch bumps the header's reaction preview or replaces the file.
+        viewModelScope.launch {
+            _post.filterNotNull().collect { authorNames.resolveAuthorsOf(listOf(it)) }
+        }
         viewModelScope.launch {
             _post.filterNotNull()
                 .distinctUntilChanged { a, b ->
@@ -164,10 +168,11 @@ class PostDetailViewModel(
         _selfOdinId,
         _reactors,
         contactService.contacts,
-        _selfName,
+        combine(_selfName, authorNames.names, ::Pair),
         _postAux,
-    ) { self, reactors, contacts, selfName, (liveReactions, canReact, ownReactions) ->
-        val names = contacts.associate { it.odinId to it.name }.toMutableMap()
+    ) { self, reactors, contacts, (selfName, resolved), (liveReactions, canReact, ownReactions) ->
+        val names = resolved.toMutableMap()
+        contacts.forEach { names[it.odinId] = it.name }
         if (self != null && !selfName.isNullOrBlank()) names[self] = selfName
         DetailAux(self, reactors, names.toMap(), liveReactions, canReact, ownReactions)
     }

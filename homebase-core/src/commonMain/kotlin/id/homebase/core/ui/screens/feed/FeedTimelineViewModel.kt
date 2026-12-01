@@ -73,9 +73,12 @@ class FeedTimelineViewModel(
     // You aren't in your own ContactService contacts, so your own posts need this to show a name not a domain.
     private val _selfName = MutableStateFlow<Pair<OdinId, String>?>(null)
 
+    private val authorNames = FeedAuthorNames(viewModelScope, contactInfo)
+
     val displayNames: StateFlow<Map<OdinId, String>> =
-        combine(contactService.contacts, _selfName) { contacts, self ->
-            val names = contacts.associate { it.odinId to it.name }.toMutableMap()
+        combine(contactService.contacts, _selfName, authorNames.names) { contacts, self, resolved ->
+            val names = resolved.toMutableMap()
+            contacts.forEach { names[it.odinId] = it.name }
             if (self != null) names[self.first] = self.second
             names.toMap()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
@@ -125,6 +128,7 @@ class FeedTimelineViewModel(
         viewModelScope.launch {
             timelineService.timeline.collect { posts ->
                 rawPosts = posts
+                authorNames.resolveAuthorsOf(posts)
                 _uiState.update {
                     it.copy(
                         posts = overlayOwnReactions(posts),
