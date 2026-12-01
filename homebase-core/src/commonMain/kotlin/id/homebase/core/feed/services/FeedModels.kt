@@ -193,7 +193,7 @@ internal fun HomebaseFile.ownPrimaryMedia(content: PostContent): PayloadDescript
 fun HomebaseFile.toCommentItem(
     topLevelPostId: Uuid,
     driveOwnerOdinId: OdinId? = null,
-    // A server-side comment is grouped under the post's globalTransitId, which differs from our own post's id.
+    // A server-side comment is grouped under the post's globalTransitId, not our own post's uniqueId.
     topLevelGroupId: Uuid = topLevelPostId,
 ): PostCommentItem? {
     val appData = fileMetadata.appData

@@ -162,9 +162,8 @@ class PostCommentsService(
 
     // Takes the whole post, not just its id: routing a peer cold-load needs its globalTransitId and channel.
     fun commentsFor(post: FeedPostItem): StateFlow<List<PostCommentItem>?> {
-        val refreshable = post.threadSource() != null
         val (state, load) = synchronized(lock) {
-            perPost.acquire(post.id, refreshable = refreshable) { PerPostState(post.id) }
+            perPost.acquire(post.id, refreshable = post.threadSource() != null) { PerPostState(post.id) }
         }
         if (load == CommentThreadCache.Load.None) return state.flow.asStateFlow()
         // A refresh reruns the local pass too: it retries one that failed, and only adds what sync missed.
@@ -250,8 +249,7 @@ class PostCommentsService(
             }
             .associateBy { it.id }
 
-    // Where a thread is stored on the server: a followed post's on its author's drive, read over peer; our own
-    // post's in our own drive's Comment file system, which sync never pulls.
+    // A null owner is our own drive, whose Comment file system sync never pulls.
     private class ThreadSource(val driveId: Uuid, val owner: OdinId?, val globalTransitId: Uuid)
 
     private fun FeedPostItem.threadSource(): ThreadSource? {
@@ -328,9 +326,8 @@ class PostCommentsService(
         }
     }
 
-    // A followed post's thread is brokered through our own server with the author as ownerOdinId. Comments are the
-    // Comment file system (fileType 801), selected by the X-ODIN-FILE-SYSTEM-TYPE header. A failed query keeps
-    // what was cached.
+    // Comments are the Comment file system (fileType 801), selected by the X-ODIN-FILE-SYSTEM-TYPE header.
+    // A failed query keeps what was cached.
     private suspend fun loadPeerComments(post: FeedPostItem, state: PerPostState, diskGeneration: Int): Boolean {
         val source = post.threadSource() ?: return true
         val gtid = source.globalTransitId
