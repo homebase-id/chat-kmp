@@ -56,8 +56,8 @@ private val DotSpacing = 4.dp
 
 /**
  * Standardised portrait aspect for multi-payload moment carousels. Mirrors
- * Instagram's "portrait" carousel post (1080×1350 = 4:5). All pages crop to
- * fill this shape, so a landscape first item no longer forces every
+ * Instagram's "portrait" carousel post (1080×1350 = 4:5). Every page is drawn
+ * whole inside this shape, so a landscape first item no longer forces every
  * subsequent portrait item into a short wide letterbox.
  */
 private const val CarouselAspectRatio = 4f / 5f

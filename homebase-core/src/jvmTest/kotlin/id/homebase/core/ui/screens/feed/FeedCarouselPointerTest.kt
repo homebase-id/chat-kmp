@@ -145,6 +145,7 @@ class FeedCarouselPointerTest {
         )
         onNodeWithTag(Carousel).performMouseInput { moveTo(center) }
         waitForIdle()
+        onAllNodesWithContentDescription(Next).assertCountEquals(1)
         onAllNodesWithContentDescription(Previous).assertCountEquals(0)
     }
 
@@ -173,6 +174,11 @@ class FeedCarouselPointerTest {
         onNodeWithContentDescription(Next).performClick()
         waitForIdle()
         onAllNodesWithContentDescription(Next).assertCountEquals(0)
+        onAllNodesWithContentDescription(Previous).assertCountEquals(1)
+
+        onNodeWithContentDescription(Previous).performClick()
+        waitForIdle()
+        onAllNodesWithContentDescription(Next).assertCountEquals(1)
         onAllNodesWithContentDescription(Previous).assertCountEquals(1)
     }
 
