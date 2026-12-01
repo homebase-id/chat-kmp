@@ -25,8 +25,7 @@ fun albumsLeftOut(albumIds: Set<String>, albums: List<DeviceAlbum>, cameraCovers
 }
 
 /** The choice after adding [id]; the rest of the choice, the camera roll included, stays. */
-fun addBackupAlbum(albumIds: Set<String>, id: String): Set<String> =
-    if (id in AlbumScope.of(albumIds).albumIds) albumIds else toggleBackupAlbum(albumIds, id)
+fun addBackupAlbum(albumIds: Set<String>, id: String): Set<String> = albumIds.ifEmpty { setOf(AlbumScope.CAMERA) } + id
 
 /**
  * The choice after tapping [id] in the picker; never empty. Where the camera roll holds every album (iOS), Camera and

@@ -59,10 +59,8 @@ class AlbumScopeTest {
     private val empty = DeviceAlbum("empty", "Empty", 0)
 
     @Test
-    fun byDefaultOnlyTheCameraRollIsBackedUpAndEveryOtherFolderIsLeftOutWithItsCount() {
-        val leftOut = albumsLeftOut(emptySet(), listOf(download, pictures, empty), cameraCoversAllAlbums = false)
-        assertEquals(listOf(download, pictures), leftOut)
-        assertEquals(14, leftOut.sumOf { it.itemCount })
+    fun byDefaultOnlyTheCameraRollIsBackedUpAndEveryOtherFolderWithItemsIsLeftOut() {
+        assertEquals(listOf(download, pictures), albumsLeftOut(emptySet(), listOf(download, pictures, empty), cameraCoversAllAlbums = false))
     }
 
     @Test

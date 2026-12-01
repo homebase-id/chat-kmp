@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
+import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.resources.MR
@@ -95,8 +96,8 @@ fun BackupSettingsSection(
     val currentRequestPhotoLocations by rememberUpdatedState(requestPhotoLocations)
     LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
     // Without photo access there is nothing to count, and asking could raise the system prompt.
-    val canListAlbums = uiState.status.libraryAccess != LibraryAccess.None
-    LaunchedEffect(canListAlbums) { if (canListAlbums) onAction(BackupSettingsUiAction.LoadAlbums) }
+    val canLeaveAlbumsOut = settings.enabled && !uiState.cameraCoversAllAlbums && uiState.status.libraryAccess != LibraryAccess.None
+    LaunchedEffect(canLeaveAlbumsOut) { if (canLeaveAlbumsOut) onAction(BackupSettingsUiAction.LoadAlbums) }
     uiState.confirmQuality?.let { quality ->
         ConfirmQualityDialog(
             quality = quality,
@@ -209,10 +210,9 @@ fun BackupSettingsSection(
 private fun AlbumsLeftOut(albums: List<DeviceAlbum>, rowColor: Color, onAdd: (String) -> Unit) {
     val itemCount = albums.sumOf { it.itemCount }
     val items = pluralStringResource(MR.plurals.photobase_backup_album_items, itemCount, itemCount)
-    Text(
-        text = pluralStringResource(MR.plurals.photobase_backup_albums_left_out, albums.size, albums.size, items),
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+    SettingsSectionHeader(
+        pluralStringResource(MR.plurals.photobase_backup_albums_left_out, albums.size, albums.size, items),
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
     )
     RowGroup {
         for (album in albums) {
