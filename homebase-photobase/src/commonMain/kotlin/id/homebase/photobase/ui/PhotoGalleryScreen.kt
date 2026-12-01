@@ -456,7 +456,9 @@ internal fun GalleryViewer(
         ).pagerArrowKeys(pagerState).onFocusChanged { hasKeys.value = it.hasFocus }.focusRequester(keys).focusable()
             .swipeUpForInfo(
                 lift,
-                canStart = { shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress },
+                canStart = {
+                    shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
+                },
                 onSwipeUp = { shown?.let { onInfo?.invoke(it) } },
             ),
     ) { page ->

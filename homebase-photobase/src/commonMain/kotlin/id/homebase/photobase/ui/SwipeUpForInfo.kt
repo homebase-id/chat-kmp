@@ -25,7 +25,7 @@ internal fun Modifier.swipeUpForInfo(
     canStart: () -> Boolean,
     onSwipeUp: () -> Unit,
 ): Modifier {
-    val settle = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val currentSettle by rememberUpdatedState(MaterialTheme.motionScheme.defaultSpatialSpec<Float>())
     val currentCanStart by rememberUpdatedState(canStart)
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
     return pointerInput(lift) {
@@ -43,7 +43,9 @@ internal fun Modifier.swipeUpForInfo(
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     if (event.changes.count { it.pressed } > 1) return@awaitEachGesture
                     val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
-                    if (!change.pressed) lastTapUp = change.uptimeMillis
+                    if (!change.pressed && !change.isConsumed && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
+                        lastTapUp = change.uptimeMillis
+                    }
                     if (!change.pressed || change.isConsumed) return@awaitEachGesture
                     velocity.addPointerInputChange(change)
                     val moved = change.position - down.position
@@ -52,6 +54,9 @@ internal fun Modifier.swipeUpForInfo(
                         change.consume()
                         break
                     }
+                    // Content that drags from its first move, like a seek bar, keeps the drag.
+                    awaitPointerEvent(PointerEventPass.Final)
+                    if (change.isConsumed) return@awaitEachGesture
                 }
                 var risen = 0f
                 var released = false
@@ -68,8 +73,9 @@ internal fun Modifier.swipeUpForInfo(
                     launch { lift.snapTo(-risen * SWIPE_UP_FOLLOW) }
                 }
                 val upward = -velocity.calculateVelocity().y
-                if (released && (upward > flingVelocity || (risen > distance && upward > -flingVelocity))) currentOnSwipeUp()
-                launch { lift.animateTo(0f, settle) }
+                val flung = upward > flingVelocity && risen > distance / 4
+                if (released && (flung || (risen > distance && upward > -flingVelocity))) currentOnSwipeUp()
+                launch { lift.animateTo(0f, currentSettle) }
             }
         }
     }

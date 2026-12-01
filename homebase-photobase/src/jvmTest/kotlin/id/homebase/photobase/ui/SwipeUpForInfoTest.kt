@@ -10,7 +10,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
@@ -36,7 +39,7 @@ import kotlin.test.assertTrue
 class SwipeUpForInfoTest {
     private class Viewer(val pager: PagerState, val lift: Animatable<Float, *>, val zoomable: ZoomableState, val opened: () -> Int)
 
-    private fun ComposeUiTest.showPager(zoomedTo: Float? = null): Viewer {
+    private fun ComposeUiTest.showPager(zoomedTo: Float? = null, page: Modifier = Modifier): Viewer {
         lateinit var viewer: Viewer
         var opened = 0
         setContent {
@@ -59,8 +62,8 @@ class SwipeUpForInfoTest {
                         onSwipeUp = { opened++ },
                     ),
                     pageSpacing = 24.dp,
-                ) { page ->
-                    Box(if (page == 0) Modifier.fillMaxSize().zoom(zoomState.zoomable) else Modifier.fillMaxSize())
+                ) { index ->
+                    Box(if (index == 0) Modifier.fillMaxSize().zoom(zoomState.zoomable).then(page) else Modifier.fillMaxSize())
                 }
             }
         }
@@ -133,6 +136,29 @@ class SwipeUpForInfoTest {
         }
         waitForIdle()
         assertEquals(0f, viewer.lift.value)
+        assertEquals(0, viewer.opened())
+    }
+
+    @Test
+    fun aSeekBarKeepsADragThatStartsUpward() = runComposeUiTest {
+        var seeks = 0
+        // Like the desktop player's seek bar: it takes the press and every move in the Main pass.
+        val seekBar = Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown().consume()
+                do {
+                    val event = awaitPointerEvent()
+                    event.changes.forEach { it.consume() }
+                    seeks++
+                } while (event.changes.any { it.pressed })
+            }
+        }
+        val viewer = showPager(page = seekBar)
+        onNodeWithTag("viewer").performTouchInput {
+            swipe(center, center + Offset(20.dp.toPx(), -200.dp.toPx()), durationMillis = 300)
+        }
+        waitForIdle()
+        assertTrue(seeks > 1)
         assertEquals(0, viewer.opened())
     }
 
