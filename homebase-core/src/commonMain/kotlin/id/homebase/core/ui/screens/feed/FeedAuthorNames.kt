@@ -55,7 +55,7 @@ class FeedAuthorNames(
         // An unsaved connection's contact row is named by its domain, which must not hide a resolved name.
         fun withContactNames(resolved: Map<OdinId, String>, contacts: List<ContactUiModel>): MutableMap<OdinId, String> {
             val names = resolved.toMutableMap()
-            contacts.forEach { if (it.name != it.odinId.domainName) names[it.odinId] = it.name }
+            contacts.forEach { if (it.name.isNotBlank() && it.name != it.odinId.domainName) names[it.odinId] = it.name }
             return names
         }
     }
