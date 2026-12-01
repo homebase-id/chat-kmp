@@ -219,7 +219,7 @@ internal fun CommentRow(
         }
 
         // Pointer devices only: touch never hovers, and keeps the long-press.
-        if (hasActions && (rowHovered || menuOpen)) {
+        if (hasActions && rowHovered) {
             Box(Modifier.align(Alignment.TopEnd).padding(end = 52.dp)) {
                 WithTooltip(moreActionsLabel) {
                     IconButton(onClick = openMenu) {

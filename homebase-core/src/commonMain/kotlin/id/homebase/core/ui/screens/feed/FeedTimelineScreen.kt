@@ -45,6 +45,7 @@ import id.homebase.core.feed.services.authorOdinId
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -210,11 +211,14 @@ fun FeedTimelineScreen(
                 )
             },
             floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = onNavigateToComposer,
-                    icon = { Icon(imageVector = Icons.Rounded.Edit, contentDescription = null) },
-                    text = { Text(stringResource(MR.string.feed_timeline_compose_action)) },
-                )
+                // The side pane's composer sits where the button would.
+                if (!wide || commentsPostId == null) {
+                    ExtendedFloatingActionButton(
+                        onClick = onNavigateToComposer,
+                        icon = { Icon(imageVector = Icons.Rounded.Edit, contentDescription = null) },
+                        text = { Text(stringResource(MR.string.feed_timeline_compose_action)) },
+                    )
+                }
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { innerPadding ->
@@ -240,12 +244,15 @@ fun FeedTimelineScreen(
                 suggestions = {
                     val paneViewModel = commentsViewModel?.takeIf { commentsPostId != null }
                     if (paneViewModel != null) {
-                        CommentsSidePane(
-                            viewModel = paneViewModel,
-                            onClose = { commentsPostId = null },
-                            onAuthorClick = onAuthorClick,
-                            modifier = Modifier.fillMaxSize().padding(vertical = FeedColumnGap),
-                        )
+                        // Keyed so a draft typed for one post can't be sent on the next.
+                        key(lastCommentsPostId) {
+                            CommentsSidePane(
+                                viewModel = paneViewModel,
+                                onClose = { commentsPostId = null },
+                                onAuthorClick = onAuthorClick,
+                                modifier = Modifier.fillMaxSize().padding(vertical = FeedColumnGap),
+                            )
+                        }
                     } else {
                         FeedSuggestionsPane(
                             channelNames = channelNames,
