@@ -258,7 +258,6 @@ class FeedTimelineViewModel(
         viewModelScope.launch {
             try {
                 val roster = reactionService.listReactors(post, null)
-                authorNames.resolveReactors(roster)
                 val reactors = roster.map {
                     ReactionDisplayItem(
                         odinId = it.odinId.domainName,
@@ -268,6 +267,7 @@ class FeedTimelineViewModel(
                 }
                 _uiState.update {
                     if (it.reactorsSheet != null) {
+                        authorNames.resolveReactors(roster)
                         it.copy(reactorsSheet = reactors, isReactorsLoading = false)
                     } else {
                         it

@@ -26,8 +26,8 @@ class FeedAuthorNames(
         this(scope, { contactInfo.displayName(it) })
 
     private val requested = mutableSetOf<OdinId>()
-    // A popular post's reactor roster would otherwise fetch every profile at once.
-    private val permits = Semaphore(6)
+    // A popular post's roster would otherwise fetch every profile at once; feed authors never wait on it.
+    private val reactorPermits = Semaphore(6)
     private val _names = MutableStateFlow<Map<OdinId, String>>(emptyMap())
     val names: StateFlow<Map<OdinId, String>> = _names.asStateFlow()
 
@@ -45,17 +45,18 @@ class FeedAuthorNames(
     }
 
     fun resolveReactors(reactors: List<EmojiReaction>) {
-        reactors.forEach { resolve(it.odinId) }
+        reactors.forEach { resolve(it.odinId, reactorPermits) }
     }
 
     private fun resolveWire(raw: String?) {
         if (raw != null && OdinId.isValid(raw)) resolve(OdinId(raw))
     }
 
-    private fun resolve(id: OdinId) {
+    private fun resolve(id: OdinId, permits: Semaphore? = null) {
         if (!requested.add(id)) return
         scope.launch {
-            val name = permits.withPermit { runCatching { lookup(id) }.getOrNull() }
+            val fetch = suspend { runCatching { lookup(id) }.getOrNull() }
+            val name = if (permits == null) fetch() else permits.withPermit { fetch() }
             if (!name.isNullOrBlank()) _names.update { it + (id to name) }
         }
     }

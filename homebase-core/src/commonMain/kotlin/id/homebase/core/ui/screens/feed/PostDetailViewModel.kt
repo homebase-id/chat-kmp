@@ -396,7 +396,6 @@ class PostDetailViewModel(
         viewModelScope.launch {
             try {
                 val roster = reactionService.listReactors(post, null)
-                authorNames.resolveReactors(roster)
                 val reactors = roster.map {
                     ReactionDisplayItem(
                         odinId = it.odinId.domainName,
@@ -407,6 +406,7 @@ class PostDetailViewModel(
                 }
                 // Drop if the user dismissed the sheet while the fetch was in flight.
                 if (_reactors.value.list != null) {
+                    authorNames.resolveReactors(roster)
                     _reactors.value = opened.copy(list = reactors, loading = false)
                 }
             } catch (e: Exception) {

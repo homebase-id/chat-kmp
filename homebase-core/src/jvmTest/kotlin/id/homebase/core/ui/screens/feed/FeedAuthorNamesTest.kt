@@ -14,6 +14,7 @@ import id.homebase.core.widget.EmojiReaction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 
@@ -61,6 +62,31 @@ class FeedAuthorNamesTest {
 
         assertEquals(listOf(stranger), calls)
         assertEquals(mapOf(stranger to "Name of gustaf.lansner.id.pub"), names.names.value)
+    }
+
+    @Test
+    fun reactorLookupsRunSixAtATimeAndPostAuthorsDontWait() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var inFlight = 0
+        var most = 0
+        val names = FeedAuthorNames(this) { id ->
+            if (id.domainName.startsWith("reactor")) {
+                inFlight++
+                most = maxOf(most, inFlight)
+                gate.await()
+                inFlight--
+            }
+            "Name of ${id.domainName}"
+        }
+        names.resolveReactors((1..20).map { EmojiReaction(Uuid.random(), "❤️", OdinId("reactor$it.demo.rocks"), UnixTimeUtc(0)) })
+        names.resolveAuthorsOf(listOf(post(sender = "frodo.baggins.demo.rocks", embeddedAuthor = null)))
+        advanceUntilIdle()
+
+        assertEquals(6, most)
+        assertEquals("Name of frodo.baggins.demo.rocks", names.names.value[OdinId("frodo.baggins.demo.rocks")])
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(21, names.names.value.size)
     }
 
     @Test
