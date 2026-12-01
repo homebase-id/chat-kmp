@@ -556,6 +556,8 @@ class DriveOutboxUploader(
                 "remove=${request.remove} add=${request.add} recipients=${request.recipients.size}"
         )
         lock.withLock {
+            // A feed-drive copy: the app asks no React there, and the reaction belongs on the original.
+            request.peer?.let { return@withLock setPeerReactions(row, it, request) }
             for (reaction in request.remove) {
                 try {
                     reactionProvider.deleteReaction(
@@ -593,12 +595,10 @@ class DriveOutboxUploader(
                     throw t
                 }
             }
-            request.peer?.let { setPeerReactions(row, it, request) }
         }
     }
 
-    // After our copy, which own reactions are read from. The peer answers a duplicate add with the same 400 as a
-    // missing file, so it converges on what the author already holds instead of matching the error.
+    // The peer answers a duplicate add with the same 400 as a missing file, so converge on what it already holds.
     private suspend fun setPeerReactions(row: Uuid, peer: PeerReactionTarget, request: SetReactionsOutboxRequest) {
         try {
             val self = credentialsManager.requireActiveCredentials().domain

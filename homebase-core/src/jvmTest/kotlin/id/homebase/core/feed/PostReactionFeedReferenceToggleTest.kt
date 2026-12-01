@@ -2,6 +2,7 @@ package id.homebase.core.feed
 
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.DriveOutboxUploader
+import id.homebase.api.client.drives.files.DataSource
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
 import id.homebase.api.client.drives.files.reactions.PeerReactionTarget
 import id.homebase.api.client.drives.files.reactions.ReactionContent
@@ -51,9 +52,11 @@ class PostReactionFeedReferenceToggleTest {
         if (::env.isInitialized) runCatching { env.close() }
     }
 
-    private fun service() = PostReactionService(
+    private val requested = mutableListOf<String>()
+
+    private fun service(body: String = "") = PostReactionService(
         reactionProvider = DriveFileGroupReactionProvider(
-            HttpClient(MockEngine { respond("", HttpStatusCode.OK) }),
+            HttpClient(MockEngine { requested += it.url.encodedPath; respond(body, HttpStatusCode.OK) }),
             env.credentialsManager,
         ),
         optimisticWriter = env.optimisticWriter,
@@ -99,6 +102,34 @@ class PostReactionFeedReferenceToggleTest {
         advanceUntilIdle()
 
         assertEquals(post.originalAuthor, drainAllRows().single().decodeSetReactions().peer?.odinId)
+    }
+
+    // On a collaborative channel the writer isn't the host; the copy's dataSource names the host.
+    @Test
+    fun toggleReaction_goesToTheHostTheCopyCameFrom() = runFeedTest {
+        val hostDrive = Uuid.random()
+        val post = feedReferencePost().copy(dataSource = DataSource("sam.example.com", hostDrive, payloadsAreRemote = true))
+
+        service().toggleReaction(post, "❤️", reacted = true)
+        advanceUntilIdle()
+
+        assertEquals(
+            PeerReactionTarget(OdinId("sam.example.com"), hostDrive, post.globalTransitId!!),
+            drainAllRows().single().decodeSetReactions().peer,
+        )
+    }
+
+    // Our feed copy never takes the reaction, so our own is read back from the original.
+    @Test
+    fun ownReactions_onAFollowedPost_areReadFromTheOriginal() = runFeedTest {
+        val post = feedReferencePost()
+        val held = """["{\"emoji\":\"❤️\"}"]"""
+
+        assertEquals(listOf("❤️"), service(body = held).ownReactions(post))
+        assertEquals(
+            listOf("/api/v2/peer/frodo.example.com/drives/${FeedProtocol.PublicChannelDriveAlias}/files/by-gtid/${post.globalTransitId}/reactions/listbyidentity"),
+            requested,
+        )
     }
 
     @Test

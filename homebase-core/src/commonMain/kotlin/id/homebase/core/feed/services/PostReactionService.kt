@@ -60,11 +60,7 @@ class PostReactionService(
 
     private suspend fun setFollowedPostReaction(post: FeedPostItem, emoji: String, reacted: Boolean): ToggleReactionResult {
         require(isValidEmoji(emoji)) { "not a reaction emoji" }
-        val peer = PeerReactionTarget(
-            odinId = checkNotNull(post.authorOdinId) { "followed post ${post.id} has no author" },
-            driveId = post.channelId.toUuidOrNull() ?: FeedProtocol.PublicChannelDriveAlias,
-            globalTransitId = checkNotNull(post.globalTransitId) { "followed post ${post.id} has no globalTransitId" },
-        )
+        val peer = peerTarget(post)
         val reactionJson = OdinSystemSerializer.serialize(ReactionContent(emoji = emoji))
         val reaction = listOf(reactionJson)
         val request = SetReactionsOutboxRequest(
@@ -81,6 +77,17 @@ class PostReactionService(
         check(enqueued.enqueued) { "outbox enqueue -> $enqueued" }
         return ToggleReactionResult(
             resultType = if (reacted) ToggleReactionResultType.Added else ToggleReactionResultType.Deleted,
+        )
+    }
+
+    // The web's rule: the original's host from dataSource, else the author on the channel the post names.
+    private fun peerTarget(post: FeedPostItem): PeerReactionTarget {
+        val source = post.dataSource?.takeIf { it.payloadsAreRemote }
+        return PeerReactionTarget(
+            odinId = source?.let { OdinId(it.identity) }
+                ?: checkNotNull(post.authorOdinId) { "followed post ${post.id} has no author" },
+            driveId = source?.driveId ?: post.channelId.toUuidOrNull() ?: FeedProtocol.PublicChannelDriveAlias,
+            globalTransitId = checkNotNull(post.globalTransitId) { "followed post ${post.id} has no globalTransitId" },
         )
     }
 
@@ -146,6 +153,10 @@ class PostReactionService(
     // null on every post header, so without this the like button can never render active.
     suspend fun ownReactions(post: FeedPostItem): List<String> {
         val self = credentialsManager.getActiveCredentials()?.domain ?: return emptyList()
+        if (post.driveId == feedDrive) {
+            return reactionProvider.listPeerReactionsByIdentity(peerTarget(post), self)
+                .mapNotNull(::decodeReactionEmoji).distinct()
+        }
         return listReactors(post, null).filter { it.odinId == self }.map { it.emoji }.distinct()
     }
 

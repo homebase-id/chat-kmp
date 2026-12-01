@@ -7,8 +7,8 @@ import kotlin.uuid.Uuid
 /**
  * Declarative reaction state for one scope of a file (an event's RSVP, one
  * Groodle slot, a poll): every reaction in [remove] is deleted, then every one
- * in [add] is added. Both halves are idempotent, so a retried or replayed row
- * converges on the same server state instead of flipping like a toggle.
+ * in [add] is added. A retried or replayed row converges on the same server
+ * state instead of flipping like a toggle.
  */
 @Serializable
 data class SetReactionsOutboxRequest(
@@ -17,7 +17,7 @@ data class SetReactionsOutboxRequest(
     val add: List<String>,
     val remove: List<String>,
     val recipients: List<OdinId>,
-    /** The original this file is a copy of; the same state is applied there first. */
+    /** The original this file is a copy of; when set, the state is applied there instead of on the copy. */
     val peer: PeerReactionTarget? = null,
 )
 

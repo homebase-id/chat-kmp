@@ -5,6 +5,7 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.CommentPreview
+import id.homebase.api.client.drives.files.DataSource
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ReactionSummary
@@ -46,6 +47,8 @@ data class FeedPostItem(
     val acl: AccessControlList?,
     val articleHeader: PayloadDescriptor? = null,
     val articleSummary: String? = null,
+    /** On a followed post: the identity and drive hosting the original, which on a collaborative channel isn't the writer's. */
+    val dataSource: DataSource? = null,
 )
 
 // originalAuthor is set on the author's own copy; a post aggregated onto someone else's feed drive carries
@@ -168,6 +171,7 @@ fun HomebaseFile.toFeedPostItem(): FeedPostItem? {
         // The web's teaser shows an image cover only; a video hero would draw as a player that opens the article.
         articleHeader = article?.let { ownPrimaryMedia(it) }?.takeIf { it.isImage() },
         articleSummary = article?.articleSummary(),
+        dataSource = fileMetadata.dataSource,
     )
 }
 
