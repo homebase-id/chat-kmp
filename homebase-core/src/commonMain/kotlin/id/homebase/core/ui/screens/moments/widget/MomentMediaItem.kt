@@ -247,6 +247,7 @@ fun MomentMediaItem(
                     contentDescription = stringResource(MR.string.chat_message_image_attachment),
                     modifier = finalModifier.mediaGestures(
                         onClick, onLongPress, mediaSharedKey(fileId, payload.key), sharedTransitionScope, animatedVisibilityScope,
+                        onDoubleTap,
                     ),
                     contentScale = imageContentScale,
                 )
@@ -278,6 +279,7 @@ fun MomentMediaItem(
                     contentDescription = stringResource(MR.string.chat_message_image_attachment),
                     onClick = onClick,
                     onLongPress = onLongPress,
+                    onDoubleTap = onDoubleTap,
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                 )

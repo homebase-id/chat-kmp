@@ -69,11 +69,11 @@ private const val CarouselAspectRatio = 4f / 5f
  * single-cell rendering (see `SingleImageLayout` / `MomentInlineVideoTile`).
  *
  * Aspect ratio: every carousel renders into a standardised [CarouselAspectRatio]
- * (4:5 portrait), and each page crops to fill that box. We deliberately do NOT
+ * (4:5 portrait), and each photo is drawn whole (Fit) inside it. We deliberately do NOT
  * lock to the first payload's natural ratio — that produced very short rows
  * for landscape-first moments and crushed subsequent portrait items into the
  * same short letterbox. The trade-off: a landscape image in a portrait
- * carousel loses its side margins; for users who care, they can post a
+ * carousel is letterboxed; for users who care, they can post a
  * single-payload moment which keeps its natural aspect via [SingleImageLayout].
  *
  * Videos: the page renders [MomentInlineVideoTile] in place, so the user can
@@ -248,13 +248,8 @@ fun MomentMediaCarousel(
                         ?: previewThumbnail,
                     modifier = Modifier.fillMaxSize(),
                     stepUpToPayload = pagerState.settledPage == pageIndex,
-                    // Normally the carousel box is the aspect-locked region and
-                    // images crop to fill it (like the 4-up grid). While shrunk
-                    // for the comments sheet ([fitToContent]) the box is the 1/3
-                    // band, so fit the whole image into it instead — matching the
-                    // single-image and video paths.
-                    preserveAspectRatio = fitToContent,
-                    fitBounds = fitToContent,
+                    // Fit, as the zoom path draws, so a photo looks the same with zoom on or off.
+                    fitBounds = true,
                     shape = RectangleShape,
                     onClick = onMediaClick?.let { handler -> { handler(payload) } },
                     onDoubleTap = onDoubleTap,
@@ -280,13 +275,13 @@ fun MomentMediaCarousel(
             }
         }
 
-        if (hovered && supportsHoverActions()) {
+        if (hovered && !zoomedPageActive && supportsHoverActions()) {
             if (pagerState.currentPage > 0) {
                 PageArrow(
                     icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                     contentDescription = stringResource(MR.string.media_carousel_previous),
                     modifier = Modifier.align(Alignment.CenterStart),
-                    onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
+                    onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.targetPage - 1) } },
                 )
             }
             if (pagerState.currentPage < payloads.lastIndex) {
@@ -294,7 +289,7 @@ fun MomentMediaCarousel(
                     icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = stringResource(MR.string.media_carousel_next),
                     modifier = Modifier.align(Alignment.CenterEnd),
-                    onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
+                    onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.targetPage + 1) } },
                 )
             }
         }

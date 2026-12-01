@@ -17,6 +17,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
@@ -39,6 +41,7 @@ import id.homebase.core.ui.theme.HomebaseTheme
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
@@ -91,6 +94,9 @@ class FeedCarouselPointerTest {
         )
     }
 
+    private var opens = 0
+    private var likes = 0
+
     private fun ComposeUiTest.showFeed(): LazyListState {
         lateinit var listState: LazyListState
         setContent {
@@ -106,8 +112,8 @@ class FeedCarouselPointerTest {
                                 keyHeader = KeyHeader.empty(),
                                 isEncrypted = false,
                                 modifier = Modifier.testTag(Carousel),
-                                onMediaClick = {},
-                                onDoubleTap = {},
+                                onMediaClick = { opens++ },
+                                onDoubleTap = { likes++ },
                                 sharedTransitionScope = null,
                                 animatedVisibilityScope = null,
                                 messageId = Uuid.random(),
@@ -137,6 +143,19 @@ class FeedCarouselPointerTest {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0,
             "the wheel over the carousel never reached the feed list",
         )
+        onNodeWithTag(Carousel).performMouseInput { moveTo(center) }
+        waitForIdle()
+        onAllNodesWithContentDescription(Previous).assertCountEquals(0)
+    }
+
+    @Test
+    fun doubleTapOnACarouselPhotoLikesWithoutOpening() = runDesktopComposeUiTest {
+        showFeed()
+        onNodeWithTag(Carousel).performTouchInput { doubleClick(center) }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        assertEquals(1, likes)
+        assertEquals(0, opens)
     }
 
     @Test
