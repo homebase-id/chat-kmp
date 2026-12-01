@@ -52,6 +52,7 @@ import id.homebase.resources.upload_compressing
 import id.homebase.resources.upload_done
 import id.homebase.resources.upload_encrypting
 import id.homebase.resources.upload_finalizing
+import id.homebase.resources.upload_percent
 import id.homebase.resources.upload_preparing
 import id.homebase.resources.upload_segmenting
 import id.homebase.resources.upload_sending
@@ -351,7 +352,7 @@ internal fun UploadProgressOverlay(status: UploadStatus, modifier: Modifier = Mo
 
                 is UploadStatus.Processing -> {
                     if (status.progress > 0f) {
-                        val progressText = "${(status.progress * 100).toInt()}%"
+                        val progressText = stringResource(MR.string.upload_percent, (status.progress * 100).toInt())
                         val progress by animateFloatAsState(status.progress, MaterialTheme.motionScheme.defaultEffectsSpec())
                         Box(contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
@@ -393,7 +394,7 @@ internal fun UploadProgressOverlay(status: UploadStatus, modifier: Modifier = Mo
                             style = MaterialTheme.typography.labelSmall,
                         )
                     } else {
-                        val progressText = "${(status.progress * 100).toInt()}%"
+                        val progressText = stringResource(MR.string.upload_percent, (status.progress * 100).toInt())
                         val progress by animateFloatAsState(status.progress, MaterialTheme.motionScheme.defaultEffectsSpec())
                         Box(contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(

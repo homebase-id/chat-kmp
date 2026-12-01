@@ -72,6 +72,9 @@ sealed interface UploadStatus {
     data class Failed(val permanent: Boolean) : UploadStatus
 }
 
+// Preparing travels on another flow than the steps, so it may land after one: it only starts an empty entry.
+internal fun preparingStatus(current: UploadStatus?): UploadStatus = current ?: UploadStatus.Preparing
+
 // ItemEnqueued (Sending) travels on another flow than the steps, so a step can land after it; COMPLETE is per video.
 internal fun processingStatus(current: UploadStatus?, phase: VideoProcessingPhase, progress: Float): UploadStatus? = when {
     phase == VideoProcessingPhase.COMPLETE -> null

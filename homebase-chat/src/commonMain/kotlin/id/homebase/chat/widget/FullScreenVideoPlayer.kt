@@ -55,6 +55,7 @@ import id.homebase.resources.chat_options
 import id.homebase.resources.menu_back
 import id.homebase.resources.upload_done
 import id.homebase.resources.upload_preparing
+import id.homebase.resources.upload_finalizing
 import id.homebase.resources.upload_sending
 import id.homebase.resources.upload_step_percent
 import id.homebase.resources.upload_uploading
@@ -264,7 +265,11 @@ private fun FullScreenVideoTopBar(
                         if (uploadStatus.progress > 0f) stringResource(MR.string.upload_step_percent, label, (uploadStatus.progress * 100).toInt()) else label
                     }
                     UploadStatus.Sending -> stringResource(MR.string.upload_sending)
-                    is UploadStatus.Uploading -> stringResource(MR.string.upload_step_percent, stringResource(MR.string.upload_uploading), (uploadStatus.progress * 100).toInt())
+                    is UploadStatus.Uploading -> if (uploadStatus.progress >= 1f) {
+                        stringResource(MR.string.upload_finalizing)
+                    } else {
+                        stringResource(MR.string.upload_step_percent, stringResource(MR.string.upload_uploading), (uploadStatus.progress * 100).toInt())
+                    }
                     UploadStatus.Completed -> stringResource(MR.string.upload_done)
                 }
                 Text(

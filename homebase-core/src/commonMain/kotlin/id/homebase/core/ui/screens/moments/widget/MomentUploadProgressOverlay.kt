@@ -19,15 +19,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import id.homebase.api.video.VideoProcessingPhase
-import id.homebase.core.ui.screens.moments.UploadStatus
 import id.homebase.chat.widget.uploadLabel
+import id.homebase.core.ui.screens.moments.UploadStatus
 import id.homebase.resources.MR
 import id.homebase.resources.cd_upload_complete
 import id.homebase.resources.cd_upload_failed
 import id.homebase.resources.upload_done
 import id.homebase.resources.upload_failed
 import id.homebase.resources.upload_finalizing
+import id.homebase.resources.upload_percent
 import id.homebase.resources.upload_preparing
 import id.homebase.resources.upload_retrying
 import id.homebase.resources.upload_sending
@@ -93,7 +93,7 @@ internal fun MomentUploadProgressOverlay(
 
                 is UploadStatus.Processing -> {
                     if (status.progress > 0f) {
-                        val progressText = "${(status.progress * 100).toInt()}%"
+                        val progressText = stringResource(MR.string.upload_percent, (status.progress * 100).toInt())
                         Box(contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
                                 progress = { status.progress },
@@ -134,7 +134,7 @@ internal fun MomentUploadProgressOverlay(
                             style = MaterialTheme.typography.labelSmall,
                         )
                     } else {
-                        val progressText = "${(status.progress * 100).toInt()}%"
+                        val progressText = stringResource(MR.string.upload_percent, (status.progress * 100).toInt())
                         Box(contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
                                 progress = { status.progress },

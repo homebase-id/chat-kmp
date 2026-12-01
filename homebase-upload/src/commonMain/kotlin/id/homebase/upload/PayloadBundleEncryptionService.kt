@@ -22,7 +22,6 @@ import id.homebase.api.video.VideoPayloadProcessor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
 private const val TAG = "PayloadBundleEncryption"

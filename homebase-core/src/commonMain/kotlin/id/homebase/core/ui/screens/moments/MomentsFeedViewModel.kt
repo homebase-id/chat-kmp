@@ -260,7 +260,7 @@ class MomentsFeedViewModel(
                     event as BackendEvent.PayloadBundlingEvent.Preparing
                     _uiState.update { state ->
                         state.copy(
-                            uploadProgress = (state.uploadProgress + (event.uniqueId to UploadStatus.Preparing)).toPersistentMap()
+                            uploadProgress = (state.uploadProgress + (event.uniqueId to preparingStatus(state.uploadProgress[event.uniqueId]))).toPersistentMap()
                         )
                     }
                 }

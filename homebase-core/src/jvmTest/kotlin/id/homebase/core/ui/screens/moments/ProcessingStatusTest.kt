@@ -32,4 +32,10 @@ class ProcessingStatusTest {
         val segmenting = UploadStatus.Processing(1f, VideoProcessingPhase.SEGMENTING)
         assertEquals(UploadStatus.Processing(0f, VideoProcessingPhase.THUMBNAIL), processingStatus(segmenting, VideoProcessingPhase.THUMBNAIL, 0f))
     }
+
+    @Test
+    fun preparingOnlyStartsAnEmptyEntry() {
+        assertEquals(UploadStatus.Preparing, preparingStatus(null))
+        assertEquals(compressing, preparingStatus(compressing))
+    }
 }
