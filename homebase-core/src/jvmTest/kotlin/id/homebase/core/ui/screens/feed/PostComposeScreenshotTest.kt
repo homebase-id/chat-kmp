@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.feed
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
@@ -20,7 +21,9 @@ import coil3.request.ErrorResult
 import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.AttachmentPendingFile
+import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedProtocol
+import id.homebase.core.ui.navigation.FloatingPaneContainer
 import id.homebase.core.ui.theme.HomebaseTheme
 import io.github.vinceglb.filekit.PlatformFile
 import java.awt.GradientPaint
@@ -109,16 +112,26 @@ class PostComposeScreenshotTest {
     private fun ComposeUiTest.show(state: PostComposeUiState, dark: Boolean) = setContent {
         HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
             Surface {
-                PostComposeContent(
-                    state = state,
-                    snackbarHostState = remember { SnackbarHostState() },
-                    onClose = {},
-                    onPost = {},
-                    onCaptionChange = {},
-                    onAddMedia = {},
-                    onCamera = {},
-                    onRemoveAttachment = {},
-                    onSelectChannel = {},
+                // The real pane container, so the wide shots show the composer as the dialog it opens as.
+                val composer = @Composable {
+                    PostComposeContent(
+                        state = state,
+                        snackbarHostState = remember { SnackbarHostState() },
+                        onClose = {},
+                        onPost = {},
+                        onCaptionChange = {},
+                        onAddMedia = {},
+                        onCamera = {},
+                        onRemoveAttachment = {},
+                        onSelectChannel = {},
+                    )
+                }
+                FloatingPaneContainer(
+                    onDismiss = {},
+                    paneContent = composer,
+                    content = composer,
+                    confirmsClose = true,
+                    dialogWidth = PostComposeDialogWidth,
                 )
             }
         }
@@ -139,6 +152,17 @@ class PostComposeScreenshotTest {
         ImageIO.write(image, "png", File(outDir, "compose-$name.png"))
     }
 
+    private val repost by lazy {
+        base.copy(
+            caption = "Worth reading before the next council.",
+            embeddedPost = EmbeddedPost(
+                authorOdinId = "samwise.gamgee.demo.rocks",
+                caption = "The road goes ever on and on, down from the door where it began.",
+            ),
+            embeddedAuthorName = "Samwise Gamgee",
+        )
+    }
+
     private val widths = listOf("narrow" to (360 to 740), "phone" to (411 to 820), "wide" to (1280 to 820))
 
     @Test
@@ -152,6 +176,14 @@ class PostComposeScreenshotTest {
             runDesktopComposeUiTest(size.first, size.second) {
                 show(filled, dark)
                 save("filled-$widthName-$theme")
+            }
+            runDesktopComposeUiTest(size.first, size.second) {
+                show(repost, dark)
+                save("repost-$widthName-$theme")
+            }
+            runDesktopComposeUiTest(size.first, size.second) {
+                show(filled.copy(caption = filled.caption.repeat(12)), dark)
+                save("long-$widthName-$theme")
             }
             runDesktopComposeUiTest(size.first, size.second) {
                 show(filled.copy(isPosting = true), dark)

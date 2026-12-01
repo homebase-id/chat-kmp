@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,6 +46,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavBackStackEntry
@@ -71,6 +75,7 @@ private val PaneMaxWidth = 980.dp
 private val PaneMaxHeight = 800.dp
 private const val PaneWidthFraction = 0.92f
 private const val PaneHeightFraction = 0.9f
+private const val DialogMaxHeightFraction = 0.85f
 
 /**
  * Registers [T] as a dialog destination on desktop/web — which is what keeps the screen underneath
@@ -82,6 +87,9 @@ private const val PaneHeightFraction = 0.9f
  *
  * [paneContent] defaults to [content]; pass it only when the floating form needs a different
  * layout (as settings does, which turns its list of sub-pages into a sidebar).
+ *
+ * [dialogWidth] floats the pane as a dialog of that width whose height follows its content, up to
+ * [DialogMaxHeightFraction] of the window, instead of the fixed large pane.
  *
  * Escape always asks [LocalPaneCloseGuard] first; [confirmsClose] turns off the dialog layer's own
  * dismissal, which would bypass it, so the outside click asks too.
@@ -95,6 +103,7 @@ internal inline fun <reified T : Any> NavGraphBuilder.paneDestination(
     noinline onDismiss: () -> Unit,
     noinline paneContent: (@Composable () -> Unit)? = null,
     confirmsClose: Boolean = false,
+    dialogWidth: Dp? = null,
     noinline enterTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition?)? = null,
     noinline popExitTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition?)? = null,
     noinline content: @Composable () -> Unit,
@@ -112,6 +121,7 @@ internal inline fun <reified T : Any> NavGraphBuilder.paneDestination(
                 paneContent = paneContent ?: content,
                 content = content,
                 confirmsClose = confirmsClose,
+                dialogWidth = dialogWidth,
             )
         }
     } else {
@@ -127,6 +137,7 @@ internal fun FloatingPaneContainer(
     paneContent: @Composable () -> Unit,
     content: @Composable () -> Unit,
     confirmsClose: Boolean = false,
+    dialogWidth: Dp? = null,
 ) {
     val windowExpanded = isExpandedLayout()
     val fullWindow = remember { mutableStateOf({ false }) }
@@ -143,7 +154,13 @@ internal fun FloatingPaneContainer(
     // layer can report as an outside click; a fillMaxSize child would swallow the scrim tap.
     // widthIn must stay OUTSIDE fillMaxWidth: fill reports its own size upward, so an inner
     // widthIn constrains the child and is then ignored. The fraction is what leaves the margin.
-    val sizing = if (floating) {
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val sizing = if (floating && dialogWidth != null) {
+        // A pane only floats at the expanded width, which always leaves a margin beside dialogWidth.
+        Modifier
+            .width(dialogWidth)
+            .heightIn(max = windowHeight * DialogMaxHeightFraction)
+    } else if (floating) {
         Modifier
             .widthIn(max = PaneMaxWidth)
             .fillMaxWidth(PaneWidthFraction)
