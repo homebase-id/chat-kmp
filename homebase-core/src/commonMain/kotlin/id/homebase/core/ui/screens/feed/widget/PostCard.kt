@@ -330,11 +330,13 @@ internal fun QuotedPost(
     val caption = embedded.caption?.trim().orEmpty()
     val isArticle = embedded.type == PostType.Article
     // An article's payloads are every image inside it; the card shows only the cover.
-    val mediaPayloads = remember(embedded.payloads, embedded.primaryMediaFile) {
+    val mediaPayloads = remember(isArticle, embedded.payloads, embedded.primaryMediaFile) {
         val media = embedded.payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
         if (isArticle) {
             val coverKey = embedded.primaryMediaFile?.fileKey
-            listOfNotNull(media.firstOrNull { it.key == coverKey && it.isImage() } ?: media.firstOrNull { it.isImage() })
+            listOfNotNull(
+                if (coverKey == null) media.firstOrNull { it.isImage() } else media.firstOrNull { it.key == coverKey && it.isImage() },
+            )
         } else {
             media
         }
