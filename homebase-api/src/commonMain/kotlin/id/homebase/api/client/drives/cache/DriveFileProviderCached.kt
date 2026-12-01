@@ -10,6 +10,7 @@ import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.PayloadSizePolicy
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.files.BytesResponse
+import id.homebase.api.client.drives.files.StreamedBody
 import id.homebase.api.client.drives.files.decryptedPayload
 import id.homebase.api.client.drives.files.payloadEncrypted
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
@@ -339,24 +340,34 @@ class DriveFileProviderCached(
             lastModified: Long? = null,
             segments: HlsSegments? = null,
             consume: suspend (Flow<ByteArray>) -> Unit,
+    ): Boolean = streamPayloadStored(driveId, fileId, key, onProgress, cache, lastModified) { body ->
+        consume(body.bytes.decryptedPayload(body.encrypted, keyHeader, segments))
+    }
+
+    /** The payload as stored, still encrypted, to [consume]: from the disk cache when it holds it; false when it 404s. [cache] as above. */
+    internal suspend fun streamPayloadStored(
+            driveId: Uuid,
+            fileId: Uuid,
+            key: String,
+            onProgress: ((Float) -> Unit)? = null,
+            cache: Boolean = false,
+            lastModified: Long? = null,
+            consume: suspend (StreamedBody) -> Unit,
     ): Boolean {
-        if (fileId in ephemeralFiles) {
-            return delegate.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, lastModified, segments, consume)
-        }
+        if (fileId in ephemeralFiles) return delegate.streamPayloadBody(driveId, fileId, key, onProgress, lastModified, consume)
         val cacheKey = buildPayloadCacheKey(driveId, fileId, key, null, null)
         val snapshot = payloadDiskCache.openSnapshot(cacheKey.toDiskKey())?.takeIfHolds(lastModified)
                 ?: return if (cache) {
-                    streamIntoCache(driveId, fileId, key, cacheKey, keyHeader, onProgress, lastModified, segments, consume)
+                    streamIntoCache(driveId, fileId, key, cacheKey, onProgress, lastModified, consume)
                 } else {
-                    delegate.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, lastModified, segments, consume)
+                    delegate.streamPayloadBody(driveId, fileId, key, onProgress, lastModified, consume)
                 }
 
         return snapshot.use { snap ->
-            // A plaintext file (a public post) is cached as the server serves it: decrypting it would throw.
-            val encrypted = fileSystem.read(snap.data) {
+            // A plaintext file (a public post) is cached as the server serves it, with its flag.
+            val (contentType, encrypted) = fileSystem.read(snap.data) {
                 readInt()
-                readUtf8(readInt().toLong())
-                readByte() == 1.toByte()
+                readUtf8(readInt().toLong()) to (readByte() == 1.toByte())
             }
             val cachedFlow = channelFlow<ByteArray> {
                 val channel = this
@@ -376,7 +387,7 @@ class DriveFileProviderCached(
                 }
             }
 
-            consume(cachedFlow.decryptedPayload(encrypted, keyHeader, segments))
+            consume(StreamedBody(contentType, null, encrypted, cachedFlow))
             // Cache hit is local-disk speed — progress jumps straight to done.
             onProgress?.invoke(1f)
             true
@@ -390,11 +401,9 @@ class DriveFileProviderCached(
             fileId: Uuid,
             key: String,
             cacheKey: String,
-            keyHeader: KeyHeader,
             onProgress: ((Float) -> Unit)?,
             lastModified: Long?,
-            segments: HlsSegments?,
-            consume: suspend (Flow<ByteArray>) -> Unit,
+            consume: suspend (StreamedBody) -> Unit,
     ): Boolean {
         val startedGeneration = generation
         return delegate.streamPayloadBody(driveId, fileId, key, onProgress, lastModified) { body ->
@@ -415,7 +424,7 @@ class DriveFileProviderCached(
                     null
                 }
             }
-            if (editor == null || sink == null) return@streamPayloadBody consume(body.bytes.decryptedPayload(body.encrypted, keyHeader, segments))
+            if (editor == null || sink == null) return@streamPayloadBody consume(body)
 
             var written = 0L
             var ok = true
@@ -425,7 +434,7 @@ class DriveFileProviderCached(
                 ok = written <= PayloadSizePolicy.RENDER_LIMIT_BYTES && runCatching { sink.write(chunk) }.isSuccess
             }
             try {
-                consume(teed.decryptedPayload(body.encrypted, keyHeader, segments))
+                consume(body.copy(bytes = teed))
             } catch (e: Throwable) {
                 ok = false
                 throw e
