@@ -58,7 +58,7 @@ private val DotSize = 6.dp
 private val DotSpacing = 4.dp
 
 /**
- * Standardised portrait aspect for multi-payload moment carousels. Mirrors
+ * Standardised portrait aspect for multi-payload Moments carousels. Mirrors
  * Instagram's "portrait" carousel post (1080×1350 = 4:5). Every page is drawn
  * whole inside this shape, so a landscape first item no longer forces every
  * subsequent portrait item into a short wide letterbox.
@@ -67,7 +67,7 @@ private const val CarouselAspectRatio = 4f / 5f
 
 /**
  * Instagram-style horizontal swipe carousel for moments whose payload set has
- * more than one media item. Used by [MomentMediaGallery] in the feed when
+ * more than one media item. Used by [MomentMediaGallery] in Moments and the feed when
  * `payloads.size > 1`. Single-payload moments keep the existing aspect-fitted
  * single-cell rendering (see `SingleImageLayout` / `MomentInlineVideoTile`).
  *
@@ -78,7 +78,7 @@ private const val CarouselAspectRatio = 4f / 5f
  * same short letterbox. The trade-off: a landscape image in a portrait
  * carousel is letterboxed; for users who care, they can post a
  * single-payload moment which keeps its natural aspect via [SingleImageLayout].
- * The feed (non-null minAspect) instead sizes the frame from the first item, clamped, as Instagram does.
+ * The feed instead sizes the frame from the first item, as Instagram does.
  *
  * Videos: the page renders [MomentInlineVideoTile] in place, so the user can
  * play any video without leaving the feed. Only one video plays at a time per
@@ -120,18 +120,15 @@ fun MomentMediaCarousel(
     // Force the whole video frame to show (fit) instead of crop-to-fill —
     // set while the host card is shrunk for the comments sheet.
     fitToContent: Boolean = false,
-    // Feed only: the frame takes the first item's aspect, clamped to [minAspect, MaxFeedPhotoAspect], letterboxed
-    // in black, with no inline zoom (it would also take the desktop mouse wheel from the list).
+    // Feed only: the frame follows the first item, and there is no inline zoom, which would take the desktop wheel.
     minAspect: Float? = null,
     peer: PeerFileRef?,
 ) {
     if (payloads.isEmpty()) return
 
     val pagerState = rememberPagerState(pageCount = { payloads.size })
-    // Moments: the standardised portrait container, see [CarouselAspectRatio].
     val aspect = if (minAspect == null) CarouselAspectRatio
     else (aspectRatioFor(payloads[0]) ?: CarouselAspectRatio).coerceIn(minAspect, MaxFeedPhotoAspect)
-    val enableZoom = minAspect == null
 
     // Only one tile in the carousel can be in the playing state at a time.
     // Keyed by payload key — cleared when the user swipes to a different page
@@ -184,26 +181,23 @@ fun MomentMediaCarousel(
     val hovered by hoverSource.collectIsHoveredAsState()
     val scope = rememberCoroutineScope()
     // When shrunk for the comments sheet the host gives us an explicit (1/3)
-    // height — fill it instead of re-imposing the standardised carousel aspect,
+    // height — fill it instead of re-imposing the carousel's frame aspect,
     // which would otherwise keep the carousel at its full width/aspect height
     // and ignore the band (the single-image and video paths already honor this).
     Box(
         modifier = when {
             fitToContent -> modifier.fillMaxSize()
             minAspect == null -> modifier.fillMaxWidth().aspectRatio(aspect)
-            // Same screenful height cap as a single feed photo.
             else -> {
                 val maxHeight = feedMediaMaxHeight()
-                modifier.fillMaxWidth().layout { measurable, constraints ->
+                // Media-viewer black, not a theme role, so the letterbox reads as part of the media block.
+                modifier.fillMaxWidth().background(Color.Black).layout { measurable, constraints ->
                     val height = minOf((constraints.maxWidth / aspect).roundToInt(), maxHeight.roundToPx())
                     val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
-                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    layout(constraints.maxWidth, height) { placeable.place(0, 0) }
                 }
             }
-        }
-            // Media-viewer black, not a theme role, so the letterbox reads as part of the media block.
-            .then(if (minAspect != null) Modifier.background(Color.Black) else Modifier)
-            .hoverable(hoverSource),
+        }.hoverable(hoverSource),
     ) {
         HorizontalPager(
             state = pagerState,
@@ -280,7 +274,7 @@ fun MomentMediaCarousel(
                     peer = peer,
                     // Inline pinch-zoom; while shrunk for comments the box is a
                     // short band, so keep the lightweight fit render there.
-                    enableZoom = enableZoom && !fitToContent,
+                    enableZoom = minAspect == null && !fitToContent,
                     // Only the centred page may gate the pager — a neighbour
                     // (kept composed by beyondViewportPageCount) can't be
                     // pinched, but ignore its reports defensively.
