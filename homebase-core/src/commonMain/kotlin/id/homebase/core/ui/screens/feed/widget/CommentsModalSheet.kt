@@ -191,7 +191,7 @@ fun CommentsModalSheet(
 
             if (canComment) {
                 Surface(
-                    tonalElevation = 2.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .sheetComposerInset(composerPanel, WindowInsets.ime),
@@ -204,6 +204,8 @@ fun CommentsModalSheet(
                         bottomPanel = composerPanel,
                         keyboardHandledByHost = true,
                         focusRequest = composerFocus,
+                        selfOdinId = uiState.selfOdinId,
+                        selfName = uiState.selfOdinId?.let(displayNameFor),
                     )
                 }
             } else if (uiState.comments.isNotEmpty()) {

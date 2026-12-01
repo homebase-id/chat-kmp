@@ -346,7 +346,7 @@ fun PostDetailScreen(
 
                     if (canComment) {
                         Surface(
-                            tonalElevation = 2.dp,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth().keepSnackbarsAbove(),
                         ) {
                             CommentComposer(
@@ -357,6 +357,8 @@ fun PostDetailScreen(
                                     ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
                                 onCancelReply = viewModel::cancelReply,
                                 focusRequest = composerFocus,
+                                selfOdinId = uiState.selfOdinId,
+                                selfName = uiState.selfOdinId?.let(displayNameFor),
                             )
                         }
                     }

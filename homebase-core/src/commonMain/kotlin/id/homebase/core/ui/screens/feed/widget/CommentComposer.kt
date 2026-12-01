@@ -1,5 +1,23 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import id.homebase.api.common.OdinId
+import id.homebase.core.avatars.AvatarOptions
+import id.homebase.core.avatars.IdentityAvatar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
@@ -20,7 +37,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,6 +105,8 @@ fun CommentComposer(
     bottomPanel: KeyboardPanelState = rememberKeyboardPanelState(),
     keyboardHandledByHost: Boolean = false,
     focusRequest: ComposerFocusRequest = remember { ComposerFocusRequest() },
+    selfOdinId: OdinId? = null,
+    selfName: String? = null,
 ) {
     val fileOps: FileOperationsProvider = koinInject()
     val stickerStream: StickerStream = koinInject()
@@ -149,18 +167,62 @@ fun CommentComposer(
         }
     }
 
-    val canSend = (text.isNotBlank() || pickedImage != null) && !sending
+    val hasContent = text.isNotBlank() || pickedImage != null
+    val send: () -> Unit = {
+        // `sending` is re-read live here: the `enabled` disable only lands on the next recomposition.
+        if (!sending) {
+            sending = true
+            val body = text.trim()
+            val image = pickedImage
+            scope.launch {
+                try {
+                    val attachment = image?.let {
+                        it.materializeForUpload(fileOps)
+                            .toImageAttachmentInput(fileOps)
+                    }
+                    onSend(body, attachment)
+                    text = ""
+                    pickedImage = null
+                } finally {
+                    sending = false
+                }
+            }
+        }
+    }
+    val motion = MaterialTheme.motionScheme
+    val replyBanner = updateTransition(replyingToName, label = "reply-banner")
 
     Column(modifier = modifier.fillMaxWidth()) {
-        if (replyingToName != null) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            CommentQuickEmojis.forEach { emoji ->
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.Button) { text += emoji },
+                ) {
+                    Text(text = emoji, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
+
+        replyBanner.AnimatedVisibility(
+            visible = { it != null },
+            enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+            exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.defaultEffectsSpec()),
+        ) {
+            // Exiting, the target is already null; keep the name that was showing.
+            val name = replyBanner.targetState ?: replyBanner.currentState ?: return@AnimatedVisibility
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(MR.string.feed_comment_replying_to, replyingToName),
+                    text = stringResource(MR.string.feed_comment_replying_to, name),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -174,7 +236,6 @@ fun CommentComposer(
                         focusManager.clearFocus()
                         keyboard?.hide()
                     },
-                    modifier = Modifier.size(28.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -187,14 +248,12 @@ fun CommentComposer(
 
         pickedImage?.let { image ->
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp)),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -206,12 +265,9 @@ fun CommentComposer(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    IconButton(
-                        onClick = { pickedImage = null },
-                        modifier = Modifier.size(28.dp),
-                    ) {
+                    IconButton(onClick = { pickedImage = null }) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = stringResource(
@@ -227,11 +283,14 @@ fun CommentComposer(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
+            selfOdinId?.let { self ->
+                IdentityAvatar(odinId = self, displayName = selfName, options = AvatarOptions(size = 32.dp))
+            }
+            TextField(
                 value = text,
                 onValueChange = { text = it },
                 placeholder = { Text(stringResource(MR.string.feed_comment_hint)) },
@@ -240,67 +299,52 @@ fun CommentComposer(
                     .weight(1f)
                     .focusRequester(fieldFocusRequester)
                     .onFocusChanged { if (it.isFocused) bottomPanel.closeForKeyboard() },
-                shape = RoundedCornerShape(24.dp),
+                shape = MaterialTheme.shapes.extraLarge,
                 maxLines = 4,
-                leadingIcon = {
-                    // Opening the panel drops field focus and hides the keyboard so the panel takes its place.
-                    IconButton(onClick = {
-                        if (bottomPanel.isOpen) {
-                            bottomPanel.close()
-                        } else {
-                            keyboard?.hide()
-                            focusManager.clearFocus()
-                            bottomPanel.open()
-                        }
-                    }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Mood,
-                            contentDescription = stringResource(MR.string.feed_comment_emoji),
-                        )
-                    }
-                },
+                textStyle = MaterialTheme.typography.bodyLarge,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                ),
                 trailingIcon = {
-                    IconButton(onClick = { imagePicker.launch() }) {
-                        Icon(
-                            imageVector = Icons.Outlined.AddPhotoAlternate,
-                            contentDescription = stringResource(
-                                MR.string.feed_comment_attach_image
-                            ),
-                        )
+                    Row {
+                        // Opening the panel drops field focus and hides the keyboard so the panel takes its place.
+                        IconButton(onClick = {
+                            if (bottomPanel.isOpen) {
+                                bottomPanel.close()
+                            } else {
+                                keyboard?.hide()
+                                focusManager.clearFocus()
+                                bottomPanel.open()
+                            }
+                        }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Mood,
+                                contentDescription = stringResource(MR.string.feed_comment_emoji),
+                            )
+                        }
+                        IconButton(onClick = { imagePicker.launch() }) {
+                            Icon(
+                                imageVector = Icons.Outlined.AddPhotoAlternate,
+                                contentDescription = stringResource(MR.string.feed_comment_attach_image),
+                            )
+                        }
                     }
                 },
             )
-
-            Box {
-                IconButton(
-                    // `sending` is re-read live here: the `enabled` disable only lands on the next recomposition.
-                    onClick = {
-                        if (!sending) {
-                            sending = true
-                            val body = text.trim()
-                            val image = pickedImage
-                            scope.launch {
-                                try {
-                                    val attachment = image?.let {
-                                        it.materializeForUpload(fileOps)
-                                            .toImageAttachmentInput(fileOps)
-                                    }
-                                    onSend(body, attachment)
-                                    text = ""
-                                    pickedImage = null
-                                } finally {
-                                    sending = false
-                                }
-                            }
-                        }
-                    },
-                    enabled = canSend,
-                ) {
+            AnimatedVisibility(
+                visible = hasContent,
+                enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+            ) {
+                FilledIconButton(onClick = send, enabled = !sending) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
                         contentDescription = stringResource(MR.string.feed_comment_send),
-                        tint = if (canSend) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -346,6 +390,8 @@ class ComposerFocusRequest {
         pending = true
     }
 }
+
+private val CommentQuickEmojis = listOf("❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂")
 
 private enum class ExpressionTab { Emoji, Stickers }
 
