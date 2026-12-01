@@ -99,7 +99,7 @@ class BackupOutboxResults(
         }
     }
 
-    // Never backwards within a stage: ticks are emitted from separate coroutines and can land out of order.
+    // Never backwards within a stage.
     // An equal map doesn't re-emit, so a squeezed video phase repeating a percent redraws nothing.
     private fun show(uniqueId: Uuid, row: Row, stage: BackupWorkStage, fraction: Float) {
         val percent = (fraction.coerceIn(0f, 1f) * 100).roundToInt()

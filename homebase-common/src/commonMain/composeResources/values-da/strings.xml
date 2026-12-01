@@ -1044,6 +1044,8 @@
     <string name="upload_encrypting">Krypterer\u2026</string>
     <string name="upload_sending">Sender\u2026</string>
     <string name="upload_uploading">Uploader\u2026</string>
+    <string name="upload_step_percent">%1$s %2$d\u00a0%</string>
+    <string name="upload_percent">%1$d\u00a0%</string>
     <string name="upload_finalizing">Afslutter\u2026</string>
     <string name="upload_done">Færdig</string>
     <string name="upload_retrying">Prøver igen…</string>
@@ -3465,6 +3467,9 @@
     <string name="photobase_status_paused_wifi">På pause: venter på Wi-Fi</string>
     <string name="photobase_status_paused_charging">På pause: venter på opladeren</string>
     <string name="photobase_status_paused_background_refresh">På pause: slå Opdater i baggrunden til</string>
+    <string name="photobase_status_background_refresh_caveat">Opdater i baggrunden er slået fra, så backup kører kun, mens appen er åben.</string>
+    <string name="photobase_status_videos_wifi">På pause: videoer venter på Wi-Fi</string>
+    <string name="photobase_status_videos_app_open">På pause: der tages kun backup af store videoer, mens appen er åben</string>
     <string name="photobase_stuck_title">Backup af billeder er stoppet</string>
     <string name="photobase_stuck_body">Der er ikke taget backup af noget i et døgn. Åbn Homebase for at fortsætte.</string>
     <string name="photobase_status_paused_battery">På pause: lavt batteri</string>

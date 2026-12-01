@@ -72,4 +72,8 @@
         <item quantity="one">%1$d billede eller video</item>
         <item quantity="other">%1$d billeder og videoer</item>
     </plurals>
+    <plurals name="photobase_status_failing">
+        <item quantity="one">%1$d billede eller video fejler gentagne gange</item>
+        <item quantity="other">%1$d billeder eller videoer fejler gentagne gange</item>
+    </plurals>
 </resources>

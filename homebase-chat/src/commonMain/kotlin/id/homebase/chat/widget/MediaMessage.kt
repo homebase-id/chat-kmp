@@ -52,6 +52,7 @@ import id.homebase.resources.upload_compressing
 import id.homebase.resources.upload_done
 import id.homebase.resources.upload_encrypting
 import id.homebase.resources.upload_finalizing
+import id.homebase.resources.upload_percent
 import id.homebase.resources.upload_preparing
 import id.homebase.resources.upload_segmenting
 import id.homebase.resources.upload_sending
@@ -304,6 +305,15 @@ private fun UploadStatus.overlayPhase(): Any =
     if (this is UploadStatus.Uploading && progress >= 1f) "finalizing" else this::class
 
 @Composable
+fun VideoProcessingPhase.uploadLabel(): String = when (this) {
+    VideoProcessingPhase.THUMBNAIL -> stringResource(MR.string.upload_preparing)
+    VideoProcessingPhase.COMPRESSING -> stringResource(MR.string.upload_compressing)
+    VideoProcessingPhase.SEGMENTING -> stringResource(MR.string.upload_segmenting)
+    VideoProcessingPhase.ENCRYPTING -> stringResource(MR.string.upload_encrypting)
+    VideoProcessingPhase.COMPLETE -> stringResource(MR.string.upload_sending)
+}
+
+@Composable
 internal fun UploadProgressOverlay(status: UploadStatus, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f)),
@@ -342,7 +352,7 @@ internal fun UploadProgressOverlay(status: UploadStatus, modifier: Modifier = Mo
 
                 is UploadStatus.Processing -> {
                     if (status.progress > 0f) {
-                        val progressText = "${(status.progress * 100).toInt()}%"
+                        val progressText = stringResource(MR.string.upload_percent, (status.progress * 100).toInt())
                         val progress by animateFloatAsState(status.progress, MaterialTheme.motionScheme.defaultEffectsSpec())
                         Box(contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
@@ -365,13 +375,7 @@ internal fun UploadProgressOverlay(status: UploadStatus, modifier: Modifier = Mo
                         )
                     }
                     Text(
-                        text = when (status.phase) {
-                            VideoProcessingPhase.THUMBNAIL -> stringResource(MR.string.upload_preparing)
-                            VideoProcessingPhase.COMPRESSING -> stringResource(MR.string.upload_compressing)
-                            VideoProcessingPhase.SEGMENTING -> stringResource(MR.string.upload_segmenting)
-                            VideoProcessingPhase.ENCRYPTING -> stringResource(MR.string.upload_encrypting)
-                            VideoProcessingPhase.COMPLETE -> stringResource(MR.string.upload_done)
-                        },
+                        text = status.phase.uploadLabel(),
                         color = Color.White.copy(alpha = 0.8f),
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -390,7 +394,7 @@ internal fun UploadProgressOverlay(status: UploadStatus, modifier: Modifier = Mo
                             style = MaterialTheme.typography.labelSmall,
                         )
                     } else {
-                        val progressText = "${(status.progress * 100).toInt()}%"
+                        val progressText = stringResource(MR.string.upload_percent, (status.progress * 100).toInt())
                         val progress by animateFloatAsState(status.progress, MaterialTheme.motionScheme.defaultEffectsSpec())
                         Box(contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
