@@ -3557,6 +3557,7 @@
     <string name="photobase_album_failed">Couldn't save the album. Try again.</string>
     <string name="photobase_comments_title">Comments</string>
     <string name="photobase_comments_empty">No comments yet</string>
+    <string name="photobase_comments_fewer">Show fewer</string>
     <string name="photobase_comments_hint">Add a comment</string>
     <string name="photobase_comments_editing">Editing your comment</string>
     <string name="photobase_comments_more">Comment options</string>

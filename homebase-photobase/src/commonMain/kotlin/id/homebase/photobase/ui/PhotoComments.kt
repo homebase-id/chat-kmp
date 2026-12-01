@@ -46,6 +46,7 @@ import id.homebase.resources.edit
 import id.homebase.resources.photobase_comments_byline
 import id.homebase.resources.photobase_comments_editing
 import id.homebase.resources.photobase_comments_empty
+import id.homebase.resources.photobase_comments_fewer
 import id.homebase.resources.photobase_comments_hint
 import id.homebase.resources.photobase_comments_more
 import id.homebase.resources.photobase_comments_title
@@ -125,9 +126,17 @@ internal fun PhotoComments(
                 }
                 // The earlier ones come in above, where they belong in the thread.
                 val earlier = (list.size - showing).coerceAtMost(SHOWN_MORE)
-                if (earlier > 0) {
-                    TextButton(onClick = { showing += SHOWN_MORE }, modifier = Modifier.padding(horizontal = 12.dp)) {
-                        Text(pluralStringResource(MR.plurals.photobase_comments_earlier, earlier, earlier))
+                val expanded = showing > FIRST_SHOWN && list.size > FIRST_SHOWN
+                if (earlier > 0 || expanded) {
+                    Row(Modifier.padding(horizontal = 12.dp)) {
+                        if (earlier > 0) {
+                            TextButton(onClick = { showing += SHOWN_MORE }) {
+                                Text(pluralStringResource(MR.plurals.photobase_comments_earlier, earlier, earlier))
+                            }
+                        }
+                        if (expanded) {
+                            TextButton(onClick = { showing = FIRST_SHOWN }) { Text(stringResource(MR.string.photobase_comments_fewer)) }
+                        }
                     }
                 }
                 list.takeLast(showing).forEach { comment -> key(comment.id) { row(comment) } }
