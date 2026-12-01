@@ -19,30 +19,26 @@ class HlsSegments(playlist: String) {
 
     val all: List<Segment> = buildList {
         val lines = playlist.lineSequence().map(String::trim).toList()
-        val keyIv = lines.firstOrNull { it.startsWith(KEY) }?.let { IV.find(it)?.groupValues?.get(1)?.hexToByteArray() }
         var sequence = lines.firstOrNull { it.startsWith(MEDIA_SEQUENCE) }?.removePrefix(MEDIA_SEQUENCE)?.toLongOrNull() ?: 0L
+        var keyIv: ByteArray? = null
         var next = 0L
-        for (line in lines.filter { it.startsWith(BYTERANGE) }) {
+        for (line in lines) {
+            if (line.startsWith(KEY)) keyIv = IV.find(line)?.groupValues?.get(1)?.padStart(32, '0')?.hexToByteArray()
+            if (!line.startsWith(BYTERANGE)) continue
             val spec = line.removePrefix(BYTERANGE).trim()
             val length = spec.substringBefore('@').trim().toLongOrNull()
-            if (length == null) {
+            val offset = if ('@' in spec) spec.substringAfter('@').trim().toLongOrNull() else next
+            if (length == null || length <= 0 || offset == null || offset < 0) {
                 Logger.w(tag = TAG) { "skipping a malformed byte range: $line" }
-                continue
+            } else {
+                add(Segment(offset, length, keyIv ?: sequenceIv(sequence)))
+                next = offset + length
             }
-            val offset = spec.substringAfter('@', "").trim().toLongOrNull() ?: next
-            add(Segment(offset, length, keyIv ?: sequenceIv(sequence)))
-            next = offset + length
             sequence++
         }
     }
 
-    /**
-     * What a player asked for at [start] in the playlist's offsets, at most [length] bytes: the segment holding [start],
-     * decrypted whole by [read] and cut from [start]'s place in it. Players ask for one whole segment; a request
-     * resumed inside one still lands right, and one running past it gets that segment's end only, since a decrypted
-     * segment is shorter than its range and the next one's bytes can't sit at the offsets asked for. Empty past the
-     * last segment or in a segment's padding; null when no segment holds [start] before that, or [read] finds none.
-     */
+    /** Up to [length] bytes from [start], within the one segment holding it: decrypted, it no longer fills its range. */
     suspend fun read(start: Long, length: Long?, read: suspend (Segment) -> ByteArray?): ByteArray? {
         val segment = all.firstOrNull { start >= it.offset && start < it.end }
             ?: return if (all.isNotEmpty() && start >= all.last().end) ByteArray(0) else null
@@ -57,7 +53,7 @@ class HlsSegments(playlist: String) {
         const val BYTERANGE = "#EXT-X-BYTERANGE:"
         const val KEY = "#EXT-X-KEY:"
         const val MEDIA_SEQUENCE = "#EXT-X-MEDIA-SEQUENCE:"
-        val IV = Regex("""IV=0[xX]([0-9a-fA-F]{32})""")
+        val IV = Regex("""IV=0[xX]([0-9a-fA-F]{1,32})(?![0-9a-fA-F])""")
 
         // RFC 8216 5.2: the sequence number as a 128-bit big-endian integer.
         fun sequenceIv(sequence: Long) = ByteArray(16) { i -> if (i < 8) 0 else (sequence shr (8 * (15 - i))).toByte() }

@@ -182,7 +182,12 @@ actual fun VideoPlayerSurface(
                         val segments = HlsSegments(content.originalPlaylist)
                         val server = startLocalHlsServer(dir, content.metadata.fileSize) { start, length ->
                             Logger.d(tag = "VideoHLS") { "hls chunk request: fileId=${data.fileId} key=${data.payloadKey} chunkStart=$start chunkLength=$length" }
-                            runBlocking { videoAccess.readHls(segments, data.driveId, data.fileId, data.payloadKey, data.keyHeader, start, length) }
+                            try {
+                                runBlocking { videoAccess.readHls(segments, data.driveId, data.fileId, data.payloadKey, data.keyHeader, start, length) }
+                            } catch (e: CancellationException) {
+                                Logger.w(tag = "VideoHLS") { "segment read cancelled: fileId=${data.fileId} start=$start length=$length" }
+                                null
+                            }
                         }
                         httpServer = server
                         progressJob.cancel()

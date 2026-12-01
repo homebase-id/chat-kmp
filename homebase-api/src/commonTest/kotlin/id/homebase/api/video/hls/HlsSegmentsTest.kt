@@ -52,9 +52,25 @@ class HlsSegmentsTest {
     }
 
     @Test
-    fun aMalformedByteRangeIsSkipped() {
-        val skipped = HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:x@48"))
-        assertEquals(listOf(first, 48L to 32L), skipped.all.map { it.offset to it.length })
+    fun aShortIvIsTheNumberItSpells() {
+        val short = HlsSegments(playlist.replace("IV=0x00", "IV=0x0102"))
+        short.all.forEach { assertContentEquals(ByteArray(14) + byteArrayOf(1, 2), it.iv) }
+    }
+
+    @Test
+    fun aKeyLineAppliesToTheSegmentsAfterIt() {
+        val rotated = HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-KEY:METHOD=AES-128,URI=\"k\",IV=0x05\n#EXT-X-BYTERANGE:32@48"))
+        assertEquals(listOf(0, 5, 5), rotated.all.map { it.iv.last().toInt() })
+    }
+
+    @Test
+    fun aMalformedByteRangeIsSkippedButStillCountsInTheSequence() {
+        val noIv = playlist.replace(",IV=0x00", "")
+        for (bad in listOf("x@48", "32@x", "0@48", "-5@48")) {
+            val skipped = HlsSegments(noIv.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:$bad"))
+            assertEquals(listOf(first, 48L to 32L), skipped.all.map { it.offset to it.length }, bad)
+            assertEquals(listOf(0, 2), skipped.all.map { it.iv.last().toInt() }, bad)
+        }
     }
 
     @Test

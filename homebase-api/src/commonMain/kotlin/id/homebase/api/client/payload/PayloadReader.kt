@@ -71,11 +71,7 @@ class PayloadReader(
     suspend fun encryptedChunk(at: PayloadLocation, key: String, chunkStart: Long, chunkLength: Long): ByteArray? =
         chunk(at, key, chunkStart, chunkLength)?.bytes
 
-    /**
-     * A video segment decrypted as it was encrypted: on its own, under the payload's key and IV, with its own padding
-     * (HlsSegmenter, ffmpeg's -hls_key_info_file). [chunkStart] and [chunkLength] are its playlist byte range. Null
-     * when it isn't there.
-     */
+    /** A video segment by its playlist byte range, decrypted on its own as it was encrypted; null when it isn't there. */
     suspend fun segment(
         at: PayloadLocation,
         key: String,
