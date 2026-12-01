@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.util.mentionsIdentity
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.toImageAttachmentInput
 import id.homebase.chat.services.sticker.SavedSticker
@@ -420,15 +421,11 @@ internal fun TextFieldValue.insert(insert: String): TextFieldValue {
     )
 }
 
-// Leaves the text alone when it already names the person.
 internal fun TextFieldValue.withMention(odinId: OdinId): TextFieldValue {
-    val mention = "@${odinId.domainName}"
-    if (text.split(Whitespace).any { it.equals(mention, ignoreCase = true) }) return this
-    val prefilled = "$mention $text"
+    if (mentionsIdentity(text, odinId.domainName)) return this
+    val prefilled = "@${odinId.domainName} $text"
     return TextFieldValue(prefilled, selection = TextRange(prefilled.length))
 }
-
-private val Whitespace = Regex("\\s+")
 
 internal fun TextFieldValue.backspace(): TextFieldValue {
     if (!selection.collapsed) return insert("")

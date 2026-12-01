@@ -128,12 +128,11 @@ data class PostCommentItem(
     val driveOwnerOdinId: OdinId? = null,
 )
 
-// Threading is one level deep, so an answer to a reply joins its root's thread.
 val PostCommentItem.threadRootId: Uuid get() = replyToId ?: id
 
 // The web nests a reply under the comment whose globalTransitId it references; null when the root isn't loaded.
 fun PostCommentItem.threadRootIn(comments: List<PostCommentItem>): PostCommentItem? =
-    if (replyToId == null) this else comments.firstOrNull { it.id == replyToId }
+    comments.firstOrNull { it.id == threadRootId }
 
 // Returns null only when the file carries neither a uniqueId nor a globalTransitId. A failed [PostContent]
 // parse yields a best-effort item rather than dropping the post entirely.
