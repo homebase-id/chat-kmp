@@ -124,7 +124,7 @@ data class PostCommentItem(
     val versionTag: Uuid?,
     val reactionPreview: ReactionSummary?,
     val ownReactions: List<String>,
-    /** Non-null when the comment lives on another identity's drive (peer comment on a followed post). */
+    /** Non-null for a server copy, whose media is read by globalTransitId from this identity's drive. */
     val driveOwnerOdinId: OdinId? = null,
 )
 
@@ -199,6 +199,8 @@ internal fun HomebaseFile.ownPrimaryMedia(content: PostContent): PayloadDescript
 fun HomebaseFile.toCommentItem(
     topLevelPostId: Uuid,
     driveOwnerOdinId: OdinId? = null,
+    // A server-side comment is grouped under the post's globalTransitId, not our own post's uniqueId.
+    topLevelGroupId: Uuid = topLevelPostId,
 ): PostCommentItem? {
     val appData = fileMetadata.appData
     val uniqueId = appData.uniqueId ?: return null
@@ -206,7 +208,7 @@ fun HomebaseFile.toCommentItem(
     val content = appData.content?.let { raw ->
         runCatching { OdinSystemSerializer.deserialize<PostCommentContent>(raw) }.getOrNull()
     }
-    val isReply = groupId != topLevelPostId
+    val isReply = groupId != topLevelGroupId
     val ownReactions = fileMetadata.localAppData?.localReactions
         ?.mapNotNull { raw -> decodeReactionEmoji(raw) }
         .orEmpty()
