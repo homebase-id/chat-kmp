@@ -511,9 +511,10 @@ decode comes on top. So decodes in which Lanczos reads more than 24 MP run one a
   They live on the author's drive and never reach us through sync, so they are volatile:
   `PostCommentsService` keeps them in `CommentThreadCache` (LRU of 50 threads). A thread under
   2 minutes old is served without a query; an older one is served and refetched in the
-  background, so the screen never blanks. A thread nobody observes is dropped once it is 30
+  background, so the screen doesn't blank. Other threads nobody observes are dropped once 30
   minutes old; an observed one is never evicted. Comments from our own drives stay in a
-  separate map that sync keeps live, so a refetch can't drop a comment the user just posted.
+  separate map that sync keeps live and that wins over the author's copy, so a refetch can't
+  drop or revert a comment the user just posted or edited.
   Not on disk: a secured post's comments arrive decrypted, the disk caches
   (`PublicProfileProviderCached`, `DriveFileProviderCached`) hold only public or still-encrypted
   bytes, and a 2-minute entry is stale by the next launch anyway.

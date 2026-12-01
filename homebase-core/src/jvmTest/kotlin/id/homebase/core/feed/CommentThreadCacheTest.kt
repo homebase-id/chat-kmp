@@ -4,7 +4,6 @@ import id.homebase.core.feed.services.CommentThreadCache
 import id.homebase.core.feed.services.CommentThreadCache.Load
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.time.Duration.Companion.minutes
@@ -96,16 +95,27 @@ class CommentThreadCacheTest {
     }
 
     @Test
-    fun anUnobservedThreadPastItsKeepTime_isDroppedAndReloadedCold() {
+    fun anUnobservedThreadPastItsKeepTime_isDroppedOnTheNextOpenOfAnotherThread() {
         val cache = cache()
         val key = Uuid.random()
         val (thread, _) = cache.open(key)
         cache.loaded(key, thread, success = true)
 
         clock += 31.minutes
-        val (again, load) = cache.open(key)
+        cache.open(Uuid.random())
 
-        assertEquals(Load.Cold, load)
-        assertNotSame(thread, again)
+        assertNull(cache[key])
+    }
+
+    @Test
+    fun reopeningAThreadPastItsKeepTime_servesItAndRefreshes() {
+        val cache = cache()
+        val key = Uuid.random()
+        val (thread, _) = cache.open(key)
+        cache.loaded(key, thread, success = true)
+
+        clock += 31.minutes
+
+        assertEquals(thread to Load.Refresh, cache.open(key))
     }
 }

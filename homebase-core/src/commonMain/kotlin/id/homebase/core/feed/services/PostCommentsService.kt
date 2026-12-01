@@ -50,6 +50,7 @@ import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,16 +98,17 @@ class PostCommentsService(
 
         fun contains(id: Uuid) = id in local || id in peer
 
-        // The author's copy wins (it carries others' reactions), except a synced edit until the next refetch.
-        fun merged() = local + peer
+        // Our own file wins (edit and delete act on it); the author's copy only lends others' reactions.
+        // A reply whose parent is gone, e.g. deleted by the author, is not shown.
+        fun merged(): List<PostCommentItem> {
+            val all = peer + local.mapValues { (id, item) ->
+                peer[id]?.reactionPreview?.let { item.copy(reactionPreview = it) } ?: item
+            }
+            return all.values.filter { it.replyToId == null || it.replyToId in all }
+        }
 
         fun replacePeer(fetched: Map<Uuid, PostCommentItem>) {
             peer = fetched - deleted
-        }
-
-        fun putSynced(item: PostCommentItem) {
-            local[item.id] = item
-            if (item.id in peer) peer -= item.id
         }
 
         fun remove(id: Uuid): Boolean {
@@ -194,14 +196,6 @@ class PostCommentsService(
         loadLocalComments(post.id, state, startGroupIds = listOf(post.id))
         // A followed post's thread lives on the AUTHOR's drive, so the local passes find nothing.
         loadPeer(post, state)
-        // Our own replies to the author's comments are grouped under those comments' ids.
-        val peerTopLevelIds = synchronized(lock) {
-            state.peer.values.filter { it.replyToId == null }.map { it.id }
-        }
-        if (peerTopLevelIds.isNotEmpty()) {
-            loadLocalComments(post.id, state, startGroupIds = peerTopLevelIds)
-            emitSorted(state)
-        }
     }
 
     private suspend fun loadLocalComments(postId: Uuid, state: PerPostState, startGroupIds: List<Uuid>) {
@@ -248,6 +242,13 @@ class PostCommentsService(
         var loaded = false
         try {
             loaded = loadPeerComments(post, state)
+            // Our own replies to the author's comments are grouped under those comments' ids.
+            val peerTopLevelIds = synchronized(lock) {
+                state.peer.values.filter { it.replyToId == null }.map { it.id }
+            }
+            if (peerTopLevelIds.isNotEmpty()) loadLocalComments(post.id, state, startGroupIds = peerTopLevelIds)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Peer comment load failed for post=${post.id}: ${e.message}" }
         } finally {
@@ -286,6 +287,8 @@ class PostCommentsService(
                     ownerOdinId = author,
                     fileSystemType = FileSystemType.Comment,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) {
                     "loadPeerComments: query failed post=${post.id} author=$author: ${e.message}"
@@ -339,7 +342,7 @@ class PostCommentsService(
                     continue
                 }
                 val item = file.toCommentItem(topLevelPostId = ownerPostId) ?: continue
-                state.putSynced(item)
+                state.local[uniqueId] = item
                 dirty.add(state)
 
                 if (item.replyToId == null) {
@@ -351,7 +354,7 @@ class PostCommentsService(
                         } else {
                             val replyItem = reply.toCommentItem(topLevelPostId = ownerPostId)
                                 ?: return@forEach
-                            state.putSynced(replyItem)
+                            state.local[replyId] = replyItem
                             dirty.add(state)
                         }
                     }
@@ -363,7 +366,7 @@ class PostCommentsService(
     }
 
     private fun emitSorted(state: PerPostState) {
-        val sorted = synchronized(lock) { state.merged().values.sortedBy { it.userDateMs } }
+        val sorted = synchronized(lock) { state.merged().sortedBy { it.userDateMs } }
         state.flow.value = sorted
     }
 

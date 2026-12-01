@@ -28,7 +28,7 @@ internal class CommentThreadCache<V : Any>(
     operator fun get(key: Uuid): V? = entries[key]?.value
 
     fun acquire(key: Uuid, refreshable: Boolean, create: () -> V): Pair<V, Load> {
-        sweep()
+        sweep(except = key)
         val existing = entries.remove(key)
         if (existing != null) {
             entries[key] = existing
@@ -52,9 +52,10 @@ internal class CommentThreadCache<V : Any>(
 
     fun clear(): List<V> = values.toList().also { entries.clear() }
 
-    private fun sweep() {
-        entries.entries.removeAll { (_, e) ->
-            !isObserved(e.value) && e.loadedAt.let { it != null && it.elapsedNow() >= keepFor }
+    // The key being acquired is spared: reopening an old thread shows it while it refreshes.
+    private fun sweep(except: Uuid) {
+        entries.entries.removeAll { (key, e) ->
+            key != except && !isObserved(e.value) && e.loadedAt.let { it != null && it.elapsedNow() >= keepFor }
         }
     }
 

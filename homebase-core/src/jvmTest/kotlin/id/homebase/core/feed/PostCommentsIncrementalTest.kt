@@ -402,7 +402,7 @@ class PostCommentsIncrementalTest {
     }
 
     @Test
-    fun followedPost_theAuthorsCopyOfAnOwnComment_winsUntilASyncedEdit() = runFeedTest {
+    fun followedPost_anOwnComment_showsTheLocalFileAndSyncedEdits() = runFeedTest {
         val author = OdinId("frodo.homebase.id")
         val gtid = Uuid.random()
         val ownId = Uuid.random()
@@ -418,7 +418,8 @@ class PostCommentsIncrementalTest {
 
         val comments = service(provider).commentsFor(followedPost(author, gtid))
         advanceUntilIdle()
-        awaitOffTestClock { comments.filterNotNull().first { list -> list.any { it.body == "author's copy" } } }
+        val loaded = awaitOffTestClock { comments.filterNotNull().first() }
+        assertEquals(listOf("local copy"), loaded.map { it.body }, "edit and delete act on our own file")
 
         env.eventBus.emit(
             BackendEvent.DataEvent.BatchReceived(
