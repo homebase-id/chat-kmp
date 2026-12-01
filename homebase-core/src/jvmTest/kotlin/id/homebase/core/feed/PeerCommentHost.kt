@@ -69,7 +69,8 @@ private fun peerCommentJson(author: OdinId, peerDrive: Uuid, comment: PeerCommen
                 "encryptionVersion": 1, "iv": "AAAA", "encryptedAesKey": "AAAA"
               },
               "fileMetadata": {
-                "globalTransitId": "${comment.globalTransitId}", ${comment.versionTag?.let { "\"versionTag\": \"$it\"," }.orEmpty()}
+                "globalTransitId": "${comment.globalTransitId}",
+                ${comment.versionTag?.let { "\"versionTag\": \"$it\"," }.orEmpty()}
                 ${comment.reactionPreview?.let { "\"reactionPreview\": ${OdinSystemSerializer.serialize(it)}," }.orEmpty()}
                 "created": 3000,
                 "updated": 3000,

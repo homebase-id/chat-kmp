@@ -4,6 +4,7 @@ package id.homebase.api.client.drives.files.reactions
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
+import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.files.ValidationUtil
 import id.homebase.api.client.websockets.InternalDriveFileId
 import id.homebase.api.common.OdinId
@@ -100,7 +101,7 @@ class DriveFileGroupReactionProvider(
         require(reaction.isNotBlank())
 
         val creds = requireCreds()
-        val endpoint = "/drives/$driveId/files/$fileId/group-reactions" + fileSystemQuery(fileSystemType)
+        val endpoint = "/drives/$driveId/files/$fileId/group-reactions" + fileSystemType.xfstQuery
 
         // "{\"emoji\":\"\uD83D\uDE2E\"}"
         val response = encryptedPostJson(
@@ -134,7 +135,7 @@ class DriveFileGroupReactionProvider(
         require(reaction.isNotBlank())
 
         val creds = requireCreds()
-        val endpoint = "/drives/$driveId/files/$fileId/group-reactions" + fileSystemQuery(fileSystemType)
+        val endpoint = "/drives/$driveId/files/$fileId/group-reactions" + fileSystemType.xfstQuery
 
         val response = encryptedDelete(
             url = apiUrl(creds.domain, endpoint),
@@ -293,7 +294,7 @@ class DriveFileGroupReactionProvider(
         ValidationUtil.requireValidUuid(fileId, "fileId")
 
         val creds = requireCreds()
-        val endpoint = "/drives/$driveId/files/$fileId/group-reactions/by-identity" + fileSystemQuery(fileSystemType)
+        val endpoint = "/drives/$driveId/files/$fileId/group-reactions/by-identity" + fileSystemType.xfstQuery
 
         val response = encryptedGet(
             url = apiUrl(creds.domain, endpoint),
@@ -305,7 +306,5 @@ class DriveFileGroupReactionProvider(
         throwForFailure(response)
         return deserialize(response.body)
     }
-
-    // A Comment-file-system file is found only when the request names that file system.
-    private fun fileSystemQuery(fileSystemType: FileSystemType?) = fileSystemType?.let { "?xfst=$it" }.orEmpty()
 }
+

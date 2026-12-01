@@ -576,7 +576,7 @@ class PostCommentsService(
 
         // Resolve against the OWNING POST (hop a reply's groupId), never the parent commenter, so an edit to
         // a public comment stays unencrypted/Anonymous.
-        val (postDrive, post) = resolveOwningPost(commentUniqueId, groupId)
+        val (postDrive, post) = owningPostOf(commentUniqueId, groupId)
             ?: error("Owning post for comment $commentUniqueId not found locally; refusing to edit")
         val recipients = recipientsFromPost(post)
         val isLocalOnly = recipients.isEmpty()
@@ -667,7 +667,7 @@ class PostCommentsService(
             return
         }
         val recipients = existing.fileMetadata.appData.groupId
-            ?.let { recipientsFromPost(resolveOwningPost(commentUniqueId, it)?.second) }.orEmpty()
+            ?.let { recipientsFromPost(owningPostOf(commentUniqueId, it)?.second) }.orEmpty()
 
         if (localRow != null) {
             optimisticWriter.deleteFile(
@@ -762,7 +762,7 @@ class PostCommentsService(
     }
 
     // The thread a comment was shown in names its post, also when its parent is only on the author's drive.
-    private suspend fun resolveOwningPost(commentUniqueId: Uuid, groupId: Uuid): Pair<Uuid, HomebaseFile>? =
+    private suspend fun owningPostOf(commentUniqueId: Uuid, groupId: Uuid): Pair<Uuid, HomebaseFile>? =
         synchronized(lock) { perPost.values.firstOrNull { it.contains(commentUniqueId) }?.postId }
             ?.let { findOnFeedDrives(it) }
             ?: resolveOwningPost(groupId)

@@ -187,12 +187,13 @@ class PostReactionService(
         val self = credentialsManager.requireActiveCredentials().domain
         val target = commentTarget(post, comment)
         target.peer?.let { return peerOwnReactions(it, self) }
-        return reactionProvider.listReactionsByIdentity(target.driveId, target.fileId, self, target.fileSystemType)
-            .mapNotNull(::decodeReactionEmoji).distinct()
+        return reactionProvider.listReactionsByIdentity(target.driveId, target.fileId, self, target.fileSystemType).emojis()
     }
 
     private suspend fun peerOwnReactions(target: PeerReactionTarget, self: OdinId): List<String> =
-        reactionProvider.listPeerReactionsByIdentity(target, self).mapNotNull(::decodeReactionEmoji).distinct()
+        reactionProvider.listPeerReactionsByIdentity(target, self).emojis()
+
+    private fun List<String>.emojis() = mapNotNull(::decodeReactionEmoji).distinct()
 
     // Throws on a refused enqueue so the caller can undo its optimistic flip; the local row is untouched by then.
     private suspend fun toggleInternal(
