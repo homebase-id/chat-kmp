@@ -43,9 +43,10 @@ class ArchitectureTest {
             .filter {
                 val path = it.path.replace('\\', '/')
                 path.contains("/homebase-chat/src/commonMain/") && it.hasNameEndingWith("ChatMessageSenderService") ||
-                    path.contains("/homebase-core/src/commonMain/") && it.hasNameEndingWith("MomentDetailViewModel")
+                    path.contains("/homebase-core/src/commonMain/") && it.hasNameEndingWith("MomentDetailViewModel") ||
+                    path.contains("/homebase-upload/src/commonMain/") && it.hasNameEndingWith("StoredPayloads")
             }
-        assertTrue(guarded.size >= 2, "guard matched no files; update the path filter")
+        assertTrue(guarded.size >= 3, "guard matched no files; update the path filter")
         guarded.assertFalse(
             additionalMessage = "PayloadReader.bytes reads the whole payload and throws " +
                 "PayloadTooLargeException over the render limit. Use PayloadDownloadService.exportToTemp " +

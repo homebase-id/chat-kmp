@@ -868,34 +868,34 @@ class ChatMessageSenderService(
 
         val typed = MessageContentParser.parse(forwardedDataType, content)
         require(typed?.actions?.allowForward != false) { "dataType $forwardedDataType cannot be forwarded" }
+        val rawHeader = MessageContentParser.usesRawHeaderContent(typed)
+        if (rawHeader) {
+            // The descriptor IS the header content for these kinds. Round-tripping it through the
+            // MessageAppData envelope drops every field the descriptor requires, so the receiver
+            // parses the forward into a null descriptor and paints the unsupported-format chip.
+            //
+            // Size is re-checked here rather than trusted: a received card passed the *sending*
+            // client's limit, not ours, and the descriptor's own caps are in codepoints — ten
+            // non-BMP phones and ten emails clear isValid() at roughly 11 KB of UTF-8. Without
+            // this the forward throws out of validateMetadata inside a fire-and-forget send and
+            // surfaces as a failed bubble with no reason.
+            require(HomebaseProtocol.fitsHeaderContent(content)) {
+                "forwarded header content is ${HomebaseProtocol.encryptedHeaderContentBytes(content)} bytes encrypted, over ${HomebaseProtocol.MaxHeaderContentBytes}"
+            }
+        }
+        val messageAppData = if (rawHeader) null else try {
+            OdinSystemSerializer.deserialize<MessageAppData>(content)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Failed to deserialize source message content for $sourceMessageUniqueId: ${content.take(200)}", e)
+        }
+
         // Built once and shared by the targets; whatever no upload takes is deleted below.
         val media = buildMediaPayloadBundle(sourceFile)
         var originalTried = false
         try {
-            val built = if (MessageContentParser.usesRawHeaderContent(typed)) {
-                // The descriptor IS the header content for these kinds. Round-tripping it through the
-                // MessageAppData envelope drops every field the descriptor requires, so the receiver
-                // parses the forward into a null descriptor and paints the unsupported-format chip.
-                //
-                // Size is re-checked here rather than trusted: a received card passed the *sending*
-                // client's limit, not ours, and the descriptor's own caps are in codepoints — ten
-                // non-BMP phones and ten emails clear isValid() at roughly 11 KB of UTF-8. Without
-                // this the forward throws out of validateMetadata inside a fire-and-forget send and
-                // surfaces as a failed bubble with no reason.
-                require(HomebaseProtocol.fitsHeaderContent(content)) {
-                    "forwarded header content is ${HomebaseProtocol.encryptedHeaderContentBytes(content)} bytes encrypted, over ${HomebaseProtocol.MaxHeaderContentBytes}"
-                }
-                MessageBuildResult(
-                    headerContent = content,
-                    payloadBundle = media,
-                )
+            val built = if (messageAppData == null) {
+                MessageBuildResult(headerContent = content, payloadBundle = media)
             } else {
-                val messageAppData = try {
-                    OdinSystemSerializer.deserialize<MessageAppData>(content)
-                } catch (e: Exception) {
-                    throw IllegalArgumentException("Failed to deserialize source message content for $sourceMessageUniqueId: ${content.take(200)}", e)
-                }
-
                 val fullText = chatMessageStream.loadFullMessage(
                     conversationId = sourceFile.fileMetadata.appData.groupId!!,
                     messageId = sourceMessageUniqueId
@@ -931,14 +931,15 @@ class ChatMessageSenderService(
                         previousMessageUniqueId = null,
                         payloadBundle = own,
                         dataType = forwardedDataType,
-                        // A fresh IV for each file's own header.
                         keyHeader = if (reusesSourceKey) sourceFile.keyHeader.withNewIv() else KeyHeader.newRandom16(),
                     )
                 } catch (e: Throwable) {
                     // Once queued, the outbox row owns the files.
-                    withContext(NonCancellable) {
-                        if (outboxSync.pendingUploadType(chatDrive, messageId) == null) own?.deleteStored(fileOperationsProvider)
-                    }
+                    runCatching {
+                        withContext(NonCancellable) {
+                            if (outboxSync.pendingUploadType(chatDrive, messageId) == null) own?.deleteStored(fileOperationsProvider)
+                        }
+                    }.onFailure(e::addSuppressed)
                     throw e
                 }
             }
