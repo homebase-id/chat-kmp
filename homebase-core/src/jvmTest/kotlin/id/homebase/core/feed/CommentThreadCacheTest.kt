@@ -68,6 +68,16 @@ class CommentThreadCacheTest {
     }
 
     @Test
+    fun aNonRefreshableThreadWhoseLoadFailed_isRetried() {
+        val cache = cache()
+        val key = Uuid.random()
+        val (thread, _) = cache.open(key, refreshable = false)
+        cache.loaded(key, thread, success = false)
+
+        assertEquals(thread to Load.Refresh, cache.open(key, refreshable = false))
+    }
+
+    @Test
     fun overTheCap_theLeastRecentlyUsedUnobservedThreadGoes() {
         val cache = cache(maxEntries = 2)
         val (a, b, c) = List(3) { Uuid.random() }

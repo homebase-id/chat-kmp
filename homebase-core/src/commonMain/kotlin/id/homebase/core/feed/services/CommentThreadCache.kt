@@ -32,8 +32,9 @@ internal class CommentThreadCache<V : Any>(
         val existing = entries.remove(key)
         if (existing != null) {
             entries[key] = existing
-            val due = refreshable && !existing.loading &&
-                existing.loadedAt.let { it == null || it.elapsedNow() >= freshFor }
+            // A thread whose last load failed is retried whether or not it is refreshable.
+            val due = !existing.loading &&
+                existing.loadedAt.let { it == null || (refreshable && it.elapsedNow() >= freshFor) }
             if (due) existing.loading = true
             return existing.value to if (due) Load.Refresh else Load.None
         }

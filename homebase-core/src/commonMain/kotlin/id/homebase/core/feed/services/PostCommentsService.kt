@@ -99,11 +99,17 @@ class PostCommentsService(
 
         fun contains(id: Uuid) = id in local || id in peer
 
-        // The author's copy routes media and reactions; our file owns the text and the versionTag an edit
-        // checks. A reply whose parent is gone, e.g. deleted by the author, is not shown.
+        // The author's copy routes media and reactions; our file owns the text, the versionTag an edit checks
+        // and the threading (the author's server files a reply to its comment under the post). A reply whose
+        // parent is gone, e.g. deleted by the author, is not shown.
         fun merged(): List<PostCommentItem> {
             val all = peer + local.mapValues { (id, item) ->
-                peer[id]?.copy(body = item.body, versionTag = item.versionTag) ?: item
+                peer[id]?.copy(
+                    body = item.body,
+                    versionTag = item.versionTag,
+                    replyToId = item.replyToId,
+                    userDateMs = item.userDateMs,
+                ) ?: item
             }
             return all.values.filter { it.replyToId == null || it.replyToId in all }
         }
@@ -151,14 +157,10 @@ class PostCommentsService(
         val (state, load) = synchronized(lock) {
             perPost.acquire(post.id, refreshable = isPeer) { PerPostState(post.id) }
         }
-        when (load) {
-            CommentThreadCache.Load.Cold -> {
-                scope.launch { coldLoad(post, state) }
-                ensureSubscription()
-            }
-            CommentThreadCache.Load.Refresh -> scope.launch { loadPeer(post, state) }
-            CommentThreadCache.Load.None -> {}
-        }
+        if (load == CommentThreadCache.Load.None) return state.flow.asStateFlow()
+        // A refresh reruns the local pass too: it retries one that failed, and only adds what sync missed.
+        scope.launch { loadThread(post, state) }
+        if (load == CommentThreadCache.Load.Cold) ensureSubscription()
         return state.flow.asStateFlow()
     }
 
@@ -202,7 +204,7 @@ class PostCommentsService(
         }
     }
 
-    private suspend fun coldLoad(post: FeedPostItem, state: PerPostState) {
+    private suspend fun loadThread(post: FeedPostItem, state: PerPostState) {
         val localOk = loadLocalComments(post.id, state, startGroupIds = listOf(post.id))
         // A followed post's thread lives on the AUTHOR's drive, so the local passes find nothing.
         loadPeer(post, state, localOk)
@@ -255,7 +257,7 @@ class PostCommentsService(
     }
 
     // On a refresh the UI keeps showing the cached thread while this runs; local comments are never removed.
-    private suspend fun loadPeer(post: FeedPostItem, state: PerPostState, localOk: Boolean = true) {
+    private suspend fun loadPeer(post: FeedPostItem, state: PerPostState, localOk: Boolean) {
         var loaded = false
         try {
             val peerOk = loadPeerComments(post, state)

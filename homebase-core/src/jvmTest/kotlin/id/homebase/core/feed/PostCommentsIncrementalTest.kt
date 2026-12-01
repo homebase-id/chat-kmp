@@ -510,7 +510,7 @@ class PostCommentsIncrementalTest {
     }
 
     @Test
-    fun followedPost_ownReplyToTheAuthorsComment_isFoundByTheColdLoad() = runFeedTest {
+    fun followedPost_ownReplyToTheAuthorsComment_isFoundAndStaysNested() = runFeedTest {
         val author = OdinId("frodo.homebase.id")
         val gtid = Uuid.random()
         val peerCommentId = Uuid.random()
@@ -519,7 +519,11 @@ class PostCommentsIncrementalTest {
         advanceUntilIdle()
         val provider = peerProvider { call ->
             if (call == 1) {
-                peerBatchJson(author, FeedProtocol.PublicChannelDriveAlias, peerCommentId, gtid, "theirs")
+                // The author's server files our reply under the post, not under its parent comment.
+                peerBatchJson(
+                    author, FeedProtocol.PublicChannelDriveAlias,
+                    listOf(PeerComment(peerCommentId, gtid, "theirs"), PeerComment(ownReplyId, gtid, "my reply")),
+                )
             } else {
                 emptyPeerBatchJson()
             }
@@ -528,7 +532,7 @@ class PostCommentsIncrementalTest {
         val comments = service(provider).commentsFor(followedPost(author, gtid))
         advanceUntilIdle()
         val loaded = awaitOffTestClock {
-            comments.filterNotNull().first { list -> list.any { it.id == ownReplyId } }
+            comments.filterNotNull().first { list -> list.any { it.driveOwnerOdinId == author && it.id == ownReplyId } }
         }
 
         assertEquals(listOf(ownReplyId, peerCommentId), loaded.map { it.id })
