@@ -18,17 +18,16 @@ class HlsSegments(playlist: String) {
     }
 
     /**
-     * What a player asked for: [length] bytes, or everything to the end, from [start] in the playlist's offsets. Players
-     * ask for one whole segment; a request resumed inside one, or running over several, still gets every segment it
-     * touches decrypted whole by [segment] and is cut from [start]'s place in the first. Null when a segment isn't there.
+     * What a player asked for at [start] in the playlist's offsets, at most [length] bytes: the segment holding [start],
+     * decrypted whole by [segment] and cut from [start]'s place in it. Players ask for one whole segment; a request
+     * resumed inside one still lands right, and one running past it gets that segment's end only, since a decrypted
+     * segment is shorter than its range and the next one's bytes can't sit at the offsets asked for. Empty past the
+     * end or in a segment's padding; null when the segment isn't there.
      */
     suspend fun read(start: Long, length: Long?, segment: suspend (LongRange) -> ByteArray?): ByteArray? {
-        val end = length?.let { start + it } ?: Long.MAX_VALUE
-        val touched = ranges.filter { it.last >= start && it.first < end }
-        if (touched.isEmpty()) return ByteArray(0)
-        val parts = touched.map { segment(it) ?: return null }
-        val plain = parts.singleOrNull() ?: parts.reduce(ByteArray::plus)
-        val from = (start - touched.first().first).coerceIn(0L, plain.size.toLong()).toInt()
+        val range = ranges.firstOrNull { start in it } ?: return ByteArray(0)
+        val plain = segment(range) ?: return null
+        val from = (start - range.first).coerceAtMost(plain.size.toLong()).toInt()
         val to = length?.let { (from + it).coerceAtMost(plain.size.toLong()).toInt() } ?: plain.size
         return if (from == 0 && to == plain.size) plain else plain.copyOfRange(from, to)
     }

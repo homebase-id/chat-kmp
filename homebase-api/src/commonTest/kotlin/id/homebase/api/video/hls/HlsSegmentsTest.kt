@@ -48,9 +48,15 @@ class HlsSegmentsTest {
     }
 
     @Test
-    fun anOpenReadGetsEverySegmentFromWhereItStarts() = runTest {
-        assertContentEquals(plain(0L..47L).copyOfRange(4, 44) + plain(48L..79L) + plain(80L..111L), read(4, null))
-        assertEquals(segments.ranges, read)
+    fun aReadRunningPastItsSegmentGetsThatSegmentsEndOnly() = runTest {
+        assertContentEquals(plain(0L..47L).copyOfRange(4, 44), read(4, null))
+        assertContentEquals(plain(0L..47L), read(0, 112))
+        assertEquals(listOf(0L..47L, 0L..47L), read)
+    }
+
+    @Test
+    fun aReadInASegmentsPaddingHasNothing() = runTest {
+        assertContentEquals(ByteArray(0), read(45, 3))
     }
 
     @Test

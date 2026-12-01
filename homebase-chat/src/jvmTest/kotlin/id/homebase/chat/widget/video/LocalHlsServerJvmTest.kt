@@ -62,7 +62,7 @@ class LocalHlsServerJvmTest {
     }
 
     @Test
-    fun aReadWithoutARangeIsTheWholeVideo() {
+    fun aReadWithoutARangeIsAnsweredWithoutAContentRange() {
         val connection = URI(server.playlistUrl("index.ts")).toURL().openConnection() as HttpURLConnection
         try {
             assertEquals(200, connection.responseCode)

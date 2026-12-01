@@ -268,6 +268,8 @@ internal fun startLocalHlsServer(
         }
         val bytes = NativeLoadActivity.track { fetchRange(start, end - start + 1) }
         if (bytes == null || bytes.isEmpty()) {
+            // Empty: past the end, or inside a segment's padding, which decrypts to nothing.
+            if (bytes != null) exchange.responseHeaders.add("Content-Range", "bytes */$totalSize")
             exchange.sendResponseHeaders(if (bytes == null) 500 else 416, -1)
             exchange.responseBody.close()
             return@createContext
