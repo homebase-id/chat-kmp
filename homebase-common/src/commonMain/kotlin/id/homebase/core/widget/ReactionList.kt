@@ -272,14 +272,17 @@ fun ReactionMenuPopup(
     onSelect: (String) -> Unit,
     onShowAllEmojis: () -> Unit,
     userDefaultReactions: ImmutableList<String> = persistentListOf(),
+    focusable: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     if (!expanded) return
     Popup(
         popupPositionProvider = AboveAnchor,
         onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = true),
+        properties = PopupProperties(focusable = focusable),
     ) {
         ReactionMenu(
+            modifier = modifier,
             userDefaultReactions = userDefaultReactions,
             ownReactions = ownReactions,
             onSelect = onSelect,

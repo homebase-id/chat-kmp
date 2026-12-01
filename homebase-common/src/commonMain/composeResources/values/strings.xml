@@ -2422,6 +2422,7 @@
     <string name="feed_comment_denied_no_access">You do not have the necessary access to comment on this post.</string>
     <string name="feed_comment_denied_unknown">We couldn't determine whether you can comment on this post.</string>
     <string name="feed_comments_title">Comments</string>
+    <string name="feed_comments_dialog_title">%1$s's post</string>
     <string name="feed_comments_empty_title">No comments yet</string>
     <string name="feed_comments_empty_body">Be the first to comment.</string>
     <string name="feed_open_article">Open article</string>

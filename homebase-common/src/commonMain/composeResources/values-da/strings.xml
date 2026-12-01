@@ -2784,6 +2784,7 @@
     <string name="feed_comment_denied_no_access">Du har ikke den nødvendige adgang til at kommentere dette opslag.</string>
     <string name="feed_comment_denied_unknown">Vi kunne ikke afgøre, om du kan kommentere dette opslag.</string>
     <string name="feed_comments_title">Kommentarer</string>
+    <string name="feed_comments_dialog_title">Opslag fra %1$s</string>
     <string name="feed_comments_empty_title">Ingen kommentarer endnu</string>
     <string name="feed_comments_empty_body">Vær den første til at kommentere.</string>
     <string name="feed_view_all_comments">Se alle kommentarer</string>

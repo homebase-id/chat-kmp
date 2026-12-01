@@ -159,7 +159,7 @@ class FeedCarouselScreenshotTest {
                                     onRefresh = {},
                                     onLoadMore = {},
                                     onPostClick = {},
-                                    onOpenComments = {},
+                                    onOpenComments = { _, _ -> },
                                     onOpenMedia = { _, _, _ -> },
                                     onShowReactors = {},
                                     onToggleReaction = { _, _ -> },

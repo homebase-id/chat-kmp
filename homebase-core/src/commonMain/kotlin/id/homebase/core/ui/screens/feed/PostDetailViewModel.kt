@@ -97,6 +97,9 @@ class PostDetailViewModel(
     private val _events = MutableSharedFlow<PostDetailEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PostDetailEvent> = _events.asSharedFlow()
 
+    // Outlives the feed's side pane, which full-screen media swaps out of the composition.
+    val commentDraft = CommentDraft()
+
     // A null post BEFORE the first timeline emission and the stored lookup is "still loading"; after both, "not found".
     private val _timelineEmitted = MutableStateFlow(false)
 
@@ -104,9 +107,10 @@ class PostDetailViewModel(
     private val _storedPost = MutableStateFlow<FeedPostItem?>(null)
     private val _storedLookupDone = MutableStateFlow(false)
 
+    private fun FeedPostItem.isThePost() = id == postId || globalTransitId == postId || fileId == postId
+
     private fun findPost(feed: List<FeedPostItem>): FeedPostItem? =
-        feed.firstOrNull { it.id == postId || it.globalTransitId == postId || it.fileId == postId }
-            ?: _storedPost.value
+        feed.firstOrNull { it.isThePost() } ?: _storedPost.value
 
     private val _post: Flow<FeedPostItem?> =
         combine(timelineService.timeline, _storedPost) { feed, _ -> findPost(feed) }
@@ -119,6 +123,19 @@ class PostDetailViewModel(
                     ?: timelineService.syncUntilStored(postId, 15.seconds, driveSyncManager::syncDrive)
             }
             _storedLookupDone.value = true
+        }
+        // A refresh drops posts past the first page too, so only the store can tell a delete from that.
+        viewModelScope.launch {
+            var inFeed = false
+            timelineService.timeline.collect { feed ->
+                val nowInFeed = feed.any { it.isThePost() }
+                if (inFeed && !nowInFeed) {
+                    val stored = timelineService.findStoredPost(postId)
+                    _storedPost.value = stored
+                    if (stored == null) _events.tryEmit(PostDetailEvent.PostGone)
+                }
+                inFeed = nowInFeed
+            }
         }
         // Idempotent — hydrate contact/connection streams so author names resolve here too.
         contactService.start()
@@ -233,7 +250,8 @@ class PostDetailViewModel(
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        PostDetailUiState(),
+        // Before the first lookup the post is unknown, not missing.
+        PostDetailUiState(isLoading = true),
     )
 
 
@@ -455,4 +473,5 @@ sealed interface PostDetailEvent {
 
     data class OpenReport(val url: String) : PostDetailEvent
     data object OpenReportFailed : PostDetailEvent
+    data object PostGone : PostDetailEvent
 }
