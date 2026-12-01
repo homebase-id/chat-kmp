@@ -34,8 +34,6 @@ class EncryptedRangeReadTest {
         runCatching { systemFileSystem.deleteRecursively(cacheDir.toPath()) }
     }
 
-    private val fileOps = FakeFileOperationsProvider(cacheDir)
-
     /**
      * A server holding [plain] encrypted at byte [base] of the payload. Past 0, the block before it stands in for
      * everything earlier, which is all a range read from [base] can need: no test has to store 4 GiB.
@@ -49,13 +47,13 @@ class EncryptedRangeReadTest {
         val credentials = CredentialsManager()
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "token", SecureByteArray(ByteArray(16) { 5 })))
         val http = HttpClient(MockEngine { request ->
-            // Our drive asks with a Range header; a peer's route carries the start and length in its path.
+            // Every ranged route takes a start and a length in its path; on our drive the Range header wins, as in odin-core.
+            val (start, length) = request.url.encodedPath.split("/").takeLast(2).map { it.toLong() }
             val range = request.headers[HttpHeaders.Range]
             val (from, toInclusive) = if (range != null) {
                 val (a, b) = range.removePrefix("bytes=").split("-")
                 a.toLong() to (b.toLongOrNull() ?: (size - 1))
             } else {
-                val (start, length) = request.url.encodedPath.split("/").takeLast(2).map { it.toLong() }
                 start to (start + length - 1)
             }
             val end = minOf(toInclusive, size - 1)
@@ -71,7 +69,7 @@ class EncryptedRangeReadTest {
                 ),
             )
         })
-        return payloadReaderOver(http, credentials, fileOps)
+        return payloadReaderOver(http, credentials, FakeFileOperationsProvider("$cacheDir/${Uuid.random()}"))
     }
 
     private val own = PayloadLocation.Own(Uuid.random(), Uuid.random())
@@ -79,7 +77,8 @@ class EncryptedRangeReadTest {
 
     private suspend fun assertRangeReads(base: Long, chunkStart: Long, chunkLength: Long?, expected: ByteArray) {
         val reader = readerServing(base)
-        for (at in listOf(own, peers)) {
+        // Twice each: the second read comes from the chunk cache, which keeps no response headers.
+        for (at in listOf(own, peers, own, peers)) {
             val read = reader.bytes(at, "vid", keyHeader, chunkStart = chunkStart, chunkLength = chunkLength)?.bytes
             assertContentEquals(expected, read, "${at::class.simpleName} read of $chunkStart+$chunkLength")
         }
@@ -88,6 +87,7 @@ class EncryptedRangeReadTest {
     @Test
     fun aRangeStartingInsideTheFirstBlockStartsWhereItWasAskedTo() = runTest {
         assertRangeReads(base = 0, chunkStart = 5, chunkLength = 40, expected = plain.copyOfRange(5, 45))
+        assertRangeReads(base = 0, chunkStart = 20, chunkLength = 40, expected = plain.copyOfRange(20, 60))
     }
 
     @Test

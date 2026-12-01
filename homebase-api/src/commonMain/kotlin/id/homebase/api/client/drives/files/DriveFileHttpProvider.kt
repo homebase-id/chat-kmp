@@ -207,7 +207,8 @@ public class DriveFileHttpProvider(
 
         val path =
             if (options.chunkStart != null)
-                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength ?: ""}"
+                // The route's length isn't optional; 0 is the server's "to the end".
+                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength ?: 0}"
             else
                 "/drives/$driveId/files/$fileId/payload/$key"
 
@@ -547,7 +548,7 @@ public class DriveFileHttpProvider(
 
     private fun ByteArray.sliceFrom(from: Int, length: Long?): ByteArray {
         val start = minOf(from, size)
-        return copyOfRange(start, length?.let { minOf(start + it, size.toLong()).toInt() } ?: size)
+        return copyOfRange(start, length?.let { (start + it).coerceIn(start.toLong(), size.toLong()).toInt() } ?: size)
     }
 
 
