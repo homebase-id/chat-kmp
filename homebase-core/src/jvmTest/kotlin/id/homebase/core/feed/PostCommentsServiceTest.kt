@@ -394,7 +394,7 @@ class PostCommentsServiceTest {
 
     private val channelTarget = TargetDrive(channelDrive, FeedProtocol.ChannelDriveType)
 
-    // Our own comment's placeholder now carries the original's gtid, but the peer thread reads replies by uniqueId.
+    // Our own comment's placeholder carries the original's gtid, but the peer thread reads replies by uniqueId.
     @Test
     fun reply_onAFollowedPost_referencesThePost_evenWhenOurParentCommentHasAGlobalTransitId() = runFeedTest {
         val gtid = Uuid.random()

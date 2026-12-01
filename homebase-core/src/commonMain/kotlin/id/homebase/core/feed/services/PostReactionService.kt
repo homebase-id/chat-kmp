@@ -139,8 +139,10 @@ class PostReactionService(
                 // By comment id, which both copies of our own comment share; their fileIds differ.
                 setPeerReaction(post, comment.id, commentPeerTarget(post, comment), emoji, reacted)
             } catch (e: Exception) {
-                _commentOwnReactions.update { it + (comment.id to held) }
-                if (firstSet) commentsSetHere -= comment.id
+                if (self == commentOwnReactionsOf) {
+                    _commentOwnReactions.update { it + (comment.id to held) }
+                    if (firstSet) commentsSetHere -= comment.id
+                }
                 throw e
             }
         }
