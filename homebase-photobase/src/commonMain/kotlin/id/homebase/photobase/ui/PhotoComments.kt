@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,8 +62,8 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * The photo's reactions and comments, and a field to add one: a section of its Info sheet. It starts on the newest few
- * and shows more of the earlier ones a few at a time, so a long thread doesn't bury the photo's details.
+ * The photo's reactions and comments: a section of its Info sheet, with the [PhotoCommentField] at its foot. It starts on the
+ * newest few and shows more of the earlier ones a few at a time, so a long thread doesn't bury the photo's details.
  */
 @Composable
 internal fun PhotoComments(
@@ -70,6 +71,7 @@ internal fun PhotoComments(
     comments: Flow<List<PhotoComment>>,
     photoReactions: Flow<PhotoReactions>,
     commentReactionsOf: (PhotoComment) -> Flow<PhotoReactions>,
+    draft: PhotoCommentDraft,
     onAction: (PhotoGalleryUiAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -78,8 +80,6 @@ internal fun PhotoComments(
     var reactingOn by remember { mutableStateOf<Uuid?>(null) }
     var reactingTo by remember { mutableStateOf<((String) -> PhotoGalleryUiAction)?>(null) }
     var pickingAll by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<PhotoComment?>(null) }
-    var draft by remember { mutableStateOf("") }
     var showing by remember(photoId) { mutableIntStateOf(FIRST_SHOWN) }
     val startReacting = { on: Uuid, reaction: (String) -> PhotoGalleryUiAction ->
         reactingOn = on
@@ -147,7 +147,7 @@ internal fun PhotoComments(
                             // A comment takes reactions once the server has it.
                             onReact = { startReacting(comment.id) { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) } }
                                 .takeIf { comment.fileId != null },
-                            onEdit = { editing = comment; draft = comment.body }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
+                            onEdit = { draft.editing = comment; draft.text = comment.body }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
                             onDelete = { onAction(PhotoGalleryUiAction.DeleteComment(comment.id)) }.takeIf { comment.senderOdinId == null },
                         )
                         picker(comment.id)
@@ -155,23 +155,34 @@ internal fun PhotoComments(
                 }
             }
         }
-        CommentField(
-            draft = draft,
-            onDraft = { draft = it },
-            editing = editing != null,
-            onCancelEdit = { editing = null; draft = "" },
-            onSend = {
-                val body = draft.trim()
-                if (body.isNotEmpty()) {
-                    val edited = editing
-                    val tag = edited?.versionTag
-                    onAction(if (edited != null && tag != null) PhotoGalleryUiAction.EditComment(edited.id, tag, body) else PhotoGalleryUiAction.PostComment(photoId, body))
-                    editing = null
-                    draft = ""
-                }
-            },
-        )
     }
+}
+
+/** What [PhotoComments] and [PhotoCommentField] share: the field sits apart from the thread, pinned above the keyboard. */
+@Stable
+internal class PhotoCommentDraft {
+    var text by mutableStateOf("")
+    var editing by mutableStateOf<PhotoComment?>(null)
+}
+
+@Composable
+internal fun PhotoCommentField(photoId: Uuid, draft: PhotoCommentDraft, onAction: (PhotoGalleryUiAction) -> Unit) {
+    CommentField(
+        draft = draft.text,
+        onDraft = { draft.text = it },
+        editing = draft.editing != null,
+        onCancelEdit = { draft.editing = null; draft.text = "" },
+        onSend = {
+            val body = draft.text.trim()
+            if (body.isNotEmpty()) {
+                val edited = draft.editing
+                val tag = edited?.versionTag
+                onAction(if (edited != null && tag != null) PhotoGalleryUiAction.EditComment(edited.id, tag, body) else PhotoGalleryUiAction.PostComment(photoId, body))
+                draft.editing = null
+                draft.text = ""
+            }
+        },
+    )
 }
 
 private const val FIRST_SHOWN = 3

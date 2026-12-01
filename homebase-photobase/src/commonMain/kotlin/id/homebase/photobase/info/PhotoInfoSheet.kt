@@ -2,6 +2,13 @@ package id.homebase.photobase.info
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -62,6 +69,8 @@ import id.homebase.chat.widget.LocationPreviewCard
 import id.homebase.core.util.formatMediumDate
 import id.homebase.core.util.formatTime
 import id.homebase.core.util.offsetLabel
+import id.homebase.core.util.rememberKeyboardPanelState
+import id.homebase.core.util.sheetComposerInset
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.resources.MR
@@ -171,8 +180,7 @@ fun PhotoInfoSheet(
     backedUp: Boolean,
     editable: Boolean,
     onDismiss: () -> Unit,
-    /** Its reactions and comments, first under the title. */
-    comments: (@Composable () -> Unit)? = null,
+    comments: PhotoInfoComments? = null,
 ) {
     // One per screen: the photo before's reads are dropped when another opens, and all of them when the sheet closes.
     val viewModel = viewModel(key = "photo-info") { PhotoInfoViewModel(source) }
@@ -187,51 +195,69 @@ fun PhotoInfoSheet(
     val canEdit = editable && uiState != null && !uiState.saving
     // Only once the EXIF is read: its zone is the clock the time is picked on, and a failed read would lose it.
     val canEditTime = canEdit && uiState?.camera is InfoPart.Read
-    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Text(
-                stringResource(MR.string.photobase_info_title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
-            )
-            if (uiState?.saving == true) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp))
-            if (uiState?.saveFailed == true) {
+    // Read outside the sheet: an iOS sheet is lifted onto the keyboard and reads it as 0 inside.
+    val keyboard = rememberKeyboardPanelState()
+    AdaptiveSheet(
+        onDismiss = onDismiss,
+        maxWidth = 480.dp,
+        // A half-open sheet leaves its pinned foot, the comment field, off screen.
+        expandFully = comments != null,
+        // The comment field owns the bottom inset, keyboard included.
+        contentWindowInsets = if (comments != null) {
+            { WindowInsets.safeDrawing.only(WindowInsetsSides.Top) }
+        } else {
+            { BottomSheetDefaults.modalWindowInsets }
+        },
+    ) {
+        Column {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Text(
-                    stringResource(MR.string.photobase_info_save_failed),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    stringResource(MR.string.photobase_info_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
                 )
+                if (uiState?.saving == true) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp))
+                if (uiState?.saveFailed == true) {
+                    Text(
+                        stringResource(MR.string.photobase_info_save_failed),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    )
+                }
+                if (comments != null) {
+                    comments.thread()
+                    HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                }
+                WhenRow(taken, onEdit = { editing = Editing.Time(taken.first, taken.second) }.takeIf { canEditTime })
+                val location = uiState?.location
+                if (location != null) {
+                    WhereSection(location, uiState.place, source, onEdit = { editing = Editing.Place }.takeIf { canEdit })
+                } else if (canEdit) {
+                    InfoRow(Icons.Outlined.AddLocationAlt, stringResource(MR.string.photobase_info_add_location), null, Modifier.clickable { editing = Editing.Place })
+                }
+                location?.let { LocationDetailsRow(it, exif.takeUnless { header.placeByHand }) }
+                FileRow(item)
+                if (item.motion != null) LiveRow()
+                CameraSection(uiState?.camera ?: InfoPart.Loading)
+                exif?.let {
+                    EditedRow(it)
+                    AboutRows(it)
+                }
+                if (albums.isNotEmpty()) InfoRow(Icons.Outlined.PhotoAlbum, stringResource(MR.string.photobase_info_albums), joined(albums, MR.string.photobase_info_list))
+                if (item.archived) InfoRow(Icons.Outlined.Archive, stringResource(MR.string.photobase_info_archived), stringResource(MR.string.photobase_info_archived_body))
+                if (backedUp) BackedUpRow(item)
+                if (editable) {
+                    Text(
+                        stringResource(MR.string.photobase_info_edits_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    )
+                }
             }
             if (comments != null) {
-                comments()
-                HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            }
-            WhenRow(taken, onEdit = { editing = Editing.Time(taken.first, taken.second) }.takeIf { canEditTime })
-            val location = uiState?.location
-            if (location != null) {
-                WhereSection(location, uiState.place, source, onEdit = { editing = Editing.Place }.takeIf { canEdit })
-            } else if (canEdit) {
-                InfoRow(Icons.Outlined.AddLocationAlt, stringResource(MR.string.photobase_info_add_location), null, Modifier.clickable { editing = Editing.Place })
-            }
-            location?.let { LocationDetailsRow(it, exif.takeUnless { header.placeByHand }) }
-            FileRow(item)
-            if (item.motion != null) LiveRow()
-            CameraSection(uiState?.camera ?: InfoPart.Loading)
-            exif?.let {
-                EditedRow(it)
-                AboutRows(it)
-            }
-            if (albums.isNotEmpty()) InfoRow(Icons.Outlined.PhotoAlbum, stringResource(MR.string.photobase_info_albums), joined(albums, MR.string.photobase_info_list))
-            if (item.archived) InfoRow(Icons.Outlined.Archive, stringResource(MR.string.photobase_info_archived), stringResource(MR.string.photobase_info_archived_body))
-            if (backedUp) BackedUpRow(item)
-            if (editable) {
-                Text(
-                    stringResource(MR.string.photobase_info_edits_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                )
+                Box(if (isDialog) Modifier else Modifier.sheetComposerInset(keyboard, WindowInsets.ime)) { comments.field() }
             }
         }
     }
@@ -260,6 +286,9 @@ fun PhotoInfoSheet(
         null -> Unit
     }
 }
+
+/** A photo's reactions and comments, first under the title, and the field that adds one, pinned at the sheet's foot. */
+class PhotoInfoComments(val thread: @Composable () -> Unit, val field: @Composable () -> Unit)
 
 private sealed interface Editing {
     /** The time and zone as the dialog opened on them. */
