@@ -31,6 +31,7 @@ import id.homebase.core.feed.services.PostContent
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.PostCommentItem
+import io.ktor.client.request.HttpRequestData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -440,7 +441,9 @@ class PostCommentsServiceTest {
             listOf(PeerComment(parentId, groupId = gtid, body = "theirs", globalTransitId = parentGtid)),
         )
         val service = service(host)
-        val followed = ownPost(gtid).copy(senderOdinId = author, originalAuthor = author, globalTransitId = gtid)
+        val followed = ownPost(gtid).copy(
+            driveId = feedDrive, senderOdinId = author, originalAuthor = author, globalTransitId = gtid,
+        )
         val comments = service.commentsFor(followed)
         advanceUntilIdle()
         val parent = awaitLoaded(comments).single()
@@ -557,6 +560,68 @@ class PostCommentsServiceTest {
             service().postComment(postId = postId, body = "too early", commentUniqueId = commentId)
         }
         assertNull(env.outboxRow(channelDrive, commentId))
+    }
+
+    // Sync pulls only the Standard file system, so others' comments on our post are read from our own drive.
+    @Test
+    fun ownPost_showsCommentsOthersWroteFromTheCommentFileSystemOfOurOwnDrive() = runFeedTest {
+        val postId = Uuid.random()
+        seedPost(postId)
+        advanceUntilIdle()
+        val gtid = postGtids.getValue(postId)
+        val commenter = OdinId("frodo.example.com")
+        val parentId = Uuid.random()
+        val parentGtid = Uuid.random()
+        val replyId = Uuid.random()
+        val requests = mutableListOf<HttpRequestData>()
+        val host = peerCommentHost(
+            env.credentialsManager, commenter,
+            listOf(
+                PeerComment(parentId, groupId = gtid, body = "lovely", globalTransitId = parentGtid),
+                PeerComment(replyId, groupId = parentGtid, body = "agreed"),
+            ),
+            requests,
+        )
+
+        val self = env.credentialsManager.requireActiveCredentials().domain
+        val comments = service(host).commentsFor(ownPost(postId).copy(globalTransitId = gtid, senderOdinId = self))
+        advanceUntilIdle()
+
+        val loaded = awaitLoaded(comments).associateBy { it.id }
+        assertEquals(setOf(parentId, replyId), loaded.keys)
+        assertNull(loaded.getValue(parentId).replyToId)
+        assertEquals(parentId, loaded.getValue(replyId).replyToId)
+        assertEquals(self, loaded.getValue(parentId).driveOwnerOdinId, "media is read by globalTransitId")
+        assertTrue(requests.isNotEmpty())
+        requests.forEach {
+            assertFalse("/peer/" in it.url.encodedPath, "our own drive is queried directly")
+            assertEquals(FileSystemType.Comment.name, it.headers["X-ODIN-FILE-SYSTEM-TYPE"])
+        }
+    }
+
+    @Test
+    fun ownPost_ourOwnCommentAndItsServerCopyShowOnce() = runFeedTest {
+        val postId = Uuid.random()
+        seedPost(postId)
+        advanceUntilIdle()
+        val gtid = postGtids.getValue(postId)
+        val commentId = Uuid.random()
+        val self = env.credentialsManager.requireActiveCredentials().domain
+        val host = peerCommentHost(
+            env.credentialsManager, self, listOf(PeerComment(commentId, groupId = gtid, body = "server copy")),
+        )
+        val service = service(host)
+        service.postComment(postId = postId, body = "mine", commentUniqueId = commentId)
+        advanceUntilIdle()
+
+        val comments = service.commentsFor(ownPost(postId).copy(globalTransitId = gtid))
+        advanceUntilIdle()
+
+        val only = awaitLoaded(comments).single()
+        assertEquals(commentId, only.id)
+        assertEquals("mine", only.body)
+        assertNull(only.replyToId)
+        assertNull(only.driveOwnerOdinId, "the local row, which reactions update, is shown whole")
     }
 
     private suspend fun readRequest(driveId: Uuid, uniqueId: Uuid): UploadFileRequest {
