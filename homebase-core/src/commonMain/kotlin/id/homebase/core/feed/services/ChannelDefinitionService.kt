@@ -16,8 +16,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
-// [ownChannels] is the public post channel drive alone: the feed drive also holds the channel definitions of
-// followed identities, which can be named but not posted to.
 // Both source drives are merged into one map keyed by the definition file's appData.uniqueId, which equals a
 // post's [FeedPostItem.channelId]. [refresh] is launched in init and is safe to call again.
 class ChannelDefinitionService(
@@ -37,6 +35,7 @@ class ChannelDefinitionService(
     private val _channels = MutableStateFlow<Map<String, ChannelDefinition>>(emptyMap())
     val channels: StateFlow<Map<String, ChannelDefinition>> = _channels.asStateFlow()
 
+    // Public post channel drive only: the feed drive also holds followed identities' channels, which can't be posted to.
     private val _ownChannels = MutableStateFlow<Map<String, ChannelDefinition>>(emptyMap())
     val ownChannels: StateFlow<Map<String, ChannelDefinition>> = _ownChannels.asStateFlow()
 
