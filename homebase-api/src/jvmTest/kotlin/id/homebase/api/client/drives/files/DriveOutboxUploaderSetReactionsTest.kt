@@ -179,6 +179,16 @@ class DriveOutboxUploaderSetReactionsTest {
         assertEquals(listOf("$peerRoot/listbyidentity", "$peerRoot/delete", "$peerRoot/add"), paths)
     }
 
+    @Test
+    fun a_reaction_the_author_holds_in_another_json_shape_is_still_removed() = runTest {
+        peerHeld = """["{ \"emoji\": \"🤔\" }"]"""
+        val peer = PeerReactionTarget(OdinId("frodo.test"), channel, gtid)
+
+        uploader().upload(row(add = emptyList(), remove = listOf("""{"emoji":"🤔"}"""), peer = peer), EventBus())
+
+        assertEquals(listOf("$peerRoot/listbyidentity", "$peerRoot/delete"), paths)
+    }
+
     // The peer's duplicate-add 400 reads "Invalid Global TransitId", indistinguishable from a missing file.
     @Test
     fun a_reaction_the_author_already_holds_is_not_added_again() = runTest {

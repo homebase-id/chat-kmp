@@ -39,6 +39,15 @@ data class PeerReactionRequest(val reaction: String)
 data class PeerReactionsByIdentityRequest(val identity: OdinId)
 
 @Serializable
+data class PeerReactionsRequest(val cursor: Int? = null, val maxRecords: Int)
+
+@Serializable
+data class PeerReaction(val odinId: OdinId, val reactionContent: String, val created: Long)
+
+@Serializable
+data class PeerReactionsResponse(val reactions: List<PeerReaction> = emptyList(), val cursor: Int? = null)
+
+@Serializable
 data class GroupReactionItem(
     val reactionContent: String,
     val odinId: OdinId,
@@ -236,6 +245,11 @@ class DriveFileGroupReactionProvider(
 
     suspend fun deletePeerReaction(target: PeerReactionTarget, reaction: String) =
         postPeerReaction(target, "delete", reaction)
+
+    suspend fun listPeerReactions(target: PeerReactionTarget, maxRecords: Int = 100): List<PeerReaction> =
+        deserialize<PeerReactionsResponse>(
+            postPeer(target, "list", OdinSystemSerializer.serialize(PeerReactionsRequest(maxRecords = maxRecords)))
+        ).reactions
 
     suspend fun listPeerReactionsByIdentity(target: PeerReactionTarget, identity: OdinId): List<String> =
         deserialize(postPeer(target, "listbyidentity", OdinSystemSerializer.serialize(PeerReactionsByIdentityRequest(identity))))

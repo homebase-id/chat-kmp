@@ -21,7 +21,6 @@ data class SetReactionsOutboxRequest(
     val peer: PeerReactionTarget? = null,
 )
 
-// Group-reaction recipients look the file up on the SENDER's drive alias: for a feed copy, the author's feed drive.
 @Serializable
 data class PeerReactionTarget(
     val odinId: OdinId,

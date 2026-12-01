@@ -160,10 +160,14 @@ class PostReactionService(
         return listReactors(post, null).filter { it.odinId == self }.map { it.emoji }.distinct()
     }
 
-    // Complete only for a post we host ourselves: the group-reactions endpoint is addressed at our own
-    // identity, so on a followed post it sees only the rows we sent. Callers must flag that as partial.
-    suspend fun listReactors(post: FeedPostItem, emoji: String? = null): List<EmojiReaction> =
-        reactorsFor(post.driveId, post.fileId, post.id, emoji)
+    suspend fun listReactors(post: FeedPostItem, emoji: String? = null): List<EmojiReaction> {
+        if (post.driveId != feedDrive) return reactorsFor(post.driveId, post.fileId, post.id, emoji)
+        return reactionProvider.listPeerReactions(peerTarget(post)).mapNotNull {
+            val glyph = decodeReactionEmoji(it.reactionContent) ?: return@mapNotNull null
+            if (emoji != null && glyph != emoji) return@mapNotNull null
+            EmojiReaction(messageId = post.id, odinId = it.odinId, created = UnixTimeUtc(it.created), emoji = glyph)
+        }
+    }
 
     suspend fun listReactors(comment: PostCommentItem, emoji: String? = null): List<EmojiReaction> =
         reactorsFor(comment.driveId, comment.fileId, comment.id, emoji)
@@ -259,7 +263,6 @@ class PostOwnReactionResolver(private val reactions: PostReactionService) {
 
     // [post] must be the RAW timeline item, not one already overlaid by [withOwnReactions] — the pinned
     // snapshot has to match what [needsResolve] compares against or the next emission undoes the flip.
-    /** Returns whether [emoji] is now shown as ours. */
     fun applyLocalToggle(post: FeedPostItem, emoji: String): Boolean {
         val current = _ownReactions.value[post.fileId].orEmpty()
         val reacted = emoji !in current

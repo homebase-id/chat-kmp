@@ -133,6 +133,20 @@ class PostReactionFeedReferenceToggleTest {
     }
 
     @Test
+    fun listReactors_onAFollowedPost_readsTheOriginalsRoster() = runFeedTest {
+        val post = feedReferencePost()
+        val roster = """{"reactions":[{"odinId":"sam.example.com","reactionContent":"{\"emoji\":\"❤️\"}","created":1}]}"""
+
+        val reactors = service(body = roster).listReactors(post)
+
+        assertEquals(listOf(OdinId("sam.example.com") to "❤️"), reactors.map { it.odinId to it.emoji })
+        assertEquals(
+            listOf("/api/v2/peer/frodo.example.com/drives/${FeedProtocol.PublicChannelDriveAlias}/files/by-gtid/${post.globalTransitId}/reactions/list"),
+            requested,
+        )
+    }
+
+    @Test
     fun toggleReaction_stillDeclines_whenAnOwnPostIsMissingLocally() = runFeedTest {
         val orphan = feedReferencePost().copy(id = Uuid.random(), driveId = FeedProtocol.PublicChannelDriveAlias)
 
