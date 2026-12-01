@@ -88,6 +88,7 @@ class PostDetailViewModel(
     // A followed post's comments live on the author's drive, so no local row carries our reaction to them.
     private val _commentOwnReactions = MutableStateFlow<Map<Uuid, List<String>>>(emptyMap())
     private val commentOwnRequested = mutableSetOf<Uuid>()
+    private val commentTapReads = mutableSetOf<Uuid>()
 
     private val _events = MutableSharedFlow<PostDetailEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PostDetailEvent> = _events.asSharedFlow()
@@ -317,10 +318,18 @@ class PostDetailViewModel(
     fun toggleCommentReaction(comment: PostCommentItem, emoji: String) {
         val post = uiState.value.post ?: return
         val followed = reactionService.isFollowedPost(post)
+        // Unresolved, a tap would flip from an empty list and always add; the cached preview may predate our reaction.
+        val unresolved = followed && comment.id !in _commentOwnReactions.value
+        // A repeat tap while that read is in flight is the user waiting, not a second toggle.
+        if (unresolved && !commentTapReads.add(comment.id)) return
         viewModelScope.launch {
-            // Unresolved, a tap would flip from an empty list and always add; the cached preview may predate our reaction.
-            if (followed && comment.id !in _commentOwnReactions.value) {
+            if (unresolved) {
                 readCommentOwnReactions(post, comment)
+                commentTapReads -= comment.id
+                if (comment.id !in _commentOwnReactions.value) {
+                    _events.tryEmit(PostDetailEvent.ShowSnackbar(null))
+                    return@launch
+                }
             }
             val reacted = if (followed) flipCommentOwnReaction(comment, emoji) else emoji !in comment.ownReactions
             try {
