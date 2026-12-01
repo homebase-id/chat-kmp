@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -52,6 +53,9 @@ import kotlin.uuid.Uuid
 
 private const val TAG = "PostDetailViewModel"
 private const val CommentOwnReadLimit = 30
+
+// The root's gtid is read when Reply is tapped, with the root on screen: by send time a reload may have dropped it.
+private data class ReplyTarget(val comment: PostCommentItem, val rootGlobalTransitId: Uuid?)
 
 // Sourced from the live timeline, not a DB re-query, so an edit replaying from another device re-renders for free.
 class PostDetailViewModel(
@@ -72,9 +76,7 @@ class PostDetailViewModel(
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)
     private val _selfName = MutableStateFlow<String?>(null)
     private val authorNames = FeedAuthorNames(viewModelScope, contactInfo)
-    private val _replyingTo = MutableStateFlow<PostCommentItem?>(null)
-    // Read when Reply is tapped, with the root on screen: by send time a reload may have dropped it from the list.
-    private var replyRootGlobalTransitId: Uuid? = null
+    private val _replyTarget = MutableStateFlow<ReplyTarget?>(null)
 
     // Our own posts only: the group-reactions endpoint targets our own identity, so on a followed
     // post it reads our feed-drive copy and undercounts. Someone else's post trusts the header.
@@ -201,10 +203,10 @@ class PostDetailViewModel(
     val uiState: StateFlow<PostDetailUiState> = combine(
         _post.onEach { _timelineEmitted.value = true },
         _comments,
-        _replyingTo,
+        _replyTarget,
         _detailAux,
         combine(_timelineEmitted, _storedLookupDone, Boolean::and),
-    ) { postRaw, comments, replyingTo, aux, lookedUp ->
+    ) { postRaw, comments, replyTarget, aux, lookedUp ->
         // Live tallies are trustworthy on OUR OWN post only — see [_liveReactionSummary]. A feed
         // reference's header preview is kept accurate by the author's distribution, so it wins elsewhere.
         val useLiveReactions = postRaw != null && postRaw.isAuthoredBy(aux.self)
@@ -219,7 +221,7 @@ class PostDetailViewModel(
             comments = comments.orEmpty(),
             isLoadingComments = comments == null,
             isLoading = !lookedUp && post == null,
-            replyingTo = replyingTo,
+            replyingTo = replyTarget?.comment,
             selfOdinId = aux.self,
             displayNames = aux.displayNames,
             reactorsSheet = aux.reactors.list,
@@ -238,33 +240,31 @@ class PostDetailViewModel(
     fun postComment(text: String, attachment: AttachmentInput?) {
         val body = text.trim()
         if (body.isEmpty() && attachment == null) return
-        val replyTo = _replyingTo.value
-        val rootGlobalTransitId = replyRootGlobalTransitId
+        // Taken now, not when the upload returns, so a Reply tapped meanwhile keeps its own target.
+        val target = _replyTarget.getAndUpdate { null }
         viewModelScope.launch {
             try {
                 commentsService.postComment(
                     postId = findPost(timelineService.timeline.value)?.id ?: postId,
                     body = body,
                     attachment = attachment,
-                    replyToCommentId = replyTo?.threadRootId,
-                    replyToGlobalTransitId = rootGlobalTransitId,
+                    replyToCommentId = target?.comment?.threadRootId,
+                    replyToGlobalTransitId = target?.rootGlobalTransitId,
                 )
-                // Only this send's target: Reply may have aimed the composer elsewhere while it uploaded.
-                _replyingTo.compareAndSet(replyTo, null)
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "postComment failed: ${e.message}" }
+                _replyTarget.compareAndSet(null, target)
                 _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
             }
         }
     }
 
     fun startReply(comment: PostCommentItem) {
-        replyRootGlobalTransitId = comment.threadRootIn(uiState.value.comments)?.globalTransitId
-        _replyingTo.value = comment
+        _replyTarget.value = ReplyTarget(comment, comment.threadRootIn(uiState.value.comments)?.globalTransitId)
     }
 
     fun cancelReply() {
-        _replyingTo.value = null
+        _replyTarget.value = null
     }
 
     fun editComment(comment: PostCommentItem, newBody: String) {
@@ -293,8 +293,8 @@ class PostDetailViewModel(
         viewModelScope.launch {
             try {
                 commentsService.removeComment(comment.id)
-                if (_replyingTo.value?.let { it.id == comment.id || it.threadRootId == comment.id } == true) {
-                    _replyingTo.value = null
+                _replyTarget.update { target ->
+                    target?.takeUnless { it.comment.id == comment.id || it.comment.threadRootId == comment.id }
                 }
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "deleteComment failed: ${e.message}" }

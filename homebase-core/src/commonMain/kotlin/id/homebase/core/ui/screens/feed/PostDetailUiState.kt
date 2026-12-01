@@ -28,5 +28,5 @@ data class PostDetailUiState(
 ) {
     // Answering a top-level comment needs no mention: the thread already says who it answers.
     val replyMention: OdinId?
-        get() = replyingTo?.takeIf { it.replyToId != null }?.authorOdinId?.takeIf { it != selfOdinId }
+        get() = replyingTo?.takeIf { it.replyToId != null }?.authorOdinId?.takeIf { selfOdinId != null && it != selfOdinId }
 }
