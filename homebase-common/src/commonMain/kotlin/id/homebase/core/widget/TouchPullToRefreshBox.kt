@@ -17,11 +17,12 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 
 /**
- * The app's only pull-to-refresh: M3's PullToRefreshBox, except a mouse wheel never pulls it.
- * M3 settles the indicator only on a fling, which a wheel scroll never sends, so a wheel pull stays stuck shown.
+ * The app's only pull-to-refresh: M3's PullToRefreshBox, except only a touch drag or a trackpad pan pulls it.
+ * M3 settles the indicator only on a fling, which a mouse wheel or a PageUp never sends, so their pull would stick.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -32,22 +33,25 @@ fun TouchPullToRefreshBox(
     state: PullToRefreshState = rememberPullToRefreshState(),
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val wheelGuard = remember { WheelOverscrollGuard() }
+    val guard = remember { NonTouchPullGuard() }
     Box(
         modifier
-            .pointerInput(wheelGuard) {
+            .pointerInput(guard) {
                 awaitPointerEventScope {
                     while (true) {
-                        when (awaitPointerEvent(PointerEventPass.Initial).type) {
-                            PointerEventType.Scroll -> wheelGuard.wheelScrolling = true
-                            PointerEventType.Press, PointerEventType.PanStart -> wheelGuard.wheelScrolling = false
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        when (event.type) {
+                            PointerEventType.PanStart -> guard.pullAllowed = true
+                            PointerEventType.PanEnd, PointerEventType.Scroll -> guard.pullAllowed = false
+                            PointerEventType.Press, PointerEventType.Release ->
+                                guard.pullAllowed = event.changes.any { it.pressed && it.type != PointerType.Mouse }
                         }
                     }
                 }
             }
             .pullToRefresh(isRefreshing = isRefreshing, state = state, onRefresh = onRefresh)
             // Inside pullToRefresh, so it sees the list's leftover scroll first.
-            .nestedScroll(wheelGuard),
+            .nestedScroll(guard),
     ) {
         content()
         PullToRefreshDefaults.Indicator(
@@ -58,9 +62,9 @@ fun TouchPullToRefreshBox(
     }
 }
 
-private class WheelOverscrollGuard : NestedScrollConnection {
-    var wheelScrolling = false
+private class NonTouchPullGuard : NestedScrollConnection {
+    var pullAllowed = false
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (wheelScrolling && available.y > 0f) Offset(0f, available.y) else Offset.Zero
+        if (!pullAllowed && available.y > 0f) Offset(0f, available.y) else Offset.Zero
 }

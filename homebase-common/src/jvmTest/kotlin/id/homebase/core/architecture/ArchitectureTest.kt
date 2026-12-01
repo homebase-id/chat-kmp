@@ -288,8 +288,8 @@ class ArchitectureTest {
     @Test
     fun `Pull-to-refresh goes through TouchPullToRefreshBox`() {
         productionFilesExcept(setOf("TouchPullToRefreshBox")).assertFalse(
-            additionalMessage = "M3's pull-to-refresh sticks half-shown after a mouse wheel scroll. Use TouchPullToRefreshBox."
-        ) { it.text.contains(Regex("""import androidx\.compose\.material3\.pulltorefresh\.(PullToRefreshBox|pullToRefresh)\b""")) }
+            additionalMessage = "M3's pull-to-refresh sticks half-shown after a mouse wheel or PageUp scroll. Use TouchPullToRefreshBox."
+        ) { it.text.contains(Regex("""androidx\.compose\.material3\.pulltorefresh\.(\*|PullToRefreshBox\b|pullToRefresh\b)""")) }
     }
 
     @Test
