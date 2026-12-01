@@ -6,26 +6,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,24 +49,28 @@ import id.homebase.resources.photobase_comments_empty
 import id.homebase.resources.photobase_comments_hint
 import id.homebase.resources.photobase_comments_more
 import id.homebase.resources.photobase_comments_title
+import id.homebase.resources.photobase_comments_earlier
 import id.homebase.resources.save
 import id.homebase.resources.send
 import id.homebase.resources.you
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** The photo's reactions and comments, and a field to add one. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The photo's reactions and comments, and a field to add one: a section of its Info sheet. It starts on the newest few
+ * and shows more of the earlier ones a few at a time, so a long thread doesn't bury the photo's details.
+ */
 @Composable
-internal fun PhotoCommentsSheet(
+internal fun PhotoComments(
     photoId: Uuid,
     comments: Flow<List<PhotoComment>>,
     photoReactions: Flow<PhotoReactions>,
     commentReactionsOf: (PhotoComment) -> Flow<PhotoReactions>,
     onAction: (PhotoGalleryUiAction) -> Unit,
-    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val shown by comments.collectAsStateWithLifecycle(null)
     // The reaction for the comment or photo whose emoji menu is open.
@@ -77,72 +78,82 @@ internal fun PhotoCommentsSheet(
     var pickingAll by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<PhotoComment?>(null) }
     var draft by remember { mutableStateOf("") }
+    var showing by remember(photoId) { mutableIntStateOf(FIRST_SHOWN) }
     val react = { reaction: (String) -> PhotoGalleryUiAction, emoji: String ->
         onAction(reaction(emoji))
         reactingTo = null
         pickingAll = false
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), sheetMaxWidth = 640.dp) {
-        Column(Modifier.fillMaxWidth().imePadding()) {
-            Text(
-                stringResource(MR.string.photobase_comments_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            Reactions(
-                photoReactions,
-                onReact = { reactingTo = { emoji -> PhotoGalleryUiAction.ToggleReaction(photoId, emoji) }; pickingAll = false },
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
-            reactingTo?.let { target ->
-                if (pickingAll) {
-                    Box(Modifier.heightIn(max = 320.dp)) { EmojiSelection(onEmojiSelected = { react(target, it) }) }
-                } else {
-                    ReactionMenu(onSelect = { react(target, it) }, onShowAllEmojis = { pickingAll = true }, modifier = Modifier.padding(8.dp))
-                }
+    Column(modifier.fillMaxWidth()) {
+        Reactions(
+            photoReactions,
+            onReact = { reactingTo = { emoji -> PhotoGalleryUiAction.ToggleReaction(photoId, emoji) }; pickingAll = false },
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        reactingTo?.let { target ->
+            if (pickingAll) {
+                Box(Modifier.heightIn(max = 320.dp)) { EmojiSelection(onEmojiSelected = { react(target, it) }) }
+            } else {
+                ReactionMenu(onSelect = { react(target, it) }, onShowAllEmojis = { pickingAll = true }, modifier = Modifier.padding(8.dp))
             }
-            val list = shown
-            when {
-                list == null -> Unit
-                list.isEmpty() -> Text(
-                    stringResource(MR.string.photobase_comments_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
-                )
-                else -> LazyColumn(Modifier.weight(1f, fill = false)) {
-                    items(list, key = { it.id.toString() }) { comment ->
-                        CommentRow(
-                            comment,
-                            remember(comment) { commentReactionsOf(comment) },
-                            // A comment takes reactions once the server has it.
-                            onReact = { reactingTo = { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) }; pickingAll = false }
-                                .takeIf { comment.fileId != null },
-                            onEdit = { editing = comment; draft = comment.body }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
-                            onDelete = { onAction(PhotoGalleryUiAction.DeleteComment(comment.id)) }.takeIf { comment.senderOdinId == null },
-                        )
-                    }
-                }
-            }
-            CommentField(
-                draft = draft,
-                onDraft = { draft = it },
-                editing = editing != null,
-                onCancelEdit = { editing = null; draft = "" },
-                onSend = {
-                    val body = draft.trim()
-                    if (body.isNotEmpty()) {
-                        val edited = editing
-                        val tag = edited?.versionTag
-                        onAction(if (edited != null && tag != null) PhotoGalleryUiAction.EditComment(edited.id, tag, body) else PhotoGalleryUiAction.PostComment(photoId, body))
-                        editing = null
-                        draft = ""
-                    }
-                },
-            )
         }
+        Text(
+            stringResource(MR.string.photobase_comments_title),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
+        )
+        val list = shown
+        when {
+            list == null -> Unit
+            list.isEmpty() -> Text(
+                stringResource(MR.string.photobase_comments_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            else -> {
+                val row: @Composable (PhotoComment) -> Unit = { comment ->
+                    CommentRow(
+                        comment,
+                        remember(comment) { commentReactionsOf(comment) },
+                        // A comment takes reactions once the server has it.
+                        onReact = { reactingTo = { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) }; pickingAll = false }
+                            .takeIf { comment.fileId != null },
+                        onEdit = { editing = comment; draft = comment.body }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
+                        onDelete = { onAction(PhotoGalleryUiAction.DeleteComment(comment.id)) }.takeIf { comment.senderOdinId == null },
+                    )
+                }
+                // The earlier ones come in above, where they belong in the thread.
+                val earlier = (list.size - showing).coerceAtMost(SHOWN_MORE)
+                if (earlier > 0) {
+                    TextButton(onClick = { showing += SHOWN_MORE }, modifier = Modifier.padding(horizontal = 12.dp)) {
+                        Text(pluralStringResource(MR.plurals.photobase_comments_earlier, earlier, earlier))
+                    }
+                }
+                list.takeLast(showing).forEach { comment -> key(comment.id) { row(comment) } }
+            }
+        }
+        CommentField(
+            draft = draft,
+            onDraft = { draft = it },
+            editing = editing != null,
+            onCancelEdit = { editing = null; draft = "" },
+            onSend = {
+                val body = draft.trim()
+                if (body.isNotEmpty()) {
+                    val edited = editing
+                    val tag = edited?.versionTag
+                    onAction(if (edited != null && tag != null) PhotoGalleryUiAction.EditComment(edited.id, tag, body) else PhotoGalleryUiAction.PostComment(photoId, body))
+                    editing = null
+                    draft = ""
+                }
+            },
+        )
     }
 }
+
+private const val FIRST_SHOWN = 3
+private const val SHOWN_MORE = 5
 
 @Composable
 private fun Reactions(of: Flow<PhotoReactions>, onReact: (() -> Unit)?, modifier: Modifier = Modifier) {
@@ -164,7 +175,7 @@ private fun CommentRow(
     onDelete: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
+    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val who = comment.senderOdinId?.domainName ?: stringResource(MR.string.you)
             val byline = stringResource(MR.string.photobase_comments_byline, who, formatMomentDate(Instant.fromEpochMilliseconds(comment.userDateMs)))
@@ -188,7 +199,7 @@ private fun CommentRow(
 
 @Composable
 private fun CommentField(draft: String, onDraft: (String) -> Unit, editing: Boolean, onCancelEdit: () -> Unit, onSend: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (editing) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

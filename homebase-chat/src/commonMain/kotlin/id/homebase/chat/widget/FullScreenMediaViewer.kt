@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -114,8 +113,6 @@ fun FullScreenMediaViewer(
     onNavigateToMessage: (() -> Unit)? = null,
     extraActions: @Composable () -> Unit = {},
     menuItems: List<ViewerMenuItem> = emptyList(),
-    // Leads the bottom band, shown and hidden with it.
-    bottomActions: @Composable RowScope.() -> Unit = {},
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     // A host paging several viewers shares one, so hidden chrome stays hidden across a swipe.
@@ -358,7 +355,6 @@ fun FullScreenMediaViewer(
                     .navigationBarsPadding()
                     .padding(16.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, content = bottomActions)
                 if (data.content.isNotBlank()) {
                     ChatMarkdown(
                         content = data.content,

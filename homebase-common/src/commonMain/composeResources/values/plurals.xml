@@ -140,6 +140,10 @@
         <item quantity="one">Moved %1$d to the bin.</item>
         <item quantity="other">Moved %1$d to the bin.</item>
     </plurals>
+    <plurals name="photobase_comments_earlier">
+        <item quantity="one">Show %1$d earlier comment</item>
+        <item quantity="other">Show %1$d earlier comments</item>
+    </plurals>
     <plurals name="photobase_library_count">
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
