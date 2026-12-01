@@ -29,10 +29,9 @@ class FeedAuthorNames(
     fun resolveAuthorsOf(posts: List<FeedPostItem>) {
         posts.forEach { post ->
             // Embed and preview-comment authors are unvalidated wire data, and OdinId() throws on a non-domain.
-            val embedded = listOf(post.embeddedPost?.authorOdinId)
-            val commenters = post.reactionPreview?.comments.orEmpty().map { it.odinId }
-            listOfNotNull(post.authorOdinId).forEach(::resolve)
-            (embedded + commenters).forEach(::resolveWire)
+            post.authorOdinId?.let(::resolve)
+            resolveWire(post.embeddedPost?.authorOdinId)
+            post.reactionPreview?.comments.orEmpty().forEach { resolveWire(it.odinId) }
         }
     }
 
