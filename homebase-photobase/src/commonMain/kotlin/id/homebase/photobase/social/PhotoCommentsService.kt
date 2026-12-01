@@ -45,6 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -102,17 +103,33 @@ class PhotoCommentsService(
     private val serverCopies = mutableMapOf<Uuid, Pair<Uuid, HomebaseFile>>()
     // Deleted here, and dropped from what the server returns until its delete lands.
     private val deleted = mutableSetOf<Uuid>()
-    // Our edits, by comment, with the versionTag each changed: shown until the server's copy moves past it.
-    private val edits = mutableMapOf<Uuid, Pair<String, Uuid>>()
+    // Our edits, by comment.
+    private val edits = mutableMapOf<Uuid, String>()
     // Whose comments the above hold: a sign-in as someone else starts them afresh.
     private var heldFor: Uuid? = null
 
-    /** The photo's comments, oldest first, read again on our own changes and on a sync of them. */
+    /**
+     * The photo's comments, oldest first, read again on our own changes, on a sync of them, and when a send of one of
+     * them ends: the server has it then, or never will.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun commentsOf(photoId: Uuid): Flow<List<PhotoComment>> = merge(
-        eventBus.rereadOn(drive, { it.isCommentOn(photoId) }) { },
-        changed.filter { it == photoId }.map { },
-    ).mapLatest { read(photoId) }
+    fun commentsOf(photoId: Uuid): Flow<List<PhotoComment>> {
+        // Only this photo's: the drive's photo uploads end in the same outbox.
+        val shown = MutableStateFlow<Set<Uuid>>(emptySet())
+        val sent = eventBus.events.filter { event ->
+            val (eventDrive, id) = when (event) {
+                is BackendEvent.OutboxEvent.ItemCompleted -> event.driveId to event.uniqueId
+                is BackendEvent.OutboxEvent.OutboxItemDropped -> event.driveId to event.uniqueId
+                else -> return@filter false
+            }
+            eventDrive == drive && id in shown.value
+        }
+        return merge(
+            eventBus.rereadOn(drive, { it.isCommentOn(photoId) }) { },
+            changed.filter { it == photoId }.map { },
+            sent.map { },
+        ).mapLatest { read(photoId).also { comments -> shown.value = comments.mapTo(HashSet()) { it.id } } }
+    }
 
     /** Reads the photo's comments again, after their reactions changed. */
     fun refresh(photoId: Uuid) {
@@ -143,15 +160,18 @@ class PhotoCommentsService(
         val comments = server.orEmpty().mapNotNull { it.toPhotoComment(photoId, self, onServer = true) }.associateBy { it.id }.toMutableMap()
         for (row in kept) {
             val mine = row.toPhotoComment(photoId, self) ?: continue
-            if (mine.id in comments) continue
+            // Ours as written here, while a send of it waits: the server has yet to hear of the change.
+            val sending = isSending(mine.id)
+            val theirs = comments[mine.id]
+            if (theirs != null && !sending) continue
             // Once the server had it (a versionTag), its absence there is a delete made elsewhere.
-            if (server != null && row.fileMetadata.versionTag != null) continue
-            comments[mine.id] = mine
+            if (theirs == null && server != null && row.fileMetadata.versionTag != null && !sending) continue
+            comments[mine.id] = mine.copy(fileId = theirs?.fileId, reactions = theirs?.reactions, versionTag = theirs?.versionTag ?: mine.versionTag)
         }
-        synchronized(edits) {
-            edits.entries.removeAll { (id, edit) -> comments[id]?.let { it.versionTag != edit.second } == true }
-            edits.forEach { (id, edit) -> comments[id]?.let { comments[id] = it.copy(body = edit.first) } }
-        }
+        // Edits of comments with no row here, shown while their send waits; one that landed or failed is done.
+        val waiting = synchronized(edits) { edits.toMap() }.filterKeys { isSending(it) }
+        synchronized(edits) { edits.keys.retainAll(waiting.keys) }
+        waiting.forEach { (id, body) -> comments[id]?.let { comments[id] = it.copy(body = body) } }
         return comments.values.filterNot { it.id in dropped }.sortedBy { it.userDateMs }.takeLast(MAX_COMMENTS)
     }
 
@@ -213,17 +233,23 @@ class PhotoCommentsService(
         changed.tryEmit(photoId)
     }
 
+    /** [versionTag] is the one shown; an earlier edit of ours that landed since has moved the server's on. */
     suspend fun edit(commentId: Uuid, versionTag: Uuid, body: String) {
-        val local = local(commentId)
+        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
+        forgetUnless(identityId)
+        val local = byUniqueId(identityId, commentId)
+        val known = synchronized(serverCopies) { serverCopies[commentId] }
+        val photoId = local?.fileMetadata?.appData?.groupId ?: known?.first ?: throw IllegalArgumentException("comment not found: $commentId")
+        // The server's tag as it is now: the one shown can predate our own last edit.
+        byUniqueId(identityId, photoId)?.let { serverComments(it) }?.forEach { file ->
+            file.fileMetadata.appData.uniqueId?.let { synchronized(serverCopies) { serverCopies[it] = photoId to file } }
+        }
         val server = synchronized(serverCopies) { serverCopies[commentId] }
-        val (photoId, existing) = local?.let { row -> (row.fileMetadata.appData.groupId ?: error("comment $commentId has no photo")) to row }
-            ?: server
-            ?: throw IllegalArgumentException("comment not found: $commentId")
-        val serverTag = server?.second?.fileMetadata?.versionTag
-        check(versionTag == existing.fileMetadata.versionTag || versionTag == serverTag) { "VersionTag mismatch" }
+        val existing = server?.second ?: local ?: throw IllegalArgumentException("comment not found: $commentId")
+        val currentTag = existing.fileMetadata.versionTag ?: versionTag
         val recipients = audience.of(photoId)
         val userDate = existing.fileMetadata.appData.userDate ?: existing.fileMetadata.created.milliseconds
-        val metadata = metadata(commentId, photoId, body, userDate, recipients, versionTag, existing.fileMetadata.referencedFile)
+        val metadata = metadata(commentId, photoId, body, userDate, recipients, currentTag, existing.fileMetadata.referencedFile)
         val outcome = uploadService.updateFile(
             MediaUpdateSpec(
                 driveId = drive,
@@ -240,47 +266,51 @@ class PhotoCommentsService(
             scope = scope,
         )
         check(outcome is UploadOutcome.Enqueued) { "comment edit not queued: $outcome" }
-        synchronized(edits) { edits[commentId] = body to versionTag }
+        synchronized(edits) { edits[commentId] = body }
         changed.tryEmit(photoId)
     }
 
     suspend fun delete(commentId: Uuid) {
-        val local = local(commentId)
+        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
+        forgetUnless(identityId)
+        val local = byUniqueId(identityId, commentId)
         val server = synchronized(serverCopies) { serverCopies[commentId] }
         val photoId = local?.fileMetadata?.appData?.groupId ?: server?.first ?: return
         val recipients = audience.of(photoId).takeIf { it.isNotEmpty() }
         // A comment still waiting to go up never reaches the server; one going up now has no server id yet to delete.
         val cancel = outboxSync.cancelPending(drive, commentId)
         check(cancel !is CancelOutcome.InFlight || !cancel.isCreate) { "comment $commentId is still going up" }
-        if (cancel == CancelOutcome.CancelledCreate || (local != null && local.fileMetadata.versionTag == null)) {
+        // Never sent, or sent without word back (no versionTag) and not seen on the server since: it's only here.
+        if (cancel == CancelOutcome.CancelledCreate || (server == null && local != null && local.fileMetadata.versionTag == null)) {
             optimisticWriter.writeDeleteAlreadyQueued(drive, commentId)
             synchronized(deleted) { deleted += commentId }
             changed.tryEmit(photoId)
             return
         }
-        if (local != null) {
-            optimisticWriter.deleteFile(drive, commentId, recipients, fileSystemType = FileSystemType.Comment)
-        } else if (server != null) {
+        // By the server's own id when known: the row here may still hold the id it was made with.
+        if (server != null) {
             val request = DeleteLocalFilesByFileIdRequest(drive, listOf(server.second.fileId), recipients, fileSystemType = FileSystemType.Comment)
             check(outboxSync.tryEnqueue(request) is EnqueueResult.Enqueued) { "comment delete not queued: $commentId" }
+            if (local != null) optimisticWriter.writeDeleteAlreadyQueued(drive, commentId)
+        } else if (local != null) {
+            optimisticWriter.deleteFile(drive, commentId, recipients, fileSystemType = FileSystemType.Comment)
         }
         synchronized(deleted) { deleted += commentId }
         changed.tryEmit(photoId)
     }
 
-    private fun forgetUnless(identityId: Uuid) {
-        if (heldFor == identityId) return
-        synchronized(serverCopies) { serverCopies.clear() }
+    private fun forgetUnless(identityId: Uuid) = synchronized(serverCopies) {
+        if (heldFor == identityId) return@synchronized
+        serverCopies.clear()
         synchronized(deleted) { deleted.clear() }
         synchronized(edits) { edits.clear() }
         heldFor = identityId
     }
 
+    private suspend fun isSending(commentId: Uuid) = databaseManager.outbox.selectByDriveAndUnique(drive, commentId) != null
+
     private suspend fun byUniqueId(identityId: Uuid, uniqueId: Uuid): HomebaseFile? =
         databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, drive, uniqueId)
-
-    private suspend fun local(commentId: Uuid): HomebaseFile? =
-        byUniqueId(credentialsManager.requireActiveCredentials().getIdentityId(), commentId)
 
     private fun metadata(
         commentId: Uuid, photoId: Uuid, body: String, userDate: Long, recipients: List<OdinId>, versionTag: Uuid?,

@@ -74,34 +74,41 @@ internal fun PhotoComments(
     modifier: Modifier = Modifier,
 ) {
     val shown by comments.collectAsStateWithLifecycle(null)
-    // The reaction for the comment or photo whose emoji menu is open.
+    // The photo or comment whose emoji menu is open, by id, and the reaction it sends.
+    var reactingOn by remember { mutableStateOf<Uuid?>(null) }
     var reactingTo by remember { mutableStateOf<((String) -> PhotoGalleryUiAction)?>(null) }
     var pickingAll by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<PhotoComment?>(null) }
     var draft by remember { mutableStateOf("") }
     var showing by remember(photoId) { mutableIntStateOf(FIRST_SHOWN) }
-    val startReacting = { reaction: (String) -> PhotoGalleryUiAction ->
+    val startReacting = { on: Uuid, reaction: (String) -> PhotoGalleryUiAction ->
+        reactingOn = on
         reactingTo = reaction
         pickingAll = false
     }
     val react = { reaction: (String) -> PhotoGalleryUiAction, emoji: String ->
         onAction(reaction(emoji))
+        reactingOn = null
         reactingTo = null
         pickingAll = false
     }
-    Column(modifier.fillMaxWidth()) {
-        Reactions(
-            photoReactions,
-            onReact = { startReacting { emoji -> PhotoGalleryUiAction.ToggleReaction(photoId, emoji) } },
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-        reactingTo?.let { target ->
+    // Under what it reacts to, so it opens where the tap was, wherever the sheet is scrolled.
+    val picker: @Composable (Uuid) -> Unit = { on ->
+        reactingTo?.takeIf { reactingOn == on }?.let { target ->
             if (pickingAll) {
                 Box(Modifier.heightIn(max = 320.dp)) { EmojiSelection(onEmojiSelected = { react(target, it) }) }
             } else {
                 ReactionMenu(onSelect = { react(target, it) }, onShowAllEmojis = { pickingAll = true }, modifier = Modifier.padding(8.dp))
             }
         }
+    }
+    Column(modifier.fillMaxWidth()) {
+        Reactions(
+            photoReactions,
+            onReact = { startReacting(photoId) { emoji -> PhotoGalleryUiAction.ToggleReaction(photoId, emoji) } },
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        picker(photoId)
         Text(
             stringResource(MR.string.photobase_comments_title),
             style = MaterialTheme.typography.titleMedium,
@@ -138,11 +145,12 @@ internal fun PhotoComments(
                             comment,
                             remember(comment) { commentReactionsOf(comment) },
                             // A comment takes reactions once the server has it.
-                            onReact = { startReacting { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) } }
+                            onReact = { startReacting(comment.id) { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) } }
                                 .takeIf { comment.fileId != null },
                             onEdit = { editing = comment; draft = comment.body }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
                             onDelete = { onAction(PhotoGalleryUiAction.DeleteComment(comment.id)) }.takeIf { comment.senderOdinId == null },
                         )
+                        picker(comment.id)
                     }
                 }
             }

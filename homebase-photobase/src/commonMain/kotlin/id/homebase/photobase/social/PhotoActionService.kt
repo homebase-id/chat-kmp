@@ -105,9 +105,11 @@ class PhotoActionService(
 
     private suspend fun readOwn(fileId: Uuid): List<String> {
         val self = credentialsManager.getActiveCredentials()?.domain ?: return emptyList()
-        if (heldFor != self) {
-            ownOnComments.value = emptyMap()
-            heldFor = self
+        synchronized(this) {
+            if (heldFor != self) {
+                ownOnComments.value = emptyMap()
+                heldFor = self
+            }
         }
         return reactionProvider.listReactionsByIdentity(drive, fileId, self, FileSystemType.Comment).mapNotNull(::decodeReactionCode)
     }

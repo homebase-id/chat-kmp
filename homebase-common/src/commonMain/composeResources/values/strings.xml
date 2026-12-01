@@ -396,7 +396,7 @@
     <string name="permissions_missing_title">Missing Permissions</string>
     <string name="permissions_missing_body">The %1$s app is missing permissions. Without the necessary permissions the functionality of %1$s will be limited.</string>
     <string name="permissions_missing_reasons_body">%1$s needs more access:</string>
-    <string name="permissions_reason_photos">Photos: to comment on your photos</string>
+    <string name="permissions_reason_photos">Photos: to back up your photos and videos, and to comment and react on them</string>
     <string name="permissions_extend">Extend Permissions</string>
     <string name="permissions_install_title">Install %1$s</string>
     <string name="permissions_install_body">%1$s isn't installed yet. Install it first, then %2$s can ask for access to it.</string>
