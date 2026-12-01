@@ -48,6 +48,7 @@ import id.homebase.api.client.drives.files.HLS_PLAYLIST_CONTENT_TYPE
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.video.hls.HlsSegments
+import id.homebase.api.video.hls.readHls
 import id.homebase.api.video.VideoContent
 import id.homebase.api.video.VideoPlayerData
 import id.homebase.api.video.VideoPreloader
@@ -181,14 +182,7 @@ actual fun VideoPlayerSurface(
                         val segments = HlsSegments(content.originalPlaylist)
                         val server = startLocalHlsServer(dir, content.metadata.fileSize) { start, length ->
                             Logger.d(tag = "VideoHLS") { "hls chunk request: fileId=${data.fileId} key=${data.payloadKey} chunkStart=$start chunkLength=$length" }
-                            try {
-                                runBlocking {
-                                    segments.read(start, length) { videoAccess.getSegmentDecrypted(data.driveId, data.fileId, data.payloadKey, data.keyHeader, it.offset, it.length) }
-                                }
-                            } catch (e: Exception) {
-                                Logger.e(tag = "VideoHLS", throwable = e) { "segment read failed: fileId=${data.fileId} key=${data.payloadKey} chunkStart=$start chunkLength=$length" }
-                                null
-                            }
+                            runBlocking { videoAccess.readHls(segments, data.driveId, data.fileId, data.payloadKey, data.keyHeader, start, length) }
                         }
                         httpServer = server
                         progressJob.cancel()

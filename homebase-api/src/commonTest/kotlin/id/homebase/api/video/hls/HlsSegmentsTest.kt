@@ -24,36 +24,56 @@ class HlsSegmentsTest {
         #EXT-X-ENDLIST
     """.trimIndent()
     private val segments = HlsSegments(playlist)
-    private val read = mutableListOf<HlsSegments.Segment>()
-    private val first = HlsSegments.Segment(0, 48)
-    private val second = HlsSegments.Segment(48, 32)
+    private val read = mutableListOf<Long>()
+    private val first = 0L to 48L
+    private val second = 48L to 32L
 
-    private fun plain(segment: HlsSegments.Segment) = ByteArray((segment.length - 4).toInt()) { (segment.offset + it).toByte() }
+    private fun plain(segment: Pair<Long, Long>) = ByteArray((segment.second - 4).toInt()) { (segment.first + it).toByte() }
 
-    private suspend fun read(start: Long, length: Long?) = segments.read(start, length) { read += it; plain(it) }
+    private suspend fun read(start: Long, length: Long?) = segments.read(start, length) { read += it.offset; plain(it.offset to it.length) }
 
     @Test
     fun eachByteRangeIsASegmentAndOneWithoutAnOffsetFollowsTheOneBefore() {
-        assertEquals(listOf(first, second, HlsSegments.Segment(80, 32)), segments.all)
+        assertEquals(listOf(first, second, 80L to 32L), segments.all.map { it.offset to it.length })
+    }
+
+    @Test
+    fun everySegmentDecryptsUnderTheKeysIv() {
+        val iv = "000102030405060708090a0b0c0d0e0f"
+        val named = HlsSegments(playlist.replace("IV=0x00", "IV=0x$iv"))
+        named.all.forEach { assertContentEquals(iv.hexToByteArray(), it.iv) }
+    }
+
+    @Test
+    fun withoutAnIvASegmentDecryptsUnderItsMediaSequenceNumber() {
+        val unnamed = HlsSegments(playlist.replace(",IV=0x00", "").replace("#EXTM3U", "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:7"))
+        assertEquals(listOf(7, 8, 9), unnamed.all.map { it.iv.last().toInt() })
+        unnamed.all.forEach { segment -> assertEquals(15, segment.iv.count { it == 0.toByte() }) }
+    }
+
+    @Test
+    fun aMalformedByteRangeIsSkipped() {
+        val skipped = HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:x@48"))
+        assertEquals(listOf(first, 48L to 32L), skipped.all.map { it.offset to it.length })
     }
 
     @Test
     fun aWholeSegmentIsThatSegmentDecrypted() = runTest {
         assertContentEquals(plain(second), read(48, 32))
-        assertEquals(listOf(second), read)
+        assertEquals(listOf(second.first), read)
     }
 
     @Test
     fun aReadResumedInsideASegmentDecryptsItWholeAndStartsWhereItLeftOff() = runTest {
         assertContentEquals(plain(second).copyOfRange(10, 28), read(58, 22))
-        assertEquals(listOf(second), read)
+        assertEquals(listOf(second.first), read)
     }
 
     @Test
     fun aReadRunningPastItsSegmentGetsThatSegmentsEndOnly() = runTest {
         assertContentEquals(plain(first).copyOfRange(4, 44), read(4, null))
         assertContentEquals(plain(first), read(0, 112))
-        assertEquals(listOf(first, first), read)
+        assertEquals(listOf(0L, 0L), read)
     }
 
     @Test

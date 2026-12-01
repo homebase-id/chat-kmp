@@ -50,6 +50,7 @@ import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.video.VideoContent
 import id.homebase.api.video.VideoPrefetchDriveAccess
 import id.homebase.api.video.hls.HlsSegments
+import id.homebase.api.video.hls.readHls
 import id.homebase.api.video.VideoPreloader
 import id.homebase.api.video.resolveVideoContent
 import id.homebase.chat.conversationlist.FullScreenOverlay
@@ -63,6 +64,7 @@ import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.UUID
 import kotlin.uuid.Uuid
 
@@ -590,15 +592,14 @@ private class HomebaseVideoDataSource(
             val chunkStart = dataSpec.position
             val chunkLength = dataSpec.length.takeIf { it != C.LENGTH_UNSET.toLong() }
             Logger.d(tag = "VideoHLS") { "exo chunk request: fileId=$fileId key=$payloadKey chunkStart=$chunkStart chunkLength=$chunkLength path=$path" }
+            // Media3 cancels a load (a seek, a release) by interrupting this thread: a cancel, not a failure.
             val read = try {
-                runBlocking(Dispatchers.IO) {
-                    segments.read(chunkStart, chunkLength) { videoAccess.getSegmentDecrypted(driveId, fileId, payloadKey, keyHeader, it.offset, it.length) }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.e(tag = "VideoHLS", throwable = e) { "segment read failed: fileId=$fileId key=$payloadKey chunkStart=$chunkStart chunkLength=$chunkLength" }
-                null
+                runBlocking(Dispatchers.IO) { videoAccess.readHls(segments, driveId, fileId, payloadKey, keyHeader, chunkStart, chunkLength) }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
+            } catch (_: CancellationException) {
+                throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
             }
             read ?: throw IOException("Failed to fetch video chunk at position=$chunkStart")
         }

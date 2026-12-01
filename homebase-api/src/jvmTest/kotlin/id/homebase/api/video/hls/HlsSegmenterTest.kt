@@ -6,6 +6,7 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.client.payload.payloadReaderServing
 import id.homebase.api.common.OdinId
+import id.homebase.api.video.videoAccess
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.crypto.Blake3Hasher
@@ -105,9 +106,13 @@ class HlsSegmenterTest {
     fun aPlayerReadingEachSegmentGetsTheWholeStreamBack() = runTest {
         val segmented = assertNotNull(HlsSegmenter.segmentAndEncrypt(fileOps, fixture("moov_first.mp4"), keyHeader))
         val reader = payloadReaderServing(File(segmented.segmentsPath).readBytes(), File(cache, "reader").absolutePath)
-        val ranges = ranges(File(segmented.playlistPath).readText())
+        val segments = HlsSegments(File(segmented.playlistPath).readText())
         for (at in listOf(PayloadLocation.Own(Uuid.random(), Uuid.random()), PayloadLocation.Peer(PeerFileRef(OdinId("sam.dotyou.cloud"), Uuid.random()), Uuid.random()))) {
-            val ts = ranges.map { assertNotNull(reader.segment(at, "vid", keyHeader, it.offset.toLong(), it.length.toLong())) }.reduce(ByteArray::plus)
+            // The IV comes from the playlist, as a player reads it; the key from the payload's key header.
+            val video = reader.videoAccess(at)
+            val ts = segments.all.map {
+                assertNotNull(video.readHls(segments, Uuid.random(), Uuid.random(), "vid", KeyHeader(ByteArray(16), keyHeader.aesKey), it.offset, it.length))
+            }.reduce(ByteArray::plus)
             val packets = TsPackets(ts)
             assertEquals(420, packets.pesStarts(0x100), "video frames, $at")
             assertEquals(658, packets.pesStarts(0x101), "audio frames, $at")

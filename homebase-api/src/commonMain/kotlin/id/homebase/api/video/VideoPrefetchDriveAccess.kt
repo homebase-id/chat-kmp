@@ -31,9 +31,9 @@ interface VideoPrefetchDriveAccess {
     ): BytesResponse?
 
     /**
-     * One HLS segment by its playlist byte range, decrypted on its own as every uploader encrypts it: under [keyHeader]'s
-     * key and IV (the IV the playlist's `#EXT-X-KEY` names), with its own padding checked. A response not marked
-     * `payloadencrypted` is a segment stored in the clear. Null on 404.
+     * One HLS segment by its playlist byte range, decrypted on its own as it was encrypted: under [keyHeader]'s key and
+     * IV, which [id.homebase.api.video.hls.readHls] sets to the IV the playlist names, as AVPlayer reads it on iOS; its
+     * own padding is checked. A response not marked `payloadencrypted` is a segment stored in the clear. Null on 404.
      */
     suspend fun getSegmentDecrypted(
         driveId: Uuid,

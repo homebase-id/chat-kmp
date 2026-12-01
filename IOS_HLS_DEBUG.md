@@ -41,7 +41,7 @@ doc first, then walk the log against the **Triage Order** at the bottom.
 - HLS resource loader (`HomebaseResourceLoaderDelegate`):
   - For `.m3u8`: returns the stripped playlist bytes.
   - For `.ts`: reads `[chunkStart .. chunkStart+length)` of encrypted payload from
-    `PayloadReader.encryptedChunk`, AES-CBC-decrypts (PKCS7 strips 1–16 bytes),
+    `getPayloadBytesEncryptedChunk`, AES-CBC-decrypts (PKCS7 strips 1–16 bytes),
     then **zero-pads back up to `length`** so the Range response size matches
     AVPlayer's request. The trailing zeros sit past the last valid 188-byte TS
     packet.
