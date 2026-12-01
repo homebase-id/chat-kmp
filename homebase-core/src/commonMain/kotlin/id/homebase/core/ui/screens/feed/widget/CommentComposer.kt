@@ -87,7 +87,7 @@ fun CommentComposer(
     onCancelReply: () -> Unit = {},
     bottomPanel: KeyboardPanelState = rememberKeyboardPanelState(),
     keyboardHandledByHost: Boolean = false,
-    fieldFocusRequester: FocusRequester = remember { FocusRequester() },
+    focusRequests: Int = 0,
 ) {
     val fileOps: FileOperationsProvider = koinInject()
     val stickerStream: StickerStream = koinInject()
@@ -102,15 +102,20 @@ fun CommentComposer(
     var sending by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val fieldFocusRequester = remember { FocusRequester() }
+    // The frame wait covers the iOS first-responder race.
+    suspend fun focusField() {
+        withFrameNanos {}
+        fieldFocusRequester.requestFocus()
+        keyboard?.show()
+    }
 
-    // Keyed on the null-ness so a late display-name resolution doesn't re-fire it; the frame wait covers the
-    // iOS first-responder race.
+    // Keyed on the null-ness so a late display-name resolution doesn't re-fire it.
     LaunchedEffect(replyingToName != null) {
-        if (replyingToName != null) {
-            withFrameNanos {}
-            fieldFocusRequester.requestFocus()
-            keyboard?.show()
-        }
+        if (replyingToName != null) focusField()
+    }
+    LaunchedEffect(focusRequests) {
+        if (focusRequests > 0) focusField()
     }
 
     val stickers by stickerStream.stickers.collectAsStateWithLifecycle()
