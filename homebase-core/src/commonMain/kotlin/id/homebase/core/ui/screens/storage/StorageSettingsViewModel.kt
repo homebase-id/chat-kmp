@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.storage
 
+import id.homebase.core.feed.services.PeerCommentsDiskCache
 import id.homebase.api.client.storage.StorageQuota
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -41,6 +42,7 @@ class StorageSettingsViewModel(
     private val fileOperationsProvider: FileOperationsProvider,
     private val driveRegistry: DriveRegistry,
     private val storageQuota: StorageQuota,
+    private val peerComments: PeerCommentsDiskCache,
 ) : ViewModel() {
 
     private val fileSystem = systemFileSystem
@@ -204,6 +206,7 @@ class StorageSettingsViewModel(
                 .onFailure { Logger.w(tag = "StorageSettings", throwable = it) { "profile clearCaches failed" } }
             runCatching { driveFileProviderCached.clearCaches() }
                 .onFailure { Logger.w(tag = "StorageSettings", throwable = it) { "drive clearCaches failed" } }
+            peerComments.clear()
             runCatching { imageLoader.memoryCache?.clear() }
                 .onFailure { Logger.w(tag = "StorageSettings", throwable = it) { "coil memory clear failed" } }
             runCatching { homebaseImageLoader.clearMemoryCache() }

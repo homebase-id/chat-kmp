@@ -20,6 +20,7 @@ import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.OutboxUploader
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.chat.services.outbox.OptimisticWriterPort
+import id.homebase.core.feed.services.PeerCommentsDiskCache
 import id.homebase.core.settings.UserPreferences
 import id.homebase.upload.EMPTY_BUNDLE
 import id.homebase.upload.PayloadBundle
@@ -35,6 +36,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import okio.Path.Companion.toPath
+import okio.fakefilesystem.FakeFileSystem
 
 // A real in-memory OdinDatabase, so a real OutboxSync persists durable rows we can read back.
 class FeedTestEnv(
@@ -56,6 +59,7 @@ class FeedTestEnv(
 
     val eventBus = EventBus()
     val credentialsManager = CredentialsManager()
+    val peerCommentsDisk = PeerCommentsDiskCache("/comments".toPath(), FakeFileSystem())
     val scope: CoroutineScope = testScope.backgroundScope
 
     // homebase-common's InMemorySettings is internal to that module, so tests here carry their own.

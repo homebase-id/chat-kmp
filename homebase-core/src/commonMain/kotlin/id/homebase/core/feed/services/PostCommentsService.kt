@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.AccessControlList
+import id.homebase.api.client.drives.FileStateFilter
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.GlobalTransitIdFileIdentifier
 import id.homebase.api.client.drives.HomebaseFile
@@ -45,9 +46,12 @@ import id.homebase.upload.MediaUploadSpec
 import id.homebase.upload.UploadOutcome
 import id.homebase.upload.UploadService
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,12 +71,19 @@ class PostCommentsService(
     private val driveQueryProvider: DriveQueryProvider,
     private val scope: CoroutineScope,
     private val userPreferences: UserPreferences,
+    private val diskCache: PeerCommentsDiskCache,
+    timeSource: TimeSource = TimeSource.Monotonic,
 ) {
 
     companion object {
         private const val TAG = "PostCommentsService"
         private const val ColdLoadPageSize = 1000
         private const val MaxPendingComments = 200
+        // A small memory layer: a public post's thread is also on disk.
+        private const val MaxCachedThreads = 10
+        // Peer comments never reach us through sync, so a refetch is the only way to see new ones.
+        private val PeerCommentsFreshFor = 2.minutes
+        private val UnobservedThreadKeptFor = 30.minutes
     }
 
     // The FeedDrive and the channel drive share the same groupId index, so cold-loading the FeedDrive covers both.
@@ -80,14 +91,62 @@ class PostCommentsService(
     private val channelDrive = SystemDriveConstants.publicPostChannelDrive.alias
     private val sourceDrives = setOf(feedDrive, channelDrive)
 
-    private class PerPostState {
-        val byId = mutableMapOf<Uuid, PostCommentItem>()
+    private class PerPostState(val postId: Uuid) {
+        // Local: own drives, kept live by sync. Peer: the author's drive, replaced whole by each refetch.
+        val local = mutableMapOf<Uuid, PostCommentItem>()
+        var peer = mapOf<Uuid, PostCommentItem>()
+            private set
+        // A refetch can still carry a comment we deleted, until the author's server applies the delete.
+        private val deleted = mutableSetOf<Uuid>()
+
+        fun contains(id: Uuid) = id in local || id in peer
+
+        // The author's copy routes media and reactions; our file owns the text, the versionTag an edit checks
+        // and the threading (the author's server files a reply to its comment under the post). A reply whose
+        // parent is gone, e.g. deleted by the author, is not shown.
+        fun merged(): List<PostCommentItem> {
+            val all = peer + local.mapValues { (id, item) ->
+                peer[id]?.copy(
+                    body = item.body,
+                    versionTag = item.versionTag,
+                    replyToId = item.replyToId,
+                    userDateMs = item.userDateMs,
+                ) ?: item
+            }
+            return all.values.filter { it.replyToId == null || it.replyToId in all }
+        }
+
+        fun replacePeer(fetched: Map<Uuid, PostCommentItem>) {
+            peer = fetched - deleted
+        }
+
+        // Sync keeps local entries current, so a database read never replaces one or revives a deleted one.
+        fun putLocal(item: PostCommentItem) {
+            if (item.id !in deleted) local.getOrPut(item.id) { item }
+        }
+
+        fun markDeleted(id: Uuid) {
+            deleted += id
+        }
+
+        fun remove(id: Uuid): Boolean {
+            deleted += id
+            val inPeer = id in peer
+            if (inPeer) peer -= id
+            return local.remove(id) != null || inPeer
+        }
         // Null until the cold load finishes, so "no comments yet" is never shown for a thread still loading.
         val flow = MutableStateFlow<List<PostCommentItem>?>(null)
     }
 
     private val lock = SynchronizedObject()
-    private val perPost = mutableMapOf<Uuid, PerPostState>()
+    private val perPost = CommentThreadCache<PerPostState>(
+        timeSource = timeSource,
+        maxEntries = MaxCachedThreads,
+        freshFor = PeerCommentsFreshFor,
+        keepFor = UnobservedThreadKeptFor,
+        isObserved = { it.flow.subscriptionCount.value > 0 },
+    )
     // Replies whose parent comment hasn't been observed yet, keyed by the reply's groupId. Bounded: a groupId
     // naming a POST the user never opens has no drain at all, so unbounded this leaks a header per synced comment.
     private val pendingByGroupId = mutableMapOf<Uuid, MutableList<HomebaseFile>>()
@@ -96,20 +155,15 @@ class PostCommentsService(
 
     // Takes the whole post, not just its id: routing a peer cold-load needs its globalTransitId and channel.
     fun commentsFor(post: FeedPostItem): StateFlow<List<PostCommentItem>?> {
-        val (state, isFirstObserver) = stateFor(post.id)
-        if (isFirstObserver) {
-            scope.launch { coldLoad(post, state) }
-            ensureSubscription()
+        val isPeer = post.mediaSource().peer != null
+        val (state, load) = synchronized(lock) {
+            perPost.acquire(post.id, refreshable = isPeer) { PerPostState(post.id) }
         }
+        if (load == CommentThreadCache.Load.None) return state.flow.asStateFlow()
+        // A refresh reruns the local pass too: it retries one that failed, and only adds what sync missed.
+        scope.launch { loadThread(post, state) }
+        if (load == CommentThreadCache.Load.Cold) ensureSubscription()
         return state.flow.asStateFlow()
-    }
-
-    private fun stateFor(postId: Uuid): Pair<PerPostState, Boolean> = synchronized(lock) {
-        val existing = perPost[postId]
-        if (existing != null) return@synchronized existing to false
-        val fresh = PerPostState()
-        perPost[postId] = fresh
-        fresh to true
     }
 
     private fun ensureSubscription() {
@@ -120,7 +174,10 @@ class PostCommentsService(
         scope.launch {
             eventBus.events.collect { event ->
                 when (event) {
-                    is BackendEvent.SessionEnded -> reset()
+                    is BackendEvent.SessionEnded -> {
+                        reset()
+                        diskCache.clear()
+                    }
                     is BackendEvent.DataEvent.BatchReceived -> {
                         if (event.driveId !in sourceDrives) return@collect
                         processIncrementalBatch(event.batchData)
@@ -134,8 +191,7 @@ class PostCommentsService(
     // subscriptionStarted stays set — the collector is app-scoped and re-fills per post.
     fun reset() {
         synchronized(lock) {
-            perPost.values.forEach { it.flow.value = emptyList() }
-            perPost.clear()
+            perPost.clear().forEach { it.flow.value = emptyList() }
             pendingByGroupId.clear()
             pendingCount = 0
         }
@@ -153,18 +209,45 @@ class PostCommentsService(
         }
     }
 
-    private suspend fun coldLoad(post: FeedPostItem, state: PerPostState) {
-        val postId = post.id
+    private suspend fun loadThread(post: FeedPostItem, state: PerPostState) {
+        val diskGeneration = diskCache.generation
+        val localOk = loadLocalComments(post.id, state, startGroupIds = listOf(post.id))
+        // A followed post's thread lives on the AUTHOR's drive, so the local passes find nothing. The disk copy
+        // is shown at once and the network refreshes it.
+        val author = post.mediaSource().peer?.odinId
+        if (author != null && post.persistsComments && synchronized(lock) { state.peer.isEmpty() }) {
+            diskCache.read(post.id)?.let { files ->
+                val topLevelIds = synchronized(lock) {
+                    state.replacePeer(files.toPeerItems(post.id, author))
+                    state.peer.values.filter { it.replyToId == null }.map { it.id }
+                }
+                // Our replies to the author's comments: the author's copy files them under the post.
+                if (topLevelIds.isNotEmpty()) loadLocalComments(post.id, state, startGroupIds = topLevelIds)
+                emitSorted(state)
+            }
+        }
+        loadPeer(post, state, localOk, diskGeneration)
+    }
+
+    // An encrypted post's comments arrive decrypted, so they stay in memory.
+    private val FeedPostItem.persistsComments get() = !isEncrypted
+
+    private fun List<HomebaseFile>.toPeerItems(postId: Uuid, author: OdinId): Map<Uuid, PostCommentItem> =
+        filterNot { it.isSoftDeleted() }
+            .mapNotNull { it.toCommentItem(topLevelPostId = postId, driveOwnerOdinId = author) }
+            .associateBy { it.id }
+
+    // Returns false when the pass failed, so the thread is reloaded on its next open.
+    private suspend fun loadLocalComments(postId: Uuid, state: PerPostState, startGroupIds: List<Uuid>): Boolean {
         try {
-            val active = credentialsManager.getActiveCredentials() ?: return
-            val identityId = active.getIdentityId()
+            val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return false
 
             // Two passes: top-level (groupId == postId), then replies (groupId in the discovered comment ids).
             // NEVER call queryBatchAsync with an empty group set — QueryBatch drops an empty groupIdAnyOf and
             // returns every comment on the drive (cross-post leak).
             for (drive in sourceDrives) {
-                val seenGroupIds = mutableSetOf(postId)
-                var roundGroupIds = listOf(postId)
+                val seenGroupIds = startGroupIds.toMutableSet()
+                var roundGroupIds = startGroupIds
                 repeat(2) {
                     if (roundGroupIds.isEmpty()) return@repeat   // nothing to query this pass — skip
                     val result = QueryBatch(identityId).queryBatchAsync(
@@ -177,34 +260,60 @@ class PostCommentsService(
                         fileSystemType = 0,
                         filetypesAnyOf = listOf(FeedProtocol.CommentFileType),
                         groupIdAnyOf = roundGroupIds,
+                        // Deleted rows too: the author's server can still return them until the delete reaches it.
+                        fileState = FileStateFilter.All,
                     )
-                    val items = result.records
-                        .filterNot { it.isSoftDeleted() }
-                        .mapNotNull { it.toCommentItem(topLevelPostId = postId) }
+                    val (deletedRows, activeRows) = result.records.partition { it.isSoftDeleted() }
+                    val items = activeRows.mapNotNull { it.toCommentItem(topLevelPostId = postId) }
                     val newTopLevelIds = synchronized(lock) {
-                        items.forEach { state.byId[it.id] = it }
-                        state.byId.values.filter { it.replyToId == null }.map { it.id }
+                        deletedRows.forEach { row -> row.fileMetadata.appData.uniqueId?.let(state::markDeleted) }
+                        items.forEach { state.putLocal(it) }
+                        state.local.values.filter { it.replyToId == null }.map { it.id }
                     }
                     roundGroupIds = newTopLevelIds.filterNot { it in seenGroupIds }
                     seenGroupIds.addAll(newTopLevelIds)
                 }
             }
-            // A followed post's thread lives on the AUTHOR's drive, so the local passes above find nothing.
-            loadPeerComments(post, state)
+            return true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Cold-load failed for post=$postId: ${e.message}" }
+            return false
+        }
+    }
+
+    // On a refresh the UI keeps showing the cached thread while this runs; local comments are never removed.
+    private suspend fun loadPeer(post: FeedPostItem, state: PerPostState, localOk: Boolean, diskGeneration: Int) {
+        var loaded = false
+        try {
+            val peerOk = loadPeerComments(post, state, diskGeneration)
+            // Our own replies to the author's comments are grouped under those comments' ids.
+            val peerTopLevelIds = synchronized(lock) {
+                state.peer.values.filter { it.replyToId == null }.map { it.id }
+            }
+            val repliesOk = peerTopLevelIds.isEmpty() ||
+                loadLocalComments(post.id, state, startGroupIds = peerTopLevelIds)
+            loaded = localOk && peerOk && repliesOk
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(throwable = e, tag = TAG) { "Peer comment load failed for post=${post.id}: ${e.message}" }
         } finally {
+            synchronized(lock) { perPost.loaded(post.id, state, loaded) }
             emitSorted(state)
         }
     }
 
     // Brokered through our own server with the author as ownerOdinId. Comments are the Comment file system
-    // (fileType 801), selected by the X-ODIN-FILE-SYSTEM-TYPE header.
-    private suspend fun loadPeerComments(post: FeedPostItem, state: PerPostState) {
+    // (fileType 801), selected by the X-ODIN-FILE-SYSTEM-TYPE header. A failed query keeps what was cached.
+    private suspend fun loadPeerComments(post: FeedPostItem, state: PerPostState, diskGeneration: Int): Boolean {
         val source = post.mediaSource()
-        val (author, gtid) = source.peer ?: return
+        val (author, gtid) = source.peer ?: return true
         val channelDrive = source.driveId
 
+        val fetched = mutableMapOf<Uuid, PostCommentItem>()
+        val fetchedFiles = mutableListOf<HomebaseFile>()
         val seenGroupIds = mutableSetOf(gtid)
         var roundGroupIds = listOf(gtid)
         repeat(2) {
@@ -227,22 +336,28 @@ class PostCommentsService(
                     ownerOdinId = author,
                     fileSystemType = FileSystemType.Comment,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) {
                     "loadPeerComments: query failed post=${post.id} author=$author: ${e.message}"
                 }
-                return
+                return false
             }
-            val items = response.searchResults
-                .filterNot { it.isSoftDeleted() }
-                .mapNotNull { it.toCommentItem(topLevelPostId = post.id, driveOwnerOdinId = author) }
-            val newTopLevelIds = synchronized(lock) {
-                items.forEach { state.byId[it.id] = it }
-                state.byId.values.filter { it.replyToId == null }.map { it.id }
-            }
+            fetchedFiles += response.searchResults
+            fetched += response.searchResults.toPeerItems(post.id, author)
+            val newTopLevelIds = synchronized(lock) { fetched.values + state.local.values }
+                .filter { it.replyToId == null }
+                .map { it.id }
             roundGroupIds = newTopLevelIds.filterNot { it in seenGroupIds }
             seenGroupIds.addAll(newTopLevelIds)
         }
+        synchronized(lock) { state.replacePeer(fetched) }
+        if (post.persistsComments) {
+            val publicFiles = fetchedFiles.filterNot { it.serverFileIsEncrypted }.map { it.copy(keyHeader = KeyHeader.empty()) }
+            diskCache.write(post.id, minOf(post.createdMs, post.userDateMs), publicFiles, diskGeneration)
+        }
+        return true
     }
 
     private fun processIncrementalBatch(files: List<HomebaseFile>) {
@@ -257,10 +372,9 @@ class PostCommentsService(
             for (file in comments) {
                 val groupId = file.fileMetadata.appData.groupId ?: continue
                 val uniqueId = file.fileMetadata.appData.uniqueId ?: continue
-                val ownerPostId = perPost.keys.firstOrNull { it == groupId }
-                    ?: perPost.entries.firstOrNull { (_, s) -> s.byId.containsKey(groupId) }?.key
+                val state = perPost[groupId] ?: perPost.values.firstOrNull { it.contains(groupId) }
 
-                if (ownerPostId == null) {
+                if (state == null) {
                     // Owning post not observed yet. Buffer a reply so a later top-level insert can flush it;
                     // a comment whose groupId is an unobserved POST has no drain and just ages out of the cap.
                     if (!file.isSoftDeleted()) {
@@ -272,14 +386,14 @@ class PostCommentsService(
                     }
                     continue
                 }
-                val state = perPost[ownerPostId] ?: continue
+                val ownerPostId = state.postId
 
                 if (file.isSoftDeleted()) {
-                    if (state.byId.remove(uniqueId) != null) dirty.add(state)
+                    if (state.remove(uniqueId)) dirty.add(state)
                     continue
                 }
                 val item = file.toCommentItem(topLevelPostId = ownerPostId) ?: continue
-                state.byId[uniqueId] = item
+                state.local[uniqueId] = item
                 dirty.add(state)
 
                 if (item.replyToId == null) {
@@ -287,11 +401,11 @@ class PostCommentsService(
                     waiting?.forEach { reply ->
                         val replyId = reply.fileMetadata.appData.uniqueId ?: return@forEach
                         if (reply.isSoftDeleted()) {
-                            if (state.byId.remove(replyId) != null) dirty.add(state)
+                            if (state.remove(replyId)) dirty.add(state)
                         } else {
                             val replyItem = reply.toCommentItem(topLevelPostId = ownerPostId)
                                 ?: return@forEach
-                            state.byId[replyId] = replyItem
+                            state.local[replyId] = replyItem
                             dirty.add(state)
                         }
                     }
@@ -303,7 +417,7 @@ class PostCommentsService(
     }
 
     private fun emitSorted(state: PerPostState) {
-        val sorted = synchronized(lock) { state.byId.values.sortedBy { it.userDateMs } }
+        val sorted = synchronized(lock) { state.merged().sortedBy { it.userDateMs } }
         state.flow.value = sorted
     }
 

@@ -91,6 +91,7 @@ class PostCommentsMutationTest {
         driveQueryProvider = env.driveQueryProvider,
         scope = scope,
         userPreferences = env.userPreferences,
+        diskCache = env.peerCommentsDisk,
     )
 
     private fun keyHeader(fill: Byte = 1) =
