@@ -28,6 +28,9 @@ import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.drives.upload.validateForUpload
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
+import id.homebase.api.client.drives.files.reactions.PeerReactionTarget
+import id.homebase.api.client.drives.files.reactions.ReactionContent
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.client.drives.files.reactions.SetReactionsOutboxRequest
 import id.homebase.api.client.drives.files.reactions.ToggleReactionOutboxRequest
 import id.homebase.api.client.eventbus.BackendEvent
@@ -555,6 +558,8 @@ class DriveOutboxUploader(
                 "remove=${request.remove} add=${request.add} recipients=${request.recipients.size}"
         )
         lock.withLock {
+            // A feed-drive copy: the app asks no React there, and the reaction belongs on the original.
+            request.peer?.let { return@withLock setPeerReactions(row, it, request) }
             for (reaction in request.remove) {
                 try {
                     reactionProvider.deleteReaction(
@@ -594,6 +599,25 @@ class DriveOutboxUploader(
             }
         }
     }
+
+    // The peer answers a duplicate add with the same 400 as a missing file, so converge on what it already holds.
+    private suspend fun setPeerReactions(row: Uuid, peer: PeerReactionTarget, request: SetReactionsOutboxRequest) {
+        try {
+            val self = credentialsManager.requireActiveCredentials().domain
+            // By emoji, not raw JSON: another client may have written the same reaction in another JSON shape.
+            val held = reactionProvider.listPeerReactionsByIdentity(peer, self).groupBy(::reactionEmoji)
+            request.remove.flatMap { held[reactionEmoji(it)].orEmpty() }
+                .forEach { reactionProvider.deletePeerReaction(peer, it) }
+            request.add.filter { reactionEmoji(it) !in held }.forEach { reactionProvider.addPeerReaction(peer, it) }
+            Logger.i("$TAG setReactions: row=$row applied on ${peer.odinId}")
+        } catch (t: Throwable) {
+            Logger.e("$TAG setReactions: row=$row FAILED on ${peer.odinId}: ${t.message}")
+            throw t
+        }
+    }
+
+    private fun reactionEmoji(raw: String): String =
+        runCatching { OdinSystemSerializer.deserialize<ReactionContent>(raw).emoji }.getOrDefault(raw)
 
     private fun ClientException.isDuplicateReaction(): Boolean =
         status == 400 && message?.contains("duplicate reaction", ignoreCase = true) == true

@@ -274,10 +274,10 @@ class PostReactionSummaryTest {
 
         // The rejection must reach the caller: the like button flips optimistically and only
         // un-flips on a failure.
-        assertFailsWith<IllegalArgumentException> { service().toggleReaction(post, "") }
-        assertFailsWith<IllegalArgumentException> { service().toggleReaction(post, "   ") }
+        assertFailsWith<IllegalArgumentException> { service().toggleReaction(post, "", reacted = true) }
+        assertFailsWith<IllegalArgumentException> { service().toggleReaction(post, "   ", reacted = true) }
         assertFailsWith<IllegalArgumentException> {
-            service().toggleReaction(post, "way-too-long-for-a-glyph")
+            service().toggleReaction(post, "way-too-long-for-a-glyph", reacted = true)
         }
         advanceUntilIdle()
 
@@ -290,8 +290,8 @@ class PostReactionSummaryTest {
         val post = seedPost()
         advanceUntilIdle()
 
-        service().toggleReaction(post, "👨‍👩‍👧‍👦")
-        service().toggleReaction(post, "❤️")
+        service().toggleReaction(post, "👨‍👩‍👧‍👦", reacted = true)
+        service().toggleReaction(post, "❤️", reacted = true)
         advanceUntilIdle()
 
         val queued = drainAllRows()
@@ -310,7 +310,7 @@ class PostReactionSummaryTest {
 
         assertEquals(
             ToggleReactionResultType.None,
-            service().toggleReaction(phantom, "❤️").resultType,
+            service().toggleReaction(phantom, "❤️", reacted = true).resultType,
         )
         advanceUntilIdle()
 
@@ -333,7 +333,7 @@ class PostReactionSummaryTest {
             batches.clear()
 
             blockingDriver!!.failOutboxInserts = true
-            assertFailsWith<IllegalStateException> { service().toggleReaction(post, "❤️") }
+            assertFailsWith<IllegalStateException> { service().toggleReaction(post, "❤️", reacted = true) }
             advanceUntilIdle()
 
             assertEquals(0L, env.outboxCount(), "nothing may be queued when the insert fails")

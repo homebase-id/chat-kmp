@@ -2,12 +2,18 @@ package id.homebase.core.feed
 
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.DriveOutboxUploader
+import id.homebase.api.client.drives.files.DataSource
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
+import id.homebase.api.client.drives.files.reactions.PeerReactionTarget
+import id.homebase.api.client.drives.files.reactions.ReactionContent
+import id.homebase.api.client.drives.files.reactions.SetReactionsOutboxRequest
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.Outbox
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.feed.services.FeedPostItem
+import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostReactionService
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
@@ -21,12 +27,9 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
-// A followed identity's post lands on the feed drive with no uniqueId, so the optimistic write —
-// which resolves the row by uniqueId — misses; the send itself only needs (driveId, fileId).
+// A followed post is a copy on our feed drive; its reactions belong on the author's original.
 class PostReactionFeedReferenceToggleTest {
 
     private val feedDrive = feedLabeledDrive.drive.alias
@@ -49,9 +52,11 @@ class PostReactionFeedReferenceToggleTest {
         if (::env.isInitialized) runCatching { env.close() }
     }
 
-    private fun service() = PostReactionService(
+    private val requested = mutableListOf<String>()
+
+    private fun service(body: String = "") = PostReactionService(
         reactionProvider = DriveFileGroupReactionProvider(
-            HttpClient(MockEngine { respond("", HttpStatusCode.OK) }),
+            HttpClient(MockEngine { requested += it.url.encodedPath; respond(body, HttpStatusCode.OK) }),
             env.credentialsManager,
         ),
         optimisticWriter = env.optimisticWriter,
@@ -59,62 +64,101 @@ class PostReactionFeedReferenceToggleTest {
         credentialsManager = env.credentialsManager,
     )
 
+    // A group-reaction recipient looks the post up on OUR drive alias, its own feed drive, where the post isn't.
     @Test
-    fun toggleReaction_stillEnqueues_whenTheFeedReferenceHasNoLocalRowToWriteOptimistically() =
-        runFeedTest {
-            // No seeded row: nothing to resolve by uniqueId, exactly like a feed-drive reference.
-            val post = feedReferencePost()
+    fun toggleReaction_isSentToTheAuthorsChannelDrive_notAsAGroupReactionRecipient() = runFeedTest {
+        val post = feedReferencePost()
 
-            service().toggleReaction(post, "❤️")
-            advanceUntilIdle()
-
-            val toggleRow = drainAllRows()
-                .firstOrNull { it.uploadType == DriveOutboxUploader.ToggleReaction }
-            assertNotNull(
-                toggleRow,
-                "a reaction on a followed post must still be enqueued, not silently dropped",
-            )
-            val json = toggleRow.json.decodeToString()
-            assertTrue(json.contains("❤️"), "the queued reaction must carry the emoji; was: $json")
-            assertTrue(
-                json.contains(post.fileId.toString()),
-                "the queued reaction must target the post's own fileId; was: $json",
-            )
-            assertTrue(
-                json.contains(post.senderOdinId!!.domainName),
-                "the author must be a recipient so the reaction reaches their drive; was: $json",
-            )
-        }
-
-    // The server strips senderOdinId on a follower's copy, so the author can only come from
-    // originalAuthor — otherwise the reaction queues with an empty recipient list.
-    @Test
-    fun toggleReaction_recipientsSurvive_whenTheServerStrippedTheSenderOnOurCopy() = runFeedTest {
-        val post = feedReferencePost().copy(senderOdinId = null)
-
-        service().toggleReaction(post, "❤️")
+        service().toggleReaction(post, "❤️", reacted = true)
         advanceUntilIdle()
 
-        val toggleRow = drainAllRows()
-            .firstOrNull { it.uploadType == DriveOutboxUploader.ToggleReaction }
-        assertNotNull(toggleRow, "a reaction on a followed post must still be enqueued")
-        val json = toggleRow.json.decodeToString()
-        assertTrue(
-            json.contains(post.originalAuthor!!.domainName),
-            "the author must be a recipient even with senderOdinId stripped; was: $json",
+        val request = drainAllRows().single().decodeSetReactions()
+        assertEquals(
+            PeerReactionTarget(OdinId("frodo.example.com"), FeedProtocol.PublicChannelDriveAlias, post.globalTransitId!!),
+            request.peer,
+        )
+        assertEquals(emptyList(), request.recipients)
+        assertEquals(post.fileId, request.fileId)
+        assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.add)
+        assertEquals(emptyList(), request.remove)
+    }
+
+    @Test
+    fun toggleReaction_removesTheReaction_whenTheCallerNowShowsItOff() = runFeedTest {
+        service().toggleReaction(feedReferencePost(), "❤️", reacted = false)
+        advanceUntilIdle()
+
+        val request = drainAllRows().single().decodeSetReactions()
+        assertEquals(emptyList(), request.add)
+        assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.remove)
+    }
+
+    // The server strips senderOdinId on a follower's copy, so the author can only come from originalAuthor.
+    @Test
+    fun toggleReaction_findsTheAuthor_whenTheServerStrippedTheSenderOnOurCopy() = runFeedTest {
+        val post = feedReferencePost().copy(senderOdinId = null)
+
+        service().toggleReaction(post, "❤️", reacted = true)
+        advanceUntilIdle()
+
+        assertEquals(post.originalAuthor, drainAllRows().single().decodeSetReactions().peer?.odinId)
+    }
+
+    // On a collaborative channel the writer isn't the host; the copy's dataSource names the host.
+    @Test
+    fun toggleReaction_goesToTheHostTheCopyCameFrom() = runFeedTest {
+        val hostDrive = Uuid.random()
+        val post = feedReferencePost().copy(dataSource = DataSource("sam.example.com", hostDrive, payloadsAreRemote = true))
+
+        service().toggleReaction(post, "❤️", reacted = true)
+        advanceUntilIdle()
+
+        assertEquals(
+            PeerReactionTarget(OdinId("sam.example.com"), hostDrive, post.globalTransitId!!),
+            drainAllRows().single().decodeSetReactions().peer,
+        )
+    }
+
+    // Our feed copy never takes the reaction, so our own is read back from the original.
+    @Test
+    fun ownReactions_onAFollowedPost_areReadFromTheOriginal() = runFeedTest {
+        val post = feedReferencePost()
+        val held = """["{\"emoji\":\"❤️\"}"]"""
+
+        assertEquals(listOf("❤️"), service(body = held).ownReactions(post))
+        assertEquals(
+            listOf("/api/v2/peer/frodo.example.com/drives/${FeedProtocol.PublicChannelDriveAlias}/files/by-gtid/${post.globalTransitId}/reactions/listbyidentity"),
+            requested,
         )
     }
 
     @Test
-    fun toggleReaction_stillDeclines_whenAPostThatHasAUniqueIdIsMissingLocally() = runFeedTest {
-        // Own-drive shape: a uniqueId distinct from the globalTransitId. The optimistic write
-        // failing here means the row really is gone, so the guard must stay.
-        val orphan = feedReferencePost().copy(globalTransitId = Uuid.random())
+    fun listReactors_onAFollowedPost_readsTheOriginalsRoster() = runFeedTest {
+        val post = feedReferencePost()
+        val roster = """{"reactions":[{"odinId":"sam.example.com","reactionContent":"{\"emoji\":\"❤️\"}","created":1}]}"""
 
-        service().toggleReaction(orphan, "❤️")
+        val reactors = service(body = roster).listReactors(post)
+
+        assertEquals(listOf(OdinId("sam.example.com") to "❤️"), reactors.map { it.odinId to it.emoji })
+        assertEquals(
+            listOf("/api/v2/peer/frodo.example.com/drives/${FeedProtocol.PublicChannelDriveAlias}/files/by-gtid/${post.globalTransitId}/reactions/list"),
+            requested,
+        )
+    }
+
+    @Test
+    fun toggleReaction_stillDeclines_whenAnOwnPostIsMissingLocally() = runFeedTest {
+        val orphan = feedReferencePost().copy(id = Uuid.random(), driveId = FeedProtocol.PublicChannelDriveAlias)
+
+        service().toggleReaction(orphan, "❤️", reacted = true)
         advanceUntilIdle()
 
         assertEquals(0L, env.outboxCount())
+    }
+
+    private fun Outbox.decodeSetReactions(): SetReactionsOutboxRequest {
+        assertEquals(DriveOutboxUploader.SetReactions, uploadType)
+        return OdinSystemSerializer.deserialize(json.decodeToString())
     }
 
     private fun feedReferencePost() = Uuid.random().let { globalTransitId -> FeedPostItem(
@@ -127,7 +171,7 @@ class PostReactionFeedReferenceToggleTest {
         payloads = emptyList(),
         caption = "a followed post",
         type = PostType.Tweet,
-        channelId = feedDrive.toString(),
+        channelId = FeedProtocol.PublicChannelDriveAlias.toString(),
         slug = "a-followed-post",
         reactAccess = ReactAccess.All,
         embeddedPost = null,

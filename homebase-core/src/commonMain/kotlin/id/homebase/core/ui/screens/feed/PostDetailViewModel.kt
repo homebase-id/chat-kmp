@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -290,10 +291,10 @@ class PostDetailViewModel(
     // Local flip: the header tally only moves once the author redistributes, so nothing else would light this up.
     fun togglePostReaction(emoji: String) {
         val post = uiState.value.post ?: return
-        flipOwnReaction(emoji)
+        val reacted = emoji in flipOwnReaction(emoji).orEmpty()
         viewModelScope.launch {
             try {
-                reactionService.toggleReaction(post, emoji)
+                reactionService.toggleReaction(post, emoji, reacted)
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "togglePostReaction failed: ${e.message}" }
                 flipOwnReaction(emoji)
@@ -303,7 +304,7 @@ class PostDetailViewModel(
         }
     }
 
-    private fun flipOwnReaction(emoji: String) = _ownReactions.update { current ->
+    private fun flipOwnReaction(emoji: String) = _ownReactions.updateAndGet { current ->
         val held = current.orEmpty()
         if (emoji in held) held - emoji else held + emoji
     }

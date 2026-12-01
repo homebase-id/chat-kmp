@@ -33,6 +33,21 @@ data class DeleteGroupReactionRequest(
 )
 
 @Serializable
+data class PeerReactionRequest(val reaction: String)
+
+@Serializable
+data class PeerReactionsByIdentityRequest(val identity: OdinId)
+
+@Serializable
+data class PeerReactionsRequest(val cursor: Int? = null, val maxRecords: Int)
+
+@Serializable
+data class PeerReaction(val odinId: OdinId, val reactionContent: String, val created: Long)
+
+@Serializable
+data class PeerReactionsResponse(val reactions: List<PeerReaction> = emptyList(), val cursor: Int? = null)
+
+@Serializable
 data class GroupReactionItem(
     val reactionContent: String,
     val odinId: OdinId,
@@ -221,6 +236,45 @@ class DriveFileGroupReactionProvider(
 
         throwForFailure(response)
         return deserialize(response.body)
+    }
+
+    // -------------------- PEER (a file another identity hosts) --------------------
+
+    suspend fun addPeerReaction(target: PeerReactionTarget, reaction: String) =
+        postPeerReaction(target, "add", reaction)
+
+    suspend fun deletePeerReaction(target: PeerReactionTarget, reaction: String) =
+        postPeerReaction(target, "delete", reaction)
+
+    suspend fun listPeerReactions(target: PeerReactionTarget, maxRecords: Int = 100): List<PeerReaction> =
+        deserialize<PeerReactionsResponse>(
+            postPeer(target, "list", OdinSystemSerializer.serialize(PeerReactionsRequest(maxRecords = maxRecords)))
+        ).reactions
+
+    suspend fun listPeerReactionsByIdentity(target: PeerReactionTarget, identity: OdinId): List<String> =
+        deserialize(postPeer(target, "listbyidentity", OdinSystemSerializer.serialize(PeerReactionsByIdentityRequest(identity))))
+
+    private suspend fun postPeerReaction(target: PeerReactionTarget, action: String, reaction: String) {
+        require(reaction.isNotBlank())
+        postPeer(target, action, OdinSystemSerializer.serialize(PeerReactionRequest(reaction)))
+    }
+
+    private suspend fun postPeer(target: PeerReactionTarget, action: String, jsonBody: String): String {
+        ValidationUtil.requireValidUuid(target.driveId, "driveId")
+        ValidationUtil.requireValidUuid(target.globalTransitId, "globalTransitId")
+        val creds = requireCreds()
+        val endpoint = "/peer/${target.odinId.domainName}/drives/${target.driveId}" +
+            "/files/by-gtid/${target.globalTransitId}/reactions/$action"
+
+        val response = encryptedPostJson(
+            url = apiUrl(creds.domain, endpoint),
+            token = creds.accessToken,
+            jsonBody = jsonBody,
+            secret = creds.secret
+        )
+
+        throwForFailure(response)
+        return response.body
     }
 
     // -------------------- LIST BY IDENTITY --------------------
