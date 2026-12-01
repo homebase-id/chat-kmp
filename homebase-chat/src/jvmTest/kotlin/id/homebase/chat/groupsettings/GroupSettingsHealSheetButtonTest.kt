@@ -7,6 +7,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import id.homebase.api.common.OdinId
 import kotlin.test.Test
@@ -39,15 +41,23 @@ class GroupSettingsHealSheetButtonTest {
         assertTrue(shown >= minimum, "${shown}px of OK is shown, under ${minimum}px")
     }
 
+    private fun SkikoComposeUiTest.assertTheFirstAndLastRowsCanBeReached() {
+        onNodeWithText("peer1.example.com", substring = true).assertIsDisplayed()
+        onNodeWithText("peer30.example.com", substring = true).performScrollTo().assertIsDisplayed()
+        assertOkIsWholeAndShown()
+    }
+
     @Test
     fun aBigHealInAShortWindowLeavesOkWhole() = runSkikoComposeUiTest(size = Size(1024f, 420f)) {
         showBigHeal()
         assertOkIsWholeAndShown()
+        assertTheFirstAndLastRowsCanBeReached()
     }
 
     @Test
     fun aBigHealOnAPhoneLeavesOkWhole() = runSkikoComposeUiTest(size = Size(400f, 800f)) {
         showBigHeal()
         assertOkIsWholeAndShown()
+        assertTheFirstAndLastRowsCanBeReached()
     }
 }

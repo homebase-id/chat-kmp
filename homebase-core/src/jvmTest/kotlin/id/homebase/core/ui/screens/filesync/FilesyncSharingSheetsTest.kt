@@ -7,7 +7,11 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -127,15 +131,25 @@ class FilesyncSharingSheetsTest {
 
     private fun ComposeUiTest.assertTheGroupSaveButtonIsWholeAndShown() = assertButtonShownWhole(FILESYNC_GROUP_SAVE_TAG, "Save")
 
+    // Names sort as text, so member9 comes last.
+    private fun ComposeUiTest.assertTheFirstAndLastMembersCanBeReached() {
+        onNodeWithText("member1.example.com").assertIsDisplayed()
+        onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(hasText("member9.example.com"))
+        onNodeWithText("member9.example.com").performScrollTo().assertIsDisplayed()
+        assertTheGroupSaveButtonIsWholeAndShown()
+    }
+
     @Test
     fun aBigGroupInAShortWindowLeavesSaveWhole() = runDesktopComposeUiTest(1024, 420) {
         bigGroupMembersSheet()
         assertTheGroupSaveButtonIsWholeAndShown()
+        assertTheFirstAndLastMembersCanBeReached()
     }
 
     @Test
     fun aBigGroupOnAPhoneLeavesSaveWhole() = runDesktopComposeUiTest(360, 560) {
         bigGroupMembersSheet()
         assertTheGroupSaveButtonIsWholeAndShown()
+        assertTheFirstAndLastMembersCanBeReached()
     }
 }
