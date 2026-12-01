@@ -401,6 +401,7 @@ class FeedWideLayoutScreenshotTest {
             text.performMouseInput { rightClick(at) }
             waitForIdle()
             val click = bounds.topLeft + at
+            assertTrue(click.y < windowHeight, "click $click is off the window")
             val first = onNodeWithText("Edit").fetchSemanticsNode().boundsInWindow
             val menu = Rect(first.topLeft, onNodeWithText("Delete").fetchSemanticsNode().boundsInWindow.bottomRight)
             assertTrue(abs(menu.left - click.x) < 24 && check(menu, click), "menu $menu, click $click")
@@ -421,6 +422,7 @@ class FeedWideLayoutScreenshotTest {
         waitForIdle()
         val more = onAllNodesWithContentDescription("More actions")
         val index = more.fetchSemanticsNodes().indexOfFirst { it.boundsInWindow.top < row.bottom && it.boundsInWindow.bottom > row.top }
+        assertTrue(index >= 0, "no More actions button on the first comment's row")
         val buttonBounds = more[index].fetchSemanticsNode().boundsInWindow
         more[index].performMouseInput { click(center) }
         waitForIdle()
