@@ -28,6 +28,7 @@ import platform.Photos.PHAuthorizationStatusAuthorized
 import platform.Photos.PHAuthorizationStatusDenied
 import platform.Photos.PHAuthorizationStatusLimited
 import platform.Photos.PHAuthorizationStatusNotDetermined
+import platform.Photos.PHAuthorizationStatusRestricted
 import platform.Photos.PHPhotoLibrary
 import platform.PhotosUI.presentLimitedLibraryPickerFromViewController
 import platform.UIKit.UIApplication
@@ -304,6 +305,11 @@ class IOSPermissionsManager(val onPermissionResult: (PermissionType, PermissionS
 
             PHAuthorizationStatusDenied -> {
                 onPermissionStatus(permission, PermissionStatus.DENIED, false)
+            }
+
+            // Screen Time or a device profile: never prompts, as the camera's Restricted reports.
+            PHAuthorizationStatusRestricted -> {
+                onPermissionStatus(permission, PermissionStatus.DENIED, true)
             }
 
             else -> error("Unknown gallery status $status")

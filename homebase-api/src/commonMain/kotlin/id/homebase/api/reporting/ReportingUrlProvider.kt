@@ -1,4 +1,4 @@
-package id.homebase.core.feed.services
+package id.homebase.api.reporting
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.common.OdinId

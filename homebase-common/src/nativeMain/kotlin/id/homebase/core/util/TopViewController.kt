@@ -35,7 +35,11 @@ internal fun topViewController(): UIViewController? {
 }
 
 // A remote view controller binds to the key window at present time; presenting while a Popup window is key dies with it, so give up rather than present.
-internal fun presentWhenMainWindowIsKey(attempt: Int = 0, present: (UIViewController) -> Unit) {
+internal fun presentWhenMainWindowIsKey(
+    attempt: Int = 0,
+    onGiveUp: () -> Unit = {},
+    present: (UIViewController) -> Unit,
+) {
     val mainWindow = MainViewControllerRef.instance?.view?.window
     if (mainWindow != null && !mainWindow.isKeyWindow()) {
         if (attempt >= KEY_WINDOW_MAX_POLLS) {
@@ -44,12 +48,13 @@ internal fun presentWhenMainWindowIsKey(attempt: Int = 0, present: (UIViewContro
                 "main window never became key after $attempt polls; not presenting " +
                     "(mainWindow.isKeyWindow=${mainWindow.isKeyWindow()}, keyWindow=${keyWindow?.let { it::class.simpleName }})"
             }
+            onGiveUp()
             return
         }
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, KEY_WINDOW_POLL_NS), dispatch_get_main_queue()) {
-            presentWhenMainWindowIsKey(attempt + 1, present)
+            presentWhenMainWindowIsKey(attempt + 1, onGiveUp, present)
         }
         return
     }
-    topViewController()?.let(present)
+    topViewController()?.let(present) ?: onGiveUp()
 }

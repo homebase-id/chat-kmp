@@ -11,7 +11,8 @@ import id.homebase.chat.conversationlist.ConversationListUiEvent.ShowInfoMessage
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
-import id.homebase.core.config.AppConfig
+import id.homebase.api.common.OdinId
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.buildConnectToIdentityUrl
 import id.homebase.resources.MR
@@ -53,6 +54,7 @@ internal class ConversationLifecycleHandler(
     private val conversationService: ConversationService,
     private val conversationStream: ConversationStream,
     private val credentialsManager: CredentialsManager,
+    private val reportUrlFor: suspend (OdinId) -> String?,
     private val sendEvent: (ConversationListUiEvent) -> Unit,
     private val dispatch: (ConversationListUiAction) -> Unit,
 ) {
@@ -344,8 +346,12 @@ internal class ConversationLifecycleHandler(
         }
     }
 
-    fun handleReportContent() {
-        sendEvent(ConversationListUiEvent.OpenUrl(AppConfig.REPORT_CONTENT_URL))
+    fun handleReportContent(action: ConversationListUiAction.ReportContent) {
+        scope.launch {
+            val author = action.authorOdinId
+            val url = if (author != null) reportUrlFor(author) else ReportingUrlProvider.DEFAULT_REPORT_URL
+            sendEvent(if (url != null) ConversationListUiEvent.OpenReport(url) else ConversationListUiEvent.ReportUnavailable)
+        }
     }
 
     private fun introduceEveryone(conversationId: Uuid) {

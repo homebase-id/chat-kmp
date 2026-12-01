@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.common.OdinId
 import id.homebase.api.client.auth.CredentialsManager
@@ -157,6 +158,7 @@ enum class ConversationLoadTrigger {
 
 @OptIn(FlowPreview::class)
 class ConversationListViewModel(
+    private val reportingUrlProvider: ReportingUrlProvider,
     private val conversationStream: ConversationStream,
     private val chatMessageStream: ChatMessageStream,
     private val chatMessageSenderService: ChatMessageSenderService,
@@ -367,6 +369,7 @@ class ConversationListViewModel(
         conversationService = conversationService,
         conversationStream = conversationStream,
         credentialsManager = credentialsManager,
+        reportUrlFor = reportingUrlProvider::reportUrlFor,
         sendEvent = ::sendEvent,
         dispatch = ::onAction,
     )
@@ -1733,7 +1736,7 @@ class ConversationListViewModel(
 
             is ConversationListUiAction.BlockUser -> conversationLifecycleHandler.handleBlockUser(action)
 
-            is ConversationListUiAction.ReportContent -> conversationLifecycleHandler.handleReportContent()
+            is ConversationListUiAction.ReportContent -> conversationLifecycleHandler.handleReportContent(action)
 
             /* Stickers */
             // Entry point into the sticker feature (tray open / save / import): run the
