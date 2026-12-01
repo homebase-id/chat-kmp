@@ -37,6 +37,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
@@ -48,6 +50,7 @@ import id.homebase.resources.MR
 import id.homebase.resources.media_carousel_next
 import id.homebase.resources.media_carousel_previous
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.stringResource
 import kotlin.uuid.Uuid
 
@@ -68,13 +71,14 @@ private const val CarouselAspectRatio = 4f / 5f
  * `payloads.size > 1`. Single-payload moments keep the existing aspect-fitted
  * single-cell rendering (see `SingleImageLayout` / `MomentInlineVideoTile`).
  *
- * Aspect ratio: every carousel renders into a standardised [CarouselAspectRatio]
+ * Aspect ratio: a Moments carousel renders into a standardised [CarouselAspectRatio]
  * (4:5 portrait), and each photo is drawn whole (Fit) inside it. We deliberately do NOT
  * lock to the first payload's natural ratio — that produced very short rows
  * for landscape-first moments and crushed subsequent portrait items into the
  * same short letterbox. The trade-off: a landscape image in a portrait
  * carousel is letterboxed; for users who care, they can post a
  * single-payload moment which keeps its natural aspect via [SingleImageLayout].
+ * The feed (non-null minAspect) instead sizes the frame from the first item, clamped, as Instagram does.
  *
  * Videos: the page renders [MomentInlineVideoTile] in place, so the user can
  * play any video without leaving the feed. Only one video plays at a time per
@@ -116,18 +120,18 @@ fun MomentMediaCarousel(
     // Force the whole video frame to show (fit) instead of crop-to-fill —
     // set while the host card is shrunk for the comments sheet.
     fitToContent: Boolean = false,
-    // Off in the feed: inline zoom there would also grab the desktop mouse wheel from the list.
-    enableZoom: Boolean = true,
+    // Feed only: the frame takes the first item's aspect, clamped to [minAspect, MaxFeedPhotoAspect], letterboxed
+    // in black, with no inline zoom (it would also take the desktop mouse wheel from the list).
+    minAspect: Float? = null,
     peer: PeerFileRef?,
 ) {
     if (payloads.isEmpty()) return
 
     val pagerState = rememberPagerState(pageCount = { payloads.size })
-    // Standardised portrait container — see [CarouselAspectRatio] for the
-    // rationale. Sweeping aspectRatioFor(payloads[0]) here would let a
-    // landscape first item determine every page's frame, which crushed
-    // portrait items in the rest of the carousel.
-    val aspect = CarouselAspectRatio
+    // Moments: the standardised portrait container, see [CarouselAspectRatio].
+    val aspect = if (minAspect == null) CarouselAspectRatio
+    else (aspectRatioFor(payloads[0]) ?: CarouselAspectRatio).coerceIn(minAspect, MaxFeedPhotoAspect)
+    val enableZoom = minAspect == null
 
     // Only one tile in the carousel can be in the playing state at a time.
     // Keyed by payload key — cleared when the user swipes to a different page
@@ -184,7 +188,21 @@ fun MomentMediaCarousel(
     // which would otherwise keep the carousel at its full width/aspect height
     // and ignore the band (the single-image and video paths already honor this).
     Box(
-        modifier = (if (fitToContent) modifier.fillMaxSize() else modifier.fillMaxWidth().aspectRatio(aspect))
+        modifier = when {
+            fitToContent -> modifier.fillMaxSize()
+            minAspect == null -> modifier.fillMaxWidth().aspectRatio(aspect)
+            // Same screenful height cap as a single feed photo.
+            else -> {
+                val maxHeight = feedMediaMaxHeight()
+                modifier.fillMaxWidth().layout { measurable, constraints ->
+                    val height = minOf((constraints.maxWidth / aspect).roundToInt(), maxHeight.roundToPx())
+                    val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+            }
+        }
+            // Media-viewer black, not a theme role, so the letterbox reads as part of the media block.
+            .then(if (minAspect != null) Modifier.background(Color.Black) else Modifier)
             .hoverable(hoverSource),
     ) {
         HorizontalPager(

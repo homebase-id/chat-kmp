@@ -107,7 +107,7 @@ fun MomentMediaGallery(
                 onVisiblePayloadChanged = onVisiblePayloadChanged,
                 onVideoTap = onVideoTap,
                 fitToContent = fitToContent,
-                enableZoom = minAspect == null,
+                minAspect = minAspect,
                 peer = peer,
             )
         }
