@@ -96,7 +96,8 @@ class DriveOutboxUploader(
         }
     }
 
-    // The file lands on the drive owner's host, so nothing is written or adopted on our own drive.
+    // The file lands on the drive owner's host, so our placeholder keeps its own fileId; only the shared gtid is
+    // recorded, the one name a reaction on it can use.
     private suspend fun uploadNewFileOverPeer(outboxRecord: Outbox, eventBus: EventBus) {
         val request = OutboxSerializer.decode<UploadFileRequest>(outboxRecord)
         request.validateForUpload()
@@ -111,6 +112,28 @@ class DriveOutboxUploader(
                 "remoteGtid=${result?.remoteGlobalTransitIdFileIdentifier?.globalTransitId} " +
                 "recipientStatus=${result?.recipientStatus?.entries?.joinToString { "${it.key}=${it.value}" }}"
         )
+        val remoteGtid = result?.remoteGlobalTransitIdFileIdentifier?.globalTransitId ?: return
+        // Best-effort, MUST never throw: the file is sent, and a throw here would re-send it.
+        runCatching { adoptGlobalTransitId(request, remoteGtid, eventBus) }.onFailure {
+            Logger.w("$TAG uploadNewFileOverPeer: gtid adopt failed (non-fatal) uniqueId=${request.metadata.appData.uniqueId}", it)
+        }
+    }
+
+    private suspend fun adoptGlobalTransitId(request: UploadFileRequest, globalTransitId: Uuid, eventBus: EventBus) {
+        val uniqueId = request.metadata.appData.uniqueId ?: return
+        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
+        val local = databaseManager.driveMainIndex
+            .selectHomebaseFileByUnique(identityId, request.driveId, uniqueId) ?: return
+        if (local.fileMetadata.globalTransitId != null) return
+        val adopted = local.copy(
+            fileMetadata = local.fileMetadata.copy(
+                globalTransitId = globalTransitId,
+                updated = local.fileMetadata.updated.addMilliseconds(1),
+            ),
+        )
+        val written = MainIndexMetaHelpers.HomebaseFileProcessor(databaseManager)
+            .baseUpsertEntryZapZap(identityId, request.driveId, listOf(adopted), cursor = null)
+        if (written.isNotEmpty()) eventBus.emit(BackendEvent.DataEvent.BatchReceived(request.driveId, written))
     }
 
     private suspend fun uploadNewFile(outboxRecord: Outbox, eventBus: EventBus) {
