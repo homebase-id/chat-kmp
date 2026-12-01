@@ -70,6 +70,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
@@ -906,6 +907,8 @@ fun GroupSettingsSheets(
     }
 }
 
+internal const val HEAL_PROGRESS_OK_TAG = "healProgressOk"
+
 @Composable
 private fun HealProgressSheetContent(
     items: List<HealProgressItem>,
@@ -960,6 +963,7 @@ private fun HealProgressSheetContent(
             modifier = Modifier
                 .align(Alignment.End)
                 .padding(horizontal = 16.dp)
+                .testTag(HEAL_PROGRESS_OK_TAG)
         ) {
             Text(text = stringResource(MR.string.ok))
         }

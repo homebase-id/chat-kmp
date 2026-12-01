@@ -9,7 +9,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import coil3.ImageLoader
+import coil3.PlatformContext
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
@@ -24,6 +27,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.koin.core.context.startKoin
@@ -39,18 +43,20 @@ import kotlin.uuid.Uuid
 private const val NOTE_LABEL = "Message (optional)"
 
 @OptIn(ExperimentalTestApi::class)
-class FilesyncShareWithSheetTest {
+class FilesyncSharingSheetsTest {
     private val scope = CoroutineScope(SupervisorJob())
     private val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
     private val database = DatabaseManager({ newInMemoryJdbcDriver() })
 
-    // rememberPeople injects it.
+    // rememberPeople injects the ConnectionService; a person's row its avatar's resolver and image loader.
     @BeforeTest
     fun koin() {
         val credentials = CredentialsManager()
         stopKoin()
         startKoin {
             modules(module {
+                single { AvatarResolver(MutableStateFlow(emptyList())) }
+                single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
                 single {
                     ConnectionService(
                         provider = ConnectionNetworkProvider(http, credentials),
@@ -110,5 +116,28 @@ class FilesyncShareWithSheetTest {
     fun onAPhoneTheSheetKeepsItsButtonsToo() = runDesktopComposeUiTest(360, 560) {
         longListSheet()
         assertTheListAndItsButtonsAreShown()
+    }
+
+    private fun ComposeUiTest.bigGroupMembersSheet() {
+        val group = FilesyncAudience.Group(Uuid.random(), "Big group", (1..30).map { OdinId("member$it.example.com") })
+        setContent { MaterialTheme { GroupMembersSheet(group, onDismiss = {}, onSave = {}) } }
+    }
+
+    private fun ComposeUiTest.assertTheGroupSaveButtonIsWholeAndShown() {
+        val shown = onNodeWithTag(FILESYNC_GROUP_SAVE_TAG).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.height
+        val minimum = with(density) { ButtonDefaults.MinHeight.toPx() }
+        assertTrue(shown >= minimum, "${shown}px of the Save button is shown, under ${minimum}px")
+    }
+
+    @Test
+    fun aBigGroupInAShortWindowLeavesSaveWhole() = runDesktopComposeUiTest(1024, 420) {
+        bigGroupMembersSheet()
+        assertTheGroupSaveButtonIsWholeAndShown()
+    }
+
+    @Test
+    fun aBigGroupOnAPhoneLeavesSaveWhole() = runDesktopComposeUiTest(360, 560) {
+        bigGroupMembersSheet()
+        assertTheGroupSaveButtonIsWholeAndShown()
     }
 }
