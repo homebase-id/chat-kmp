@@ -10,7 +10,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
@@ -19,7 +18,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-/** Decides at the pointer slop in the Initial pass, before a pager around the page could take the drag for its sideways part. */
+/** Decides at the touch slop in the Initial pass, before a pager around the page could take the drag for its sideways part. */
 @Composable
 internal fun Modifier.swipeUpForInfo(
     lift: Animatable<Float, AnimationVector1D>,
@@ -33,20 +32,22 @@ internal fun Modifier.swipeUpForInfo(
         val distance = SWIPE_UP_DISTANCE.toPx()
         val flingVelocity = SWIPE_UP_FLING_VELOCITY.toPx()
         coroutineScope {
+            var lastTapUp: Long? = null
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (!currentCanStart()) return@awaitEachGesture
-                // Compose's own drag slop, so the pager can't reach its slop first: a mouse's is 1/144 of touch's.
-                val slop = if (down.type == PointerType.Mouse) viewConfiguration.touchSlop / 144 else viewConfiguration.touchSlop
+                // A second tap is the image's: held and dragged, it zooms.
+                if (lastTapUp?.let { down.uptimeMillis - it < viewConfiguration.doubleTapTimeoutMillis } == true) return@awaitEachGesture
                 val velocity = VelocityTracker().apply { addPointerInputChange(down) }
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     if (event.changes.count { it.pressed } > 1) return@awaitEachGesture
                     val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                    if (!change.pressed) lastTapUp = change.uptimeMillis
                     if (!change.pressed || change.isConsumed) return@awaitEachGesture
                     velocity.addPointerInputChange(change)
                     val moved = change.position - down.position
-                    if (moved.getDistance() > slop) {
+                    if (moved.getDistance() > viewConfiguration.touchSlop) {
                         if (-moved.y <= abs(moved.x)) return@awaitEachGesture
                         change.consume()
                         break
@@ -57,12 +58,12 @@ internal fun Modifier.swipeUpForInfo(
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    event.changes.forEach { it.consume() }
+                    if (event.changes.count { it.pressed } > 1) break
+                    // A cancelled gesture's last event comes already consumed; a real release doesn't.
+                    released = !change.pressed && !change.isConsumed
+                    change.consume()
                     velocity.addPointerInputChange(change)
-                    if (!change.pressed) {
-                        released = true
-                        break
-                    }
+                    if (!change.pressed) break
                     risen = (down.position.y - change.position.y).coerceAtLeast(0f)
                     launch { lift.snapTo(-risen * SWIPE_UP_FOLLOW) }
                 }

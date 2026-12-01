@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
@@ -116,6 +117,37 @@ class SwipeUpForInfoTest {
         }
         waitForIdle()
         assertNotEquals(before, viewer.zoomable.transform.offset)
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(0, viewer.opened())
+    }
+
+    @Test
+    fun aDoubleTapHeldAndDraggedUpIsLeftToTheImage() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            click(center)
+            advanceEventTime(100)
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -20.dp.toPx())) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(0, viewer.opened())
+    }
+
+    @Test
+    fun aSecondFingerEndsTheLiftWithoutInfo() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(0, center)
+            repeat(5) { moveBy(0, Offset(0f, -20.dp.toPx())) }
+            down(1, center + Offset(100.dp.toPx(), 0f))
+            repeat(5) { moveBy(0, Offset(0f, -20.dp.toPx())) }
+            up(1)
+            up(0)
+        }
+        waitForIdle()
         assertEquals(0f, viewer.lift.value)
         assertEquals(0, viewer.opened())
     }
