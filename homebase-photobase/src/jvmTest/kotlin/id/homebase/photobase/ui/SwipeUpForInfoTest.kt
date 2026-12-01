@@ -157,8 +157,26 @@ class SwipeUpForInfoTest {
         onNodeWithTag("viewer").performTouchInput {
             swipe(center, center + Offset(20.dp.toPx(), -200.dp.toPx()), durationMillis = 300)
         }
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            moveBy(Offset(10.dp.toPx(), -100.dp.toPx()))
+            up()
+        }
         waitForIdle()
-        assertTrue(seeks > 1)
+        assertTrue(seeks > 2)
+        assertEquals(0, viewer.opened())
+    }
+
+    @Test
+    fun aDragThatCurvesOffSidewaysLeavesInfo() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            repeat(2) { moveBy(Offset(-8.dp.toPx(), -14.dp.toPx())) }
+            repeat(10) { moveBy(Offset(-25.dp.toPx(), -7.dp.toPx())) }
+            up()
+        }
+        waitForIdle()
         assertEquals(0, viewer.opened())
     }
 

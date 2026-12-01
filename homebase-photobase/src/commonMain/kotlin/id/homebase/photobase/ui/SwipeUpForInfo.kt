@@ -9,7 +9,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
@@ -35,10 +38,12 @@ internal fun Modifier.swipeUpForInfo(
             var lastTapUp: Long? = null
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
                 if (!currentCanStart()) return@awaitEachGesture
                 // A second tap is the image's: held and dragged, it zooms.
                 if (lastTapUp?.let { down.uptimeMillis - it < viewConfiguration.doubleTapTimeoutMillis } == true) return@awaitEachGesture
                 val velocity = VelocityTracker().apply { addPointerInputChange(down) }
+                var moved: Offset
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     if (event.changes.count { it.pressed } > 1) return@awaitEachGesture
@@ -48,17 +53,17 @@ internal fun Modifier.swipeUpForInfo(
                     }
                     if (!change.pressed || change.isConsumed) return@awaitEachGesture
                     velocity.addPointerInputChange(change)
-                    val moved = change.position - down.position
+                    // Content that drags from its first move, like a seek bar, keeps the drag.
+                    awaitPointerEvent(PointerEventPass.Final)
+                    if (change.isConsumed) return@awaitEachGesture
+                    moved = change.position - down.position
                     if (moved.getDistance() > viewConfiguration.touchSlop) {
                         if (-moved.y <= abs(moved.x)) return@awaitEachGesture
                         change.consume()
                         break
                     }
-                    // Content that drags from its first move, like a seek bar, keeps the drag.
-                    awaitPointerEvent(PointerEventPass.Final)
-                    if (change.isConsumed) return@awaitEachGesture
                 }
-                var risen = 0f
+                val start = lift.value
                 var released = false
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -69,12 +74,14 @@ internal fun Modifier.swipeUpForInfo(
                     change.consume()
                     velocity.addPointerInputChange(change)
                     if (!change.pressed) break
-                    risen = (down.position.y - change.position.y).coerceAtLeast(0f)
-                    launch { lift.snapTo(-risen * SWIPE_UP_FOLLOW) }
+                    moved = change.position - down.position
+                    launch { lift.snapTo((start + moved.y * SWIPE_UP_FOLLOW).coerceAtMost(0f)) }
                 }
+                val risen = -moved.y
                 val upward = -velocity.calculateVelocity().y
                 val flung = upward > flingVelocity && risen > distance / 4
-                if (released && (flung || (risen > distance && upward > -flingVelocity))) currentOnSwipeUp()
+                // Judged on the whole drag too: one that curved off sideways was meant for the pager.
+                if (released && risen > abs(moved.x) && (flung || (risen > distance && upward > -flingVelocity))) currentOnSwipeUp()
                 launch { lift.animateTo(0f, currentSettle) }
             }
         }
