@@ -30,6 +30,7 @@ sealed interface SettingsUiAction {
     data object OpenOwnerConsoleClicked : SettingsUiAction
     data object ProfileInfoClicked : SettingsUiAction
     data object SecuritySetupClicked : SettingsUiAction
+    data object ReportProblemClicked : SettingsUiAction
     data class SetPhotobaseIconVisible(val visible: Boolean) : SettingsUiAction
     data object AvatarClicked : SettingsUiAction
 }
@@ -38,6 +39,7 @@ sealed interface SettingsUiAction {
 sealed interface SettingsUiEvent {
     data object LoggedOut : SettingsUiEvent
     data class OpenUrl(val url: String): SettingsUiEvent
+    data class OpenUrlInApp(val url: String) : SettingsUiEvent
     /** Open the in-app standard-profile editor. */
     data object NavigateToProfileEdit : SettingsUiEvent
     /** Open the dedicated avatar pick/crop/upload screen. */

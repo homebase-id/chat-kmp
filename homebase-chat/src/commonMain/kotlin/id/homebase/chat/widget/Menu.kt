@@ -1,5 +1,6 @@
 package id.homebase.chat.widget
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
@@ -767,6 +768,9 @@ internal class AboveBubblePositionProvider(
     }
 }
 
+/** An action a viewer's host adds to its overflow menu, above the viewer's own. */
+data class ViewerMenuItem(val label: String, val icon: ImageVector, val enabled: Boolean = true, val onClick: () -> Unit)
+
 @Composable
 fun FullScreenMediaMenu(
     showMenu: Boolean,
@@ -783,12 +787,21 @@ fun FullScreenMediaMenu(
     onSaveSticker: (() -> Unit)? = null,
     onSaveToVault: (() -> Unit)? = null,
     onCopyImage: (() -> Unit)? = null,
+    hostItems: List<ViewerMenuItem> = emptyList(),
 ) {
     DropdownMenu(
         shape = RoundedCornerShape(Dimens.Message.cornerRadius),
         expanded = showMenu,
         onDismissRequest = dismissMenu
     ) {
+        hostItems.forEach { item ->
+            DropdownMenuItem(
+                onClick = { dismissMenu(); item.onClick() },
+                enabled = item.enabled,
+                text = { Text(text = item.label) },
+                leadingIcon = { Icon(imageVector = item.icon, contentDescription = null) },
+            )
+        }
         if (onNavigateToMessage != null) {
             DropdownMenuItem(
                 onClick = onNavigateToMessage,

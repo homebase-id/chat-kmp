@@ -224,6 +224,8 @@ import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.photobase.PhotobaseRecord
+import id.homebase.photobase.social.PhotoActionService
+import id.homebase.photobase.social.PhotoCommentsService
 import id.homebase.photobase.gallery.PhotoAlbumSource
 import id.homebase.photobase.gallery.PhotoAlbums
 import id.homebase.photobase.gallery.photosTagged
@@ -1633,6 +1635,8 @@ val appModule = module {
             sync = { syncPhotos() },
         )
     }
+    single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { PhotoActionService(get(), get(), get(), get(), get()) }
     factory<PhotoInfoSource> {
         val files = get<DriveFileProvider>()
         val uploader = get<DriveUploadProvider>()
@@ -1920,6 +1924,8 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         recount = index::recount,
         moveScope = get(),
         albumSource = get(),
+        comments = get(),
+        actions = get(),
         photoInfo = get(),
     )
 }
