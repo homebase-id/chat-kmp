@@ -35,6 +35,10 @@ class ChannelDefinitionService(
     private val _channels = MutableStateFlow<Map<String, ChannelDefinition>>(emptyMap())
     val channels: StateFlow<Map<String, ChannelDefinition>> = _channels.asStateFlow()
 
+    // Own post-channel drive only; the feed drive also holds followed identities' channels.
+    private val _ownChannels = MutableStateFlow<Map<String, ChannelDefinition>>(emptyMap())
+    val ownChannels: StateFlow<Map<String, ChannelDefinition>> = _ownChannels.asStateFlow()
+
     init {
         scope.launch { refresh() }
     }
@@ -47,6 +51,7 @@ class ChannelDefinitionService(
             val identityId = active.getIdentityId()
 
             val map = mutableMapOf<String, ChannelDefinition>()
+            val own = mutableMapOf<String, ChannelDefinition>()
             for (drive in setOf(feedDrive, channelDrive)) {
                 val result = QueryBatch(identityId).queryBatchAsync(
                     dbm = databaseManager,
@@ -68,10 +73,12 @@ class ChannelDefinitionService(
                                 .getOrNull()
                         } ?: return@forEach
                         map[id] = def
+                        if (drive == channelDrive) own[id] = def
                     }
             }
             Logger.i(tag = TAG) { "refresh: ${map.size} channel definitions" }
             _channels.value = map
+            _ownChannels.value = own
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "refresh failed: ${e.message}" }
         }
