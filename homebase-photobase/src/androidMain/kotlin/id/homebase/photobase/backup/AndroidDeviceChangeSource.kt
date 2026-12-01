@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * MediaStore generations on API 30+, full listing below that. An asset id is `volume/kind/rowId`.
- * Checkpoint: one entry per volume, `version|highest generation seen`.
+ * Checkpoint: one entry per volume, `version|highest generation seen`, and the volumes mounted at the time.
  */
 class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSource {
     private val resolver: ContentResolver get() = context.contentResolver
@@ -31,9 +31,10 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             val next = mutableMapOf<String, String>()
             var isFull = false
             val volumes = volumes()
+            val wereMounted = checkpoint[MOUNTED_KEY]?.split(SEPARATOR).orEmpty()
             for (volume in volumes) {
                 val version = versionOf(volume)
-                val stored = checkpoint[volume]?.split(SEPARATOR)
+                val stored = checkpoint[volume]?.takeIf { volume in wereMounted }?.split(SEPARATOR)
                 val sinceGeneration = stored?.takeIf { it.size == 2 && it[0] == version && version != null }?.get(1)?.toLongOrNull()
                 if (sinceGeneration == null) isFull = true
                 var highest = sinceGeneration ?: 0L
@@ -45,6 +46,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
                 }
                 if (version != null) next[volume] = "$version$SEPARATOR$highest"
             }
+            next[MOUNTED_KEY] = volumes.joinToString(SEPARATOR)
             val listing = if (wantListing || isFull) listing(volumes, albumIds) else null
             DeviceChanges(assets, emptyList(), next, listing)
         }
@@ -188,12 +190,18 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
     }
 
     private fun listing(volumes: Set<String>, albumIds: Set<String>): DeviceListing {
-        val onDevice = ids(volumes, setOf(AlbumScope.ALL))
-        val inChoice = if (AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)) onDevice else ids(volumes, albumIds)
-        return DeviceListing(onDevice, inChoice) { it.substringBefore('/') in volumes }
+        val unanswered = mutableSetOf<String>()
+        val onDevice = ids(volumes, setOf(AlbumScope.ALL), unanswered)
+        val inChoice = if (AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)) onDevice else ids(volumes, albumIds, unanswered)
+        val read = volumes.intersect(volumes()) - unanswered
+        return DeviceListing(onDevice, inChoice) { id ->
+            val volume = id.substringBefore('/')
+            // Android 9's single volume name, which 10+ replaces: those ids are relisted under the new names.
+            volume in read || (volume == MediaStore.VOLUME_EXTERNAL && volume !in volumes)
+        }
     }
 
-    private fun ids(volumes: Set<String>, albumIds: Set<String>): Set<String> {
+    private fun ids(volumes: Set<String>, albumIds: Set<String>, unanswered: MutableSet<String>): Set<String> {
         val ids = mutableSetOf<String>()
         val (scope, args) = scopeSelection(albumIds)
         val queryArgs = Bundle().apply {
@@ -204,7 +212,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             for (kind in Kind.entries) {
                 resolver.query(contentUri(volume, kind), arrayOf(MediaStore.MediaColumns._ID), queryArgs, null)?.use { cursor ->
                     while (cursor.moveToNext()) ids += "$volume/${kind.tag}/${cursor.getLong(0)}"
-                }
+                } ?: unanswered.add(volume)
             }
         }
         return ids
@@ -212,6 +220,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
 
     private companion object {
         const val SEPARATOR = "|"
+        const val MOUNTED_KEY = "mounted"
         const val CAMERA_BUCKET = "Camera"
         const val CAMERA_PATH = "DCIM/"
         // Environment.DIRECTORY_SCREENSHOTS, which needs API 29.

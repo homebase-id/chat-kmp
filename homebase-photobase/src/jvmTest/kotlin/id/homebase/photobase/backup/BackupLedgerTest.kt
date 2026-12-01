@@ -25,8 +25,8 @@ class BackupLedgerTest {
         ledger.markDone(it)
     }
 
-    private fun listing(onDevice: Set<String>, inChoice: Set<String> = onDevice, readStorageOf: (String) -> Boolean = { true }) =
-        DeviceChanges(inChoice.map { asset(it) }, emptyList(), emptyMap(), DeviceListing(onDevice, inChoice, readStorageOf))
+    private fun listing(onDevice: Set<String>, inChoice: Set<String> = onDevice, checked: (String) -> Boolean = { true }) =
+        DeviceChanges(inChoice.map { asset(it) }, emptyList(), emptyMap(), DeviceListing(onDevice, inChoice, checked))
 
     private val narrowedToCamera = listing(onDevice = setOf("camera", "whatsapp"), inChoice = setOf("camera"))
 
@@ -186,6 +186,16 @@ class BackupLedgerTest {
         ledger.apply(listing(setOf("camera")), null)
 
         assertEquals(BackupState.DeletedOnDevice.code, stateOf("whatsapp"))
+    }
+
+    @Test
+    fun aListingOfOnlyTheAlbumChoiceDeletesNothingOutsideIt() = runTest {
+        ledger.apply(fullListing(asset("camera"), asset("whatsapp")), null)
+        backUp("camera", "whatsapp")
+
+        ledger.apply(listing(setOf("camera")) { it == "camera" }, null)
+
+        assertEquals(BackupState.Done.code, stateOf("whatsapp"))
     }
 
     @Test

@@ -62,19 +62,24 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
             if (delta != null) {
                 DeviceChanges(
                     assets((delta.inserted + delta.updated) - delta.deleted), delta.deleted.toList(), mapOf(TOKEN_KEY to newToken),
-                    listing = if (wantListing) listingOf(listAll(albumIds), coversAll) else null,
+                    listing = if (wantListing) libraryIds().let { DeviceListing(it, it) } else null,
                 )
             } else {
                 val all = listAll(albumIds)
-                DeviceChanges(all, emptyList(), mapOf(TOKEN_KEY to newToken), listing = listingOf(all, coversAll))
+                DeviceChanges(all, emptyList(), mapOf(TOKEN_KEY to newToken), listing = listingOf(all, coversAll, wantListing))
             }
         }
 
-    private fun listingOf(inChoice: List<DeviceAsset>, coversAll: Boolean): DeviceListing {
+    private fun listingOf(inChoice: List<DeviceAsset>, coversAll: Boolean, wantListing: Boolean): DeviceListing {
         val inChoiceIds = inChoice.mapTo(mutableSetOf()) { it.id }
-        val onDevice = if (coversAll) inChoiceIds else PHAsset.fetchAssetsWithOptions(null).localIdentifiers()
-        return DeviceListing(onDevice, inChoiceIds)
+        return when {
+            coversAll -> DeviceListing(inChoiceIds, inChoiceIds)
+            wantListing -> DeviceListing(libraryIds(), inChoiceIds)
+            else -> DeviceListing(inChoiceIds, inChoiceIds) { it in inChoiceIds }
+        }
     }
+
+    private fun libraryIds(): Set<String> = PHAsset.fetchAssetsWithOptions(null).localIdentifiers()
 
     private fun PHFetchResult.localIdentifiers(): Set<String> =
         (0 until count.toInt()).mapTo(mutableSetOf()) { (objectAtIndex(it.toULong()) as PHAsset).localIdentifier }

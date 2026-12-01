@@ -32,10 +32,11 @@ data class DeviceChanges(
 
 /**
  * The ids a pass could see, for the ledger to tell a deleted photo from one it merely didn't see.
- * [onDevice] is every asset id on the storage the pass read, whatever the album choice; [inChoice] is the part of it in
- * the album choice. [readStorageOf] is false for an id on storage the pass couldn't read, such as an SD card that is out.
+ * [onDevice] is every asset id the pass found, whatever the album choice; [inChoice] is the part of it in the album
+ * choice. [checked] is false for an id the pass didn't look for: on storage it couldn't read, such as an SD card that
+ * is out, or outside the album choice when it listed only the choice.
  */
-class DeviceListing(val onDevice: Set<String>, val inChoice: Set<String>, val readStorageOf: (String) -> Boolean = { true })
+class DeviceListing(val onDevice: Set<String>, val inChoice: Set<String>, val checked: (String) -> Boolean = { true })
 
 data class DeviceAlbum(val id: String, val name: String)
 
@@ -83,12 +84,14 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  * - An asset edited on the device comes back in `assets`, with a new `modifiedAtMs`. Where the platform can
  *   tell, `modifiedAtMs` stays put for changes that leave the exported bytes alone (favourite, album, analysis):
  *   a new value makes the ledger read the asset again.
- * - When [wantListing] is true, or the pass listed everything, `listing` is a [DeviceListing], so deletions can be found
- *   even where the OS's own delta doesn't report them. It can be expensive; short budgets don't ask for it.
- *   A photo missing from `onDevice` must be gone from the device, never just outside the album choice or on storage
- *   that isn't there now: the ledger marks it deleted. Android 10+ lists every mounted volume and says no other one
- *   was read; Android 9 has a single external volume, so a card that is out can't be told from deleted photos there.
- *   iOS has no removable storage: everything is read.
+ * - When [wantListing] is true, `listing` checks the whole device, so deletions can be found even where the OS's own
+ *   delta doesn't report them. It can be expensive; short budgets don't ask for it. Otherwise `listing` may be null, or
+ *   check only the album choice.
+ *   A checked photo missing from `onDevice` must be gone from the device, never just outside the album choice or on
+ *   storage that isn't there now: the ledger marks it deleted. Android 10+ checks a volume only if it stayed mounted
+ *   and every query on it answered; Android 9 has a single external volume, so a card that is out can't be told from
+ *   deleted photos there. iOS has no removable storage.
+ * - A volume that comes back after being out is listed in full: its photos may have been forgotten while it was out.
  * - `newCheckpoint` covers everything returned, and is safe to store only after the result has
  *   been committed to the ledger. Interrupted callers redo the work rather than skip it.
  * - [albumIds] is read with [AlbumScope.of]: the camera roll, every album, and albums by id, in any mix; empty is

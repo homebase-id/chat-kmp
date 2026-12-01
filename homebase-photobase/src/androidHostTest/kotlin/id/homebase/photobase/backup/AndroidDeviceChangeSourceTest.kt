@@ -92,8 +92,42 @@ class AndroidDeviceChangeSourceTest {
 
         assertEquals(setOf("$volume/images/1", "$volume/images/2", "$volume/video/1", "$volume/video/2"), listing.onDevice)
         assertEquals(setOf("$volume/images/1", "$volume/video/1"), listing.inChoice)
-        assertTrue(listing.readStorageOf("$volume/images/9"))
-        assertFalse("a card that is out", listing.readStorageOf("1234-abcd/images/1"))
+        assertTrue(listing.checked("$volume/images/9"))
+        assertFalse("a card that is out", listing.checked("1234-abcd/images/1"))
+    }
+
+    // Answers the scan but not the id listings, as a volume ejected mid-listing does.
+    class NoIds : FakeMediaStore() {
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor? =
+            if (projection?.toList() == listOf(MediaStore.MediaColumns._ID)) null else MatrixCursor(projection)
+    }
+
+    @Test
+    fun aVolumeThatDidNotAnswerTheListingIsNotChecked() = runTest {
+        Robolectric.setupContentProvider(NoIds::class.java, MediaStore.AUTHORITY)
+        addPrimaryVolume()
+        val volume = MediaStore.getExternalVolumeNames(context).single()
+
+        val listing = AndroidDeviceChangeSource(context).changes(emptyMap(), emptySet(), wantListing = true).listing!!
+
+        assertFalse(listing.checked("$volume/images/1"))
+    }
+
+    @Test
+    fun aVolumeThatWasOutIsScannedInFull() = runTest {
+        Selections.seen.clear()
+        Robolectric.setupContentProvider(Selections::class.java, MediaStore.AUTHORITY)
+        addPrimaryVolume()
+        val volume = MediaStore.getExternalVolumeNames(context).single()
+        val source = AndroidDeviceChangeSource(context)
+        fun sawDelta() = Selections.seen.any { it.contains(MediaStore.MediaColumns.GENERATION_MODIFIED) }
+
+        val next = source.changes(mapOf(volume to "1|5"), emptySet(), wantListing = false).newCheckpoint
+        assertFalse("its generation was stored while it was out", sawDelta())
+
+        Selections.seen.clear()
+        source.changes(next, emptySet(), wantListing = false)
+        assertTrue(sawDelta())
     }
 
     // One volume, two kinds: albums, the scan, and the device and album-choice listings make eight queries.

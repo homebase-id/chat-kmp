@@ -73,7 +73,7 @@ class BackupLedger(
         var gone = changes.deletedIds.toSet()
         var forgotten = emptySet<String>()
         changes.listing?.let { listing ->
-            gone += store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).filter { listing.readStorageOf(it) && it !in listing.onDevice }
+            gone += store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).filter { listing.checked(it) && it !in listing.onDevice }
             // Outside the album choice or on storage that's out: kept if sent, forgotten if not, so it comes back as new.
             forgotten = store.selectIdsInStates(UNSENT).toSet() - listing.inChoice - gone
         }
