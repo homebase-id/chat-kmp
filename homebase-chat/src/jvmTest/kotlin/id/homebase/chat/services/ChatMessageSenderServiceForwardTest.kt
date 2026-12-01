@@ -1,5 +1,10 @@
 package id.homebase.chat.services
 
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.crypto.AesCbc
+import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.video.VideoPayloadProcessor
+import id.homebase.api.video.hls.HlsSegments
 import id.homebase.upload.ContentHashes
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.PayloadSizePolicy
@@ -23,6 +28,7 @@ import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.upload.EMPTY_BUNDLE
 import id.homebase.upload.PayloadBundle
+import id.homebase.upload.PayloadBundleEncryptionService
 import id.homebase.upload.PayloadBundleEncryptor
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -211,6 +217,78 @@ class ChatMessageSenderServiceForwardTest {
         ): PayloadBundle {
             seen += bundle?.payloads.orEmpty().associate { it.key to File(it.filePath).readBytes() }
             return PayloadBundle(payloads = emptyList(), thumbnails = emptyList(), previewThumbs = emptyList())
+        }
+    }
+
+    /** The real upload encryption, recording what each forward sends: its key, and each payload's IV and bytes. */
+    private class SealingRecorder(fileOps: FileOperationsProvider) : PayloadBundleEncryptor {
+        private val real = PayloadBundleEncryptionService(fileOps, VideoPayloadProcessor(fileOps), EventBus())
+        val sent = mutableListOf<Pair<SecureByteArray, Map<String, Pair<ByteArray, ByteArray>>>>()
+
+        override suspend fun stageBundle(uniqueId: Uuid, bundle: PayloadBundle?, scope: CoroutineScope) = real.stageBundle(uniqueId, bundle, scope)
+        override suspend fun discard(bundle: PayloadBundle) = real.discard(bundle)
+        override suspend fun encryptBundle(
+            uniqueId: Uuid,
+            bundle: PayloadBundle?,
+            aesKey: SecureByteArray,
+            scope: CoroutineScope,
+            hashes: ContentHashes?,
+        ): PayloadBundle = real.encryptBundle(uniqueId, bundle, aesKey, scope, hashes).also { out ->
+            sent += aesKey to out.payloads.associate { it.key to (assertNotNull(it.iv) to File(it.filePath).readBytes()) }
+        }
+    }
+
+    // A player reads an HLS video by its playlist's byte ranges, each decrypted on its own under the playlist's IV.
+    @Test
+    fun `a forwarded HLS video still decrypts segment by segment under its playlist`() = runTest {
+        val sourceKey = KeyHeader.newRandom16()
+        val iv = ByteArray(16) { (it * 3).toByte() }
+        val plain = listOf(5000, 3000, 4000).map { ByteArray(it).also(Random::nextBytes) }
+        val cipher = plain.map { AesCbc.encrypt(it, sourceKey.aesKey, iv) }
+        val stored = cipher.reduce(ByteArray::plus)
+        var offset = 0L
+        val playlist = buildString {
+            appendLine("#EXTM3U")
+            appendLine("#EXT-X-KEY:METHOD=AES-128,URI=\"enc.key\",IV=0x${iv.toHexString()}")
+            cipher.forEach {
+                appendLine("#EXTINF:6.0,")
+                appendLine("#EXT-X-BYTERANGE:${it.size}@$offset")
+                appendLine("index.ts")
+                offset += it.size
+            }
+        }
+        val fileOps = DiskFileOperationsProvider()
+        val recorder = SealingRecorder(fileOps)
+        val lookup = DbBackedLookup()
+        fileOps.use { ChatMessageSenderServiceTestFixture().use { fixture ->
+            val service = fixture.build(
+                messageLookup = { _: DatabaseManager -> lookup },
+                encryptorOverride = recorder,
+                engineHandler = { respond(stored, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/octet-stream")) },
+                fileOps = fileOps,
+            )
+            val source = HomebaseFile(
+                fileId = Uuid.random(),
+                driveId = fixture.chatDriveId,
+                fileState = FileState.Active,
+                fileSystemType = FileSystemType.Standard,
+                keyHeader = sourceKey,
+                fileMetadata = FileMetadata(
+                    appData = AppFileMetaData(content = OdinSystemSerializer.serialize(MessageAppData(message = JsonPrimitive(""))), dataType = 0, groupId = Uuid.random()),
+                    payloads = listOf(PayloadDescriptor(key = "chat_web0", contentType = "video/mp2t", iv = Base64Bytes(iv))),
+                ),
+                serverMetadata = ServerMetadata(),
+            )
+            lookup.fileLookup = { source }
+
+            service.forwardMessage(Uuid.random(), listOf(fixture.seedConversation(others = listOf("carol.test"))))
+        } }
+
+        val (key, payloads) = recorder.sent.single()
+        val (sentIv, sentBytes) = payloads.getValue("chat_web0")
+        HlsSegments(playlist).all.forEachIndexed { n, segment ->
+            assertContentEquals(iv, sentIv, "the payload keeps the IV its playlist names")
+            assertContentEquals(plain[n], AesCbc.decrypt(sentBytes.copyOfRange(segment.offset.toInt(), segment.end.toInt()), key, segment.iv), "segment $n")
         }
     }
 
