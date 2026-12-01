@@ -20,7 +20,6 @@ import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
 import io.ktor.http.Headers
-import io.ktor.http.HttpHeaders
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.uuid.Uuid
@@ -199,15 +198,10 @@ public class DriveFileHttpProvider(
                 }
             }
 
-        val rangeResult =
-            DriveFileHelpers.getRangeHeader(
-                options.chunkStart,
-                options.chunkLength
-            )
-
         val path =
             if (options.chunkStart != null)
-                // The route's length isn't optional; 0 is the server's "to the end".
+                // The range as stored, which is how a player reads a video segment. The route's length isn't
+                // optional; 0 is the server's "to the end".
                 "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength ?: 0}"
             else
                 "/drives/$driveId/files/$fileId/payload/$key"
@@ -222,10 +216,6 @@ public class DriveFileHttpProvider(
 
                 queryParams.forEach { (k, v) ->
                     url { parameters.append(k, v) }
-                }
-
-                rangeResult.rangeHeader?.let {
-                    header(HttpHeaders.Range, it)
                 }
 
                 reportDownloadProgress(onDownloadProgress)
@@ -520,35 +510,6 @@ public class DriveFileHttpProvider(
 
             else -> bytes
         }
-    }
-
-
-    /** Decrypts the response to a [range] request: the [chunkLength] bytes (or all) from the byte the caller asked for. */
-    suspend fun decryptChunkedBytes(
-        headers: Headers,
-        responseBytes: ByteArray,
-        keyHeader: KeyHeader,
-        range: RangeHeaderResult,
-        chunkLength: Long?,
-    ): ByteArray {
-        val payloadEncrypted =
-            headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
-        if (!payloadEncrypted) return responseBytes.sliceFrom(range.startOffset, chunkLength)
-
-        require(responseBytes.size >= 16) { "An encrypted range holds at least one block" }
-        // A range from 0 has the file's IV; any later one starts with the block before the bytes asked for.
-        val ivInResponse = requireNotNull(range.updatedChunkStart) { "Not a range request" } > 0
-        val iv = if (ivInResponse) responseBytes.copyOfRange(0, 16) else keyHeader.iv
-        val blocks = if (ivInResponse) responseBytes.copyOfRange(16, responseBytes.size) else responseBytes
-        // The cache keeps no Content-Range, so the end shows as an open range or one the server cut short.
-        val endPayload = range.requestedLength.let { it == null || responseBytes.size < it }
-        val plain = AesCbc.decryptBlocks(blocks, keyHeader.aesKey, iv, endPayload)
-        return plain.sliceFrom(range.startOffset - if (ivInResponse) 16 else 0, chunkLength)
-    }
-
-    private fun ByteArray.sliceFrom(from: Int, length: Long?): ByteArray {
-        val start = minOf(from, size)
-        return copyOfRange(start, length?.let { (start + it).coerceIn(start.toLong(), size.toLong()).toInt() } ?: size)
     }
 
 

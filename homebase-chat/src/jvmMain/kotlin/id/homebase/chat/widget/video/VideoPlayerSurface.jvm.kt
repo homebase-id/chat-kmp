@@ -180,14 +180,14 @@ actual fun VideoPlayerSurface(
                         val server = startLocalHlsServer(dir, content.metadata.fileSize) { start, length ->
                             Logger.d(tag = "VideoHLS") { "hls chunk request: fileId=${data.fileId} key=${data.payloadKey} chunkStart=$start chunkLength=$length" }
                             runBlocking {
-                                videoAccess.getPayloadBytesDecrypted(
+                                videoAccess.getSegmentDecrypted(
                                     driveId = data.driveId,
                                     fileId = data.fileId,
                                     key = data.payloadKey,
                                     keyHeader = data.keyHeader,
                                     chunkStart = start,
                                     chunkLength = length,
-                                )?.bytes
+                                )
                             }
                         }
                         httpServer = server
@@ -275,7 +275,8 @@ internal fun startLocalHlsServer(
             exchange.responseBody.close()
             return@createContext
         }
-        exchange.responseHeaders.add("Content-Range", "bytes $start-$end/$totalSize")
+        // A decrypted segment is its byte range less its padding.
+        exchange.responseHeaders.add("Content-Range", "bytes $start-${start + bytes.size - 1}/$totalSize")
         exchange.sendResponseHeaders(206, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
     }

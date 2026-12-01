@@ -41,22 +41,17 @@ class PayloadReader(
     private val peer: PeerFileByGlobalTransitProvider,
     private val fileOps: FileOperationsProvider,
 ) {
-    /** The payload, or the range of it, decrypted; null when it isn't there. [version] is [PayloadDescriptor.version]. */
+    /** The payload, decrypted; null when it isn't there. [version] is [PayloadDescriptor.version]. */
     suspend fun bytes(
         at: PayloadLocation,
         key: String,
         keyHeader: KeyHeader,
-        chunkStart: Long? = null,
-        chunkLength: Long? = null,
         onProgress: ((Float) -> Unit)? = null,
         version: Long? = null,
     ): BytesResponse? = when (at) {
-        is PayloadLocation.Own -> own.getPayloadBytesDecrypted(at.driveId, at.fileId, key, keyHeader, chunkStart, chunkLength, onProgress, version)
-        is PayloadLocation.Peer -> if (chunkStart == null && chunkLength == null) {
+        is PayloadLocation.Own -> own.getPayloadBytesDecrypted(at.driveId, at.fileId, key, keyHeader, onProgress, version)
+        is PayloadLocation.Peer ->
             peer.getPayloadOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version)
-        } else {
-            peer.getPayloadChunkOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, chunkStart ?: 0L, chunkLength, onProgress, version)
-        }
     }
 
     suspend fun thumb(
@@ -71,11 +66,34 @@ class PayloadReader(
         is PayloadLocation.Peer -> peer.getThumbOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, width, height, keyHeader, lastModified)
     }
 
-    /** A range of the payload as the server sends it, still encrypted, for a player that decrypts it itself. */
-    suspend fun encryptedChunk(at: PayloadLocation, key: String, chunkStart: Long, chunkLength: Long): ByteArray? = when (at) {
-        is PayloadLocation.Own -> own.getPayloadBytesEncryptedChunk(at.driveId, at.fileId, key, chunkStart, chunkLength)
-        is PayloadLocation.Peer -> peer.getPayloadChunkEncryptedOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, chunkStart, chunkLength)
+    /** A video segment as stored, still encrypted, for a player that decrypts it itself; null when it isn't there. */
+    suspend fun encryptedChunk(at: PayloadLocation, key: String, chunkStart: Long, chunkLength: Long): ByteArray? =
+        chunk(at, key, chunkStart, chunkLength)?.bytes
+
+    /**
+     * A video segment decrypted as it was encrypted: on its own, under the payload's key and IV, with its own padding
+     * (HlsSegmenter, ffmpeg's -hls_key_info_file). [chunkStart] and [chunkLength] are its playlist byte range. Null
+     * when it isn't there.
+     */
+    suspend fun segment(
+        at: PayloadLocation,
+        key: String,
+        keyHeader: KeyHeader,
+        chunkStart: Long,
+        chunkLength: Long,
+        onProgress: ((Float) -> Unit)? = null,
+    ): ByteArray? {
+        val stored = chunk(at, key, chunkStart, chunkLength, onProgress) ?: return null
+        val encrypted = stored.headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
+        return if (encrypted) keyHeader.decrypt(stored.bytes) else stored.bytes
     }
+
+    private suspend fun chunk(at: PayloadLocation, key: String, chunkStart: Long, chunkLength: Long, onProgress: ((Float) -> Unit)? = null) =
+        when (at) {
+            is PayloadLocation.Own -> own.getPayloadChunk(at.driveId, at.fileId, key, chunkStart, chunkLength, onProgress)
+            is PayloadLocation.Peer ->
+                peer.getPayloadChunkOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, chunkStart, chunkLength, onProgress)
+        }
 
     /** The whole payload, decrypted, to [consume] as it streams in, at any size; false when it isn't there. [cache] as for [toFile]. */
     suspend fun stream(

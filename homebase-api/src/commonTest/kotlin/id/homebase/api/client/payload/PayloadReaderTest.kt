@@ -171,9 +171,10 @@ class PayloadReaderTest {
     @Test
     fun anEditedImageOfAFollowedPostShowsItsNewThumb() = runTest { assertAnEditedImagesThumbIsReadAgain(peers) }
 
-    private suspend fun PayloadReader.progressReading(at: PayloadLocation, chunkStart: Long? = null): List<Float> {
+    private suspend fun PayloadReader.progressReading(at: PayloadLocation, segment: Boolean = false): List<Float> {
         val seen = mutableListOf<Float>()
-        bytes(at, key, KeyHeader.empty(), chunkStart = chunkStart, onProgress = { seen += it })
+        if (segment) segment(at, key, KeyHeader.empty(), chunkStart = 0, chunkLength = served.size.toLong(), onProgress = { seen += it })
+        else bytes(at, key, KeyHeader.empty(), onProgress = { seen += it })
         return seen
     }
 
@@ -181,10 +182,10 @@ class PayloadReaderTest {
     fun aDownloadReportsItsProgressWhereverItLives() = runTest {
         // Big enough to arrive in several reads, so progress moves before it ends.
         served = ByteArray(512 * 1024)
-        // One reader: a whole payload and a range live in different caches, so each read below is a download.
+        // One reader: a whole payload and a segment live in different caches, so each read below is a download.
         val reader = reader()
         for (at in listOf(own, peers)) {
-            for (seen in listOf(reader.progressReading(at), reader.progressReading(at, chunkStart = 0))) {
+            for (seen in listOf(reader.progressReading(at), reader.progressReading(at, segment = true))) {
                 assertTrue(seen.any { it > 0f && it < 1f }, "moving, $at: $seen")
                 assertEquals(1f, seen.last(), "done, $at")
             }

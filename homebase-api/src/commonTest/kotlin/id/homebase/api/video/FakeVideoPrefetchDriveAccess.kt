@@ -27,13 +27,7 @@ class FakeVideoPrefetchDriveAccess(
             val chunkLength: Long,
         ) : Call
 
-        data class GetPayloadBytesDecrypted(
-            val driveId: Uuid,
-            val fileId: Uuid,
-            val key: String,
-            val chunkStart: Long?,
-            val chunkLength: Long?,
-        ) : Call
+        data class GetPayloadBytesDecrypted(val driveId: Uuid, val fileId: Uuid, val key: String) : Call
 
         data class StreamPayloadDecryptedToPath(
             val driveId: Uuid,
@@ -74,14 +68,21 @@ class FakeVideoPrefetchDriveAccess(
         fileId: Uuid,
         key: String,
         keyHeader: KeyHeader,
-        chunkStart: Long?,
-        chunkLength: Long?,
         onDownloadProgress: ((Float) -> Unit)?,
     ): BytesResponse? {
-        _calls.add(Call.GetPayloadBytesDecrypted(driveId, fileId, key, chunkStart, chunkLength))
+        _calls.add(Call.GetPayloadBytesDecrypted(driveId, fileId, key))
         val json = getPayloadResponses[key] ?: return null
         return BytesResponse(bytes = json.encodeToByteArray(), contentType = "application/json")
     }
+
+    override suspend fun getSegmentDecrypted(
+        driveId: Uuid,
+        fileId: Uuid,
+        key: String,
+        keyHeader: KeyHeader,
+        chunkStart: Long,
+        chunkLength: Long,
+    ): ByteArray? = error("no test plays a segment through the fake")
 
     override suspend fun streamPayloadDecryptedToPath(
         driveId: Uuid,

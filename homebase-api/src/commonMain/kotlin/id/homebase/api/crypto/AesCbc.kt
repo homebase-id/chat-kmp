@@ -65,12 +65,6 @@ object AesCbc {
         return cipher.decryptWithIv(iv, cipherText)
     }
 
-    /** Decrypts whole blocks from mid-stream for a ranged read; strips the padding when they [endPayload]. */
-    internal suspend fun decryptBlocks(blocks: ByteArray, key: SecureByteArray, iv: ByteArray, endPayload: Boolean): ByteArray {
-        val plain = cipher(key.unsafeBytes).decryptRaw(iv, blocks)
-        return if (endPayload && plain.isNotEmpty()) plain.unpadded() else plain
-    }
-
     private suspend fun cipher(key: ByteArray): IvCipher = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher()
 
     // Web Crypto always unpads: a full pad block encrypted after the last block is what it strips, leaving them raw.

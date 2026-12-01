@@ -1,6 +1,7 @@
 package id.homebase.api.client.drives.files
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.ByteApiResponse
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.OdinApiProviderBase
@@ -197,14 +198,10 @@ public class DriveFileProvider(
         fileId: Uuid,
         key: String,
         keyHeader: KeyHeader,
-        chunkStart: Long? = null,
-        chunkLength: Long? = null,
         onDownloadProgress: ((Float) -> Unit)? = null,
         lastModified: Long? = null,
     ): BytesResponse? {
-        return driveCache.getPayloadBytesDecrypted(
-            driveId, fileId, key, keyHeader, chunkStart, chunkLength, onDownloadProgress, lastModified
-        )
+        return driveCache.getPayloadBytesDecrypted(driveId, fileId, key, keyHeader, onDownloadProgress, lastModified)
     }
 
     /**
@@ -316,28 +313,26 @@ public class DriveFileProvider(
     ) = driveCache.rekeyCachedFile(driveId, oldFileId, newFileId, payloads)
 
     /**
-     * Fetch the raw (still-encrypted) bytes for a specific byterange of a payload, going through
-     * the disk cache. Used by the iOS HLS resource loader, which decrypts each HLS segment as a
-     * standalone AES-CBC blob (FFmpeg encrypts each segment independently with PKCS7 padding).
+     * A range of the payload exactly as stored, still encrypted, through the chunk cache: a video segment, as a
+     * player reads it by its playlist byte range. Null on 404.
      */
-    internal suspend fun getPayloadBytesEncryptedChunk(
+    internal suspend fun getPayloadChunk(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
         chunkStart: Long,
         chunkLength: Long,
-    ): ByteArray? {
+        onDownloadProgress: ((Float) -> Unit)? = null,
+    ): ByteApiResponse? {
+        require(chunkStart >= 0 && chunkLength > 0) { "chunk must be a positive range" }
         val response = driveCache.getPayloadBytesRaw(
             driveId = driveId,
             fileId = fileId,
             key = key,
-            options = id.homebase.api.client.drives.files.PayloadOperationOptions(
-                chunkStart = chunkStart,
-                chunkLength = chunkLength,
-            ),
+            options = PayloadOperationOptions(chunkStart = chunkStart, chunkLength = chunkLength),
+            onDownloadProgress = onDownloadProgress,
         )
-        if (response.status == 404) return null
-        return response.bytes
+        return response.takeIf { it.status != 404 }
     }
 
     internal suspend fun streamPayloadDecryptedToPath(

@@ -27,10 +27,18 @@ interface VideoPrefetchDriveAccess {
         fileId: Uuid,
         key: String,
         keyHeader: KeyHeader,
-        chunkStart: Long? = null,
-        chunkLength: Long? = null,
         onDownloadProgress: ((Float) -> Unit)? = null,
     ): BytesResponse?
+
+    /** One HLS segment by its playlist byte range, decrypted on its own as it was encrypted; null on 404. */
+    suspend fun getSegmentDecrypted(
+        driveId: Uuid,
+        fileId: Uuid,
+        key: String,
+        keyHeader: KeyHeader,
+        chunkStart: Long,
+        chunkLength: Long,
+    ): ByteArray?
 
     /**
      * The whole payload streamed to [outputPath], never held in memory, for [resolveVideoContent]'s non-segmented

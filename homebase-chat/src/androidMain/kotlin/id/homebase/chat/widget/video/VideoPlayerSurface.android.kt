@@ -583,17 +583,19 @@ private class HomebaseVideoDataSource(
             strippedPlaylist.toByteArray()
         } else {
             val chunkStart = dataSpec.position
-            val chunkLength = if (dataSpec.length == C.LENGTH_UNSET.toLong()) null else dataSpec.length
+            val chunkLength = dataSpec.length
             Logger.d(tag = "VideoHLS") { "exo chunk request: fileId=$fileId key=$payloadKey chunkStart=$chunkStart chunkLength=$chunkLength path=$path" }
+            // Every segment is a byte range of the playlist; each was encrypted on its own, so only a whole one decrypts.
+            if (chunkLength == C.LENGTH_UNSET.toLong()) throw IOException("Video segment request without a length at position=$chunkStart")
             runBlocking(Dispatchers.IO) {
-                videoAccess.getPayloadBytesDecrypted(
+                videoAccess.getSegmentDecrypted(
                     driveId = driveId,
                     fileId = fileId,
                     key = payloadKey,
                     keyHeader = keyHeader,
                     chunkStart = chunkStart,
                     chunkLength = chunkLength,
-                )?.bytes
+                )
             } ?: throw IOException("Failed to fetch video chunk at position=$chunkStart")
         }
         readPosition = 0
