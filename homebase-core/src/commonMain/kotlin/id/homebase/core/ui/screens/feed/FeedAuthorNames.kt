@@ -6,6 +6,7 @@ import id.homebase.chat.data.ContactUiModel
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostCommentItem
 import id.homebase.core.feed.services.authorOdinId
+import id.homebase.core.widget.EmojiReaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +38,10 @@ class FeedAuthorNames(
 
     fun resolveCommentAuthors(comments: List<PostCommentItem>) {
         comments.mapNotNull { it.authorOdinId }.forEach(::resolve)
+    }
+
+    fun resolveReactors(reactors: List<EmojiReaction>) {
+        reactors.forEach { resolve(it.odinId) }
     }
 
     private fun resolveWire(raw: String?) {

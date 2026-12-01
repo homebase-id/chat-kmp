@@ -395,7 +395,9 @@ class PostDetailViewModel(
         _reactors.value = opened
         viewModelScope.launch {
             try {
-                val reactors = reactionService.listReactors(post, null).map {
+                val roster = reactionService.listReactors(post, null)
+                authorNames.resolveReactors(roster)
+                val reactors = roster.map {
                     ReactionDisplayItem(
                         odinId = it.odinId.domainName,
                         displayName = contactService.resolveByOdinId(it.odinId).name

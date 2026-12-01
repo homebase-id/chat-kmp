@@ -97,6 +97,7 @@ internal fun CommentsDialog(
                 isLoading = uiState.isReactorsLoading,
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
+                displayNames = uiState.displayNames,
                 onContactClick = {
                     onDismiss()
                     onAuthorClick(OdinId(it))

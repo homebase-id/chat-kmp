@@ -61,6 +61,7 @@ internal fun PostReactionsSheet(
     isLoading: Boolean,
     ownerOdinId: String?,
     summaryCounts: Map<String, Int>?,
+    displayNames: Map<OdinId, String>,
     onContactClick: (odinId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -76,7 +77,7 @@ internal fun PostReactionsSheet(
             maxWidth = 520.dp,
             maxHeightFraction = 0.8f,
         ) {
-            PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, openProfile, horizontalInset = 16.dp)
+            PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, openProfile, horizontalInset = 16.dp)
         }
     } else {
         ModalBottomSheet(
@@ -91,7 +92,7 @@ internal fun PostReactionsSheet(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(12.dp))
-                PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, openProfile)
+                PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, openProfile)
             }
         }
     }
@@ -105,14 +106,19 @@ internal fun ColumnScope.PostReactions(
     isLoading: Boolean,
     ownerOdinId: String?,
     summaryCounts: Map<String, Int>?,
+    displayNames: Map<OdinId, String>,
     onContactClick: (odinId: String) -> Unit,
     horizontalInset: Dp = 0.dp,
 ) {
     // "_"-prefixed codes are machine reactions (poll votes), shown by their own bubble.
     val shown = remember(reactions) { reactions.filterNot { it.emoji.startsWith('_') } }
-    val people = remember(shown, ownerOdinId) {
+    val people = remember(shown, ownerOdinId, displayNames) {
         shown.groupBy { it.odinId }
-            .map { (odinId, own) -> Reactor(odinId, own.first().displayName, own.map { it.emoji }.distinct()) }
+            .map { (odinId, own) ->
+                // Non-contacts arrive named by their domain until their public profile resolves.
+                val name = displayNames[OdinId(odinId)] ?: own.first().displayName
+                Reactor(odinId, name, own.map { it.emoji }.distinct())
+            }
             .sortedByDescending { it.odinId == ownerOdinId }
     }
     // The header's tallies are exact; the roster read is capped.

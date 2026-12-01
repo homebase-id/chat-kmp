@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,6 +33,7 @@ import coil3.PlatformContext
 import coil3.intercept.Interceptor
 import coil3.request.ErrorResult
 import id.homebase.api.client.contacts.AvatarResolver
+import id.homebase.api.common.OdinId
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.widget.ReactionDisplayItem
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,6 +124,7 @@ class PostReactionsScreenshotTest {
         isLoading = false,
         ownerOdinId = "frodo.baggins.demo.rocks",
         summaryCounts = mapOf(heart to 2, laugh to 2, party to 2),
+        displayNames = emptyMap(),
         onContactClick = {},
         horizontalInset = horizontalInset,
     )
@@ -130,6 +135,35 @@ class PostReactionsScreenshotTest {
         for (x in 0 until image.width step 5) for (y in 0 until image.height step 5) colors += image.getRGB(x, y)
         assertTrue(colors.size > 3, "$name rendered blank")
         ImageIO.write(image, "png", File(outDir, "$name.png"))
+    }
+
+    @Test
+    fun aNonContactReactorShowsTheResolvedNameOnceItArrives() = runDesktopComposeUiTest(411, 800) {
+        val stranger = "queralt.dominion.id"
+        var names by mutableStateOf(emptyMap<OdinId, String>())
+        setContent {
+            HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+                Surface {
+                    Column {
+                        PostReactions(
+                            // A non-contact's row falls back to its domain.
+                            reactions = listOf(ReactionDisplayItem(stranger, stranger, heart)),
+                            isLoading = false,
+                            ownerOdinId = null,
+                            summaryCounts = null,
+                            displayNames = names,
+                            onContactClick = {},
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        onAllNodesWithText(stranger).assertCountEquals(1)
+        names = mapOf(OdinId(stranger) to "Queralt Dominion")
+        waitForIdle()
+        onAllNodesWithText("Queralt Dominion").assertCountEquals(1)
+        onAllNodesWithText(stranger).assertCountEquals(0)
     }
 
     @Test fun reactionsDialogLight() = shot("reactions-dialog-1280-light", 1280, wide = true, dark = false)

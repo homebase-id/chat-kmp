@@ -4,11 +4,13 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.CommentPreview
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.common.OdinId
+import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ContactUiModel
 import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
+import id.homebase.core.widget.EmojiReaction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
@@ -44,6 +46,21 @@ class FeedAuthorNamesTest {
             ),
             names.names.value,
         )
+    }
+
+    @Test
+    fun resolvesEachReactorOnce() = runTest {
+        val calls = mutableListOf<OdinId>()
+        val names = FeedAuthorNames(this) { id -> calls += id; "Name of ${id.domainName}" }
+        val stranger = OdinId("gustaf.lansner.id.pub")
+        val reactors = listOf("❤️", "😂").map { EmojiReaction(Uuid.random(), it, stranger, UnixTimeUtc(0)) }
+
+        names.resolveReactors(reactors)
+        names.resolveReactors(reactors)
+        advanceUntilIdle()
+
+        assertEquals(listOf(stranger), calls)
+        assertEquals(mapOf(stranger to "Name of gustaf.lansner.id.pub"), names.names.value)
     }
 
     @Test
