@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.util.mentionsIdentity
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.toImageAttachmentInput
 import id.homebase.chat.services.sticker.SavedSticker
@@ -107,6 +108,7 @@ fun CommentComposer(
     onSend: (text: String, attachment: AttachmentInput?) -> Unit,
     modifier: Modifier = Modifier,
     replyingToName: String? = null,
+    replyMention: OdinId? = null,
     onCancelReply: () -> Unit = {},
     bottomPanel: KeyboardPanelState = rememberKeyboardPanelState(),
     keyboardHandledByHost: Boolean = false,
@@ -146,6 +148,19 @@ fun CommentComposer(
         }
     }
 
+    // Taken back out when the reply target changes or is cancelled, so it never mentions the wrong person.
+    var prefilledMention by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(replyMention) {
+        prefilledMention?.let { field = field.withoutPrefix(it) }
+        prefilledMention = null
+        val mention = replyMention ?: return@LaunchedEffect
+        val mentioned = field.withMention(mention)
+        if (mentioned != field) {
+            field = mentioned
+            prefilledMention = "@${mention.domainName} "
+        }
+    }
+
     val stickers by stickerStream.stickers.collectAsStateWithLifecycle()
     val stickersLoaded by stickerStream.isLoaded.collectAsStateWithLifecycle()
 
@@ -167,6 +182,7 @@ fun CommentComposer(
                         .toImageAttachmentInput(fileOps)
                     onSend(body, attachment)
                     field = TextFieldValue()
+                    prefilledMention = null
                 } finally {
                     sending = false
                 }
@@ -189,6 +205,7 @@ fun CommentComposer(
                     }
                     onSend(body, attachment)
                     field = TextFieldValue()
+                    prefilledMention = null
                     if (pickedImage == image) pickedImage = null
                 } finally {
                     sending = false
@@ -413,6 +430,18 @@ internal fun TextFieldValue.insert(insert: String): TextFieldValue {
         text = text.replaceRange(start, selection.max, insert),
         selection = TextRange(start + insert.length),
     )
+}
+
+internal fun TextFieldValue.withMention(odinId: OdinId): TextFieldValue {
+    if (mentionsIdentity(text, odinId.domainName)) return this
+    val prefilled = "@${odinId.domainName} $text"
+    return TextFieldValue(prefilled, selection = TextRange(prefilled.length))
+}
+
+internal fun TextFieldValue.withoutPrefix(prefix: String): TextFieldValue {
+    if (!text.startsWith(prefix)) return this
+    val rest = text.removePrefix(prefix)
+    return TextFieldValue(rest, selection = TextRange(rest.length))
 }
 
 internal fun TextFieldValue.backspace(): TextFieldValue {

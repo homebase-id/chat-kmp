@@ -355,6 +355,7 @@ fun PostDetailScreen(
                                 },
                                 replyingToName = uiState.replyingTo
                                     ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
+                                replyMention = uiState.replyMention,
                                 onCancelReply = viewModel::cancelReply,
                                 focusRequest = composerFocus,
                                 selfOdinId = uiState.selfOdinId,
