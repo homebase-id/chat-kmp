@@ -12,7 +12,6 @@ import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.convo.contact.ContactService
 import id.homebase.chat.services.sticker.StickerStream
 import id.homebase.core.feed.services.FeedPostItem
-import id.homebase.core.ui.screens.feed.widget.CommentDraft
 import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedTimelineService
 import id.homebase.core.feed.services.PostCommentItem
@@ -98,9 +97,10 @@ class PostDetailViewModel(
     private val _events = MutableSharedFlow<PostDetailEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PostDetailEvent> = _events.asSharedFlow()
 
-    // A null post BEFORE the first timeline emission and the stored lookup is "still loading"; after both, "not found".
     // Outlives the feed's side pane, which full-screen media swaps out of the composition.
     val commentDraft = CommentDraft()
+
+    // A null post BEFORE the first timeline emission and the stored lookup is "still loading"; after both, "not found".
 
     private val _timelineEmitted = MutableStateFlow(false)
 

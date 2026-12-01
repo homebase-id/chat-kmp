@@ -25,7 +25,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.input.key.Key
 import id.homebase.core.ui.screens.feed.widget.ClosesWhenGone
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import com.russhwolf.settings.PreferencesSettings
 import id.homebase.core.settings.UserPreferences
@@ -108,7 +107,6 @@ class FeedWideLayoutScreenshotTest {
             modules(
                 module {
                     single { AvatarResolver(MutableStateFlow(emptyList())) }
-                    // The reaction picker reads the user's default reactions.
                     single { UserPreferences(PreferencesSettings(Preferences.userRoot().node("/id/homebase/test-feed"))) }
                     single { LocalAttachmentContextStore(EventBus(), CoroutineScope(SupervisorJob())) }
                     // Avatars fall back to initials instead of reaching the demo identities over the network.
@@ -319,7 +317,6 @@ class FeedWideLayoutScreenshotTest {
         text.performMouseInput { moveTo(center) }
         waitForIdle()
         onAllNodesWithContentDescription("More actions").assertCountEquals(before + 1)
-        // Its slot is reserved: hovering neither shifts the text nor covers it.
         assertEquals(textBounds, text.fetchSemanticsNode().boundsInRoot)
         onAllNodesWithContentDescription("More actions").fetchSemanticsNodes().forEach {
             assertFalse(it.boundsInRoot.overlaps(textBounds))

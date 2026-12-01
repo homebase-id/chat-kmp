@@ -131,7 +131,7 @@ internal fun CommentRow(
         confirmDelete = false
         menuOpen = true
     }
-    val pointerDevice = remember { isDesktopOrWeb() }
+    val pointerDevice = isDesktopOrWeb()
     val rowHover = remember { MutableInteractionSource() }
     val rowHovered by rowHover.collectIsHoveredAsState()
 

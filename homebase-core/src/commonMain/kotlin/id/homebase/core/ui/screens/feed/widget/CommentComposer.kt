@@ -75,6 +75,7 @@ import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.files.materializeForUpload
 import id.homebase.core.ui.assets.HomebaseIcons
+import id.homebase.core.ui.screens.feed.CommentDraft
 import id.homebase.core.ui.assets.StickerFilled
 import id.homebase.core.ui.assets.StickerOutlined
 import id.homebase.core.util.KeyboardPanelState
@@ -99,12 +100,6 @@ import io.github.vinceglb.filekit.name
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
-
-// Held by the caller when the composer can be disposed under an unsent draft.
-class CommentDraft {
-    var field by mutableStateOf(TextFieldValue())
-    var pickedImage by mutableStateOf<PlatformFile?>(null)
-}
 
 // The picked PlatformFile is resolved to an AttachmentInput at send time via the shared
 // [toImageAttachmentInput], so this widget stays free of any feed service/ViewModel.
