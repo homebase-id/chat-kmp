@@ -134,6 +134,16 @@ class BackupLedgerTest {
     }
 
     @Test
+    fun aPhotoWaitingForItsCardIsNotDueEvenWhenDownloadsAreAllowed() = runTest {
+        ledger.apply(fullListing(asset("card/images/1")), null)
+        ledger.deferUntilStorageBack(ledger.row("card/images/1")!!)
+
+        ledger.clearNotOnDeviceDeferrals()
+
+        assertEquals(false, ledger.hasPhotosDue())
+    }
+
+    @Test
     fun aPhotoDeletedFromAMountedCardIsDeletedOnDevice() = runTest {
         ledger.apply(fullListing(asset("card/images/1"), asset("card/images/2")), null)
 

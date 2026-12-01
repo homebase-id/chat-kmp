@@ -77,7 +77,7 @@ class BackupLedger(
                 gone += store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).filter { listing.checked(it) && it !in onDevice }
             }
             // Outside the album choice: kept if sent, forgotten if not, so a wider choice lists it as new again.
-            forgotten = store.selectIdsInStates(UNSENT).filterTo(mutableSetOf()) { listing.checked(it) && it !in listing.inChoice } - gone
+            forgotten = store.selectIdsInStates(PENDING).filterTo(mutableSetOf()) { listing.checked(it) && it !in listing.inChoice } - gone
         }
         val listedAssets = changes.assets
         // A full listing can be a whole library, so one read beats a read per asset.
@@ -109,7 +109,7 @@ class BackupLedger(
             for (id in gone - listedAssets.map { it.id }.toSet()) {
                 setState(BackupState.DeletedOnDevice.code, null, 0, 0, id)
             }
-            for (id in forgotten) deleteInStates(id, UNSENT)
+            for (id in forgotten) deleteInStates(id, PENDING)
         }
         if (restarts > 0) Logger.i(tag = TAG) { "restarted $restarts of ${listedAssets.size} listed" }
         changed()
@@ -246,6 +246,12 @@ class BackupLedger(
     /** Counts no attempt. Backed off so these photos can't use up every short window ahead of ones on the phone. */
     suspend fun deferUntilOnDevice(row: DeviceBackupAsset) {
         store.setState(row.deviceAssetId, row.state, NOT_ON_DEVICE, row.attempts, nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds)
+        changed()
+    }
+
+    /** Counts no attempt. Unlike [deferUntilOnDevice], a run that may download doesn't clear it: no download brings a card back. */
+    suspend fun deferUntilStorageBack(row: DeviceBackupAsset) {
+        store.setState(row.deviceAssetId, row.state, STORAGE_OUT, row.attempts, nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds)
         changed()
     }
 
@@ -389,6 +395,7 @@ class BackupLedger(
         private const val SINGLE_READ_LIMIT = 500
         const val MAX_ATTEMPTS = 10
         private const val NOT_ON_DEVICE = "not on this device"
+        private const val STORAGE_OUT = "its storage isn't there"
         const val CRASHED_PREPARING = "the app stopped while preparing it"
         private val NOT_ON_DEVICE_RETRY = 6.hours
         private val VIDEO_YIELD_RETRY = 1.minutes
@@ -409,7 +416,7 @@ class BackupLedger(
         private const val MAX_EARLY_VERDICTS = 64
         private val EARLY_VERDICT_LIFETIME = 1.minutes
         private val IN_OUTBOX = listOf(BackupState.Queued.code, BackupState.Uploading.code)
-        private val UNSENT = listOf(BackupState.New.code, BackupState.Hashed.code, BackupState.Failed.code)
+        private val PENDING = listOf(BackupState.New.code, BackupState.Hashed.code)
 
         fun backoff(attempts: Long): Duration {
             val doublings = (attempts - 1).coerceIn(0, 20).toInt()

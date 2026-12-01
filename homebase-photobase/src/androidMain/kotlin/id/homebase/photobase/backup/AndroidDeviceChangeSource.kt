@@ -55,7 +55,8 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         val parts = assetId.split("/")
         val kind = Kind.entries.firstOrNull { it.tag == parts.getOrNull(1) }
             ?: throw AssetPermanentlyUnavailableException("unknown asset id $assetId")
-        if (parts[0] != MediaStore.VOLUME_EXTERNAL && parts[0] !in volumes()) throw AssetNotOnDeviceException()
+        fun storageOut() = parts[0] != MediaStore.VOLUME_EXTERNAL && parts[0] !in volumes()
+        if (storageOut()) throw StorageOutException()
         val rowId = parts[2].toLong()
         val base = contentUri(parts[0], kind)
         val uri = ContentUris.withAppendedId(base, rowId)
@@ -66,7 +67,12 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
             if (withFavorites) MediaStore.MediaColumns.IS_FAVORITE else null,
         ).toTypedArray()
-        resolver.query(uri, projection, null, null, null)?.use { cursor ->
+        val found = try {
+            resolver.query(uri, projection, null, null, null)
+        } catch (e: IllegalArgumentException) {
+            if (storageOut()) throw StorageOutException()
+            throw e
+        }?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null
             val folder = cursor.getString(2)?.takeIf { it.isNotBlank() }
             val facts = LibraryFacts(
@@ -76,7 +82,8 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             )
             val primary = ExportedPart(ExportedPartRole.Primary, originalUri(uri).toString(), cursor.getString(0).orEmpty(), isTemporary = false)
             ExportedAsset(listOf(primary), cursor.getString(1).orEmpty(), facts = facts)
-        } ?: throw AssetPermanentlyUnavailableException("asset gone")
+        }
+        found ?: throw if (storageOut()) StorageOutException() else AssetPermanentlyUnavailableException("asset gone")
     }
 
     override suspend fun albums(): List<DeviceAlbum> = withContext(Dispatchers.IO) {

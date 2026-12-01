@@ -72,6 +72,9 @@ object NoCloudDownloads : CoroutineContext.Element, CoroutineContext.Key<NoCloud
 /** Not a failure: it waits for a run that may download. */
 class AssetNotOnDeviceException : Exception("not on this device")
 
+/** Not a failure: the asset's storage, such as a card that is out, isn't there now. It waits for it. */
+class StorageOutException : Exception("its storage isn't there")
+
 /** The asset can't be backed up and retrying won't change that. Becomes a SKIPPED row with [reason]. */
 class AssetPermanentlyUnavailableException(val reason: String) : Exception(reason)
 
@@ -109,8 +112,8 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   gallery's heart at its first backup only: a mark set later changes no `modifiedAtMs`, so it isn't sent again.
  * - Under [NoCloudDownloads], [export] doesn't download: an asset it can't read from the device throws
  *   [AssetNotOnDeviceException]. A platform that never downloads has nothing to do for this.
- * - An asset on storage that isn't there now, such as a card that is out, throws [AssetNotOnDeviceException] from
- *   [export]: it waits for the storage to come back.
+ * - An asset on storage that isn't there now, such as a card that is out, throws [StorageOutException] from [export],
+ *   also when the storage goes during the export.
  */
 interface DeviceChangeSource {
     suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean): DeviceChanges

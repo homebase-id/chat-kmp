@@ -134,7 +134,7 @@ class AndroidDeviceChangeSourceTest {
     fun aPhotoOnACardThatIsOutWaitsForIt() = runTest {
         addPrimaryVolume()
 
-        assertTrue(runCatching { AndroidDeviceChangeSource(context).export("1234-abcd/images/5", BackupMediaType.Image) }.exceptionOrNull() is AssetNotOnDeviceException)
+        assertTrue(runCatching { AndroidDeviceChangeSource(context).export("1234-abcd/images/5", BackupMediaType.Image) }.exceptionOrNull() is StorageOutException)
         assertTrue(runCatching { AndroidDeviceChangeSource(context).export("garbage", BackupMediaType.Image) }.exceptionOrNull() is AssetPermanentlyUnavailableException)
     }
 

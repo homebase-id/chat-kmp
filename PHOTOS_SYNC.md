@@ -268,7 +268,8 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   (Android docs; Immich does exactly this: `android/.../sync/MessagesImpl30.kt:44-100`.)
 - Android ≤10: always full enumeration (cheap compared with uploading).
 - Deletions aren't in the generation delta: diff the ledger's asset ids against a full id list
-  of the whole device, whatever the album choice, in long runs, not in ≈25 s ones. A volume that
+  of the whole device, whatever the album choice, in long runs and whenever a volume is scanned in
+  full (Android 10 and below always are), not in other ≈25 s ones. A volume that
   isn't mounted (an SD card that is out) isn't checked: its rows keep their state, and exporting
   one waits for the card. Android 9 has one volume name for all storage, so it can't tell a card
   that is out from deleted photos.
