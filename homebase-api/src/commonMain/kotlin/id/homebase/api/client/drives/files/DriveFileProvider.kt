@@ -356,7 +356,6 @@ public class DriveFileProvider(
     ): Boolean = driveCache.streamPayloadDecryptedToPath(
         driveId, fileId, key, keyHeader, outputPath, fileOps, onProgress, cache, lastModified)
 
-    /** The payload exactly as stored, still encrypted, streamed into [outputPath]; false when it 404s. */
     internal suspend fun streamPayloadStoredToPath(
         driveId: Uuid,
         fileId: Uuid,

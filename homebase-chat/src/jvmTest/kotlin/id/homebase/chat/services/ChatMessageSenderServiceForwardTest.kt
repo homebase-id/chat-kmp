@@ -223,7 +223,6 @@ class ChatMessageSenderServiceForwardTest {
         }
     }
 
-    /** The real upload encryption, recording what each forward sends: its key, and each payload's IV and bytes. */
     private class SealingRecorder(fileOps: FileOperationsProvider) : PayloadBundleEncryptor {
         private val real = PayloadBundleEncryptionService(fileOps, VideoPayloadProcessor(fileOps), EventBus())
         val sent = mutableListOf<Pair<SecureByteArray, Map<String, Pair<ByteArray, ByteArray>>>>()
@@ -243,7 +242,6 @@ class ChatMessageSenderServiceForwardTest {
 
     private class HlsForward(val plain: List<ByteArray>, val playlist: String, val sent: Pair<SecureByteArray, Map<String, Pair<ByteArray, ByteArray>>>, val paths: List<String>)
 
-    /** Forwards an HLS video of separately encrypted segments, stored on [sourceDrive] (the chat drive when null). */
     private suspend fun forwardHls(sourceDrive: Uuid? = null): HlsForward {
         val sourceKey = KeyHeader.newRandom16()
         val iv = ByteArray(16) { (it * 3).toByte() }
@@ -263,21 +261,15 @@ class ChatMessageSenderServiceForwardTest {
         }
         val fileOps = DiskFileOperationsProvider()
         val recorder = SealingRecorder(fileOps)
-        val lookup = DbBackedLookup()
         val paths = mutableListOf<String>()
-        fileOps.use { ChatMessageSenderServiceTestFixture().use { fixture ->
-            val service = fixture.build(
-                messageLookup = { _: DatabaseManager -> lookup },
-                encryptorOverride = recorder,
-                engineHandler = { request ->
-                    paths += request.url.encodedPath
-                    respond(stored, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/octet-stream"))
-                },
-                fileOps = fileOps,
-            )
-            val source = HomebaseFile(
+        val handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { request ->
+            paths += request.url.encodedPath
+            respond(stored, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/octet-stream"))
+        }
+        forward(fileOps, recorder, handler) { chatDrive ->
+            HomebaseFile(
                 fileId = Uuid.random(),
-                driveId = sourceDrive ?: fixture.chatDriveId,
+                driveId = sourceDrive ?: chatDrive,
                 fileState = FileState.Active,
                 fileSystemType = FileSystemType.Standard,
                 keyHeader = sourceKey,
@@ -287,10 +279,7 @@ class ChatMessageSenderServiceForwardTest {
                 ),
                 serverMetadata = ServerMetadata(),
             )
-            lookup.fileLookup = { source }
-
-            service.forwardMessage(Uuid.random(), listOf(fixture.seedConversation(others = listOf("carol.test"))))
-        } }
+        }
         return HlsForward(plain, playlist, recorder.sent.single(), paths)
     }
 
@@ -309,7 +298,6 @@ class ChatMessageSenderServiceForwardTest {
         forwardHls().assertEachSegmentDecrypts()
     }
 
-    // The bundle is built from the source file alone, so any app's file can be carried into a chat this way.
     @Test
     fun `a file on another app's drive forwards the same way, read from its own drive`() = runTest {
         val vault = Uuid.random()
@@ -327,7 +315,6 @@ class ChatMessageSenderServiceForwardTest {
         var payloadGets = 0
         var thumbGets = 0
         private var cachedBody: ByteArray? = null
-        /** The payload as the server stores it: what a forward sends on. */
         suspend fun body(): ByteArray =
             cachedBody ?: KeyHeader(iv = iv, aesKey = sourceKey.aesKey).encryptDataAes(plaintext).also { cachedBody = it }
 
@@ -364,22 +351,23 @@ class ChatMessageSenderServiceForwardTest {
         )
     }
 
-    private suspend fun forwardMedia(
-        media: MediaForwardFixture,
-        targets: List<List<String>>,
-        withThumb: Boolean = false,
+    private suspend fun forward(
+        fileOps: DiskFileOperationsProvider,
+        encryptor: PayloadBundleEncryptor,
+        handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
+        targets: List<List<String>> = listOf(listOf("carol.test")),
+        source: (chatDriveId: Uuid) -> HomebaseFile,
     ) {
         val lookup = DbBackedLookup()
-        media.fileOps.use { ChatMessageSenderServiceTestFixture().use { fixture ->
+        fileOps.use { ChatMessageSenderServiceTestFixture().use { fixture ->
             val service = fixture.build(
                 messageLookup = { _: DatabaseManager -> lookup },
-                encryptorOverride = media.encryptor,
-                engineHandler = media.handler,
-                fileOps = media.fileOps,
+                encryptorOverride = encryptor,
+                engineHandler = handler,
+                fileOps = fileOps,
             )
-            val content = OdinSystemSerializer.serialize(MessageAppData(message = JsonPrimitive("clip")))
-            val source = media.sourceFile(fixture.chatDriveId, withThumb, content)
-            lookup.fileLookup = { source }
+            val file = source(fixture.chatDriveId)
+            lookup.fileLookup = { file }
             val targetIds = targets.map { fixture.seedConversation(others = it) }
 
             val forwarded = service.forwardMessage(Uuid.random(), targetIds)
@@ -387,6 +375,11 @@ class ChatMessageSenderServiceForwardTest {
             assertEquals(targets.size, forwarded.size)
             assertEquals(targets.size.toLong(), fixture.outboxRowCount())
         } }
+    }
+
+    private suspend fun forwardMedia(media: MediaForwardFixture, targets: List<List<String>>, withThumb: Boolean = false) {
+        val content = OdinSystemSerializer.serialize(MessageAppData(message = JsonPrimitive("clip")))
+        forward(media.fileOps, media.encryptor, media.handler, targets) { chatDrive -> media.sourceFile(chatDrive, withThumb, content) }
     }
 
     @Test

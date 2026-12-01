@@ -11,11 +11,7 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.FileOperationsProvider
 
-/**
- * [source]'s payloads as stored, still encrypted, for a new file uploaded under [source]'s key header to carry on: a
- * forward, or a share from one app into another (UPLOADS.md section 3.3). Nothing is decrypted or re-encrypted but the
- * thumbnails, which come out as stored. Null when none of the [include]d payloads could be read.
- */
+/** [source]'s payloads as stored, for a file uploaded under [source]'s key header (UPLOADS.md section 3.3); null when none could be read. */
 suspend fun storedPayloadBundle(
     source: HomebaseFile,
     downloads: PayloadDownloadService,
@@ -41,6 +37,7 @@ suspend fun storedPayloadBundle(
             hash = descriptor.hash,
         )
         preview?.let { previewThumbs += it }
+        // Decrypted here, they're encrypted again under this key and IV at upload: the same bytes as stored.
         val keyHeader = KeyHeader(iv = iv, aesKey = source.keyHeader.aesKey)
         descriptor.thumbnails.orEmpty().forEach { thumb ->
             val width = thumb.pixelWidth ?: return@forEach
@@ -57,7 +54,7 @@ suspend fun PayloadBundle.withStoredCopies(fileOps: FileOperationsProvider): Pay
     payloads = payloads.map { payload ->
         if (!payload.isPreEncrypted) return@map payload
         val copy = fileOps.createOutboxStagingPath("fwd_", ".encrypted")
-        fileOps.writeStream(copy, fileOps.readFileAsFlow(payload.filePath, 256 * 1024))
+        fileOps.writeStream(copy, fileOps.readFileAsFlow(payload.filePath))
         payload.copy(filePath = copy)
     },
 )

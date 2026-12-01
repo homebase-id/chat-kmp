@@ -154,10 +154,7 @@ class PayloadDownloadService(
         return true
     }
 
-    /**
-     * Our own payload exactly as stored, still encrypted under its file's key, for a forward to send on as it is;
-     * null when it 404s. In outbox staging, where an upload's encrypted files wait: the outbox reaps it once sent.
-     */
+    /** Our own payload as stored, in outbox staging, where the outbox reaps it once sent; null when it 404s. */
     suspend fun exportStored(driveId: Uuid, fileId: Uuid, key: String, onProgress: ((Float) -> Unit)? = null): String? =
         writeOrDelete(fileOperationsProvider.createOutboxStagingPath("fwd_", ".encrypted")) { path ->
             payloadReader.storedToFile(PayloadLocation.Own(driveId, fileId), key, path, onProgress)

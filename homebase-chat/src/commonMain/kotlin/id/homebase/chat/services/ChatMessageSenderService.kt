@@ -15,7 +15,6 @@ import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.client.drives.files.PayloadFile
-import id.homebase.api.client.drives.files.ThumbnailDescriptor
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.PayloadDeleteKey
 import id.homebase.api.client.drives.upload.PushNotificationOptions
@@ -50,7 +49,6 @@ import id.homebase.api.file.SourceUnavailableException
 import id.homebase.upload.MediaUploadSpec
 import id.homebase.upload.UploadOutcome
 import id.homebase.upload.UploadService
-import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.uuid.Uuid
 
 class ChatMessageSenderService(
@@ -269,7 +267,7 @@ class ChatMessageSenderService(
         additionalRecipients: List<OdinId> = emptyList(),
         userDate: UnixTimeUtc? = null,
         recipientOverride: List<OdinId>? = null,
-        sourceKeyHeader: KeyHeader? = null,
+        keyHeader: KeyHeader = KeyHeader.newRandom16(),
     ): SendMessageResult {
         Logger.d(tag = TAG) { "sendMessageInternal: starting message=$messageUniqueId conversation=$conversationId" }
 
@@ -283,7 +281,6 @@ class ChatMessageSenderService(
             error("Cannot send messages to a group you have left")
         }
 
-        val keyHeader = sourceKeyHeader ?: KeyHeader.newRandom16()
         val (recipients, isLocalOnly) = resolveRecipients(
             conversationId = conversationId,
             additionalRecipients = additionalRecipients,
@@ -848,7 +845,6 @@ class ChatMessageSenderService(
     }
 
 
-    @OptIn(ExperimentalEncodingApi::class)
     suspend fun forwardMessage(
         sourceMessageUniqueId: Uuid,
         targetConversationIds: List<Uuid>
@@ -921,7 +917,7 @@ class ChatMessageSenderService(
                 previousMessageUniqueId = null,
                 payloadBundle = if (index == targetConversationIds.lastIndex) built.payloadBundle else built.payloadBundle?.withStoredCopies(fileOperationsProvider),
                 dataType = forwardedDataType,
-                sourceKeyHeader = sourceFile.keyHeader,
+                keyHeader = sourceFile.keyHeader,
             )
         }
     }

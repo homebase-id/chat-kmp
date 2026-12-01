@@ -205,7 +205,6 @@ class PayloadReader(
         }
     }
 
-    /** Our own payload exactly as stored, still encrypted, into [outputPath], for a forward to send on as it is. */
     suspend fun storedToFile(at: PayloadLocation.Own, key: String, outputPath: String, onProgress: ((Float) -> Unit)? = null): Boolean =
         own.streamPayloadStoredToPath(at.driveId, at.fileId, key, outputPath, fileOps, onProgress)
 
