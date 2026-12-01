@@ -13,9 +13,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
-// Names for post and repost authors that aren't in ContactService (followed or reposted identities).
-// Each id is looked up once per instance; a failed or nameless lookup is not retried.
+// Names for feed identities (authors, commenters, reactors) that ContactService doesn't name; a non-contact
+// costs a public-profile fetch. Each id is looked up once per instance; a failed or nameless lookup is not retried.
 class FeedAuthorNames(
     private val scope: CoroutineScope,
     private val lookup: suspend (OdinId) -> String?,
@@ -24,6 +26,8 @@ class FeedAuthorNames(
         this(scope, { contactInfo.displayName(it) })
 
     private val requested = mutableSetOf<OdinId>()
+    // A popular post's reactor roster would otherwise fetch every profile at once.
+    private val permits = Semaphore(6)
     private val _names = MutableStateFlow<Map<OdinId, String>>(emptyMap())
     val names: StateFlow<Map<OdinId, String>> = _names.asStateFlow()
 
@@ -51,7 +55,7 @@ class FeedAuthorNames(
     private fun resolve(id: OdinId) {
         if (!requested.add(id)) return
         scope.launch {
-            val name = runCatching { lookup(id) }.getOrNull()
+            val name = permits.withPermit { runCatching { lookup(id) }.getOrNull() }
             if (!name.isNullOrBlank()) _names.update { it + (id to name) }
         }
     }

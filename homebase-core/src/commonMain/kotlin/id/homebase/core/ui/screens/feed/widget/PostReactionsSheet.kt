@@ -98,7 +98,7 @@ internal fun PostReactionsSheet(
     }
 }
 
-private class Reactor(val odinId: String, val displayName: String, val emojis: List<String>)
+private data class Reactor(val odinId: String, val displayName: String, val emojis: List<String>)
 
 @Composable
 internal fun ColumnScope.PostReactions(
