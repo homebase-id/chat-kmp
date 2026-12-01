@@ -908,10 +908,7 @@ class ConversationListViewModel(
                 .collect { event ->
                     _messagesUiState.update { state ->
                         state.copy(
-                            uploadProgress = (state.uploadProgress + (event.uniqueId to UploadStatus.Processing(
-                                progress = event.progress,
-                                phase = event.phase
-                            ))).toPersistentMap()
+                            uploadProgress = (state.uploadProgress + (event.uniqueId to processingStatus(event.phase, event.progress))).toPersistentMap()
                         )
                     }
                 }

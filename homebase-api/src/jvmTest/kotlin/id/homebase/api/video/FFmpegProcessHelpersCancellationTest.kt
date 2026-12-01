@@ -69,7 +69,7 @@ class FFmpegProcessHelpersCancellationTest {
         val result = withTimeout(10_000) {
             async(Dispatchers.IO) {
                 FFmpegUtils.runProcessWithLogs(
-                    listOf("sh", "-c", "echo out_time_ms=500; echo out_time_ms=1000; exit 3"),
+                    listOf("sh", "-c", "echo out_time_us=500000; echo out_time_ms=500000; echo out_time_us=1000000; exit 3"),
                     1000L,
                     onProgress = { seen += it },
                 )

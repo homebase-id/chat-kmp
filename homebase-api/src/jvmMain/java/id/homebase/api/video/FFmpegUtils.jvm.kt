@@ -450,9 +450,10 @@ actual object FFmpegUtils {
         onProgress: ((Float) -> Unit)?,
         timeoutMs: Long? = null,
     ): ProcessResult = runCapturing(command, timeoutMs) { line ->
-        if (onProgress != null && line.startsWith("out_time_ms=")) {
-            val outMs = line.removePrefix("out_time_ms=").toLongOrNull()
-            if (outMs != null) onProgress((outMs.toFloat() / totalDurationMs).coerceIn(0f, 1f))
+        // ffmpeg's out_time_ms is in microseconds too, despite its name; out_time_us says so.
+        if (onProgress != null && line.startsWith("out_time_us=")) {
+            val outUs = line.removePrefix("out_time_us=").toLongOrNull()
+            if (outUs != null) onProgress((outUs / 1000f / totalDurationMs).coerceIn(0f, 1f))
         }
     }
 

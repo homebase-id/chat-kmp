@@ -71,3 +71,7 @@ sealed interface UploadStatus {
      */
     data class Failed(val permanent: Boolean) : UploadStatus
 }
+
+/** A video's processing step as the overlay shows it: once processed it is waiting to send, not done. */
+internal fun processingStatus(phase: VideoProcessingPhase, progress: Float): UploadStatus =
+    if (phase == VideoProcessingPhase.COMPLETE) UploadStatus.Sending else UploadStatus.Processing(progress, phase)

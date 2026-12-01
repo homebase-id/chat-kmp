@@ -263,6 +263,10 @@ sealed interface UploadStatus {
     data object Completed : UploadStatus
 }
 
+/** A video's processing step as the bubble shows it: once processed it is waiting to send, not done. */
+internal fun processingStatus(phase: VideoProcessingPhase, progress: Float): UploadStatus =
+    if (phase == VideoProcessingPhase.COMPLETE) UploadStatus.Sending else UploadStatus.Processing(progress, phase)
+
 @Immutable
 data class DecryptedFileKey(
     val fileId: Uuid,
