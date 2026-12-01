@@ -56,6 +56,7 @@ import id.homebase.resources.menu_back
 import id.homebase.resources.upload_done
 import id.homebase.resources.upload_preparing
 import id.homebase.resources.upload_sending
+import id.homebase.resources.upload_step_percent
 import id.homebase.resources.upload_uploading
 import org.jetbrains.compose.resources.stringResource
 
@@ -259,9 +260,11 @@ private fun FullScreenVideoTopBar(
             if (uploadStatus != null) {
                 val statusText = when (uploadStatus) {
                     UploadStatus.Preparing -> stringResource(MR.string.upload_preparing)
-                    is UploadStatus.Processing -> "${uploadStatus.phase.uploadLabel()} ${(uploadStatus.progress * 100).toInt()}%"
+                    is UploadStatus.Processing -> uploadStatus.phase.uploadLabel().let { label ->
+                        if (uploadStatus.progress > 0f) stringResource(MR.string.upload_step_percent, label, (uploadStatus.progress * 100).toInt()) else label
+                    }
                     UploadStatus.Sending -> stringResource(MR.string.upload_sending)
-                    is UploadStatus.Uploading -> "${stringResource(MR.string.upload_uploading)} ${(uploadStatus.progress * 100).toInt()}%"
+                    is UploadStatus.Uploading -> stringResource(MR.string.upload_step_percent, stringResource(MR.string.upload_uploading), (uploadStatus.progress * 100).toInt())
                     UploadStatus.Completed -> stringResource(MR.string.upload_done)
                 }
                 Text(

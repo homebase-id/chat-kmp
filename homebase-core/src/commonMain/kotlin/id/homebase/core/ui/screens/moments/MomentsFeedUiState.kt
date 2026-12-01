@@ -72,14 +72,9 @@ sealed interface UploadStatus {
     data class Failed(val permanent: Boolean) : UploadStatus
 }
 
-/**
- * The status after a video processing step, or null to keep [current]. Steps arrive from separate coroutines, out of
- * order: a late one never takes a send back from a later state, nor lowers its step's progress. COMPLETE comes once per
- * video, so the switch to Sending waits for ItemEnqueued, after every video of the send.
- */
+// ItemEnqueued (Sending) travels on another flow than the steps, so a step can land after it; COMPLETE is per video.
 internal fun processingStatus(current: UploadStatus?, phase: VideoProcessingPhase, progress: Float): UploadStatus? = when {
     phase == VideoProcessingPhase.COMPLETE -> null
     current is UploadStatus.Sending || current is UploadStatus.Uploading || current is UploadStatus.Completed || current is UploadStatus.Failed -> null
-    current is UploadStatus.Processing && current.phase == phase && progress < current.progress -> null
     else -> UploadStatus.Processing(progress, phase)
 }

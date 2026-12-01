@@ -4,6 +4,7 @@ import id.homebase.chat.TestTempDirs
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.test.runTest
 import org.junit.Assume.assumeTrue
 
@@ -11,7 +12,7 @@ class FFmpegCompressProgressJvmTest {
 
     // Long and large enough to take several of ffmpeg's half-second progress reports.
     @Test
-    fun compressProgressMovesThroughTheVideoInsteadOfJumpingToTheEnd() = runTest {
+    fun compressProgressMovesThroughTheVideoInsteadOfJumpingToTheEnd() = runTest(timeout = 5.minutes) {
         assumeTrue("FFmpeg binaries not bundled in this test classpath", FFmpegBinaryManager.isAvailable())
         val dir = TestTempDirs.dir("compress-progress").toFile()
         try {

@@ -20,8 +20,7 @@ class ProcessingStatusTest {
     }
 
     @Test
-    fun aLateReportNeverStepsBack() {
-        assertNull(processingStatus(compressing, VideoProcessingPhase.COMPRESSING, 0.4f))
+    fun aStepAfterTheSendWasQueuedIsIgnored() {
         listOf(UploadStatus.Sending, UploadStatus.Uploading(0.3f), UploadStatus.Completed).forEach { later ->
             assertNull(processingStatus(later, VideoProcessingPhase.SEGMENTING, 1f), "$later")
         }

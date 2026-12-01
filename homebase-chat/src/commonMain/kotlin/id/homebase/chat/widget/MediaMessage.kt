@@ -304,7 +304,7 @@ private fun UploadStatus.overlayPhase(): Any =
     if (this is UploadStatus.Uploading && progress >= 1f) "finalizing" else this::class
 
 @Composable
-internal fun VideoProcessingPhase.uploadLabel(): String = when (this) {
+fun VideoProcessingPhase.uploadLabel(): String = when (this) {
     VideoProcessingPhase.THUMBNAIL -> stringResource(MR.string.upload_preparing)
     VideoProcessingPhase.COMPRESSING -> stringResource(MR.string.upload_compressing)
     VideoProcessingPhase.SEGMENTING -> stringResource(MR.string.upload_segmenting)

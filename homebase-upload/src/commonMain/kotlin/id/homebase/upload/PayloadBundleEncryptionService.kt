@@ -44,7 +44,7 @@ class PayloadBundleEncryptionService(
             // Always a copy: the outbox deletes a row's payload files once sent, and the source may be the person's own.
             for ((index, payload) in bundle.payloads.withIndex()) {
                 if (payload.contentType.startsWith("video/") && !payload.skipVideoProcessing) {
-                    val result = processVideo(uniqueId, payload, index, null, scope)
+                    val result = processVideo(uniqueId, payload, index, null)
                     staged += result.payloads
                     thumbnails += result.thumbnails
                     processed += payload.key
@@ -114,7 +114,7 @@ class PayloadBundleEncryptionService(
                     newPayloads += payload
                     newThumbnails += bundle.thumbnails.filter { it.key == payload.key }.map { it.copy(thumbnailBytes = encryptBytes(it.thumbnailBytes, keyHeader)) }
                 } else if (payload.contentType.startsWith("video/") && !payload.skipVideoProcessing) {
-                    val result = processVideo(uniqueId, payload, index, keyHeader, scope)
+                    val result = processVideo(uniqueId, payload, index, keyHeader)
                     newPayloads += result.payloads
                     newThumbnails += result.thumbnails
                 } else {
@@ -150,21 +150,20 @@ class PayloadBundleEncryptionService(
         )
     }
 
-    private suspend fun processVideo(uniqueId: Uuid, payload: PayloadFile, index: Int, keyHeader: KeyHeader?, scope: CoroutineScope) =
+    private suspend fun processVideo(uniqueId: Uuid, payload: PayloadFile, index: Int, keyHeader: KeyHeader?) =
         videoProcessor.process(
             payload = payload,
             keyHeader = keyHeader,
+            // Emitted in place: a coroutine per step let them arrive out of order.
             onProgress = { phase ->
-                scope.launch {
-                    eventBus.emit(
-                        BackendEvent.PayloadBundlingEvent.Video.PhaseProgress(
-                            uniqueId = uniqueId,
-                            payloadKey = phase.payloadKey,
-                            phase = phase.phase,
-                            progress = phase.progress,
-                        )
+                eventBus.tryEmit(
+                    BackendEvent.PayloadBundlingEvent.Video.PhaseProgress(
+                        uniqueId = uniqueId,
+                        payloadKey = phase.payloadKey,
+                        phase = phase.phase,
+                        progress = phase.progress,
                     )
-                }
+                )
             },
             descriptorContentPayloadKey = HomebaseProtocol.payloadDescriptorKey(index),
             playlistPayloadKey = HomebaseProtocol.playlistPayloadKey(index),
