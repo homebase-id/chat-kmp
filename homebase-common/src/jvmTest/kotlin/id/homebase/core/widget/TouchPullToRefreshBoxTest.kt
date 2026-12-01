@@ -12,6 +12,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
@@ -27,6 +31,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class, ExperimentalMaterial3Api::class)
 class TouchPullToRefreshBoxTest {
@@ -34,6 +39,13 @@ class TouchPullToRefreshBoxTest {
     private var refreshes = 0
     private lateinit var pull: PullToRefreshState
     private lateinit var list: LazyListState
+    private var flingLeftoverAtTheTop = 0f
+    private val parent = object : NestedScrollConnection {
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (source == NestedScrollSource.SideEffect && available.y > 0f) flingLeftoverAtTheTop += available.y
+            return Offset.Zero
+        }
+    }
 
     private fun ComposeUiTest.setList(firstItem: Int) {
         setContent {
@@ -43,7 +55,7 @@ class TouchPullToRefreshBoxTest {
                 isRefreshing = false,
                 onRefresh = { refreshes++ },
                 state = pull,
-                modifier = Modifier.size(300.dp, 400.dp),
+                modifier = Modifier.size(300.dp, 400.dp).nestedScroll(parent),
             ) {
                 LazyColumn(Modifier.testTag("list").fillMaxWidth().height(400.dp), state = list) {
                     items(50) { Text("Row $it", Modifier.testTag("row$it").height(40.dp).focusable()) }
@@ -82,6 +94,17 @@ class TouchPullToRefreshBoxTest {
         onNodeWithTag("list").performTouchInput { swipeDown(startY = top + 10f, endY = bottom, durationMillis = 500) }
         waitForIdle()
         assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun aTouchFlingIntoTheTopPassesItsLeftoverOn() = runComposeUiTest {
+        setList(firstItem = 3)
+        onNodeWithTag("list").performTouchInput { swipeDown(startY = top + 10f, endY = top + 90f, durationMillis = 50) }
+        mainClock.advanceTimeBy(5_000)
+        waitForIdle()
+        assertEquals(0 to 0, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset)
+        assertEquals(0, refreshes)
+        assertTrue(flingLeftoverAtTheTop > 0f)
     }
 
     @Test

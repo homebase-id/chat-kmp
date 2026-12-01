@@ -19,9 +19,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Velocity
 
 /**
- * The app's only pull-to-refresh: M3's PullToRefreshBox, except only a touch drag or a trackpad pan pulls it.
+ * The app's only pull-to-refresh: M3's PullToRefreshBox, except only a touch drag (or an Android pointer pan) pulls it.
  * M3 settles the indicator only on a fling, which a mouse wheel or a PageUp never sends, so their pull would stick.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,8 +43,8 @@ fun TouchPullToRefreshBox(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         when (event.type) {
                             PointerEventType.PanStart -> guard.pullAllowed = true
-                            PointerEventType.PanEnd, PointerEventType.Scroll -> guard.pullAllowed = false
-                            PointerEventType.Press, PointerEventType.Release ->
+                            PointerEventType.Scroll -> guard.pullAllowed = false
+                            PointerEventType.Press ->
                                 guard.pullAllowed = event.changes.any { it.pressed && it.type != PointerType.Mouse }
                         }
                     }
@@ -66,5 +67,12 @@ private class NonTouchPullGuard : NestedScrollConnection {
     var pullAllowed = false
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (!pullAllowed && available.y > 0f) Offset(0f, available.y) else Offset.Zero
+        if (!pullAllowed && source == NestedScrollSource.UserInput && available.y > 0f) Offset(0f, available.y)
+        else Offset.Zero
+
+    // Not on Release or PanEnd: the drag's queued deltas land after those, and the fling comes after the deltas.
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        pullAllowed = false
+        return Velocity.Zero
+    }
 }
