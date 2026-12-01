@@ -48,12 +48,14 @@ class DriveOutboxUploaderSetReactionsTest {
     private val calls = mutableListOf<HttpMethod>()
     private val paths = mutableListOf<String>()
     private var addResponder: () -> Pair<String, HttpStatusCode> = { "{}" to HttpStatusCode.OK }
+    private var peerHeld = "[]"
 
     private val mockEngine = MockEngine { request ->
         calls += request.method
         paths += request.url.encodedPath
         val (body, status) = when (request.method) {
             HttpMethod.Delete -> "{}" to HttpStatusCode.OK
+            HttpMethod.Post if request.url.encodedPath.endsWith("/listbyidentity") -> peerHeld to HttpStatusCode.OK
             HttpMethod.Post -> addResponder()
             else -> error("unexpected ${request.method}")
         }
@@ -163,23 +165,29 @@ class DriveOutboxUploaderSetReactionsTest {
         }
     }
 
+    private val channel = Uuid.parse("cccccccc-cccc-cccc-cccc-cccccccccccc")
+    private val gtid = Uuid.parse("dddddddd-dddd-dddd-dddd-dddddddddddd")
+    private val peerRoot = "/api/v2/peer/frodo.test/drives/$channel/files/by-gtid/$gtid/reactions"
+    private val groupPath = "/api/v2/drives/$driveId/files/$fileId/group-reactions"
+
     @Test
-    fun a_feed_copy_reaction_is_sent_to_the_authors_channel_drive_before_our_copy() = runTest {
-        val channel = Uuid.parse("cccccccc-cccc-cccc-cccc-cccccccccccc")
-        val gtid = Uuid.parse("dddddddd-dddd-dddd-dddd-dddddddddddd")
+    fun a_feed_copy_reaction_is_also_set_on_the_authors_channel_drive() = runTest {
+        peerHeld = """["{\"emoji\":\"🤔\"}"]"""
         val peer = PeerReactionTarget(OdinId("frodo.test"), channel, gtid)
 
         uploader().upload(row(add = listOf("""{"emoji":"✅"}"""), remove = listOf("""{"emoji":"🤔"}"""), peer = peer), EventBus())
 
-        val peerRoot = "/api/v2/peer/frodo.test/drives/$channel/files/by-gtid/$gtid/reactions"
-        assertEquals(
-            listOf(
-                "$peerRoot/delete",
-                "$peerRoot/add",
-                "/api/v2/drives/$driveId/files/$fileId/group-reactions",
-                "/api/v2/drives/$driveId/files/$fileId/group-reactions",
-            ),
-            paths,
-        )
+        assertEquals(listOf(groupPath, groupPath, "$peerRoot/listbyidentity", "$peerRoot/delete", "$peerRoot/add"), paths)
+    }
+
+    // The peer's duplicate-add 400 reads "Invalid Global TransitId", indistinguishable from a missing file.
+    @Test
+    fun a_reaction_the_author_already_holds_is_not_added_again() = runTest {
+        peerHeld = """["{\"emoji\":\"✅\"}"]"""
+        val peer = PeerReactionTarget(OdinId("frodo.test"), channel, gtid)
+
+        uploader().upload(row(add = listOf("""{"emoji":"✅"}"""), remove = emptyList(), peer = peer), EventBus())
+
+        assertEquals(listOf(groupPath, "$peerRoot/listbyidentity"), paths)
     }
 }

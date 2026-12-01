@@ -25,9 +25,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
-// Reactions target the file by (driveId, fileId) — a local fileId, no globalTransitId.
+// Reactions target our copy by (driveId, fileId); a followed post's original is also named by its globalTransitId.
 class PostReactionService(
     private val reactionProvider: DriveFileGroupReactionProvider,
     private val optimisticWriter: OptimisticWriter,
@@ -41,6 +43,8 @@ class PostReactionService(
     }
 
     private val feedDrive = feedLabeledDrive.drive.alias
+
+    private val followedPostEnqueue = Mutex()
 
 
     // A followed post is set to [reacted], the state the caller now shows: there is no toggle over peer.
@@ -58,22 +62,22 @@ class PostReactionService(
         require(isValidEmoji(emoji)) { "not a reaction emoji" }
         val peer = PeerReactionTarget(
             odinId = checkNotNull(post.authorOdinId) { "followed post ${post.id} has no author" },
-            driveId = post.channelId.ifBlank { null }?.let(Uuid::parse) ?: FeedProtocol.PublicChannelDriveAlias,
+            driveId = post.channelId.toUuidOrNull() ?: FeedProtocol.PublicChannelDriveAlias,
             globalTransitId = checkNotNull(post.globalTransitId) { "followed post ${post.id} has no globalTransitId" },
         )
         val reactionJson = OdinSystemSerializer.serialize(ReactionContent(emoji = emoji))
         val reaction = listOf(reactionJson)
-        val enqueued = outboxSync.replaceEnqueue(
-            request = SetReactionsOutboxRequest(
-                driveId = post.driveId,
-                fileId = post.fileId,
-                add = if (reacted) reaction else emptyList(),
-                remove = if (reacted) emptyList() else reaction,
-                recipients = emptyList(),
-                peer = peer,
-            ),
-            uniqueId = Md5.toGuidId("post-reaction:${post.fileId}:$reactionJson"),
+        val request = SetReactionsOutboxRequest(
+            driveId = post.driveId,
+            fileId = post.fileId,
+            add = if (reacted) reaction else emptyList(),
+            remove = if (reacted) emptyList() else reaction,
+            recipients = emptyList(),
+            peer = peer,
         )
+        val rowKey = Md5.toGuidId("post-reaction:${post.fileId}:$reactionJson")
+        // replaceEnqueue isn't atomic: unserialised, two quick taps can land in either order.
+        val enqueued = followedPostEnqueue.withLock { outboxSync.replaceEnqueue(request, uniqueId = rowKey) }
         check(enqueued.enqueued) { "outbox enqueue -> $enqueued" }
         return ToggleReactionResult(
             resultType = if (reacted) ToggleReactionResultType.Added else ToggleReactionResultType.Deleted,

@@ -28,6 +28,7 @@ import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.drives.upload.validateForUpload
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
+import id.homebase.api.client.drives.files.reactions.PeerReactionTarget
 import id.homebase.api.client.drives.files.reactions.SetReactionsOutboxRequest
 import id.homebase.api.client.drives.files.reactions.ToggleReactionOutboxRequest
 import id.homebase.api.client.eventbus.BackendEvent
@@ -555,18 +556,6 @@ class DriveOutboxUploader(
                 "remove=${request.remove} add=${request.add} recipients=${request.recipients.size}"
         )
         lock.withLock {
-            // Peer first: when the author is unreachable our own copy stays untouched until the retry gets through.
-            request.peer?.let { peer ->
-                request.remove.forEach { reactionProvider.deletePeerReaction(peer, it) }
-                request.add.forEach { reaction ->
-                    try {
-                        reactionProvider.addPeerReaction(peer, reaction)
-                    } catch (e: ClientException) {
-                        if (!e.isDuplicateReaction()) throw e
-                    }
-                }
-                Logger.i("$TAG setReactions: row=$row applied on ${peer.odinId}")
-            }
             for (reaction in request.remove) {
                 try {
                     reactionProvider.deleteReaction(
@@ -604,6 +593,22 @@ class DriveOutboxUploader(
                     throw t
                 }
             }
+            request.peer?.let { setPeerReactions(row, it, request) }
+        }
+    }
+
+    // After our copy, which own reactions are read from. The peer answers a duplicate add with the same 400 as a
+    // missing file, so it converges on what the author already holds instead of matching the error.
+    private suspend fun setPeerReactions(row: Uuid, peer: PeerReactionTarget, request: SetReactionsOutboxRequest) {
+        try {
+            val self = credentialsManager.requireActiveCredentials().domain
+            val held = reactionProvider.listPeerReactionsByIdentity(peer, self).toSet()
+            request.remove.filter { it in held }.forEach { reactionProvider.deletePeerReaction(peer, it) }
+            request.add.filterNot { it in held }.forEach { reactionProvider.addPeerReaction(peer, it) }
+            Logger.i("$TAG setReactions: row=$row applied on ${peer.odinId}")
+        } catch (t: Throwable) {
+            Logger.e("$TAG setReactions: row=$row FAILED on ${peer.odinId}: ${t.message}")
+            throw t
         }
     }
 
