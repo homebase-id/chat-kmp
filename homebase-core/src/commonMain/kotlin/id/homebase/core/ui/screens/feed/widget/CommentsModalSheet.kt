@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -85,7 +86,7 @@ fun CommentsModalSheet(
         post.reactAccess == ReactAccess.CommentOnly
     val canComment = postAllowsComment && uiState.canReact?.allowsComment != false
 
-    // Read the IME *outside* the sheet: the sheet imePadding()s its own content, which then reads WindowInsets.ime as 0.
+    // Read the IME *outside* the sheet: an iOS sheet is lifted onto the keyboard and reads it as 0 inside.
     val composerPanel = rememberKeyboardPanelState()
 
     ModalBottomSheet(
@@ -180,7 +181,7 @@ fun CommentsModalSheet(
                     tonalElevation = 2.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .sheetComposerInset(composerPanel),
+                        .sheetComposerInset(composerPanel, WindowInsets.ime),
                 ) {
                     CommentComposer(
                         onSend = { text, attachment -> viewModel.postComment(text, attachment) },

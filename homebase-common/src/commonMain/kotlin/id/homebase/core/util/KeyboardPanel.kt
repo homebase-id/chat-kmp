@@ -2,6 +2,7 @@ package id.homebase.core.util
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -149,12 +150,13 @@ fun Modifier.keyboardPanelSlot(state: KeyboardPanelState, keyboardHandledByHost:
         layout(placeable.width, height) { placeable.place(0, state.panelTopPx) }
     }
 
-// For a composer at the foot of a zero-inset ModalBottomSheet; pair with keyboardPanelSlot(keyboardHandledByHost = true).
-// Material3 1.5 no longer imePadding()s sheet content, so the composer lifts itself over the keyboard or the nav bar.
-// [state] must be remembered outside the sheet.
-fun Modifier.sheetComposerInset(state: KeyboardPanelState): Modifier = layout { measurable, constraints ->
+// For a composer at the foot of a zero-inset ModalBottomSheet, which Material3 1.5 no longer imePadding()s; pair with
+// keyboardPanelSlot(keyboardHandledByHost = true). [state] is remembered outside the sheet, [sheetIme] read inside it.
+fun Modifier.sheetComposerInset(state: KeyboardPanelState, sheetIme: WindowInsets): Modifier = layout { measurable, constraints ->
     val ime = state.ime.value
-    val bottom = maxOf(ime.navBarInsets.getBottom(ime.density), ime.imeBottomPx)
+    val nav = ime.navBarInsets.getBottom(ime.density)
+    // An iOS sheet is lifted onto the keyboard and reads it as 0 inside; an Android sheet isn't, and reads it in full.
+    val bottom = maxOf(sheetIme.getBottom(ime.density), (nav - ime.imeBottomPx).coerceAtLeast(0))
     val placeable = measurable.measure(constraints.offset(vertical = -bottom))
     layout(placeable.width, placeable.height + bottom) { placeable.place(0, 0) }
 }

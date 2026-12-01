@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -35,21 +36,24 @@ class SheetComposerInsetTest {
         override fun getBottom(density: Density) = px()
     }
 
-    // The sheet itself doesn't move for the keyboard; the composer has to.
-    @Test
-    fun composerSitsOnTheKeyboardAtTheFootOfASheet() = runComposeUiTest {
+    private fun composerBottom(sheetLifted: Boolean, check: (rowBottom: () -> Float) -> Unit) = runComposeUiTest {
         val ime = ImeOffsetState(
             imeInsets = bottomInsets { imePx.intValue },
             navBarInsets = bottomInsets { navPx },
             density = Density(1f),
         )
+        val sheetIme = bottomInsets { if (sheetLifted) 0 else imePx.intValue }
         var rowBottom = 0f
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 MaterialTheme {
                     val panel = rememberKeyboardPanelState(ime, hasSoftKeyboard = true)
-                    Box(Modifier.size(400.dp, 600.dp)) {
-                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().sheetComposerInset(panel)) {
+                    val lift = if (sheetLifted) imePx.intValue.dp else 0.dp
+                    Box(Modifier.size(400.dp, 600.dp).padding(bottom = lift)) {
+                        Column(
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                .sheetComposerInset(panel, sheetIme),
+                        ) {
                             Box(
                                 Modifier.fillMaxWidth().height(100.dp)
                                     .onGloballyPositioned { rowBottom = it.boundsInRoot().bottom },
@@ -64,6 +68,18 @@ class SheetComposerInsetTest {
         assertEquals(600f - navPx, rowBottom, "keyboard down: composer above the nav bar")
         imePx.intValue = 300
         waitForIdle()
-        assertEquals(600f - 300, rowBottom, "keyboard up: composer directly on the keyboard")
+        check { rowBottom }
+    }
+
+    // Android: the sheet stays put and reads the keyboard inside it.
+    @Test
+    fun composerRisesOnTheKeyboardInAnUnliftedSheet() = composerBottom(sheetLifted = false) { rowBottom ->
+        assertEquals(600f - 300, rowBottom(), "keyboard up: composer directly on the keyboard")
+    }
+
+    // iOS: the sheet is lifted onto the keyboard and reads it as zero inside.
+    @Test
+    fun composerSitsOnTheKeyboardInALiftedSheet() = composerBottom(sheetLifted = true) { rowBottom ->
+        assertEquals(600f - 300, rowBottom(), "keyboard up: composer directly on the keyboard, not twice above it")
     }
 }
