@@ -329,7 +329,9 @@ internal fun PostDetailBody(
                 else -> BoxWithConstraints {
                     // In the dialog media runs edge to edge and everything else sits on the header's 24dp line.
                     val side = if (inDialog) 0.dp else ((maxWidth - FeedContentMaxWidth) / 2).coerceAtLeast(0.dp)
-                    val threadInset = if (inDialog) 8.dp else 0.dp
+                    val textInset = if (inDialog) 24.dp else 16.dp
+                    // Comment rows carry their own 16dp.
+                    val threadInset = textInset - 16.dp
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(horizontal = side),
@@ -366,10 +368,10 @@ internal fun PostDetailBody(
                                     ?.let { displayNameFor(OdinId(it)) },
                                 selfOdinId = uiState.selfOdinId,
                                 showCommentPreview = false,
-                                textInset = if (inDialog) 24.dp else 16.dp,
+                                textInset = textInset,
                             )
 
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = if (inDialog) 24.dp else 0.dp, vertical = 8.dp))
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = if (inDialog) textInset else 0.dp, vertical = 8.dp))
                         }
                         if (uiState.isLoadingComments) {
                             item(key = "skeleton") { CommentSkeletons(Modifier.padding(horizontal = threadInset)) }
