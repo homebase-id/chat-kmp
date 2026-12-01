@@ -288,7 +288,7 @@ import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedTimelineService
 import id.homebase.core.feed.services.PostCommentsService
 import id.homebase.core.feed.services.PostReactionService
-import id.homebase.core.feed.services.ReportingUrlProvider
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.ui.screens.feed.ArticleWebViewModel
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
 import id.homebase.core.ui.screens.feed.PostComposeViewModel
@@ -1292,6 +1292,7 @@ val appModule = module {
     // injections out works fine.
     viewModel {
         ConversationListViewModel(
+            reportingUrlProvider = get(),
             conversationStream = get(),
             chatMessageStream = get(),
             chatMessageSenderService = get(),

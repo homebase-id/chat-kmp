@@ -6,6 +6,8 @@ import id.homebase.api.sync.database.DatabaseManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
@@ -53,13 +55,18 @@ class BackupSettingsStore(private val databaseManager: DatabaseManager) {
         _settings.value = read()
     }
 
-    suspend fun update(transform: (BackupSettings) -> BackupSettings) {
-        val next = transform(_settings.value).let {
+    private val writes = Mutex()
+
+    /** One at a time, each on the last one's result: returns the settings before and after this one. */
+    suspend fun update(transform: (BackupSettings) -> BackupSettings): Pair<BackupSettings, BackupSettings> = writes.withLock {
+        val before = _settings.value
+        val next = transform(before).let {
             it.copy(pushIntervalMs = it.pushIntervalMs.coerceAtLeast(BackupSettings.MIN_PUSH_INTERVAL.inWholeMilliseconds))
         }
         keyValue.upsertValue(SETTINGS_KEY, OdinSystemSerializer.serialize(next).encodeToByteArray())
         readFailed = false
         _settings.value = next
+        before to next
     }
 
     // Bootstrap-only sync read, as in VaultPreferences: commonMain has no runBlocking on wasmJs.

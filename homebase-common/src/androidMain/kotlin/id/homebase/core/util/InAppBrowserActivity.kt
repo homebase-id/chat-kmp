@@ -68,13 +68,13 @@ class InAppBrowserActivity : ComponentActivity() {
             finish()
             return
         }
-        val uri = url.toUri()
-        val host = uri.host.orEmpty()
-        val isSecure = uri.scheme.equals("https", ignoreCase = true)
-
         setContent {
             HomebaseTheme {
-                var pageTitle by remember { mutableStateOf(host) }
+                // The page's own <title> is never shown: a third-party page could title itself as part of the app.
+                var currentUrl by remember { mutableStateOf(url) }
+                val currentUri = currentUrl.toUri()
+                val host = currentUri.host.orEmpty()
+                val isSecure = currentUri.scheme.equals("https", ignoreCase = true)
                 var progress by remember { mutableFloatStateOf(0f) }
 
                 Scaffold(
@@ -82,34 +82,25 @@ class InAppBrowserActivity : ComponentActivity() {
                         Column {
                             TopAppBar(
                                 title = {
-                                    Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        if (isSecure) {
+                                            Icon(
+                                                imageVector = Icons.Default.Lock,
+                                                contentDescription = stringResource(MR.string.in_app_browser_secure),
+                                                modifier = Modifier.size(16.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                         Text(
-                                            text = pageTitle,
+                                            text = host,
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            if (isSecure) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Lock,
-                                                    contentDescription = stringResource(MR.string.in_app_browser_secure),
-                                                    modifier = Modifier.size(12.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            Text(
-                                                text = host,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
                                     }
                                 },
                                 navigationIcon = {
@@ -144,6 +135,11 @@ class InAppBrowserActivity : ComponentActivity() {
                                 )
                                 // Default white canvas, not the app's surface — a page shorter than the viewport shows it below the document.
                                 webViewClient = object : WebViewClient() {
+                                    // Fires for redirects and same-page history changes too, so the bar always names the site on screen.
+                                    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                                        if (url != null) currentUrl = url
+                                    }
+
                                     // Sign-up ends by navigating at our own scheme. A WebView
                                     // can't load that and doesn't need to — this activity is
                                     // the thing being addressed, so read it here and close,
@@ -173,13 +169,6 @@ class InAppBrowserActivity : ComponentActivity() {
                                 webChromeClient = object : WebChromeClient() {
                                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                         progress = newProgress / 100f
-                                    }
-
-                                    // WebView falls back to the raw URL when a page has no <title>.
-                                    override fun onReceivedTitle(view: WebView?, title: String?) {
-                                        if (!title.isNullOrBlank() && !title.startsWith("http")) {
-                                            pageTitle = title
-                                        }
                                     }
                                 }
                                 settings.javaScriptEnabled = true
