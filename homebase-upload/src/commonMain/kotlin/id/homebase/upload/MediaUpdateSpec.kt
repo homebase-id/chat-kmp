@@ -1,6 +1,7 @@
 package id.homebase.upload
 
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.ThumbnailFile
 import id.homebase.api.client.drives.upload.AppNotificationOptions
@@ -28,6 +29,10 @@ data class MediaUpdateSpec(
     val uniqueId: Uuid,
     val keyHeader: KeyHeader,
     val metadata: UploadFileMetadata,
+    /** The optimistic row's metadata, when it differs from what's sent (a comment keeps its groupId locally). */
+    val optimisticMetadata: UploadFileMetadata? = null,
+    /** The file system the server holds the file in, when not Standard. */
+    val requestFileSystemType: FileSystemType? = null,
     /** Plaintext NEW payloads to append/overwrite; the service encrypts them. Null = header-only. */
     val bundle: PayloadBundle? = null,
     /**

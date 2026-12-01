@@ -51,7 +51,6 @@ import id.homebase.resources.photobase_comments_editing
 import id.homebase.resources.photobase_comments_empty
 import id.homebase.resources.photobase_comments_hint
 import id.homebase.resources.photobase_comments_more
-import id.homebase.resources.photobase_comments_open
 import id.homebase.resources.photobase_comments_title
 import id.homebase.resources.save
 import id.homebase.resources.send
@@ -67,18 +66,19 @@ import org.jetbrains.compose.resources.stringResource
 internal fun PhotoCommentsSheet(
     photoId: Uuid,
     comments: Flow<List<PhotoComment>>,
-    reactionsOf: (Uuid) -> Flow<PhotoReactions>,
+    photoReactions: Flow<PhotoReactions>,
+    commentReactionsOf: (PhotoComment) -> Flow<PhotoReactions>,
     onAction: (PhotoGalleryUiAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val shown by comments.collectAsStateWithLifecycle(null)
-    // The comment or photo whose emoji menu is open.
-    var reactingTo by remember { mutableStateOf<Uuid?>(null) }
+    // The reaction for the comment or photo whose emoji menu is open.
+    var reactingTo by remember { mutableStateOf<((String) -> PhotoGalleryUiAction)?>(null) }
     var pickingAll by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<PhotoComment?>(null) }
     var draft by remember { mutableStateOf("") }
-    val react = { target: Uuid, emoji: String ->
-        onAction(PhotoGalleryUiAction.ToggleReaction(target, emoji))
+    val react = { reaction: (String) -> PhotoGalleryUiAction, emoji: String ->
+        onAction(reaction(emoji))
         reactingTo = null
         pickingAll = false
     }
@@ -89,7 +89,11 @@ internal fun PhotoCommentsSheet(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            Reactions(photoId, reactionsOf, onReact = { reactingTo = photoId }, modifier = Modifier.padding(horizontal = 12.dp))
+            Reactions(
+                photoReactions,
+                onReact = { reactingTo = { emoji -> PhotoGalleryUiAction.ToggleReaction(photoId, emoji) }; pickingAll = false },
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
             reactingTo?.let { target ->
                 if (pickingAll) {
                     Box(Modifier.heightIn(max = 320.dp)) { EmojiSelection(onEmojiSelected = { react(target, it) }) }
@@ -110,8 +114,10 @@ internal fun PhotoCommentsSheet(
                     items(list, key = { it.id.toString() }) { comment ->
                         CommentRow(
                             comment,
-                            reactionsOf,
-                            onReact = { reactingTo = comment.id; pickingAll = false },
+                            remember(comment) { commentReactionsOf(comment) },
+                            // A comment takes reactions once the server has it.
+                            onReact = { reactingTo = { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) }; pickingAll = false }
+                                .takeIf { comment.fileId != null },
                             onEdit = { editing = comment; draft = comment.body }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
                             onDelete = { onAction(PhotoGalleryUiAction.DeleteComment(comment.id)) }.takeIf { comment.senderOdinId == null },
                         )
@@ -139,21 +145,21 @@ internal fun PhotoCommentsSheet(
 }
 
 @Composable
-private fun Reactions(targetId: Uuid, reactionsOf: (Uuid) -> Flow<PhotoReactions>, onReact: () -> Unit, modifier: Modifier = Modifier) {
-    val reactions by remember(targetId) { reactionsOf(targetId) }.collectAsStateWithLifecycle(PhotoReactions())
+private fun Reactions(of: Flow<PhotoReactions>, onReact: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val reactions by of.collectAsStateWithLifecycle(PhotoReactions())
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         reactions.summary?.let { summary ->
-            ReactionList(reactionSummary = summary, onReactionClick = onReact, ownReactions = reactions.own)
+            ReactionList(reactionSummary = summary, onReactionClick = { onReact?.invoke() }, ownReactions = reactions.own)
         }
-        AddReactionChip(onClick = onReact)
+        if (onReact != null) AddReactionChip(onClick = onReact)
     }
 }
 
 @Composable
 private fun CommentRow(
     comment: PhotoComment,
-    reactionsOf: (Uuid) -> Flow<PhotoReactions>,
-    onReact: () -> Unit,
+    reactions: Flow<PhotoReactions>,
+    onReact: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?,
 ) {
@@ -164,7 +170,7 @@ private fun CommentRow(
             val byline = stringResource(MR.string.photobase_comments_byline, who, formatMomentDate(Instant.fromEpochMilliseconds(comment.userDateMs)))
             Text(byline, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(comment.body, style = MaterialTheme.typography.bodyMedium)
-            Reactions(comment.id, reactionsOf, onReact)
+            Reactions(reactions, onReact)
         }
         if (onEdit != null || onDelete != null) {
             Box {

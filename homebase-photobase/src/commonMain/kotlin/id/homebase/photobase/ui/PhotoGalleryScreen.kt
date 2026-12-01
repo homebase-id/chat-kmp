@@ -3,7 +3,6 @@ package id.homebase.photobase.ui
 import id.homebase.chat.widget.ViewerMenuItem
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.LibraryAdd
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -45,7 +44,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import id.homebase.resources.photobase_info_replay
 import id.homebase.resources.photobase_album_add
-import id.homebase.resources.photobase_comments_open
 import id.homebase.resources.photobase_info_open
 import id.homebase.resources.photobase_gallery_retry
 import id.homebase.resources.photobase_gallery_load_failed
@@ -161,6 +159,8 @@ import id.homebase.resources.photobase_selection_day
 import id.homebase.resources.photobase_selection_select
 import id.homebase.resources.photobase_selection_day_clear
 import org.jetbrains.compose.resources.pluralStringResource
+import id.homebase.photobase.social.PhotoReactions
+import kotlinx.coroutines.flow.Flow
 import kotlin.uuid.Uuid
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.media.pagerArrowKeys
@@ -326,7 +326,8 @@ fun PhotoGalleryScreen(
         PhotoCommentsSheet(
             photoId = photoId,
             comments = remember(photoId) { viewModel.commentsOf(photoId) },
-            reactionsOf = viewModel::reactionsOf,
+            photoReactions = remember(photoId) { viewModel.reactionsOf(photoId) },
+            commentReactionsOf = viewModel::reactionsOf,
             onAction = onAction,
             onDismiss = { commentsOn = null },
         )
@@ -353,6 +354,7 @@ fun PhotoGalleryScreen(
                         onUnreadPage = { memory.returnToSlot = it },
                         sharedTransitionScope = this@SharedTransitionLayout,
                         animatedVisibilityScope = this@AnimatedContent,
+                        reactionsOf = viewModel::reactionsOf,
                     )
                 } else {
                     GalleryGrid(
@@ -396,6 +398,7 @@ internal fun GalleryViewer(
     onUnreadPage: (Pair<Int, Int>?) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
+    reactionsOf: ((photoId: Uuid) -> Flow<PhotoReactions>)? = null,
 ) {
     val opened by rememberUpdatedState(openedFileId)
     val initialPage = remember { openedFileId?.let { layout.photoOf(it, loaded) } ?: 0 }
@@ -466,7 +469,13 @@ internal fun GalleryViewer(
                 data = viewer,
                 onDelete = onMoveToBin,
                 extraActions = { FavoriteAction(item, photoActions, onAction) },
-                menuItems = photoMenu(item, photoActions, onAddToAlbum, onComments, onInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
+                menuItems = photoMenu(item, photoActions, onAddToAlbum, onInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
+                bottomActions = {
+                    val photoId = item.uniqueId
+                    if (onComments != null && reactionsOf != null && photoId != null) {
+                        PhotoCommentsButton(reactions = remember(photoId) { reactionsOf(photoId) }, onClick = { onComments(photoId) })
+                    }
+                },
                 onDismiss = close,
                 sharedTransitionScope = null,
                 animatedVisibilityScope = null,
@@ -482,7 +491,7 @@ internal fun GalleryViewer(
                     data = viewer,
                     onDismiss = close,
                     extraActions = { FavoriteAction(item, photoActions, onAction) },
-                    menuItems = photoMenu(item, photoActions, onAddToAlbum, onComments, onInfo = null, onReplay = null),
+                    menuItems = photoMenu(item, photoActions, onAddToAlbum, onInfo = null, onReplay = null),
                 )
             } else {
                 VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
@@ -503,20 +512,14 @@ private fun photoMenu(
     item: PhotoGalleryItem,
     enabled: Boolean?,
     onAddToAlbum: (Uuid) -> Unit,
-    onComments: ((photoId: Uuid) -> Unit)?,
     onInfo: ((PhotoGalleryItem) -> Unit)?,
     onReplay: (() -> Unit)?,
-): List<ViewerMenuItem> {
-    val photoId = item.uniqueId
-    return listOfNotNull(
+): List<ViewerMenuItem> =
+    listOfNotNull(
         onInfo?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_open), Icons.Outlined.Info) { it(item) } },
-        onComments?.takeIf { photoId != null }?.let {
-            ViewerMenuItem(stringResource(MR.string.photobase_comments_open), Icons.Outlined.ChatBubbleOutline) { it(photoId!!) }
-        },
         enabled?.let { ViewerMenuItem(stringResource(MR.string.photobase_album_add), Icons.Outlined.LibraryAdd, it) { onAddToAlbum(item.fileId) } },
         onReplay?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_replay), Icons.Outlined.MotionPhotosOn, onClick = it) },
     )
-}
 
 @Composable
 private fun VideoStill(item: PhotoGalleryItem) {

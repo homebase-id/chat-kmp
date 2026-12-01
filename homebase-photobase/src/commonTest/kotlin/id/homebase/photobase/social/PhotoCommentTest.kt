@@ -1,6 +1,7 @@
 package id.homebase.photobase.social
 
 import id.homebase.api.HomebaseProtocol
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.gallery.galleryTestFile
@@ -30,8 +31,8 @@ class PhotoCommentTest {
         }
 
     @Test
-    fun aCommentPointsAtItsPhotoByGroupId() {
-        val read = comment().toPhotoComment()!!
+    fun aCommentIsReadAsOnItsPhoto() {
+        val read = comment().toPhotoComment(photoId)!!
         assertEquals(commentId, read.id)
         assertEquals(photoId, read.photoId)
         assertEquals("Nice light", read.body)
@@ -40,15 +41,23 @@ class PhotoCommentTest {
     }
 
     @Test
-    fun aPhotoOrACommentWithNoPhotoIsNoComment() {
-        assertNull(galleryTestFile(5).toPhotoComment())
+    fun aPhotoIsNoComment() {
+        assertNull(galleryTestFile(5).toPhotoComment(photoId))
         assertFalse(galleryTestFile(5).isCommentOn(photoId))
-        assertNull(comment(groupId = null).toPhotoComment())
+    }
+
+    @Test
+    fun onlyTheServersCopyCarriesTheFileIdItsReactionsAreOn() {
+        assertNull(comment().toPhotoComment(photoId)!!.fileId)
+        val server = comment(groupId = Uuid.random()).copy(fileSystemType = FileSystemType.Comment)
+        val read = server.toPhotoComment(photoId)!!
+        assertEquals(server.fileId, read.fileId)
+        assertEquals(photoId, read.photoId)
     }
 
     @Test
     fun unreadableContentStillShowsTheComment() {
-        assertEquals("", comment(content = "not json").toPhotoComment()!!.body)
+        assertEquals("", comment(content = "not json").toPhotoComment(photoId)!!.body)
     }
 
     @Test

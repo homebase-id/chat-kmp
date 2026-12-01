@@ -10,6 +10,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.touchlab.kermit.Logger
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.core.config.photosLabeledDrive
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.widget.ReportOverlay
 import id.homebase.resources.MR
@@ -19,8 +20,16 @@ import id.homebase.resources.permissions_install
 import id.homebase.resources.permissions_install_body
 import id.homebase.resources.permissions_install_title
 import id.homebase.resources.permissions_missing_body
+import id.homebase.resources.permissions_missing_reasons_body
+import id.homebase.resources.permissions_reason_photos
 import id.homebase.resources.permissions_missing_title
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+
+// Why each drive's access is asked for, by alias.
+private val driveAccessReasons: Map<String, StringResource> = mapOf(
+    photosLabeledDrive.drive.alias.toString() to MR.string.permissions_reason_photos,
+)
 
 /**
  * A composable that observes the [ExtendPermissionViewModel] and shows an alert dialog when the app
@@ -61,9 +70,15 @@ fun ExtendPermissionDialog(
                     stringResource(MR.string.permissions_install),
                 )
             } else {
+                val reasons = state.missingDrives.mapNotNull { driveAccessReasons[it] }.distinct().map { stringResource(it) }
+                val body = if (reasons.isEmpty()) {
+                    stringResource(MR.string.permissions_missing_body, state.appName)
+                } else {
+                    (listOf(stringResource(MR.string.permissions_missing_reasons_body, state.appName)) + reasons).joinToString("\n")
+                }
                 Triple(
                     stringResource(MR.string.permissions_missing_title),
-                    stringResource(MR.string.permissions_missing_body, state.appName),
+                    body,
                     stringResource(MR.string.permissions_extend),
                 )
             }

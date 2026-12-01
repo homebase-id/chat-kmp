@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -113,6 +114,8 @@ fun FullScreenMediaViewer(
     onNavigateToMessage: (() -> Unit)? = null,
     extraActions: @Composable () -> Unit = {},
     menuItems: List<ViewerMenuItem> = emptyList(),
+    // Leads the bottom band, shown and hidden with it.
+    bottomActions: @Composable RowScope.() -> Unit = {},
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     // A host paging several viewers shares one, so hidden chrome stays hidden across a swipe.
@@ -248,17 +251,16 @@ fun FullScreenMediaViewer(
                 modifier = Modifier.align(Alignment.TopCenter),
                 title = {
                     Column {
-                        Text(
-                            text = data.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
                         val qualityLabel = currentPayload?.badgedQuality()?.let { stringResource(it.label) }
                         val timestamp = formatTimestamp(data.userDate)
-                        Text(
-                            text = if (qualityLabel != null) "$timestamp · $qualityLabel" else timestamp,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                        val shownDate = if (qualityLabel != null) "$timestamp · $qualityLabel" else timestamp
+                        // Without a name the date is the title, or the bar sits lopsided.
+                        if (data.title.isNotBlank()) {
+                            Text(text = data.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(text = shownDate, style = MaterialTheme.typography.labelMedium)
+                        } else {
+                            Text(text = shownDate, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
                     }
 
                 },
@@ -356,6 +358,7 @@ fun FullScreenMediaViewer(
                     .navigationBarsPadding()
                     .padding(16.dp)
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically, content = bottomActions)
                 if (data.content.isNotBlank()) {
                     ChatMarkdown(
                         content = data.content,

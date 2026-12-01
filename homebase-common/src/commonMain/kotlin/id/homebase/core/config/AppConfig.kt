@@ -620,8 +620,8 @@ private val photosDrive = TargetDriveAccessRequest(
     type = photosLabeledDrive.drive.type.toString(),
     name = photosLabeledDrive.label,
     description = "Photos and videos backed up by Homebase Photos",
-    // React: the server gates the reaction toggle on it.
-    permissions = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React),
+    // React and Comment: the server gates reactions and comment files on them.
+    permissions = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment),
     driveSlug = PhotobaseProtocol.DriveSlug,
     driveTypeSlug = PhotobaseProtocol.DriveTypeSlug,
     sharingModel = DriveSharingModel.SelectiveShare,

@@ -130,7 +130,8 @@ sealed interface PhotoGalleryUiAction {
     data class RenameAlbum(val name: String) : PhotoGalleryUiAction
     data object DeleteAlbum : PhotoGalleryUiAction
     /** On a photo or a comment, by unique id. */
-    data class ToggleReaction(val targetId: Uuid, val emoji: String) : PhotoGalleryUiAction
+    data class ToggleReaction(val photoId: Uuid, val emoji: String) : PhotoGalleryUiAction
+    data class ToggleCommentReaction(val comment: PhotoComment, val emoji: String) : PhotoGalleryUiAction
     data class PostComment(val photoId: Uuid, val body: String) : PhotoGalleryUiAction
     data class EditComment(val commentId: Uuid, val versionTag: Uuid, val body: String) : PhotoGalleryUiAction
     data class DeleteComment(val commentId: Uuid) : PhotoGalleryUiAction
@@ -173,7 +174,9 @@ class PhotoGalleryViewModel(
 
     fun commentsOf(photoId: Uuid): Flow<List<PhotoComment>> = comments?.commentsOf(photoId)?.flowOn(Dispatchers.Default) ?: emptyFlow()
 
-    fun reactionsOf(targetId: Uuid): Flow<PhotoReactions> = actions?.reactionsOf(targetId)?.flowOn(Dispatchers.Default) ?: emptyFlow()
+    fun reactionsOf(photoId: Uuid): Flow<PhotoReactions> = actions?.reactionsOf(photoId)?.flowOn(Dispatchers.Default) ?: emptyFlow()
+
+    fun reactionsOf(comment: PhotoComment): Flow<PhotoReactions> = actions?.reactionsOf(comment)?.flowOn(Dispatchers.Default) ?: emptyFlow()
 
     private var counted: LibraryDays? = null
     private val stale = mutableSetOf<Int>()
@@ -297,7 +300,13 @@ class PhotoGalleryViewModel(
             // The new name shows when the sync brings the album back.
             is PhotoGalleryUiAction.RenameAlbum -> albumWrite(leave = false) { rename(it, action.name) }
             PhotoGalleryUiAction.DeleteAlbum -> albumWrite(leave = true) { delete(it) }
-            is PhotoGalleryUiAction.ToggleReaction -> actions?.let { social { it.toggleReaction(action.targetId, action.emoji) } }
+            is PhotoGalleryUiAction.ToggleReaction -> actions?.let { social { it.toggleReaction(action.photoId, action.emoji) } }
+            is PhotoGalleryUiAction.ToggleCommentReaction -> actions?.let {
+                social {
+                    it.toggleReaction(action.comment, action.emoji)
+                    comments?.refresh(action.comment.photoId)
+                }
+            }
             is PhotoGalleryUiAction.PostComment -> comments?.let { social { it.post(action.photoId, action.body.trim()) } }
             is PhotoGalleryUiAction.EditComment -> comments?.let { social { it.edit(action.commentId, action.versionTag, action.body.trim()) } }
             is PhotoGalleryUiAction.DeleteComment -> comments?.let { social { it.delete(action.commentId) } }

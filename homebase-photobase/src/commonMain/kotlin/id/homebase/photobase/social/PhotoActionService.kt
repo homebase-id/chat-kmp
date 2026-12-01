@@ -1,8 +1,10 @@
 package id.homebase.photobase.social
 
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ReactionSummary
+import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
 import id.homebase.api.client.drives.files.reactions.ReactionContent
 import id.homebase.api.client.drives.files.reactions.ToggleReactionResultType
 import id.homebase.api.client.eventbus.EventBus
@@ -16,6 +18,12 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
 data class PhotoReactions(
@@ -24,35 +32,70 @@ data class PhotoReactions(
 )
 
 /**
- * Reactions on photos and their comments, as moments have them: the server's group reactions on the local file,
- * sent to the photo's [audience].
+ * Reactions on photos and their comments: the server's group reactions, sent to the photo's [audience]. A photo's are
+ * held on its local row; a comment's, a Comment file only the server has, are read from there.
  */
 class PhotoActionService(
     private val optimisticWriter: OptimisticWriter,
     private val credentialsManager: CredentialsManager,
     private val databaseManager: DatabaseManager,
     private val eventBus: EventBus,
+    private val reactionProvider: DriveFileGroupReactionProvider,
     private val audience: PhotoAudience = PhotoAudience.OwnerOnly,
 ) {
     private val drive = PhotobaseProtocol.DriveAlias
 
-    /** Toggles our [emoji] on a photo or a comment, both by unique id. */
-    suspend fun toggleReaction(targetId: Uuid, emoji: String): ToggleReactionResultType {
+    // Our own reactions on each comment, by comment id: no local row holds them.
+    private val ownOnComments = MutableStateFlow<Map<Uuid, List<String>>>(emptyMap())
+    private val commentToggle = Mutex()
+
+    /** Toggles our [emoji] on a photo, by its unique id. */
+    suspend fun toggleReaction(photoId: Uuid, emoji: String): ToggleReactionResultType {
         if (!isReactionEmoji(emoji)) return ToggleReactionResultType.None
-        val reaction = OdinSystemSerializer.serialize(ReactionContent(emoji = emoji))
-        return optimisticWriter.toggleReaction(drive, targetId, reaction) { original ->
-            val photoId = if (original.fileMetadata.appData.fileType == PhotobaseProtocol.CommentFileType) {
-                original.fileMetadata.appData.groupId ?: error("comment $targetId has no photo")
-            } else {
-                targetId
-            }
-            audience.of(photoId)
-        }.first
+        return optimisticWriter.toggleReaction(drive, photoId, reactionOf(emoji)) { audience.of(photoId) }.first
     }
 
-    /** The photo's or comment's reactions as held locally, again on every change to it. */
-    fun reactionsOf(targetId: Uuid): Flow<PhotoReactions> =
-        eventBus.rereadOn(drive, { it.fileMetadata.appData.uniqueId == targetId }) { read(targetId) }
+    /** Toggles our [emoji] on a comment the server has. */
+    suspend fun toggleReaction(comment: PhotoComment, emoji: String): ToggleReactionResultType {
+        if (!isReactionEmoji(emoji)) return ToggleReactionResultType.None
+        val fileId = checkNotNull(comment.fileId) { "comment ${comment.id} isn't on the server yet" }
+        return commentToggle.withLock {
+            val own = ownOnComments.value[comment.id] ?: readOwn(fileId)
+            val reacted = emoji !in own
+            val recipients = audience.of(comment.photoId)
+            if (reacted) {
+                reactionProvider.addReaction(drive, fileId, reactionOf(emoji), recipients, FileSystemType.Comment)
+            } else {
+                reactionProvider.deleteReaction(drive, fileId, reactionOf(emoji), recipients, FileSystemType.Comment)
+            }
+            ownOnComments.update { it + (comment.id to if (reacted) own + emoji else own - emoji) }
+            if (reacted) ToggleReactionResultType.Added else ToggleReactionResultType.Deleted
+        }
+    }
+
+    /** The photo's reactions as held locally, again on every change to it. */
+    fun reactionsOf(photoId: Uuid): Flow<PhotoReactions> =
+        eventBus.rereadOn(drive, { it.fileMetadata.appData.uniqueId == photoId }) { read(photoId) }
+
+    /** The comment's reactions: its counts as last read from the server, and ours as they change. */
+    fun reactionsOf(comment: PhotoComment): Flow<PhotoReactions> =
+        ownOnComments
+            .onStart { seedOwn(comment) }
+            .map { PhotoReactions(comment.reactions, it[comment.id].orEmpty().toImmutableList()) }
+
+    private suspend fun seedOwn(comment: PhotoComment) {
+        val fileId = comment.fileId ?: return
+        if (comment.id in ownOnComments.value) return
+        val own = runCatching { readOwn(fileId) }.getOrNull() ?: return
+        ownOnComments.update { if (comment.id in it) it else it + (comment.id to own) }
+    }
+
+    private suspend fun readOwn(fileId: Uuid): List<String> {
+        val self = credentialsManager.getActiveCredentials()?.domain ?: return emptyList()
+        return reactionProvider.listReactionsByIdentity(drive, fileId, self, FileSystemType.Comment).mapNotNull(::decodeReactionCode)
+    }
+
+    private fun reactionOf(emoji: String) = OdinSystemSerializer.serialize(ReactionContent(emoji = emoji))
 
     private suspend fun read(targetId: Uuid): PhotoReactions {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return PhotoReactions()

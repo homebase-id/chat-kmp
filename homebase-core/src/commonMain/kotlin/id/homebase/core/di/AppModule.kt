@@ -1635,8 +1635,8 @@ val appModule = module {
             sync = { syncPhotos() },
         )
     }
-    single { PhotoCommentsService(get(), get(), get(), get(), get(), get()) }
-    single { PhotoActionService(get(), get(), get(), get()) }
+    single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { PhotoActionService(get(), get(), get(), get(), get()) }
     factory<PhotoInfoSource> {
         val files = get<DriveFileProvider>()
         val uploader = get<DriveUploadProvider>()
