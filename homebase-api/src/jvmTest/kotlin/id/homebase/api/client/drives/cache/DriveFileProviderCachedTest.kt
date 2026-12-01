@@ -398,7 +398,7 @@ class DriveFileProviderCachedTest {
      * OWNER-REQUIRED (#845): the seg-0 PRELOADER and playback range reads must
      * converge on the same chunk cache. The preloader warms via
      * `DriveFileProvider.prefetchPayloadChunk`; iOS's LocalVideoServer reads the
-     * same range via `getPayloadBytesEncryptedChunk` — two different entry
+     * same range via `getPayloadChunk` — two different entry
      * points, ONE network fetch, and zero range entries in the payload LRU.
      * (If routing were per-caller, prefetch would write the payload LRU while
      * playback reads the chunk cache: a guaranteed seg-0 double-download plus
@@ -415,8 +415,8 @@ class DriveFileProviderCachedTest {
         fileProvider.prefetchPayloadChunk(driveId, fileId, key, chunkStart = 0L, chunkLength = 2048L)
         assertEquals(1, requestCount)
 
-        // 2) Playback shape: iOS LocalVideoServer → getPayloadBytesEncryptedChunk, same range.
-        val bytes = fileProvider.getPayloadBytesEncryptedChunk(driveId, fileId, key, chunkStart = 0L, chunkLength = 2048L)
+        // 2) Playback shape: a segment read (LocalVideoServer, ExoPlayer, desktop) of the same range.
+        val bytes = fileProvider.getPayloadChunk(driveId, fileId, key, chunkStart = 0L, chunkLength = 2048L)?.bytes
 
         assertEquals(1, requestCount, "playback must be served from the prefetch-warmed chunk cache")
         assertContentEquals(nextBody, assertNotNull(bytes))

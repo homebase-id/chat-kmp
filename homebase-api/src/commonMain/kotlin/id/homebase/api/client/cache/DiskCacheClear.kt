@@ -11,7 +11,7 @@ private val JOURNAL_FILES = setOf("journal", "journal.tmp", "journal.bkp")
  * committed concurrently with the clear is never swept. Rethrows the first delete failure after
  * attempting every file.
  */
-internal fun DiskCache.clearIncludingOrphans() {
+fun DiskCache.clearIncludingOrphans() {
     val before = if (fileSystem.exists(directory)) {
         fileSystem.list(directory).filter { it.name !in JOURNAL_FILES }
     } else {

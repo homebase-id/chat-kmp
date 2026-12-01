@@ -18,9 +18,7 @@ import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
-import io.ktor.client.request.header
 import io.ktor.http.Headers
-import io.ktor.http.HttpHeaders
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.uuid.Uuid
@@ -199,15 +197,10 @@ public class DriveFileHttpProvider(
                 }
             }
 
-        val rangeResult =
-            DriveFileHelpers.getRangeHeader(
-                options.chunkStart,
-                options.chunkLength
-            )
-
         val path =
             if (options.chunkStart != null)
-                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength ?: ""}"
+                // The range as stored, which is how a player reads a video segment.
+                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength}"
             else
                 "/drives/$driveId/files/$fileId/payload/$key"
 
@@ -221,10 +214,6 @@ public class DriveFileHttpProvider(
 
                 queryParams.forEach { (k, v) ->
                     url { parameters.append(k, v) }
-                }
-
-                rangeResult.rangeHeader?.let {
-                    header(HttpHeaders.Range, it)
                 }
 
                 reportDownloadProgress(onDownloadProgress)
@@ -500,72 +489,17 @@ public class DriveFileHttpProvider(
     /**
      * Decrypts bytes using the shared secret (full payload/thumbnail decryption).
      */
-    public suspend fun decryptBytes(
-        keyHeader: KeyHeader,
-        headers: Headers,
-        bytes: ByteArray
-    ): ByteArray {
-
-        val payloadEncrypted =
-            headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
-
-//        val encryptedHeader64 =
-//            headers["sharedsecretencryptedheader64"]
-
-        return when {
-            payloadEncrypted -> {
-                decryptUsingKeyHeader(bytes, keyHeader)
-            }
-
-            else -> bytes
-        }
-    }
-
-
-    /** Decrypts chunked bytes with offset handling. */
-    suspend fun decryptChunkedBytes(
-        headers: Headers,
-        responseBytes: ByteArray,
-        keyHeader: KeyHeader,
-        startOffset: Int,
-        chunkStart: Int
-    ): ByteArray {
-
-        val payloadEncrypted =
-            headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
-
-        if (payloadEncrypted) {
-
-            val key = keyHeader.aesKey
-
-            require(responseBytes.size >= 16) { "An encrypted range holds at least one block" }
-            val (iv, blocks) =
-                if (chunkStart == 0) keyHeader.iv to responseBytes
-                else responseBytes.copyOfRange(0, 16) to responseBytes.copyOfRange(16, responseBytes.size)
-            val decryptedBytes = AesCbc.decryptBlocks(blocks, key, iv)
-
-            // Match TS behavior:
-            // decryptedBytes.slice(startOffset ? startOffset - 16 : 0)
-            val sliceStart =
-                if (startOffset > 0) maxOf(startOffset - 16, 0) else 0
-
-            return decryptedBytes.copyOfRange(sliceStart, decryptedBytes.size)
-
-        } else {
-            // Not encrypted → return raw bytes with offset
-            return responseBytes.copyOfRange(startOffset, responseBytes.size)
-        }
-    }
-
-
-    private suspend fun decryptUsingKeyHeader(
-        encryptedBytes: ByteArray,
-        keyHeader: KeyHeader
-    ): ByteArray {
-        return keyHeader.decrypt(encryptedBytes)
-    }
+    public suspend fun decryptBytes(keyHeader: KeyHeader, headers: Headers, bytes: ByteArray): ByteArray =
+        keyHeader.decryptPayload(headers, bytes)
 
 }
+
+/** A payload response's [bytes] decrypted under this key header, or as they are when [headers] say they're plain. */
+internal suspend fun KeyHeader.decryptPayload(headers: Headers, bytes: ByteArray): ByteArray =
+    if (headers.payloadEncrypted) decrypt(bytes) else bytes
+
+/** Whether a payload response's body is encrypted; a cache entry keeps this one header. */
+internal val Headers.payloadEncrypted: Boolean get() = this["payloadencrypted"]?.equals("true", ignoreCase = true) == true
 
 /** A payload body as it streams in: [bytes] are encrypted when [encrypted]. */
 internal data class StreamedBody(val contentType: String, val contentLength: Long?, val encrypted: Boolean, val bytes: Flow<ByteArray>) {

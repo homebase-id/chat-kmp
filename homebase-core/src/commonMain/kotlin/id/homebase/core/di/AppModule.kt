@@ -212,6 +212,9 @@ import id.homebase.photobase.PhotobaseUninstallCleanup
 import id.homebase.photobase.gallery.PhotoGalleryStore
 import id.homebase.photobase.gallery.HttpPhotoMoveServer
 import id.homebase.photobase.gallery.PhotoMover
+import id.homebase.photobase.info.DrivePhotoInfoSource
+import id.homebase.photobase.info.PhotoHeaderEditor
+import id.homebase.photobase.info.PhotoInfoSource
 import id.homebase.photobase.gallery.PhotoMoveServer
 import id.homebase.photobase.gallery.PhotoShelf
 import id.homebase.api.client.drives.cache.DedicatedThumbCache
@@ -285,6 +288,7 @@ import id.homebase.core.feed.services.ChannelPostQueryService
 import id.homebase.core.feed.services.FeedPermissionService
 import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedTimelineService
+import id.homebase.core.feed.services.PeerCommentsDiskCache
 import id.homebase.core.feed.services.PostCommentsService
 import id.homebase.core.feed.services.PostReactionService
 import id.homebase.api.reporting.ReportingUrlProvider
@@ -460,7 +464,8 @@ val appModule = module {
     singleOf(::ChannelDefinitionService)
     singleOf(::ChannelPostQueryService)
     singleOf(::FeedPostSenderService)
-    singleOf(::PostCommentsService)
+    single { PeerCommentsDiskCache(get<FileOperationsProvider>().getCacheDirectory()) }
+    single { PostCommentsService(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::PostReactionService)
     singleOf(::FeedPermissionService)
     singleOf(::ReportingUrlProvider)
@@ -1632,6 +1637,16 @@ val appModule = module {
     }
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get()) }
     single { PhotoActionService(get(), get(), get(), get()) }
+    factory<PhotoInfoSource> {
+        val files = get<DriveFileProvider>()
+        val uploader = get<DriveUploadProvider>()
+        val editor = PhotoHeaderEditor(
+            header = { driveId, fileId -> files.getFileHeader(driveId, fileId) },
+            update = { request -> uploader.updateFileByFileId(request) },
+            sync = { syncPhotos() },
+        )
+        DrivePhotoInfoSource(get(), get(), get(), editor)
+    }
     // The tab's own gallery has no parameter.
     viewModel { params -> photoGalleryViewModel(params.getOrNull<PhotoGallery>() ?: PhotoGallery.Library) }
     viewModel {
@@ -1911,5 +1926,6 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         albumSource = get(),
         comments = get(),
         actions = get(),
+        photoInfo = get(),
     )
 }

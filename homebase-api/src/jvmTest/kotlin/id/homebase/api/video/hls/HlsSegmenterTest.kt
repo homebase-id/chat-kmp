@@ -2,6 +2,11 @@ package id.homebase.api.video.hls
 
 import id.homebase.api.TestTempDirs
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.payload.PayloadLocation
+import id.homebase.api.client.payload.PeerFileRef
+import id.homebase.api.client.payload.payloadReaderServing
+import id.homebase.api.common.OdinId
+import id.homebase.api.video.videoAccess
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.crypto.Blake3Hasher
@@ -11,6 +16,7 @@ import java.io.File
 import java.nio.file.Files
 import kotlin.math.abs
 import kotlin.random.Random
+import kotlin.uuid.Uuid
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -94,6 +100,24 @@ class HlsSegmenterTest {
         assertContentEquals(blake3(stored), hash.storedHash?.bytes)
         assertContentEquals(blake3(stored), hash.contentHash?.bytes)
         assertContentEquals(blake3(stored), hash.plaintextContentHash(null))
+    }
+
+    @Test
+    fun aPlayerReadingEachSegmentGetsTheWholeStreamBack() = runTest {
+        val segmented = assertNotNull(HlsSegmenter.segmentAndEncrypt(fileOps, fixture("moov_first.mp4"), keyHeader))
+        val reader = payloadReaderServing(File(segmented.segmentsPath).readBytes(), File(cache, "reader").absolutePath)
+        val segments = HlsSegments(File(segmented.playlistPath).readText())
+        for (at in listOf(PayloadLocation.Own(Uuid.random(), Uuid.random()), PayloadLocation.Peer(PeerFileRef(OdinId("sam.dotyou.cloud"), Uuid.random()), Uuid.random()))) {
+            // The IV comes from the playlist, as a player reads it; the key from the payload's key header.
+            val video = reader.videoAccess(at)
+            val ts = segments.all.map {
+                assertNotNull(video.readHls(segments, Uuid.random(), Uuid.random(), "vid", KeyHeader(ByteArray(16), keyHeader.aesKey), it.offset, it.length))
+            }.reduce(ByteArray::plus)
+            val packets = TsPackets(ts)
+            assertEquals(420, packets.pesStarts(0x100), "video frames, $at")
+            assertEquals(658, packets.pesStarts(0x101), "audio frames, $at")
+            assertTrue(packets.continuityHolds(), "continuity counters, $at")
+        }
     }
 
     @Test

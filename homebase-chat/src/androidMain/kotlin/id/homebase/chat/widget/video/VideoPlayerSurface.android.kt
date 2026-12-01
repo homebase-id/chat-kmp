@@ -49,6 +49,8 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.video.VideoContent
 import id.homebase.api.video.VideoPrefetchDriveAccess
+import id.homebase.api.video.hls.HlsSegments
+import id.homebase.api.video.hls.readHls
 import id.homebase.api.video.VideoPreloader
 import id.homebase.api.video.resolveVideoContent
 import id.homebase.chat.conversationlist.FullScreenOverlay
@@ -62,6 +64,7 @@ import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.UUID
 import kotlin.uuid.Uuid
 
@@ -319,11 +322,13 @@ actual fun VideoPlayerSurface(
                         // this is the only path that drives real progress — ExoPlayer's own data-source
                         // fetches bypass onDownloadProgress entirely.
                         videoPreloader.preload(videoData)
+                        val segments = HlsSegments(content.originalPlaylist)
                         val dataSourceFactory = DataSource.Factory {
                             HomebaseVideoDataSource(
                                 strippedPlaylist = content.originalPlaylist.lines()
                                     .filter { !it.startsWith("#EXT-X-KEY") }
                                     .joinToString("\n"),
+                                segments = segments,
                                 videoAccess = videoAccess,
                                 driveId = data.driveId,
                                 fileId = data.fileId,
@@ -565,6 +570,7 @@ private fun isTenBitFormat(format: Format?): Boolean {
 @UnstableApi
 private class HomebaseVideoDataSource(
     private val strippedPlaylist: String,
+    private val segments: HlsSegments,
     private val videoAccess: VideoPrefetchDriveAccess,
     private val driveId: Uuid,
     private val fileId: Uuid,
@@ -579,25 +585,27 @@ private class HomebaseVideoDataSource(
     override fun open(dataSpec: DataSpec): Long {
         openedUri = dataSpec.uri
         val path = dataSpec.uri.path?.trimStart('/') ?: ""
-        buffer = if (path.endsWith(".m3u8")) {
+        val playlist = path.endsWith(".m3u8")
+        buffer = if (playlist) {
             strippedPlaylist.toByteArray()
         } else {
             val chunkStart = dataSpec.position
-            val chunkLength = if (dataSpec.length == C.LENGTH_UNSET.toLong()) null else dataSpec.length
+            val chunkLength = dataSpec.length.takeIf { it != C.LENGTH_UNSET.toLong() }
             Logger.d(tag = "VideoHLS") { "exo chunk request: fileId=$fileId key=$payloadKey chunkStart=$chunkStart chunkLength=$chunkLength path=$path" }
-            runBlocking(Dispatchers.IO) {
-                videoAccess.getPayloadBytesDecrypted(
-                    driveId = driveId,
-                    fileId = fileId,
-                    key = payloadKey,
-                    keyHeader = keyHeader,
-                    chunkStart = chunkStart,
-                    chunkLength = chunkLength,
-                )?.bytes
-            } ?: throw IOException("Failed to fetch video chunk at position=$chunkStart")
+            // Media3 cancels a load (a seek, a release) by interrupting this thread: a cancel, not a failure.
+            val read = try {
+                runBlocking(Dispatchers.IO) { videoAccess.readHls(segments, driveId, fileId, payloadKey, keyHeader, chunkStart, chunkLength) }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
+            } catch (_: CancellationException) {
+                throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
+            }
+            read ?: throw IOException("Failed to fetch video chunk at position=$chunkStart")
         }
         readPosition = 0
-        return buffer.size.toLong()
+        // A decrypted segment is shorter than its range by its padding; like Media3's own AES source, say so by not saying.
+        return if (playlist) buffer.size.toLong() else C.LENGTH_UNSET.toLong()
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {

@@ -10,7 +10,7 @@ import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.PayloadSizePolicy
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.files.BytesResponse
-import id.homebase.api.client.drives.files.DriveFileHelpers
+import id.homebase.api.client.drives.files.payloadEncrypted
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.PayloadOperationOptions
@@ -280,8 +280,6 @@ class DriveFileProviderCached(
             fileId: Uuid,
             key: String,
             keyHeader: KeyHeader,
-            chunkStart: Long? = null,
-            chunkLength: Long? = null,
             onDownloadProgress: ((Float) -> Unit)? = null,
             lastModified: Long? = null,
     ): BytesResponse? {
@@ -290,36 +288,13 @@ class DriveFileProviderCached(
                         driveId = driveId,
                         fileId = fileId,
                         key = key,
-                        options =
-                                PayloadOperationOptions(
-                                        chunkStart = chunkStart,
-                                        chunkLength = chunkLength,
-                                        lastModified = lastModified,
-                                ),
+                        options = PayloadOperationOptions(lastModified = lastModified),
                         onDownloadProgress = onDownloadProgress,
                 )
 
         if (raw.status == 404) throw NotFoundException()
 
-        val rangeResult = DriveFileHelpers.getRangeHeader(chunkStart, chunkLength)
-
-        val decryptedBytes = if (rangeResult.updatedChunkStart != null) {
-            val decrypted =
-                    delegate.decryptChunkedBytes(
-                            raw.headers,
-                            raw.bytes,
-                            keyHeader,
-                            startOffset = rangeResult.startOffset,
-                            chunkStart = (chunkStart ?: 0).toInt()
-                    )
-
-            val sliceEnd = chunkLength?.toInt() ?: decrypted.size
-            decrypted.sliceArray(0 until minOf(sliceEnd, decrypted.size))
-        } else {
-            delegate.decryptBytes(keyHeader, raw.headers, raw.bytes)
-        }
-
-        return BytesResponse(bytes = decryptedBytes, contentType = raw.contentType)
+        return BytesResponse(bytes = delegate.decryptBytes(keyHeader, raw.headers, raw.bytes), contentType = raw.contentType)
     }
 
     internal suspend fun streamPayloadDecryptedToPath(
@@ -756,8 +731,7 @@ class DriveFileProviderCached(
         val path = filePath.toPath()
 
         // Extract the payloadencrypted header - this is critical for decryption on cache reads
-        val payloadEncrypted =
-                value.headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
+        val payloadEncrypted = value.headers.payloadEncrypted
 
         fileSystem.write(path) {
             writeEntryHeader(value.status, value.contentType, payloadEncrypted)
@@ -979,7 +953,10 @@ class DriveFileProviderCached(
             key: String,
             chunkStart: Long?,
             chunkLength: Long?,
-    ): String = listOf("payload", driveId, fileId, key, chunkStart ?: "full", chunkLength ?: "full").joinToString(":")
+    ): String =
+        // Not "payload": older builds kept ranges widened by a block under that key, and those must age out unread.
+        if (chunkStart == null) listOf("payload", driveId, fileId, key, "full", "full").joinToString(":")
+        else listOf("range", driveId, fileId, key, chunkStart, chunkLength).joinToString(":")
 
     private fun DiskCache.Editor.stamp(version: Long?) = fileSystem.write(metadata) { writeUtf8(version?.toString().orEmpty()) }
 

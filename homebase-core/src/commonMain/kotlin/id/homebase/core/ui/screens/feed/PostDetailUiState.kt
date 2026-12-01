@@ -22,8 +22,6 @@ data class PostDetailUiState(
     /** Null when the sheet is closed; non-null (even empty) means it is showing. */
     val reactorsSheet: List<ReactionDisplayItem>? = null,
     val isReactorsLoading: Boolean = false,
-    /** The roster only sees our own identity's rows on a post hosted elsewhere, so chips are labelled from here. */
     val reactorsCounts: Map<String, Int> = emptyMap(),
-    val reactorsPartial: Boolean = false,
     val errorMessage: String? = null,
 )

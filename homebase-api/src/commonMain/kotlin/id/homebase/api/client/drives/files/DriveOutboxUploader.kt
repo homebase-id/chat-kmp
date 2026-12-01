@@ -28,6 +28,9 @@ import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.drives.upload.validateForUpload
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
+import id.homebase.api.client.drives.files.reactions.PeerReactionTarget
+import id.homebase.api.client.drives.files.reactions.ReactionContent
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.client.drives.files.reactions.SetReactionsOutboxRequest
 import id.homebase.api.client.drives.files.reactions.ToggleReactionOutboxRequest
 import id.homebase.api.client.eventbus.BackendEvent
@@ -93,7 +96,7 @@ class DriveOutboxUploader(
         }
     }
 
-    // The file lands on the drive owner's host, so nothing is written or adopted on our own drive.
+    // The file is the drive owner's, so our placeholder takes only the shared gtid, the one name a reaction can use.
     private suspend fun uploadNewFileOverPeer(outboxRecord: Outbox, eventBus: EventBus) {
         val request = OutboxSerializer.decode<UploadFileRequest>(outboxRecord)
         request.validateForUpload()
@@ -108,6 +111,36 @@ class DriveOutboxUploader(
                 "remoteGtid=${result?.remoteGlobalTransitIdFileIdentifier?.globalTransitId} " +
                 "recipientStatus=${result?.recipientStatus?.entries?.joinToString { "${it.key}=${it.value}" }}"
         )
+        val remoteGtid = result?.remoteGlobalTransitIdFileIdentifier?.globalTransitId ?: return
+        // Best-effort, MUST never throw: the file is sent, and a throw here would re-send it.
+        runCatching { adoptGlobalTransitId(request, remoteGtid, eventBus) }.onFailure {
+            Logger.w("$TAG uploadNewFileOverPeer: gtid adopt failed (non-fatal) uniqueId=${request.metadata.appData.uniqueId}", it)
+        }
+    }
+
+    private suspend fun adoptGlobalTransitId(request: UploadFileRequest, globalTransitId: Uuid, eventBus: EventBus) =
+        adoptIntoLocalRow(request, eventBus) { local ->
+            if (local.fileMetadata.globalTransitId != null) return@adoptIntoLocalRow null
+            local.copy(fileMetadata = local.fileMetadata.copy(globalTransitId = globalTransitId))
+        }
+
+    // [adopt] returns null when the row already holds what it would set; `updated` is bumped so the upsert wins.
+    private suspend fun adoptIntoLocalRow(
+        request: UploadFileRequest,
+        eventBus: EventBus,
+        adopt: (HomebaseFile) -> HomebaseFile?,
+    ) {
+        val uniqueId = request.metadata.appData.uniqueId ?: return
+        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
+        val local = databaseManager.driveMainIndex
+            .selectHomebaseFileByUnique(identityId, request.driveId, uniqueId) ?: return
+        val adopted = adopt(local) ?: return
+        val bumped = adopted.copy(
+            fileMetadata = adopted.fileMetadata.copy(updated = local.fileMetadata.updated.addMilliseconds(1)),
+        )
+        val written = MainIndexMetaHelpers.HomebaseFileProcessor(databaseManager)
+            .baseUpsertEntryZapZap(identityId, request.driveId, listOf(bumped), cursor = null)
+        if (written.isNotEmpty()) eventBus.emit(BackendEvent.DataEvent.BatchReceived(request.driveId, written))
     }
 
     private suspend fun uploadNewFile(outboxRecord: Outbox, eventBus: EventBus) {
@@ -217,24 +250,17 @@ class DriveOutboxUploader(
 
     // Sync never reads the Comment file system, so this is the only way the local copy learns the fileId and
     // versionTag its edit and delete are addressed by. Runs after the rekey, which keys off the optimistic fileId.
-    private suspend fun adoptServerIdentity(request: UploadFileRequest, result: CreateFileResult, eventBus: EventBus) {
-        val uniqueId = request.metadata.appData.uniqueId ?: return
-        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-        val local = databaseManager.driveMainIndex
-            .selectHomebaseFileByUnique(identityId, request.driveId, uniqueId) ?: return
-        if (local.fileMetadata.versionTag != null) return
-        val adopted = local.copy(
-            fileId = result.fileId,
-            fileMetadata = local.fileMetadata.copy(
-                versionTag = result.newVersionTag,
-                globalTransitId = result.globalTransitId ?: local.fileMetadata.globalTransitId,
-                updated = local.fileMetadata.updated.addMilliseconds(1),
-            ),
-        )
-        val written = MainIndexMetaHelpers.HomebaseFileProcessor(databaseManager)
-            .baseUpsertEntryZapZap(identityId, request.driveId, listOf(adopted), cursor = null)
-        if (written.isNotEmpty()) eventBus.emit(BackendEvent.DataEvent.BatchReceived(request.driveId, written))
-    }
+    private suspend fun adoptServerIdentity(request: UploadFileRequest, result: CreateFileResult, eventBus: EventBus) =
+        adoptIntoLocalRow(request, eventBus) { local ->
+            if (local.fileMetadata.versionTag != null) return@adoptIntoLocalRow null
+            local.copy(
+                fileId = result.fileId,
+                fileMetadata = local.fileMetadata.copy(
+                    versionTag = result.newVersionTag,
+                    globalTransitId = result.globalTransitId ?: local.fileMetadata.globalTransitId,
+                ),
+            )
+        }
 
     // region Recovery: missing conversation file — retry UploadNewFile as update
     /**
@@ -547,7 +573,7 @@ class DriveOutboxUploader(
     private suspend fun setReactions(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<SetReactionsOutboxRequest>(outboxRecord)
         val lock = reactionSetLocksGuard.withLock {
-            reactionSetLocks.getOrPut(request.fileId) { Mutex() }
+            reactionSetLocks.getOrPut(request.peer?.globalTransitId ?: request.fileId) { Mutex() }
         }
         val row = outboxRecord.uniqueId
         Logger.i(
@@ -555,6 +581,8 @@ class DriveOutboxUploader(
                 "remove=${request.remove} add=${request.add} recipients=${request.recipients.size}"
         )
         lock.withLock {
+            // A feed-drive copy: the app asks no React there, and the reaction belongs on the original.
+            request.peer?.let { return@withLock setPeerReactions(row, it, request) }
             for (reaction in request.remove) {
                 try {
                     reactionProvider.deleteReaction(
@@ -562,6 +590,7 @@ class DriveOutboxUploader(
                         fileId = request.fileId,
                         reaction = reaction,
                         recipients = request.recipients,
+                        fileSystemType = request.fileSystemType,
                     )
                     Logger.i("$TAG setReactions: row=$row deleted $reaction")
                 } catch (t: Throwable) {
@@ -576,6 +605,7 @@ class DriveOutboxUploader(
                         fileId = request.fileId,
                         reaction = reaction,
                         recipients = request.recipients,
+                        fileSystemType = request.fileSystemType,
                     )
                     Logger.i("$TAG setReactions: row=$row added $reaction")
                 } catch (e: ClientException) {
@@ -594,6 +624,25 @@ class DriveOutboxUploader(
             }
         }
     }
+
+    // The peer answers a duplicate add with the same 400 as a missing file, so converge on what it already holds.
+    private suspend fun setPeerReactions(row: Uuid, peer: PeerReactionTarget, request: SetReactionsOutboxRequest) {
+        try {
+            val self = credentialsManager.requireActiveCredentials().domain
+            // By emoji, not raw JSON: another client may have written the same reaction in another JSON shape.
+            val held = reactionProvider.listPeerReactionsByIdentity(peer, self).groupBy(::reactionEmoji)
+            request.remove.flatMap { held[reactionEmoji(it)].orEmpty() }
+                .forEach { reactionProvider.deletePeerReaction(peer, it) }
+            request.add.filter { reactionEmoji(it) !in held }.forEach { reactionProvider.addPeerReaction(peer, it) }
+            Logger.i("$TAG setReactions: row=$row applied on ${peer.odinId}")
+        } catch (t: Throwable) {
+            Logger.e("$TAG setReactions: row=$row FAILED on ${peer.odinId}: ${t.message}")
+            throw t
+        }
+    }
+
+    private fun reactionEmoji(raw: String): String =
+        runCatching { OdinSystemSerializer.deserialize<ReactionContent>(raw).emoji }.getOrDefault(raw)
 
     private fun ClientException.isDuplicateReaction(): Boolean =
         status == 400 && message?.contains("duplicate reaction", ignoreCase = true) == true

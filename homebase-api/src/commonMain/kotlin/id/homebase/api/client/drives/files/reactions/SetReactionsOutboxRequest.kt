@@ -1,5 +1,6 @@
 package id.homebase.api.client.drives.files.reactions
 
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.common.OdinId
 import kotlinx.serialization.Serializable
 import kotlin.uuid.Uuid
@@ -7,8 +8,8 @@ import kotlin.uuid.Uuid
 /**
  * Declarative reaction state for one scope of a file (an event's RSVP, one
  * Groodle slot, a poll): every reaction in [remove] is deleted, then every one
- * in [add] is added. Both halves are idempotent, so a retried or replayed row
- * converges on the same server state instead of flipping like a toggle.
+ * in [add] is added. A retried or replayed row converges on the same server
+ * state instead of flipping like a toggle.
  */
 @Serializable
 data class SetReactionsOutboxRequest(
@@ -17,4 +18,14 @@ data class SetReactionsOutboxRequest(
     val add: List<String>,
     val remove: List<String>,
     val recipients: List<OdinId>,
+    /** The file on another identity the state is applied to; when set, [driveId] and [fileId] are informational. */
+    val peer: PeerReactionTarget? = null,
+    val fileSystemType: FileSystemType? = null,
+)
+
+@Serializable
+data class PeerReactionTarget(
+    val odinId: OdinId,
+    val driveId: Uuid,
+    val globalTransitId: Uuid,
 )

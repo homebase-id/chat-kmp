@@ -3,8 +3,10 @@ package id.homebase.core.feed.services
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.CommentPreview
+import id.homebase.api.client.drives.files.DataSource
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ReactionSummary
@@ -46,6 +48,8 @@ data class FeedPostItem(
     val acl: AccessControlList?,
     val articleHeader: PayloadDescriptor? = null,
     val articleSummary: String? = null,
+    /** On a followed post: the identity and drive hosting the original, which on a collaborative channel isn't the writer's. */
+    val dataSource: DataSource? = null,
 )
 
 // originalAuthor is set on the author's own copy; a post aggregated onto someone else's feed drive carries
@@ -121,8 +125,9 @@ data class PostCommentItem(
     val versionTag: Uuid?,
     val reactionPreview: ReactionSummary?,
     val ownReactions: List<String>,
-    /** Non-null when the comment lives on another identity's drive (peer comment on a followed post). */
+    /** Non-null for a server copy, whose media is read by globalTransitId from this identity's drive. */
     val driveOwnerOdinId: OdinId? = null,
+    val inCommentFileSystem: Boolean = false,
 )
 
 // Returns null only when the file carries neither a uniqueId nor a globalTransitId. A failed [PostContent]
@@ -168,6 +173,7 @@ fun HomebaseFile.toFeedPostItem(): FeedPostItem? {
         // The web's teaser shows an image cover only; a video hero would draw as a player that opens the article.
         articleHeader = article?.let { ownPrimaryMedia(it) }?.takeIf { it.isImage() },
         articleSummary = article?.articleSummary(),
+        dataSource = fileMetadata.dataSource,
     )
 }
 
@@ -189,6 +195,8 @@ internal fun HomebaseFile.ownPrimaryMedia(content: PostContent): PayloadDescript
 fun HomebaseFile.toCommentItem(
     topLevelPostId: Uuid,
     driveOwnerOdinId: OdinId? = null,
+    // A server-side comment is grouped under the post's globalTransitId, not our own post's uniqueId.
+    topLevelGroupId: Uuid = topLevelPostId,
 ): PostCommentItem? {
     val appData = fileMetadata.appData
     val uniqueId = appData.uniqueId ?: return null
@@ -196,7 +204,7 @@ fun HomebaseFile.toCommentItem(
     val content = appData.content?.let { raw ->
         runCatching { OdinSystemSerializer.deserialize<PostCommentContent>(raw) }.getOrNull()
     }
-    val isReply = groupId != topLevelPostId
+    val isReply = groupId != topLevelGroupId
     val ownReactions = fileMetadata.localAppData?.localReactions
         ?.mapNotNull { raw -> decodeReactionEmoji(raw) }
         .orEmpty()
@@ -221,8 +229,13 @@ fun HomebaseFile.toCommentItem(
         reactionPreview = fileMetadata.reactionPreview,
         ownReactions = ownReactions,
         driveOwnerOdinId = driveOwnerOdinId,
+        inCommentFileSystem = isCommentFile,
     )
 }
+
+// Our optimistic row of a Comment-file-system comment stays Standard; its referencedFile marks it.
+internal val HomebaseFile.isCommentFile get() =
+    fileSystemType == FileSystemType.Comment || fileMetadata.referencedFile != null
 
 /** Decode a reaction's stored `reactionContent` JSON to its bare emoji glyph, or null on failure. */
 internal fun decodeReactionEmoji(reactionContent: String): String? = runCatching {
