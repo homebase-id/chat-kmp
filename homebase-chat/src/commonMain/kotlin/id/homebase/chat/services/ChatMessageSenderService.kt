@@ -2,6 +2,7 @@ package id.homebase.chat.services
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.upload.PayloadCacheSeeder
 import id.homebase.upload.PayloadBundleEncryptor
+import id.homebase.upload.deleteStored
 import id.homebase.upload.storedPayloadBundle
 import id.homebase.upload.thumbnailDescriptorsFor
 import id.homebase.upload.PayloadBundle
@@ -906,25 +907,40 @@ class ChatMessageSenderService(
             )
         }
 
-        // The outbox deletes a sent row's files, so every target but the last sends its own copy.
-        return targetConversationIds.mapIndexed { index, conversationId ->
-            sendMessageInternal(
-                messageUniqueId = Uuid.random(),
-                conversationId = conversationId,
-                content = built.headerContent,
-                notificationText = typed?.notificationLabel ?: "You have a new message",
-                pushNotification = typed?.pushesToRecipient ?: true,
-                previousMessageUniqueId = null,
-                payloadBundle = if (index == targetConversationIds.lastIndex) built.payloadBundle else built.payloadBundle?.withStoredCopies(fileOperationsProvider),
-                dataType = forwardedDataType,
-                keyHeader = sourceFile.keyHeader,
-            )
+        // The outbox deletes a sent row's files, so every target but the last sends its own copy. A file the upload
+        // never took is deleted here: staged copies live in outbox staging, which nothing else sweeps soon.
+        val bundle = built.payloadBundle
+        var originalTried = false
+        try {
+            return targetConversationIds.mapIndexed { index, conversationId ->
+                val last = index == targetConversationIds.lastIndex
+                val own = if (last) bundle.also { originalTried = true } else bundle?.withStoredCopies(fileOperationsProvider)
+                try {
+                    sendMessageInternal(
+                        messageUniqueId = Uuid.random(),
+                        conversationId = conversationId,
+                        content = built.headerContent,
+                        notificationText = typed?.notificationLabel ?: "You have a new message",
+                        pushNotification = typed?.pushesToRecipient ?: true,
+                        previousMessageUniqueId = null,
+                        payloadBundle = own,
+                        dataType = forwardedDataType,
+                        // The same key, so the stored payloads decrypt; a fresh IV for each file's own header.
+                        keyHeader = sourceFile.keyHeader.withNewIv(),
+                    )
+                } catch (e: Throwable) {
+                    own?.deleteStored(fileOperationsProvider)
+                    throw e
+                }
+            }
+        } finally {
+            if (!originalTried) bundle?.deleteStored(fileOperationsProvider)
         }
     }
 
     // The default payload is a long message's text, which the forward rebuilds from the full text.
     private suspend fun buildMediaPayloadBundle(source: HomebaseFile): PayloadBundle? =
-        storedPayloadBundle(source, payloadDownloadService, payloadReader) { !it.keyEquals(ChatProtocol.DefaultPayloadKey) }
+        storedPayloadBundle(source, payloadDownloadService, payloadReader, fileOperationsProvider) { !it.keyEquals(ChatProtocol.DefaultPayloadKey) }
 
     suspend fun buildMessageContentAndBundle(
         preVersionedMessageData: MessageAppData,

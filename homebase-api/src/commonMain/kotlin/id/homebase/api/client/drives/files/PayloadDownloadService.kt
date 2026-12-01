@@ -56,7 +56,7 @@ private fun ExportDestination.withSuffix(suffix: String): ExportDestination = wh
  *   asks (a preview's cache = true).
  *
  * Downloads are re-fetchable, therefore disposable: every destination is swept
- * scratch, never a durable location.
+ * scratch, except [exportStored]'s, which an upload takes over in outbox staging.
  */
 class PayloadDownloadService(
     private val payloadReader: PayloadReader,
@@ -155,9 +155,9 @@ class PayloadDownloadService(
     }
 
     /** Our own payload as stored, in outbox staging, where the outbox reaps it once sent; null when it 404s. */
-    suspend fun exportStored(driveId: Uuid, fileId: Uuid, key: String, onProgress: ((Float) -> Unit)? = null): String? =
+    suspend fun exportStored(driveId: Uuid, fileId: Uuid, key: String, version: Long?, onProgress: ((Float) -> Unit)? = null): String? =
         writeOrDelete(fileOperationsProvider.createOutboxStagingPath("fwd_", ".encrypted")) { path ->
-            payloadReader.storedToFile(PayloadLocation.Own(driveId, fileId), key, path, onProgress)
+            payloadReader.storedToFile(PayloadLocation.Own(driveId, fileId), key, path, version, onProgress)
         }
 
     private suspend fun exportWith(destination: ExportDestination, write: suspend (path: String) -> Boolean): String? {

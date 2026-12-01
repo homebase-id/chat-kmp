@@ -205,8 +205,8 @@ class PayloadReader(
         }
     }
 
-    suspend fun storedToFile(at: PayloadLocation.Own, key: String, outputPath: String, onProgress: ((Float) -> Unit)? = null): Boolean =
-        own.streamPayloadStoredToPath(at.driveId, at.fileId, key, outputPath, fileOps, onProgress)
+    suspend fun storedToFile(at: PayloadLocation.Own, key: String, outputPath: String, version: Long?, onProgress: ((Float) -> Unit)? = null): Boolean =
+        own.streamPayloadStoredToPath(at.driveId, at.fileId, key, outputPath, fileOps, version, onProgress)
 
     /** Our own payloads and thumbs as stored, still encrypted, for a resend to re-attach. */
     fun resendSource(): ResendPayloadByteSource = object : ResendPayloadByteSource {

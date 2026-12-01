@@ -362,8 +362,9 @@ public class DriveFileProvider(
         key: String,
         outputPath: String,
         fileOps: FileOperationsProvider,
+        lastModified: Long?,
         onProgress: ((Float) -> Unit)? = null,
-    ): Boolean = driveCache.streamPayloadStored(driveId, fileId, key, onProgress) { body ->
+    ): Boolean = driveCache.streamPayloadStored(driveId, fileId, key, onProgress, lastModified = lastModified) { body ->
         // A forward sends these bytes on under the file's key; a payload stored plain has none to send it under.
         check(body.encrypted) { "payload $key is stored plain" }
         fileOps.writeDownload(outputPath, body.bytes)

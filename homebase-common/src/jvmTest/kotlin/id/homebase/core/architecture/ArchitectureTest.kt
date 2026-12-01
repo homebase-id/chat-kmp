@@ -71,7 +71,7 @@ class ArchitectureTest {
         val providers = listOf("DriveFileProvider", "DriveFileProviderCached", "DriveFileHttpProvider", "PeerFileByGlobalTransitProvider")
         val providerType = Regex("""\b(${providers.joinToString("|")})\b""")
         val read = Regex(
-            """\.\s*(getPayloadBytes\w*|getThumbBytes\w*|streamPayloadDecrypted\w*|streamPayloadBody|prefetchPayload\w*|""" +
+            """\.\s*(getPayloadBytes\w*|getThumbBytes\w*|streamPayloadDecrypted\w*|streamPayloadStored\w*|streamPayloadBody|prefetchPayload\w*|""" +
                 """get\w+OverPeerByGlobalTransitId|read(Payload|Thumb|HlsChunk)Through|streamDecrypted)\s*\(""",
         )
         productionFilesExcept(providers.toSet() + "PayloadReader").assertFalse(

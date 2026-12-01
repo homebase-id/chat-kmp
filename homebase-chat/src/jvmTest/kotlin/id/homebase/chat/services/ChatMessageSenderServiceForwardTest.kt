@@ -1,5 +1,6 @@
 package id.homebase.chat.services
 
+import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.file.FileOperationsProvider
@@ -266,7 +267,7 @@ class ChatMessageSenderServiceForwardTest {
             paths += request.url.encodedPath
             respond(stored, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/octet-stream"))
         }
-        forward(fileOps, recorder, handler) { chatDrive ->
+        fileOps.use { forward(fileOps, recorder, handler) { chatDrive ->
             HomebaseFile(
                 fileId = Uuid.random(),
                 driveId = sourceDrive ?: chatDrive,
@@ -279,7 +280,7 @@ class ChatMessageSenderServiceForwardTest {
                 ),
                 serverMetadata = ServerMetadata(),
             )
-        }
+        } }
         return HlsForward(plain, playlist, recorder.sent.single(), paths)
     }
 
@@ -356,10 +357,12 @@ class ChatMessageSenderServiceForwardTest {
         encryptor: PayloadBundleEncryptor,
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
         targets: List<List<String>> = listOf(listOf("carol.test")),
+        extraTargets: List<Uuid> = emptyList(),
+        queued: suspend (List<UploadFileRequest>) -> Unit = {},
         source: (chatDriveId: Uuid) -> HomebaseFile,
     ) {
         val lookup = DbBackedLookup()
-        fileOps.use { ChatMessageSenderServiceTestFixture().use { fixture ->
+        ChatMessageSenderServiceTestFixture().use { fixture ->
             val service = fixture.build(
                 messageLookup = { _: DatabaseManager -> lookup },
                 encryptorOverride = encryptor,
@@ -368,18 +371,61 @@ class ChatMessageSenderServiceForwardTest {
             )
             val file = source(fixture.chatDriveId)
             lookup.fileLookup = { file }
-            val targetIds = targets.map { fixture.seedConversation(others = it) }
+            val targetIds = targets.map { fixture.seedConversation(others = it) } + extraTargets
 
             val forwarded = service.forwardMessage(Uuid.random(), targetIds)
 
             assertEquals(targets.size, forwarded.size)
             assertEquals(targets.size.toLong(), fixture.outboxRowCount())
-        } }
+            queued(fixture.drainOutbox().map { OdinSystemSerializer.deserialize<UploadFileRequest>(it.json.decodeToString()) })
+        }
     }
 
-    private suspend fun forwardMedia(media: MediaForwardFixture, targets: List<List<String>>, withThumb: Boolean = false) {
+    private suspend fun forwardMedia(
+        media: MediaForwardFixture,
+        targets: List<List<String>>,
+        withThumb: Boolean = false,
+        queued: suspend (List<UploadFileRequest>) -> Unit = {},
+    ) {
         val content = OdinSystemSerializer.serialize(MessageAppData(message = JsonPrimitive("clip")))
-        forward(media.fileOps, media.encryptor, media.handler, targets) { chatDrive -> media.sourceFile(chatDrive, withThumb, content) }
+        media.fileOps.use {
+            forward(media.fileOps, media.encryptor, media.handler, targets, queued = queued) { chatDrive -> media.sourceFile(chatDrive, withThumb, content) }
+        }
+    }
+
+    // The payloads are the source's bytes under its key; each file's own header gets its own IV.
+    @Test
+    fun `every target of a forward keeps the source's key under a fresh header IV`() = runTest {
+        val media = MediaForwardFixture(20_000)
+        var keys = emptyList<KeyHeader>()
+
+        forwardMedia(media, listOf(listOf("carol.test"), listOf("dave.test"))) { requests -> keys = requests.map { it.keyHeader } }
+
+        assertEquals(2, keys.size)
+        keys.forEach { assertContentEquals(media.sourceKey.aesKey.unsafeBytes, it.aesKey.unsafeBytes) }
+        val ivs = keys.map { it.iv.toList() } + listOf(media.sourceKey.iv.toList())
+        assertEquals(ivs.size, ivs.toSet().size, "each file's header has its own IV")
+    }
+
+    @Test
+    fun `a forward that fails part-way leaves no stored copy behind`() = runTest {
+        val media = MediaForwardFixture(20_000)
+        val staging = File(media.fileOps.getOutboxStagingDirectory())
+        val content = OdinSystemSerializer.serialize(MessageAppData(message = JsonPrimitive("clip")))
+
+        media.fileOps.use {
+            val failure = runCatching {
+                // The second target doesn't exist, so its send throws after the first was queued with a copy.
+                forward(media.fileOps, media.encryptor, media.handler, listOf(listOf("carol.test")), extraTargets = listOf(Uuid.random())) {
+                    media.sourceFile(it, withThumb = false, content)
+                }
+            }.exceptionOrNull()
+
+            assertNotNull(failure)
+            val queued = media.encryptor.paths.map { File(it).name }
+            assertEquals(1, queued.size, "the first target was queued with its copy")
+            assertEquals(queued, staging.listFiles().orEmpty().map { it.name }.filter { it.startsWith("fwd_") }, "only the queued copy is left")
+        }
     }
 
     @Test

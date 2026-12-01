@@ -16,15 +16,17 @@ suspend fun storedPayloadBundle(
     source: HomebaseFile,
     downloads: PayloadDownloadService,
     reader: PayloadReader,
+    fileOps: FileOperationsProvider,
     include: (PayloadDescriptor) -> Boolean = { true },
 ): PayloadBundle? {
     val at = PayloadLocation.Own(source.driveId, source.fileId)
     val payloads = mutableListOf<PayloadFile>()
     val thumbnails = mutableListOf<ThumbnailFile>()
     val previewThumbs = mutableListOf<EmbeddedThumb>()
+    try {
     for (descriptor in source.fileMetadata.payloads.orEmpty().filter(include)) {
         val iv = descriptor.iv?.bytes ?: continue
-        val stored = downloads.exportStored(source.driveId, source.fileId, descriptor.key) ?: continue
+        val stored = downloads.exportStored(source.driveId, source.fileId, descriptor.key, descriptor.version) ?: continue
         val preview = descriptor.previewThumbnail?.toEmbeddedThumb()
         payloads += PayloadFile(
             key = descriptor.key,
@@ -46,15 +48,32 @@ suspend fun storedPayloadBundle(
             thumbnails += ThumbnailFile(pixelWidth = width, pixelHeight = height, thumbnailBytes = bytes.bytes, key = descriptor.key, contentType = bytes.contentType)
         }
     }
+    } catch (e: Throwable) {
+        payloads.forEach { runCatching { fileOps.deleteTempFile(it.filePath) } }
+        throw e
+    }
     return if (payloads.isEmpty()) null else PayloadBundle(payloads, thumbnails, previewThumbs)
 }
 
 /** The bundle with its stored payloads copied for one more upload: the outbox deletes an upload's files once sent. */
-suspend fun PayloadBundle.withStoredCopies(fileOps: FileOperationsProvider): PayloadBundle = copy(
-    payloads = payloads.map { payload ->
-        if (!payload.isPreEncrypted) return@map payload
-        val copy = fileOps.createOutboxStagingPath("fwd_", ".encrypted")
-        fileOps.writeStream(copy, fileOps.readFileAsFlow(payload.filePath))
-        payload.copy(filePath = copy)
-    },
-)
+suspend fun PayloadBundle.withStoredCopies(fileOps: FileOperationsProvider): PayloadBundle {
+    val copies = mutableListOf<String>()
+    try {
+        return copy(
+            payloads = payloads.map { payload ->
+                if (!payload.isPreEncrypted) return@map payload
+                val copy = fileOps.createOutboxStagingPath("fwd_", ".encrypted").also { copies += it }
+                fileOps.writeStream(copy, fileOps.readFileAsFlow(payload.filePath))
+                payload.copy(filePath = copy)
+            },
+        )
+    } catch (e: Throwable) {
+        copies.forEach { runCatching { fileOps.deleteTempFile(it) } }
+        throw e
+    }
+}
+
+/** Deletes the stored payload files of a bundle no upload took. */
+fun PayloadBundle.deleteStored(fileOps: FileOperationsProvider) {
+    payloads.filter { it.isPreEncrypted }.forEach { runCatching { fileOps.deleteTempFile(it.filePath) } }
+}
