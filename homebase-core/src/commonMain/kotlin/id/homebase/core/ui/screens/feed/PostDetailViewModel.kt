@@ -101,12 +101,12 @@ class PostDetailViewModel(
     val commentDraft = CommentDraft()
 
     // A null post BEFORE the first timeline emission and the stored lookup is "still loading"; after both, "not found".
-
     private val _timelineEmitted = MutableStateFlow(false)
 
     // A notification tap names the post by globalTransitId or fileId; it can sit past the loaded pages or not be synced yet.
     private val _storedPost = MutableStateFlow<FeedPostItem?>(null)
     private val _storedLookupDone = MutableStateFlow(false)
+    private val _postGone = MutableStateFlow(false)
 
     private fun findPost(feed: List<FeedPostItem>): FeedPostItem? =
         feed.firstOrNull { it.id == postId || it.globalTransitId == postId || it.fileId == postId }
@@ -123,6 +123,19 @@ class PostDetailViewModel(
                     ?: timelineService.syncUntilStored(postId, 15.seconds, driveSyncManager::syncDrive)
             }
             _storedLookupDone.value = true
+        }
+        // A refresh drops posts past the first page too, so only the store can tell a delete from that.
+        viewModelScope.launch {
+            var shown = false
+            _post.collect { post ->
+                if (post != null) {
+                    shown = true
+                } else if (shown) {
+                    shown = false
+                    val stored = timelineService.findStoredPost(postId)
+                    if (stored != null) _storedPost.value = stored else _postGone.value = true
+                }
+            }
         }
         // Idempotent — hydrate contact/connection streams so author names resolve here too.
         contactService.start()
@@ -209,8 +222,8 @@ class PostDetailViewModel(
         _comments,
         _replyTarget,
         _detailAux,
-        combine(_timelineEmitted, _storedLookupDone, Boolean::and),
-    ) { postRaw, comments, replyTarget, aux, lookedUp ->
+        combine(_timelineEmitted, _storedLookupDone, _postGone) { emitted, done, gone -> (emitted && done) to gone },
+    ) { postRaw, comments, replyTarget, aux, (lookedUp, gone) ->
         // Live tallies are trustworthy on OUR OWN post only — see [_liveReactionSummary]. A feed
         // reference's header preview is kept accurate by the author's distribution, so it wins elsewhere.
         val useLiveReactions = postRaw != null && postRaw.isAuthoredBy(aux.self)
@@ -233,6 +246,7 @@ class PostDetailViewModel(
             reactorsCounts = aux.reactors.counts,
             canReact = aux.canReact,
             errorMessage = null,
+            postGone = gone,
         )
     }.stateIn(
         viewModelScope,

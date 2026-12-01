@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,15 +70,9 @@ import id.homebase.core.feed.services.PostCommentItem
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.util.formatTimestamp
-import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.onSecondaryPress
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import id.homebase.core.widget.EmojiSelectorDialog
 import id.homebase.core.widget.ReactionMenuPopup
 import id.homebase.core.widget.WithTooltip
@@ -131,7 +126,6 @@ internal fun CommentRow(
         confirmDelete = false
         menuOpen = true
     }
-    val pointerDevice = isDesktopOrWeb()
     val rowHover = remember { MutableInteractionSource() }
     val rowHovered by rowHover.collectIsHoveredAsState()
 
@@ -199,35 +193,34 @@ internal fun CommentRow(
                     }
                     CommentMedia(comment = comment)
                     if (canReply) {
-                        Box(
-                            contentAlignment = Alignment.CenterStart,
-                            modifier = Modifier
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable(role = Role.Button, onClick = onReply)
-                                .heightIn(min = 48.dp)
-                                .padding(end = 16.dp),
-                        ) {
-                            Text(
-                                text = stringResource(MR.string.feed_comment_reply),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                contentAlignment = Alignment.CenterStart,
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable(role = Role.Button, onClick = onReply)
+                                    .heightIn(min = 48.dp)
+                                    .padding(end = 16.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(MR.string.feed_comment_reply),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            // In the Reply line's free end, so it never covers text or needs a reserved slot.
+                            // Rows without a Reply line keep right-click and long-press.
+                            if (hasActions && rowHovered) {
+                                WithTooltip(moreActionsLabel) {
+                                    IconButton(onClick = openMenu) {
+                                        Icon(Icons.Filled.MoreVert, contentDescription = moreActionsLabel)
+                                    }
+                                }
+                            }
                         }
                     } else {
                         Spacer(modifier = Modifier.heightIn(min = 8.dp))
-                    }
-                }
-            }
-
-            // A pointer reserves the hover button's slot, so it never covers the text or shifts it on hover.
-            if (pointerDevice) {
-                Box(Modifier.size(48.dp)) {
-                    if (hasActions && rowHovered) {
-                        WithTooltip(moreActionsLabel) {
-                            IconButton(onClick = openMenu) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = moreActionsLabel)
-                            }
-                        }
                     }
                 }
             }
@@ -368,9 +361,10 @@ private fun CommentReactions(
     // Set by a click or Esc; only leaving the heart re-arms hover, or a resting pointer would reopen it.
     var hoverSuppressed by remember { mutableStateOf(false) }
     val heartFocus = remember { FocusRequester() }
+    val keys = LocalCommentKeys.current
     val dismissByUser = {
         quickMenu = false
-        hoverSuppressed = true
+        hoverSuppressed = heartHovered || pickerHovered
     }
     LaunchedEffect(hovered, canReact) {
         if (!hovered) hoverSuppressed = false
@@ -380,8 +374,9 @@ private fun CommentReactions(
             if (hoverSuppressed) return@LaunchedEffect
             openedByHover = true
             quickMenu = true
-            // The hover picker can't take focus, so the heart holds it for Esc.
-            heartFocus.requestFocus()
+            // The hover picker can't take keys; the comments container catches Esc, and only when it holds
+            // no focus (so a draft keeps it) does the heart take focus to route Esc there.
+            if (keys?.hasFocus != true) heartFocus.requestFocus()
         } else if (!hovered && openedByHover && quickMenu) {
             delay(HoverCloseDelay)
             quickMenu = false
@@ -390,6 +385,13 @@ private fun CommentReactions(
     val openPicker = {
         openedByHover = false
         quickMenu = true
+    }
+    if (keys != null && quickMenu && openedByHover) {
+        DisposableEffect(keys) {
+            val close: () -> Unit = { dismissByUser() }
+            keys.escape = close
+            onDispose { if (keys.escape === close) keys.escape = null }
+        }
     }
 
     Column(
@@ -404,14 +406,6 @@ private fun CommentReactions(
                     .semantics { toggleableState = ToggleableState(liked) }
                     .then(if (canReact) Modifier.onSecondaryPress(openPicker) else Modifier)
                     .focusRequester(heartFocus)
-                    .onKeyEvent { event ->
-                        if (quickMenu && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
-                            dismissByUser()
-                            true
-                        } else {
-                            false
-                        }
-                    }
                     .combinedClickable(
                         enabled = canReact,
                         role = Role.Checkbox,

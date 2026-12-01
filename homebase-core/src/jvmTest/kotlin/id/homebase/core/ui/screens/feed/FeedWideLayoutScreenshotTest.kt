@@ -24,7 +24,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.input.key.Key
-import id.homebase.core.ui.screens.feed.widget.ClosesWhenGone
 import kotlin.test.assertFalse
 import com.russhwolf.settings.PreferencesSettings
 import id.homebase.core.settings.UserPreferences
@@ -87,6 +86,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+private const val PrefsNode = "/id/homebase/test-feed"
 private const val FirstComment = "Save me a seat by the fire, and keep the kettle on until every last one of us is home."
 
 @OptIn(ExperimentalTestApi::class)
@@ -107,7 +107,7 @@ class FeedWideLayoutScreenshotTest {
             modules(
                 module {
                     single { AvatarResolver(MutableStateFlow(emptyList())) }
-                    single { UserPreferences(PreferencesSettings(Preferences.userRoot().node("/id/homebase/test-feed"))) }
+                    single { UserPreferences(PreferencesSettings(Preferences.userRoot().node(PrefsNode))) }
                     single { LocalAttachmentContextStore(EventBus(), CoroutineScope(SupervisorJob())) }
                     // Avatars fall back to initials instead of reaching the demo identities over the network.
                     single<ImageLoader> {
@@ -121,7 +121,10 @@ class FeedWideLayoutScreenshotTest {
     }
 
     @AfterTest
-    fun stopDi() = stopKoin()
+    fun stopDi() {
+        stopKoin()
+        Preferences.userRoot().node(PrefsNode).removeNode()
+    }
 
     private val people = listOf(
         SuggestedPerson("samwise.gamgee.demo.rocks", isFollowed = false),
@@ -357,20 +360,6 @@ class FeedWideLayoutScreenshotTest {
         heart.performKeyInput { pressKey(Key.Escape) }
         settle(1_000)
         onAllNodes(picker).assertCountEquals(0)
-    }
-
-    @Test
-    fun closesWhenGoneOnlyAfterThePostWasThere() = runDesktopComposeUiTest(100, 100) {
-        var present by mutableStateOf(false)
-        var closed = 0
-        setContent { ClosesWhenGone(present = present, onGone = { closed++ }) }
-        waitForIdle()
-        assertEquals(0, closed)
-        present = true
-        waitForIdle()
-        present = false
-        waitForIdle()
-        assertEquals(1, closed)
     }
 
     @Test fun commentsSideSheetLight() = commentsShot("comments-side-1280-light", 1280, wide = true, dark = false)

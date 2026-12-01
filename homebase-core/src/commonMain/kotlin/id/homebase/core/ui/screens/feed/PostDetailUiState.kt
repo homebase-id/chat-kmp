@@ -1,10 +1,5 @@
 package id.homebase.core.ui.screens.feed
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.TextFieldValue
-import io.github.vinceglb.filekit.PlatformFile
 import id.homebase.api.common.OdinId
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.FeedPostItem
@@ -19,6 +14,8 @@ data class PostDetailUiState(
     val comments: List<PostCommentItem> = emptyList(),
     val isLoadingComments: Boolean = false,
     val isLoading: Boolean = false,
+    // Was shown, then left the feed and the store: deleted.
+    val postGone: Boolean = false,
     val replyingTo: PostCommentItem? = null,
     /** Null while credentials are still loading; the UI treats that as "not mine" until it lands. */
     val selfOdinId: OdinId? = null,

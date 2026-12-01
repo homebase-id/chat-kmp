@@ -55,6 +55,7 @@ import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.feed.widget.CommentComposer
+import id.homebase.core.ui.screens.feed.widget.ProvideCommentKeys
 import id.homebase.core.ui.screens.feed.widget.CommentDenialNote
 import id.homebase.core.ui.screens.feed.widget.CommentSkeletons
 import id.homebase.core.ui.screens.feed.widget.CommentsEmptyState
@@ -241,7 +242,7 @@ fun PostDetailScreen(
             },
         ) { innerPadding ->
             SnackbarAboveInput(snackbarHostState, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
-                Column(modifier = Modifier.fillMaxSize()) {
+                ProvideCommentKeys(Modifier.fillMaxSize()) { keyed -> Column(modifier = keyed) {
                     Box(modifier = Modifier.weight(1f)) {
                         when {
                             uiState.isLoading -> {
@@ -372,7 +373,7 @@ fun PostDetailScreen(
                             )
                         }
                     }
-                }
+                } }
             }
         }
 

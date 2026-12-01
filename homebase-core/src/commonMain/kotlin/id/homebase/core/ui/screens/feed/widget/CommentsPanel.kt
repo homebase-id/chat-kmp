@@ -23,10 +23,16 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -81,7 +87,7 @@ internal fun CommentsPanel(
     val threadState = rememberCommentThreadState()
     val thread = remember(uiState.comments) { threadOf(uiState.comments) }
 
-    Column(modifier = modifier) {
+    ProvideCommentKeys(modifier) { keyed -> Column(modifier = keyed) {
         // The loaded list only: the header preview's total counts rows the list drops, so it would jump.
         val count = if (uiState.isLoadingComments) 0 else uiState.comments.size
         val title = if (count > 0) {
@@ -161,7 +167,7 @@ internal fun CommentsPanel(
         } else if (uiState.comments.isNotEmpty()) {
             commentDenial?.let { CommentDenialNote(it, Modifier.navigationBarsPadding()) }
         }
-    }
+    }}
 }
 
 @Composable
@@ -175,7 +181,7 @@ internal fun CommentsSidePane(
     val snackbarHostState = remember { SnackbarHostState() }
     val composerFocus = remember { ComposerFocusRequest() }
     val uriHandler = getUriHandler()
-    ClosesWhenGone(present = uiState.post != null, onGone = onClose)
+    LaunchedEffect(uiState.postGone) { if (uiState.postGone) onClose() }
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -214,15 +220,6 @@ internal fun CommentsSidePane(
     CommentEvents(viewModel, snackbarHostState, onAuthorClick)
 }
 
-// Absent before the first load too, so only a post that was there and went (deleted) closes the pane.
-@Composable
-internal fun ClosesWhenGone(present: Boolean, onGone: () -> Unit) {
-    var seen by remember { mutableStateOf(false) }
-    LaunchedEffect(present) {
-        if (present) seen = true else if (seen) onGone()
-    }
-}
-
 @Composable
 internal fun CommentEvents(
     viewModel: PostDetailViewModel,
@@ -242,5 +239,33 @@ internal fun CommentEvents(
                 else -> Unit
             }
         }
+    }
+}
+
+// Esc for a hover-opened reaction picker, which can't take keys itself; see CommentReactions.
+internal class CommentKeys {
+    var hasFocus = false
+    var escape: (() -> Unit)? = null
+}
+
+internal val LocalCommentKeys = staticCompositionLocalOf<CommentKeys?> { null }
+
+@Composable
+internal fun ProvideCommentKeys(modifier: Modifier = Modifier, content: @Composable (Modifier) -> Unit) {
+    val keys = remember { CommentKeys() }
+    CompositionLocalProvider(LocalCommentKeys provides keys) {
+        content(
+            modifier
+                .onFocusChanged { keys.hasFocus = it.hasFocus }
+                .onPreviewKeyEvent { event ->
+                    val close = keys.escape
+                    if (close != null && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                        close()
+                        true
+                    } else {
+                        false
+                    }
+                },
+        )
     }
 }

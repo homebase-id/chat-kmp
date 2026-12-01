@@ -115,6 +115,7 @@ fun CommentsModalSheet(
                         focusRequest = composerFocus,
                         selfOdinId = uiState.selfOdinId,
                         selfName = uiState.selfOdinId?.let(uiState::displayNameFor),
+                        draft = viewModel.commentDraft,
                     )
                 }
             },
