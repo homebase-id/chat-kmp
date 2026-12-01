@@ -16,7 +16,10 @@ data class RangeHeaderResult(
         val updatedChunkEnd: Long?,
         /** The HTTP Range header value, e.g., "bytes=0-1023" */
         val rangeHeader: String?
-)
+) {
+    /** Bytes asked of the server; null for a range open to the end. */
+    val requestedLength: Long? get() = updatedChunkEnd?.let { it - (updatedChunkStart ?: 0) + 1 }
+}
 
 /** Helper functions for drive file operations. Ported from JS/TS odin-js DriveFileHelper. */
 object DriveFileHelpers {

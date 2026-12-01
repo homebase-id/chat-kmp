@@ -164,7 +164,7 @@ class PeerFileByGlobalTransitProvider(
         val start = range.updatedChunkStart ?: 0L
         // int.MaxValue is the server's own end-of-file sentinel (OdinControllerBase.GetChunk), which is what
         // an absent length has to become on a route taking it as a required path segment.
-        val length = range.updatedChunkEnd?.let { it - start + 1 } ?: Int.MAX_VALUE.toLong()
+        val length = range.requestedLength ?: Int.MAX_VALUE.toLong()
 
         val (remotePath, cacheKey) = chunkRoute(peer, driveId, globalTransitId, payloadKey, start, length, lastModified)
         val peerUrl = apiUrl(creds.domain, "/peer/$peer$remotePath")
@@ -178,15 +178,8 @@ class PeerFileByGlobalTransitProvider(
         }
         if (response.status == 404) return null
 
-        val decrypted = driveFileHttpProvider.decryptChunkedBytes(
-            response.headers,
-            response.bytes,
-            keyHeader,
-            range,
-        )
-        val wanted = chunkLength?.toInt() ?: decrypted.size
         return BytesResponse(
-            bytes = decrypted.sliceArray(0 until minOf(wanted, decrypted.size)),
+            bytes = driveFileHttpProvider.decryptChunkedBytes(response.headers, response.bytes, keyHeader, range, chunkLength),
             contentType = response.contentType,
         )
     }

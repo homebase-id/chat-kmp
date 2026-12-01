@@ -304,16 +304,7 @@ class DriveFileProviderCached(
         val rangeResult = DriveFileHelpers.getRangeHeader(chunkStart, chunkLength)
 
         val decryptedBytes = if (rangeResult.updatedChunkStart != null) {
-            val decrypted =
-                    delegate.decryptChunkedBytes(
-                            raw.headers,
-                            raw.bytes,
-                            keyHeader,
-                            rangeResult,
-                    )
-
-            val sliceEnd = chunkLength?.toInt() ?: decrypted.size
-            decrypted.sliceArray(0 until minOf(sliceEnd, decrypted.size))
+            delegate.decryptChunkedBytes(raw.headers, raw.bytes, keyHeader, rangeResult, chunkLength)
         } else {
             delegate.decryptBytes(keyHeader, raw.headers, raw.bytes)
         }

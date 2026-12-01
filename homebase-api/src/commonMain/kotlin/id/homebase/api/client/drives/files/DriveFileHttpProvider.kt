@@ -522,28 +522,32 @@ public class DriveFileHttpProvider(
     }
 
 
-    /** Decrypts the response to a [range] request, from the byte the caller asked for. */
+    /** Decrypts the response to a [range] request: the [chunkLength] bytes (or all) from the byte the caller asked for. */
     suspend fun decryptChunkedBytes(
         headers: Headers,
         responseBytes: ByteArray,
         keyHeader: KeyHeader,
         range: RangeHeaderResult,
+        chunkLength: Long?,
     ): ByteArray {
         val payloadEncrypted =
             headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
-        if (!payloadEncrypted) return responseBytes.copyOfRange(range.startOffset, responseBytes.size)
+        if (!payloadEncrypted) return responseBytes.sliceFrom(range.startOffset, chunkLength)
 
         require(responseBytes.size >= 16) { "An encrypted range holds at least one block" }
-        val requestedFrom = requireNotNull(range.updatedChunkStart) { "Not a range request" }
         // A range from 0 has the file's IV; any later one starts with the block before the bytes asked for.
-        val (iv, blocks, blocksFrom) =
-            if (requestedFrom == 0L) Triple(keyHeader.iv, responseBytes, 0)
-            else Triple(responseBytes.copyOfRange(0, 16), responseBytes.copyOfRange(16, responseBytes.size), 16)
+        val ivInResponse = requireNotNull(range.updatedChunkStart) { "Not a range request" } > 0
+        val iv = if (ivInResponse) responseBytes.copyOfRange(0, 16) else keyHeader.iv
+        val blocks = if (ivInResponse) responseBytes.copyOfRange(16, responseBytes.size) else responseBytes
         // The cache keeps no Content-Range, so the end shows as an open range or one the server cut short.
-        val requestedSize = range.updatedChunkEnd?.let { it - requestedFrom + 1 }
-        val endPayload = requestedSize == null || responseBytes.size < requestedSize
+        val endPayload = range.requestedLength.let { it == null || responseBytes.size < it }
         val plain = AesCbc.decryptBlocks(blocks, keyHeader.aesKey, iv, endPayload)
-        return plain.copyOfRange(minOf(range.startOffset - blocksFrom, plain.size), plain.size)
+        return plain.sliceFrom(range.startOffset - if (ivInResponse) 16 else 0, chunkLength)
+    }
+
+    private fun ByteArray.sliceFrom(from: Int, length: Long?): ByteArray {
+        val start = minOf(from, size)
+        return copyOfRange(start, length?.let { minOf(start + it, size.toLong()).toInt() } ?: size)
     }
 
 

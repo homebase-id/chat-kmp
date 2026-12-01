@@ -61,11 +61,11 @@ object AesCbc {
         val cipher = cipher(key)
         val end = cipherText.size
         val before = if (end > BLOCK_SIZE) cipherText.copyOfRange(end - 2 * BLOCK_SIZE, end - BLOCK_SIZE) else iv
-        cipher.decryptRaw(before, cipherText.copyOfRange(end - BLOCK_SIZE, end)).unpadded()
+        cipher.decryptRaw(before, cipherText.copyOfRange(end - BLOCK_SIZE, end)).padCount()
         return cipher.decryptWithIv(iv, cipherText)
     }
 
-    /** Decrypts whole blocks from mid-stream, for a ranged read; only blocks that [endPayload] hold padding to strip. */
+    /** Decrypts whole blocks from mid-stream for a ranged read; strips the padding when they [endPayload]. */
     internal suspend fun decryptBlocks(blocks: ByteArray, key: SecureByteArray, iv: ByteArray, endPayload: Boolean): ByteArray {
         val plain = cipher(key.unsafeBytes).decryptRaw(iv, blocks)
         return if (endPayload && plain.isNotEmpty()) plain.unpadded() else plain
@@ -82,12 +82,14 @@ object AesCbc {
     }
 
     // Apple's provider checks only the last pad byte; every platform checks them all here.
-    private fun ByteArray.unpadded(): ByteArray {
+    private fun ByteArray.padCount(): Int {
         val pad = last()
         val count = pad.toInt() and 0xff
         check(count in 1..BLOCK_SIZE && (size - count until size).all { this[it] == pad }) { "Bad padding" }
-        return copyOfRange(0, size - count)
+        return count
     }
+
+    private fun ByteArray.unpadded(): ByteArray = copyOfRange(0, size - padCount())
 
     // ========================================================================
     // Stream Encryption/Decryption Functions

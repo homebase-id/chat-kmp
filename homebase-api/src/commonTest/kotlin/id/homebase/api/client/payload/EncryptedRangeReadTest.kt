@@ -1,21 +1,19 @@
 package id.homebase.api.client.payload
 
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.profile.FakeFileOperationsProvider
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
-import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.systemFileSystem
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.request.forms.InputProvider
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -36,16 +34,7 @@ class EncryptedRangeReadTest {
         runCatching { systemFileSystem.deleteRecursively(cacheDir.toPath()) }
     }
 
-    private val fileOps = object : FileOperationsProvider {
-        override fun getCacheDirectory() = cacheDir
-        override fun openFileInput(path: String): InputProvider = error("not used")
-        override suspend fun readFileBytes(path: String): ByteArray = error("not used")
-        override fun deleteTempFile(path: String) = false
-        override fun getFileSize(path: String) = 0L
-        override suspend fun writeBytesToTempFile(bytes: ByteArray, prefix: String, suffix: String): String = error("not used")
-        override suspend fun writeBytesToShareOutboundFile(bytes: ByteArray, suffix: String): String = error("not used")
-        override suspend fun writeStream(path: String, data: Flow<ByteArray>) = error("not used")
-    }
+    private val fileOps = FakeFileOperationsProvider(cacheDir)
 
     /**
      * A server holding [plain] encrypted at byte [base] of the payload. Past 0, the block before it stands in for
