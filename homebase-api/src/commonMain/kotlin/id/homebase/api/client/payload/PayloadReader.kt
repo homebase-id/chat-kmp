@@ -146,7 +146,7 @@ class PayloadReader(
         outputPath: String,
         cache: Boolean,
         version: Long? = null,
-        playlist: String?,
+        playlist: String? = null,
     ): Boolean {
         val label = "payload $payloadKey at $at"
         suspend fun save(segments: HlsSegments?): Boolean {

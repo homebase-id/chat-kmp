@@ -100,7 +100,7 @@ internal class TsDemuxer {
 
     fun finish(): List<TsSample> {
         packets(final = true)
-        if (skipped > 0) Logger.w(tag = "HlsSave") { "TS out of sync: skipped $skipped bytes" }
+        if (skipped > 0) Logger.w(tag = "TsToMp4") { "TS out of sync: skipped $skipped bytes" }
         if (videoPesOpen) videoPes.drain(::video)
         if (audioPesOpen) audioPes.drain(::audio)
         videoPesOpen = false

@@ -138,11 +138,9 @@ class HlsSegmentsTest {
     }
 
     @Test
-    fun bytesBetweenAndAfterTheSegmentsAreDropped() = runTest {
-        val (first, second, third) = encrypted()
-        val gapped = HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:32@64"))
-        val stored = first + ByteArray(16) { 0x47 } + second + third + ByteArray(5)
-        assertEquals(joinedPlain, gapped.decrypt(chunked(stored, 10), key).joined())
+    fun aPayloadThatRunsPastItsLastSegmentIsAMismatch() = runTest {
+        val stored = encrypted().reduce(ByteArray::plus) + ByteArray(16)
+        assertFailsWith<HlsSegments.Mismatch> { segments.decrypt(chunked(stored, 10), key).toList() }
     }
 
     @Test
@@ -165,6 +163,9 @@ class HlsSegmentsTest {
         assertTrue(segments.streamable)
         assertFalse(HlsSegments("#EXTM3U\nindex.ts\n").streamable)
         assertFalse(HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:30@48")).streamable)
+        // A gap, as a skipped malformed line leaves, would drop what it covers; so would a first range past 0.
+        assertFalse(HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:32@64")).streamable)
+        assertFalse(HlsSegments(playlist.replace("#EXT-X-BYTERANGE:48@0", "#EXT-X-BYTERANGE:48@16")).streamable)
         val overlapping = HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:32@40"))
         assertFalse(overlapping.streamable)
         assertFailsWith<IllegalStateException> { overlapping.decrypt(flowOf(ByteArray(112)), key).toList() }

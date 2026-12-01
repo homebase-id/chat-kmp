@@ -45,13 +45,14 @@ class HlsSegments(playlist: String) {
     /** A playlist whose ranges don't decrypt the payload they were read with. */
     class Mismatch(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-    /** The segments lie in the payload in order, whole AES blocks each, so it can be decrypted as it streams in. */
-    val streamable: Boolean = all.isNotEmpty() && all.all { it.length % 16 == 0L } && all.zipWithNext().all { (a, b) -> b.offset >= a.end }
+    /** The segments tile the payload from its start, whole AES blocks each, so it can be decrypted as it streams in. */
+    val streamable: Boolean = all.isNotEmpty() && all.first().offset == 0L && all.all { it.length % 16 == 0L } &&
+        all.zipWithNext().all { (a, b) -> b.offset == a.end }
 
     /**
      * The whole stored payload, as it streams in, decrypted one segment at a time under each one's IV, so no segment's
-     * padding or first block is lost at a boundary. Bytes outside every segment are dropped. Needs [streamable]; a
-     * segment that doesn't unpad, or a payload that ends inside one, throws [Mismatch].
+     * padding or first block is lost at a boundary. Needs [streamable]. A segment that doesn't unpad, or a payload that
+     * ends inside one or runs past the last, throws [Mismatch]; a wrong IV only garbles each segment's first block.
      */
     fun decrypt(stored: Flow<ByteArray>, key: SecureByteArray): Flow<ByteArray> = flow {
         check(streamable) { "segments not streamable" }
@@ -77,6 +78,7 @@ class HlsSegments(playlist: String) {
                 last?.let { emit(it) }
                 all.getOrNull(++index)?.let { cbc.restart(it.iv) }
             }
+            if (index == all.size && end > all.last().end) throw Mismatch("the payload runs past its last segment")
             at = end
         }
         if (index < all.size) throw Mismatch("the payload ended inside segment ${index + 1} of ${all.size}")

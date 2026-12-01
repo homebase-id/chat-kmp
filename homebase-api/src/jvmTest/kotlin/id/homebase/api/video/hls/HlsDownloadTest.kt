@@ -30,6 +30,7 @@ import id.homebase.api.crypto.AesCbc
 import id.homebase.api.image.readU16
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Collections
 import java.nio.file.Files
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -198,15 +199,15 @@ class HlsDownloadTest {
 
     /** [block]'s result and the save's warnings while it ran. */
     private suspend fun <T> withWarnings(block: suspend () -> T): Pair<T, List<String>> {
-        val warnings = mutableListOf<String>()
+        val warnings = Collections.synchronizedList(mutableListOf<String>())
         val before = Logger.config.logWriterList
         Logger.setLogWriters(listOf(object : LogWriter() {
             override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
-                if (severity >= Severity.Warn && tag == "HlsSave") warnings += message
+                if (severity >= Severity.Warn && tag in setOf("HlsSave", "TsToMp4")) warnings += message
             }
         }))
         return try {
-            block() to warnings
+            block() to warnings.toList()
         } finally {
             Logger.setLogWriters(before)
         }

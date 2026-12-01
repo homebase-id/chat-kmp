@@ -165,7 +165,7 @@ object AesCbc {
         decryptor.finish()?.let { send(it) }
     }
 
-    suspend fun streamDecryptor(key: SecureByteArray, iv: ByteArray): StreamDecryptor = StreamDecryptor(cipher(key.toByteArray()), iv)
+    suspend fun streamDecryptor(key: SecureByteArray, iv: ByteArray): StreamDecryptor = StreamDecryptor(cipher(key.unsafeBytes), iv)
 
     /** One CBC stream at a time, fed in chunks of any size; [restart] begins the next under its own IV. */
     class StreamDecryptor internal constructor(private val cipher: IvCipher, iv: ByteArray) {
