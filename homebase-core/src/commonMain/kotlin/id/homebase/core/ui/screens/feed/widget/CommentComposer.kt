@@ -72,7 +72,6 @@ import id.homebase.chat.services.sticker.StickerStream
 import id.homebase.chat.widget.StickerTray
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.IdentityAvatar
-import id.homebase.core.util.supportsHoverActions
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.files.materializeForUpload
 import id.homebase.core.ui.assets.HomebaseIcons
@@ -83,6 +82,7 @@ import id.homebase.core.util.KeyboardPanelState
 import id.homebase.core.util.keyboardPanelSlot
 import id.homebase.core.util.precedingGraphemeStart
 import id.homebase.core.util.rememberKeyboardPanelState
+import id.homebase.core.util.supportsHoverActions
 import id.homebase.core.widget.EmojiSelection
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_attach_image
@@ -220,8 +220,9 @@ fun CommentComposer(
     val replyBanner = updateTransition(replyingToName, label = "reply-banner")
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // A phone pattern: Instagram and Facebook on the web keep only the field's emoji button.
-        if (!remember { supportsHoverActions() }) Row(modifier = Modifier.fillMaxWidth()) {
+        // A phone pattern; pointer devices keep only the field's emoji button.
+        val quickEmojis = remember { !supportsHoverActions() }
+        if (quickEmojis) Row(modifier = Modifier.fillMaxWidth()) {
             CommentQuickEmojis.forEach { emoji ->
                 Box(
                     contentAlignment = Alignment.Center,

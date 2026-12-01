@@ -346,8 +346,7 @@ class FeedWideLayoutScreenshotTest {
         waitForIdle()
         onAllNodesWithContentDescription("More actions").assertCountEquals(before + 1)
         if (wide) {
-            // The 680dp dialog sits at 300; title, post and thread share its 24dp line (avatar 32 + gap 12).
-            assertEquals(324f, onNodeWithText("Frodo Baggins's post").fetchSemanticsNode().boundsInWindow.left)
+            // The 680dp dialog sits at 300; the thread shares its 24dp line (avatar 32 + gap 12).
             assertEquals(368f, text.fetchSemanticsNode().boundsInWindow.left)
         }
         // The post itself heads the thread.

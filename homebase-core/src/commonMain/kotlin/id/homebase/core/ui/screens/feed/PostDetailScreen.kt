@@ -409,7 +409,7 @@ internal fun PostDetailBody(
                 modifier = Modifier.fillMaxWidth().keepSnackbarsAbove(),
             ) {
                 CommentComposer(
-                    // The composer's own 12dp start and 8dp end put the avatar and icons on the dialog's 24dp line.
+                    // With the composer's own 12dp start and 8dp end, the avatar and the icon glyphs sit on the dialog's 24dp line.
                     modifier = if (inDialog) {
                         Modifier.padding(start = 12.dp, end = 4.dp)
                     } else {
