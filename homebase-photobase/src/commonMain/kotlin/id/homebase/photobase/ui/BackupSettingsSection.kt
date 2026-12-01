@@ -25,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,15 +35,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
+import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
+import id.homebase.resources.photobase_backup_album_add
+import id.homebase.resources.photobase_backup_album_items
+import id.homebase.resources.photobase_backup_albums_left_out
 import id.homebase.resources.photobase_backup_charging_only
 import id.homebase.resources.photobase_backup_quality_confirm_body
 import id.homebase.resources.photobase_quality_confirm_start
@@ -68,6 +74,7 @@ import id.homebase.resources.photobase_library_limited
 import id.homebase.resources.photobase_library_none
 import id.homebase.resources.photobase_location_allow
 import id.homebase.resources.photobase_location_withheld
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val PHONE_MAKER_GUIDE_URL = "https://dontkillmyapp.com/"
@@ -87,6 +94,9 @@ fun BackupSettingsSection(
     val requestPhotoLocations = rememberPhotoLocationAccess(onPermissionChanged)
     val currentRequestPhotoLocations by rememberUpdatedState(requestPhotoLocations)
     LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
+    // Without photo access there is nothing to count, and asking could raise the system prompt.
+    val canListAlbums = uiState.status.libraryAccess != LibraryAccess.None
+    LaunchedEffect(canListAlbums) { if (canListAlbums) onAction(BackupSettingsUiAction.LoadAlbums) }
     uiState.confirmQuality?.let { quality ->
         ConfirmQualityDialog(
             quality = quality,
@@ -120,6 +130,10 @@ fun BackupSettingsSection(
         ) {
             Text(stringResource(MR.string.photobase_keep_open))
         }
+    }
+    val albumsLeftOut = uiState.albumsLeftOut
+    if (settings.enabled && albumsLeftOut.isNotEmpty()) {
+        AlbumsLeftOut(albumsLeftOut, rowColor) { onAction(BackupSettingsUiAction.AddAlbum(it)) }
     }
     RowGroup {
         SendQualityRows(
@@ -189,6 +203,30 @@ fun BackupSettingsSection(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(16.dp),
     )
+}
+
+@Composable
+private fun AlbumsLeftOut(albums: List<DeviceAlbum>, rowColor: Color, onAdd: (String) -> Unit) {
+    val itemCount = albums.sumOf { it.itemCount }
+    val items = pluralStringResource(MR.plurals.photobase_backup_album_items, itemCount, itemCount)
+    Text(
+        text = pluralStringResource(MR.plurals.photobase_backup_albums_left_out, albums.size, albums.size, items),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+    )
+    RowGroup {
+        for (album in albums) {
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = rowColor),
+                supportingContent = {
+                    Text(pluralStringResource(MR.plurals.photobase_backup_album_items, album.itemCount, album.itemCount))
+                },
+                trailingContent = {
+                    TextButton(onClick = { onAdd(album.id) }) { Text(stringResource(MR.string.photobase_backup_album_add)) }
+                },
+            ) { Text(album.name) }
+        }
+    }
 }
 
 @Composable

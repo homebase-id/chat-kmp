@@ -76,7 +76,8 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
     }
 
     override suspend fun albums(): List<DeviceAlbum> = withContext(Dispatchers.IO) {
-        val found = linkedMapOf<String, String>()
+        val names = linkedMapOf<String, String>()
+        val counts = mutableMapOf<String, Int>()
         val projection = arrayOf(MediaStore.MediaColumns.BUCKET_ID, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
         // The camera roll's own folders are chosen as Camera, not one by one.
         val (camera, cameraArg) = cameraSelection()
@@ -87,12 +88,13 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
                 resolver.query(contentUri(volume, kind), projection, selection, arrayOf(cameraArg), null)?.use { cursor ->
                     while (cursor.moveToNext()) {
                         val id = cursor.getString(0) ?: continue
-                        found.getOrPut(id) { cursor.getString(1).orEmpty() }
+                        names.getOrPut(id) { cursor.getString(1).orEmpty() }
+                        counts[id] = (counts[id] ?: 0) + 1
                     }
                 }
             }
         }
-        found.map { (id, name) -> DeviceAlbum(id, name) }
+        names.map { (id, name) -> DeviceAlbum(id, name, counts.getValue(id)) }
     }
 
     private fun volumes(): Set<String> =

@@ -17,6 +17,17 @@ data class AlbumScope(val all: Boolean, val camera: Boolean, val albumIds: Set<S
 /** Everything is backed up: all albums, or the camera roll where it holds every album (iOS). */
 fun AlbumScope.coversAll(cameraCoversAllAlbums: Boolean): Boolean = all || (cameraCoversAllAlbums && camera)
 
+/** The albums [albumIds] leaves out; none where the camera roll holds every album, as iOS albums overlap and miss photos. */
+fun albumsLeftOut(albumIds: Set<String>, albums: List<DeviceAlbum>, cameraCoversAllAlbums: Boolean): List<DeviceAlbum> {
+    val scope = AlbumScope.of(albumIds)
+    if (scope.all || cameraCoversAllAlbums) return emptyList()
+    return albums.filter { it.id !in scope.albumIds && it.itemCount > 0 }
+}
+
+/** The choice after adding [id]; the rest of the choice, the camera roll included, stays. */
+fun addBackupAlbum(albumIds: Set<String>, id: String): Set<String> =
+    if (id in AlbumScope.of(albumIds).albumIds) albumIds else toggleBackupAlbum(albumIds, id)
+
 /**
  * The choice after tapping [id] in the picker; never empty. Where the camera roll holds every album (iOS), Camera and
  * albums are either/or: an album replaces Camera, and Camera replaces the albums.

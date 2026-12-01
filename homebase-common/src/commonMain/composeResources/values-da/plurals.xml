@@ -60,4 +60,12 @@
         <item quantity="one">Kommentar · %1$d</item>
         <item quantity="other">Kommentarer · %1$d</item>
     </plurals>
+    <plurals name="photobase_backup_albums_left_out">
+        <item quantity="one">%1$d mappe med %2$s er ikke med i backup</item>
+        <item quantity="other">%1$d mapper med %2$s er ikke med i backup</item>
+    </plurals>
+    <plurals name="photobase_backup_album_items">
+        <item quantity="one">%1$d billede eller video</item>
+        <item quantity="other">%1$d billeder og videoer</item>
+    </plurals>
 </resources>

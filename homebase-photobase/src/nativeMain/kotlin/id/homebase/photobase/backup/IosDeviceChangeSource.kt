@@ -116,7 +116,8 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
             for (index in 0 until albums.count.toInt()) {
                 val album = albums.objectAtIndex(index.toULong()) as PHAssetCollection
                 if (album.assetCollectionSubtype == PHAssetCollectionSubtypeAlbumCloudShared) continue
-                add(DeviceAlbum(album.localIdentifier, album.localizedTitle.orEmpty()))
+                val itemCount = PHAsset.fetchAssetsInAssetCollection(album, null).count.toInt()
+                add(DeviceAlbum(album.localIdentifier, album.localizedTitle.orEmpty(), itemCount))
             }
         }
     }
