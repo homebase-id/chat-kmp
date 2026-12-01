@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -87,6 +88,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             for (kind in Kind.entries) {
                 resolver.query(contentUri(volume, kind), projection, selection, arrayOf(cameraArg), null)?.use { cursor ->
                     while (cursor.moveToNext()) {
+                        ensureActive()
                         val id = cursor.getString(0) ?: continue
                         names.getOrPut(id) { cursor.getString(1).orEmpty() }
                         counts[id] = (counts[id] ?: 0) + 1

@@ -39,12 +39,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsSectionHeader
+import id.homebase.photobase.backup.AlbumScope
 import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.resources.MR
@@ -100,7 +101,8 @@ fun BackupSettingsSection(
     val currentRequestPhotoLocations by rememberUpdatedState(requestPhotoLocations)
     LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
     // Without photo access there is nothing to count, and asking could raise the system prompt.
-    val canLeaveAlbumsOut = settings.enabled && !uiState.cameraCoversAllAlbums && uiState.status.libraryAccess != LibraryAccess.None
+    val canLeaveAlbumsOut = settings.enabled && !uiState.cameraCoversAllAlbums && !AlbumScope.of(settings.albumIds).all &&
+        uiState.status.libraryAccess != LibraryAccess.None
     LaunchedEffect(canLeaveAlbumsOut, uiState.status.libraryAccess) { if (canLeaveAlbumsOut) onAction(BackupSettingsUiAction.LoadAlbums) }
     uiState.confirmQuality?.let { quality ->
         ConfirmQualityDialog(
@@ -230,8 +232,8 @@ private fun AlbumsLeftOut(albums: List<DeviceAlbum>, onlyNew: Boolean, rowColor:
                 },
                 trailingContent = {
                     val label = stringResource(MR.string.photobase_backup_album_add_named, album.name)
-                    TextButton(onClick = { onAdd(album.id) }, modifier = Modifier.semantics { contentDescription = label }) {
-                        Text(stringResource(MR.string.photobase_backup_album_add))
+                    TextButton(onClick = { onAdd(album.id) }) {
+                        Text(stringResource(MR.string.photobase_backup_album_add), Modifier.clearAndSetSemantics { contentDescription = label })
                     }
                 },
             ) { Text(album.name) }
