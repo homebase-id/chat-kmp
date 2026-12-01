@@ -334,7 +334,8 @@ class PhotoBackupRun(
         // Limited access can grow without the change counters saying so, and a new album scope brings in old assets.
         val fullScan = request.forceFullScan || probe.libraryAccess() == LibraryAccess.Limited
         timed(BackupStage.Scan) {
-            val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, request.findDeletions || fullScan)
+            val checkpoint = ledger.deviceCheckpoint(current.albumIds, fullScan)
+            val changes = source.changes(checkpoint, current.albumIds, request.findDeletions || checkpoint.isEmpty())
             ledger.apply(changes, current.onlyNewFromMs)
             ledger.saveDeviceCheckpoint(changes.newCheckpoint, current.albumIds)
         }

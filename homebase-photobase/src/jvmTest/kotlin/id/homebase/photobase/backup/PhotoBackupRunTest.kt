@@ -286,6 +286,17 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aScanWithNoCheckpointListsTheDeviceEvenOnAShortRun() = runTest {
+        source.next = fullListing(asset("a"), checkpoint = mapOf("volume" to "7"))
+        val (run, _) = newRun(uploader())
+
+        run.run(request(trigger = BackupTrigger.Foreground))
+        run.run(request(trigger = BackupTrigger.Foreground))
+
+        assertEquals(listOf(true, false), source.listingsWanted)
+    }
+
+    @Test
     fun theCheckpointIsSavedOnlyWithTheChangesItCovers() = runTest {
         source.next = fullListing(asset("a"), checkpoint = mapOf("volume" to "7"))
         source.failure = IllegalStateException("library unavailable")

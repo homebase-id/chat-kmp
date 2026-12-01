@@ -110,39 +110,31 @@ class AndroidDeviceChangeSourceTest {
     }
 
     @Test
-    fun aVolumeThatDidNotAnswerTheListingIsNotCheckedAndIsScannedInFullNextTime() = runTest {
+    fun aVolumeThatDidNotAnswerTheListingIsNotChecked() = runTest {
         Robolectric.setupContentProvider(NoIds::class.java, MediaStore.AUTHORITY)
         addPrimaryVolume()
         val volume = MediaStore.getExternalVolumeNames(context).single()
-        for (throws in listOf(false, true)) {
-            NoIds.throws = throws
+        NoIds.throws = false
 
-            val changes = AndroidDeviceChangeSource(context).changes(emptyMap(), emptySet(), wantListing = true)
+        val listing = AndroidDeviceChangeSource(context).changes(emptyMap(), emptySet(), wantListing = true).listing!!
 
-            assertFalse(changes.listing!!.checked("$volume/images/1"))
-            assertEquals("", changes.newCheckpoint["mounted"])
-        }
+        assertFalse(listing.checked("$volume/images/1"))
     }
 
     @Test
-    fun aVolumeThatWasOutIsScannedInFull() = runTest {
-        Selections.seen.clear()
-        Robolectric.setupContentProvider(Selections::class.java, MediaStore.AUTHORITY)
+    fun aThrowFromAVolumeStillMountedIsARealError() = runTest {
+        Robolectric.setupContentProvider(NoIds::class.java, MediaStore.AUTHORITY)
         addPrimaryVolume()
-        val volume = MediaStore.getExternalVolumeNames(context).single()
-        val source = AndroidDeviceChangeSource(context)
-        fun sawDelta() = Selections.seen.any { it.contains(MediaStore.MediaColumns.GENERATION_MODIFIED) }
+        NoIds.throws = true
 
-        val next = source.changes(mapOf(volume to "1|5", "mounted" to ""), emptySet(), wantListing = false).newCheckpoint
-        assertFalse("its generation was stored while it was out", sawDelta())
+        assertTrue(runCatching { AndroidDeviceChangeSource(context).changes(emptyMap(), emptySet(), wantListing = true) }.exceptionOrNull() is IllegalArgumentException)
+    }
 
-        Selections.seen.clear()
-        source.changes(next, emptySet(), wantListing = false)
-        assertTrue(sawDelta())
+    @Test
+    fun aPhotoOnACardThatIsOutWaitsForIt() = runTest {
+        addPrimaryVolume()
 
-        Selections.seen.clear()
-        source.changes(mapOf(volume to "1|5"), emptySet(), wantListing = false)
-        assertTrue("a checkpoint from before the mounted record", sawDelta())
+        assertTrue(runCatching { AndroidDeviceChangeSource(context).export("1234-abcd/images/5", BackupMediaType.Image) }.exceptionOrNull() is AssetNotOnDeviceException)
     }
 
     // One volume, two kinds: albums, the scan, and the device and album-choice listings make eight queries.

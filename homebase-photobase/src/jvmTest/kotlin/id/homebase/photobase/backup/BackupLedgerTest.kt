@@ -143,16 +143,13 @@ class BackupLedgerTest {
     }
 
     @Test
-    fun aPhotoNotYetSentOnACardThatIsOutComesBackAsNew() = runTest {
+    fun aPhotoNotYetSentOnACardThatIsOutKeepsItsPlace() = runTest {
         ledger.apply(fullListing(asset("card/images/1")), null)
-        ledger.recordFailure(ledger.row("card/images/1")!!, "asset gone")
+        ledger.markHashed("card/images/1", "ff", Uuid.random(), 10)
 
         ledger.apply(listing(emptySet()) { false }, null)
-        assertEquals(null, stateOf("card/images/1"), "not left due while its card is out")
 
-        ledger.apply(fullListing(asset("card/images/1")), null)
-        assertEquals(BackupState.New.code, stateOf("card/images/1"))
-        assertEquals(0, ledger.row("card/images/1")!!.attempts)
+        assertEquals(BackupState.Hashed.code, stateOf("card/images/1"))
     }
 
     @Test
@@ -186,16 +183,6 @@ class BackupLedgerTest {
         ledger.apply(listing(setOf("camera")), null)
 
         assertEquals(BackupState.DeletedOnDevice.code, stateOf("whatsapp"))
-    }
-
-    @Test
-    fun aListingOfOnlyTheAlbumChoiceDeletesNothingOutsideIt() = runTest {
-        ledger.apply(fullListing(asset("camera"), asset("whatsapp")), null)
-        backUp("camera", "whatsapp")
-
-        ledger.apply(listing(setOf("camera")) { it == "camera" }, null)
-
-        assertEquals(BackupState.Done.code, stateOf("whatsapp"))
     }
 
     @Test

@@ -11,13 +11,12 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
-import co.touchlab.kermit.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
  * MediaStore generations on API 30+, full listing below that. An asset id is `volume/kind/rowId`.
- * Checkpoint: one entry per volume, `version|highest generation seen`, and the volumes mounted at the time.
+ * Checkpoint: one entry per volume, `version|highest generation seen`.
  */
 class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSource {
     private val resolver: ContentResolver get() = context.contentResolver
@@ -33,30 +32,27 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             val next = mutableMapOf<String, String>()
             var isFull = false
             val volumes = volumes()
-            val unanswered = mutableSetOf<String>()
-            // A checkpoint saved before this record existed had every stored volume mounted.
-            val wereMounted = checkpoint[MOUNTED_KEY]?.split(SEPARATOR) ?: checkpoint.keys
             for (volume in volumes) {
                 val version = versionOf(volume)
-                val stored = checkpoint[volume]?.takeIf { volume in wereMounted }?.split(SEPARATOR)
+                val stored = checkpoint[volume]?.split(SEPARATOR)
                 val sinceGeneration = stored?.takeIf { it.size == 2 && it[0] == version && version != null }?.get(1)?.toLongOrNull()
                 if (sinceGeneration == null) isFull = true
                 var highest = sinceGeneration ?: 0L
                 for (kind in Kind.entries) {
-                    query(volume, kind, albumIds, sinceGeneration, unanswered) { asset, added, modified ->
+                    query(volume, kind, albumIds, sinceGeneration) { asset, added, modified ->
                         highest = maxOf(highest, added, modified)
                         assets += asset
                     }
                 }
                 if (version != null) next[volume] = "$version$SEPARATOR$highest"
             }
-            val listing = if (wantListing || isFull) listing(volumes, albumIds, unanswered) else null
-            next[MOUNTED_KEY] = (volumes - unanswered).joinToString(SEPARATOR)
+            val listing = if (wantListing || isFull) listing(volumes, albumIds) else null
             DeviceChanges(assets, emptyList(), next, listing)
         }
 
     override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset = withContext(Dispatchers.IO) {
         val parts = assetId.split("/")
+        if (parts[0] != MediaStore.VOLUME_EXTERNAL && parts[0] !in volumes()) throw AssetNotOnDeviceException()
         val kind = Kind.entries.firstOrNull { it.tag == parts.getOrNull(1) }
             ?: throw AssetPermanentlyUnavailableException("unknown asset id $assetId")
         val rowId = parts[2].toLong()
@@ -152,7 +148,6 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         kind: Kind,
         albumIds: Set<String>,
         sinceGeneration: Long?,
-        unanswered: MutableSet<String>,
         onRow: (asset: DeviceAsset, generationAdded: Long, generationModified: Long) -> Unit,
     ) {
         val withGenerations = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
@@ -175,7 +170,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             selection += " AND (${MediaStore.MediaColumns.GENERATION_MODIFIED} > ? OR ${MediaStore.MediaColumns.GENERATION_ADDED} > ?)"
             args = args + sinceGeneration.toString() + sinceGeneration.toString()
         }
-        answered(volume, unanswered) { resolver.query(contentUri(volume, kind), projection, selection, args.toTypedArray(), null) }?.use { cursor ->
+        resolver.query(contentUri(volume, kind), projection, selection, args.toTypedArray(), null)?.use { cursor ->
             while (cursor.moveToNext()) {
                 val rowId = cursor.getLong(0)
                 val addedSeconds = cursor.getLong(1)
@@ -194,7 +189,8 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         }
     }
 
-    private fun listing(volumes: Set<String>, albumIds: Set<String>, unanswered: MutableSet<String>): DeviceListing {
+    private fun listing(volumes: Set<String>, albumIds: Set<String>): DeviceListing {
+        val unanswered = mutableSetOf<String>()
         val onDevice = ids(volumes, setOf(AlbumScope.ALL), unanswered)
         val inChoice = if (AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)) onDevice else ids(volumes, albumIds, unanswered)
         unanswered += volumes - volumes()
@@ -223,12 +219,12 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         return ids
     }
 
-    // MediaProvider throws for a volume ejected after volumes() named it.
+    // MediaProvider throws for a volume ejected after volumes() named it; any other throw is a real error.
     private fun answered(volume: String, unanswered: MutableSet<String>, query: () -> Cursor?): Cursor? {
         val cursor = try {
             query()
         } catch (e: IllegalArgumentException) {
-            Logger.w(tag = TAG, throwable = e) { "volume $volume didn't answer" }
+            if (volume in volumes()) throw e
             null
         }
         if (cursor == null) unanswered += volume
@@ -237,8 +233,6 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
 
     private companion object {
         const val SEPARATOR = "|"
-        const val MOUNTED_KEY = "mounted"
-        const val TAG = "AndroidDeviceChangeSource"
         const val CAMERA_BUCKET = "Camera"
         const val CAMERA_PATH = "DCIM/"
         // Environment.DIRECTORY_SCREENSHOTS, which needs API 29.
