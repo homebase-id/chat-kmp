@@ -83,7 +83,6 @@ import id.homebase.resources.feed_open_article
 import id.homebase.resources.feed_view_all_comments
 import org.jetbrains.compose.resources.stringResource
 
-
 // Aspect floor (width/height) for a single feed image: a 4:5 frame, the Instagram "portrait max 4:5"
 // convention, so the next post always peeks below; the detail view still shows the image uncropped.
 internal const val FeedMinMediaAspect = MaxFeedMediaAspect

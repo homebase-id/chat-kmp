@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -121,7 +123,21 @@ internal fun CommentRow(
                     if (hasActions) {
                         Modifier
                             .pointerInput(Unit) { detectTapGestures(onLongPress = { openMenu() }) }
-                            .semantics { onLongClick(label = moreActionsLabel) { openMenu(); true } }
+                            // A mouse has no long-press habit; right-click is where desktop and web users look.
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                            openMenu()
+                                        }
+                                    }
+                                }
+                            }
+                            // Merged so screen readers focus the comment as one node that carries the action.
+                            .semantics(mergeDescendants = true) {
+                                onLongClick(label = moreActionsLabel) { openMenu(); true }
+                            }
                     } else {
                         Modifier
                     },
@@ -203,7 +219,7 @@ internal fun CommentRow(
         DropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
-            // Not focusable, it stays open through taps outside while hosted in the modal sheet.
+            // Without focus the popup stayed open through taps outside while hosted in the modal sheet.
             properties = PopupProperties(focusable = true),
         ) {
             if (confirmDelete) {
@@ -214,6 +230,11 @@ internal fun CommentRow(
                     modifier = Modifier
                         .widthIn(max = 280.dp)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                // Cancel takes the slot Delete just held, so a double tap can't confirm.
+                DropdownMenuItem(
+                    text = { Text(stringResource(MR.string.cancel)) },
+                    onClick = { menuOpen = false },
                 )
                 DropdownMenuItem(
                     text = { Text(stringResource(MR.string.delete)) },
@@ -226,10 +247,6 @@ internal fun CommentRow(
                         menuOpen = false
                         onDelete()
                     },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(MR.string.cancel)) },
-                    onClick = { menuOpen = false },
                 )
             } else {
                 if (isMine) {
