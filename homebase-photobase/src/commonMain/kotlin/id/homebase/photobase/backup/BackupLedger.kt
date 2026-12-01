@@ -182,6 +182,10 @@ class BackupLedger(
     suspend fun due(state: BackupState, maxVideoBytes: Long?, limit: Int, newestFirst: Boolean): List<DeviceBackupAsset> =
         store.selectDue(state.code, nowMs(), maxVideoBytes, limit.toLong(), newestFirst)
 
+    /** Whether a run that takes videos up to [maxVideoBytes] (null: none) has anything left to start on. */
+    suspend fun hasPendingWithin(maxVideoBytes: Long?): Boolean =
+        store.anyWithVideosUpTo(listOf(BackupState.New.code, BackupState.Hashed.code), maxVideoBytes)
+
     suspend fun hasPhotosDue(): Boolean = store.anyPhotoDue(listOf(BackupState.New.code, BackupState.Hashed.code), nowMs())
 
     /** Up to [batch] due rows not in [seen]. Reads past only the seen rows still due, not every row seen this run. */
