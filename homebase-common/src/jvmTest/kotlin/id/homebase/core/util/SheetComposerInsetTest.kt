@@ -66,6 +66,9 @@ class SheetComposerInsetTest {
         }
         waitForIdle()
         assertEquals(600f - navPx, rowBottom, "keyboard down: composer above the nav bar")
+        imePx.intValue = navPx / 2
+        waitForIdle()
+        assertEquals(600f - navPx, rowBottom, "keyboard rising under the nav bar: composer holds still")
         imePx.intValue = 300
         waitForIdle()
         check { rowBottom }

@@ -150,13 +150,13 @@ fun Modifier.keyboardPanelSlot(state: KeyboardPanelState, keyboardHandledByHost:
         layout(placeable.width, height) { placeable.place(0, state.panelTopPx) }
     }
 
-// For a composer at the foot of a zero-inset ModalBottomSheet, which Material3 1.5 no longer imePadding()s; pair with
+// For a composer at the foot of a zero-inset ModalBottomSheet whose content isn't imePadding()ed; pair with
 // keyboardPanelSlot(keyboardHandledByHost = true). [state] is remembered outside the sheet, [sheetIme] read inside it.
 fun Modifier.sheetComposerInset(state: KeyboardPanelState, sheetIme: WindowInsets): Modifier = layout { measurable, constraints ->
     val ime = state.ime.value
     val nav = ime.navBarInsets.getBottom(ime.density)
     // An iOS sheet is lifted onto the keyboard and reads it as 0 inside; an Android sheet isn't, and reads it in full.
-    val bottom = maxOf(sheetIme.getBottom(ime.density), (nav - ime.imeBottomPx).coerceAtLeast(0))
+    val bottom = sheetIme.getBottom(ime.density) + (nav - ime.imeBottomPx).coerceAtLeast(0)
     val placeable = measurable.measure(constraints.offset(vertical = -bottom))
     layout(placeable.width, placeable.height + bottom) { placeable.place(0, 0) }
 }
