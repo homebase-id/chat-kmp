@@ -3,10 +3,14 @@ package id.homebase.core.ui.screens.feed.widget
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.core.feed.services.EmbeddedPost
+import id.homebase.core.feed.services.PostType
+import id.homebase.core.feed.services.PrimaryMediaFile
 import id.homebase.core.ui.theme.HomebaseTheme
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class QuotedArticleTest {
@@ -32,4 +36,40 @@ class QuotedArticleTest {
         onNodeWithText("How the online Journal MCP works").assertExists()
         onNodeWithText("A tour of the server that lets an assistant read and write your notes.").assertExists()
     }
+
+    @Test
+    fun aQuotedArticleWithNoTitleStillShowsItsSummary() = runDesktopComposeUiTest(411, 820) {
+        val embedded = EmbeddedPost(type = PostType.Article, abstract = "Only an abstract here.")
+
+        setContent {
+            HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+                QuotedPost(embedded = embedded, authorName = null)
+            }
+        }
+
+        onNodeWithText("Only an abstract here.").assertExists()
+    }
+
+    @Test
+    fun aQuotedArticleWithNoCoverShowsNoneOfItsInlineImages() {
+        val embedded = EmbeddedPost(
+            type = PostType.Article,
+            payloads = listOf(image("pst_mdi_00"), image("pst_mdi_01"), image("pst_mdi_02")),
+        )
+
+        assertEquals(emptyList(), embedded.quotedMedia())
+    }
+
+    @Test
+    fun aQuotedArticleShowsOnlyItsCover() {
+        val embedded = EmbeddedPost(
+            type = PostType.Article,
+            payloads = listOf(image("pst_mdi_00"), image("pst_mdi_01"), image("pst_mdi_02")),
+            primaryMediaFile = PrimaryMediaFile(fileKey = "pst_mdi_02", type = "image"),
+        )
+
+        assertEquals(listOf("pst_mdi_02"), embedded.quotedMedia().map { it.key })
+    }
+
+    private fun image(key: String) = PayloadDescriptor(key = key, contentType = "image/webp")
 }

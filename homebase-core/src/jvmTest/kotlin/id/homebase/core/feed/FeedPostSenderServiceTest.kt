@@ -215,6 +215,17 @@ class FeedPostSenderServiceTest {
         assertEquals("y".repeat(FeedProtocol.MaxEmbeddedAbstractCodePoints), content.embeddedPost?.abstract)
     }
 
+    // An encrypted header grows by a third past the plaintext; the descriptor must fit once encrypted.
+    @Test
+    fun createPost_encryptedRepostNearTheBudget_stillFitsOnceEncrypted() = runFeedTest {
+        val embed = EmbeddedPost(type = PostType.Article, caption = "Long read", abstract = "é".repeat(400))
+        val result = sender().createPost(channelDrive, "x".repeat(5_000), emptyList(), postAcl(PostAudience.Owner), embeddedPost = embed)
+        advanceUntilIdle()
+
+        val content = readRequest(result.uniqueId).metadata.appData.content!!
+        assertTrue(HomebaseProtocol.fitsHeaderContent(content), "descriptor overflows the header once encrypted")
+    }
+
     @Test
     fun createPost_withNothingToPost_isRefused() = runFeedTest {
         assertFailsWith<IllegalArgumentException> {

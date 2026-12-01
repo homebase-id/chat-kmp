@@ -334,18 +334,7 @@ internal fun QuotedPost(
     val caption = embedded.caption?.trim().orEmpty()
     val isArticle = embedded.type == PostType.Article
     val summary = embedded.abstract?.trim()?.takeIf { isArticle && it.isNotEmpty() }
-    // An article's payloads are every image inside it; the card shows only the cover.
-    val mediaPayloads = remember(isArticle, embedded.payloads, embedded.primaryMediaFile) {
-        val media = embedded.payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
-        if (isArticle) {
-            val coverKey = embedded.primaryMediaFile?.fileKey
-            listOfNotNull(
-                if (coverKey == null) media.firstOrNull { it.isImage() } else media.firstOrNull { it.key == coverKey && it.isImage() },
-            )
-        } else {
-            media
-        }
-    }
+    val mediaPayloads = remember(embedded.type, embedded.payloads, embedded.primaryMediaFile) { embedded.quotedMedia() }
     if (author == null && caption.isEmpty() && mediaPayloads.isEmpty()) return
 
     val uriHandler = getUriHandler()
@@ -434,6 +423,16 @@ internal fun QuotedPost(
             }
         }
     }
+}
+
+// An article's payloads are every image inside it; the card shows only the cover.
+internal fun EmbeddedPost.quotedMedia(): List<PayloadDescriptor> {
+    val media = payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
+    if (type != PostType.Article) return media
+    val coverKey = primaryMediaFile?.fileKey
+    return listOfNotNull(
+        if (coverKey == null) media.firstOrNull { it.isImage() } else media.firstOrNull { it.key == coverKey && it.isImage() },
+    )
 }
 
 @Composable
