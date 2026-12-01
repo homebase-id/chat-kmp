@@ -39,7 +39,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -228,61 +227,6 @@ class PostCommentsIncrementalTest {
     private suspend fun <T> awaitOffTestClock(block: suspend () -> T): T =
         withContext(Dispatchers.Default) { withTimeout(10_000) { block() } }
 
-    /** A followed author's comment thread lives on their drive: `/peer/<author>/…/query-batch`. */
-    private fun peerBatchJson(
-        author: OdinId,
-        peerDrive: Uuid,
-        uniqueId: Uuid,
-        groupId: Uuid,
-        body: String,
-    ): String = peerBatchJson(author, peerDrive, listOf(PeerComment(uniqueId, groupId, body)))
-
-    private data class PeerComment(val uniqueId: Uuid, val groupId: Uuid, val body: String)
-
-    private fun peerBatchJson(author: OdinId, peerDrive: Uuid, comments: List<PeerComment>): String = """
-        {
-          "invalidDrive": false,
-          "queryTime": 0,
-          "includeMetadataHeader": true,
-          "cursorState": null,
-          "hasMoreRows": false,
-          "searchResults": [${comments.joinToString(",") { peerCommentJson(author, peerDrive, it) }}]
-        }
-    """.trimIndent()
-
-    private fun peerCommentJson(author: OdinId, peerDrive: Uuid, comment: PeerComment): String {
-        val content = JsonPrimitive(
-            OdinSystemSerializer.serialize(
-                PostCommentContent(version = FeedProtocol.CommentVersion, body = comment.body)
-            )
-        ).toString()
-        return """
-                {
-                  "fileId": "${Uuid.random()}",
-                  "driveId": "$peerDrive",
-                  "fileState": "active",
-                  "fileSystemType": "comment",
-                  "sharedSecretEncryptedKeyHeader": {
-                    "encryptionVersion": 1, "iv": "AAAA", "encryptedAesKey": "AAAA"
-                  },
-                  "fileMetadata": {
-                    "created": 3000,
-                    "updated": 3000,
-                    "isEncrypted": false,
-                    "senderOdinId": "${author.domainName}",
-                    "appData": {
-                      "uniqueId": "${comment.uniqueId}",
-                      "groupId": "${comment.groupId}",
-                      "fileType": ${FeedProtocol.CommentFileType},
-                      "userDate": 3000,
-                      "content": $content
-                    }
-                  },
-                  "serverMetadata": {}
-                }
-        """.trimIndent()
-    }
-
     private fun peerProvider(respond: suspend (call: Int) -> String): DriveQueryProvider {
         var calls = 0
         return DriveQueryProvider(
@@ -297,17 +241,6 @@ class PostCommentsIncrementalTest {
         globalTransitId = gtid,
         channelId = FeedProtocol.PublicChannelDriveAlias.toString(),
     ).let { val now = Clock.System.now().toEpochMilliseconds(); it.copy(isEncrypted = encrypted, createdMs = now, userDateMs = now) }
-
-    private fun emptyPeerBatchJson(): String = """
-        {
-          "invalidDrive": false,
-          "queryTime": 0,
-          "includeMetadataHeader": true,
-          "cursorState": null,
-          "hasMoreRows": false,
-          "searchResults": []
-        }
-    """.trimIndent()
 
     @Test
     fun followedPost_loadsTheAuthorsCommentsOverPeer() = runFeedTest {
@@ -524,7 +457,7 @@ class PostCommentsIncrementalTest {
         advanceUntilIdle()
         val provider = peerProvider { call ->
             if (call == 1) {
-                // The author's server files our reply under the post, not under its parent comment.
+                // An older app version's reply: the author's server files it under the post, not under its parent comment.
                 peerBatchJson(
                     author, FeedProtocol.PublicChannelDriveAlias,
                     listOf(PeerComment(peerCommentId, gtid, "theirs"), PeerComment(ownReplyId, gtid, "my reply")),
@@ -606,6 +539,106 @@ class PostCommentsIncrementalTest {
         network.complete(Unit)
 
         assertEquals(peerCommentId, fromDisk.single { it.id == ownReplyId }.replyToId)
+    }
+
+    // The web references the parent comment's globalTransitId, which the host's Comment writer makes the groupId.
+    private fun webThread(gtid: Uuid, parentId: Uuid, replyId: Uuid): List<PeerComment> {
+        val parent = PeerComment(parentId, groupId = gtid, body = "theirs")
+        return listOf(parent, PeerComment(replyId, groupId = parent.globalTransitId, body = "a web reply"))
+    }
+
+    @Test
+    fun followedPost_aReplyWrittenOnTheWeb_isNestedUnderItsParent() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val gtid = Uuid.random()
+        val parentId = Uuid.random()
+        val replyId = Uuid.random()
+        val host = peerCommentHost(env.credentialsManager, author, webThread(gtid, parentId, replyId))
+
+        val comments = service(host).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        val loaded = awaitOffTestClock { comments.filterNotNull().first() }
+
+        assertEquals(setOf(parentId, replyId), loaded.map { it.id }.toSet())
+        assertEquals(parentId, loaded.single { it.id == replyId }.replyToId)
+    }
+
+    @Test
+    fun followedPost_ourReplyFiledUnderItsParentsGlobalTransitId_isFetchedAndShownOnce() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val gtid = Uuid.random()
+        val parentId = Uuid.random()
+        val parentGtid = Uuid.random()
+        val ownReplyId = Uuid.random()
+        seedLocalComment(ownReplyId, groupId = parentId, body = "my reply")
+        advanceUntilIdle()
+        val host = peerCommentHost(
+            env.credentialsManager, author,
+            listOf(
+                PeerComment(parentId, groupId = gtid, body = "theirs", globalTransitId = parentGtid),
+                PeerComment(ownReplyId, groupId = parentGtid, body = "my reply"),
+            ),
+        )
+
+        val comments = service(host).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        val loaded = awaitOffTestClock {
+            comments.filterNotNull().first { list -> list.any { it.driveOwnerOdinId == author && it.id == ownReplyId } }
+        }
+
+        assertEquals(listOf(ownReplyId, parentId), loaded.map { it.id })
+        assertEquals(parentId, loaded.first().replyToId)
+    }
+
+    @Test
+    fun followedPost_aWebReplyToAnOlderAppReply_isNestedUnderTheRootComment() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val gtid = Uuid.random()
+        val parentId = Uuid.random()
+        val ownReply = PeerComment(Uuid.random(), groupId = gtid, body = "my reply")
+        val webReplyId = Uuid.random()
+        seedLocalComment(ownReply.uniqueId, groupId = parentId, body = "my reply")
+        advanceUntilIdle()
+        val host = peerCommentHost(
+            env.credentialsManager, author,
+            listOf(
+                PeerComment(parentId, groupId = gtid, body = "theirs"),
+                ownReply,
+                PeerComment(webReplyId, groupId = ownReply.globalTransitId, body = "a web reply"),
+            ),
+        )
+
+        val comments = service(host).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        val loaded = awaitOffTestClock {
+            comments.filterNotNull().first { list -> list.any { it.id == webReplyId } }
+        }
+
+        assertEquals(parentId, loaded.single { it.id == webReplyId }.replyToId)
+    }
+
+    @Test
+    fun followedPost_fromDisk_aReplyWrittenOnTheWebIsNested() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val gtid = Uuid.random()
+        val parentId = Uuid.random()
+        val replyId = Uuid.random()
+        val host = peerCommentHost(env.credentialsManager, author, webThread(gtid, parentId, replyId))
+        val loaded = service(host).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        awaitOffTestClock { loaded.filterNotNull().first() }
+
+        val network = CompletableDeferred<Unit>()
+        val afterRestart = peerProvider {
+            network.await()
+            emptyPeerBatchJson()
+        }
+        val comments = service(afterRestart).commentsFor(followedPost(author, gtid))
+        advanceUntilIdle()
+        val fromDisk = awaitOffTestClock { comments.filterNotNull().first() }
+        network.complete(Unit)
+
+        assertEquals(parentId, fromDisk.single { it.id == replyId }.replyToId)
     }
 
     @Test

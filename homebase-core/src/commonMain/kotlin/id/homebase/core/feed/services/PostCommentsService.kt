@@ -102,7 +102,7 @@ class PostCommentsService(
         fun contains(id: Uuid) = id in local || id in peer
 
         // The author's copy routes media and reactions; our file owns the text, the versionTag an edit checks
-        // and the threading (the author's server files a reply to its comment under the post). A reply whose
+        // and the threading (older app replies sit under the post on the author's server). A reply whose
         // parent is gone, e.g. deleted by the author, is not shown.
         fun merged(): List<PostCommentItem> {
             val all = peer + local.mapValues { (id, item) ->
@@ -113,11 +113,18 @@ class PostCommentsService(
                     userDateMs = item.userDateMs,
                 ) ?: item
             }
-            return all.values.filter { it.replyToId == null || it.replyToId in all }
+            // An older app reply looks top-level on the web, so a web reply can answer it: thread it under its root.
+            return all.values
+                .map { c -> c.replyToId?.let(all::get)?.replyToId?.let { root -> c.copy(replyToId = root) } ?: c }
+                .filter { it.replyToId == null || it.replyToId in all }
         }
 
+        // The author's server groups a reply under its parent's globalTransitId; the thread nests by id.
         fun replacePeer(fetched: Map<Uuid, PostCommentItem>) {
-            peer = fetched - deleted
+            val idByGlobalTransitId = fetched.values.mapNotNull { c -> c.globalTransitId?.let { it to c.id } }.toMap()
+            peer = (fetched - deleted).mapValues { (_, c) ->
+                c.replyToId?.let(idByGlobalTransitId::get)?.let { c.copy(replyToId = it) } ?: c
+            }
         }
 
         // Sync keeps local entries current, so a database read never replaces one or revives a deleted one.
@@ -221,7 +228,7 @@ class PostCommentsService(
                     state.replacePeer(files.toPeerItems(post.id, author))
                     state.peer.values.filter { it.replyToId == null }.map { it.id }
                 }
-                // Our replies to the author's comments: the author's copy files them under the post.
+                // Our replies to the author's comments: our own rows are grouped under the parent's id.
                 if (topLevelIds.isNotEmpty()) loadLocalComments(post.id, state, startGroupIds = topLevelIds)
                 emitSorted(state)
             }
@@ -348,7 +355,7 @@ class PostCommentsService(
             fetched += response.searchResults.toPeerItems(post.id, author)
             val newTopLevelIds = synchronized(lock) { fetched.values + state.local.values }
                 .filter { it.replyToId == null }
-                .map { it.id }
+                .mapNotNull { it.globalTransitId }
             roundGroupIds = newTopLevelIds.filterNot { it in seenGroupIds }
             seenGroupIds.addAll(newTopLevelIds)
         }
@@ -426,6 +433,8 @@ class PostCommentsService(
         body: String,
         attachment: AttachmentInput? = null,
         replyToCommentId: Uuid? = null,
+        // A parent from the author's drive has no local row to read its globalTransitId from.
+        replyToGlobalTransitId: Uuid? = null,
         commentUniqueId: Uuid = Uuid.random(),
     ): PostCommentResult {
         // The post header drives target drive, recipients AND encryption. Refuse rather than guess: an
@@ -447,9 +456,7 @@ class PostCommentsService(
         val overPeer = drive == feedDrive
         val uploadDrive = if (overPeer) channelDrive else drive
         val accessControlList = commentAcl(post, isPublic, inheritOwnerOnly = uploadDrive == drive)
-        // Over peer a reply stays on the post: loadPeerComments finds replies by the parent's uniqueId, and the
-        // host groups a comment by the gtid it references, so one naming our comment's gtid would drop out.
-        val referencedFile = commentReference(post, replyToCommentId.takeUnless { overPeer })
+        val referencedFile = commentReference(post, replyToCommentId, replyToGlobalTransitId)
 
         val attachments = listOfNotNull(attachment)
         // Encrypting or staging keeps payload keys and preview thumbs, so they're derived from the plain bundle here.
@@ -656,11 +663,12 @@ class PostCommentsService(
     )
 
     // A comment is addressed by the globalTransitId of the file it answers: the parent comment for a reply once it
-    // has synced, else the post. The channel drive is read from the post's own content, since a followed post
+    // has one, else the post. The channel drive is read from the post's own content, since a followed post
     // sits on our feed drive.
     private suspend fun commentReference(
         post: HomebaseFile,
         replyToCommentId: Uuid?,
+        replyToGlobalTransitId: Uuid?,
     ): GlobalTransitIdFileIdentifier {
         val postGlobalTransitId = post.fileMetadata.globalTransitId
             ?: error("Post has no globalTransitId yet; refusing to write a comment the web cannot see")
@@ -668,8 +676,8 @@ class PostCommentsService(
             ?.let { runCatching { OdinSystemSerializer.deserialize<PostContent>(it).channelId }.getOrNull() }
             ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
             ?: post.driveId
-        val parentGlobalTransitId = replyToCommentId
-            ?.let { findOnFeedDrives(it)?.second?.fileMetadata?.globalTransitId }
+        val parentGlobalTransitId = replyToGlobalTransitId
+            ?: replyToCommentId?.let { findOnFeedDrives(it)?.second?.fileMetadata?.globalTransitId }
         return GlobalTransitIdFileIdentifier(
             globalTransitId = parentGlobalTransitId ?: postGlobalTransitId,
             targetDrive = TargetDrive(alias = channel, type = FeedProtocol.ChannelDriveType),
