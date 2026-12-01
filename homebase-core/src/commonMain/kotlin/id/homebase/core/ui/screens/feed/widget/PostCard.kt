@@ -83,8 +83,6 @@ import id.homebase.resources.feed_open_article
 import id.homebase.resources.feed_view_all_comments
 import org.jetbrains.compose.resources.stringResource
 
-private const val DOUBLE_TAP_EMOJI = "❤️"
-
 // Aspect floor (width/height) for a single feed image: a 4:5 frame, the Instagram "portrait max 4:5"
 // convention, so the next post always peeks below; the detail view still shows the image uncropped.
 internal const val FeedMinMediaAspect = MaxFeedMediaAspect
@@ -186,7 +184,7 @@ fun PostCard(
             PostMedia(
                 post = post,
                 onMediaClick = onMediaClick,
-                onDoubleTapLike = { if (DOUBLE_TAP_EMOJI !in post.ownReactions) onToggleReaction(DOUBLE_TAP_EMOJI) },
+                onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),

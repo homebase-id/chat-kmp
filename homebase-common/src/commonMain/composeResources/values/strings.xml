@@ -2359,6 +2359,8 @@
     <string name="feed_reply_cancel">Cancel reply</string>
     <string name="feed_comment_like">Like</string>
     <string name="feed_comment_reply">Reply</string>
+    <string name="feed_comment_time">· %1$s</string>
+    <string name="feed_comment_other_reactions">%1$s %2$d</string>
 
     <!-- Native feed: timeline -->
     <string name="feed_timeline_title">Feed</string>

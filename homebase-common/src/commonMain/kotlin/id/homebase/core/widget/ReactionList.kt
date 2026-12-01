@@ -36,6 +36,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.sp
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.client.drives.files.reactions.ReactionContent
@@ -252,6 +259,47 @@ fun ReactionMenu(
                 )
             }
         }
+    }
+}
+
+
+// Not a DropdownMenu: its container would box the pill a second time.
+@Composable
+fun ReactionMenuPopup(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    ownReactions: ImmutableList<String>,
+    onSelect: (String) -> Unit,
+    onShowAllEmojis: () -> Unit,
+    userDefaultReactions: ImmutableList<String> = persistentListOf(),
+) {
+    if (!expanded) return
+    Popup(
+        popupPositionProvider = AboveAnchor,
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = true),
+    ) {
+        ReactionMenu(
+            userDefaultReactions = userDefaultReactions,
+            ownReactions = ownReactions,
+            onSelect = onSelect,
+            onShowAllEmojis = onShowAllEmojis,
+        )
+    }
+}
+
+private object AboveAnchor : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val start = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left
+        else anchorBounds.right - popupContentSize.width
+        val x = start.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+        val above = anchorBounds.top - popupContentSize.height
+        return IntOffset(x, if (above >= 0) above else anchorBounds.bottom)
     }
 }
 
