@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -896,6 +898,7 @@ fun GroupSettingsSheets(
             AdaptiveSheet(
                 onDismiss = onSheetClosed,
                 dismissible = sheet.finished,
+                expandFully = true,
             ) {
                 HealProgressSheetContent(
                     items = sheet.items,
@@ -920,40 +923,43 @@ private fun HealProgressSheetContent(
             .fillMaxWidth()
             .padding(16.dp)
     ) {
-        Text(
-            text = stringResource(MR.string.chat_group_heal_progress_title),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = stringResource(
-                if (finished) MR.string.chat_group_heal_progress_subtitle_finished
-                else MR.string.chat_group_heal_progress_subtitle_running
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        if (items.isEmpty()) {
-            // Two distinct empty states:
-            //  - !finished → we're still probing peers (retryErrorPeersIfAny is
-            //    in flight before the plan is built); rows haven't been seeded yet.
-            //  - finished → heal completed with zero actions; either everyone is
-            //    PresentAuthoredByMe or remaining peers were unreachable. The
-            //    "already in sync" wording is honest for the common case.
+        // Every row but OK scrolls: in a big group OK, the only way out once the heal ends, stays on screen.
+        Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            Text(
+                text = stringResource(MR.string.chat_group_heal_progress_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stringResource(
-                    if (finished) MR.string.chat_group_heal_already_in_sync
-                    else MR.string.chat_group_heal_checking_peers
+                    if (finished) MR.string.chat_group_heal_progress_subtitle_finished
+                    else MR.string.chat_group_heal_progress_subtitle_running
                 ),
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
-        } else {
-            items.forEach { item ->
-                HealProgressRow(item)
+            Spacer(modifier = Modifier.height(16.dp))
+            if (items.isEmpty()) {
+                // Two distinct empty states:
+                //  - !finished → we're still probing peers (retryErrorPeersIfAny is
+                //    in flight before the plan is built); rows haven't been seeded yet.
+                //  - finished → heal completed with zero actions; either everyone is
+                //    PresentAuthoredByMe or remaining peers were unreachable. The
+                //    "already in sync" wording is honest for the common case.
+                Text(
+                    text = stringResource(
+                        if (finished) MR.string.chat_group_heal_already_in_sync
+                        else MR.string.chat_group_heal_checking_peers
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            } else {
+                items.forEach { item ->
+                    HealProgressRow(item)
+                }
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
