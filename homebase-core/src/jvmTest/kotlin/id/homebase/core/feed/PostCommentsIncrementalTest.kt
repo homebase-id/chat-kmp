@@ -42,6 +42,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
 class PostCommentsIncrementalTest {
@@ -68,7 +71,10 @@ class PostCommentsIncrementalTest {
 
     private fun keyHeader() = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16)))
 
-    private fun TestScope.service(driveQueryProvider: DriveQueryProvider = env.driveQueryProvider) =
+    private fun TestScope.service(
+        driveQueryProvider: DriveQueryProvider = env.driveQueryProvider,
+        timeSource: TimeSource = TimeSource.Monotonic,
+    ) =
         PostCommentsService(
             databaseManager = env.databaseManager,
             credentialsManager = env.credentialsManager,
@@ -82,6 +88,7 @@ class PostCommentsIncrementalTest {
             // would leave it unsubscribed until the next dispatch and drop the test's batch.
             scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
             userPreferences = env.userPreferences,
+            timeSource = timeSource,
         )
 
     private fun post(
@@ -313,6 +320,64 @@ class PostCommentsIncrementalTest {
         val loaded = awaitOffTestClock { comments.filterNotNull().first { it.isNotEmpty() } }
         assertEquals(listOf(peerCommentId), loaded.map { it.id })
         assertEquals("peer comment", loaded.single().body)
+    }
+
+    @Test
+    fun followedPost_afterTheTtl_servesTheCachedThreadThenRefreshesKeepingLocalComments() = runFeedTest {
+        val author = OdinId("frodo.homebase.id")
+        val peerDrive = FeedProtocol.PublicChannelDriveAlias
+        val gtid = Uuid.random()
+        val localCommentId = Uuid.random()
+        val firstPeerId = Uuid.random()
+        val secondPeerId = Uuid.random()
+        seedLocalComment(localCommentId, groupId = gtid, body = "my own comment")
+        advanceUntilIdle()
+
+        var calls = 0
+        val releaseRefresh = CompletableDeferred<Unit>()
+        val provider = DriveQueryProvider(
+            httpClient = HttpClient(
+                MockEngine {
+                    calls++
+                    val body = when (calls) {
+                        1 -> peerBatchJson(author, peerDrive, firstPeerId, gtid, "first")
+                        3 -> {
+                            releaseRefresh.await()
+                            peerBatchJson(author, peerDrive, secondPeerId, gtid, "second")
+                        }
+                        else -> emptyPeerBatchJson()
+                    }
+                    respond(body, HttpStatusCode.OK)
+                }
+            ),
+            credentialsManager = env.credentialsManager,
+        )
+        val clock = TestTimeSource()
+        val service = service(provider, clock)
+        val post = post(id = gtid, senderOdinId = author, globalTransitId = gtid, channelId = peerDrive.toString())
+
+        val comments = service.commentsFor(post)
+        advanceUntilIdle()
+        awaitOffTestClock { comments.filterNotNull().first { list -> list.any { it.id == firstPeerId } } }
+
+        clock += 1.minutes
+        service.commentsFor(post)
+        advanceUntilIdle()
+        assertEquals(2, calls, "within the TTL the cached thread is served without a query")
+
+        clock += 2.minutes
+        val stale = service.commentsFor(post)
+        assertEquals(
+            setOf(localCommentId, firstPeerId), stale.value!!.map { it.id }.toSet(),
+            "a stale thread stays on screen while it refreshes",
+        )
+        releaseRefresh.complete(Unit)
+        advanceUntilIdle()
+
+        val refreshed = awaitOffTestClock {
+            stale.filterNotNull().first { list -> list.any { it.id == secondPeerId } }
+        }
+        assertEquals(setOf(localCommentId, secondPeerId), refreshed.map { it.id }.toSet())
     }
 
     @Test

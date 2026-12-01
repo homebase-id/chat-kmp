@@ -507,6 +507,16 @@ decode comes on top. So decodes in which Lanczos reads more than 24 MP run one a
   for a batch's written rows, chunked under SQLite's variable limit, would keep the UNIQUE safety
   and drop most of the 2 statements per row. Measure with DbPerfBench first.
 - **`cache_size` is unset** (default about 2 MB per connection).
+- **Comments on followed posts are cached in memory, never in `OdinDatabase`** (2026-12-01).
+  They live on the author's drive and never reach us through sync, so they are volatile:
+  `PostCommentsService` keeps them in `CommentThreadCache` (LRU of 50 threads). A thread under
+  2 minutes old is served without a query; an older one is served and refetched in the
+  background, so the screen never blanks. A thread nobody observes is dropped once it is 30
+  minutes old; an observed one is never evicted. Comments from our own drives stay in a
+  separate map that sync keeps live, so a refetch can't drop a comment the user just posted.
+  Not on disk: a secured post's comments arrive decrypted, the disk caches
+  (`PublicProfileProviderCached`, `DriveFileProviderCached`) hold only public or still-encrypted
+  bytes, and a 2-minute entry is stale by the next launch anyway.
 - **Desktop cold start.** The 2026-10-18 log showed about 12 s on an empty DB (DB→Koin
   3.5 s), but that was a cold JVM. On 2026-10-23, with a warm build and the pooled driver:
   `main()`→DB 0.4 s, →Koin 1.3 s, →Compose entered 1.9 s. Measure on a packaged build before

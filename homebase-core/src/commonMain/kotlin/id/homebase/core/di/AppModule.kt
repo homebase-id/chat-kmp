@@ -458,7 +458,7 @@ val appModule = module {
     singleOf(::ChannelDefinitionService)
     singleOf(::ChannelPostQueryService)
     singleOf(::FeedPostSenderService)
-    singleOf(::PostCommentsService)
+    single { PostCommentsService(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::PostReactionService)
     singleOf(::FeedPermissionService)
     singleOf(::ReportingUrlProvider)
