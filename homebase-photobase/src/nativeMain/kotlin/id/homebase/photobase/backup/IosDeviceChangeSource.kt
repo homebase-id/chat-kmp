@@ -38,6 +38,10 @@ import platform.Photos.PHAssetResourceTypeFullSizeVideo
 import platform.Photos.PHAssetResourceTypePairedVideo
 import platform.Photos.PHAssetResourceTypePhoto
 import platform.Photos.PHAssetResourceTypeVideo
+import platform.Photos.PHAssetSourceTypeCloudShared
+import platform.Photos.PHAssetSourceTypeUserLibrary
+import platform.Photos.PHAssetSourceTypeiTunesSynced
+import platform.Photos.PHFetchOptions
 import platform.Photos.PHFetchResult
 import platform.Photos.PHObjectTypeAsset
 import platform.Photos.PHPersistentChangeFetchResult
@@ -74,13 +78,18 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         val inChoiceIds = inChoice.mapTo(mutableSetOf()) { it.id }
         val onDevice = when {
             coversAll -> inChoiceIds
-            wantListing -> libraryIds()
+            wantListing -> libraryIds() + inChoiceIds
             else -> null
         }
         return DeviceListing(onDevice, inChoiceIds)
     }
 
-    private fun libraryIds(): Set<String> = PHAsset.fetchAssetsWithOptions(null).localIdentifiers()
+    // Without options PhotoKit leaves out synced albums' assets, which the album picker offers.
+    private fun libraryIds(): Set<String> = PHAsset.fetchAssetsWithOptions(
+        PHFetchOptions().apply {
+            includeAssetSourceTypes = PHAssetSourceTypeUserLibrary or PHAssetSourceTypeiTunesSynced or PHAssetSourceTypeCloudShared
+        },
+    ).localIdentifiers()
 
     private fun PHFetchResult.localIdentifiers(): Set<String> =
         (0 until count.toInt()).mapTo(mutableSetOf()) { (objectAtIndex(it.toULong()) as PHAsset).localIdentifier }

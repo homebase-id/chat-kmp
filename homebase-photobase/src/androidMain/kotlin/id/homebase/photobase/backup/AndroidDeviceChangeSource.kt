@@ -69,7 +69,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         val found = try {
             resolver.query(uri, projection, null, null, null)
         } catch (e: IllegalArgumentException) {
-            if (storageOut()) throw StorageOutException()
+            if (storageOut()) throw StorageOutException(e)
             throw e
         }?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null

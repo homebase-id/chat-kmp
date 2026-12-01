@@ -73,7 +73,7 @@ object NoCloudDownloads : CoroutineContext.Element, CoroutineContext.Key<NoCloud
 class AssetNotOnDeviceException : Exception("not on this device")
 
 /** Not a failure: the asset's storage, such as a card that is out, isn't there now. It waits for it. */
-class StorageOutException : Exception("its storage isn't there")
+class StorageOutException(cause: Throwable? = null) : Exception("its storage isn't there", cause)
 
 /** The asset can't be backed up and retrying won't change that. Becomes a SKIPPED row with [reason]. */
 class AssetPermanentlyUnavailableException(val reason: String) : Exception(reason)
