@@ -7,7 +7,7 @@ import id.homebase.api.client.drives.files.BytesResponse
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ResendPayloadByteSource
-import id.homebase.api.client.drives.files.payloadEncrypted
+import id.homebase.api.client.drives.files.decryptPayload
 import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
@@ -84,7 +84,7 @@ class PayloadReader(
         chunkLength: Long,
     ): ByteArray? {
         val stored = chunk(at, key, chunkStart, chunkLength) ?: return null
-        return if (stored.headers.payloadEncrypted) keyHeader.decrypt(stored.bytes) else stored.bytes
+        return keyHeader.decryptPayload(stored.headers, stored.bytes)
     }
 
     private suspend fun chunk(at: PayloadLocation, key: String, chunkStart: Long, chunkLength: Long) = when (at) {

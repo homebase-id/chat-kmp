@@ -47,6 +47,7 @@ import com.sun.net.httpserver.HttpServer
 import id.homebase.api.client.drives.files.HLS_PLAYLIST_CONTENT_TYPE
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.safeDeleteRecursively
+import id.homebase.api.video.hls.HlsSegments
 import id.homebase.api.video.VideoContent
 import id.homebase.api.video.VideoPlayerData
 import id.homebase.api.video.VideoPreloader
@@ -177,17 +178,13 @@ actual fun VideoPlayerSurface(
                                 .joinToString("\n")
                         )
 
+                        val segments = HlsSegments(content.originalPlaylist)
                         val server = startLocalHlsServer(dir, content.metadata.fileSize) { start, length ->
                             Logger.d(tag = "VideoHLS") { "hls chunk request: fileId=${data.fileId} key=${data.payloadKey} chunkStart=$start chunkLength=$length" }
                             runBlocking {
-                                videoAccess.getSegmentDecrypted(
-                                    driveId = data.driveId,
-                                    fileId = data.fileId,
-                                    key = data.payloadKey,
-                                    keyHeader = data.keyHeader,
-                                    chunkStart = start,
-                                    chunkLength = length,
-                                )
+                                segments.read(start, length) { range ->
+                                    videoAccess.getSegmentDecrypted(data.driveId, data.fileId, data.payloadKey, data.keyHeader, range.first, range.last - range.first + 1)
+                                }
                             }
                         }
                         httpServer = server
@@ -270,14 +267,16 @@ internal fun startLocalHlsServer(
             end = totalSize - 1
         }
         val bytes = NativeLoadActivity.track { fetchRange(start, end - start + 1) }
-        if (bytes == null) {
-            exchange.sendResponseHeaders(500, -1)
+        if (bytes == null || bytes.isEmpty()) {
+            exchange.sendResponseHeaders(if (bytes == null) 500 else 416, -1)
             exchange.responseBody.close()
             return@createContext
         }
-        // A decrypted segment is its byte range less its padding.
-        exchange.responseHeaders.add("Content-Range", "bytes $start-${start + bytes.size - 1}/$totalSize")
-        exchange.sendResponseHeaders(206, bytes.size.toLong())
+        if (rangeHeader != null) {
+            // A decrypted segment is its byte range less its padding.
+            exchange.responseHeaders.add("Content-Range", "bytes $start-${start + bytes.size - 1}/$totalSize")
+        }
+        exchange.sendResponseHeaders(if (rangeHeader != null) 206 else 200, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
     }
     executor = Executors.newFixedThreadPool(4)

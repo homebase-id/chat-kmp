@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.PayloadTooLargeException
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.video.hls.HlsSegments
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -119,15 +120,13 @@ class VideoPreloader(
             Logger.d(tag = "VideoIO") { "hls preload skipped — no playlist in metadata for ${data.fileId}/${data.payloadKey}" }
             return
         }
-        // FFmpeg always emits the explicit `<len>@<offset>` form for segment 0. The implicit
-        // `<len>` form only appears for segments that follow another segment contiguously.
-        val match = FIRST_BYTERANGE_REGEX.find(playlist)
-        if (match == null) {
+        val first = HlsSegments(playlist).ranges.firstOrNull()
+        if (first == null) {
             Logger.d(tag = "VideoIO") { "hls preload skipped — no #EXT-X-BYTERANGE in playlist for ${data.fileId}/${data.payloadKey}" }
             return
         }
-        val length = match.groupValues[1].toLong()
-        val offset = match.groupValues[2].toLong()
+        val length = first.last - first.first + 1
+        val offset = first.first
 
         Logger.d(tag = "VideoIO") { "hls preload seg0 start: fileId=${data.fileId} key=${data.payloadKey} offset=$offset length=$length" }
         access.prefetchPayloadChunk(
@@ -139,10 +138,6 @@ class VideoPreloader(
             onDownloadProgress = onProgress,
         )
         Logger.d(tag = "VideoIO") { "hls preload seg0 complete: fileId=${data.fileId} key=${data.payloadKey} offset=$offset length=$length" }
-    }
-
-    private companion object {
-        private val FIRST_BYTERANGE_REGEX = Regex("""#EXT-X-BYTERANGE:(\d+)@(\d+)""")
     }
 
     /**

@@ -200,7 +200,7 @@ public class DriveFileHttpProvider(
         val path =
             if (options.chunkStart != null)
                 // The range as stored, which is how a player reads a video segment.
-                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${requireNotNull(options.chunkLength) { "A range needs its length" }}"
+                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength}"
             else
                 "/drives/$driveId/files/$fileId/payload/$key"
 
@@ -489,35 +489,14 @@ public class DriveFileHttpProvider(
     /**
      * Decrypts bytes using the shared secret (full payload/thumbnail decryption).
      */
-    public suspend fun decryptBytes(
-        keyHeader: KeyHeader,
-        headers: Headers,
-        bytes: ByteArray
-    ): ByteArray {
-
-        val payloadEncrypted = headers.payloadEncrypted
-
-//        val encryptedHeader64 =
-//            headers["sharedsecretencryptedheader64"]
-
-        return when {
-            payloadEncrypted -> {
-                decryptUsingKeyHeader(bytes, keyHeader)
-            }
-
-            else -> bytes
-        }
-    }
-
-
-    private suspend fun decryptUsingKeyHeader(
-        encryptedBytes: ByteArray,
-        keyHeader: KeyHeader
-    ): ByteArray {
-        return keyHeader.decrypt(encryptedBytes)
-    }
+    public suspend fun decryptBytes(keyHeader: KeyHeader, headers: Headers, bytes: ByteArray): ByteArray =
+        keyHeader.decryptPayload(headers, bytes)
 
 }
+
+/** A payload response's [bytes] decrypted under this key header, or as they are when [headers] say they're plain. */
+internal suspend fun KeyHeader.decryptPayload(headers: Headers, bytes: ByteArray): ByteArray =
+    if (headers.payloadEncrypted) decrypt(bytes) else bytes
 
 /** Whether a payload response's body is encrypted; a cache entry keeps this one header. */
 internal val Headers.payloadEncrypted: Boolean get() = this["payloadencrypted"]?.equals("true", ignoreCase = true) == true

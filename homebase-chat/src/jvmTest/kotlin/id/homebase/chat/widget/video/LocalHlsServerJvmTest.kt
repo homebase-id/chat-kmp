@@ -62,6 +62,18 @@ class LocalHlsServerJvmTest {
     }
 
     @Test
+    fun aReadWithoutARangeIsTheWholeVideo() {
+        val connection = URI(server.playlistUrl("index.ts")).toURL().openConnection() as HttpURLConnection
+        try {
+            assertEquals(200, connection.responseCode)
+            assertEquals(null, connection.getHeaderField("Content-Range"))
+            assertEquals(4, connection.inputStream.readBytes().size)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test
     fun refusesConnectionsOnNonLoopbackInterfaces() {
         val lanAddresses = NetworkInterface.networkInterfaces().toList()
             .filter { it.isUp && !it.isLoopback }

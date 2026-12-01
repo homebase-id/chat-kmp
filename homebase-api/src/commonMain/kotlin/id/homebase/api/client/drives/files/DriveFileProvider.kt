@@ -32,7 +32,12 @@ data class PayloadOperationOptions(
     val chunkStart: Long? = null,
     val chunkLength: Long? = null,
     val lastModified: Long? = null  // TODO: <-- what is this? Cheapo versionTag check??
-)
+) {
+    init {
+        // A range read is uncapped, and the route reads a length of 0 as "to the end".
+        require(chunkStart == null || (chunkStart >= 0 && chunkLength != null && chunkLength > 0)) { "A range needs a start and a positive length" }
+    }
+}
 
 /** Response containing bytes and their content type. */
 data class BytesResponse(val bytes: ByteArray, val contentType: String) {
@@ -323,13 +328,16 @@ public class DriveFileProvider(
         chunkStart: Long,
         chunkLength: Long,
     ): ByteApiResponse? {
-        require(chunkStart >= 0 && chunkLength > 0) { "chunk must be a positive range" }
-        val response = driveCache.getPayloadBytesRaw(
-            driveId = driveId,
-            fileId = fileId,
-            key = key,
-            options = PayloadOperationOptions(chunkStart = chunkStart, chunkLength = chunkLength),
-        )
+        val response = try {
+            driveCache.getPayloadBytesRaw(
+                driveId = driveId,
+                fileId = fileId,
+                key = key,
+                options = PayloadOperationOptions(chunkStart = chunkStart, chunkLength = chunkLength),
+            )
+        } catch (_: NotFoundException) {
+            return null
+        }
         return response.takeIf { it.status != 404 }
     }
 

@@ -183,6 +183,11 @@ class PayloadReaderTest {
             assertTrue(seen.any { it > 0f && it < 1f }, "moving, $at: $seen")
             assertEquals(1f, seen.last(), "done, $at")
         }
+        // The preloader's first-segment read, which only our drive's videos get.
+        val segment = mutableListOf<Float>()
+        reader.prefetchChunk(own, key, chunkStart = 0, chunkLength = served.size.toLong()) { segment += it }
+        assertTrue(segment.any { it > 0f && it < 1f }, "moving: $segment")
+        assertEquals(1f, segment.last(), "done")
     }
 
     @Test
