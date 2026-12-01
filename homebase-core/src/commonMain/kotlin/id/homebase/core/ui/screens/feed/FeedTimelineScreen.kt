@@ -128,8 +128,8 @@ fun FeedTimelineScreen(
     // can land with the sheet already gone and its own collector dead.
     var lastCommentsPostId by remember { mutableStateOf<Uuid?>(null) }
     // Outside the media host, which drops its content while a photo is open, so the dialog comes back where it was.
-    val commentsListState = remember(lastCommentsPostId) { LazyListState() }
-    val commentsThreadState = remember(lastCommentsPostId) { CommentThreadState() }
+    val commentsListState = remember(commentsPostId) { LazyListState() }
+    val commentsThreadState = remember(commentsPostId) { CommentThreadState() }
     // Pre-opened popup for the report flow: opened synchronously in the click handler so Safari's
     // popup blocker accepts it, navigated once the ViewModel resolves the reporting URL.
     var preparedUrl by remember { mutableStateOf<Any?>(null) }
@@ -324,7 +324,8 @@ fun FeedTimelineScreen(
                     // While the sheet or dialog is up it hosts its own snackbar; once dismissed the Scaffold's is the only
                     // host left. Shown from a separate scope so a lingering snackbar can't stall the collector.
                     if (event is PostDetailEvent.PostGone) commentsPostId = null
-                    if (event is PostDetailEvent.ShowSnackbar && commentsPostId == null) {
+                    // The photo viewer drops the dialog along with its host.
+                    if (event is PostDetailEvent.ShowSnackbar && (commentsPostId == null || overlay != null)) {
                         scope.launch {
                             snackbarHostState.showSnackbar(event.message ?: commentFailedMessage)
                         }
@@ -342,6 +343,10 @@ fun FeedTimelineScreen(
                         onDismiss = { commentsPostId = null },
                         onAuthorClick = onAuthorClick,
                         onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it } },
+                        onOpenArticle = {
+                            commentsPostId = null
+                            viewModel.onPostClick(pid)
+                        },
                     )
                 } else {
                     CommentsModalSheet(

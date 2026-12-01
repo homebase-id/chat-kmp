@@ -270,8 +270,6 @@ fun PostDetailScreen(
     }
 }
 
-// The post and its comment thread with the composer pinned below: the post page and the wide feed's comments
-// dialog both render this.
 @Composable
 internal fun PostDetailBody(
     uiState: PostDetailUiState,
@@ -285,6 +283,7 @@ internal fun PostDetailBody(
     modifier: Modifier = Modifier,
     // Null shows an article as its card, as the feed does.
     articlePage: (@Composable (FeedPostItem) -> Unit)? = null,
+    onPostClick: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -345,7 +344,7 @@ internal fun PostDetailBody(
                                 displayName = displayNameFor(authorOdinId),
                                 channelName = channelName,
                                 isPublic = isPublicChannel,
-                                onPostClick = {},
+                                onPostClick = onPostClick,
                                 onAuthorClick = actions.navigateToAuthor,
                                 onMediaClick = { index -> onMediaClick(post, index, displayNameFor(authorOdinId)) },
                                 onToggleReaction = actions.togglePostReaction,

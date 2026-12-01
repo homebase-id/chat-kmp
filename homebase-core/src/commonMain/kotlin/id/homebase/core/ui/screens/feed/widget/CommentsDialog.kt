@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedPostItem
+import id.homebase.core.feed.services.PostType
 import id.homebase.core.ui.screens.feed.PostDetailBody
 import id.homebase.core.ui.screens.feed.PostDetailEvent
 import id.homebase.core.ui.screens.feed.displayNameFor
@@ -56,6 +57,7 @@ internal fun CommentsDialog(
     onDismiss: () -> Unit,
     onAuthorClick: (OdinId) -> Unit,
     onMediaClick: (post: FeedPostItem, index: Int, title: String) -> Unit,
+    onOpenArticle: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -77,6 +79,7 @@ internal fun CommentsDialog(
                 draft = viewModel.commentDraft,
                 actions = remember(viewModel) { viewModel.actions() },
                 onMediaClick = onMediaClick,
+                onPostClick = { if (uiState.post?.type == PostType.Article) onOpenArticle() },
             )
         }
         uiState.reactorsSheet?.let { reactors ->
@@ -90,7 +93,8 @@ internal fun CommentsDialog(
             )
         }
     }
-    CommentEvents(viewModel, snackbarHostState, onAuthorClick)
+    // Closed first, so the dialog doesn't sit over the profile while it slides in.
+    CommentEvents(viewModel, snackbarHostState) { onDismiss(); onAuthorClick(it) }
 }
 
 @Composable

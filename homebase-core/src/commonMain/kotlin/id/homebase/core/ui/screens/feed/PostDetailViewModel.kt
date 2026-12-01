@@ -250,7 +250,8 @@ class PostDetailViewModel(
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        PostDetailUiState(),
+        // Before the first lookup the post is unknown, not missing.
+        PostDetailUiState(isLoading = true),
     )
 
 
