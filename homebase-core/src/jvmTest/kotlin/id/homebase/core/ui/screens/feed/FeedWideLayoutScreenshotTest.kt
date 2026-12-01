@@ -346,8 +346,10 @@ class FeedWideLayoutScreenshotTest {
         waitForIdle()
         onAllNodesWithContentDescription("More actions").assertCountEquals(before + 1)
         if (wide) {
-            // The 680dp dialog sits at 300; the thread shares its 24dp line (avatar 32 + gap 12).
+            // The 680dp dialog sits at 300; the post and thread share its 24dp line (avatar 32 + gap 12).
             assertEquals(368f, text.fetchSemanticsNode().boundsInWindow.left)
+            val captions = onAllNodesWithText(posts[1].caption, substring = true).fetchSemanticsNodes()
+            assertTrue(captions.any { it.boundsInWindow.left == 324f }, captions.map { it.boundsInWindow }.toString())
         }
         // The post itself heads the thread.
         onAllNodesWithText(posts[1].caption, substring = true).assertCountEquals(if (wide) 2 else 1)

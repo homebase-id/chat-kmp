@@ -327,8 +327,9 @@ internal fun PostDetailBody(
 
                 // Full width so the wheel scrolls over the margins too; the content keeps the feed's column.
                 else -> BoxWithConstraints {
-                    // In the dialog the card's own 16dp puts the post and thread on the header's 24dp line.
-                    val side = if (inDialog) 8.dp else ((maxWidth - FeedContentMaxWidth) / 2).coerceAtLeast(0.dp)
+                    // In the dialog media runs edge to edge and everything else sits on the header's 24dp line.
+                    val side = if (inDialog) 0.dp else ((maxWidth - FeedContentMaxWidth) / 2).coerceAtLeast(0.dp)
+                    val threadInset = if (inDialog) 8.dp else 0.dp
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(horizontal = side),
@@ -365,12 +366,13 @@ internal fun PostDetailBody(
                                     ?.let { displayNameFor(OdinId(it)) },
                                 selfOdinId = uiState.selfOdinId,
                                 showCommentPreview = false,
+                                textInset = if (inDialog) 24.dp else 16.dp,
                             )
 
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = if (inDialog) 16.dp else 0.dp, vertical = 8.dp))
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = if (inDialog) 24.dp else 0.dp, vertical = 8.dp))
                         }
                         if (uiState.isLoadingComments) {
-                            item(key = "skeleton") { CommentSkeletons() }
+                            item(key = "skeleton") { CommentSkeletons(Modifier.padding(horizontal = threadInset)) }
                         } else if (uiState.comments.isEmpty()) {
                             item(key = "empty") { CommentsEmptyState(denial = commentDenial) }
                         }
@@ -389,6 +391,7 @@ internal fun PostDetailBody(
                             onDelete = actions.deleteComment,
                             canReply = canComment,
                             permission = uiState.canReact,
+                            inset = threadInset,
                             onBlockAuthor = { author ->
                                 uiState.selfOdinId?.let {
                                     uriHandler.openUrl(it.buildBlockUrl(author))
@@ -396,7 +399,7 @@ internal fun PostDetailBody(
                             },
                         )
                         if (uiState.comments.isNotEmpty() && commentDenial != null) {
-                            item(key = "denial") { CommentDenialNote(commentDenial) }
+                            item(key = "denial") { CommentDenialNote(commentDenial, Modifier.padding(horizontal = threadInset)) }
                         }
                     }
                 }
