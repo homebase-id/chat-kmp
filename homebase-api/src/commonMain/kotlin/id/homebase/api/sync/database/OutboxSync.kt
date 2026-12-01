@@ -190,6 +190,9 @@ class OutboxSync(
     /** True keeps bulk rows queued, without spending a retry. An upload already under way isn't recalled. */
     var holdBulkSends: (suspend () -> Boolean)? = null
 
+    @kotlin.concurrent.Volatile
+    private var lastHold = false
+
     // The send() function spawns a thread when it acquires the lock.
     // Then send() returns true if it begins processing in a thread, and false if
     // another thread is already processing.
@@ -266,9 +269,6 @@ class OutboxSync(
         if (holdsBulkSends()) return null
         return checkoutMutex.withLock { checkoutWithinBulkSlots() }
     }
-
-    @kotlin.concurrent.Volatile
-    private var lastHold = false
 
     // A check that never answers (an iOS path monitor) keeps the last answer rather than stall the worker.
     private suspend fun holdsBulkSends(): Boolean {
