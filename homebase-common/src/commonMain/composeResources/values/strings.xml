@@ -395,6 +395,8 @@
     <!-- Permissions dialog -->
     <string name="permissions_missing_title">Missing Permissions</string>
     <string name="permissions_missing_body">The %1$s app is missing permissions. Without the necessary permissions the functionality of %1$s will be limited.</string>
+    <string name="permissions_missing_reasons_body">%1$s needs more access:</string>
+    <string name="permissions_reason_photos">Photos: to back up your photos and videos, and to comment and react on them</string>
     <string name="permissions_extend">Extend Permissions</string>
     <string name="permissions_install_title">Install %1$s</string>
     <string name="permissions_install_body">%1$s isn't installed yet. Install it first, then %2$s can ask for access to it.</string>
@@ -3563,6 +3565,14 @@
     <string name="photobase_album_empty_state">Select photos in your library and tap Add to album to put them here.</string>
     <string name="photobase_albums_none">No albums yet.</string>
     <string name="photobase_album_failed">Couldn't save the album. Try again.</string>
+    <string name="photobase_comments_title">Comments</string>
+    <string name="photobase_comments_empty">No comments yet</string>
+    <string name="photobase_comments_fewer">Show fewer</string>
+    <string name="photobase_comments_hint">Add a comment</string>
+    <string name="photobase_comments_editing">Editing your comment</string>
+    <string name="photobase_comments_more">Comment options</string>
+    <string name="photobase_comments_byline">%1$s · %2$s</string>
+    <string name="photobase_comments_failed">Couldn't save your comment or reaction. Try again.</string>
     <string name="photobase_info_open">Info</string>
     <string name="photobase_info_title">Details</string>
     <string name="photobase_info_date_time">%1$s · %2$s</string>

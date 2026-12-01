@@ -110,6 +110,8 @@ data class UpdateFileByUniqueIdRequest(
     val fileSystemType: FileSystemType? = null,
     /** As [UploadFileRequest.sealDescriptorContent]. */
     val sealDescriptorContent: Boolean = false,
+    /** As [UploadFileRequest.withCommentedFileKey]. */
+    val withCommentedFileKey: Boolean = false,
 )
 
 
@@ -342,7 +344,8 @@ class DriveUploadProvider(
                 request.metadata,
                 sharedSecret,
                 request.instructions.transferIv,
-                request.driveId
+                request.driveId,
+                request.withCommentedFileKey,
             )
 
         val data =
@@ -562,9 +565,12 @@ class DriveUploadProvider(
         metadata: UploadFileMetadata,
         sharedSecret: ByteArray,
         transferIv: ByteArray,
-        driveId: Uuid
+        driveId: Uuid,
+        withCommentedFileKey: Boolean = false,
     ): ByteArray =
-        buildSharedSecretEncryptedUpdateDescriptor(lockKeyHeader(keyHeader, driveId, sharedSecret, transferIv), metadata, sharedSecret, transferIv)
+        buildSharedSecretEncryptedUpdateDescriptor(
+            lockKeyHeader(keyHeader, driveId, sharedSecret, transferIv, withCommentedFileKey), metadata, sharedSecret, transferIv,
+        )
 
     private suspend fun <T> handleErrorResponse(
         response: ApiResponse,

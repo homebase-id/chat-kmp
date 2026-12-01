@@ -136,7 +136,7 @@ class ExtendPermissionViewModelTest {
         withTimeout(10.seconds) { vm.permissionsChecked.first { it } }
 
         assertFalse(vm.permissionsGranted.value)
-        assertEquals(ExtendPermissionUiState.ShowDialog(config.appName), vm.uiState.value)
+        assertEquals(ExtendPermissionUiState.ShowDialog(config.appName, missingDriveAliases = listOf(driveAlias)), vm.uiState.value)
         assertNotNull(vm.buildExtendPermissionUrl(), "the missing drive must reach the extend URL")
     }
 

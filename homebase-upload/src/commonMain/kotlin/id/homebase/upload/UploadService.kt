@@ -83,6 +83,7 @@ class UploadService(
                 existingFileIsSuccess = spec.existingFileIsSuccess,
                 fileSystemType = spec.requestFileSystemType,
                 sealDescriptorContent = spec.sealDescriptorContent,
+                withCommentedFileKey = spec.withCommentedFileKey,
             )
             return PreparedUpload(spec, request, sent, encryptor)
         } catch (e: Throwable) {
@@ -251,6 +252,8 @@ class UploadService(
                 metadata = spec.metadata.encryptContent(spec.keyHeader),
                 payloads = payloads.ifEmpty { null },
                 thumbnails = thumbnails.ifEmpty { null },
+                fileSystemType = spec.requestFileSystemType,
+                withCommentedFileKey = spec.withCommentedFileKey,
             )
             withContext(NonCancellable) {
                 if (spec.replace) {
@@ -275,7 +278,7 @@ class UploadService(
                 if (writeThrough != null && spec.seedCache) {
                     payloadCacheSeeder.seed(spec.driveId, spec.fileId!!, writeThrough, encrypted = true)
                 }
-                optimisticWriter.writeUpdate(spec.driveId, spec.keyHeader, spec.metadata, optimisticDescriptors)
+                optimisticWriter.writeUpdate(spec.driveId, spec.keyHeader, spec.optimisticMetadata ?: spec.metadata, optimisticDescriptors)
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) {
                     "updateFile: optimistic seed/writeUpdate failed (non-fatal) uniqueId=${spec.uniqueId}"

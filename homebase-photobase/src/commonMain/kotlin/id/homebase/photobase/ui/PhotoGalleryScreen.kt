@@ -2,165 +2,175 @@ package id.homebase.photobase.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.MotionPhotosOn
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import id.homebase.chat.widget.video.VideoPreloadEffect
-import id.homebase.chat.widget.video.toVideoData
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import id.homebase.resources.photobase_gallery_retry
-import id.homebase.resources.photobase_gallery_load_failed
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import id.homebase.chat.widget.video.playsMotionClips
-import androidx.compose.runtime.snapshots.Snapshot
-import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.ExperimentalComposeUiApi
-import id.homebase.core.widget.ScreenBackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.collectionItemInfo
-import androidx.compose.ui.semantics.collectionInfo
-import androidx.compose.ui.semantics.CollectionItemInfo
-import androidx.compose.ui.semantics.CollectionInfo
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.MutableIntState
-import androidx.compose.ui.unit.Density
-import androidx.compose.runtime.SideEffect
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.lazy.rememberLazyListState
-import id.homebase.photobase.gallery.GalleryLines
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyColumn
-import id.homebase.core.haptics.rememberHaptics
-import id.homebase.core.haptics.Haptics
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.KeyHeader
-import id.homebase.core.HomebaseConstants
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.widget.FullScreenMediaViewer
 import id.homebase.chat.widget.FullScreenVideoPlayer
+import id.homebase.chat.widget.ViewerMenuItem
+import id.homebase.chat.widget.video.VideoPreloadEffect
+import id.homebase.chat.widget.video.playsMotionClips
+import id.homebase.chat.widget.video.toVideoData
+import id.homebase.core.HomebaseConstants
+import id.homebase.core.haptics.HapticEvent
+import id.homebase.core.haptics.Haptics
+import id.homebase.core.haptics.rememberHaptics
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.forGridTile
+import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.pagerArrowKeys
 import id.homebase.core.media.subsample.fullScreenImageSharedBounds
-import id.homebase.photobase.gallery.GalleryLayout
-import id.homebase.photobase.gallery.PhotoGalleryItem
-import id.homebase.photobase.info.InfoButton
-import id.homebase.photobase.info.LiveButton
-import id.homebase.photobase.info.PhotoInfoSheet
 import id.homebase.core.util.formatMomentDate
-import id.homebase.resources.MR
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
-import id.homebase.resources.settings
-import id.homebase.resources.photobase_gallery_photo
-import id.homebase.resources.photobase_gallery_refresh
-import id.homebase.resources.photobase_gallery_sort_newest
-import id.homebase.resources.photobase_gallery_sort_oldest
-import id.homebase.resources.photobase_gallery_syncing
-import id.homebase.resources.photobase_gallery_video
-import id.homebase.resources.photobase_label
-import org.jetbrains.compose.resources.stringResource
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.material.icons.filled.Favorite
-import id.homebase.resources.photobase_favorite_state
-import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.NameDialog
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.ui.text.style.TextOverflow
-import id.homebase.resources.save
+import id.homebase.core.widget.ScreenBackHandler
+import id.homebase.core.widget.SelectionTopBar
+import id.homebase.photobase.gallery.GalleryLayout
+import id.homebase.photobase.gallery.GalleryLines
+import id.homebase.photobase.gallery.PhotoGallery
+import id.homebase.photobase.gallery.PhotoGalleryItem
+import id.homebase.photobase.gallery.PhotoShelf
+import id.homebase.photobase.info.PhotoInfoSheet
+import id.homebase.resources.MR
+import id.homebase.resources.menu_back
+import id.homebase.resources.photobase_album_add
 import id.homebase.resources.photobase_album_delete
 import id.homebase.resources.photobase_album_delete_confirm_text
 import id.homebase.resources.photobase_album_delete_confirm_title
 import id.homebase.resources.photobase_album_name
 import id.homebase.resources.photobase_album_rename
-import id.homebase.core.widget.SelectionTopBar
-import id.homebase.photobase.gallery.PhotoGallery
-import id.homebase.photobase.gallery.PhotoShelf
-import androidx.compose.material.icons.outlined.PhotoLibrary
 import id.homebase.resources.photobase_albums_title
-import id.homebase.resources.menu_back
+import id.homebase.resources.photobase_bin_cant_undo
 import id.homebase.resources.photobase_bin_delete_confirm_title
 import id.homebase.resources.photobase_bin_delete_forever
 import id.homebase.resources.photobase_bin_empty
 import id.homebase.resources.photobase_bin_empty_confirm_title
-import id.homebase.resources.photobase_bin_cant_undo
 import id.homebase.resources.photobase_bin_move
-import id.homebase.resources.photobase_bin_move_confirm_title
 import id.homebase.resources.photobase_bin_move_confirm_text
+import id.homebase.resources.photobase_bin_move_confirm_title
+import id.homebase.resources.photobase_favorite_state
+import id.homebase.resources.photobase_gallery_load_failed
+import id.homebase.resources.photobase_gallery_photo
+import id.homebase.resources.photobase_gallery_refresh
+import id.homebase.resources.photobase_gallery_retry
+import id.homebase.resources.photobase_gallery_sort_newest
+import id.homebase.resources.photobase_gallery_sort_oldest
+import id.homebase.resources.photobase_gallery_syncing
+import id.homebase.resources.photobase_gallery_video
+import id.homebase.resources.photobase_info_open
+import id.homebase.resources.photobase_info_replay
+import id.homebase.resources.photobase_label
 import id.homebase.resources.photobase_selection_day
-import id.homebase.resources.photobase_selection_select
 import id.homebase.resources.photobase_selection_day_clear
-import org.jetbrains.compose.resources.pluralStringResource
+import id.homebase.resources.photobase_selection_select
+import id.homebase.resources.save
+import id.homebase.resources.settings
+import kotlin.math.abs
 import kotlin.uuid.Uuid
-import id.homebase.core.image.mediaSharedKey
-import id.homebase.core.media.pagerArrowKeys
-import androidx.compose.foundation.focusable
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 // Thumbnails wait for scrolling to settle; the headers, which carry the tinies, only for a brief pause.
 private const val SETTLE_MILLIS = 150L
@@ -211,22 +221,22 @@ fun PhotoGalleryScreen(
             if (event == PhotoGalleryEvent.AlbumDeleted) leave?.invoke() else snackbar.show(event, onAction)
         }
     }
-    var picking by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<AlbumPick?>(null) }
     var naming by remember { mutableStateOf<AlbumNaming?>(null) }
     val albumName = viewModel.albumName.collectAsStateWithLifecycle().value
     val title = albumName ?: stringResource(gallery.look.title)
-    if (picking) {
+    picking?.let { pick ->
         AlbumPickerSheet(
             albums = viewModel.albums,
             leaveOut = (gallery as? PhotoGallery.Album)?.id,
-            onPick = { picking = false; onAction(PhotoGalleryUiAction.AddSelectedToAlbum(it)) },
-            onNew = { picking = false; naming = AlbumNaming.New },
-            onDismiss = { picking = false },
+            onPick = { picking = null; onAction(PhotoGalleryUiAction.AddSelectedToAlbum(it, pick.fileId)) },
+            onNew = { picking = null; naming = AlbumNaming.New(pick.fileId) },
+            onDismiss = { picking = null },
         )
     }
-    when (naming) {
-        AlbumNaming.New -> NewAlbumDialog(
-            onCreate = { naming = null; onAction(PhotoGalleryUiAction.AddSelectedToNewAlbum(it)) },
+    when (val name = naming) {
+        is AlbumNaming.New -> NewAlbumDialog(
+            onCreate = { naming = null; onAction(PhotoGalleryUiAction.AddSelectedToNewAlbum(it, name.fileId)) },
             onDismiss = { naming = null },
         )
         AlbumNaming.Rename -> NameDialog(
@@ -310,6 +320,18 @@ fun PhotoGalleryScreen(
             backedUp = gallery != PhotoGallery.Bin,
             editable = gallery != PhotoGallery.Bin,
             onDismiss = { infoOn = null },
+            // A photo takes comments once the server has it: they point at its globalTransitId.
+            comments = item.uniqueId?.takeIf { item.globalTransitId != null && viewModel.canComment && gallery != PhotoGallery.Bin }?.let { photoId ->
+                {
+                    PhotoComments(
+                        photoId = photoId,
+                        comments = remember(photoId) { viewModel.commentsOf(photoId) },
+                        photoReactions = remember(photoId) { viewModel.reactionsOf(photoId) },
+                        commentReactionsOf = viewModel::reactionsOf,
+                        onAction = onAction,
+                    )
+                }
+            },
         )
     }
     // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
@@ -324,8 +346,9 @@ fun PhotoGalleryScreen(
                     val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery == PhotoGallery.Library || gallery == PhotoGallery.Archive }
                     GalleryViewer(
                         uiState.openedFileId, layout, loaded.value, onAction, moveToBin,
-                        // A heart waits for the one before it, so a second tap can't send the same again.
-                        heart = if (gallery == PhotoGallery.Bin) null else !uiState.busy,
+                        // A tap waits for the one before it, so a second can't send the same again.
+                        photoActions = if (gallery == PhotoGallery.Bin) null else !uiState.busy,
+                        onAddToAlbum = { picking = AlbumPick(it) },
                         onInfo = { item: PhotoGalleryItem -> infoOn = item }.takeIf { source != null },
                         motionReplay = motionReplay,
                         onReplay = { motionReplay += 1 },
@@ -336,7 +359,7 @@ fun PhotoGalleryScreen(
                 } else {
                     GalleryGrid(
                         uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
-                        { asking = it }, { picking = true }, { naming = AlbumNaming.Rename }.takeIf { albumName != null }, memory, haptics, this@SharedTransitionLayout, this@AnimatedContent,
+                        { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { albumName != null }, memory, haptics, this@SharedTransitionLayout, this@AnimatedContent,
                     )
                 }
             }
@@ -365,8 +388,9 @@ internal fun GalleryViewer(
     loaded: Map<Int, List<PhotoGalleryItem>>,
     onAction: (PhotoGalleryUiAction) -> Unit,
     onMoveToBin: ((Uuid) -> Unit)?,
-    /** Whether the heart is enabled; null shows none. */
-    heart: Boolean?,
+    /** Whether the heart and the album button are enabled; null shows neither. */
+    photoActions: Boolean?,
+    onAddToAlbum: (Uuid) -> Unit,
     onInfo: ((PhotoGalleryItem) -> Unit)?,
     motionReplay: Int,
     onReplay: () -> Unit,
@@ -430,23 +454,22 @@ internal fun GalleryViewer(
             shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
             sharedTransitionScope,
             animatedVisibilityScope,
-        ).pagerArrowKeys(pagerState).onFocusChanged { hasKeys.value = it.hasFocus }.focusRequester(keys).focusable(),
+        ).pagerArrowKeys(pagerState).onFocusChanged { hasKeys.value = it.hasFocus }.focusRequester(keys).focusable()
+            .onSwipeUp { shown?.let { onInfo?.invoke(it) } },
     ) { page ->
         val item = layout.photoAt(page, loaded)
         if (item == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             return@HorizontalPager
         }
-        val settled = page == pagerState.settledPage
+        // And the open photo: when photos change places, the settled page briefly shows another, whose focus would scroll back to it.
+        val settled = page == pagerState.settledPage && item.fileId == openedFileId
         when (val viewer = remember(item) { item.toViewer() }) {
             is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                 data = viewer,
                 onDelete = onMoveToBin,
-                extraActions = {
-                    if (heart != null) FavoriteButton(item.favorite, enabled = heart) { onAction(PhotoGalleryUiAction.SetFavorite(!item.favorite, item.fileId)) }
-                    if (item.motion != null && playsMotionClips) LiveButton(onReplay)
-                    if (onInfo != null) InfoButton { onInfo(item) }
-                },
+                extraActions = { FavoriteAction(item, photoActions, onAction) },
+                menuItems = photoMenu(item, photoActions, onAddToAlbum, onInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
                 onDismiss = close,
                 sharedTransitionScope = null,
                 animatedVisibilityScope = null,
@@ -458,7 +481,12 @@ internal fun GalleryViewer(
             // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
             // The open video caches itself as it plays; preloading it too would download it twice.
             is FullScreenOverlay.VideoPlayerData -> if (settled) {
-                FullScreenVideoPlayer(data = viewer, onDismiss = close)
+                FullScreenVideoPlayer(
+                    data = viewer,
+                    onDismiss = close,
+                    extraActions = { FavoriteAction(item, photoActions, onAction) },
+                    menuItems = photoMenu(item, photoActions, onAddToAlbum, onInfo, onReplay = null),
+                )
             } else {
                 VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
                 VideoStill(item)
@@ -467,6 +495,25 @@ internal fun GalleryViewer(
         }
     }
 }
+
+@Composable
+private fun FavoriteAction(item: PhotoGalleryItem, enabled: Boolean?, onAction: (PhotoGalleryUiAction) -> Unit) {
+    if (enabled != null) FavoriteButton(item.favorite, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(!item.favorite, item.fileId)) }
+}
+
+@Composable
+private fun photoMenu(
+    item: PhotoGalleryItem,
+    enabled: Boolean?,
+    onAddToAlbum: (Uuid) -> Unit,
+    onInfo: ((PhotoGalleryItem) -> Unit)?,
+    onReplay: (() -> Unit)?,
+): List<ViewerMenuItem> =
+    listOfNotNull(
+        onInfo?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_open), Icons.Outlined.Info) { it(item) } },
+        enabled?.let { ViewerMenuItem(stringResource(MR.string.photobase_album_add), Icons.Outlined.LibraryAdd, it) { onAddToAlbum(item.fileId) } },
+        onReplay?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_replay), Icons.Outlined.MotionPhotosOn, onClick = it) },
+    )
 
 @Composable
 private fun VideoStill(item: PhotoGalleryItem) {
@@ -625,7 +672,13 @@ private fun GalleryGrid(
     }
 }
 
-private enum class AlbumNaming { New, Rename }
+private sealed interface AlbumNaming {
+    data class New(val fileId: Uuid?) : AlbumNaming
+    data object Rename : AlbumNaming
+}
+
+/** [fileId] is the viewer's photo; null adds the selection. */
+private data class AlbumPick(val fileId: Uuid?)
 
 // Null onRename: the album's name isn't read yet, and both dialogs name it.
 @Composable
@@ -945,5 +998,27 @@ private fun PhotoCell(
             )
         }
         if (selecting) SelectionMark(selected, MaterialTheme.colorScheme.inverseOnSurface, Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp))
+    }
+}
+
+/**
+ * Calls [onSwipeUp] for a drag that goes mostly up, far enough. It only watches, after the content: a drag the
+ * content moved with (a zoomed image panning, the pager turning) is left to it.
+ */
+private fun Modifier.onSwipeUp(onSwipeUp: () -> Unit): Modifier = pointerInput(Unit) {
+    val distance = 72.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var taken = false
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+            // A move the content used is its drag; the release it consumes too, as a tap would.
+            if (change.pressed && change.isConsumed) taken = true
+            if (!change.pressed) {
+                val moved = change.position - down.position
+                if (!taken && -moved.y > distance && -moved.y > 2 * abs(moved.x)) onSwipeUp()
+                break
+            }
+        }
     }
 }

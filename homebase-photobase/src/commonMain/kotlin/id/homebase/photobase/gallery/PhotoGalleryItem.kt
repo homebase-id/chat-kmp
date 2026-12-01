@@ -30,6 +30,9 @@ data class PhotoGalleryItem(
     /** What all its payloads and their thumbnails take on the drive. */
     val storedBytes: Long? = null,
     val archived: Boolean = false,
+    /** What its comments and reactions point at. */
+    val uniqueId: Uuid? = null,
+    val globalTransitId: Uuid? = null,
 ) {
     val favorite: Boolean get() = PhotobaseProtocol.FavoriteTag in tags
 
@@ -68,6 +71,8 @@ internal fun HomebaseFile.toGalleryItem(): PhotoGalleryItem? {
         changedAtMs = fileMetadata.updated.milliseconds,
         storedBytes = payloads.sumOf { it.storedBytes() }.takeIf { it > 0 },
         archived = appData.archivalStatus == ArchivalStatus.Archived,
+        uniqueId = appData.uniqueId,
+        globalTransitId = fileMetadata.globalTransitId,
     )
 }
 
