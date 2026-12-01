@@ -332,7 +332,8 @@ internal fun PostComposeContent(
                 state.embeddedPost?.let { embedded ->
                     QuotedPost(
                         embedded = embedded,
-                        authorName = null,
+                        authorName = state.embeddedAuthorName,
+                        selfOdinId = state.selfOdinId,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }

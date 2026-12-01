@@ -8,6 +8,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.contacts.ContactInfoGateway
+import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.video.VideoThumbnailService
@@ -75,6 +76,11 @@ class PostComposeViewModel(
             _uiState.update { it.copy(selfOdinId = self) }
             val name = runCatching { contactInfo.displayName(self) }.getOrNull()
             if (!name.isNullOrBlank()) _uiState.update { it.copy(selfName = name) }
+        }
+        val quoted = embeddedPost?.authorOdinId?.takeIf { OdinId.isValid(it) }?.let { OdinId(it) } ?: return
+        viewModelScope.launch {
+            val name = runCatching { contactInfo.displayName(quoted) }.getOrNull()
+            if (!name.isNullOrBlank()) _uiState.update { it.copy(embeddedAuthorName = name) }
         }
     }
 
