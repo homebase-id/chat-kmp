@@ -71,7 +71,8 @@ private fun PostCommentItem.blockAction(
     return { onBlockAuthor(author) }
 }
 
-// [permission] is one verdict for the whole post; null (unresolved) leaves Like and Reply visible.
+// [permission] is one verdict for the whole post; null (unresolved) leaves Like visible. [canReply] is the
+// same gate the composer uses, so Reply never opens a reply with nowhere to write it.
 @Composable
 fun CommentThread(
     comments: List<PostCommentItem>,
@@ -83,6 +84,7 @@ fun CommentThread(
     onDelete: (PostCommentItem) -> Unit,
     onBlockAuthor: (OdinId) -> Unit,
     modifier: Modifier = Modifier,
+    canReply: Boolean,
     permission: CanReact? = null,
 ) {
     val topLevel = comments.filter { it.replyToId == null }
@@ -101,7 +103,7 @@ fun CommentThread(
                     comment = comment,
                     displayName = displayNameFor(comment.originalAuthor ?: comment.senderOdinId),
                     isMine = isMine(comment),
-                    canReply = permission?.allowsComment ?: true,
+                    canReply = canReply,
                     isEditing = editingId == comment.id,
                     canLike = permission?.allowsEmoji ?: true,
                     onToggleReaction = { emoji -> onToggleCommentReaction(comment, emoji) },

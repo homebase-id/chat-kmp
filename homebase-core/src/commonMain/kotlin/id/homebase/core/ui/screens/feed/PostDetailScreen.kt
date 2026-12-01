@@ -295,7 +295,10 @@ fun PostDetailScreen(
                                             )?.let { overlay = it }
                                         },
                                         onToggleReaction = viewModel::togglePostReaction,
-                                        onOpenComments = composerFocus::request,
+                                        onOpenComments = {
+                                            viewModel.cancelReply()
+                                            composerFocus.request()
+                                        },
                                         onShowReactors = viewModel::showReactors,
                                         permission = uiState.canReact,
                                         sharedTransitionScope = sharedScope,
@@ -331,6 +334,7 @@ fun PostDetailScreen(
                                             viewModel.editComment(comment, newBody)
                                         },
                                         onDelete = viewModel::deleteComment,
+                                        canReply = canComment,
                                         permission = uiState.canReact,
                                         onBlockAuthor = { author ->
                                             uiState.selfOdinId?.let {

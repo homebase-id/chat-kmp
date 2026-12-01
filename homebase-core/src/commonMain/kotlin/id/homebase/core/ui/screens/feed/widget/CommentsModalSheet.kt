@@ -162,6 +162,7 @@ fun CommentsModalSheet(
                             },
                             onEdit = { comment, newBody -> viewModel.editComment(comment, newBody) },
                             onDelete = viewModel::deleteComment,
+                            canReply = canComment,
                             permission = uiState.canReact,
                             onBlockAuthor = { author ->
                                 uiState.selfOdinId?.let {

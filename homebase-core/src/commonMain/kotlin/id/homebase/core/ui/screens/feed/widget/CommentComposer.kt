@@ -113,8 +113,11 @@ fun CommentComposer(
 
     LaunchedEffect(focusRequest.pending) {
         if (focusRequest.pending) {
-            focusField()
-            focusRequest.pending = false
+            try {
+                focusField()
+            } finally {
+                focusRequest.pending = false
+            }
         }
     }
 
