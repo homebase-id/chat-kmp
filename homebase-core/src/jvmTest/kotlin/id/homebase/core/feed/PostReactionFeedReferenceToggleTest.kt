@@ -195,6 +195,21 @@ class PostReactionFeedReferenceToggleTest {
     }
 
     @Test
+    fun toggleReaction_onTwoCopiesOfOneComment_keepsOnlyTheLatestState() = runFeedTest {
+        val post = feedReferencePost()
+        val authorsCopy = peerComment(post)
+        val localCopy = authorsCopy.copy(fileId = Uuid.random(), driveOwnerOdinId = null)
+
+        service().toggleReaction(post, authorsCopy, "❤️", reacted = true)
+        service().toggleReaction(post, localCopy, "❤️", reacted = false)
+        advanceUntilIdle()
+
+        val request = drainAllRows().single().decodeSetReactions()
+        assertEquals(emptyList(), request.add)
+        assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.remove)
+    }
+
+    @Test
     fun ownReactions_onACommentOfAFollowedPost_areReadFromTheOriginal() = runFeedTest {
         val post = feedReferencePost()
         val comment = peerComment(post)

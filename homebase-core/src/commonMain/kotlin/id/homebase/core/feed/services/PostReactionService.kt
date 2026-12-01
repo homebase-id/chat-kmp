@@ -77,7 +77,8 @@ class PostReactionService(
             recipients = emptyList(),
             peer = peer,
         )
-        val rowKey = Md5.toGuidId("post-reaction:$fileId:$reactionJson")
+        // Keyed on the original: our own comment can be on screen as its local copy or the author's, two fileIds.
+        val rowKey = Md5.toGuidId("post-reaction:${peer.globalTransitId}:$reactionJson")
         // replaceEnqueue isn't atomic: unserialised, two quick taps can land in either order.
         val enqueued = followedPostEnqueue.withLock { outboxSync.replaceEnqueue(request, uniqueId = rowKey) }
         check(enqueued.enqueued) { "outbox enqueue -> $enqueued" }
@@ -124,7 +125,8 @@ class PostReactionService(
 
     suspend fun ownReactions(post: FeedPostItem, comment: PostCommentItem): List<String> {
         if (!isFollowedPost(post)) return comment.ownReactions
-        val self = credentialsManager.getActiveCredentials()?.domain ?: return emptyList()
+        // Throws without credentials: an empty list would be kept as "resolved, not reacted".
+        val self = credentialsManager.requireActiveCredentials().domain
         return peerOwnReactions(commentPeerTarget(post, comment), self)
     }
 

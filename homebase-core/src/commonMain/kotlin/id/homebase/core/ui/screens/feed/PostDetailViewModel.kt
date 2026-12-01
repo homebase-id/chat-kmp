@@ -48,6 +48,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 private const val TAG = "PostDetailViewModel"
+private const val CommentOwnReadLimit = 30
 
 // Sourced from the live timeline, not a DB re-query, so an edit replaying from another device re-renders for free.
 class PostDetailViewModel(
@@ -317,8 +318,8 @@ class PostDetailViewModel(
         val post = uiState.value.post ?: return
         val followed = reactionService.isFollowedPost(post)
         viewModelScope.launch {
-            // A tap that beats the background read would flip from an empty list and always add.
-            if (followed && comment.id !in _commentOwnReactions.value && !comment.reactionPreview?.reactions.isNullOrEmpty()) {
+            // Unresolved, a tap would flip from an empty list and always add; the cached preview may predate our reaction.
+            if (followed && comment.id !in _commentOwnReactions.value) {
                 readCommentOwnReactions(post, comment)
             }
             val reacted = if (followed) flipCommentOwnReaction(comment, emoji) else emoji !in comment.ownReactions
@@ -342,7 +343,10 @@ class PostDetailViewModel(
     // Once per comment, like the post's own read: re-reading would race the outbox send and undo a tap.
     private fun resolveCommentOwnReactions(post: FeedPostItem, comments: List<PostCommentItem>) {
         if (!reactionService.isFollowedPost(post)) return
-        val pending = comments.filter { !it.reactionPreview?.reactions.isNullOrEmpty() && commentOwnRequested.add(it.id) }
+        // Capped like the timeline's resolver; a tap reads any comment left unresolved.
+        val pending = comments.filter { !it.reactionPreview?.reactions.isNullOrEmpty() && it.id !in commentOwnRequested }
+            .take((CommentOwnReadLimit - commentOwnRequested.size).coerceAtLeast(0))
+        commentOwnRequested += pending.map { it.id }
         if (pending.isEmpty()) return
         viewModelScope.launch { for (comment in pending) readCommentOwnReactions(post, comment) }
     }

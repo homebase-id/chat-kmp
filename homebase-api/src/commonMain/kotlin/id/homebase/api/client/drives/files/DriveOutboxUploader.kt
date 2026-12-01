@@ -550,7 +550,7 @@ class DriveOutboxUploader(
     private suspend fun setReactions(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<SetReactionsOutboxRequest>(outboxRecord)
         val lock = reactionSetLocksGuard.withLock {
-            reactionSetLocks.getOrPut(request.fileId) { Mutex() }
+            reactionSetLocks.getOrPut(request.peer?.globalTransitId ?: request.fileId) { Mutex() }
         }
         val row = outboxRecord.uniqueId
         Logger.i(
