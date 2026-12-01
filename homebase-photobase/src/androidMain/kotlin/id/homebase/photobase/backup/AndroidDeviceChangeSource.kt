@@ -5,11 +5,13 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import co.touchlab.kermit.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -31,7 +33,9 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             val next = mutableMapOf<String, String>()
             var isFull = false
             val volumes = volumes()
-            val wereMounted = checkpoint[MOUNTED_KEY]?.split(SEPARATOR).orEmpty()
+            val unanswered = mutableSetOf<String>()
+            // A checkpoint saved before this record existed had every stored volume mounted.
+            val wereMounted = checkpoint[MOUNTED_KEY]?.split(SEPARATOR) ?: checkpoint.keys
             for (volume in volumes) {
                 val version = versionOf(volume)
                 val stored = checkpoint[volume]?.takeIf { volume in wereMounted }?.split(SEPARATOR)
@@ -39,15 +43,15 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
                 if (sinceGeneration == null) isFull = true
                 var highest = sinceGeneration ?: 0L
                 for (kind in Kind.entries) {
-                    query(volume, kind, albumIds, sinceGeneration) { asset, added, modified ->
+                    query(volume, kind, albumIds, sinceGeneration, unanswered) { asset, added, modified ->
                         highest = maxOf(highest, added, modified)
                         assets += asset
                     }
                 }
                 if (version != null) next[volume] = "$version$SEPARATOR$highest"
             }
-            next[MOUNTED_KEY] = volumes.joinToString(SEPARATOR)
-            val listing = if (wantListing || isFull) listing(volumes, albumIds) else null
+            val listing = if (wantListing || isFull) listing(volumes, albumIds, unanswered) else null
+            next[MOUNTED_KEY] = (volumes - unanswered).joinToString(SEPARATOR)
             DeviceChanges(assets, emptyList(), next, listing)
         }
 
@@ -148,6 +152,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         kind: Kind,
         albumIds: Set<String>,
         sinceGeneration: Long?,
+        unanswered: MutableSet<String>,
         onRow: (asset: DeviceAsset, generationAdded: Long, generationModified: Long) -> Unit,
     ) {
         val withGenerations = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
@@ -170,7 +175,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             selection += " AND (${MediaStore.MediaColumns.GENERATION_MODIFIED} > ? OR ${MediaStore.MediaColumns.GENERATION_ADDED} > ?)"
             args = args + sinceGeneration.toString() + sinceGeneration.toString()
         }
-        resolver.query(contentUri(volume, kind), projection, selection, args.toTypedArray(), null)?.use { cursor ->
+        answered(volume, unanswered) { resolver.query(contentUri(volume, kind), projection, selection, args.toTypedArray(), null) }?.use { cursor ->
             while (cursor.moveToNext()) {
                 val rowId = cursor.getLong(0)
                 val addedSeconds = cursor.getLong(1)
@@ -189,11 +194,11 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         }
     }
 
-    private fun listing(volumes: Set<String>, albumIds: Set<String>): DeviceListing {
-        val unanswered = mutableSetOf<String>()
+    private fun listing(volumes: Set<String>, albumIds: Set<String>, unanswered: MutableSet<String>): DeviceListing {
         val onDevice = ids(volumes, setOf(AlbumScope.ALL), unanswered)
         val inChoice = if (AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)) onDevice else ids(volumes, albumIds, unanswered)
-        val read = volumes.intersect(volumes()) - unanswered
+        unanswered += volumes - volumes()
+        val read = volumes - unanswered
         return DeviceListing(onDevice, inChoice) { id ->
             val volume = id.substringBefore('/')
             // Android 9's single volume name, which 10+ replaces: those ids are relisted under the new names.
@@ -210,17 +215,30 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         }
         for (volume in volumes) {
             for (kind in Kind.entries) {
-                resolver.query(contentUri(volume, kind), arrayOf(MediaStore.MediaColumns._ID), queryArgs, null)?.use { cursor ->
+                answered(volume, unanswered) { resolver.query(contentUri(volume, kind), arrayOf(MediaStore.MediaColumns._ID), queryArgs, null) }?.use { cursor ->
                     while (cursor.moveToNext()) ids += "$volume/${kind.tag}/${cursor.getLong(0)}"
-                } ?: unanswered.add(volume)
+                }
             }
         }
         return ids
     }
 
+    // MediaProvider throws for a volume ejected after volumes() named it.
+    private fun answered(volume: String, unanswered: MutableSet<String>, query: () -> Cursor?): Cursor? {
+        val cursor = try {
+            query()
+        } catch (e: IllegalArgumentException) {
+            Logger.w(tag = TAG, throwable = e) { "volume $volume didn't answer" }
+            null
+        }
+        if (cursor == null) unanswered += volume
+        return cursor
+    }
+
     private companion object {
         const val SEPARATOR = "|"
         const val MOUNTED_KEY = "mounted"
+        const val TAG = "AndroidDeviceChangeSource"
         const val CAMERA_BUCKET = "Camera"
         const val CAMERA_PATH = "DCIM/"
         // Environment.DIRECTORY_SCREENSHOTS, which needs API 29.

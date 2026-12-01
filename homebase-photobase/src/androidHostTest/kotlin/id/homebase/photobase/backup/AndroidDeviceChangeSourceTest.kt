@@ -96,21 +96,32 @@ class AndroidDeviceChangeSourceTest {
         assertFalse("a card that is out", listing.checked("1234-abcd/images/1"))
     }
 
-    // Answers the scan but not the id listings, as a volume ejected mid-listing does.
+    // Answers the scan but not the id listings, as a volume ejected mid-listing does: with null, or by throwing.
     class NoIds : FakeMediaStore() {
-        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor? =
-            if (projection?.toList() == listOf(MediaStore.MediaColumns._ID)) null else MatrixCursor(projection)
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor? {
+            if (projection?.toList() != listOf(MediaStore.MediaColumns._ID)) return MatrixCursor(projection)
+            if (throws) throw IllegalArgumentException("Volume not found")
+            return null
+        }
+
+        companion object {
+            var throws = false
+        }
     }
 
     @Test
-    fun aVolumeThatDidNotAnswerTheListingIsNotChecked() = runTest {
+    fun aVolumeThatDidNotAnswerTheListingIsNotCheckedAndIsScannedInFullNextTime() = runTest {
         Robolectric.setupContentProvider(NoIds::class.java, MediaStore.AUTHORITY)
         addPrimaryVolume()
         val volume = MediaStore.getExternalVolumeNames(context).single()
+        for (throws in listOf(false, true)) {
+            NoIds.throws = throws
 
-        val listing = AndroidDeviceChangeSource(context).changes(emptyMap(), emptySet(), wantListing = true).listing!!
+            val changes = AndroidDeviceChangeSource(context).changes(emptyMap(), emptySet(), wantListing = true)
 
-        assertFalse(listing.checked("$volume/images/1"))
+            assertFalse(changes.listing!!.checked("$volume/images/1"))
+            assertEquals("", changes.newCheckpoint["mounted"])
+        }
     }
 
     @Test
@@ -122,12 +133,16 @@ class AndroidDeviceChangeSourceTest {
         val source = AndroidDeviceChangeSource(context)
         fun sawDelta() = Selections.seen.any { it.contains(MediaStore.MediaColumns.GENERATION_MODIFIED) }
 
-        val next = source.changes(mapOf(volume to "1|5"), emptySet(), wantListing = false).newCheckpoint
+        val next = source.changes(mapOf(volume to "1|5", "mounted" to ""), emptySet(), wantListing = false).newCheckpoint
         assertFalse("its generation was stored while it was out", sawDelta())
 
         Selections.seen.clear()
         source.changes(next, emptySet(), wantListing = false)
         assertTrue(sawDelta())
+
+        Selections.seen.clear()
+        source.changes(mapOf(volume to "1|5"), emptySet(), wantListing = false)
+        assertTrue("a checkpoint from before the mounted record", sawDelta())
     }
 
     // One volume, two kinds: albums, the scan, and the device and album-choice listings make eight queries.
