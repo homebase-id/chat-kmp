@@ -2744,6 +2744,7 @@
     <string name="feed_reply_cancel">Annullér svar</string>
     <string name="feed_comment_like">Synes godt om</string>
     <string name="feed_comment_reply">Svar</string>
+    <string name="feed_comment_hide_replies">Skjul svar</string>
     <string name="feed_comment_time">· %1$s</string>
     <string name="feed_comment_other_reactions">%1$s %2$d</string>
     <string name="feed_timeline_title">Feed</string>
