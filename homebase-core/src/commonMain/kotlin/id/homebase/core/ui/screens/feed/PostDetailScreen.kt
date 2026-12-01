@@ -68,6 +68,7 @@ import id.homebase.core.ui.screens.feed.widget.CommentsEmptyState
 import id.homebase.core.ui.screens.feed.widget.commentDenial
 import id.homebase.core.ui.screens.feed.widget.ComposerFocusRequest
 import id.homebase.core.ui.screens.feed.widget.commentThreadItems
+import id.homebase.core.ui.screens.feed.widget.CommentThreadState
 import id.homebase.core.ui.screens.feed.widget.rememberCommentThreadState
 import id.homebase.core.ui.screens.feed.widget.threadOf
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
@@ -112,6 +113,7 @@ fun PostDetailScreen(
     // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps this screen out of the composition, so
     // a state remembered inside it would come back scrolled to the top.
     val postListState = rememberLazyListState()
+    val threadState = rememberCommentThreadState()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
     val composerFocus = remember { ComposerFocusRequest() }
 
@@ -239,6 +241,7 @@ fun PostDetailScreen(
                     uiState = uiState,
                     channels = channels,
                     listState = postListState,
+                    threadState = threadState,
                     composerFocus = composerFocus,
                     draft = viewModel.commentDraft,
                     actions = remember(viewModel) { viewModel.actions() },
@@ -274,6 +277,7 @@ internal fun PostDetailBody(
     uiState: PostDetailUiState,
     channels: Map<String, ChannelDefinition>,
     listState: LazyListState,
+    threadState: CommentThreadState,
     composerFocus: ComposerFocusRequest,
     draft: CommentDraft,
     actions: PostDetailActions,
@@ -285,7 +289,6 @@ internal fun PostDetailBody(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
     val uriHandler = getUriHandler()
-    val threadState = rememberCommentThreadState()
     val thread = remember(uiState.comments) { threadOf(uiState.comments) }
     val post = uiState.post
     // Two independent gates: the post says whether it accepts comments at all, the drive grants say whether

@@ -52,6 +52,7 @@ internal fun CommentsDialog(
     viewModel: PostDetailViewModel,
     channels: Map<String, ChannelDefinition>,
     listState: LazyListState,
+    threadState: CommentThreadState,
     onDismiss: () -> Unit,
     onAuthorClick: (OdinId) -> Unit,
     onMediaClick: (post: FeedPostItem, index: Int, title: String) -> Unit,
@@ -71,6 +72,7 @@ internal fun CommentsDialog(
                 uiState = uiState,
                 channels = channels,
                 listState = listState,
+                threadState = threadState,
                 composerFocus = composerFocus,
                 draft = viewModel.commentDraft,
                 actions = remember(viewModel) { viewModel.actions() },
@@ -92,7 +94,7 @@ internal fun CommentsDialog(
 }
 
 @Composable
-private fun CommentEvents(
+internal fun CommentEvents(
     viewModel: PostDetailViewModel,
     snackbarHostState: SnackbarHostState,
     onAuthorClick: (OdinId) -> Unit,

@@ -28,6 +28,7 @@ import id.homebase.core.settings.UserPreferences
 import java.util.prefs.Preferences
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.PostCommentItem
+import id.homebase.core.ui.screens.feed.widget.CommentThreadState
 import id.homebase.core.ui.screens.feed.widget.ComposerFocusRequest
 import id.homebase.core.ui.screens.feed.widget.FeedDialogSurface
 import androidx.compose.ui.Alignment
@@ -283,9 +284,20 @@ class FeedWideLayoutScreenshotTest {
             ),
             channels = emptyMap(),
             listState = rememberLazyListState(),
+            threadState = remember { CommentThreadState() },
             composerFocus = remember { ComposerFocusRequest() },
             draft = remember { CommentDraft() },
-            actions = PostDetailActions({}, {}, {}, { _, _ -> }, {}, {}, { _, _ -> }, {}, { _, _ -> }),
+            actions = PostDetailActions(
+                navigateToAuthor = {},
+                togglePostReaction = {},
+                showReactors = {},
+                toggleCommentReaction = { _, _ -> },
+                startReply = {},
+                cancelReply = {},
+                editComment = { _, _ -> },
+                deleteComment = {},
+                postComment = { _, _ -> },
+            ),
             onMediaClick = { _, _, _ -> },
         )
     }

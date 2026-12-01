@@ -71,6 +71,7 @@ import id.homebase.core.util.getUriHandler
 import id.homebase.core.widget.ReactionsBottomSheet
 import id.homebase.core.widget.TouchPullToRefreshBox
 import id.homebase.core.ui.screens.feed.widget.CommentsModalSheet
+import id.homebase.core.ui.screens.feed.widget.CommentThreadState
 import id.homebase.core.ui.screens.feed.widget.CommentsDialog
 import id.homebase.core.ui.screens.feed.widget.FEED_SKELETON_COUNT
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
@@ -128,6 +129,7 @@ fun FeedTimelineScreen(
     var lastCommentsPostId by remember { mutableStateOf<Uuid?>(null) }
     // Outside the media host, which drops its content while a photo is open, so the dialog comes back where it was.
     val commentsListState = remember(lastCommentsPostId) { LazyListState() }
+    val commentsThreadState = remember(lastCommentsPostId) { CommentThreadState() }
     // Pre-opened popup for the report flow: opened synchronously in the click handler so Safari's
     // popup blocker accepts it, navigated once the ViewModel resolves the reporting URL.
     var preparedUrl by remember { mutableStateOf<Any?>(null) }
@@ -330,22 +332,25 @@ fun FeedTimelineScreen(
                 }
             }
 
-            if (commentsPostId != null && isExpandedLayout()) {
-                CommentsDialog(
-                    viewModel = commentsViewModel,
-                    channels = channels,
-                    listState = commentsListState,
-                    onDismiss = { commentsPostId = null },
-                    onAuthorClick = onAuthorClick,
-                    onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it } },
-                )
-            } else if (commentsPostId != null) {
-                CommentsModalSheet(
-                    postId = pid,
-                    onDismiss = { commentsPostId = null },
-                    onAuthorClick = onAuthorClick,
-                    viewModel = commentsViewModel,
-                )
+            if (commentsPostId != null) {
+                if (isExpandedLayout()) {
+                    CommentsDialog(
+                        viewModel = commentsViewModel,
+                        channels = channels,
+                        listState = commentsListState,
+                        threadState = commentsThreadState,
+                        onDismiss = { commentsPostId = null },
+                        onAuthorClick = onAuthorClick,
+                        onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it } },
+                    )
+                } else {
+                    CommentsModalSheet(
+                        postId = pid,
+                        onDismiss = { commentsPostId = null },
+                        onAuthorClick = onAuthorClick,
+                        viewModel = commentsViewModel,
+                    )
+                }
             }
         }
 
