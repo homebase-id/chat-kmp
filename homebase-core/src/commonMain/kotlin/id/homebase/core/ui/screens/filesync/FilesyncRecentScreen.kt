@@ -14,7 +14,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import id.homebase.core.widget.TouchPullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -85,7 +85,7 @@ fun FilesyncRecentScreen(viewModel: FilesyncRecentViewModel, places: FilesyncPla
             }
             val deletedTab = uiState.tab == FilesyncRecentTab.Deleted
             val files = if (deletedTab) uiState.deleted else uiState.added
-            PullToRefreshBox(
+            TouchPullToRefreshBox(
                 isRefreshing = uiState.isLoading && files.isNotEmpty(),
                 onRefresh = { viewModel.onAction(FilesyncRecentAction.Refresh) },
                 modifier = Modifier.fillMaxSize(),

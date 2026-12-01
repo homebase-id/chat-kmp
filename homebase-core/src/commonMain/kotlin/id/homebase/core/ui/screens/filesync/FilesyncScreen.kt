@@ -62,7 +62,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import id.homebase.core.widget.TouchPullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -434,7 +434,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 if (scope.currentRemoved) DeletedFolderBanner(scope)
                 if (scope.currentNotOnComputers) NotOnComputersBanner()
                 uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
-                PullToRefreshBox(
+                TouchPullToRefreshBox(
                     isRefreshing = uiState.isLoading && uiState.nodes.isNotEmpty(),
                     onRefresh = { scope.onAction(FilesyncUiAction.Refresh) },
                     modifier = Modifier.fillMaxSize(),

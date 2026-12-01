@@ -27,7 +27,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import id.homebase.core.widget.TouchPullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -141,7 +141,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxSize()) {
             if (uiState.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            PullToRefreshBox(
+            TouchPullToRefreshBox(
                 isRefreshing = uiState.isLoading && uiState.items.isNotEmpty(),
                 onRefresh = { viewModel.onAction(FilesyncTrashAction.Refresh) },
                 modifier = Modifier.fillMaxSize(),
