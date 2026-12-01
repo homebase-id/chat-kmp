@@ -18,6 +18,7 @@ import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.OdinErrorResponse
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
+import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.ThumbnailFile
@@ -354,7 +355,7 @@ class DriveUploadProvider(
             )
 
         val path = "/drives/${request.driveId}/files/by-uid/${request.uniqueId}" +
-            (request.fileSystemType?.let { "?xfst=$it" } ?: "")
+            request.fileSystemType.xfstQuery
 
         val result = pureUpdate(data, path, onProgress, onVersionConflict)
 
@@ -527,8 +528,7 @@ class DriveUploadProvider(
 
 
     private fun uploadUrl(domain: id.homebase.api.common.OdinId, driveId: Uuid, fileSystemType: FileSystemType?): String {
-        val query = if (fileSystemType != null) "?xfst=$fileSystemType" else ""
-        return apiUrl(domain, "/drives/$driveId/files$query")
+        return apiUrl(domain, "/drives/$driveId/files" + fileSystemType.xfstQuery)
     }
 
     /** Performs a raw update to an existing file on the drive. */

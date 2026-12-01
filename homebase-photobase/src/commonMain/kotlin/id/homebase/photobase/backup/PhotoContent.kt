@@ -1,6 +1,7 @@
 package id.homebase.photobase.backup
 
 import id.homebase.api.image.ImageMetadata
+import id.homebase.api.media.MediaLocation
 import id.homebase.api.media.VideoCaptureMetadata
 import id.homebase.api.util.truncateToCodePoints
 import kotlinx.datetime.TimeZone
@@ -28,7 +29,14 @@ data class PhotoContent(
     val kinds: List<String>? = null,
     /** In the phone's library when it was backed up. */
     val favorite: Boolean? = null,
+    /** When userDate was set by hand, which then wins over the original's EXIF time; [utcOffsetSeconds] is then its zone. */
+    val timeSetAtMs: Long? = null,
+    /** The place was set by hand: the original's GPS details no longer describe it. */
+    val placeByHand: Boolean? = null,
 ) {
+    val location: MediaLocation?
+        get() = if (latitude != null && longitude != null) MediaLocation(latitude, longitude, altitude) else null
+
     companion object {
         // 2: written with every field above, so one that is absent wasn't in the file or the library.
         const val CURRENT_VERSION = 2

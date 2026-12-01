@@ -1,6 +1,8 @@
 package id.homebase.core.feed
 
+import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.files.DataSource
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
@@ -21,13 +23,17 @@ import id.homebase.core.feed.services.ReactAccess
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.parseQueryString
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 
 // A followed post is a copy on our feed drive; its reactions belong on the author's original.
@@ -54,10 +60,24 @@ class PostReactionFeedReferenceToggleTest {
     }
 
     private val requested = mutableListOf<String>()
+    private val fileSystems = mutableListOf<String?>()
 
     private fun service(body: String = "") = PostReactionService(
         reactionProvider = DriveFileGroupReactionProvider(
-            HttpClient(MockEngine { requested += it.url.encodedPath; respond(body, HttpStatusCode.OK) }),
+            HttpClient(MockEngine {
+                requested += it.url.encodedPath
+                // The server replaces a GET's query with the decrypted ss parameter.
+                val query = if (it.method == HttpMethod.Get) {
+                    it.url.parameters["ss"]?.let { ss ->
+                        val secret = env.credentialsManager.requireActiveCredentials().sharedSecret.unsafeBytes
+                        parseQueryString(CryptoHelper.decryptContentAsString(ss, secret))
+                    }
+                } else {
+                    it.url.parameters
+                }
+                fileSystems += query?.get("xfst")
+                respond(body, HttpStatusCode.OK)
+            }),
             env.credentialsManager,
         ),
         optimisticWriter = env.optimisticWriter,
@@ -253,6 +273,58 @@ class PostReactionFeedReferenceToggleTest {
 
         assertEquals(0L, env.outboxCount())
     }
+
+    // Our own post's comments live in our drive's Comment file system; one written elsewhere has no local row.
+    @Test
+    fun toggleReaction_onACommentOfOurOwnPost_isSetOnOurDrivesCommentFileSystem() = runFeedTest {
+        val post = ownPost()
+        val comment = ownPostComment(post)
+
+        service(body = noneHeld).toggleReaction(post, comment, "❤️")
+        advanceUntilIdle()
+
+        val request = drainAllRows().single().decodeSetReactions()
+        assertNull(request.peer)
+        assertEquals(comment.driveId, request.driveId)
+        assertEquals(comment.fileId, request.fileId)
+        assertEquals(FileSystemType.Comment, request.fileSystemType)
+        assertEquals(emptyList(), request.recipients)
+        assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.add)
+        assertEquals(
+            listOf("/api/v2/drives/${comment.driveId}/files/${comment.fileId}/group-reactions/by-identity"),
+            requested,
+        )
+        assertEquals(listOf<String?>("Comment"), fileSystems)
+    }
+
+    // Until its upload lands, our new comment's fileId is a client id the server has never seen.
+    @Test
+    fun toggleReaction_onOurCommentNotYetUploaded_isRefused() = runFeedTest {
+        val post = ownPost()
+        val comment = ownPostComment(post).copy(globalTransitId = null)
+
+        assertFailsWith<IllegalStateException> { service(body = noneHeld).toggleReaction(post, comment, "❤️") }
+        advanceUntilIdle()
+
+        assertEquals(emptyList(), drainAllRows())
+    }
+
+    @Test
+    fun resolveOwnReactions_onACommentOfOurOwnPost_readsOurDrivesCommentFileSystem() = runFeedTest {
+        val post = ownPost()
+        val comment = ownPostComment(post)
+        val service = service(body = heartHeld)
+
+        service.resolveOwnReactions(post, comment)
+
+        assertEquals(listOf("❤️"), service.commentOwnReactions.value[comment.id])
+        assertEquals(listOf<String?>("Comment"), fileSystems)
+    }
+
+    private fun ownPost() = feedReferencePost().copy(driveId = FeedProtocol.PublicChannelDriveAlias)
+
+    private fun ownPostComment(post: FeedPostItem) =
+        peerComment(post).copy(driveOwnerOdinId = null, inCommentFileSystem = true)
 
     private fun Outbox.decodeSetReactions(): SetReactionsOutboxRequest {
         assertEquals(DriveOutboxUploader.SetReactions, uploadType)
