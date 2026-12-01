@@ -2,7 +2,7 @@ package id.homebase.chat.widget
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GifBox
@@ -57,7 +57,7 @@ internal fun GifPasteSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .heightIn(max = 200.dp)
+                    .height(200.dp)
                     .padding(vertical = 16.dp),
             )
             StickerOptionRow(

@@ -6,11 +6,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import id.homebase.resources.MR
+import id.homebase.resources.filesync_share_other
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.getString
 import kotlin.test.Test
 import kotlin.uuid.Uuid
-
-// filesync_share_other's English text: the last choice a phone gets.
-private const val LAST_CHOICE = "Other apps"
 
 @OptIn(ExperimentalTestApi::class)
 class FilesyncShareChooserTest {
@@ -22,6 +23,7 @@ class FilesyncShareChooserTest {
         setContent {
             MaterialTheme { FilesyncShareSheet(FilesyncShareChoice(listOf(file), FilesyncShareTarget.entries), onShare = {}, onDismiss = {}) }
         }
-        onNodeWithText(LAST_CHOICE).performScrollTo().assertIsDisplayed()
+        // Other apps is the last choice, and only phones get it.
+        onNodeWithText(runBlocking { getString(MR.string.filesync_share_other) }).performScrollTo().assertIsDisplayed()
     }
 }
