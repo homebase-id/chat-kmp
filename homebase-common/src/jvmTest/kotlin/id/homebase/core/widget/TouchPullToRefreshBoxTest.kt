@@ -41,19 +41,23 @@ class TouchPullToRefreshBoxTest {
     private lateinit var pull: PullToRefreshState
     private lateinit var list: LazyListState
     private var flingLeftoverAtTheTop = 0f
+    private var userLeftoverAtTheTop = 0f
     private val parent = object : NestedScrollConnection {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (source == NestedScrollSource.SideEffect && available.y > 0f) flingLeftoverAtTheTop += available.y
+            if (available.y > 0f) {
+                if (source == NestedScrollSource.SideEffect) flingLeftoverAtTheTop += available.y
+                else userLeftoverAtTheTop += available.y
+            }
             return Offset.Zero
         }
     }
 
-    private fun ComposeUiTest.setList(firstItem: Int) {
+    private fun ComposeUiTest.setList(firstItem: Int, isRefreshing: Boolean = false) {
         setContent {
             pull = rememberPullToRefreshState()
             list = rememberLazyListState(initialFirstVisibleItemIndex = firstItem)
             TouchPullToRefreshBox(
-                isRefreshing = false,
+                isRefreshing = isRefreshing,
                 onRefresh = { refreshes++ },
                 state = pull,
                 modifier = Modifier.size(300.dp, 400.dp).nestedScroll(parent),
@@ -79,6 +83,15 @@ class TouchPullToRefreshBoxTest {
         setList(firstItem = 1)
         onNodeWithTag("list").performMouseInput { scroll(-20f) }
         assertSettledAtTheTopWithoutAPull()
+    }
+
+    @Test
+    fun whileRefreshingAWheelLeftoverReachesTheParents() = runComposeUiTest {
+        setList(firstItem = 1, isRefreshing = true)
+        onNodeWithTag("list").performMouseInput { scroll(-20f) }
+        mainClock.advanceTimeBy(5_000)
+        waitForIdle()
+        assertTrue(userLeftoverAtTheTop > 0f)
     }
 
     @Test

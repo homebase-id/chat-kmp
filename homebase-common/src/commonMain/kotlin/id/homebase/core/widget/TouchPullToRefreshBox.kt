@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -41,26 +42,19 @@ fun TouchPullToRefreshBox(
         modifier
             .pointerInput(guard) {
                 awaitPointerEventScope {
-                    var pressedAt = Offset.Zero
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.first()
                         when (event.type) {
                             PointerEventType.PanStart -> guard.pullAllowed = true
                             PointerEventType.Scroll -> guard.pullAllowed = false
-                            PointerEventType.Press -> {
+                            PointerEventType.Press ->
                                 guard.pullAllowed = event.changes.any { it.pressed && it.type != PointerType.Mouse }
-                                pressedAt = change.position
-                            }
-                            // A tap sends no fling, so it has to end the pull window itself.
-                            PointerEventType.Release ->
-                                if ((change.position - pressedAt).getDistance() < viewConfiguration.touchSlop) {
-                                    guard.pullAllowed = false
-                                }
                         }
                     }
                 }
             }
+            // Key scrolling never flings; a touch gesture that didn't fling either would otherwise leave the window open.
+            .onPreviewKeyEvent { guard.pullAllowed = false; false }
             .pullToRefresh(isRefreshing = isRefreshing, state = state, onRefresh = onRefresh)
             // Inside pullToRefresh, so it sees the list's leftover scroll first.
             .nestedScroll(guard),
