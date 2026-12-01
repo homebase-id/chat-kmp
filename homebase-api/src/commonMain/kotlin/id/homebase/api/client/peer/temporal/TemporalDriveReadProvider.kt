@@ -37,7 +37,6 @@ import kotlin.uuid.Uuid
  * - `POST query-batch`                             → [QueryBatchResponse]
  * - `GET  files/{fileId}/header`                   → [HomebaseFile] (null outside the window / missing)
  * - `GET  files/{fileId}/payload/{payloadKey}`     → payload bytes (null outside the window / missing)
- * - `GET  files/{fileId}/payload/{payloadKey}/thumb/{w}/{h}` → thumbnail bytes
  */
 class TemporalDriveReadProvider(
     httpClient: HttpClient,
@@ -169,45 +168,6 @@ class TemporalDriveReadProvider(
         val decrypted = driveFileProvider.decryptBytes(response.headers, response.bytes)
         Logger.i(tag = TAG) {
             "temporalGetPayload: OK file=$fileId key=$payloadKey → ${decrypted.size} bytes (${response.contentType})"
-        }
-        return BytesResponse(bytes = decrypted, contentType = response.contentType)
-    }
-
-    /**
-     * Fetch (and decrypt) a payload thumbnail through the temporal API. Same wire shape as
-     * [temporalGetPayload]. Returns null when the file/thumbnail is outside the window or missing.
-     */
-    suspend fun temporalGetThumbnail(
-        peer: OdinId,
-        driveId: Uuid,
-        fileId: Uuid,
-        payloadKey: String,
-        width: Int,
-        height: Int,
-    ): BytesResponse? {
-        require(payloadKey.isNotBlank()) { "payloadKey must be defined" }
-        require(width > 0 && height > 0) { "width/height must be positive" }
-        val creds = requireCreds()
-        val url = apiUrl(
-            creds.domain,
-            "/peer/$peer/drives/$driveId/temporal/files/$fileId/payload/$payloadKey/thumb/$width/$height",
-        )
-        Logger.i(tag = TAG) {
-            "temporalGetThumbnail: GET peer=${peer.domainName} drive=$driveId file=$fileId key=$payloadKey ${width}x$height"
-        }
-
-        val response = requestBytes {
-            httpClient.get(url) { bearerAuth(creds.accessToken) }
-        }
-        if (response.status == 404) {
-            Logger.i(tag = TAG) { "temporalGetThumbnail: 404 (outside window / missing) file=$fileId key=$payloadKey" }
-            return null
-        }
-        throwForFailure(response)
-
-        val decrypted = driveFileProvider.decryptBytes(response.headers, response.bytes)
-        Logger.i(tag = TAG) {
-            "temporalGetThumbnail: OK file=$fileId key=$payloadKey → ${decrypted.size} bytes (${response.contentType})"
         }
         return BytesResponse(bytes = decrypted, contentType = response.contentType)
     }
