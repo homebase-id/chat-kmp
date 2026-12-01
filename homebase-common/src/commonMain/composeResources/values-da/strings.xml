@@ -1561,6 +1561,8 @@
     <string name="location_history_map_disclosure">Kortfliser hentes fra OpenStreetMap — det viste område bliver synligt for deres servere.</string>
     <string name="location_history_previous_day">Forrige dag</string>
     <string name="location_history_next_day">Næste dag</string>
+    <string name="media_carousel_previous">Forrige element</string>
+    <string name="media_carousel_next">Næste element</string>
     <string name="location_history_pick_date">Vælg en dato</string>
     <string name="location_history_delete_day">Slet historik for denne dag</string>
     <string name="location_history_delete_title">Slet denne dag?</string>

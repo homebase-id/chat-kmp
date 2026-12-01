@@ -3,6 +3,9 @@ package id.homebase.core.ui.screens.moments.widget
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,11 +17,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -27,12 +36,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.client.payload.PeerFileRef
+import id.homebase.core.util.supportsHoverActions
+import id.homebase.resources.MR
+import id.homebase.resources.media_carousel_next
+import id.homebase.resources.media_carousel_previous
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 import kotlin.uuid.Uuid
 
 private val DotSize = 6.dp
@@ -100,6 +116,8 @@ fun MomentMediaCarousel(
     // Force the whole video frame to show (fit) instead of crop-to-fill —
     // set while the host card is shrunk for the comments sheet.
     fitToContent: Boolean = false,
+    // Off in the feed: inline zoom there would also grab the desktop mouse wheel from the list.
+    enableZoom: Boolean = true,
     peer: PeerFileRef?,
 ) {
     if (payloads.isEmpty()) return
@@ -162,9 +180,12 @@ fun MomentMediaCarousel(
     // height — fill it instead of re-imposing the standardised carousel aspect,
     // which would otherwise keep the carousel at its full width/aspect height
     // and ignore the band (the single-image and video paths already honor this).
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val scope = rememberCoroutineScope()
     Box(
-        modifier = if (fitToContent) modifier.fillMaxSize()
-        else modifier.fillMaxWidth().aspectRatio(aspect),
+        modifier = (if (fitToContent) modifier.fillMaxSize() else modifier.fillMaxWidth().aspectRatio(aspect))
+            .hoverable(hoverSource),
     ) {
         HorizontalPager(
             state = pagerState,
@@ -246,7 +267,7 @@ fun MomentMediaCarousel(
                     peer = peer,
                     // Inline pinch-zoom; while shrunk for comments the box is a
                     // short band, so keep the lightweight fit render there.
-                    enableZoom = !fitToContent,
+                    enableZoom = enableZoom && !fitToContent,
                     // Only the centred page may gate the pager — a neighbour
                     // (kept composed by beyondViewportPageCount) can't be
                     // pinched, but ignore its reports defensively.
@@ -255,6 +276,25 @@ fun MomentMediaCarousel(
                             zoomedPageActive = zoomed
                         }
                     },
+                )
+            }
+        }
+
+        if (hovered && supportsHoverActions()) {
+            if (pagerState.currentPage > 0) {
+                PageArrow(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = stringResource(MR.string.media_carousel_previous),
+                    modifier = Modifier.align(Alignment.CenterStart),
+                    onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
+                )
+            }
+            if (pagerState.currentPage < payloads.lastIndex) {
+                PageArrow(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = stringResource(MR.string.media_carousel_next),
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
                 )
             }
         }
@@ -286,5 +326,17 @@ fun MomentMediaCarousel(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PageArrow(
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    FilledTonalIconButton(onClick = onClick, modifier = modifier.padding(horizontal = 8.dp)) {
+        Icon(imageVector = icon, contentDescription = contentDescription)
     }
 }
