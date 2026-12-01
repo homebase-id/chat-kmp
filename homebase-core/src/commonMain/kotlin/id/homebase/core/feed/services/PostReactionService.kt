@@ -43,7 +43,7 @@ class PostReactionService(
     private val feedDrive = feedLabeledDrive.drive.alias
 
 
-    // [reacted] is the state the caller now shows: a followed post is set to it, as there's no toggle over peer.
+    // A followed post is set to [reacted], the state the caller now shows: there is no toggle over peer.
     suspend fun toggleReaction(post: FeedPostItem, emoji: String, reacted: Boolean): ToggleReactionResult {
         if (post.driveId == feedDrive) return setFollowedPostReaction(post, emoji, reacted)
         return toggleInternal(
@@ -88,8 +88,7 @@ class PostReactionService(
             emoji = emoji,
         )
 
-    // Throws on a refused enqueue so the caller can undo the optimistic UI flip it made before calling; the
-    // local row is untouched by then.
+    // Throws on a refused enqueue so the caller can undo its optimistic flip; the local row is untouched by then.
     private suspend fun toggleInternal(
         driveId: Uuid,
         targetUniqueId: Uuid,
@@ -245,11 +244,14 @@ class PostOwnReactionResolver(private val reactions: PostReactionService) {
 
     // [post] must be the RAW timeline item, not one already overlaid by [withOwnReactions] — the pinned
     // snapshot has to match what [needsResolve] compares against or the next emission undoes the flip.
-    fun applyLocalToggle(post: FeedPostItem, emoji: String) {
+    /** Returns whether [emoji] is now shown as ours. */
+    fun applyLocalToggle(post: FeedPostItem, emoji: String): Boolean {
         val current = _ownReactions.value[post.fileId].orEmpty()
-        val next = if (emoji in current) current - emoji else current + emoji
+        val reacted = emoji !in current
+        val next = if (reacted) current + emoji else current - emoji
         resolvedFrom[post.fileId] = post.reactionPreview
         _ownReactions.update { it + (post.fileId to next) }
+        return reacted
     }
 
     private fun needsResolve(post: FeedPostItem): Boolean =

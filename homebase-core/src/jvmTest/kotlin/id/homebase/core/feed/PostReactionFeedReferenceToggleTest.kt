@@ -28,8 +28,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
-// A followed identity's post lands on the feed drive as a copy with no uniqueId; its reactions belong on the
-// author's original.
+// A followed post is a copy on our feed drive; its reactions belong on the author's original.
 class PostReactionFeedReferenceToggleTest {
 
     private val feedDrive = feedLabeledDrive.drive.alias
@@ -62,8 +61,7 @@ class PostReactionFeedReferenceToggleTest {
         credentialsManager = env.credentialsManager,
     )
 
-    // Group-reaction recipients get the file named by OUR drive alias — the author's feed drive, where their
-    // post isn't — so the reaction must name the author's channel drive and the post's globalTransitId itself.
+    // A group-reaction recipient looks the post up on OUR drive alias, its own feed drive, where the post isn't.
     @Test
     fun toggleReaction_isSentToTheAuthorsChannelDrive_notAsAGroupReactionRecipient() = runFeedTest {
         val post = feedReferencePost()

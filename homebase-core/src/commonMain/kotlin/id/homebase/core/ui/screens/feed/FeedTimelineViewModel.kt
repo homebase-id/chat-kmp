@@ -231,8 +231,7 @@ class FeedTimelineViewModel(
     // light the like button up.
     fun onToggleReaction(post: FeedPostItem, emoji: String) {
         val raw = rawPosts.firstOrNull { it.id == post.id } ?: post
-        ownReactionResolver.applyLocalToggle(raw, emoji)
-        val reacted = emoji in ownReactionResolver.ownReactions.value[raw.fileId].orEmpty()
+        val reacted = ownReactionResolver.applyLocalToggle(raw, emoji)
         viewModelScope.launch {
             try {
                 reactionService.toggleReaction(raw, emoji, reacted)
