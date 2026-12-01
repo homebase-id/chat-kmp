@@ -13,6 +13,7 @@ import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
 import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.files.SecurityGroupType
+import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.client.drives.upload.UploadFileRequest
@@ -72,7 +73,7 @@ class PostCommentsServiceTest {
         if (::env.isInitialized) runCatching { env.close() }
     }
 
-    private fun service() = PostCommentsService(
+    private fun service(driveQueryProvider: DriveQueryProvider = env.driveQueryProvider) = PostCommentsService(
         databaseManager = env.databaseManager,
         credentialsManager = env.credentialsManager,
         eventBus = env.eventBus,
@@ -80,7 +81,7 @@ class PostCommentsServiceTest {
         uploadService = env.uploadService,
         optimisticWriter = env.optimisticWriter,
         fileOps = env.fileOps,
-        driveQueryProvider = env.driveQueryProvider,
+        driveQueryProvider = driveQueryProvider,
         scope = env.scope,
         userPreferences = env.userPreferences,
         diskCache = env.peerCommentsDisk,
@@ -395,14 +396,14 @@ class PostCommentsServiceTest {
 
     private val channelTarget = TargetDrive(channelDrive, FeedProtocol.ChannelDriveType)
 
-    // Our own comment's placeholder carries the original's gtid, but the peer thread reads replies by uniqueId.
     @Test
-    fun reply_onAFollowedPost_referencesThePost_evenWhenOurParentCommentHasAGlobalTransitId() = runFeedTest {
+    fun reply_onAFollowedPost_toOurOwnComment_referencesTheParentsGlobalTransitIdLikeTheWeb() = runFeedTest {
         val gtid = Uuid.random()
         seedFollowedPost(gtid, OdinId("author.example.com"))
         val parentId = Uuid.random()
         seedComment(parentId, groupId = gtid, body = "ours")
         val identityId = env.credentialsManager.requireActiveCredentials().getIdentityId()
+        val parentGtid = Uuid.random()
         val parent = env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, channelDrive, parentId)!!
         MainIndexMetaHelpers.HomebaseFileProcessor(env.databaseManager).baseUpsertEntryZapZap(
             identityId = identityId,
@@ -410,7 +411,7 @@ class PostCommentsServiceTest {
             fileHeaders = listOf(
                 parent.copy(
                     fileMetadata = parent.fileMetadata.copy(
-                        globalTransitId = Uuid.random(),
+                        globalTransitId = parentGtid,
                         updated = parent.fileMetadata.updated.addMilliseconds(1),
                     ),
                 ),
@@ -423,7 +424,32 @@ class PostCommentsServiceTest {
         service().postComment(postId = gtid, body = "a reply", replyToCommentId = parentId, commentUniqueId = replyId)
         advanceUntilIdle()
 
-        assertEquals(gtid, readRequest(channelDrive, replyId).metadata.referencedFile?.globalTransitId)
+        assertEquals(parentGtid, readRequest(channelDrive, replyId).metadata.referencedFile?.globalTransitId)
+    }
+
+    @Test
+    fun reply_onAFollowedPost_toACommentWrittenOnTheWeb_referencesThatCommentsGlobalTransitId() = runFeedTest {
+        val author = OdinId("author.example.com")
+        val gtid = Uuid.random()
+        seedFollowedPost(gtid, author)
+        advanceUntilIdle()
+        val parentId = Uuid.random()
+        val parentGtid = Uuid.random()
+        val host = peerCommentHost(
+            env.credentialsManager, author,
+            listOf(PeerComment(parentId, groupId = gtid, body = "theirs", globalTransitId = parentGtid)),
+        )
+        val service = service(host)
+        val followed = ownPost(gtid).copy(senderOdinId = author, originalAuthor = author, globalTransitId = gtid)
+        val comments = service.commentsFor(followed)
+        advanceUntilIdle()
+        awaitLoaded(comments)
+
+        val replyId = Uuid.random()
+        service.postComment(postId = gtid, body = "a reply", replyToCommentId = parentId, commentUniqueId = replyId)
+        advanceUntilIdle()
+
+        assertEquals(parentGtid, readRequest(channelDrive, replyId).metadata.referencedFile?.globalTransitId)
     }
 
     @Test
