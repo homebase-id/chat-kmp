@@ -8,8 +8,9 @@ actual fun LocalVideoPlayerSurface(
     filePath: String,
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
+    playback: VideoPlayback?,
 ) {
-    DesktopVideoPlayer(videoPath = filePath, modifier = modifier, onFirstFrameRendered = onFirstFrameRendered ?: {})
+    DesktopVideoPlayer(videoPath = filePath, modifier = modifier, onFirstFrameRendered = onFirstFrameRendered ?: {}, playback = playback)
 }
 
 @Composable

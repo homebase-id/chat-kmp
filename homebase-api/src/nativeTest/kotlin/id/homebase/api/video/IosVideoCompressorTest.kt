@@ -10,6 +10,7 @@ import platform.CoreFoundation.CFRetain
 import platform.AVFoundation.tracksWithMediaType
 import platform.AVFoundation.AVAssetTrack
 import id.homebase.api.image.ns
+import id.homebase.api.file.fileUrl
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.file.scratchDir
