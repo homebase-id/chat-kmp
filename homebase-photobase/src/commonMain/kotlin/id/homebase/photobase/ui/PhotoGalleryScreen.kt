@@ -115,6 +115,7 @@ import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.media.pagerArrowKeys
 import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 import id.homebase.core.util.formatMomentDate
+import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.NameDialog

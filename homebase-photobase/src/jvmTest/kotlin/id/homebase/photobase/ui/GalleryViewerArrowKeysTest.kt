@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -40,7 +41,6 @@ import id.homebase.api.video.VideoPreloadService
 import id.homebase.api.video.VideoPreloader
 import id.homebase.api.video.videoAccess
 import id.homebase.chat.services.LocalAttachmentContextStore
-import androidx.compose.runtime.remember
 import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.photobase.gallery.GalleryLayout

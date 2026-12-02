@@ -81,14 +81,13 @@ class AdaptiveSheetScope internal constructor(
 @Stable
 class AdaptiveSheetEdge {
     internal var sheetState: SheetState? by mutableStateOf(null)
-    internal var shownAsDialog: Boolean by mutableStateOf(false)
+    var isDialog: Boolean by mutableStateOf(false)
+        internal set
 
     /** True from the sheet's first composition until it leaves, on either branch. */
-    val isPresent: Boolean get() = sheetState != null || shownAsDialog
+    val isPresent: Boolean get() = sheetState != null || isDialog
 
-    val isDialog: Boolean get() = shownAsDialog
-
-    /** The compact sheet's top edge in window pixels, read live as it slides or is dragged; null on the wide branch or with no sheet. */
+    /** The compact sheet's top, in window pixels. */
     val top: Float? get() = sheetState?.takeIf { it.hasExpandedState }?.requireOffset()
 }
 
@@ -145,8 +144,8 @@ fun AdaptiveSheet(
         }
         if (edge != null) {
             DisposableEffect(edge) {
-                edge.shownAsDialog = true
-                onDispose { edge.shownAsDialog = false }
+                edge.isDialog = true
+                onDispose { edge.isDialog = false }
             }
         }
         LaunchedEffect(pendingThen.value) {
