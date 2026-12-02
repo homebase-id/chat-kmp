@@ -4,10 +4,8 @@ import dev.onvoid.webrtc.media.video.CustomVideoSource
 import id.homebase.api.client.calling.CallIceServer
 import dev.onvoid.webrtc.RTCBundlePolicy
 import dev.onvoid.webrtc.RTCRtcpMuxPolicy
-import dev.onvoid.webrtc.media.MediaDevices
 import dev.onvoid.webrtc.media.audio.AudioDevice
 import dev.onvoid.webrtc.media.audio.HeadlessAudioDeviceModule
-import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -205,33 +203,30 @@ class WebRtcJavaCallEngineTest {
     fun aSuppliedAudioModuleWithoutVideoNeverAsksTheHostForDevices() = nativeTest {
         val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), renderVideo = false)
         assertEquals(emptyList(), engine.mediaDevices.devices.value)
-        assertFalse(engine.listenerRegistered.get())
+        assertFalse(engine.followsDeviceChanges)
         engine.closeBlocking()
     }
 
     @Test
     fun aSuppliedCameraAndAudioModuleRegisterNoHotPlugListener() = nativeTest {
         val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), cameraSource = { CustomVideoSource() })
-        assertFalse(engine.listenerRegistered.get())
+        assertFalse(engine.followsDeviceChanges)
         engine.closeBlocking()
     }
 
+    // Two engines share the one native attach, and closing either touches no native code: nothing is ever detached.
     @Test
-    fun aDeviceListenerTeardownThatNeverReturnsDoesNotBlockClose() = nativeTest {
-        val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule())
-        val registered = engine.listenerRegistered.get()
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        engine.unregisterDeviceListener = { entered.countDown(); release.await(); MediaDevices.removeDeviceChangeListener(it) }
-        try {
-            val start = System.nanoTime()
-            runWithin(10_000) { engine.closeBlocking() }
-            val tookMs = (System.nanoTime() - start) / 1_000_000
-            assertTrue(tookMs < 3_000, "close took $tookMs ms")
-            if (registered) assertTrue(entered.count == 0L, "close never reached the listener teardown")
-        } finally {
-            release.countDown()
-        }
+    fun enginesFollowOneProcessWideHotPlugListenerAndCloseWithoutDetaching() = nativeTest {
+        var attaches = 0
+        val fanOut = DeviceChangeFanOut { attaches++ }
+        val first = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), deviceChangeFanOut = fanOut)
+        val second = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), deviceChangeFanOut = fanOut)
+        assertEquals(1, attaches)
+        assertEquals(2, fanOut.followerCount)
+        runWithin(3_000) { first.closeBlocking() }
+        assertEquals(1, fanOut.followerCount)
+        runWithin(3_000) { second.closeBlocking() }
+        assertEquals(0, fanOut.followerCount)
     }
 
     @Test
