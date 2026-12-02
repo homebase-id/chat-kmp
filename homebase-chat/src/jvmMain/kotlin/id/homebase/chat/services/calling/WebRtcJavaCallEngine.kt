@@ -79,7 +79,7 @@ internal object HostAudioDevices : AudioDeviceList {
 /**
  * Desktop engine over webrtc-java. A supplied [audioDevice] (e.g. a headless module) defaults to no [audioDevices],
  * since asking the host for them can block forever without sound hardware; with [renderVideo] false as well, no
- * hot-plug listener is registered. [cameraSource] replaces the camera as the video source.
+ * hot-plug listener is registered, nor with a [cameraSource], which replaces the camera as the video source.
  */
 class WebRtcJavaCallEngine(
     iceServers: List<CallIceServer>,
@@ -212,7 +212,7 @@ class WebRtcJavaCallEngine(
     init {
         timed("devices") { devices.refresh() }
         // Hot-plug needs the platform device monitor (PulseAudio on Linux, which webrtc-java reports as java.lang.Error); without it the call still runs on the devices enumerated above.
-        if (!closed && (hostDevices != null || renderVideo)) {
+        if (!closed && (hostDevices != null || renderVideo && cameraSource == null)) {
             timed("hot-plug") { runCatching { MediaDevices.addDeviceChangeListener(deviceListener) } }
                 .onSuccess { listenerRegistered.set(true) }
                 .onFailure { Logger.w(it, "WebRtcJava") { "device hot-plug unavailable, the pickers will not follow device changes" } }
@@ -454,7 +454,8 @@ class WebRtcJavaCallEngine(
             videoTrack = track
             _local.value = handle
             if (videoSource != null) watchForSilentCamera(cameraTried)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Native capture throws java.lang.Error (not Exception) when a camera won't start, e.g. one another app holds.
             Logger.w(e, "WebRtcJava") { "camera unavailable, continuing audio-only" }
         }
     }
@@ -470,7 +471,12 @@ class WebRtcJavaCallEngine(
         val source = VideoDeviceSource().apply {
             setVideoCaptureDevice(device)
             captureCapability(device)?.let { setVideoCaptureCapability(it) }
-            start()
+        }
+        try {
+            source.start()
+        } catch (e: Throwable) {
+            runCatching { source.dispose() }
+            throw e
         }
         videoSource = source
         cameraTried = listOf(device.descriptor)

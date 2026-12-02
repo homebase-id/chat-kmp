@@ -1,5 +1,6 @@
 package id.homebase.chat.services.calling
 
+import dev.onvoid.webrtc.media.video.CustomVideoSource
 import id.homebase.api.client.calling.CallIceServer
 import dev.onvoid.webrtc.RTCBundlePolicy
 import dev.onvoid.webrtc.RTCRtcpMuxPolicy
@@ -204,6 +205,14 @@ class WebRtcJavaCallEngineTest {
     fun aSuppliedAudioModuleWithoutVideoNeverAsksTheHostForDevices() = nativeTest {
         val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), renderVideo = false)
         assertEquals(emptyList(), engine.mediaDevices.devices.value)
+        assertFalse(engine.listenerRegistered.get())
+        engine.closeBlocking()
+    }
+
+    // With its camera and audio supplied, an engine has no host device to follow, and leaves webrtc-java's device monitor alone.
+    @Test
+    fun aSuppliedCameraAndAudioModuleRegisterNoHotPlugListener() = nativeTest {
+        val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), cameraSource = { CustomVideoSource() })
         assertFalse(engine.listenerRegistered.get())
         engine.closeBlocking()
     }

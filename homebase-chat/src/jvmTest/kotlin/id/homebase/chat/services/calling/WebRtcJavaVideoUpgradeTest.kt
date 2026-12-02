@@ -1,10 +1,5 @@
 package id.homebase.chat.services.calling
 
-import dev.onvoid.webrtc.media.audio.HeadlessAudioDeviceModule
-import dev.onvoid.webrtc.media.video.CustomVideoSource
-import dev.onvoid.webrtc.media.video.NativeI420Buffer
-import dev.onvoid.webrtc.media.video.VideoFrame
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -24,30 +19,6 @@ class WebRtcJavaVideoUpgradeTest {
     private val frodo = "frodo.baggins.demo.rocks"
     private val sam = "samwise.gamgee.demo.rocks"
 
-    private class Cameras : AutoCloseable {
-        val opened = CopyOnWriteArrayList<CustomVideoSource>()
-        @Volatile private var running = true
-        private val pump = Thread({
-            while (running) {
-                for (source in opened) {
-                    val frame = VideoFrame(NativeI420Buffer.allocate(320, 240), System.nanoTime())
-                    runCatching { source.pushFrame(frame) }
-                    frame.release()
-                }
-                Thread.sleep(33)
-            }
-        }, "test-cameras").apply { isDaemon = true; start() }
-
-        fun factory() = CallEngineFactory { stun ->
-            WebRtcJavaCallEngine(stun, HeadlessAudioDeviceModule(), cameraSource = { CustomVideoSource().also { opened += it } })
-        }
-
-        override fun close() {
-            running = false
-            pump.join(1_000)
-        }
-    }
-
     private suspend fun CallController.receivesFrames() = withTimeout(15_000) {
         state.first { it.media.remoteVideo }
         val remote = videos.value.remote as JvmVideoHandle
@@ -57,7 +28,7 @@ class WebRtcJavaVideoUpgradeTest {
     @Test
     fun eitherSideOfAVoiceCallTurnsItsCameraOnWithoutRenegotiating() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val cameras = Cameras()
+        val cameras = SyntheticCameras()
         try {
             val net = LoopbackSignaling()
             val caller = CallController(frodo, net.endpoint(frodo), cameras.factory(), scope)

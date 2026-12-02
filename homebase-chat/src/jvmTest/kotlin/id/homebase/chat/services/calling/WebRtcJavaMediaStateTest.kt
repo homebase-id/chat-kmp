@@ -1,8 +1,9 @@
 package id.homebase.chat.services.calling
 
 import dev.onvoid.webrtc.media.audio.HeadlessAudioDeviceModule
-import kotlin.test.assertEquals
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,15 +18,12 @@ class WebRtcJavaMediaStateTest {
     private val frodo = "frodo.baggins.demo.rocks"
     private val sam = "samwise.gamgee.demo.rocks"
 
-    private fun headless() = CallEngineFactory { stun -> WebRtcJavaCallEngine(stun, HeadlessAudioDeviceModule()) }
-
-    @Test
-    fun cameraOffAndMuteOnOneSideReachTheOther() = runBlocking {
+    private fun call(factory: CallEngineFactory, block: suspend (caller: CallController, callee: CallController) -> Unit) = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val net = LoopbackSignaling()
-            val caller = CallController(frodo, net.endpoint(frodo), headless(), scope)
-            val callee = CallController(sam, net.endpoint(sam), headless(), scope)
+            val caller = CallController(frodo, net.endpoint(frodo), factory, scope)
+            val callee = CallController(sam, net.endpoint(sam), factory, scope)
             caller.startCall(sam, video = true)
             withTimeout(15_000) { callee.state.first { it.phase == CallPhase.Incoming && it.pendingOfferSdp != null } }
             callee.accept()
@@ -33,11 +31,20 @@ class WebRtcJavaMediaStateTest {
                 caller.state.first { it.phase == CallPhase.Connected }
                 callee.state.first { it.phase == CallPhase.Connected }
             }
+            block(caller, callee)
+            caller.hangup()
+            caller.close()
+            callee.close()
+        } finally {
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun cameraOffAndMuteOnOneSideReachTheOther() = SyntheticCameras().use { cameras ->
+        call(cameras.factory()) { caller, callee ->
             caller.setMuted(true)
             withTimeout(5_000) { callee.state.first { it.media.remoteMuted } }
-
-            // Without a usable camera on this host there is no video track to turn off.
-            if (caller.videos.value.local == null) return@runBlocking
             withTimeout(5_000) { callee.state.first { it.media.remoteVideo } }
 
             caller.setVideo(false)
@@ -46,12 +53,21 @@ class WebRtcJavaMediaStateTest {
             caller.setVideo(true)
             withTimeout(5_000) { callee.state.first { it.media.remoteVideo } }
             assertEquals(CallPhase.Connected, callee.state.value.phase)
+        }
+    }
 
-            caller.hangup()
-            caller.close()
-            callee.close()
-        } finally {
-            scope.coroutineContext[Job]!!.cancelAndJoin()
+    // The native capturer throws java.lang.Error, not an Exception, when a camera won't start (another app holds it).
+    @Test
+    fun aCameraThatWontStartLeavesTheCallAudioOnly() {
+        val refusing = CallEngineFactory { stun ->
+            WebRtcJavaCallEngine(stun, HeadlessAudioDeviceModule(), cameraSource = { throw Error("Unhandled Exception") })
+        }
+        call(refusing) { caller, callee ->
+            assertNull(caller.videos.value.local)
+            assertNull(callee.videos.value.local)
+            // The callee takes video as coming until the caller's media state says otherwise.
+            withTimeout(5_000) { callee.state.first { !it.media.remoteVideo } }
+            assertEquals(CallPhase.Connected, callee.state.value.phase)
         }
     }
 }
