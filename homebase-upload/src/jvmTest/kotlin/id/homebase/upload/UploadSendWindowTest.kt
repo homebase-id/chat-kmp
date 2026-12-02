@@ -38,6 +38,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
@@ -45,7 +47,7 @@ import kotlin.uuid.Uuid
 class UploadSendWindowTest {
     private val db = DatabaseManager({ JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { OdinDatabase.Schema.create(it) } })
     private val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
-    // The outbox's queries hop to a real IO thread, so it gets a real scope and the tests wait on signals.
+    // The outbox's queries hop to a real IO thread, so tests wait on signals, not on the test scheduler.
     private val outboxScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val driveId = Uuid.random()
     private val windows = mutableListOf<Window>()
@@ -64,7 +66,6 @@ class UploadSendWindowTest {
         override fun reportProgress(fraction: Float) { progress += fraction }
     }
 
-    /** Stands in for the encrypt, where a video is transcoded: records the window the transcode would report into. */
     private class Encryptor : PayloadBundleEncryptor {
         var heldWhileProcessing: BackgroundExecutionAssertion? = null
         override suspend fun stageBundle(uniqueId: Uuid, bundle: PayloadBundle?, scope: CoroutineScope) = bundle ?: EMPTY_BUNDLE
@@ -76,7 +77,6 @@ class UploadSendWindowTest {
         }
     }
 
-    /** Records whether the send's window was still open when the upload began; [finishes] false keeps it uploading. */
     private inner class Uploader(private val finishes: Boolean = true) : OutboxUploader {
         val windowOpenAtStart = CompletableDeferred<Boolean>()
         override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
@@ -120,7 +120,7 @@ class UploadSendWindowTest {
 
         val window = windows.single()
         assertEquals(UploadService.SENDING_VIDEO, window.title, "a transcode needs the continued-processing window")
-        assertTrue(encryptor.heldWhileProcessing != null, "the transcode reports into the send's window instead of opening its own")
+        assertNotNull(encryptor.heldWhileProcessing, "the transcode reports into the send's window instead of opening its own")
         assertTrue(uploader.windowOpenAtStart.within(), "queued is not sent: the upload runs inside the window")
         assertFalse(window.ended.isCompleted, "the window stays open while the upload runs")
         assertTrue(window.progress.zipWithNext().all { (a, b) -> b >= a }, "progress only moves forward: ${window.progress}")
@@ -134,20 +134,20 @@ class UploadSendWindowTest {
 
         assertTrue(uploader.windowOpenAtStart.within())
         windows.single().ended.within()
-        assertEquals(null, windows.single().title, "nothing to transcode: a plain window")
+        assertNull(windows.single().title, "nothing to transcode: a plain window")
     }
 
     @Test
-    fun bulkWorkLetsGoOfTheWindowOnceQueued() = runBlocking {
+    fun bulkWorkOpensNoSendWindow() = runBlocking {
         assertIs<UploadOutcome.Enqueued>(service(Uploader(finishes = false)).upload(spec(priority = OUTBOX_BULK_PRIORITY), this))
 
-        windows.single().ended.within() // a backup isn't anyone's send: the outbox's own window covers its drain
+        assertTrue(windows.isEmpty(), "a backup isn't anyone's send: the outbox's own window covers its drain")
     }
 
     @Test
     fun aSendQueuedOfflineLetsGoOfTheWindowOnceQueued() = runBlocking {
         assertIs<UploadOutcome.Enqueued>(service(Uploader(), online = false).upload(spec(), this))
 
-        windows.single().ended.within() // no upload is coming now; the drain on reconnect brings its own window
+        windows.single().ended.within()
     }
 }

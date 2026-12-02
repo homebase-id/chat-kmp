@@ -53,6 +53,8 @@ class UploadService(
      * yields [UploadOutcome.SourceMissing], a failed enqueue yields [UploadOutcome.Failed]).
      */
     suspend fun upload(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
+        // Bulk work isn't anyone's send, and an unkicked row has no upload coming: the outbox's own window covers their drain.
+        if (!spec.sendNow || spec.priority >= OUTBOX_BULK_PRIORITY) return prepareAndQueue(spec, scope)
         val transcodes = spec.bundle?.payloads.orEmpty().any { !it.isPreEncrypted && it.transcodes }
         val window = beginSendWindow(if (transcodes) SENDING_VIDEO else null)
         val sent = outboxSync.watchAttempt(
@@ -65,16 +67,14 @@ class UploadService(
             override fun end() = Unit
             override fun reportProgress(fraction: Float) = window.reportProgress(PREPARE_SHARE * fraction)
         }
-        val outcome = try {
-            withContext(HeldBackgroundExecution(preparing)) { prepareAndQueue(spec, scope) }
-        } catch (e: Throwable) {
-            sent.cancel()
-            throw e
+        var uploading = false
+        try {
+            return withContext(HeldBackgroundExecution(preparing)) { prepareAndQueue(spec, scope) }
+                // Queued offline, it waits for the reconnect, whose drain brings its own window.
+                .also { uploading = it is UploadOutcome.Enqueued && outboxSync.isCurrentlyOnline() }
+        } finally {
+            if (!uploading) sent.cancel()
         }
-        // Bulk work isn't anyone's send, and a row not sent now has no upload coming: the outbox's own window covers their drain.
-        val uploadsNow = spec.sendNow && outboxSync.isCurrentlyOnline() && spec.priority < OUTBOX_BULK_PRIORITY
-        if (outcome !is UploadOutcome.Enqueued || !uploadsNow) sent.cancel()
-        return outcome
     }
 
     private suspend fun prepareAndQueue(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {

@@ -19,8 +19,7 @@ import kotlin.coroutines.CoroutineContext
  * [end] must be called on every path — iOS terminates an app that lets an assertion expire,
  * which is why the iOS actual ends the task from its expiration handler.
  *
- * A send holds one window from its first step to the end of its upload, so nothing in between
- * runs uncovered; work inside it finds the window as a [HeldBackgroundExecution] and opens none.
+ * A send holds one window from its first step to the end of its upload, so nothing in between runs uncovered.
  */
 interface BackgroundExecutionAssertion {
     fun end()

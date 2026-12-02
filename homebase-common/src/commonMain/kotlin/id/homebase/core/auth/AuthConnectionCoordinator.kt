@@ -699,11 +699,8 @@ class AuthConnectionCoordinator(
                     val old = wsClient!! // PARK is only returned when a client is present
                     wsClient = null
                     old.close()
-                    // close() sets the client's terminal `closed` flag BEFORE cancelling its loop, so
-                    // its handleDisconnected() early-returns and the onDisconnected callback never
-                    // fires. Mark offline here ourselves — otherwise isOnline stays stale-true and
-                    // BackgroundSyncOrchestrator.syncIfAuthenticated() would skip the FCM→HTTP
-                    // background sync ("WS online — skipping"), silently breaking background sync.
+                    // close() never fires onDisconnected, so the connection is marked offline here: a stale
+                    // isOnline would make BackgroundSyncOrchestrator skip the FCM→HTTP background sync.
                     // The outbox stays online: closing the WS by choice says nothing about the network,
                     // and a send finishing in the background must upload then, not on the next foreground.
                     _connectionState.update { connectionStateAfterWsPark(it) }

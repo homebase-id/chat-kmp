@@ -621,10 +621,7 @@ class OutboxSync(
         sendNow,
     )
 
-    /**
-     * Calls [onEnd] once an upload attempt at ([driveId], [uniqueId]) ends, however it ended, passing on its progress
-     * (0..1) until then. It listens from the call on, so call it before the enqueue. Cancelling the job calls [onEnd] now.
-     */
+    /** Calls [onEnd] when an upload attempt at the row ends, however it ended. Call it before the enqueue: it listens from the call on. */
     public fun watchAttempt(driveId: Uuid, uniqueId: Uuid, onProgress: (Float) -> Unit, onEnd: () -> Unit): Job =
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -637,11 +634,11 @@ class OutboxSync(
                 }
                 eventBus.events.first {
                     when (it) {
-                        is BackendEvent.OutboxEvent.ItemCompleted -> it.driveId == driveId && it.uniqueId == uniqueId
-                        is BackendEvent.OutboxEvent.ItemFailed -> it.driveId == driveId && it.uniqueId == uniqueId
-                        is BackendEvent.OutboxEvent.OutboxItemDropped -> it.driveId == driveId && it.uniqueId == uniqueId
-                        else -> false
-                    }
+                        is BackendEvent.OutboxEvent.ItemCompleted -> it.driveId to it.uniqueId
+                        is BackendEvent.OutboxEvent.ItemFailed -> it.driveId to it.uniqueId
+                        is BackendEvent.OutboxEvent.OutboxItemDropped -> it.driveId to it.uniqueId
+                        else -> null
+                    } == (driveId to uniqueId)
                 }
                 progress.cancel()
             } finally {

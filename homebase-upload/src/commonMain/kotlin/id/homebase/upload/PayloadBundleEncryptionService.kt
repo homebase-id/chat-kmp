@@ -90,7 +90,7 @@ class PayloadBundleEncryptionService(
         requireSources(bundle)
         hashes?.expected?.keys?.forEach { key ->
             val payload = bundle.payloads.singleOrNull { it.key == key }
-            require(payload != null && !payload.isPreEncrypted && (payload.skipVideoProcessing || !payload.contentType.startsWith("video/"))) {
+            require(payload != null && !payload.isPreEncrypted && !payload.transcodes) {
                 "payload $key can't be checked against its hash: it's missing, already encrypted or transcoded"
             }
         }
