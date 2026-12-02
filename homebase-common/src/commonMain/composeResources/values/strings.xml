@@ -3658,7 +3658,6 @@
     <string name="photobase_info_lens_serial">Lens %1$s</string>
     <string name="photobase_info_gps_time">GPS time %1$s</string>
     <string name="photobase_info_speed">%1$s km/h</string>
-    <string name="photobase_info_edits_note">Changes are saved to your Homebase. The original file keeps the camera's time and place.</string>
     <string name="photobase_archive_title">Archive</string>
     <string name="photobase_archive_empty_state">Photos you archive leave your library and wait here.</string>
     <string name="photobase_archive_move">Archive</string>

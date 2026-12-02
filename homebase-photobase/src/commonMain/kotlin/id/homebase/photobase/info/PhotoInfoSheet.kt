@@ -110,7 +110,6 @@ import id.homebase.resources.photobase_info_dimensions
 import id.homebase.resources.photobase_info_edit_location
 import id.homebase.resources.photobase_info_edit_time
 import id.homebase.resources.photobase_info_edited_with
-import id.homebase.resources.photobase_info_edits_note
 import id.homebase.resources.photobase_info_exposure
 import id.homebase.resources.photobase_info_exposure_bias
 import id.homebase.resources.photobase_info_exposure_bias_plus
@@ -238,14 +237,6 @@ fun PhotoInfoSheet(
                 if (albums.isNotEmpty()) InfoRow(Icons.Outlined.PhotoAlbum, stringResource(MR.string.photobase_info_albums), joined(albums, MR.string.photobase_info_list))
                 if (item.archived) InfoRow(Icons.Outlined.Archive, stringResource(MR.string.photobase_info_archived), stringResource(MR.string.photobase_info_archived_body))
                 if (backedUp) BackedUpRow(item)
-                if (editable) {
-                    Text(
-                        stringResource(MR.string.photobase_info_edits_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    )
-                }
                 exif?.let { ExifDetailsSection(item.fileId, it, showGpsFix = location != null && !header.placeByHand) }
             }
             // Comments arriving after a half-open start get their field on the next open.
