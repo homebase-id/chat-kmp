@@ -189,12 +189,9 @@ fun PhotoInfoSheet(
     val canEdit = editable && uiState != null && !uiState.saving
     // Only once the EXIF is read: its zone is the clock the time is picked on, and a failed read would lose it.
     val canEditTime = canEdit && uiState?.camera is InfoPart.Read
-    // Half open, the sheet's foot and the keyboard inset it pads in both hang off screen, under the comment field.
-    // Kept as opened: a change rebuilds the sheet's state, which hides it and slides it up again.
-    val expandFully = remember { comments != null }
     // No scrim over a photo, which stays in view above the sheet; a video stays full screen under it.
     val scrimColor = if (item.payload.isVideo()) BottomSheetDefaults.ScrimColor else Color.Transparent
-    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, expandFully = expandFully, scrimColor = scrimColor, edge = edge) {
+    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, scrimColor = scrimColor, edge = edge) {
         Column {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Text(
@@ -242,8 +239,8 @@ fun PhotoInfoSheet(
                     )
                 }
             }
-            // Comments arriving after a half-open start get their field on the next open.
-            if (expandFully) comments?.field?.invoke()
+            // Half open, the field sits off screen below the fold: it's reached, and typed in, only once the sheet is pulled up.
+            comments?.field?.invoke()
         }
     }
     when (val opened = editing) {
