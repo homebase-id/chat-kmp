@@ -574,7 +574,9 @@ internal fun GalleryViewer(
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val mouse = event.changes.firstOrNull { it.type == PointerType.Mouse } ?: continue
-                        if (event.type != PointerEventType.Exit && mouse.position != lastAt) pointerMoves.tryEmit(Unit)
+                        // A click counts too: one resting on an arrow keeps it there.
+                        val active = event.type == PointerEventType.Press || event.type == PointerEventType.Release || mouse.position != lastAt
+                        if (event.type != PointerEventType.Exit && active) pointerMoves.tryEmit(Unit)
                         lastAt = mouse.position
                         // A click on the photo takes the keys back from the panel.
                         if (event.type == PointerEventType.Press && panelHasFocus.value) keys.requestFocus()
@@ -594,7 +596,8 @@ internal fun GalleryViewer(
                     animatedVisibilityScope,
                 ).onKeyEvent { event ->
                     // On the photo alone: a text field types a letter on its typed event, so its key-down would bubble.
-                    val item = (shown ?: lastShown)?.takeIf { event.isPlainKeyDown() && event.key == Key.I } ?: return@onKeyEvent false
+                    if (!event.isPlainKeyDown() || event.key != Key.I || animatedVisibilityScope.transition.isRunning) return@onKeyEvent false
+                    val item = shown ?: lastShown.takeIf { infoPanel != null } ?: return@onKeyEvent false
                     toggleInfo?.invoke(item) != null
                 }.focusRequester(keys).focusable()
                     .swipeUpForInfo(
@@ -650,7 +653,7 @@ internal fun GalleryViewer(
                     else -> Unit
                 }
             }
-            PageArrows(pagerState) { wide && arrowsShown && showUI.value }
+            PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed }
         }
         infoPanel?.let { panel ->
             AnimatedVisibility(panelOpen) {

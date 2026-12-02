@@ -591,4 +591,17 @@ class GalleryViewerArrowKeysTest {
         press(Key.I)
         assertNotNull(docked.info.value)
     }
+
+    @Test
+    fun clickingAnArrowKeepsItShownUnderTheRestingMouse() = runComposeUiTest {
+        showViewer(wide = true)
+        mainClock.autoAdvance = false
+        showArrows()
+        mainClock.advanceTimeBy(500)
+        onNodeWithContentDescription("Next item").performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(1_500)
+        onNodeWithContentDescription("Next item").performMouseInput { click(center) }
+        mainClock.advanceTimeBy(1_500)
+        onNodeWithContentDescription("Next item").assertExists()
+    }
 }
