@@ -51,8 +51,7 @@ object FfmpegCompressPlanner {
      *   swapped before any dim math. Otherwise a portrait video gets the
      *   landscape scale target, squishing the decoded frames into the wrong
      *   aspect.
-     * @param encoder ffmpeg encoder name. Defaults to `"libx264"`; iOS passes
-     *   `"h264_videotoolbox"` first and falls back to libx264 on failure
+     * @param encoder ffmpeg encoder name. Defaults to `"libx264"`
      * @param sourceVideoBitrateBps the source's video bitrate, the most the output is asked for; null if unknown
      *
      * Takes no codec/bit-depth/HDR/size input: the output format is unconditional, so

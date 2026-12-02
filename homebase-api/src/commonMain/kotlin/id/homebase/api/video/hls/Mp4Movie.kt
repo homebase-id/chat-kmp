@@ -22,7 +22,14 @@ internal class Mp4Sample(
 
 internal sealed class Mp4Track {
     /** H.264 with [nalLengthSize]-byte NAL lengths; [sps] and [pps] go before every keyframe in Annex B. */
-    class Avc(val nalLengthSize: Int, val sps: List<ByteArray>, val pps: List<ByteArray>, val colr: VideoColour? = null) : Mp4Track()
+    class Avc(
+        val nalLengthSize: Int,
+        val sps: List<ByteArray>,
+        val pps: List<ByteArray>,
+        val colr: VideoColour? = null,
+        /** An mdcv or clli box: HDR mastering metadata, whatever the colour tags say. */
+        val hdrMetadata: Boolean = false,
+    ) : Mp4Track()
 
     /** AAC: the fields of an ADTS header. */
     class Aac(val profile: Int, val sampleRateIndex: Int, val channels: Int) : Mp4Track() {
@@ -137,8 +144,11 @@ internal class Mp4Movie(
                     // VisualSampleEntry: 78 bytes before its child boxes.
                     val children = mp4Boxes(b, entry.start + 78, entry.end)
                     val avcC = children.firstOrNull { it.type == "avcC" } ?: return null
-                    val colr = children.firstOrNull { it.type == "colr" }?.let { parseColr(b, it.start, it.end) }
-                    parseAvcC(b, avcC.start, avcC.end, colr)
+                    // ICC colr boxes carry no code points; any of the others naming HDR makes it HDR.
+                    val colours = children.filter { it.type == "colr" }.mapNotNull { parseColr(b, it.start, it.end) }
+                    val colr = colours.firstOrNull { it.isHdr } ?: colours.firstOrNull()
+                    val hdrMetadata = children.any { it.type == "mdcv" || it.type == "clli" }
+                    parseAvcC(b, avcC.start, avcC.end, colr, hdrMetadata)
                 }
                 "mp4a" -> {
                     // AudioSampleEntry: 28 bytes before its child boxes.
@@ -157,7 +167,7 @@ internal class Mp4Movie(
             return VideoColour(primaries = readU16(b, start + 4, little = false), transfer = readU16(b, start + 6, little = false))
         }
 
-        private fun parseAvcC(b: ByteArray, start: Int, end: Int, colr: VideoColour?): Mp4Track.Avc? {
+        private fun parseAvcC(b: ByteArray, start: Int, end: Int, colr: VideoColour?, hdrMetadata: Boolean): Mp4Track.Avc? {
             if (start + 6 > end) return null
             val nalLengthSize = (b[start + 4].toInt() and 3) + 1
             var at = start + 5
@@ -175,7 +185,7 @@ internal class Mp4Movie(
             val sps = sets(b[at++].toInt() and 31) ?: return null
             if (at >= end) return null
             val pps = sets(b[at++].toInt() and 0xFF) ?: return null
-            return Mp4Track.Avc(nalLengthSize, sps, pps, colr)
+            return Mp4Track.Avc(nalLengthSize, sps, pps, colr, hdrMetadata)
         }
 
         // ES_Descriptor (3) > DecoderConfigDescriptor (4) > DecoderSpecificInfo (5): the AudioSpecificConfig.

@@ -210,6 +210,8 @@ internal class Sps(
     val bitDepthLuma: Int,
     val bitDepthChroma: Int,
     val colour: VideoColour? = null,
+    /** False when the VUI is cut short, so the colour can't be told from untagged. */
+    val colourReadable: Boolean = true,
 )
 
 private val HIGH_AVCC_PROFILES = setOf(100, 110, 122, 144)
@@ -263,9 +265,8 @@ internal fun readSps(sps: ByteArray): Sps? = try {
         width -= (left + right) * unitX
         height -= (top + bottom) * unitY
     }
-    // A VUI cut short loses only the colour, which then counts as untagged.
-    val colour = try { vuiColour(r) } catch (_: IndexOutOfBoundsException) { null }
-    Sps(profile, width, height, chroma, lumaDepth, chromaDepth, colour)
+    val colour = try { Result.success(vuiColour(r)) } catch (e: IndexOutOfBoundsException) { Result.failure(e) }
+    Sps(profile, width, height, chroma, lumaDepth, chromaDepth, colour.getOrNull(), colourReadable = colour.isSuccess)
 } catch (_: IndexOutOfBoundsException) {
     null
 }
