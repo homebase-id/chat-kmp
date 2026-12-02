@@ -77,7 +77,7 @@ internal class AvFoundationVideoDecoder : VideoDecoder {
 
         val step = durationMs.toDouble() / frameCount
         val requestedMs = LongArray(frameCount) { i -> (step * (i + 0.5)).toLong().coerceIn(0L, durationMs - 1).let(shown::snapToShown) }
-        // Clamped slots can share a time, so each answer goes to the first slot still waiting for it.
+        // Snapped slots can share a time, so each answer goes to the first slot still waiting for it.
         val waiting = (0 until frameCount).toMutableList()
 
         var processedCount = 0

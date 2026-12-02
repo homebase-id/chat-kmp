@@ -46,7 +46,7 @@ internal fun AVAssetTrack.shownRanges(): List<LongRange> =
 
 /** [ms] if a picture is shown there, else the closest millisecond that has one. The list must not be empty. */
 internal fun List<LongRange>.snapToShown(ms: Long): Long =
-    if (any { ms in it }) ms else flatMap { listOf(it.first, it.last) }.minBy { abs(it - ms) }
+    map { ms.coerceIn(it) }.minBy { abs(it - ms) }
 
 private fun CMTime.ms() = value * 1000 / timescale
 
