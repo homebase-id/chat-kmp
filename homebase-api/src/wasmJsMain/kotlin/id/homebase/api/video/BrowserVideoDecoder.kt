@@ -33,7 +33,12 @@ internal class BrowserVideoDecoder : VideoDecoder {
         val handle = VideoUrlHandle.resolve(videoPath) ?: return null
         return try {
             val quality = VideoThumbnailQuality.posterJpegQuality0To1(fullSize)
-            val out = extractPosterFrameJs(handle.url, fullSize, quality).await<JsString>().toString()
+            val out = extractPosterFrameJs(
+                handle.url,
+                quality,
+                VideoThumbnailQuality.FULL_POSTER_LONG_EDGE_PX,
+                VideoThumbnailQuality.FULL_POSTER_SHORT_EDGE_PX,
+            ).await<JsString>().toString()
             if (out.isBlank()) null else Base64.decode(out)
         } finally {
             handle.release()
@@ -131,8 +136,8 @@ private fun revokeObjectUrlJs(url: String): Unit = js("{ URL.revokeObjectURL(url
  * Loads [url] into a hidden `<video>`, seeks slightly past 0, and returns the first frame as
  * base64 JPEG (or `""` on any failure). Does NOT revoke [url] — the caller owns its lifetime.
  */
-// The long edge mirrors VideoThumbnailQuality.fullPosterLongEdge (4096, or 2160 on the short edge).
-private fun extractPosterFrameJs(url: String, fullSize: Boolean, quality: Double): Promise<JsString> = js(
+// Mirrors VideoThumbnailQuality.fullPosterLongEdge; JS can only size the frame once it has loaded.
+private fun extractPosterFrameJs(url: String, quality: Double, longCap: Int, shortCap: Int): Promise<JsString> = js(
     """{
         return new Promise(function (resolve) {
             var done = false;
@@ -152,10 +157,11 @@ private fun extractPosterFrameJs(url: String, fullSize: Boolean, quality: Double
                     try {
                         var w = video.videoWidth, h = video.videoHeight;
                         if (!w || !h) { finish(''); return; }
-                        if (fullSize) {
-                            var scale = Math.min(1, Math.max(4096 / Math.max(w, h), 2160 / Math.min(w, h)));
-                            w = Math.round(w * scale);
-                            h = Math.round(h * scale);
+                        var long = Math.max(w, h), short = Math.min(w, h);
+                        var target = Math.min(long, Math.max(longCap, Math.ceil(long * shortCap / short)));
+                        if (target < long) {
+                            w = Math.max(1, Math.floor(w * target / long));
+                            h = Math.max(1, Math.floor(h * target / long));
                         }
                         var canvas = document.createElement('canvas');
                         canvas.width = w;
