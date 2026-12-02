@@ -255,7 +255,7 @@ class WebRtcJavaCallEngine(
                 add(MediaDeviceKind.Speaker, audio.speakers(), runCatching { audio.defaultSpeaker()?.descriptor }.getOrNull())
             }
         }
-        if (renderVideo) runCatching { add(MediaDeviceKind.Camera, cameras(), null) }
+        if (renderVideo && cameraSource == null) runCatching { add(MediaDeviceKind.Camera, cameras(), null) }
         return found
     }
 
@@ -289,34 +289,20 @@ class WebRtcJavaCallEngine(
         }
     }
 
-    // Native capture throws java.lang.Error (not Exception) when a device won't start, e.g. a camera another app holds.
-    internal fun startNative(what: String, onFailure: () -> Unit = {}, start: () -> Unit) {
-        try {
-            start()
-        } catch (e: Throwable) {
-            onFailure()
-            throw IllegalStateException("$what could not be started: ${e.message}", e)
-        }
-    }
-
     private var activeMic: AudioDevice? = null
     private var activeSpeaker: AudioDevice? = null
 
-    // The native ADM throws java.lang.Error (not Exception) when a device refuses to start, e.g. a Continuity mic; see [startNative].
     // With no known previous device (no system default either), [resume] restarts audio on whatever the module still has selected.
     internal fun switchAudio(target: AudioDevice, previous: AudioDevice?, remember: (AudioDevice) -> Unit, resume: () -> Unit, start: (AudioDevice) -> Unit) {
-        try {
-            start(target)
-            remember(target)
-        } catch (e: Throwable) {
+        startNative(target.name, onFailure = {
             if (previous != null) {
                 runCatching { start(previous) }
             } else {
                 Logger.w(tag = "WebRtcJava") { "${target.name} failed and there is no default device; keeping the current device active" }
                 runCatching { resume() }
             }
-            throw IllegalStateException("${target.name} could not be started: ${e.message}", e)
-        }
+        }) { start(target) }
+        remember(target)
     }
 
     private fun switchCaptureDevice(device: VideoDevice, tried: List<String> = listOf(device.descriptor), fallback: Boolean = false) {
@@ -454,7 +440,7 @@ class WebRtcJavaCallEngine(
 
     private fun startCamera() {
         try {
-            val (source, mirrored) = cameraSource?.let { it() to false } ?: openDeviceCamera() ?: return
+            val (source, mirrored) = cameraSource?.let { startNative("camera") { it() } to false } ?: openDeviceCamera() ?: return
             val track = factory.createVideoTrack("video0", source)
             val handle = JvmVideoHandle(mirrored).also { localFrames = it }
             track.addSink(handle.sink)
@@ -466,6 +452,9 @@ class WebRtcJavaCallEngine(
             if (videoSource != null) watchForSilentCamera(cameraTried)
         } catch (e: Exception) {
             Logger.w(e, "WebRtcJava") { "camera unavailable, continuing audio-only" }
+            // A camera that started before a later step failed would keep running, its light on, with no track.
+            videoSource?.let { runCatching { it.stop() }; runCatching { it.dispose() } }
+            videoSource = null
         }
     }
 
@@ -477,11 +466,12 @@ class WebRtcJavaCallEngine(
             return null
         }
         Logger.i(tag = "WebRtcJava") { "camera ${device.name} of ${available.map { it.name }}" }
-        val source = VideoDeviceSource().apply {
-            setVideoCaptureDevice(device)
-            captureCapability(device)?.let { setVideoCaptureCapability(it) }
+        val source = VideoDeviceSource()
+        startNative("camera ${device.name}", onFailure = { runCatching { source.dispose() } }) {
+            source.setVideoCaptureDevice(device)
+            captureCapability(device)?.let { source.setVideoCaptureCapability(it) }
+            source.start()
         }
-        startNative("camera ${device.name}", onFailure = { runCatching { source.dispose() } }) { source.start() }
         videoSource = source
         cameraTried = listOf(device.descriptor)
         // A webcam faces the user, so its preview is mirrored; the transmitted frames are untouched.
@@ -696,7 +686,7 @@ class WebRtcJavaCallEngine(
         const val LISTENER_TEARDOWN_WAIT_MS = 1_000L
         const val CAMERA_SILENCE_MS = 3_000L
 
-        // The capturer reports a failed camera start only through the native log, which otherwise goes nowhere.
+        // A camera that starts but sends nothing is reported only through the native log, which otherwise goes nowhere.
         val nativeLogs: Unit by lazy {
             Logging.addLogSink(Logging.Severity.WARNING, LogSink { _, message -> Logger.w(tag = "WebRTC") { message.trimEnd() } })
         }
@@ -776,4 +766,17 @@ private fun CallIceServer.toRtc() = RTCIceServer().also {
     it.urls = urls
     it.username = username
     it.password = credential
+}
+
+/**
+ * [start], with a native failure turned into an exception after [onFailure]: native capture throws java.lang.Error
+ * (not Exception) when a device won't start, e.g. a camera another app holds. The JVM's own errors pass through.
+ */
+internal fun <T> startNative(what: String, onFailure: () -> Unit = {}, start: () -> T): T = try {
+    start()
+} catch (e: VirtualMachineError) {
+    throw e
+} catch (e: Throwable) {
+    onFailure()
+    throw IllegalStateException("$what could not be started: ${e.message ?: e::class.simpleName}", e)
 }

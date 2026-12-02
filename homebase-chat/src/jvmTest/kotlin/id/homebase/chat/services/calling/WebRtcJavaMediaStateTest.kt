@@ -21,10 +21,10 @@ class WebRtcJavaMediaStateTest {
 
     private fun call(factory: CallEngineFactory, block: suspend (caller: CallController, callee: CallController) -> Unit) = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val net = LoopbackSignaling()
+        val caller = CallController(frodo, net.endpoint(frodo), factory, scope)
+        val callee = CallController(sam, net.endpoint(sam), factory, scope)
         try {
-            val net = LoopbackSignaling()
-            val caller = CallController(frodo, net.endpoint(frodo), factory, scope)
-            val callee = CallController(sam, net.endpoint(sam), factory, scope)
             caller.startCall(sam, video = true)
             withTimeout(15_000) { callee.state.first { it.phase == CallPhase.Incoming && it.pendingOfferSdp != null } }
             callee.accept()
@@ -33,10 +33,11 @@ class WebRtcJavaMediaStateTest {
                 callee.state.first { it.phase == CallPhase.Connected }
             }
             block(caller, callee)
-            caller.hangup()
+        } finally {
+            // Closed on a failure too: a test's native engines would otherwise run on into the next.
+            runCatching { caller.hangup() }
             caller.close()
             callee.close()
-        } finally {
             scope.coroutineContext[Job]!!.cancelAndJoin()
         }
     }
@@ -62,7 +63,7 @@ class WebRtcJavaMediaStateTest {
     @Test
     fun aCameraThatWontStartLeavesTheCallAudioOnly() {
         val refusing = CallEngineFactory { stun ->
-            WebRtcJavaCallEngine(stun, HeadlessAudioDeviceModule(), cameraSource = { throw IllegalStateException("camera could not be started") })
+            WebRtcJavaCallEngine(stun, HeadlessAudioDeviceModule(), cameraSource = { throw Error("Unhandled Exception") })
         }
         call(refusing) { caller, callee ->
             assertNull(caller.videos.value.local)
