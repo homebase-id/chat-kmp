@@ -21,7 +21,7 @@ internal class Mp4Sample(
 
 internal sealed class Mp4Track {
     /** H.264 with [nalLengthSize]-byte NAL lengths; [sps] and [pps] go before every keyframe in Annex B. */
-    class Avc(val nalLengthSize: Int, val sps: List<ByteArray>, val pps: List<ByteArray>) : Mp4Track()
+    class Avc(val nalLengthSize: Int, val sps: List<ByteArray>, val pps: List<ByteArray>, val colr: VideoColour? = null) : Mp4Track()
 
     /** AAC: the fields of an ADTS header. */
     class Aac(val profile: Int, val sampleRateIndex: Int, val channels: Int) : Mp4Track() {
@@ -126,8 +126,10 @@ internal class Mp4Movie(
             return when (entry.type) {
                 "avc1", "avc3" -> {
                     // VisualSampleEntry: 78 bytes before its child boxes.
-                    val avcC = mp4Boxes(b, entry.start + 78, entry.end).firstOrNull { it.type == "avcC" } ?: return null
-                    parseAvcC(b, avcC.start, avcC.end)
+                    val children = mp4Boxes(b, entry.start + 78, entry.end)
+                    val avcC = children.firstOrNull { it.type == "avcC" } ?: return null
+                    val colr = children.firstOrNull { it.type == "colr" }?.let { parseColr(b, it.start, it.end) }
+                    parseAvcC(b, avcC.start, avcC.end)?.let { Mp4Track.Avc(it.nalLengthSize, it.sps, it.pps, colr) }
                 }
                 "mp4a" -> {
                     // AudioSampleEntry: 28 bytes before its child boxes.
@@ -136,6 +138,14 @@ internal class Mp4Movie(
                 }
                 else -> null
             }
+        }
+
+        // nclx and nclc lead with the same three code points; an ICC profile carries none.
+        private fun parseColr(b: ByteArray, start: Int, end: Int): VideoColour? {
+            if (start + 8 > end) return null
+            val type = fourCc(b, start)
+            if (type != "nclx" && type != "nclc") return null
+            return VideoColour(primaries = readU16(b, start + 4, little = false), transfer = readU16(b, start + 6, little = false))
         }
 
         private fun parseAvcC(b: ByteArray, start: Int, end: Int): Mp4Track.Avc? {

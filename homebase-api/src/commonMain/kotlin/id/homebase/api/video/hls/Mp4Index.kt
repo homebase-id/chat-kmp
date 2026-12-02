@@ -201,7 +201,26 @@ internal class Boxes {
 }
 
 /** What the MP4 index needs from an H.264 SPS: the cropped frame size, and the High profiles' format fields. */
-internal class Sps(val profile: Int, val width: Int, val height: Int, val chromaFormat: Int, val bitDepthLuma: Int, val bitDepthChroma: Int)
+internal class Sps(
+    val profile: Int,
+    val width: Int,
+    val height: Int,
+    val chromaFormat: Int,
+    val bitDepthLuma: Int,
+    val bitDepthChroma: Int,
+    val colour: VideoColour? = null,
+)
+
+/** ISO/IEC 23091-2 code points, as the SPS and the MP4 colr box carry them. */
+internal class VideoColour(val primaries: Int, val transfer: Int) {
+    val isHdr: Boolean get() = transfer == PQ || transfer == HLG || primaries == BT2020
+
+    private companion object {
+        const val BT2020 = 9
+        const val PQ = 16
+        const val HLG = 18
+    }
+}
 
 private val HIGH_AVCC_PROFILES = setOf(100, 110, 122, 144)
 
@@ -254,10 +273,24 @@ internal fun readSps(sps: ByteArray): Sps? = try {
         width -= (left + right) * unitX
         height -= (top + bottom) * unitY
     }
-    Sps(profile, width, height, chroma, lumaDepth, chromaDepth)
+    // A VUI cut short loses only the colour, which then counts as untagged.
+    val colour = try { vuiColour(r) } catch (_: IndexOutOfBoundsException) { null }
+    Sps(profile, width, height, chroma, lumaDepth, chromaDepth, colour)
 } catch (_: IndexOutOfBoundsException) {
     null
 }
+
+private fun vuiColour(r: ExpGolomb): VideoColour? {
+    if (r.bits(1) == 0) return null
+    if (r.bits(1) == 1 && r.bits(8) == EXTENDED_SAR) r.bits(32)
+    if (r.bits(1) == 1) r.bits(1)
+    if (r.bits(1) == 0) return null
+    r.bits(4)
+    if (r.bits(1) == 0) return null
+    return VideoColour(primaries = r.bits(8), transfer = r.bits(8))
+}
+
+private const val EXTENDED_SAR = 255
 
 private val HIGH_PROFILES = setOf(100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135)
 

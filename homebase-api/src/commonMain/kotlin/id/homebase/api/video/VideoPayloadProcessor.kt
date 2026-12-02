@@ -204,18 +204,13 @@ class VideoPayloadProcessor(
         }
     }
 
-    /**
-     * A remuxed copy of [path] when it already meets [quality] (THUMBNAILS.md, "Video"), else null: transcode it. The
-     * moov is checked before the probe, which on some platforms reads the whole file.
-     */
+    /** A remuxed copy of [path] when it already meets [quality] (THUMBNAILS.md, "Video"), else null: transcode it. */
     @OptIn(ExperimentalUuidApi::class)
     private suspend fun remuxIfAlreadyMet(path: String, quality: VideoQuality, onProgress: VideoProgressListener): String? {
         var output: String? = null
         return try {
             val movie = readMoov(fileOperationsProvider, path)?.let(Mp4Movie::parse) ?: return null
             if (!meetsWithoutTranscode(movie, quality)) return null
-            val info = probe.probeVideo(path) ?: return null
-            if (!mightMeetWithoutTranscode(info, quality)) return null
             output = "${fileOperationsProvider.scratchDir(AppCacheDirs.MEDIA_WORK)}/remuxed_${Uuid.random()}.mp4"
             Mp4Remux.remux(fileOperationsProvider, path, movie, output, onProgress)
             Logger.i(tag = "VideoProcessing") { "already meets $quality: remuxed, not transcoded" }

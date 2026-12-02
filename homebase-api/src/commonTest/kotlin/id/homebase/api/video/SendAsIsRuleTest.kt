@@ -3,6 +3,7 @@ package id.homebase.api.video
 import id.homebase.api.video.hls.Mp4Movie
 import id.homebase.api.video.hls.Mp4Sample
 import id.homebase.api.video.hls.Mp4Track
+import id.homebase.api.video.hls.VideoColour
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -29,13 +30,31 @@ class SendAsIsRuleTest {
         for (quality in listOf(VideoQuality.STANDARD, VideoQuality.HIGH)) assertTrue(meetsWithoutTranscode(movie(), quality), "$quality")
     }
 
+    // SPSs libx264 wrote for these tags (ffmpeg -color_primaries/-color_trc), so the VUI is read as encoders write it.
+    private fun sps(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    private val untagged = sps("6764000aacd94426c044000003000400000300083c489658")
+    private val bt709 = sps("6764000aacd94426c05a808080a000000300200000030041e244b2c0")
+    private val pq = sps("6764000aacd94426c05a848804a000000300200000030041e244b2c0")
+    private val hlg = sps("6764000aacd94426c05a848904a000000300200000030041e244b2c0")
+    private val fullHd = sps("67640028acd940780227e5c044000003000400000300083c60c658")
+
+    private fun Mp4Movie.withSps(sps: ByteArray, colr: VideoColour? = null) =
+        with(video = Mp4Track.Avc(video.nalLengthSize, listOf(sps), video.pps, colr))
+
+    // An untagged video plays as SDR everywhere, so it isn't HDR; the video's own tags decide, not a platform probe.
     @Test
-    fun hdrAProbeThatCantTellOrALargerFrameIsTranscoded() {
-        assertTrue(mightMeetWithoutTranscode(VideoTrackInfo("h264", 1280, 720, 8, isHdr = false), VideoQuality.STANDARD))
-        assertTrue(mightMeetWithoutTranscode(VideoTrackInfo("h264", 0, 0, 8, isHdr = false), VideoQuality.STANDARD), "size unknown: the moov decides")
-        assertFalse(mightMeetWithoutTranscode(VideoTrackInfo("h264", 1280, 720, 8, isHdr = true), VideoQuality.STANDARD))
-        assertFalse(mightMeetWithoutTranscode(VideoTrackInfo("h264", 1280, 720, 8, isHdr = null), VideoQuality.STANDARD))
-        assertFalse(mightMeetWithoutTranscode(VideoTrackInfo("h264", 1920, 1080, 8, isHdr = false), VideoQuality.STANDARD))
+    fun hdrIsReadFromTheVideosOwnTagsAndUntaggedIsSdr() {
+        assertTrue(meetsWithoutTranscode(movie().withSps(untagged), VideoQuality.STANDARD), "untagged")
+        assertTrue(meetsWithoutTranscode(movie().withSps(bt709), VideoQuality.STANDARD), "BT.709")
+        assertFalse(meetsWithoutTranscode(movie().withSps(pq), VideoQuality.STANDARD), "PQ in the SPS")
+        assertFalse(meetsWithoutTranscode(movie().withSps(hlg), VideoQuality.STANDARD), "HLG in the SPS")
+        assertFalse(meetsWithoutTranscode(movie().withSps(untagged, colr = VideoColour(primaries = 9, transfer = 1)), VideoQuality.STANDARD), "BT.2020 in colr")
+        assertFalse(meetsWithoutTranscode(movie().withSps(bt709, colr = VideoColour(primaries = 9, transfer = 16)), VideoQuality.STANDARD), "PQ in colr")
+    }
+
+    @Test
+    fun aFrameLargerThanTheSettingIsTranscoded() {
+        assertFalse(meetsWithoutTranscode(movie().withSps(fullHd), VideoQuality.STANDARD))
     }
 
     private fun Mp4Movie.atVideoBitrate(bps: Int): Mp4Movie {
