@@ -3316,6 +3316,11 @@
     <string name="filesync_sharing_body">Sharing signs this device in to Drive as well, so it can share your files. Your browser opens to confirm.</string>
     <string name="filesync_sharing_turn_on">Turn on sharing</string>
     <string name="filesync_shared_with">Shared with</string>
+    <string name="filesync_shared_with_failed">Couldn't load who it's shared with.</string>
+    <string name="filesync_share_needs_permission">Drive needs more permission to share files. Your Homebase will ask you to grant it.</string>
+    <string name="filesync_share_grant">Grant permission</string>
+    <string name="filesync_share_options_failed">Couldn't load the sharing options.</string>
+    <string name="filesync_share_options_retry">Try again</string>
     <string name="filesync_shared_with_none">Not shared with anyone.</string>
     <string name="filesync_unshare">Stop sharing with %1$s</string>
     <string name="filesync_access_view">Can view and comment</string>
@@ -3370,8 +3375,6 @@
     <string name="filesync_sign_in_again_title">Sign in again to open your files</string>
     <string name="filesync_sign_in_again_body">Drive is now private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
     <string name="settings_filesync_icon_desc">Show Drive in the navigation bar</string>
-    <string name="filesync_settings_sync_shared">Sync shared files to computers</string>
-    <string name="filesync_settings_sync_shared_desc">Show "Sync to my computers" for each person in Shared with me.</string>
     <string name="vault_save_to">Save to Vault</string>
     <string name="vault_saved">Saved to Vault</string>
     <string name="vault_save_failed">Couldn't save to Vault</string>
@@ -3567,11 +3570,13 @@
     <string name="photobase_album_failed">Couldn't save the album. Try again.</string>
     <string name="photobase_comments_title">Comments</string>
     <string name="photobase_comments_empty">No comments yet</string>
+    <string name="photobase_comments_deleting">Deleting comment…</string>
     <string name="photobase_comments_fewer">Show fewer</string>
     <string name="photobase_comments_hint">Add a comment</string>
     <string name="photobase_comments_editing">Editing your comment</string>
     <string name="photobase_comments_more">Comment options</string>
     <string name="photobase_comments_byline">%1$s · %2$s</string>
+    <string name="photobase_comments_delete_failed">Couldn't delete your comment. Try again in a moment.</string>
     <string name="photobase_comments_failed">Couldn't save your comment or reaction. Try again.</string>
     <string name="photobase_info_open">Info</string>
     <string name="photobase_info_title">Details</string>
@@ -3604,6 +3609,8 @@
     <string name="photobase_info_accuracy">Within %1$s m</string>
     <string name="photobase_info_location_details">Location details</string>
     <string name="photobase_info_lens">Lens</string>
+    <string name="photobase_info_lens_make">Lens maker</string>
+    <string name="photobase_info_more_details">More details</string>
     <string name="photobase_info_exposure">Exposure</string>
     <string name="photobase_info_exposure_bias">%1$s EV</string>
     <string name="photobase_info_exposure_bias_plus">+%1$s EV</string>
@@ -3656,7 +3663,6 @@
     <string name="photobase_info_lens_serial">Lens %1$s</string>
     <string name="photobase_info_gps_time">GPS time %1$s</string>
     <string name="photobase_info_speed">%1$s km/h</string>
-    <string name="photobase_info_edits_note">Changes are saved to your Homebase. The original file keeps the camera's time and place.</string>
     <string name="photobase_archive_title">Archive</string>
     <string name="photobase_archive_empty_state">Photos you archive leave your library and wait here.</string>
     <string name="photobase_archive_move">Archive</string>

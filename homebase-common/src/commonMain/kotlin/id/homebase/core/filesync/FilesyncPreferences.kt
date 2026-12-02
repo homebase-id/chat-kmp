@@ -13,17 +13,11 @@ class FilesyncPreferences(private val databaseManager: DatabaseManager) {
     private val _iconVisible = MutableStateFlow(readBoolean(ICON_VISIBLE_KEY))
     val iconVisible: StateFlow<Boolean> = _iconVisible.asStateFlow()
 
-    private val _syncSharedOffered = MutableStateFlow(readBoolean(SYNC_SHARED_KEY))
-    val syncSharedOffered: StateFlow<Boolean> = _syncSharedOffered.asStateFlow()
-
     fun reset() {
         _iconVisible.value = readBoolean(ICON_VISIBLE_KEY)
-        _syncSharedOffered.value = readBoolean(SYNC_SHARED_KEY)
     }
 
     suspend fun setIconVisible(value: Boolean) = write(ICON_VISIBLE_KEY, _iconVisible, value)
-
-    suspend fun setSyncSharedOffered(value: Boolean) = write(SYNC_SHARED_KEY, _syncSharedOffered, value)
 
     private suspend fun write(key: Uuid, flow: MutableStateFlow<Boolean>, value: Boolean) {
         if (flow.value == value) return
@@ -48,7 +42,5 @@ class FilesyncPreferences(private val databaseManager: DatabaseManager) {
     companion object {
         val ICON_VISIBLE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0a02")
         val LAST_SAVE_FOLDER_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0a03")
-        // In the developer flags' range: it was one, and installs keep what they set.
-        val SYNC_SHARED_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0903")
     }
 }

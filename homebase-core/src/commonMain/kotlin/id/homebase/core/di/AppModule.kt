@@ -1711,6 +1711,7 @@ val appModule = module {
             uploadQueue = get(),
             editor = get(),
             extendPermissionViewModel = get(FilesyncPermissionQualifier),
+            eventBus = get(),
             webDropShareFlowState = get(),
             privateDriveOptIn = get(),
             discussions = get(),
@@ -1718,7 +1719,6 @@ val appModule = module {
             sharingSetup = get(),
             shareMessages = get(),
             peerSends = get(),
-            preferences = get(),
         )
     }
     single<OpenedFileGateway> { DefaultOpenedFileGateway(get(), get(), get(), get(), get(), get(), get()) }

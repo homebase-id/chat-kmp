@@ -279,7 +279,7 @@ class PhotoCommentsService(
         forgetUnless(identityId)
         val local = byUniqueId(identityId, commentId)
         val server = synchronized(lock) { serverCopies[commentId] }
-        val photoId = local?.fileMetadata?.appData?.groupId ?: server?.first ?: return
+        val photoId = local?.fileMetadata?.appData?.groupId ?: server?.first ?: throw IllegalArgumentException("comment not found: $commentId")
         val recipients = audience.of(photoId).takeIf { it.isNotEmpty() }
         // A comment still waiting to go up never reaches the server; one going up now has no server id yet to delete.
         val cancel = outboxSync.cancelPending(drive, commentId)
