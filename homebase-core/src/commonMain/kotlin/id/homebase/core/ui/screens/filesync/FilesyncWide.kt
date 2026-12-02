@@ -351,7 +351,8 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
         pane = if (viewing) null else { ->
             val selected = uiState.selected
             if (selected.size == 1) {
-                FilesyncInfoContent(selected.single(), crumbNames(uiState.path), uiState.discussion, scope.commentDraft, uiState.sharing, scope.onAction, restoring = selected.single().nodeId in uiState.restoring)
+                val node = selected.single()
+                FilesyncInfoContent(node, crumbNames(uiState.path), uiState.discussion, scope.commentDraft, uiState.sharing, node.nodeId in uiState.restoring, scope.onAction)
             } else if (selected.isNotEmpty()) {
                 FilesyncSelectionContent(uiState, scope.onAction)
             } else {

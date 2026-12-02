@@ -52,3 +52,7 @@ fun Throwable.causes(): Sequence<Throwable> = sequence {
         cur = cur.cause
     }
 }
+
+/** The server's own words for [this] failure (UI_BEHAVIORS.md §3), if it gave any: none for a lost connection or the app's own fault. */
+fun Throwable.serverReason(): String? =
+    causes().firstNotNullOfOrNull { (it as? OdinApiException)?.problem?.title?.takeIf(String::isNotBlank) }

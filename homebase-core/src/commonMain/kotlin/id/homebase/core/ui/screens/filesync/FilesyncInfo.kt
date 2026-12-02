@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.filesync_restoring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -120,9 +121,9 @@ internal fun FilesyncInfoContent(
     discussion: FilesyncDiscussion?,
     commentDraft: TextFieldState,
     sharing: FilesyncSharingState,
+    restoring: Boolean,
     onAction: (FilesyncUiAction) -> Unit,
     modifier: Modifier = Modifier,
-    restoring: Boolean = false,
 ) {
     val discussed = !node.isFolder && node.removedMs == null
     if (discussed) LaunchedEffect(node.nodeId) { onAction(FilesyncUiAction.ShowDiscussion(node.nodeId)) }

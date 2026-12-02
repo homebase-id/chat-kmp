@@ -1,11 +1,11 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.util.usesPointerUx
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.layout.Box
-import id.homebase.core.util.usesPointerUx
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,7 +31,6 @@ import id.homebase.core.widget.SettingsTopBar
 import id.homebase.core.widget.TouchPullToRefreshBox
 import id.homebase.core.util.formatMomentDate
 import id.homebase.core.util.formatTime
-import id.homebase.core.util.isExpandedLayout
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Share
 import id.homebase.resources.MR
@@ -91,6 +90,7 @@ fun FilesyncRecentScreen(viewModel: FilesyncRecentViewModel, places: FilesyncPla
             }
             val deletedTab = uiState.tab == FilesyncRecentTab.Deleted
             val files = if (deletedTab) uiState.deleted else uiState.added
+            val recentList = rememberLazyListState()
             TouchPullToRefreshBox(
                 isRefreshing = uiState.isLoading && files.isNotEmpty(),
                 onRefresh = { viewModel.onAction(FilesyncRecentAction.Refresh) },
@@ -104,8 +104,9 @@ fun FilesyncRecentScreen(viewModel: FilesyncRecentViewModel, places: FilesyncPla
                     emptyMessage = if (deletedTab) MR.string.filesync_recent_deleted_empty else MR.string.filesync_recent_added_empty,
                     onRetry = { viewModel.onAction(FilesyncRecentAction.Refresh) },
                 ) {
-                    RecentList(files, deletedTab, uiState, viewModel::onAction)
+                    RecentList(files, deletedTab, uiState, recentList, viewModel::onAction)
                 }
+                HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), recentList)
             }
         }
     }
@@ -124,6 +125,7 @@ private fun RecentList(
     files: List<FilesyncNode>,
     deletedTab: Boolean,
     uiState: FilesyncRecentUiState,
+    listState: LazyListState,
     onAction: (FilesyncRecentAction) -> Unit,
 ) {
     // A removal at an unknown time sorts as the newest, so it goes with today.
@@ -135,58 +137,54 @@ private fun RecentList(
         val zone = TimeZone.currentSystemDefault()
         files.groupBy { Instant.fromEpochMilliseconds(timeOf(it)).toLocalDateTime(zone).date }.values.toList()
     }
-    val recentList = rememberLazyListState()
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(state = recentList, modifier = Modifier.fillMaxSize()) {
-            days.forEach { day ->
-                item(key = "day-${timeOf(day.first())}") {
-                    Text(
-                        text = formatMomentDate(Instant.fromEpochMilliseconds(timeOf(day.first()))),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+        days.forEach { day ->
+            item(key = "day-${timeOf(day.first())}") {
+                Text(
+                    text = formatMomentDate(Instant.fromEpochMilliseconds(timeOf(day.first()))),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
+                )
+            }
+            items(day, key = { it.nodeId.toString() }) { node ->
+                val ask = { onAction(FilesyncRecentAction.AskShare(node, opening = true)) }
+                val folder = folderName(node.parentId, uiState.folderNames)
+                val ms = timeOf(node)
+                val time = remember(ms) { formatTime(Instant.fromEpochMilliseconds(ms)) }
+                if (deletedTab) {
+                    FilesyncNodeRow(
+                        node = node,
+                        details = stringResource(MR.string.filesync_from_folder, folder) + " · " +
+                            if (node.shownRemovedMs == null) stringResource(MR.string.filesync_deleted) else deletedAt(time),
+                        dimDeleted = false,
+                        trailing = { RestoreButton(busy = node.nodeId in uiState.restoring) { onAction(FilesyncRecentAction.Restore(node.nodeId)) } },
                     )
-                }
-                items(day, key = { it.nodeId.toString() }) { node ->
-                    val ask = { onAction(FilesyncRecentAction.AskShare(node, opening = true)) }
-                    val folder = folderName(node.parentId, uiState.folderNames)
-                    val ms = timeOf(node)
-                    val time = remember(ms) { formatTime(Instant.fromEpochMilliseconds(ms)) }
-                    if (deletedTab) {
-                        FilesyncNodeRow(
-                            node = node,
-                            details = stringResource(MR.string.filesync_from_folder, folder) + " · " +
-                                if (node.shownRemovedMs == null) stringResource(MR.string.filesync_deleted) else deletedAt(time),
-                            dimDeleted = false,
-                            trailing = { RestoreButton(busy = node.nodeId in uiState.restoring) { onAction(FilesyncRecentAction.Restore(node.nodeId)) } },
-                        )
-                    } else {
-                        FilesyncNodeRow(
-                            node = node,
-                            details = listOfNotNull(
-                                stringResource(MR.string.filesync_in_folder, folder),
-                                node.sizeBytes?.let { formatBytes(it) },
-                                time,
-                            ).joinToString(" · "),
-                            // A double-click asks on its second press, which would otherwise close the dialog the first one opened.
-                            modifier = Modifier.combinedClickable(
-                                onDoubleClick = if (mouse) ask else null,
-                                onClick = ask,
-                            ),
-                            trailing = {
-                                TransferButton(
-                                    progress = uiState.transfer.progressOf(node.nodeId),
-                                    icon = Icons.Outlined.Share,
-                                    label = MR.string.filesync_share,
-                                    onClick = { onAction(FilesyncRecentAction.AskShare(node, opening = false)) },
-                                    onCancel = { onAction(FilesyncRecentAction.CancelTransfer) },
-                                )
-                            },
-                        )
-                    }
+                } else {
+                    FilesyncNodeRow(
+                        node = node,
+                        details = listOfNotNull(
+                            stringResource(MR.string.filesync_in_folder, folder),
+                            node.sizeBytes?.let { formatBytes(it) },
+                            time,
+                        ).joinToString(" · "),
+                        // A double-click asks on its second press, which would otherwise close the dialog the first one opened.
+                        modifier = Modifier.combinedClickable(
+                            onDoubleClick = if (mouse) ask else null,
+                            onClick = ask,
+                        ),
+                        trailing = {
+                            TransferButton(
+                                progress = uiState.transfer.progressOf(node.nodeId),
+                                icon = Icons.Outlined.Share,
+                                label = MR.string.filesync_share,
+                                onClick = { onAction(FilesyncRecentAction.AskShare(node, opening = false)) },
+                                onCancel = { onAction(FilesyncRecentAction.CancelTransfer) },
+                            )
+                        },
+                    )
                 }
             }
         }
-        HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), recentList)
-}
+    }
 }

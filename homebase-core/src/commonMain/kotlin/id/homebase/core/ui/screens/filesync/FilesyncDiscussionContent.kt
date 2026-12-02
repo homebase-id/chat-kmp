@@ -1,7 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
+import id.homebase.core.widget.BusyIcon
 import id.homebase.resources.filesync_comment_posting
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -178,8 +177,7 @@ private fun CommentField(draft: TextFieldState, sending: Boolean, onSend: () -> 
         trailingIcon = {
             IconButton(onClick = onSend, enabled = canSend) {
                 if (sending) {
-                    val posting = stringResource(MR.string.filesync_comment_posting)
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp).semantics { contentDescription = posting }, strokeWidth = 2.dp)
+                    BusyIcon(MR.string.filesync_comment_posting, size = 20.dp)
                 } else {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(MR.string.send))
                 }

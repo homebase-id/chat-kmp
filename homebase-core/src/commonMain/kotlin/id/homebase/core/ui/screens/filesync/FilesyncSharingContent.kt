@@ -1,7 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
+import id.homebase.core.widget.BusyIcon
+import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.filesync_share_changing
 import id.homebase.resources.filesync_sharing_opening
 import id.homebase.resources.filesync_share_checking
@@ -400,10 +400,8 @@ internal fun FilesyncSharedWithSection(node: FilesyncNode, sharing: FilesyncShar
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    val busy = (node.nodeId to recipient.audience) in sharing.working
-                    IconButton(onClick = { onAction(FilesyncUiAction.Unshare(node, recipient.audience)) }, enabled = !busy) {
-                        if (busy) SharingChangeSpinner()
-                        else Icon(Icons.Outlined.Close, contentDescription = stringResource(MR.string.filesync_unshare, recipient.audience.label))
+                    UnshareButton(recipient.audience.label, busy = (node.nodeId to recipient.audience) in sharing.working) {
+                        onAction(FilesyncUiAction.Unshare(node, recipient.audience))
                     }
                 }
             }
@@ -558,10 +556,7 @@ internal fun FilesyncShareView(
                         trailing = {
                             val busy = (share.node.nodeId to shown) in sharing.working
                             ExpiryMenu(enabled = !busy, onPick = { onAction(FilesyncUiAction.ChangeExpiry(share.node.nodeId, it)) })
-                            IconButton(onClick = { onAction(FilesyncUiAction.StopSharing(share.node.nodeId)) }, enabled = !busy) {
-                                if (busy) SharingChangeSpinner()
-                                else Icon(Icons.Outlined.Close, contentDescription = stringResource(MR.string.filesync_unshare, shown.label))
-                            }
+                            UnshareButton(shown.label, busy) { onAction(FilesyncUiAction.StopSharing(share.node.nodeId)) }
                         },
                     )
                 }
@@ -783,9 +778,10 @@ internal fun FilesyncSharedFilesSheet(
     }
 }
 
-// An icon button busy stopping or changing a share: the spinner takes the icon's place and says so.
 @Composable
-private fun SharingChangeSpinner() {
-    val changing = stringResource(MR.string.filesync_share_changing)
-    CircularProgressIndicator(modifier = Modifier.size(24.dp).semantics { contentDescription = changing }, strokeWidth = 2.dp)
+private fun UnshareButton(audience: String, busy: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = !busy) {
+        if (busy) BusyIcon(MR.string.filesync_share_changing)
+        else Icon(Icons.Outlined.Close, contentDescription = stringResource(MR.string.filesync_unshare, audience))
+    }
 }

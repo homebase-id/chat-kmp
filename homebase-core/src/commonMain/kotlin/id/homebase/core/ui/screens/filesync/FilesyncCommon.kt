@@ -1,15 +1,12 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.BusyIcon
 import id.homebase.resources.filesync_restoring
-import id.homebase.api.client.OdinApiException
 import id.homebase.resources.filesync_unshare_failed
 import id.homebase.resources.filesync_expiry_failed
 import id.homebase.resources.filesync_group_failed
 import id.homebase.resources.filesync_permission_still_missing
 import id.homebase.resources.filesync_error_with_reason
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import id.homebase.api.common.OdinId
@@ -202,8 +199,7 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.PermissionStillMissing -> MR.string.filesync_permission_still_missing
 }
 
-/** The server's own words for [this] failure, if it gave any: none for a lost connection or the app's own fault. */
-internal fun Throwable.serverReason(): String? = (this as? OdinApiException)?.problem?.title?.takeIf { it.isNotBlank() }
+
 
 internal val FilesyncRowInset = 8.dp
 internal val FilesyncTileSize = 40.dp
@@ -550,12 +546,8 @@ internal fun CancelTransferButton(progress: Float, onCancel: () -> Unit) {
 @Composable
 internal fun RestoreButton(enabled: Boolean = true, busy: Boolean = false, onRestore: () -> Unit) {
     IconButton(onClick = onRestore, enabled = enabled && !busy) {
-        if (busy) {
-            val restoring = stringResource(MR.string.filesync_restoring)
-            CircularProgressIndicator(modifier = Modifier.size(24.dp).semantics { contentDescription = restoring }, strokeWidth = 2.dp)
-        } else {
-            Icon(Icons.Outlined.RestoreFromTrash, contentDescription = stringResource(MR.string.filesync_restore))
-        }
+        if (busy) BusyIcon(MR.string.filesync_restoring)
+        else Icon(Icons.Outlined.RestoreFromTrash, contentDescription = stringResource(MR.string.filesync_restore))
     }
 }
 
@@ -664,22 +656,3 @@ internal fun FilesyncArchiveBar(transfer: FilesyncTransfer, onCancel: () -> Unit
     }
 }
 
-/**
- * A slow-work button's label (UI_BEHAVIORS.md §1): [idle], or a spinner before [working] while [busy]. Both are
- * laid out always, so the button keeps its width.
- */
-@Composable
-internal fun BusyLabel(busy: Boolean, idle: StringResource, working: StringResource) {
-    Box(contentAlignment = Alignment.Center) {
-        Text(stringResource(idle), modifier = Modifier.alpha(if (busy) 0f else 1f).then(if (busy) Modifier.clearAndSetSemantics {} else Modifier))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.alpha(if (busy) 1f else 0f).then(if (busy) Modifier else Modifier.clearAndSetSemantics {}),
-        ) {
-            if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
-            else Spacer(Modifier.size(18.dp))
-            Text(stringResource(working))
-        }
-    }
-}

@@ -33,9 +33,8 @@ import org.jetbrains.compose.resources.stringResource
 
 /** Move to…: walk the folders, then move here. A folder being moved is shown but can't be opened. */
 @Composable
-internal fun FilesyncMoveDialog(picker: FilesyncMovePicker, onAction: (FilesyncUiAction) -> Unit) {
-    // A picker over the screen: a sheet on a phone, a dialog when there's room (UI_DESIGN.md §3).
-    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissMove) }, maxWidth = 520.dp) {
+internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUiAction) -> Unit) {
+    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissMove) }) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 if (picker.nodes.size == 1) {

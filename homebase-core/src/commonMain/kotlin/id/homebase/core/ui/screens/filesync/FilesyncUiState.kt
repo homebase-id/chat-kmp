@@ -82,7 +82,6 @@ data class FilesyncUiState(
     val privateDrive: PrivateDriveState = PrivateDriveState(),
     /** Asked about before they go to Recently deleted. */
     val confirmDelete: List<FilesyncNode>? = null,
-    /** Being restored: their Restore buttons are busy. */
     val restoring: Set<Uuid> = emptySet(),
     val movePicker: FilesyncMovePicker? = null,
     /** What Share asks a target for. */

@@ -151,6 +151,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                 onRefresh = { viewModel.onAction(FilesyncTrashAction.Refresh) },
                 modifier = Modifier.fillMaxSize(),
             ) {
+                val trashList = rememberLazyListState()
                 FilesyncListBody(
                     isEmpty = uiState.items.isEmpty(),
                     isLoading = uiState.isLoading,
@@ -159,24 +160,21 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                     emptyMessage = MR.string.filesync_trash_empty,
                     onRetry = { viewModel.onAction(FilesyncTrashAction.Refresh) },
                 ) {
-                    val trashList = rememberLazyListState()
-                    Box(Modifier.fillMaxSize()) {
-                        LazyColumn(state = trashList, modifier = Modifier.fillMaxSize()) {
-                            items(uiState.items, key = { it.node.nodeId.toString() }) { item ->
-                                TrashRow(
-                                    item = item,
-                                    folder = folderName(item.node.parentId, uiState.folderNames),
-                                    selected = item.node.nodeId in uiState.selection.ids,
-                                    enabled = !uiState.busy,
-                                    onToggle = { viewModel.onAction(FilesyncTrashAction.ToggleSelected(item.node.nodeId)) },
-                                    onRestore = { viewModel.onAction(FilesyncTrashAction.Restore(setOf(item.node.nodeId))) },
-                                    onDelete = { askDelete = setOf(item.node.nodeId) },
-                                )
-                            }
+                    LazyColumn(state = trashList, modifier = Modifier.fillMaxSize()) {
+                        items(uiState.items, key = { it.node.nodeId.toString() }) { item ->
+                            TrashRow(
+                                item = item,
+                                folder = folderName(item.node.parentId, uiState.folderNames),
+                                selected = item.node.nodeId in uiState.selection.ids,
+                                enabled = !uiState.busy,
+                                onToggle = { viewModel.onAction(FilesyncTrashAction.ToggleSelected(item.node.nodeId)) },
+                                onRestore = { viewModel.onAction(FilesyncTrashAction.Restore(setOf(item.node.nodeId))) },
+                                onDelete = { askDelete = setOf(item.node.nodeId) },
+                            )
                         }
-                        HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), trashList)
+                    }
                 }
-                }
+                HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), trashList)
             }
         }
     }
@@ -221,7 +219,6 @@ private fun TrashRow(
         nodeDetails(item.node),
         item.count.takeIf { it > 0 }?.let { pluralStringResource(MR.plurals.filesync_folder_items, it, it) },
     ).joinToString(" · ")
-    // Right-click opens the same menu as ⋮.
     var expanded by remember { mutableStateOf(false) }
     FilesyncNodeRow(
         node = item.node,

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.filesync_restoring
 import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.widget.HomebaseVerticalScrollbar
@@ -251,7 +252,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
             onDismiss = { viewModel.onAction(FilesyncUiAction.DismissDelete) },
         )
     }
-    uiState.movePicker?.let { FilesyncMoveDialog(it, viewModel::onAction) }
+    uiState.movePicker?.let { FilesyncMoveSheet(it, viewModel::onAction) }
     uiState.sharing.losingAccess?.let { people ->
         ConfirmDialog(
             title = stringResource(MR.string.filesync_move_losing_title),
@@ -480,7 +481,6 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
 @Composable
 private fun CompactRow(node: FilesyncNode, checked: Boolean?, progress: Float?, shared: Boolean, actions: FilesyncBrowserActions, onInfo: (FilesyncNode) -> Unit) {
     val toggle = { actions.onAction(FilesyncUiAction.Select(node.nodeId, FilesyncSelectMode.Toggle)) }
-    // Right-click opens the same menu as ⋮; long-press stays selection.
     var expanded by remember { mutableStateOf(false) }
     FilesyncNodeRow(
         node = node,

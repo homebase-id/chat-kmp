@@ -296,11 +296,8 @@ class FilesyncViewModel(
             is FilesyncUiAction.Restore -> {
                 val ids = action.nodeIds - _uiState.value.restoring
                 if (ids.isNotEmpty()) viewModelScope.launch {
-                    _uiState.update { it.copy(restoring = it.restoring + ids) }
-                    try {
+                    whileBusy({ on -> _uiState.update { it.copy(restoring = if (on) it.restoring + ids else it.restoring - ids) } }) {
                         reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(ids) }
-                    } finally {
-                        _uiState.update { it.copy(restoring = it.restoring - ids) }
                     }
                 }
             }
