@@ -161,7 +161,7 @@ class PhotoGalleryViewModel(
     private val comments: PhotoCommentsService? = null,
     private val actions: PhotoActionService? = null,
 ) : ViewModel() {
-    private val shelf = (gallery as? PhotoGallery.OnShelf)?.shelf
+    private val shelf = gallery.shelf
     private val album = gallery as? PhotoGallery.Album
 
     /** Every album, to add photos to one; null until read. */
@@ -505,7 +505,8 @@ class PhotoGalleryViewModel(
         _uiState.update { state ->
             val without = state.loaded.mapValues { (_, items) -> items.filterNot { it.fileId in ids } }
             val onDay = without[day] ?: return@update state
-            state.copy(loaded = without + (day to (onDay + arrived).sortedByDescending { it.capturedAtMs }))
+            // Arrivals first: on a tie the stable sort keeps them on top, as the reads' rowId DESC does.
+            state.copy(loaded = without + (day to (arrived + onDay).sortedByDescending(gallery.placedBy::of)))
         }
     }
 

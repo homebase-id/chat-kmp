@@ -3544,6 +3544,8 @@
     <string name="photobase_favorites_empty_state">Tryk på hjertet på et billede for at gemme det her.</string>
     <string name="photobase_favorites_add">Føj til favoritter</string>
     <string name="photobase_favorites_remove">Fjern fra favoritter</string>
+    <string name="photobase_recently_added_title">Senest tilføjet</string>
+    <string name="photobase_recently_added_empty_state">Billeder tilføjet inden for de seneste 24 timer vises her.</string>
     <string name="photobase_albums_title">Albummer</string>
     <string name="photobase_album_title">Album</string>
     <string name="photobase_album_new">Nyt album</string>

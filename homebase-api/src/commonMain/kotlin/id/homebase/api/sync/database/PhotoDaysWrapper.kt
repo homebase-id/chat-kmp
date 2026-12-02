@@ -19,18 +19,20 @@ class PhotoDaysWrapper(
             when (filter) {
                 is PhotoFilter.Shelf -> queries.dayCounts(identityId, driveId, filter.archivalStatus, counted)
                 is PhotoFilter.Tagged -> queries.taggedDayCounts(identityId = identityId, driveId = driveId, archivalStatuses = filter.archivalStatuses, tagId = filter.tag, mapper = counted)
+                is PhotoFilter.AddedSince -> queries.addedDayCounts(identityId, driveId, filter.archivalStatus, filter.sinceMs, counted)
             }.executeAsList()
         }
 
-    /** The day a photo taken at [userDate] falls on, or null for a date SQLite has no day for. */
-    suspend fun dayOf(userDate: Long): Int? =
-        databaseManager.readValue("photoDays.dayNumberOf") { queries.dayNumberOf(userDate).executeAsOne() }.toInt().takeIf { it != Int.MIN_VALUE }
+    /** The local day [atMs] falls on, or null for a time SQLite has no day for. */
+    suspend fun dayOf(atMs: Long): Int? =
+        databaseManager.readValue("photoDays.dayNumberOf") { queries.dayNumberOf(atMs).executeAsOne() }.toInt().takeIf { it != Int.MIN_VALUE }
 
     suspend fun photosOn(identityId: Uuid, driveId: Uuid, filter: PhotoFilter, day: Int): Int =
         databaseManager.readValue("photoDays.photosOnDay") {
             when (filter) {
                 is PhotoFilter.Shelf -> queries.photosOnDay(identityId, driveId, filter.archivalStatus, day.toLong())
                 is PhotoFilter.Tagged -> queries.taggedPhotosOnDay(identityId = identityId, driveId = driveId, archivalStatuses = filter.archivalStatuses, day = day.toLong(), tagId = filter.tag)
+                is PhotoFilter.AddedSince -> queries.addedPhotosOnDay(identityId, driveId, filter.archivalStatus, filter.sinceMs, day.toLong())
             }.executeAsOne()
         }.toInt()
 
@@ -44,6 +46,7 @@ class PhotoDaysWrapper(
                     identityId = identityId, driveId = driveId, archivalStatuses = filter.archivalStatuses,
                     fromDay = fromDay.toLong(), toDay = toDay.toLong(), tagId = filter.tag, mapper = row,
                 )
+                is PhotoFilter.AddedSince -> queries.addedPhotosOnDays(identityId, driveId, filter.archivalStatus, filter.sinceMs, fromDay.toLong(), toDay.toLong(), row)
             }.executeAsList()
         }
 
@@ -86,6 +89,9 @@ sealed interface PhotoFilter {
 
     /** Those with one of [archivalStatuses] that carry the local [tag]. */
     data class Tagged(val tag: Uuid, val archivalStatuses: List<Long>) : PhotoFilter
+
+    /** Those with [archivalStatus] that reached the Homebase at or after [sinceMs], by their `created`. */
+    data class AddedSince(val sinceMs: Long, val archivalStatus: Long) : PhotoFilter
 }
 
 /** [day] counts days since 1970-01-01 of the phone's local date. */
