@@ -1,0 +1,98 @@
+package id.homebase.chat.widget
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.v2.runComposeUiTest
+import id.homebase.core.ui.SystemBarsRegistry
+import id.homebase.core.ui.theme.HomebaseTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+class ViewerImmersiveTest {
+
+    @Test
+    fun `backdrop is black while the chrome is hidden and the theme surface while shown`() = runComposeUiTest {
+        val bars = SystemBarsRegistry()
+        var showUI by mutableStateOf(true)
+        var backdrop = Color.Unspecified
+        var surface = Color.Unspecified
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                surface = MaterialTheme.colorScheme.surface
+                backdrop = viewerBackdrop(showUI, bars)
+            }
+        }
+        waitForIdle()
+        assertEquals(surface, backdrop)
+
+        showUI = false
+        waitForIdle()
+        assertEquals(Color.Black, backdrop)
+
+        showUI = true
+        waitForIdle()
+        assertEquals(surface, backdrop)
+    }
+
+    @Test
+    fun `system bars are requested hidden exactly while the chrome is hidden`() = runComposeUiTest {
+        val bars = SystemBarsRegistry()
+        var showUI by mutableStateOf(true)
+        setContent { HomebaseTheme(darkTheme = false) { viewerBackdrop(showUI, bars) } }
+        waitForIdle()
+        assertFalse(bars.hidden.value)
+
+        showUI = false
+        waitForIdle()
+        assertTrue(bars.hidden.value)
+
+        showUI = true
+        waitForIdle()
+        assertFalse(bars.hidden.value)
+    }
+
+    @Test
+    fun `leaving the viewer with the chrome hidden releases the bars`() = runComposeUiTest {
+        val bars = SystemBarsRegistry()
+        var present by mutableStateOf(true)
+        setContent {
+            HomebaseTheme(darkTheme = false) { if (present) viewerBackdrop(false, bars) }
+        }
+        waitForIdle()
+        assertTrue(bars.hidden.value)
+
+        present = false
+        waitForIdle()
+        assertFalse(bars.hidden.value)
+    }
+
+    @Test
+    fun `bars stay hidden until the last of several viewers sharing state is gone`() = runComposeUiTest {
+        val bars = SystemBarsRegistry()
+        var first by mutableStateOf(true)
+        var second by mutableStateOf(true)
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                if (first) viewerBackdrop(false, bars)
+                if (second) viewerBackdrop(false, bars)
+            }
+        }
+        waitForIdle()
+        assertTrue(bars.hidden.value)
+
+        first = false
+        waitForIdle()
+        assertTrue(bars.hidden.value)
+
+        second = false
+        waitForIdle()
+        assertFalse(bars.hidden.value)
+    }
+}
