@@ -8,6 +8,7 @@ import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +51,8 @@ class IncomingLinksTest {
     private val eventBus = EventBus()
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
-    private val router = ShareRouter(navigator, processor, session, CoroutineScope(Dispatchers.Unconfined))
+    private val webDropFlow = WebDropShareFlowState()
+    private val router = ShareRouter(navigator, processor, webDropFlow, session, CoroutineScope(Dispatchers.Unconfined))
     private val links = IncomingLinks(navigator, router, eventBus)
 
     private val a = "11111111-1111-1111-1111-111111111111"

@@ -6,6 +6,8 @@ import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.session.getOrNull
+import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
+import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -15,6 +17,7 @@ import kotlinx.coroutines.launch
 class ShareRouter(
     private val navigator: AppNavigator,
     private val shareContentProcessor: ShareContentProcessor,
+    private val webDropShareFlowState: WebDropShareFlowState,
     private val identitySession: IdentitySessionScope,
     private val scope: CoroutineScope,
 ) {
@@ -24,7 +27,7 @@ class ShareRouter(
             null -> navigator.navigateToSharePicker()
             ShareDestination.Chat -> chat(conversationIds)
             ShareDestination.Moments -> moments()
-            ShareDestination.WebDrop -> navigator.navigateToWebDropCompose()
+            ShareDestination.WebDrop -> webDrop()
             ShareDestination.Filesync -> navigator.navigateToSharePicker()
             ShareDestination.Vault -> navigator.navigateToSharePicker()
             ShareDestination.Feed -> navigator.navigateToSharePicker()
@@ -59,6 +62,18 @@ class ShareRouter(
             session.get<MomentCreateFlowState>().setDraft(draft)
             navigator.navigateToMomentCompose()
         }
+    }
+
+    private fun webDrop() {
+        val descriptor = shareContentProcessor.readPendingContent()
+        if (descriptor != null) {
+            webDropShareFlowState.setDraft(
+                descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
+                    PickedDropFile(shareContentProcessor.resolveFilePath(name), name.substringAfterLast('/'), mime, size = 0)
+                }
+            )
+        }
+        navigator.navigateToWebDropCompose()
     }
 
     private companion object {

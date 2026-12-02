@@ -6,6 +6,7 @@ import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +46,8 @@ class ShareRouterTest {
     private val processor = ShareContentProcessor(storage)
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
-    private val router = ShareRouter(navigator, processor, session, CoroutineScope(Dispatchers.Unconfined))
+    private val webDropFlow = WebDropShareFlowState()
+    private val router = ShareRouter(navigator, processor, webDropFlow, session, CoroutineScope(Dispatchers.Unconfined))
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -100,8 +102,20 @@ class ShareRouterTest {
     }
 
     @Test
-    fun webDropOpensTheComposer() = runBlocking<Unit> {
+    fun webDropSeedsTheStagedFilesAndOpensTheComposer() = runBlocking<Unit> {
+        processor.writeContent(
+            SharedContentDescriptor(
+                contentType = SharedContentType.FILE,
+                fileNames = listOf("s1/0/report.pdf"),
+                mimeTypes = listOf("application/pdf"),
+            )
+        )
+
         router.route(ShareDestination.WebDrop)
+
+        val seeded = webDropFlow.consume()
+        assertEquals(listOf("report.pdf"), seeded?.map { it.name })
+        assertEquals(processor.resolveFilePath("s1/0/report.pdf"), seeded?.single()?.path)
         assertEquals(NotificationNavigationEvent.OpenWebDropCompose, next())
     }
 
