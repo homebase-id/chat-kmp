@@ -532,10 +532,9 @@ object ImageMetadataScrubber {
         if (ifd < 0 || ifd.toLong() + 2 > until) return null
         val count = readU16(b, ifd, little)
         for (e in 0 until count) {
-            val end = ifd.toLong() + 2 + e * 12 + 12
-            if (end > until) return null
-            val entry = (end - 12).toInt()
-            if (readU16(b, entry, little) == tag) return entry
+            val entry = ifd.toLong() + 2 + e * 12
+            if (entry + 12 > until) return null
+            if (readU16(b, entry.toInt(), little) == tag) return entry.toInt()
         }
         return null
     }
