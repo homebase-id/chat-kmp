@@ -64,6 +64,13 @@ class AppCircleRepairTest {
     fun aGrantItCantReadLeavesTheCircleAlone() {
         assertNull(circle(drive to "read", other to "read,someFutureFlag").widenedTo(declared))
         assertNull(circle(drive to "read", "not-a-uuid" to "read").widenedTo(declared))
+        assertNull(circle(drive to "read").copy(permissions = null).widenedTo(declared))
+    }
+
+    @Test
+    fun anEmptyGrantIsReadNotRefused() {
+        val update = assertNotNull(circle(drive to "read", other to "none").widenedTo(declared))
+        assertEquals(emptyList(), update.permissionsOn(other))
     }
 
     @Test

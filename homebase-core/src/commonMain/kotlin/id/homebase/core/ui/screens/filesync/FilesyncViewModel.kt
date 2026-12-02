@@ -212,6 +212,7 @@ class FilesyncViewModel(
             }
 
             FilesyncUiAction.Resumed -> {
+                sharing.resumed()
                 if (setupPaused) {
                     setupPaused = false
                     onAction(FilesyncUiAction.SetupClicked)

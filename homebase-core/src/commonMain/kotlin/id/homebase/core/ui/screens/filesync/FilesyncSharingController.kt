@@ -113,7 +113,10 @@ internal class FilesyncSharingController(
         if (state().on) loadOffered()
     }
 
-    fun dismiss() = update { it.copy(shareWith = null) }
+    fun dismiss() {
+        offeredJob?.cancel()
+        update { it.copy(shareWith = null) }
+    }
 
     // Pressable again while the browser is out: a sign-in or owner's page left unfinished sends nothing back.
     fun turnOn() {
@@ -146,6 +149,11 @@ internal class FilesyncSharingController(
         loadRecipients()
         loadSharedIn()
         state().sharedWith?.nodeId?.let { loadSharedWith(it) }
+    }
+
+    /** Back in the app with the browser's page unanswered: it stops spinning, and a late answer still carries on. */
+    fun resumed() {
+        if (awaitingOwner || awaitingSignIn) update { it.copy(turningOn = false) }
     }
 
     /** The owner's page answered: once granted it turns on; if not, the user turns it on again. */
@@ -466,7 +474,10 @@ internal class FilesyncSharingController(
         offeredJob?.cancel()
         offeredJob = scope.launch {
             // Offering nothing asks for the owner's page, so only when that is what's missing; anything else failed.
-            val offered = guarded { sharing.offeredAccess() }?.takeIf { it.isNotEmpty() }
+            val read = guarded { sharing.offeredAccess() }
+            // Revoked: sharing is off now, and the open sheet asks to turn it on.
+            if (!state().on) return@launch
+            val offered = read?.takeIf { it.isNotEmpty() }
                 ?: if (guarded { setup.lacksPermission() } == true) emptyList() else null
             if (offered != null) return@launch update { it.copy(offered = offered) }
             update { it.copy(shareWith = null) }
@@ -477,6 +488,7 @@ internal class FilesyncSharingController(
     private fun loadSharedWith(nodeId: Uuid) {
         val fileId = handles()[nodeId]?.fileId ?: return
         sharedWithJob?.cancel()
+        update { s -> s.sharedWith?.takeIf { it.nodeId == nodeId }?.let { s.copy(sharedWith = FilesyncSharedWith(nodeId)) } ?: s }
         sharedWithJob = scope.launch {
             val recipients = guarded { sharing.sharedWith(fileId) }
             update { s ->
