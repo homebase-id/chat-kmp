@@ -216,6 +216,23 @@ class SwipeUpForInfoTest {
     }
 
     @Test
+    fun aQuickDiagonalFlickReleasedBeforeTheHandOverTurnsThePage() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(Offset(width * 0.75f, height * 0.5f))
+            // Past the swipe-up's slop, short of the pager's sideways one; the rest of the flick comes with the release.
+            moveBy(Offset(-15.dp.toPx(), -12.dp.toPx()), delayMillis = 16)
+            advanceEventTime(16)
+            updatePointerBy(0, Offset(-40.dp.toPx(), -4.dp.toPx()))
+            up()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(1, viewer.pager.settledPage)
+    }
+
+    @Test
     fun aClearlySidewaysFlickIsThePagersFromTheStart() = runComposeUiTest {
         val viewer = showPager()
         onNodeWithTag("viewer").performTouchInput {
@@ -313,5 +330,6 @@ class SwipeUpForInfoTest {
 
     // Internal to foundation: the pager only learns a drag ended from the release, which it reads in the Initial pass too.
     private fun PagerState.gestureInProgress(): Boolean =
-        javaClass.methods.single { it.name.startsWith("isGestureInProgress") }.invoke(this) as Boolean
+        javaClass.methods.firstOrNull { it.name.startsWith("isGestureInProgress") }
+            ?.invoke(this) as? Boolean ?: error("Compose's PagerState no longer has isGestureInProgress: find what replaced it")
 }

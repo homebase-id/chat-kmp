@@ -23,6 +23,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -91,17 +92,18 @@ internal fun Modifier.swipeUpForInfo(
                     // A cancelled gesture's last event comes already consumed; a real release doesn't.
                     released = !change.pressed && !change.isConsumed
                     velocity.addPointerInputChange(change)
-                    if (!change.pressed) break
-                    change.consume()
+                    if (change.pressed) change.consume()
                     moved = change.position - down.position
-                    if (!judged && moved.getDistance() > HAND_OVER_SLOPS * viewConfiguration.touchSlop) {
+                    // A quick flick can lift off before the hand-over distance: its release judges it.
+                    if (!judged && (released || moved.getDistance() > HAND_OVER_SLOPS * viewConfiguration.touchSlop)) {
                         judged = true
                         if (abs(moved.x) > abs(moved.y)) {
                             launch { lift.animateTo(0f, currentSettle) }
-                            dragPager(this@coroutineScope, down.id, moved.x, velocity, forward, pager, currentFling)
+                            dragPager(this@coroutineScope, down.id, moved.x, released, velocity, forward, pager, currentFling)
                             return@awaitEachGesture
                         }
                     }
+                    if (!change.pressed) break
                     launch { lift.snapTo((start + moved.y).coerceAtMost(0f)) }
                 }
                 val risen = -moved.y
@@ -122,6 +124,7 @@ private suspend fun AwaitPointerEventScope.dragPager(
     scope: CoroutineScope,
     pointer: PointerId,
     travelledX: Float,
+    ended: Boolean,
     velocity: VelocityTracker,
     forward: Float,
     pager: PagerState,
@@ -135,14 +138,17 @@ private suspend fun AwaitPointerEventScope.dragPager(
             with(fling) { performFling(releaseVelocity) }
         }
     }
+    val maxFling = viewConfiguration.maximumFlingVelocity
+    val flung = { velocity.calculateVelocity(Velocity(maxFling, maxFling)).x * forward }
     deltas.trySend(travelledX * forward)
-    while (true) {
+    if (ended) releaseVelocity = flung()
+    while (!ended) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
         val change = event.changes.firstOrNull { it.id == pointer } ?: break
         if (event.changes.count { it.pressed } > 1) break
         velocity.addPointerInputChange(change)
         if (!change.pressed) {
-            if (!change.isConsumed) releaseVelocity = velocity.calculateVelocity().x * forward
+            if (!change.isConsumed) releaseVelocity = flung()
             break
         }
         deltas.trySend((change.position.x - change.previousPosition.x) * forward)
