@@ -7,10 +7,12 @@ import androidx.window.core.layout.WindowSizeClass
 // Both the navigation rail and the list/detail scaffolds must read this same gate —
 // if they diverge a tablet gets a rail beside a stretched single column.
 @Composable
-fun isExpandedLayout(): Boolean =
-    currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(
-        WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND
-    )
+fun isExpandedLayout(): Boolean = currentWindowAdaptiveInfoV2().windowSizeClass.isTwoPane()
+
+// A landscape phone is wide enough but compact in height, so it keeps the phone layout.
+internal fun WindowSizeClass.isTwoPane(): Boolean =
+    isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) &&
+        isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND)
 
 /** Composer emoji and attachment pickers open as popovers instead of the docked keyboard panel. */
 @Composable
