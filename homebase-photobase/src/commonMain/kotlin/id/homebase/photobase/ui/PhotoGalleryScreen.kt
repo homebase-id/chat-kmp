@@ -122,6 +122,7 @@ import id.homebase.photobase.gallery.GalleryLines
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.photobase.gallery.PhotoShelf
+import id.homebase.photobase.info.PhotoInfoComments
 import id.homebase.photobase.info.PhotoInfoSheet
 import id.homebase.resources.MR
 import id.homebase.resources.menu_back
@@ -319,15 +320,20 @@ fun PhotoGalleryScreen(
             onDismiss = { infoOn = null },
             // A photo takes comments once the server has it: they point at its globalTransitId.
             comments = item.uniqueId?.takeIf { item.globalTransitId != null && viewModel.canComment && gallery != PhotoGallery.Bin }?.let { photoId ->
-                {
-                    PhotoComments(
-                        photoId = photoId,
-                        comments = remember(photoId) { viewModel.commentsOf(photoId) },
-                        photoReactions = remember(photoId) { viewModel.reactionsOf(photoId) },
-                        commentReactionsOf = viewModel::reactionsOf,
-                        onAction = onAction,
-                    )
-                }
+                val draft = remember(photoId) { PhotoCommentDraft() }
+                PhotoInfoComments(
+                    thread = {
+                        PhotoComments(
+                            photoId = photoId,
+                            comments = remember(photoId) { viewModel.commentsOf(photoId) },
+                            photoReactions = remember(photoId) { viewModel.reactionsOf(photoId) },
+                            commentReactionsOf = viewModel::reactionsOf,
+                            draft = draft,
+                            onAction = onAction,
+                        )
+                    },
+                    field = { PhotoCommentField(photoId, draft, onAction) },
+                )
             },
         )
     }
