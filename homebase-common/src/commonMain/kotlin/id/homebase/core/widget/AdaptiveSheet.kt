@@ -136,10 +136,7 @@ fun AdaptiveSheet(
     val currentOnDismiss = rememberUpdatedState(onDismiss)
     val scope = rememberCoroutineScope()
     val dismissing = remember { mutableStateOf(false) }
-    val wide = currentWindowAdaptiveInfoV2().windowSizeClass
-        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
-
-    if (wide) {
+    if (adaptiveSheetIsWide()) {
         val transition = remember { MutableTransitionState(false).apply { targetState = true } }
         val pendingThen = remember { mutableStateOf<(() -> Unit)?>(null) }
         val wideScope = remember {
@@ -227,6 +224,11 @@ fun AdaptiveSheet(
         }
     }
 }
+
+/** Whether the window is wide enough that an [AdaptiveSheet] shows as a dialog instead of a bottom sheet. */
+@Composable
+fun adaptiveSheetIsWide(): Boolean =
+    currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
 
 /**
  * On iOS the sheet's layer is lifted onto the keyboard, so inside it the IME reads zero while the home

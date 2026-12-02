@@ -44,8 +44,11 @@ fun MediaPager(
     )
 }
 
+fun KeyEvent.isPlainKeyDown(): Boolean =
+    type == KeyEventType.KeyDown && !isCtrlPressed && !isMetaPressed && !isAltPressed && !isShiftPressed
+
 internal fun KeyEvent.pagerArrowStep(layoutDirection: LayoutDirection): Int {
-    if (type != KeyEventType.KeyDown || isCtrlPressed || isMetaPressed || isAltPressed || isShiftPressed) return 0
+    if (!isPlainKeyDown()) return 0
     val step = when (key) {
         Key.DirectionRight -> 1
         Key.DirectionLeft -> -1

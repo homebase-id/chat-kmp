@@ -50,6 +50,7 @@ class KoinGraphTest {
                 definition<id.homebase.core.upgrade.PendingUpgradeManager>(kotlin.Function1::class),
                 definition<id.homebase.photobase.backup.PhotoBackupController>(id.homebase.photobase.backup.PhotoBackupRun::class, id.homebase.photobase.backup.BackupSettingsStore::class, id.homebase.photobase.backup.BackupPushSchedule::class, id.homebase.photobase.PhotobaseConfigFile::class, id.homebase.photobase.backup.BackupOutboxResults::class, id.homebase.photobase.backup.BackupTriggers::class),
                 definition<id.homebase.photobase.backup.PhotoBackupEntry>(kotlin.Function0::class),
+                definition<id.homebase.photobase.backup.PhotoDrops>(id.homebase.photobase.backup.DroppedFileReader::class, kotlin.Function0::class, id.homebase.photobase.backup.BackupDedupe::class, id.homebase.photobase.backup.BackupDrive::class, kotlin.Function1::class, kotlinx.coroutines.CoroutineScope::class),
                 definition<id.homebase.api.client.drives.cache.DedicatedThumbCache>(kotlin.uuid.Uuid::class),
                 definition<id.homebase.core.feed.services.PeerCommentsDiskCache>(okio.Path::class),
                 definition<id.homebase.core.ui.screens.filesync.FilesyncShareUpkeep>(kotlinx.coroutines.flow.StateFlow::class),
