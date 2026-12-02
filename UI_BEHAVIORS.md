@@ -103,3 +103,10 @@ throws that away.
 
 Example: sharing an album when the Photos circle grants Read only. Checked before writing and told
 in plain words. Any other server refusal is quoted.
+
+## 4. Text fields and the keyboard
+
+Every text field, and its send or save button, must be fully visible while the keyboard is open. Before
+calling a field done, open it on a phone (Android and iOS), tap into it, type until it wraps, and look. If
+the keyboard covers it, it isn't done. JVM tests have no keyboard, so they don't count. The PR's
+`Verified` line says where this was checked.
