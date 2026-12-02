@@ -47,10 +47,7 @@ class ShareRouter(
             Logger.w(tag = TAG) { "Moment share: no pending media to compose" }
             return
         }
-        val attachments = descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
-            sharedMediaAttachment(shareContentProcessor.resolveFilePath(name), mime)
-        }
-        val draft = MomentCreateFlowState.Draft(attachments = attachments, description = descriptor.text ?: "")
+        val draft = MomentCreateFlowState.Draft(attachments = sharedAttachments(descriptor), description = descriptor.text ?: "")
         val open = identitySession.getOrNull<MomentCreateFlowState>()
         if (open != null) {
             open.setDraft(draft)
@@ -72,12 +69,14 @@ class ShareRouter(
             Logger.w(tag = TAG) { "Feed share: no pending content to compose" }
             return
         }
-        val attachments = descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
-            sharedMediaAttachment(shareContentProcessor.resolveFilePath(name), mime)
-        }
-        postComposeShareFlowState.setDraft(PostComposeShareFlowState.Draft(attachments, text))
+        postComposeShareFlowState.setDraft(PostComposeShareFlowState.Draft(sharedAttachments(descriptor), text))
         navigator.navigateToPostCompose()
     }
+
+    private fun sharedAttachments(descriptor: SharedContentDescriptor) =
+        descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
+            sharedMediaAttachment(shareContentProcessor.resolveFilePath(name), mime)
+        }
 
     private fun webDrop() {
         val descriptor = shareContentProcessor.readPendingContent()
