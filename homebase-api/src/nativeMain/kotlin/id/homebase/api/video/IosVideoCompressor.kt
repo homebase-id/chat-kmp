@@ -203,6 +203,7 @@ internal object IosVideoCompressor : VideoCompressor {
             // The reader is cancelled only once they have: cancelling it under a pump's copyNextSampleBuffer crashes.
             suspend fun stopPumps() {
                 stop.store(true)
+                pumps.forEach { it.halt() }
                 drained.await()
                 reader.cancelReading()
             }
@@ -317,26 +318,43 @@ internal object IosVideoCompressor : VideoCompressor {
 
     /** Copies [output]'s samples into [input] on its own queue, as the writer asks for them. */
     private class Pump(val output: AVAssetReaderOutput, val input: AVAssetWriterInput, private val onTime: ((Double) -> Unit)? = null) {
+        private val gate = PumpGate()
+        private lateinit var stop: AtomicBoolean
+        private lateinit var onDone: (refused: Boolean) -> Unit
+
+        // Ends a pump that's waiting for the writer without waiting for it; one inside the reader or writer ends itself.
+        fun halt() = gate.halt { onDone(false) }
+
         fun start(stop: AtomicBoolean, onDone: (refused: Boolean) -> Unit) {
-            val done = atomic(false)
-            fun finish(refused: Boolean = false) {
-                if (done.compareAndSet(false, true)) {
-                    if (!refused && !stop.load()) input.markAsFinished()
-                    onDone(refused)
-                }
-            }
+            this.stop = stop
+            this.onDone = onDone
             input.requestMediaDataWhenReadyOnQueue(dispatch_queue_create("id.homebase.video.pump", null)) {
-                while (!done.value && input.isReadyForMoreMediaData()) {
-                    if (stop.load()) return@requestMediaDataWhenReadyOnQueue finish()
-                    val sample = output.copyNextSampleBuffer() ?: return@requestMediaDataWhenReadyOnQueue finish()
-                    try {
-                        onTime?.invoke(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)))
-                        if (!input.appendSampleBuffer(sample)) return@requestMediaDataWhenReadyOnQueue finish(refused = true)
-                    } finally {
-                        CFRelease(sample)
-                    }
+                if (gate.enter() && !copyWhileReady()) {
+                    gate.leave()
+                    if (stop.load()) halt()
                 }
             }
+        }
+
+        private fun finish(refused: Boolean = false) {
+            gate.finish()
+            if (!refused && !stop.load()) input.markAsFinished()
+            onDone(refused)
+        }
+
+        /** False when the writer wants no more for now; true once the pump has finished. */
+        private fun copyWhileReady(): Boolean {
+            while (input.isReadyForMoreMediaData()) {
+                if (stop.load()) { finish(); return true }
+                val sample = output.copyNextSampleBuffer() ?: run { finish(); return true }
+                try {
+                    onTime?.invoke(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)))
+                    if (!input.appendSampleBuffer(sample)) { finish(refused = true); return true }
+                } finally {
+                    CFRelease(sample)
+                }
+            }
+            return false
         }
     }
 }
