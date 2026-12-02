@@ -84,8 +84,9 @@ class AdaptiveSheetEdge {
     var isDialog: Boolean by mutableStateOf(false)
         internal set
 
-    /** True from the sheet's first composition until it leaves, on either branch. */
-    val isPresent: Boolean get() = sheetState != null || isDialog
+    /** The compact sheet has come to rest open. */
+    val isSettledOpen: Boolean
+        get() = sheetState?.let { it.currentValue != SheetValue.Hidden && it.currentValue == it.targetValue } == true
 
     /** The compact sheet's top, in window pixels. */
     val top: Float? get() = sheetState?.takeIf { it.hasExpandedState }?.requireOffset()

@@ -40,14 +40,16 @@ internal class PhotoAboveSheet(private val edge: AdaptiveSheetEdge) {
             translationY = fit.translationY
         }
 
-    /** After a swipe opens the sheet, [lift] holds until the sheet's edge passes it, so the photo never drops back first. */
-    suspend fun handOver(settle: AnimationSpec<Float>) {
-        snapshotFlow { edge.isPresent }.first { it }
+    /**
+     * After a swipe, [lift] holds until the sheet's edge passes it, so the photo never drops back first. It settles instead
+     * when [infoShown] turns false, the sheet is a dialog, or the sheet comes to rest below a long drag.
+     */
+    suspend fun handOver(settle: AnimationSpec<Float>, infoShown: () -> Boolean) {
         val passed = snapshotFlow {
             val top = sheetTop()
             when {
                 top != null && top <= height + lift.value -> true
-                edge.isDialog || !edge.isPresent -> false
+                !infoShown() || edge.isDialog || edge.isSettledOpen -> false
                 else -> null
             }
         }.first { it != null }

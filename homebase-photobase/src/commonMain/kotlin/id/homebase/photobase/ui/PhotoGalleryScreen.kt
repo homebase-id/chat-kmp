@@ -361,6 +361,7 @@ fun PhotoGalleryScreen(
                         onAddToAlbum = { picking = AlbumPick(it) },
                         onInfo = { item: PhotoGalleryItem -> infoOn = item }.takeIf { source != null },
                         infoEdge = infoEdge,
+                        infoShown = { infoOn != null },
                         motionReplay = motionReplay,
                         onReplay = { motionReplay += 1 },
                         onUnreadPage = { memory.returnToSlot = it },
@@ -404,6 +405,7 @@ internal fun GalleryViewer(
     onAddToAlbum: (Uuid) -> Unit,
     onInfo: ((PhotoGalleryItem) -> Unit)?,
     infoEdge: AdaptiveSheetEdge,
+    infoShown: () -> Boolean,
     motionReplay: Int,
     onReplay: () -> Unit,
     onUnreadPage: (Pair<Int, Int>?) -> Unit,
@@ -457,6 +459,8 @@ internal fun GalleryViewer(
     }
     val shown = layout.photoAt(pagerState.settledPage, loaded)
     val aboveSheet = remember(infoEdge) { PhotoAboveSheet(infoEdge) }
+    // An iOS HDR overlay or Live clip is a native view, which can't follow the photo up above the sheet.
+    val fullScreen by remember { derivedStateOf { aboveSheet.lift.value == 0f && !infoShown() } }
     val settle = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val scope = rememberCoroutineScope()
     val barInsets = TopAppBarDefaults.windowInsets
@@ -480,7 +484,7 @@ internal fun GalleryViewer(
                 },
                 onSwipeUp = {
                     shown?.let { onInfo?.invoke(it) }
-                    scope.launch { aboveSheet.handOver(settle) }
+                    scope.launch { aboveSheet.handOver(settle, infoShown) }
                 },
             ),
     ) { page ->
@@ -504,7 +508,7 @@ internal fun GalleryViewer(
                 animatedVisibilityScope = null,
                 showUIState = showUI,
                 // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
-                isFocused = settled && !animatedVisibilityScope.transition.isRunning,
+                isFocused = settled && !animatedVisibilityScope.transition.isRunning && fullScreen,
                 motionReplay = if (settled) motionReplay else 0,
                 onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
             )

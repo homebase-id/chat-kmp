@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.core.widget.AdaptiveSheetEdge
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -104,9 +105,44 @@ class PhotoAboveSheetTest {
         assertEquals(full, photoBottom())
     }
 
+    @Test
+    fun aDragPastWhereTheSheetRestsSettlesThePhotoDownOntoIt() = runSkikoComposeUiTest(size = page) {
+        val edge = AdaptiveSheetEdge()
+        lateinit var above: PhotoAboveSheet
+        showViewer(edge) { above = it }
+        onNodeWithTag(VIEWER).performTouchInput {
+            down(center + Offset(0f, 350.dp.toPx()))
+            repeat(35) { moveBy(Offset(0f, -20.dp.toPx())) }
+            up()
+        }
+        waitForIdle()
+
+        assertEquals(0f, above.lift.value)
+        val sheetTop = with(density) { edge.top!!.toDp() }
+        val photo = onNodeWithTag(PHOTO).getBoundsInRoot()
+        assertTrue(photo.bottom <= sheetTop + 0.5.dp, "the photo sits above the sheet")
+        assertTrue(abs((photo.top + photo.bottom).value / 2 - sheetTop.value / 2) < 1f, "the photo is centred in the room above the sheet")
+    }
+
+    @Test
+    fun aSwipeThatOpensNothingLetsThePhotoBack() = runSkikoComposeUiTest(size = page) {
+        lateinit var above: PhotoAboveSheet
+        showViewer(AdaptiveSheetEdge(), opens = false) { above = it }
+        val full = photoBottom()
+        onNodeWithTag(VIEWER).performTouchInput {
+            down(center)
+            repeat(8) { moveBy(Offset(0f, -20.dp.toPx())) }
+            up()
+        }
+        waitForIdle()
+
+        assertEquals(0f, above.lift.value)
+        assertEquals(full, photoBottom())
+    }
+
     private fun SkikoComposeUiTest.photoBottom(): Dp = onNodeWithTag(PHOTO).getBoundsInRoot().bottom
 
-    private fun SkikoComposeUiTest.showViewer(edge: AdaptiveSheetEdge, onAbove: (PhotoAboveSheet) -> Unit) {
+    private fun SkikoComposeUiTest.showViewer(edge: AdaptiveSheetEdge, opens: Boolean = true, onAbove: (PhotoAboveSheet) -> Unit) {
         setContent {
             MaterialTheme {
                 val above = remember { PhotoAboveSheet(edge).also(onAbove) }
@@ -117,8 +153,8 @@ class PhotoAboveSheetTest {
                         above.lift,
                         canStart = { !open },
                         onSwipeUp = {
-                            open = true
-                            scope.launch { above.handOver(spring()) }
+                            open = opens
+                            scope.launch { above.handOver(spring()) { open } }
                         },
                     ),
                 ) {

@@ -295,6 +295,6 @@ sealed interface DescriptorContent {
 
 /** Width over height from the largest thumbnail, which is upright (THUMBNAILS.md) where the payload's own size may be before EXIF rotation. */
 fun PayloadDescriptor.uprightAspect(): Float? {
-    val thumb = thumbnails.orEmpty().maxByOrNull { it.pixelWidth ?: 0 } ?: previewThumbnail ?: return null
-    return ImageSize(thumb.pixelWidth ?: 0, thumb.pixelHeight ?: 0).aspectRatio
+    fun ThumbnailDescriptor.aspect() = ImageSize(pixelWidth ?: 0, pixelHeight ?: 0).aspectRatio
+    return thumbnails.orEmpty().filter { it.aspect() != null }.maxByOrNull { it.pixelWidth ?: 0 }?.aspect() ?: previewThumbnail?.aspect()
 }
