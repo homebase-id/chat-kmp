@@ -25,6 +25,13 @@ class ServerReasonTest {
     }
 
     @Test
+    fun aPeersDownServerAndTheAppsOwnCheckAreNotQuoted() {
+        val down = ClientException(400, OdinClientErrorCode.RemoteServerReturnedInternalServerError, "down", null, problem("Remote server returned 500"))
+        assertNull(down.serverReason())
+        assertNull(refused("Upload validation failed: thumbnail too big").serverReason())
+    }
+
+    @Test
     fun noWordsNoReason() {
         assertNull(refused("  ").serverReason())
         assertNull(RuntimeException("connection reset").serverReason())

@@ -581,11 +581,6 @@ internal suspend fun <T> whileBusy(mark: (Boolean) -> Unit, block: suspend () ->
 /** [whileBusy] in a new coroutine, marked before it's launched: a second tap meanwhile already sees it busy. */
 internal fun CoroutineScope.launchBusy(mark: (Boolean) -> Unit, block: suspend () -> Unit) {
     mark(true)
-    launch {
-        try {
-            block()
-        } finally {
-            mark(false)
-        }
-    }
+    // On completion, not in a finally: a coroutine cancelled before it starts never runs its body.
+    launch { block() }.invokeOnCompletion { mark(false) }
 }

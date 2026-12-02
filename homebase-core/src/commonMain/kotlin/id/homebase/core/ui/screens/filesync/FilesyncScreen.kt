@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListState
 import id.homebase.core.widget.BusyLabel
@@ -486,7 +487,7 @@ private fun CompactRow(node: FilesyncNode, checked: Boolean?, progress: Float?, 
     var expanded by remember { mutableStateOf(false) }
     // Left for selection or a transfer, the menu doesn't come back by itself.
     val menuHidden = checked != null || progress != null
-    LaunchedEffect(menuHidden) { if (menuHidden) expanded = false }
+    SideEffect { if (menuHidden) expanded = false }
     FilesyncNodeRow(
         node = node,
         details = nodeDetails(node),

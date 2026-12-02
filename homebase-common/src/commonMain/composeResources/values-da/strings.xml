@@ -3356,7 +3356,7 @@
     <string name="filesync_share_access_edit">Kan redigere og kommentere</string>
     <string name="filesync_share_send">Del</string>
     <string name="filesync_shared">Delt.</string>
-    <string name="filesync_sharing_failed">Kunne ikke dele. Prøv igen.</string>
+    <string name="filesync_sharing_failed">Kunne ikke dele.</string>
     <string name="filesync_unshare_failed">Kunne ikke stoppe delingen.</string>
     <string name="filesync_expiry_failed">Kunne ikke ændre, hvornår delingen slutter.</string>
     <string name="filesync_group_failed">Kunne ikke ændre gruppen.</string>
@@ -3388,7 +3388,7 @@
     <string name="filesync_shared_with_me">Delt med mig</string>
     <string name="filesync_sync_sharer">Synkroniser til mine computere</string>
     <string name="filesync_sync_sharer_hint">Filer, som %1$s deler, vises i Homebase/Shared/%1$s på dine computere</string>
-    <string name="filesync_sync_sharer_failed">Kunne ikke ændre, om dine computere synkroniserer disse filer. Prøv igen.</string>
+    <string name="filesync_sync_sharer_failed">Kunne ikke ændre, om dine computere synkroniserer disse filer.</string>
     <string name="filesync_shared_badge">Delt</string>
     <string name="filesync_inherit_failed">Uploadet, men den kunne ikke deles som sin mappe. Del den igen fra dens menu.</string>
     <string name="filesync_move_check_failed">Kunne ikke tjekke, hvem der kan se det, du flytter, så intet blev flyttet.</string>
