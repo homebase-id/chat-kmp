@@ -40,7 +40,7 @@ class FilesyncSharingSetup(
         val config = PermissionExtensionConfig(
             appId = filesyncAppRegistration.appId,
             appName = filesyncAppRegistration.name,
-            // Older installs hold the drive at Read+Write only, too little for the recipients circle to grant on it.
+            // The recipients circle can grant on the drive only what Filesync holds there.
             drives = filesyncAppRegistration.drives,
             permissions = FilesyncSession.sharingPermissions,
             returnUrl = returnUrl,
@@ -71,6 +71,7 @@ internal class FilesyncSharingController(
     private var awaitingOwner = false
     private var awaitingSignIn = false
     private var sharedWithJob: Job? = null
+    private var offeredJob: Job? = null
     private var sharedFilesJob: Job? = null
     private val sharedHandles = mutableMapOf<Uuid, FilesyncHandle>()
     private var sharedNodes = emptyList<FilesyncNode>()
@@ -127,7 +128,10 @@ internal class FilesyncSharingController(
     /** Reads again what sharing shows, once a missing permission is granted: a read refused for want of it failed. */
     fun retry() {
         loadSharers()
-        if (!state().on) return
+        if (state().on) reloadShown()
+    }
+
+    private fun reloadShown() {
         loadOffered()
         loadRecipients()
         loadSharedIn()
@@ -445,14 +449,12 @@ internal class FilesyncSharingController(
             return
         }
         update { it.copy(on = true, turningOn = false) }
-        loadOffered()
-        loadRecipients()
-        loadSharedIn()
-        state().sharedWith?.nodeId?.let { loadSharedWith(it) }
+        reloadShown()
     }
 
     private fun loadOffered() {
-        scope.launch { guarded { sharing.offeredAccess() }?.let { offered -> update { it.copy(offered = offered, offerRead = true) } } }
+        offeredJob?.cancel()
+        offeredJob = scope.launch { guarded { sharing.offeredAccess() }?.let { offered -> update { it.copy(offered = offered) } } }
     }
 
     private fun loadSharedWith(nodeId: Uuid) {
@@ -461,7 +463,6 @@ internal class FilesyncSharingController(
         sharedWithJob = scope.launch {
             val recipients = guarded { sharing.sharedWith(fileId) }
             update { s ->
-                // A read that failed ends its spinner; it's read again when [retry] runs.
                 s.sharedWith?.takeIf { it.nodeId == nodeId }?.let { s.copy(sharedWith = it.copy(recipients = recipients, failed = recipients == null)) } ?: s
             }
         }

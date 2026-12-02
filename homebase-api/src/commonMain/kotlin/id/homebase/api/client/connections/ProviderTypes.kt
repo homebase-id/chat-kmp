@@ -208,7 +208,6 @@ data class RedactedCircleDefinition(
 @Serializable
 data class DriveGrantRequest(val permissionedDrive: PermissionedDrive)
 
-/** A circle as `definitions/update` takes it; an app may change only the circles it owns (odin-core #2243). */
 @Serializable
 data class CircleDefinitionUpdate(
     val id: String,

@@ -10,7 +10,6 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlin.test.Test
 import kotlin.uuid.Uuid
 
-// A read of who a file is shared with that the server refused used to spin for good.
 @OptIn(ExperimentalTestApi::class)
 class FilesyncSharedWithFailureTest {
     private val node = FilesyncNode(Uuid.random(), Uuid.random(), isFolder = false, name = "Team.txt", modifiedMs = null, sizeBytes = 1)

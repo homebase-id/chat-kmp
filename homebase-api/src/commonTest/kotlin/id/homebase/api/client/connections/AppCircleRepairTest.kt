@@ -32,7 +32,6 @@ class AppCircleRepairTest {
     private fun CircleDefinitionUpdate.permissionsOn(alias: String) =
         driveGrants.single { it.permissionedDrive.drive.alias.toHexString() == alias }.permissionedDrive.permission.values
 
-    // Older Filesync installs made the circle Read-only; the declaration now asks for React and Comment too.
     @Test
     fun aReadOnlyCircleIsWidenedInPlace() {
         val update = assertNotNull(circle(drive to "read").widenedTo(declared))

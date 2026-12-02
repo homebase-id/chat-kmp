@@ -244,7 +244,8 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
         else -> null
     }
     val makesGroup = audience == null && chosenPeople.size > 1
-    LaunchedEffect(sharing.offered) { if (access !in sharing.offered) sharing.offered.firstOrNull()?.let { access = it } }
+    val offered = sharing.offered.orEmpty()
+    LaunchedEffect(offered) { if (access !in offered) offered.firstOrNull()?.let { access = it } }
 
     // Everything but the buttons scrolls, so a short sheet (a small window, a keyboard) never squeezes them.
     Column(
@@ -299,12 +300,11 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (sharing.offerRead && sharing.offered.isEmpty()) {
-            // Older installs granted Filesync too little to share with; the owner's page widens it.
+        if (sharing.offered?.isEmpty() == true) {
             Text(stringResource(MR.string.filesync_share_needs_permission), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             TextButton(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) { Text(stringResource(MR.string.filesync_share_grant)) }
         }
-        sharing.offered.forEach { option ->
+        offered.forEach { option ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().selectable(selected = access == option, role = Role.RadioButton) { access = option },
@@ -332,7 +332,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
         TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }) { Text(stringResource(MR.string.cancel)) }
         Button(
             modifier = Modifier.testTag(FILESYNC_SHARE_SEND_TAG),
-            enabled = (audience != null || (makesGroup && groupName.isNotBlank())) && access in sharing.offered && !sharing.sending,
+            enabled = (audience != null || (makesGroup && groupName.isNotBlank())) && access in offered && !sharing.sending,
             onClick = {
                 when {
                     audience != null -> onAction(FilesyncUiAction.ShareWith(audience, access, expiry, note))
@@ -350,12 +350,13 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
 @Composable
 internal fun FilesyncSharedWithSection(node: FilesyncNode, sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
     LaunchedEffect(node.nodeId) { onAction(FilesyncUiAction.ShowSharedWith(node.nodeId)) }
-    val recipients = sharing.sharedWith?.takeIf { it.nodeId == node.nodeId }?.recipients
+    val shown = sharing.sharedWith?.takeIf { it.nodeId == node.nodeId }
+    val recipients = shown?.recipients
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(MR.string.filesync_shared_with), style = MaterialTheme.typography.titleSmall)
         when {
             !sharing.on -> Unit
-            sharing.sharedWith?.takeIf { it.nodeId == node.nodeId }?.failed == true -> Text(
+            shown?.failed == true -> Text(
                 stringResource(MR.string.filesync_shared_with_failed),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,

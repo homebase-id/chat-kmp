@@ -11,6 +11,7 @@ import id.homebase.api.client.RetryConfig
 import id.homebase.api.client.RetryResult
 import id.homebase.api.client.ServerException
 import id.homebase.api.client.UnauthorizedException
+import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.widenedTo
 import id.homebase.api.client.errorCodeEnum
 import id.homebase.api.client.isExistingFileWithUniqueId
@@ -218,8 +219,9 @@ class FilesyncSharing(
 
     /** What sharing may offer: whatever the circle every recipient joins grants on the drive, and Write from the editors circle. */
     suspend fun offeredAccess(): List<FilesyncAccess> {
-        repairRecipientsCircle()
-        val granted = recipientsCircleGrant() + DrivePermission.Write
+        val circle = connections.getCirclesWithMembers()
+            .firstOrNull { it.circle.slug == FilesyncProtocol.CircleSlug && it.circle.appId == filesyncAppId }?.circle
+        val granted = circle?.let { recipientsGrant(it) }.orEmpty() + DrivePermission.Write
         return FilesyncAccess.entries.filter { granted.containsAll(it.permissions) }
     }
 
@@ -824,20 +826,21 @@ class FilesyncSharing(
         ShareKeys.unsealCircleKey(sealed, writeOnlyKey, circleId, self).also { memberKeys[owner to circleId] = it }
     }
 
-    /**
-     * Older installs made the recipients circle Read-only; it's widened in place to what Filesync declares now, keeping
-     * its id and members (#2899). Refused while Filesync's own drive grant is narrower: the owner widens that first.
-     */
-    private suspend fun repairRecipientsCircle() {
-        val circle = connections.getCirclesWithMembers()
-            .firstOrNull { it.circle.slug == FilesyncProtocol.CircleSlug && it.circle.appId == filesyncAppId }?.circle ?: return
-        val update = circle.widenedTo(recipientsDeclared) ?: return
-        try {
+    // Widened in place to the declaration first; the server refuses while Filesync's own drive grant is narrower.
+    private suspend fun recipientsGrant(circle: RedactedCircleDefinition): List<DrivePermission> {
+        val current = circle.driveGrants.orEmpty()
+            .mapNotNull { it.permissionedDrive }
+            .filter { compareStringUuId(it.drive?.alias.orEmpty(), FilesyncProtocol.DriveAlias.toString()) }
+            .flatMap { DrivePermission.fromNames(it.permission.orEmpty()) }
+        val update = circle.widenedTo(recipientsDeclared) ?: return current
+        return try {
             asFilesync.updateCircle(update)
+            update.driveGrants.map { it.permissionedDrive }.filter { it.drive.alias == FilesyncProtocol.DriveAlias }.flatMap { it.permission.values }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.w(e, TAG) { "the recipients circle couldn't be widened to its declaration" }
+            current
         }
     }
 
@@ -862,14 +865,6 @@ class FilesyncSharing(
 
     private fun recipientsDriveGrants() =
         recipientsDeclared.drives.map { DriveGrantRequest(PermissionedDrive(filesyncLabeledDrive.drive, DrivePermissionSet(it.permissions))) }
-
-    private suspend fun recipientsCircleGrant(): List<DrivePermission> =
-        connections.getCirclesWithMembers()
-            .firstOrNull { it.circle.slug == FilesyncProtocol.CircleSlug && it.circle.appId == filesyncAppId }
-            ?.circle?.driveGrants.orEmpty()
-            .mapNotNull { it.permissionedDrive }
-            .filter { compareStringUuId(it.drive?.alias.orEmpty(), FilesyncProtocol.DriveAlias.toString()) }
-            .flatMap { DrivePermission.fromNames(it.permission.orEmpty()) }
 
     private suspend fun filesyncCircles(): List<CircleWithMembers> =
         connections.getCirclesWithMembers(withIndividual = true).filter { it.circle.appId == filesyncAppId }

@@ -124,12 +124,13 @@ class FilesyncViewModel(
                 extendPermissionViewModel.permissionsGranted,
             ) { checked, granted -> if (granted) true else if (checked) false else null }
                 .collect { installed ->
-                    val wasInstalled = _uiState.value.installed == true
+                    val was = _uiState.value.installed
                     _uiState.update { it.copy(installed = installed) }
-                    if (installed == true && !wasInstalled) {
+                    if (installed == true && was != true) {
                         _uiState.update { it.copy(setupInitiated = false) }
                         loadCurrentFolder()
-                        sharing.retry()
+                        // Only a grant that just arrived: on opening, start() has read it all already.
+                        if (was == false) sharing.retry()
                         launch { editor.purgeOnce() }
                     }
                 }

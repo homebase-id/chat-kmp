@@ -202,7 +202,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     val snackbarHostState = remember { SnackbarHostState() }
 
     val signIn = rememberSignInAgainLauncher()
-    // Back from the owner's page that turning on sharing opened: nothing else tells sharing it returned.
+    // Back from the owner's page that turning on sharing opened.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAction(FilesyncUiAction.Resumed) }
     FilesyncEventsEffect(
         viewModel.events,
