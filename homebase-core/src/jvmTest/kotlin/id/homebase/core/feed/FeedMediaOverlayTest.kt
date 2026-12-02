@@ -10,6 +10,7 @@ import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
+import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,6 +26,12 @@ class FeedMediaOverlayTest {
     private fun mediaPayload(index: Int, contentType: String = "image/jpeg") = PayloadDescriptor(
         key = FeedProtocol.mediaPayloadKey(index),
         contentType = contentType,
+    )
+
+    // js-lib names its media payloads pst_mdi0, pst_mdi1 with no zero padding.
+    private fun jsLibPdf(index: Int) = PayloadDescriptor(
+        key = "${FeedProtocol.MediaPayloadKeyPrefix}$index",
+        contentType = "application/pdf",
     )
 
     private fun post(
@@ -120,5 +127,27 @@ class FeedMediaOverlayTest {
     @Test
     fun indexPastTheEnd_yieldsNoOverlay() {
         assertNull(feedMediaOverlay(post(listOf(mediaPayload(0))), 1, "Frodo"))
+    }
+
+    @Test
+    fun pdfPayload_opensTheFilePreviewNotThePhotoViewer() {
+        val item = post(listOf(jsLibPdf(0), jsLibPdf(1)))
+
+        val overlay = assertIs<FullScreenOverlay.FilePreviewData>(feedMediaOverlay(item, 1, "Frodo"))
+        assertEquals("pst_mdi1", overlay.payloadKey)
+        assertEquals(item.fileId, overlay.fileId)
+        assertEquals(FilePreviewKind.Pdf, overlay.kind)
+    }
+
+    @Test
+    fun mixedPost_keepsPhotosInThePhotoViewerAndSendsFilesToThePreview() {
+        val item = post(listOf(mediaPayload(0), jsLibPdf(1), mediaPayload(2)))
+
+        val photo = assertIs<FullScreenOverlay.ViewMessageData>(feedMediaOverlay(item, 2, "Frodo"))
+        assertEquals(listOf(FeedProtocol.mediaPayloadKey(0), FeedProtocol.mediaPayloadKey(2)), photo.payloads.map { it.key })
+        assertEquals(FeedProtocol.mediaPayloadKey(2), photo.selectedPayloadKey)
+
+        val pdf = assertIs<FullScreenOverlay.FilePreviewData>(feedMediaOverlay(item, 1, "Frodo"))
+        assertEquals("pst_mdi1", pdf.payloadKey)
     }
 }

@@ -575,34 +575,46 @@ private fun PostMedia(
         post.payloads.filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
     if (mediaPayloads.isEmpty()) return
     val source = post.mediaSource()
+    val visual = mediaPayloads.filterNot { it.isFeedFile() }
+    val files = mediaPayloads.filter { it.isFeedFile() }
 
     var burstTick by remember { mutableIntStateOf(0) }
 
-    Box(modifier = modifier) {
-        MomentMediaGallery(
-            payloads = mediaPayloads,
-            fileId = post.fileId,
-            driveId = source.driveId,
-            previewThumbnail = post.previewThumbnail,
-            keyHeader = post.keyHeader,
-            isEncrypted = post.isEncrypted,
-            modifier = Modifier.fillMaxWidth(),
-            onMediaClick = { payload ->
-                val index = mediaPayloads.indexOf(payload).coerceAtLeast(0)
-                onMediaClick(index)
-            },
-            onDoubleTap = {
-                burstTick++
-                onDoubleTapLike()
-            },
-            sharedTransitionScope = sharedTransitionScope,
-            animatedVisibilityScope = animatedVisibilityScope,
-            messageId = post.id,
-            downloadingFiles = emptySet(),
-            minAspect = FeedMinMediaAspect,
-            peer = source.peer,
-        )
-        DoubleTapHeartBurst(tick = burstTick)
+    Column(modifier = modifier) {
+        if (visual.isNotEmpty()) {
+            Box {
+                MomentMediaGallery(
+                    payloads = visual,
+                    fileId = post.fileId,
+                    driveId = source.driveId,
+                    previewThumbnail = post.previewThumbnail,
+                    keyHeader = post.keyHeader,
+                    isEncrypted = post.isEncrypted,
+                    modifier = Modifier.fillMaxWidth(),
+                    onMediaClick = { payload ->
+                        onMediaClick(mediaPayloads.indexOf(payload).coerceAtLeast(0))
+                    },
+                    onDoubleTap = {
+                        burstTick++
+                        onDoubleTapLike()
+                    },
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    messageId = post.id,
+                    downloadingFiles = emptySet(),
+                    minAspect = FeedMinMediaAspect,
+                    peer = source.peer,
+                )
+                DoubleTapHeartBurst(tick = burstTick)
+            }
+        }
+        if (files.isNotEmpty()) {
+            FeedFileRows(
+                post = post,
+                files = files,
+                onFileClick = { payload -> onMediaClick(mediaPayloads.indexOf(payload).coerceAtLeast(0)) },
+            )
+        }
     }
 }
 

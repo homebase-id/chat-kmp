@@ -114,6 +114,7 @@ fun PostDetailScreen(
     var preparedUrl by remember { mutableStateOf<Any?>(null) }
     // Pure view state; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
+    var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
     // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps this screen out of the composition, so
     // a state remembered inside it would come back scrolled to the top.
     val postListState = rememberLazyListState()
@@ -154,7 +155,7 @@ fun PostDetailScreen(
 
     val post = uiState.post
 
-    FeedMediaFullScreenHost(overlay = overlay, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
+    FeedMediaFullScreenHost(overlay = overlay, filePost = overlayPost, snackbarHostState = snackbarHostState, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
         Scaffold(
             topBar = {
                 var menuOpen by remember { mutableStateOf(false) }
@@ -250,7 +251,7 @@ fun PostDetailScreen(
                     draft = viewModel.commentDraft,
                     actions = remember(viewModel) { viewModel.actions() },
                     onMediaClick = { mediaPost, index, title ->
-                        feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it }
+                        feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it; overlayPost = mediaPost }
                     },
                     articlePage = { article ->
                         ArticleWebContent(post = article, isSystemDark = isSystemInDarkTheme(), onClosed = onBack)

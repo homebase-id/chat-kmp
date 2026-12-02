@@ -11,6 +11,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import id.homebase.chat.widget.preview.FilePreviewKind
+import id.homebase.chat.widget.preview.filePreviewKind
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import id.homebase.chat.conversationlist.FullScreenOverlay
@@ -19,6 +22,37 @@ import id.homebase.chat.widget.FullScreenVideoPlayer
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.mediaSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import co.touchlab.kermit.Logger
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.payload.PayloadLocation
+import id.homebase.api.client.payload.PayloadReader
+import id.homebase.api.file.AppCacheDirs
+import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.extensionForContentType
+import id.homebase.api.file.scratchDir
+import id.homebase.api.util.safeFileName
+import id.homebase.chat.widget.ChatFilePreview
+import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.util.AlbumSaveResult
+import id.homebase.core.util.AlbumSaver
+import id.homebase.core.util.getUriHandler
+import id.homebase.core.util.saveFile
+import id.homebase.core.util.showSaveFailed
+import id.homebase.core.util.showSavedTo
+import id.homebase.resources.MR
+import id.homebase.resources.chat_error_downloading_file
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import kotlin.time.Instant
 
 // A SharedTransitionLayout + AnimatedContent that SWAPS the screen for the viewer, which is what supplies the
@@ -28,6 +62,8 @@ import kotlin.time.Instant
 @Composable
 internal fun FeedMediaFullScreenHost(
     overlay: FullScreenOverlay?,
+    filePost: FeedPostItem?,
+    snackbarHostState: SnackbarHostState,
     onDismiss: () -> Unit,
     content: @Composable (SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
 ) {
@@ -65,9 +101,11 @@ internal fun FeedMediaFullScreenHost(
                     uploadStatus = null,
                 )
 
-                // Chat-composer / PDF overlays; [feedMediaOverlay] never produces them.
+                // Chat-composer overlay; [feedMediaOverlay] never produces it.
                 is FullScreenOverlay.AttachmentData -> Unit
-                is FullScreenOverlay.FilePreviewData -> Unit
+                is FullScreenOverlay.FilePreviewData ->
+                    if (filePost != null) FeedFilePreview(target, filePost, snackbarHostState, onDismiss) else onDismiss()
+
                 is FullScreenOverlay.ViewOnceViewer -> Unit
             }
         }
@@ -84,6 +122,22 @@ internal fun feedMediaOverlay(
     val payload = mediaPayloads.getOrNull(index) ?: return null
 
     val source = post.mediaSource()
+
+    if (payload.isFeedFile()) {
+        val name = payload.feedFileName()
+        val kind = filePreviewKind(payload.contentType, name, payload.bytesWritten)
+            ?: FilePreviewKind.Pdf.takeIf { payload.contentType == "application/pdf" }
+            ?: return null
+        return FullScreenOverlay.FilePreviewData(
+            messageId = post.id,
+            fileId = post.fileId,
+            payloadKey = payload.key,
+            title = name,
+            name = name,
+            kind = kind,
+            userDate = Instant.fromEpochMilliseconds(post.userDateMs),
+        )
+    }
 
     return if (payload.isVideo()) {
         FullScreenOverlay.VideoPlayerData(
@@ -103,11 +157,90 @@ internal fun feedMediaOverlay(
             content = post.caption,
             fileId = post.fileId,
             driveId = source.driveId,
-            payloads = mediaPayloads,
+            payloads = mediaPayloads.filterNot { it.isFeedFile() },
             keyHeader = post.keyHeader,
             selectedPayloadKey = payload.key,
             isEncrypted = post.isEncrypted,
             peer = source.peer,
         )
+    }
+}
+
+@Composable
+private fun FeedFilePreview(
+    data: FullScreenOverlay.FilePreviewData,
+    post: FeedPostItem,
+    snackbarHostState: SnackbarHostState,
+    onDismiss: () -> Unit,
+) {
+    val payloadReader = koinInject<PayloadReader>()
+    val fileOps = koinInject<FileOperationsProvider>()
+    val albumSaver = koinInject<AlbumSaver>()
+    val fileSystemHandler = getUriHandler()
+    val scope = rememberCoroutineScope()
+    var filePath by remember(data) { mutableStateOf<String?>(null) }
+    var isSaving by remember(data) { mutableStateOf(false) }
+    val payload = remember(data, post) { post.payloads.firstOrNull { it.key == data.payloadKey } }
+
+    LaunchedEffect(data) {
+        val source = post.mediaSource()
+        val keyHeader = payload?.iv?.let { KeyHeader(iv = it.bytes, aesKey = post.keyHeader.aesKey) } ?: KeyHeader.empty()
+        val path = "${fileOps.scratchDir(AppCacheDirs.DOWNLOADS)}/preview_${data.fileId}_${data.payloadKey}.${extensionForContentType(payload?.contentType)}"
+        val written = try {
+            payload != null && payloadReader.toFile(
+                at = PayloadLocation.of(source.driveId, post.fileId, source.peer),
+                key = data.payloadKey,
+                keyHeader = keyHeader,
+                outputPath = path,
+                cache = false,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(throwable = e, tag = "FeedFilePreview") { "decrypt failed key=${data.payloadKey}" }
+            false
+        }
+        if (written) {
+            filePath = path
+        } else {
+            snackbarHostState.showSnackbar(TranslationUtil.getString(MR.string.chat_error_downloading_file))
+            onDismiss()
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        ChatFilePreview(
+            title = data.title,
+            kind = data.kind,
+            userDate = data.userDate,
+            filePath = filePath,
+            isDownloading = isSaving,
+            onDownload = {
+                val file = filePath ?: return@ChatFilePreview
+                if (isSaving) return@ChatFilePreview
+                isSaving = true
+                scope.launch {
+                    try {
+                        when (val saved = albumSaver.saveFile(file, safeFileName(data.name), asked = true, fileOps = fileOps)) {
+                            is AlbumSaveResult.Saved -> snackbarHostState.showSavedTo(saved.location)
+                            is AlbumSaveResult.Refused -> fileSystemHandler.offerRefused(
+                                saved,
+                                onError = { e -> scope.launch { snackbarHostState.showSaveFailed(e.message) } },
+                            )
+                            AlbumSaveResult.Cancelled -> Unit
+                            AlbumSaveResult.WriteFailed -> snackbarHostState.showSaveFailed(null)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        snackbarHostState.showSaveFailed(e.message)
+                    } finally {
+                        isSaving = false
+                    }
+                }
+            },
+            onDismiss = onDismiss,
+        )
+        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
     }
 }
