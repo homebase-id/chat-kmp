@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.math.abs
 
 /** What [VideoPlayback]'s commands reach: the player of the surface it is attached to. */
 interface VideoPlaybackDriver {
@@ -58,9 +59,17 @@ class VideoPlayback {
     // While scrubbing, the finger owns the position: a player still seeking would publish the old one.
     internal var isScrubbing = false
 
+    // A player reports its old time for a few polls after a seek; without this a quick second skip starts from there.
+    private var seekTargetMs: Long? = null
+    private var stalePublishes = 0
+
     fun publish(positionMs: Long, durationMs: Long, isPlaying: Boolean, isBuffering: Boolean) {
         this.durationMs = durationMs.coerceAtLeast(0L)
-        if (!isScrubbing) this.positionMs = positionMs.coerceIn(0L, this.durationMs)
+        val target = seekTargetMs
+        // ponytail: gives up after MAX_STALE_PUBLISHES polls (about 0.3-1 s) in case a player lands elsewhere.
+        val stale = target != null && abs(positionMs - target) > SEEK_SETTLED_MS && stalePublishes++ < MAX_STALE_PUBLISHES
+        if (!stale) seekTargetMs = null
+        if (!isScrubbing && !stale) this.positionMs = positionMs.coerceIn(0L, this.durationMs)
         this.isPlaying = isPlaying
         this.isBuffering = isBuffering
     }
@@ -81,6 +90,8 @@ class VideoPlayback {
     fun seekTo(positionMs: Long) {
         val target = positionMs.coerceIn(0L, durationMs)
         this.positionMs = target
+        seekTargetMs = target
+        stalePublishes = 0
         driver?.seekTo(target)
     }
 
@@ -111,6 +122,8 @@ class ScrubSession(private val playback: VideoPlayback) {
 
 /** Both Signal apps show ±15 s only for clips longer than 30 s. */
 const val SKIP_INTERVAL_MS = 15_000L
+private const val SEEK_SETTLED_MS = 1_000L
+private const val MAX_STALE_PUBLISHES = 10
 private const val MIN_DURATION_FOR_SKIP_MS = 30_000L
 
 fun showsSkipButtons(durationMs: Long): Boolean = durationMs > MIN_DURATION_FOR_SKIP_MS

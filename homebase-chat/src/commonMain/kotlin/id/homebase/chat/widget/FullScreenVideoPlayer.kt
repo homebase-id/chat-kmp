@@ -50,7 +50,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -132,7 +137,8 @@ fun FullScreenVideoPlayer(
     var downloadProgress by remember(data) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null
     val framesMoving = playback.isPlaying && !playback.isBuffering && (isLocalPlayback || downloadProgress >= 1f)
-    AutoHideChrome(style, framesMoving, showUI) { showUI = false }
+    var interactions by remember(data) { mutableIntStateOf(0) }
+    key(data) { AutoHideChrome(style, framesMoving, showUI, interactions) { showUI = false } }
 
     VideoViewerLayout(
         caption = data.caption,
@@ -140,6 +146,7 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
+        onInteraction = { interactions++ },
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
         onDismiss = onDismiss,
         onShare = onShare,
@@ -189,9 +196,19 @@ internal fun VideoViewerLayout(
     topBar: @Composable (Modifier) -> Unit,
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
+    onInteraction: () -> Unit = {},
 ) {
     val backdrop = viewerBackdrop(showUI)
-    BoxWithConstraints(modifier.fillMaxSize().background(backdrop).testTag("fullScreenVideo")) {
+    val toggleUI by rememberUpdatedState(onToggleUI)
+    val interacted by rememberUpdatedState(onInteraction)
+    BoxWithConstraints(
+        modifier.fillMaxSize().background(backdrop).testTag("fullScreenVideo").pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                interacted()
+            }
+        },
+    ) {
         val compactHeight = isCompactHeight(maxWidth, maxHeight)
         CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
             if (style == null) {
@@ -205,7 +222,7 @@ internal fun VideoViewerLayout(
                 DismissibleByDrag(enabled = style.dragToDismiss, onDismiss = onDismiss) {
                     video(
                         Modifier.fillMaxSize().pointerInput(Unit) {
-                            detectTapGestures(onTap = { onToggleUI() })
+                            detectTapGestures(onTap = { toggleUI() })
                         },
                     )
                 }
@@ -235,14 +252,17 @@ internal fun VideoViewerLayout(
     }
 }
 
-/** Hides the chrome once, [VideoControlsStyle.autoHideAfterPlayMs] after playback first starts; a tap brings it back for good. */
+/**
+ * Hides the chrome once, [VideoControlsStyle.autoHideAfterPlayMs] after playback first starts or the last
+ * [interactions] bump; a tap brings it back for good.
+ */
 @Composable
-internal fun AutoHideChrome(style: VideoControlsStyle?, isPlaying: Boolean, showUI: Boolean, onHide: () -> Unit) {
+internal fun AutoHideChrome(style: VideoControlsStyle?, isPlaying: Boolean, showUI: Boolean, interactions: Int, onHide: () -> Unit) {
     val delayMs = style?.autoHideAfterPlayMs ?: return
     val hide by rememberUpdatedState(onHide)
     val shown by rememberUpdatedState(showUI)
     var done by remember { mutableStateOf(false) }
-    LaunchedEffect(isPlaying) {
+    LaunchedEffect(isPlaying, interactions) {
         if (!isPlaying || done) return@LaunchedEffect
         delay(delayMs)
         done = true

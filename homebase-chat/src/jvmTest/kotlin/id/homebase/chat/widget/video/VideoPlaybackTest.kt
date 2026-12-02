@@ -61,6 +61,18 @@ class VideoPlaybackTest {
     }
 
     @Test
+    fun aQuickSecondSkipStartsFromTheFirstSkipsTarget() {
+        val driver = FakeDriver()
+        val playback = playback(isPlaying = false, positionMs = 10_000).apply { attach(driver) }
+        playback.skipBy(SKIP_INTERVAL_MS)
+        playback.publish(10_000, 60_000, isPlaying = false, isBuffering = false)
+        playback.skipBy(SKIP_INTERVAL_MS)
+        assertEquals(listOf("seek 25000", "seek 40000"), driver.calls)
+        repeat(20) { playback.publish(10_000, 60_000, isPlaying = false, isBuffering = false) }
+        assertEquals(10_000, playback.positionMs, "a player that lands elsewhere wins after a few polls")
+    }
+
+    @Test
     fun aStalePublishDoesNotMoveTheThumbWhileScrubbing() {
         val playback = playback(isPlaying = true).apply { attach(FakeDriver()) }
         val session = ScrubSession(playback)

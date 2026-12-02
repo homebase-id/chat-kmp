@@ -36,7 +36,8 @@ internal fun BindExoPlayback(player: Player?, playback: VideoPlayback?) {
             playback.publish(
                 positionMs = player.currentPosition,
                 durationMs = duration,
-                isPlaying = player.playWhenReady && state != Player.STATE_ENDED,
+                // IDLE is where a playback error leaves the player, with playWhenReady still set.
+                isPlaying = player.playWhenReady && state != Player.STATE_ENDED && state != Player.STATE_IDLE,
                 isBuffering = player.playWhenReady && state == Player.STATE_BUFFERING,
             )
             delay(100)

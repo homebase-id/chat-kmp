@@ -151,13 +151,15 @@ private fun Scrubber(playback: VideoPlayback, style: VideoControlsStyle, modifie
     val unplayed = MaterialTheme.colorScheme.onSurface.copy(alpha = if (style.scrubberThumbRadius == null) 0.18f else 0.2f)
     val description = stringResource(MR.string.cd_video_position)
     val duration = playback.durationMs
+    // Read here, not in the draw block, so the screen reader's value follows playback.
+    val positionSeconds by remember(playback) { derivedStateOf { playback.positionMs / 1000 } }
     Canvas(
         modifier
             .height(style.scrubberRowHeight)
             .testTag("videoScrubber")
             .semantics {
                 contentDescription = description
-                progressBarRangeInfo = ProgressBarRangeInfo(playback.positionMs.toFloat(), 0f..duration.toFloat().coerceAtLeast(1f))
+                progressBarRangeInfo = ProgressBarRangeInfo(positionSeconds * 1000f,0f..duration.toFloat().coerceAtLeast(1f))
                 setProgress { target ->
                     playback.seekTo(target.toLong())
                     true

@@ -41,7 +41,7 @@ class VideoViewerTest {
         for (style in listOf(VideoControlsStyle.Android, VideoControlsStyle.Ios)) runDesktopComposeUiTest(390, 844) {
             var showUI by mutableStateOf(true)
             mainClock.autoAdvance = false
-            setContent { AutoHideChrome(style, isPlaying = true, showUI = showUI) { showUI = false } }
+            setContent { AutoHideChrome(style, isPlaying = true, showUI = showUI, interactions = 0) { showUI = false } }
             mainClock.advanceTimeBy(1_900)
             assertEquals(true, showUI)
             mainClock.advanceTimeBy(200)
@@ -54,8 +54,13 @@ class VideoViewerTest {
         var showUI by mutableStateOf(true)
         var playing by mutableStateOf(true)
         mainClock.autoAdvance = false
-        setContent { AutoHideChrome(VideoControlsStyle.Android, isPlaying = playing, showUI = showUI) { showUI = false } }
-        mainClock.advanceTimeBy(2_100)
+        var interactions by mutableStateOf(0)
+        setContent { AutoHideChrome(VideoControlsStyle.Android, isPlaying = playing, showUI = showUI, interactions = interactions) { showUI = false } }
+        mainClock.advanceTimeBy(1_500)
+        interactions++
+        mainClock.advanceTimeBy(1_500)
+        assertEquals(true, showUI, "a tap on the chrome restarts the timer")
+        mainClock.advanceTimeBy(600)
         assertEquals(false, showUI)
         showUI = true
         playing = false
