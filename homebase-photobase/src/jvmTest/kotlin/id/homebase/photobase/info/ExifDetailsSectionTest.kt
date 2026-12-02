@@ -19,14 +19,14 @@ class ExifDetailsSectionTest {
 
     @Test
     fun nothingOutsideTheHeaderLeavesTheSectionOut() = runComposeUiTest {
-        setContent { Column { ExifDetailsSection(Uuid.random(), ImageMetadata(cameraMake = "Leica", cameraModel = "Q3", lensModel = "Summilux 28"), gps = null) } }
+        setContent { Column { ExifDetailsSection(Uuid.random(), ImageMetadata(cameraMake = "Leica", cameraModel = "Q3", lensModel = "Summilux 28"), showGpsFix = false) } }
 
         onNodeWithTag(EXIF_DETAILS_HEADER_TAG).assertDoesNotExist()
     }
 
     @Test
     fun startsFoldedAndATapOpensAndClosesIt() = runComposeUiTest {
-        setContent { Column { ExifDetailsSection(Uuid.random(), withDetails, gps = null) } }
+        setContent { Column { ExifDetailsSection(Uuid.random(), withDetails, showGpsFix = false) } }
 
         onNodeWithText("Darkroom 7").assertDoesNotExist()
         onNodeWithTag(EXIF_DETAILS_HEADER_TAG).performClick()
@@ -38,7 +38,7 @@ class ExifDetailsSectionTest {
     @Test
     fun anotherPhotoOpensFolded() = runComposeUiTest {
         var photo by mutableStateOf(Uuid.random())
-        setContent { Column { ExifDetailsSection(photo, withDetails, gps = null) } }
+        setContent { Column { ExifDetailsSection(photo, withDetails, showGpsFix = false) } }
 
         onNodeWithTag(EXIF_DETAILS_HEADER_TAG).performClick()
         onNodeWithText("Darkroom 7").assertExists()

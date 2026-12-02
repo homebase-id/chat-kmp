@@ -50,7 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
@@ -119,11 +119,11 @@ import id.homebase.resources.photobase_info_flash_off
 import id.homebase.resources.photobase_info_focal_length
 import id.homebase.resources.photobase_info_iso
 import id.homebase.resources.photobase_info_joined
+import id.homebase.resources.collapse
+import id.homebase.resources.expand
 import id.homebase.resources.photobase_info_lens
 import id.homebase.resources.photobase_info_lens_make
 import id.homebase.resources.photobase_info_more_details
-import id.homebase.resources.photobase_info_show_details
-import id.homebase.resources.photobase_info_hide_details
 import id.homebase.resources.photobase_info_list
 import id.homebase.resources.photobase_info_live
 import id.homebase.resources.photobase_info_live_body
@@ -234,7 +234,7 @@ fun PhotoInfoSheet(
                 FileRow(item)
                 if (item.motion != null) LiveRow()
                 CameraSection(uiState?.camera ?: InfoPart.Loading)
-                exif?.let { ExifDetailsSection(item.fileId, it, gps = it.takeUnless { location == null || header.placeByHand }) }
+                exif?.let { ExifDetailsSection(item.fileId, it, showGpsFix = location != null && !header.placeByHand) }
                 if (albums.isNotEmpty()) InfoRow(Icons.Outlined.PhotoAlbum, stringResource(MR.string.photobase_info_albums), joined(albums, MR.string.photobase_info_list))
                 if (item.archived) InfoRow(Icons.Outlined.Archive, stringResource(MR.string.photobase_info_archived), stringResource(MR.string.photobase_info_archived_body))
                 if (backedUp) BackedUpRow(item)
@@ -366,7 +366,6 @@ private fun LiveRow() {
     )
 }
 
-// Only what the photo's header also holds: the rest of the EXIF waits in ExifDetailsSection.
 @Composable
 private fun CameraSection(camera: InfoPart<ImageMetadata>) {
     when (camera) {
@@ -380,25 +379,25 @@ private fun CameraSection(camera: InfoPart<ImageMetadata>) {
     }
 }
 
-/** The EXIF the photo's header doesn't hold, folded away until tapped open; left out when there's none. */
+// The EXIF the photo's header doesn't hold.
 @Composable
-internal fun ExifDetailsSection(photo: Uuid, exif: ImageMetadata, gps: ImageMetadata?) {
-    val lines = exifDetails(exif, gps)
+internal fun ExifDetailsSection(photo: Uuid, exif: ImageMetadata, showGpsFix: Boolean) {
+    val lines = exifDetails(exif, showGpsFix)
     if (lines.isEmpty()) return
     var expanded by rememberSaveable(photo) { mutableStateOf(false) }
-    val chevronTurn by animateFloatAsState(if (expanded) 180f else 0f)
-    ListItem(
-        leadingContent = { Icon(Icons.Outlined.Info, contentDescription = null) },
-        headlineContent = { Text(stringResource(MR.string.photobase_info_more_details)) },
-        trailingContent = {
+    val chevronTurn by animateFloatAsState(if (expanded) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec())
+    InfoRow(
+        Icons.Outlined.Info,
+        stringResource(MR.string.photobase_info_more_details),
+        null,
+        Modifier.testTag(EXIF_DETAILS_HEADER_TAG).clickable { expanded = !expanded },
+        trailing = {
             Icon(
                 Icons.Outlined.ExpandMore,
-                contentDescription = stringResource(if (expanded) MR.string.photobase_info_hide_details else MR.string.photobase_info_show_details),
-                modifier = Modifier.rotate(chevronTurn),
+                contentDescription = stringResource(if (expanded) MR.string.collapse else MR.string.expand),
+                modifier = Modifier.graphicsLayer { rotationZ = chevronTurn },
             )
         },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.testTag(EXIF_DETAILS_HEADER_TAG).clickable { expanded = !expanded },
     )
     AnimatedVisibility(expanded) {
         Column { lines.forEach { InfoRow(it.icon, it.headline, it.supporting) } }
@@ -408,7 +407,7 @@ internal fun ExifDetailsSection(photo: Uuid, exif: ImageMetadata, gps: ImageMeta
 internal const val EXIF_DETAILS_HEADER_TAG = "photo-info-exif-details"
 
 @Composable
-private fun exifDetails(exif: ImageMetadata, gps: ImageMetadata?): List<InfoLine> {
+private fun exifDetails(exif: ImageMetadata, showGpsFix: Boolean): List<InfoLine> {
     val settings = buildList {
         exif.fNumber?.let { add(stringResource(MR.string.photobase_info_aperture, formatDecimal(it, 1))) }
         exif.exposureTimeSeconds?.let { add(stringResource(MR.string.photobase_info_shutter, shutter(it))) }
@@ -432,17 +431,17 @@ private fun exifDetails(exif: ImageMetadata, gps: ImageMetadata?): List<InfoLine
         exif.colorSpace?.let { add(stringResource(if (it == 1) MR.string.photobase_info_color_srgb else MR.string.photobase_info_color_wide)) }
         exif.subjectDistanceMeters?.let { add(stringResource(MR.string.photobase_info_subject_distance, formatDecimal(it, 1))) }
     }
-    val fix = buildList {
-        gps?.imageDirectionDegrees?.let { add(stringResource(MR.string.photobase_info_facing, (it.roundToInt() % 360).toString())) }
-        gps?.horizontalErrorMeters?.let { add(stringResource(MR.string.photobase_info_accuracy, formatDecimal(it, 0))) }
-        gps?.speedKmh?.let { add(stringResource(MR.string.photobase_info_speed, formatDecimal(it, 0))) }
-        gps?.gpsTime?.let { add(stringResource(MR.string.photobase_info_gps_time, stringResource(MR.string.photobase_info_date_time, formatMediumDate(it), formatTime(it)))) }
+    val fix = if (!showGpsFix) emptyList() else buildList {
+        exif.imageDirectionDegrees?.let { add(stringResource(MR.string.photobase_info_facing, (it.roundToInt() % 360).toString())) }
+        exif.horizontalErrorMeters?.let { add(stringResource(MR.string.photobase_info_accuracy, formatDecimal(it, 0))) }
+        exif.speedKmh?.let { add(stringResource(MR.string.photobase_info_speed, formatDecimal(it, 0))) }
+        exif.gpsTime?.let { add(stringResource(MR.string.photobase_info_gps_time, stringResource(MR.string.photobase_info_date_time, formatMediumDate(it), formatTime(it)))) }
     }
     return listOfNotNull(
-        infoLine(Icons.Outlined.Tune, null, settings),
+        lineOrNull(Icons.Outlined.Tune, null, settings),
         lensMake?.let { InfoLine(Icons.Outlined.Camera, it, stringResource(MR.string.photobase_info_lens_make)) },
-        infoLine(Icons.Outlined.Exposure, stringResource(MR.string.photobase_info_exposure), exposure).takeIf { exposure.isNotEmpty() },
-        infoLine(Icons.Outlined.Explore, null, fix),
+        lineOrNull(Icons.Outlined.Exposure, stringResource(MR.string.photobase_info_exposure), exposure).takeIf { exposure.isNotEmpty() },
+        lineOrNull(Icons.Outlined.Explore, null, fix),
         editedLine(exif),
     ) + aboutLines(exif)
 }
@@ -474,8 +473,8 @@ private fun aboutLines(exif: ImageMetadata): List<InfoLine> {
     )
     return listOfNotNull(
         words.firstOrNull()?.let { InfoLine(Icons.AutoMirrored.Outlined.Notes, it, joined(words.drop(1), MR.string.photobase_info_joined) ?: stringResource(MR.string.photobase_info_description)) },
-        infoLine(Icons.Outlined.Copyright, null, credit),
-        infoLine(Icons.Outlined.Tag, stringResource(MR.string.photobase_info_serials), serials).takeIf { serials.isNotEmpty() },
+        lineOrNull(Icons.Outlined.Copyright, null, credit),
+        lineOrNull(Icons.Outlined.Tag, stringResource(MR.string.photobase_info_serials), serials).takeIf { serials.isNotEmpty() },
     )
 }
 
@@ -531,14 +530,14 @@ private class InfoLine(val icon: ImageVector, val headline: String, val supporti
 
 // With no title the first detail leads; with neither the line is left out.
 @Composable
-private fun infoLine(icon: ImageVector, title: String?, details: List<String>): InfoLine? {
+private fun lineOrNull(icon: ImageVector, title: String?, details: List<String>): InfoLine? {
     val headline = title ?: details.firstOrNull() ?: return null
     return InfoLine(icon, headline, joined(details.drop(if (title == null) 1 else 0), MR.string.photobase_info_joined))
 }
 
 @Composable
 private fun InfoRow(icon: ImageVector, title: String?, details: List<String>) {
-    infoLine(icon, title, details)?.let { InfoRow(it.icon, it.headline, it.supporting) }
+    lineOrNull(icon, title, details)?.let { InfoRow(it.icon, it.headline, it.supporting) }
 }
 
 // Through a resource, so a language can join them its own way.
