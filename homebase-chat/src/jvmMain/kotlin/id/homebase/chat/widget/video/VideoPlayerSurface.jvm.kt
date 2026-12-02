@@ -343,6 +343,8 @@ internal fun VlcjPlayer(
     val pendingFrame = remember(videoPath) { AtomicReference<ImageBitmap?>(null) }
     var currentFrame by remember(videoPath) { mutableStateOf<ImageBitmap?>(null) }
     var isPlaying by remember(videoPath) { mutableStateOf(true) }
+    // VLC's status lags play()/setPause(), so the viewer is told the driver's intent.
+    var playbackWanted by remember(videoPath) { mutableStateOf(true) }
     var position by remember(videoPath) { mutableFloatStateOf(0f) }
     var duration by remember(videoPath) { mutableFloatStateOf(0f) }
     var isSeeking by remember { mutableStateOf(false) }
@@ -387,6 +389,7 @@ internal fun VlcjPlayer(
                     mediaPlayer.controls().setTime(0)
                     position = 0f
                     isPlaying = false
+                    playbackWanted = false
                     // End-of-clip: let the host raise its "Watch again"
                     // affordance instead of looping.
                     onEnded()
@@ -395,7 +398,7 @@ internal fun VlcjPlayer(
                 isPlaying = mediaPlayer.status().isPlaying
             }
             onPositionMs?.invoke(atomicPositionMs.get())
-            playback?.publish(position.toLong(), duration.toLong(), isPlaying, isBuffering = false)
+            playback?.publish(position.toLong(), duration.toLong(), playbackWanted, isBuffering = false)
             delay(33)
         }
     }
@@ -424,6 +427,7 @@ internal fun VlcjPlayer(
             mediaPlayer.controls().setTime(0)
             mediaPlayer.controls().play()
             isPlaying = true
+            playbackWanted = true
         }
     }
 
@@ -433,11 +437,13 @@ internal fun VlcjPlayer(
                 override fun play() {
                     mediaPlayer.controls().play()
                     isPlaying = true
+                    playbackWanted = true
                 }
 
                 override fun pause() {
                     mediaPlayer.controls().setPause(true)
                     isPlaying = false
+                    playbackWanted = false
                 }
 
                 override fun seekTo(positionMs: Long) {

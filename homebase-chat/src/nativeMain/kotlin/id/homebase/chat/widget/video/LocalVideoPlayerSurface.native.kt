@@ -135,7 +135,7 @@ actual fun TrimmableVideoPlayerSurface(
     // External seek requests
     LaunchedEffect(seekRequestMs) {
         seekRequestMs?.let { ms ->
-            player.seekToTime(CMTimeMake(ms, 1000))
+            player.seekToTime(CMTimeMake(ms, 1000), toleranceBefore = CMTimeMake(0, 1), toleranceAfter = CMTimeMake(0, 1))
         }
     }
 

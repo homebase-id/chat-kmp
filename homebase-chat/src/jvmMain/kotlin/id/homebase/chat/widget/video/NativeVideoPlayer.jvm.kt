@@ -172,10 +172,13 @@ internal fun NativeAvPlayer(
         if (thenPause) {
             // 0.10.0 does not repaint after a paused seek; a brief muted play pulls the new frame in.
             state.volume = 0f
-            state.play()
-            delay(150)
-            state.pause()
-            applyVolume()
+            try {
+                state.play()
+                delay(150)
+                if (!playbackWanted) state.pause()
+            } finally {
+                applyVolume()
+            }
         }
     }
 
@@ -233,6 +236,7 @@ internal fun NativeAvPlayer(
 
     if (externalIsPlaying != null) {
         LaunchedEffect(externalIsPlaying, firstFrame) {
+            playbackWanted = externalIsPlaying
             if (!firstFrame) return@LaunchedEffect
             if (externalIsPlaying) state.play() else state.pause()
             isPlaying = externalIsPlaying
@@ -241,7 +245,7 @@ internal fun NativeAvPlayer(
 
     if (seekRequestMs != null) {
         LaunchedEffect(seekRequestMs, firstFrame) {
-            if (firstFrame) seekMs(seekRequestMs, thenPause = !state.isPlaying)
+            if (firstFrame) seekMs(seekRequestMs, thenPause = !playbackWanted)
         }
     }
 
@@ -250,6 +254,7 @@ internal fun NativeAvPlayer(
             ended.set(false)
             state.restart()
             isPlaying = true
+            playbackWanted = true
         }
     }
 
@@ -305,6 +310,7 @@ internal fun NativeAvPlayer(
             onTogglePlay = {
                 if (isPlaying) state.pause() else state.play()
                 isPlaying = !isPlaying
+                playbackWanted = isPlaying
             },
             onSeek = { fraction ->
                 isSeeking = true

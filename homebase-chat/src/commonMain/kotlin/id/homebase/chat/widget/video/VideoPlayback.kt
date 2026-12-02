@@ -65,12 +65,17 @@ class VideoPlayback {
         this.isBuffering = isBuffering
     }
 
+    // Set now rather than at the next publish, so a quick second tap or scrub sees the new state.
     fun play() {
-        driver?.play()
+        val d = driver ?: return
+        isPlaying = true
+        d.play()
     }
 
     fun pause() {
-        driver?.pause()
+        val d = driver ?: return
+        isPlaying = false
+        d.pause()
     }
 
     fun seekTo(positionMs: Long) {

@@ -386,8 +386,8 @@ private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, pl
             override fun seekTo(positionMs: Long) {
                 // At clipEnd the surfaces loop back and play.
                 val target = (clipStartMs + positionMs).coerceAtMost(clipEndMs - 1)
-                // ponytail: the surfaces seek only when the request changes, so a repeat is nudged by 1 ms; a request token if that ever shows.
-                seekRequestMs = if (target == seekRequestMs) target + 1 else target
+                // ponytail: the surfaces seek only when the request changes, so a repeat is nudged 1 ms toward the clip's start; a request token if that ever shows.
+                seekRequestMs = if (target == seekRequestMs) (if (target > clipStartMs) target - 1 else target + 1) else target
             }
         }
     }

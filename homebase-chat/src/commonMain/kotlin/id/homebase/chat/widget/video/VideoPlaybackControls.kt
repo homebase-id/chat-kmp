@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -49,6 +50,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -268,6 +274,11 @@ private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forwa
                     playback.skipBy(delta)
                     true
                 }
+            }
+            .focusable(interactionSource = interaction)
+            .onKeyEvent { e ->
+                (e.type == KeyEventType.KeyUp && (e.key == Key.Enter || e.key == Key.Spacebar))
+                    .also { if (it) playback.skipBy(delta) }
             }
             .pointerInput(playback, style) {
                 detectTapGestures(onPress = { offset ->

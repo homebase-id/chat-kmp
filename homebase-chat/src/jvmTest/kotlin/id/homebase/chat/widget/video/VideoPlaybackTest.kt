@@ -49,6 +49,18 @@ class VideoPlaybackTest {
     }
 
     @Test
+    fun aSecondScrubBeforeTheNextPublishStillResumes() {
+        val driver = FakeDriver()
+        val playback = playback(isPlaying = true).apply { attach(driver) }
+        val session = ScrubSession(playback)
+        session.start(20_000)
+        session.stop(20_000)
+        session.start(30_000)
+        session.stop(30_000)
+        assertEquals("play", driver.calls.last())
+    }
+
+    @Test
     fun aStalePublishDoesNotMoveTheThumbWhileScrubbing() {
         val playback = playback(isPlaying = true).apply { attach(FakeDriver()) }
         val session = ScrubSession(playback)
