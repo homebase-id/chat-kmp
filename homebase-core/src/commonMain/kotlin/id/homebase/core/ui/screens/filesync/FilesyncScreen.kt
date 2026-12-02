@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -477,10 +478,14 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
 @Composable
 private fun CompactRow(node: FilesyncNode, checked: Boolean?, progress: Float?, shared: Boolean, actions: FilesyncBrowserActions, onInfo: (FilesyncNode) -> Unit) {
     val toggle = { actions.onAction(FilesyncUiAction.Select(node.nodeId, FilesyncSelectMode.Toggle)) }
+    // Right-click opens the same menu as ⋮; long-press stays selection.
+    var expanded by remember { mutableStateOf(false) }
     FilesyncNodeRow(
         node = node,
         details = nodeDetails(node),
-        modifier = Modifier.combinedClickable(onLongClick = toggle, onClick = { if (checked != null) toggle() else actions.click(node) }),
+        modifier = Modifier
+            .combinedClickable(onLongClick = toggle, onClick = { if (checked != null) toggle() else actions.click(node) })
+            .onSecondaryPress { if (checked == null && progress == null) expanded = true },
         selected = checked == true,
         checked = checked,
         shared = shared,
@@ -490,7 +495,6 @@ private fun CompactRow(node: FilesyncNode, checked: Boolean?, progress: Float?, 
             } else if (progress != null) {
                 CancelTransferButton(progress) { actions.onAction(FilesyncUiAction.CancelTransfer) }
             } else {
-                var expanded by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { expanded = true }) {
                         Icon(Icons.Default.MoreVert, contentDescription = stringResource(MR.string.filesync_more))

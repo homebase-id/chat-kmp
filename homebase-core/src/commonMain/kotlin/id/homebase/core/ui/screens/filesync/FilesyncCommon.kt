@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import id.homebase.api.common.OdinId
@@ -635,6 +638,26 @@ internal fun FilesyncArchiveBar(transfer: FilesyncTransfer, onCancel: () -> Unit
         }
         IconButton(onClick = onCancel) {
             Icon(Icons.Default.Close, contentDescription = stringResource(MR.string.filesync_archive_cancel))
+        }
+    }
+}
+
+/**
+ * A slow-work button's label (UI_BEHAVIORS.md §1): [idle], or a spinner before [working] while [busy]. Both are
+ * laid out always, so the button keeps its width.
+ */
+@Composable
+internal fun BusyLabel(busy: Boolean, idle: StringResource, working: StringResource) {
+    Box(contentAlignment = Alignment.Center) {
+        Text(stringResource(idle), modifier = Modifier.alpha(if (busy) 0f else 1f).then(if (busy) Modifier.clearAndSetSemantics {} else Modifier))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.alpha(if (busy) 1f else 0f).then(if (busy) Modifier else Modifier.clearAndSetSemantics {}),
+        ) {
+            if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+            else Spacer(Modifier.size(18.dp))
+            Text(stringResource(working))
         }
     }
 }

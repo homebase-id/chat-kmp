@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -220,14 +221,15 @@ private fun TrashRow(
         nodeDetails(item.node),
         item.count.takeIf { it > 0 }?.let { pluralStringResource(MR.plurals.filesync_folder_items, it, it) },
     ).joinToString(" · ")
+    // Right-click opens the same menu as ⋮.
+    var expanded by remember { mutableStateOf(false) }
     FilesyncNodeRow(
         node = item.node,
         details = details,
-        modifier = Modifier.clickable(enabled = enabled, onClick = onToggle),
+        modifier = Modifier.clickable(enabled = enabled, onClick = onToggle).onSecondaryPress { if (enabled) expanded = true },
         selected = selected,
         dimDeleted = false,
         trailing = {
-            var expanded by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { expanded = true }, enabled = enabled) {
                     Icon(Icons.Default.MoreVert, contentDescription = stringResource(MR.string.filesync_more))

@@ -3336,6 +3336,7 @@
     <string name="filesync_comments">Kommentarer</string>
     <string name="filesync_comments_none">Ingen kommentarer endnu.</string>
     <string name="filesync_comment_hint">Tilføj en kommentar</string>
+    <string name="filesync_comment_posting">Sender…</string>
     <string name="filesync_comment_failed">Kunne ikke sende din kommentar.</string>
     <string name="filesync_discussion_failed">Kunne ikke indlæse reaktioner og kommentarer.</string>
     <string name="filesync_share_person">Del med en forbindelse</string>
@@ -3370,6 +3371,9 @@
     <string name="filesync_share_grant">Giv tilladelse</string>
     <string name="filesync_share_options_failed">Kunne ikke indlæse delingsmulighederne.</string>
     <string name="filesync_share_options_retry">Prøv igen</string>
+    <string name="filesync_sharing_opening">Åbner din Homebase…</string>
+    <string name="filesync_share_checking">Tjekker…</string>
+    <string name="filesync_share_sending">Deler…</string>
     <string name="filesync_shared_with_none">Ikke delt med nogen.</string>
     <string name="filesync_unshare">Stop deling med %1$s</string>
     <string name="filesync_access_view">Kan se og kommentere</string>
