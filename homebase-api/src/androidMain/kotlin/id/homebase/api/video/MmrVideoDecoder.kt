@@ -165,14 +165,15 @@ internal fun Bitmap.shrunkForPoster(resize: (Bitmap, Bitmap) -> Unit = NativeRes
         (height.toLong() * target / longEdge).toInt().coerceAtLeast(1),
         Bitmap.Config.ARGB_8888,
     )
-    val src = if (config == Bitmap.Config.ARGB_8888) this else copy(Bitmap.Config.ARGB_8888, false)
+    var src: Bitmap? = null
     try {
+        src = if (config == Bitmap.Config.ARGB_8888) this else copy(Bitmap.Config.ARGB_8888, false)
         resize(src, out)
     } catch (e: Throwable) {
         out.recycle()
         throw e
     } finally {
-        if (src !== this) src.recycle()
+        if (src !== this) src?.recycle()
         recycle()
     }
     return out
