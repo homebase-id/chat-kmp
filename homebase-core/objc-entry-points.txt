@@ -27,6 +27,7 @@ function id.homebase.core.startListeningForPhotoBackupUploads
 function id.homebase.core.diagnostics.logPrevention
 function id.homebase.core.diagnostics.logLaunchTrace
 function id.homebase.core.notifications.logPushChain
+function id.homebase.core.ui.observeSystemBars
 
 // homebase-core: objects and classes Swift uses
 callable id.homebase.core.MainViewControllerRef.*

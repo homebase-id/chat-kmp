@@ -242,6 +242,8 @@ import id.homebase.photobase.backup.BackupSettingsStore
 import id.homebase.photobase.backup.HashedExports
 import id.homebase.photobase.backup.OutboxBackupUploader
 import id.homebase.photobase.backup.PhotoBackupController
+import id.homebase.photobase.backup.PhotoDrops
+import id.homebase.photobase.backup.droppedFileReader
 import id.homebase.photobase.backup.PhotoBackupEntry
 import id.homebase.photobase.backup.PhotoBackupRun
 import id.homebase.photobase.backup.ServerBackupDedupe
@@ -969,7 +971,8 @@ val appModule = module {
     // the shared UploadService writes optimistic rows without homebase-upload depending on chat.
     single<OptimisticLocalWriter> { OptimisticWriterPort(get()) }
     // The one shared, feature-agnostic upload pipeline (#844 Deliverable B).
-    singleOf(::UploadService)
+    // Not singleOf: a constructor reference would ask Koin for the defaulted window factory.
+    single { UploadService(get(), get(), get(), get()) }
     // Shared optimistic-send cache seeder — used by Chat, Moments, Vault, Stickers
     // so a just-sent image shows its sharp thumbnail through "finalizing".
     singleOf(::PayloadCacheSeeder)
@@ -1164,6 +1167,7 @@ val appModule = module {
     single { FeedPreferences(get()) }
     single { photoBackupController() }
     single { PhotoBackupEntry { get<PhotoBackupController>() } }
+    single { photoDrops() }
     single<PhotoBackupTrigger> { PhotoBackupTrigger { remaining, isBackupPush -> get<PhotoBackupEntry>().onWake(remaining, isBackupPush) } }
     single { PhotobasePreferences(get()) }
     // Far bigger than chat's 300 MB because it holds a library: at Small's measured 14-20 KB
@@ -1881,6 +1885,22 @@ private fun Scope.photoBackupController(): PhotoBackupController {
             }
     }
     return controller
+}
+
+private fun Scope.photoDrops(): PhotoDrops {
+    val storageQuota = get<StorageQuota>()
+    return PhotoDrops(
+        reader = droppedFileReader(),
+        fileOps = get(),
+        settings = { get<PhotoBackupController>().settings.value },
+        dedupe = ServerBackupDedupe(get()),
+        drive = PhotosDrive,
+        isStorageFull = { storageQuota.refresh(); storageQuota.state.value.isFull },
+        outboxSync = get(),
+        uploadService = get(),
+        eventBus = get(),
+        scope = supervisedScope("photo-drops", ioDispatcher),
+    )
 }
 
 private object PhotosDrive : BackupDrive {

@@ -101,10 +101,11 @@ internal class JvmFileSystemHandler(
     override fun offerRefused(refused: AlbumSaveResult.Refused, onError: (Throwable) -> Unit) =
         saver.offerRefused(refused, onError)
 
-    override fun shareText(text: String, onError: (Throwable) -> Unit) {
+    override fun shareText(text: String, onError: (Throwable) -> Unit, onCopied: () -> Unit) {
         try {
             java.awt.Toolkit.getDefaultToolkit().systemClipboard
                 .setContents(java.awt.datatransfer.StringSelection(text), null)
+            onCopied()
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Failed to copy text: ${e.message}" }
             onError(e)

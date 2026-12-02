@@ -13,12 +13,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTimedValue
 
@@ -38,13 +42,16 @@ class LibraryDays(val days: IntArray, val counts: IntArray) {
  */
 class PhotoDayIndex(
     private val dayCounts: suspend () -> List<DayCount>,
-    private val dayOf: suspend (userDate: Long) -> Int?,
+    private val dayOf: suspend (atMs: Long) -> Int?,
     private val photosOn: suspend (day: Int) -> Int,
-    // The identity and time zone the days were counted for: either changing means counting again.
+    // The identity, time zone and photos the days were counted for: any changing means counting again.
     private val countedFor: suspend () -> String,
     changes: Flow<PhotoChange>,
     scope: CoroutineScope,
     private val recountGap: Duration = 2.seconds,
+    // For photos that leave with time alone: how often a watched index checks whether countedFor moved.
+    recheckEvery: Duration? = null,
+    private val placedBy: PhotoTime = PhotoTime.Taken,
 ) {
     private val mutex = Mutex()
     private val current = MutableStateFlow<LibraryDays?>(null)
@@ -72,6 +79,14 @@ class PhotoDayIndex(
                 mutex.withLock { recountArrived() }
                 // A backup brings a photo every second or so, often to one busy day that takes tens of ms to count.
                 delay(recountGap)
+            }
+        }
+        if (recheckEvery != null) scope.launch {
+            current.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { watched ->
+                while (watched) {
+                    delay(recheckEvery)
+                    mutex.withLock { orCountAgainLater { if (builtFor != countedFor()) rebuild(touchUnchanged = builtFor == null) } }
+                }
             }
         }
     }
@@ -127,15 +142,15 @@ class PhotoDayIndex(
             if (files.size > REBUILD_ABOVE || builtFor != countedFor()) return@orCountAgainLater rebuild()
             // A photo timed by hand may have left a day this change doesn't name: rare, so counted again in full, and
             // the change's own days still touched, so a big day held merges what arrived.
-            if (files.any { it.timedByHand() }) rebuild()
+            if (placedBy == PhotoTime.Taken && files.any { it.timedByHand() }) rebuild()
             // A quarter hour of photos is on at most two days (a few historical zones were odd minutes from UTC), so
             // its earliest and latest photo settle each one's day without a lookup per photo.
             val byDay = mutableMapOf<Int, MutableList<HomebaseFile>>()
-            for (quarter in files.sortedBy { it.sqlUserDateMs() }.groupBy { it.sqlUserDateMs().floorDiv(QUARTER_HOUR_MS) }.values) {
-                val first = dayOf(quarter.first().sqlUserDateMs())
-                val last = dayOf(quarter.last().sqlUserDateMs())
+            for (quarter in files.sortedBy(placedBy::of).groupBy { placedBy.of(it).floorDiv(QUARTER_HOUR_MS) }.values) {
+                val first = dayOf(placedBy.of(quarter.first()))
+                val last = dayOf(placedBy.of(quarter.last()))
                 for (file in quarter) {
-                    val day = if (first == last) first else dayOf(file.sqlUserDateMs())
+                    val day = if (first == last) first else dayOf(placedBy.of(file))
                     if (day != null) byDay.getOrPut(day) { mutableListOf() } += file
                 }
             }
@@ -144,7 +159,7 @@ class PhotoDayIndex(
         }
     }
 
-    private suspend fun rebuild() {
+    private suspend fun rebuild(touchUnchanged: Boolean = true) {
         val key = countedFor()
         val (counted, took) = try {
             measureTimedValue { dayCounts() }
@@ -157,11 +172,12 @@ class PhotoDayIndex(
         val days = IntArray(counted.size) { counted[it].day }
         val counts = IntArray(counted.size) { counted[it].photos }
         val held = current.value
-        if (held == null || !held.days.contentEquals(days) || !held.counts.contentEquals(counts)) current.value = LibraryDays(days, counts)
+        val changed = held == null || !held.days.contentEquals(days) || !held.counts.contentEquals(counts)
+        if (changed) current.value = LibraryDays(days, counts)
         builtFor = key
         _failed.value = false
-        // Equal counts can still hide a photo replaced by another.
-        _touched.emit(null)
+        // Equal counts can still hide a photo replaced by another, unless only time passed.
+        if (changed || touchUnchanged) _touched.emit(null)
         Logger.i(tag = TAG) { "counted ${counted.size} days, ${counted.sumOf { it.photos }} photos in $took" }
     }
 
@@ -209,6 +225,8 @@ fun photoDayIndex(store: PhotoGalleryStore, changes: Flow<PhotoChange>, scope: C
     countedFor = store::daysCountedFor,
     changes = changes.heardBy(store.gallery),
     scope = scope,
+    recheckEvery = 1.minutes.takeIf { store.gallery == PhotoGallery.RecentlyAdded },
+    placedBy = store.gallery.placedBy,
 )
 
 private fun HomebaseFile.timedByHand(): Boolean {

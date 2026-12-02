@@ -58,6 +58,12 @@ val FeedPostItem.authorOdinId: OdinId? get() = originalAuthor ?: senderOdinId
 
 val PostCommentItem.authorOdinId: OdinId? get() = originalAuthor ?: senderOdinId
 
+val FeedPostItem.permalink: String? get() = authorOdinId?.let { "https://${it.domainName}/posts/$channelId/$slug" }
+
+// An encrypted post's link opens for nobody else.
+fun FeedPostItem.shareAction(share: (String) -> Unit): (() -> Unit)? =
+    permalink?.takeUnless { isEncrypted || slug.isBlank() }?.let { link -> { share(link) } }
+
 fun FeedPostItem.isAuthoredBy(self: OdinId?): Boolean = self != null && authorOdinId == self
 
 fun PostCommentItem.isAuthoredBy(self: OdinId?): Boolean = self != null && authorOdinId == self
@@ -276,7 +282,6 @@ fun FeedPostItem.toEmbeddedPostJson(): String {
     val thumbJson = previewThumbnail?.let {
         OdinSystemSerializer.json.encodeToJsonElement(EmbeddedThumb.serializer(), it)
     }
-    val permalink = author?.let { "https://${it.domainName}/posts/$channelId/$slug" }
     val embedded = EmbeddedPost(
         authorOdinId = author?.domainName,
         caption = caption.ifBlank { null },

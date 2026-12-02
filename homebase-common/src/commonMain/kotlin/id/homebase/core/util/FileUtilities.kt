@@ -79,7 +79,12 @@ interface FileSystemHandler {
     fun shareFile(file: Path, text: String?, onError: (Throwable) -> Unit = {}) =
         shareFile(file, onError)
 
-    fun shareText(text: String, onError: (Throwable) -> Unit = {})
+    /**
+     * Hands [text] to the person: the system share sheet on Android, iOS and a browser that has `navigator.share`;
+     * otherwise (desktop, a browser without it) it is copied to the clipboard and [onCopied] runs so the caller can
+     * say so. [onCopied] never runs when a share sheet opened.
+     */
+    fun shareText(text: String, onError: (Throwable) -> Unit = {}, onCopied: () -> Unit = {})
     fun openAppStore(onError: (Throwable) -> Unit = {})
 
     /**
