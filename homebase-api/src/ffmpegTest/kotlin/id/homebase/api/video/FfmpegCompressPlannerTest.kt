@@ -205,7 +205,6 @@ class FfmpegCompressPlannerTest {
         assertEquals(320 to 180, plan.outputDims)
     }
 
-    // libx264 is asked for what the phones' encoders are: a small frame's share, never more than the source's own.
     @Test
     fun plan_aSmallFrameGetsItsShareAndNeverMoreThanItsSource() {
         fun videoBitrate(w: Int, h: Int, source: Int?) = FfmpegCompressPlanner.plan(

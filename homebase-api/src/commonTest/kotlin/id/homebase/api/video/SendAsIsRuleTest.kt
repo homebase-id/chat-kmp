@@ -3,7 +3,6 @@ package id.homebase.api.video
 import id.homebase.api.video.hls.Mp4Movie
 import id.homebase.api.video.hls.Mp4Sample
 import id.homebase.api.video.hls.Mp4Track
-import id.homebase.api.video.hls.VideoColour
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -31,17 +30,15 @@ class SendAsIsRuleTest {
     }
 
     // SPSs libx264 wrote for these tags (ffmpeg -color_primaries/-color_trc), so the VUI is read as encoders write it.
-    private fun sps(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-    private val untagged = sps("6764000aacd94426c044000003000400000300083c489658")
-    private val bt709 = sps("6764000aacd94426c05a808080a000000300200000030041e244b2c0")
-    private val pq = sps("6764000aacd94426c05a848804a000000300200000030041e244b2c0")
-    private val hlg = sps("6764000aacd94426c05a848904a000000300200000030041e244b2c0")
-    private val fullHd = sps("67640028acd940780227e5c044000003000400000300083c60c658")
+    private val untagged = "6764000aacd94426c044000003000400000300083c489658".hexToByteArray()
+    private val bt709 = "6764000aacd94426c05a808080a000000300200000030041e244b2c0".hexToByteArray()
+    private val pq = "6764000aacd94426c05a848804a000000300200000030041e244b2c0".hexToByteArray()
+    private val hlg = "6764000aacd94426c05a848904a000000300200000030041e244b2c0".hexToByteArray()
+    private val fullHd = "67640028acd940780227e5c044000003000400000300083c60c658".hexToByteArray()
 
     private fun Mp4Movie.withSps(sps: ByteArray, colr: VideoColour? = null) =
         with(video = Mp4Track.Avc(video.nalLengthSize, listOf(sps), video.pps, colr))
 
-    // An untagged video plays as SDR everywhere, so it isn't HDR; the video's own tags decide, not a platform probe.
     @Test
     fun hdrIsReadFromTheVideosOwnTagsAndUntaggedIsSdr() {
         assertTrue(meetsWithoutTranscode(movie().withSps(untagged), VideoQuality.STANDARD), "untagged")
@@ -58,15 +55,12 @@ class SendAsIsRuleTest {
     }
 
     private fun Mp4Movie.atVideoBitrate(bps: Int): Mp4Movie {
-        val seconds = (end90k - start90k) / 90_000.0
-        val videoBytes = samples.filter { it.track is Mp4Track.Avc }.sumOf { it.size.toLong() }
-        val scale = bps * seconds / 8 / videoBytes
+        val scale = bps / assertNotNull(videoBitrateBps)
         return with(samples = samples.map {
             if (it.track is Mp4Track.Avc) Mp4Sample(it.track, it.offset, (it.size * scale).toInt(), it.dts90k, it.pts90k, it.isKey) else it
         })
     }
 
-    // A small frame isn't held to an area-scaled share: under the setting's own bitrate is small enough.
     @Test
     fun aSmallFrameUnderTheSettingsBitrateIsSentAsItIs() {
         for (quality in listOf(VideoQuality.STANDARD, VideoQuality.HIGH)) {

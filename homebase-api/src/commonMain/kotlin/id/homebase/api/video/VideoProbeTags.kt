@@ -1,11 +1,20 @@
 package id.homebase.api.video
 
 /**
- * Shared ffprobe colour-tag parsing, used by every platform's authoritative probe path so the
- * 8-bit/HDR determination is identical across Android (FFprobeKit fallback), JVM (ffprobe binary),
- * and iOS. All functions are fail-closed: they return **null** ("couldn't determine") rather than
- * defaulting to 8-bit/SDR, so an undeterminable source is re-encoded, never passed through (#959).
+ * The HDR rule: a PQ or HLG transfer, or BT.2020 primaries. ffprobe names them and the video's own tags number them.
+ * Send-as-is reads the video's own tags ([VideoColour]); the probe's answer only describes the sent file.
  */
+
+/** ISO/IEC 23091-2 code points, as the SPS and the MP4 colr box carry them. */
+internal class VideoColour(val primaries: Int, val transfer: Int) {
+    val isHdr: Boolean get() = transfer == PQ || transfer == HLG || primaries == BT2020
+
+    private companion object {
+        const val BT2020 = 9
+        const val PQ = 16
+        const val HLG = 18
+    }
+}
 
 /**
  * Luma bit depth inferred from an ffprobe `pix_fmt` token, or null when the token is blank/absent
@@ -24,8 +33,7 @@ internal fun bitDepthFromPixFmt(pixFmt: String?): Int? {
 
 /**
  * HDR flag from ffprobe colour tags, or null when neither the transfer nor the primaries tag is
- * present (undeterminable). A PQ (`smpte2084`) or HLG (`arib-std-b67`) transfer, or BT.2020
- * primaries, marks HDR.
+ * present.
  */
 internal fun isHdrFromColorTags(colorTransfer: String?, colorPrimaries: String?): Boolean? {
     val transfer = colorTransfer?.trim()?.lowercase()

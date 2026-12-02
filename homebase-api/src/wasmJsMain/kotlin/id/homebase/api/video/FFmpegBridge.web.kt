@@ -38,7 +38,6 @@ internal data class VideoProbe(
     val durationMs: Long,
     /** Rotation degrees from the tkhd display matrix (0/±90/180). */
     val rotationDegrees: Int,
-    /** The video track's bitrate, null if unknown. */
     val bitrateBps: Int? = null,
     /** Input size in bytes — only populated by [FFmpegBridge.probeFromUrl] (0 otherwise). */
     val sizeBytes: Long = 0L,
@@ -53,28 +52,17 @@ internal object FFmpegBridge {
     fun isCoreLoaded(): Boolean = ffIsLoaded()
 
     /** mp4box probe; null when the input isn't a parseable mp4/mov. Does not load the core. */
-    suspend fun probe(bytes: ByteArray): VideoProbe? {
-        val raw = ffProbe(bytes.toJsUint8Array()).await<JsString>().toString()
-        if (raw.isBlank()) return null
-        val parts = raw.split(";")
-        if (parts.size < 5) return null
-        return VideoProbe(
-            codec = parts[0].ifBlank { null },
-            widthPx = parts[1].toIntOrNull() ?: 0,
-            heightPx = parts[2].toIntOrNull() ?: 0,
-            durationMs = parts[3].toLongOrNull() ?: 0L,
-            rotationDegrees = parts[4].toIntOrNull() ?: 0,
-            bitrateBps = parts.getOrNull(5)?.toIntOrNull()?.takeIf { it > 0 },
-        )
-    }
+    suspend fun probe(bytes: ByteArray): VideoProbe? = parseProbe(ffProbe(bytes.toJsUint8Array()).await<JsString>().toString())
 
     /**
      * mp4box probe of a (blob:) URL read entirely in JS — the bytes never enter Kotlin at all.
      * The returned [VideoProbe.sizeBytes] is the input size (so the compress
      * planner needn't read the file). Null when unparseable.
      */
-    suspend fun probeFromUrl(url: String): VideoProbe? {
-        val raw = ffProbeFromUrl(url).await<JsString>().toString()
+    suspend fun probeFromUrl(url: String): VideoProbe? = parseProbe(ffProbeFromUrl(url).await<JsString>().toString())
+
+    // "codec;width;height;durationMs;rotation;bitrate[;sizeBytes]"
+    private fun parseProbe(raw: String): VideoProbe? {
         if (raw.isBlank()) return null
         val parts = raw.split(";")
         if (parts.size < 5) return null

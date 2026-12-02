@@ -1,6 +1,7 @@
 package id.homebase.api.video.hls
 
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.video.VideoColour
 import id.homebase.api.image.readU16
 import id.homebase.api.image.fourCc
 import id.homebase.api.image.readU32
@@ -50,6 +51,14 @@ internal class Mp4Movie(
     val end90k: Long,
     val trimmedByEdits: Boolean = false,
 ) {
+    /** Null when the movie has no duration. */
+    val videoBitrateBps: Double?
+        get() {
+            val seconds = (end90k - start90k) / 90_000.0
+            if (seconds <= 0) return null
+            return samples.sumOf { if (it.track is Mp4Track.Avc) it.size.toLong() else 0L } * 8 / seconds
+        }
+
     companion object {
         fun parse(moov: ByteArray): Mp4Movie? {
             val samples = mutableListOf<Mp4Sample>()
@@ -129,7 +138,7 @@ internal class Mp4Movie(
                     val children = mp4Boxes(b, entry.start + 78, entry.end)
                     val avcC = children.firstOrNull { it.type == "avcC" } ?: return null
                     val colr = children.firstOrNull { it.type == "colr" }?.let { parseColr(b, it.start, it.end) }
-                    parseAvcC(b, avcC.start, avcC.end)?.let { Mp4Track.Avc(it.nalLengthSize, it.sps, it.pps, colr) }
+                    parseAvcC(b, avcC.start, avcC.end, colr)
                 }
                 "mp4a" -> {
                     // AudioSampleEntry: 28 bytes before its child boxes.
@@ -140,7 +149,7 @@ internal class Mp4Movie(
             }
         }
 
-        // nclx and nclc lead with the same three code points; an ICC profile carries none.
+        // nclx and nclc both start with the primaries and the transfer; an ICC profile carries neither.
         private fun parseColr(b: ByteArray, start: Int, end: Int): VideoColour? {
             if (start + 8 > end) return null
             val type = fourCc(b, start)
@@ -148,7 +157,7 @@ internal class Mp4Movie(
             return VideoColour(primaries = readU16(b, start + 4, little = false), transfer = readU16(b, start + 6, little = false))
         }
 
-        private fun parseAvcC(b: ByteArray, start: Int, end: Int): Mp4Track.Avc? {
+        private fun parseAvcC(b: ByteArray, start: Int, end: Int, colr: VideoColour?): Mp4Track.Avc? {
             if (start + 6 > end) return null
             val nalLengthSize = (b[start + 4].toInt() and 3) + 1
             var at = start + 5
@@ -166,7 +175,7 @@ internal class Mp4Movie(
             val sps = sets(b[at++].toInt() and 31) ?: return null
             if (at >= end) return null
             val pps = sets(b[at++].toInt() and 0xFF) ?: return null
-            return Mp4Track.Avc(nalLengthSize, sps, pps)
+            return Mp4Track.Avc(nalLengthSize, sps, pps, colr)
         }
 
         // ES_Descriptor (3) > DecoderConfigDescriptor (4) > DecoderSpecificInfo (5): the AudioSpecificConfig.

@@ -56,8 +56,8 @@ object FfmpegCompressPlanner {
      * @param sourceVideoBitrateBps the source's video bitrate, the most the output is asked for; null if unknown
      *
      * Takes no codec/bit-depth/HDR/size input: the output format is unconditional, so
-     * nothing the prober reports can change what is encoded. Geometry is the only
-     * probed value that still matters.
+     * nothing the prober reports can change what is encoded. Geometry and the source's
+     * bitrate are the only probed values that matter.
      */
     fun plan(
         inputPath: String,

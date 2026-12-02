@@ -1,6 +1,7 @@
 package id.homebase.api.video.hls
 
 import id.homebase.api.util.ByteBuilder
+import id.homebase.api.video.VideoColour
 import id.homebase.api.video.hls.MpegTs.AAC_FRAME
 
 /** The samples [TsToMp4] has written, in order (sizes and times, never their data), and the `moov` that indexes them. */
@@ -210,17 +211,6 @@ internal class Sps(
     val bitDepthChroma: Int,
     val colour: VideoColour? = null,
 )
-
-/** ISO/IEC 23091-2 code points, as the SPS and the MP4 colr box carry them. */
-internal class VideoColour(val primaries: Int, val transfer: Int) {
-    val isHdr: Boolean get() = transfer == PQ || transfer == HLG || primaries == BT2020
-
-    private companion object {
-        const val BT2020 = 9
-        const val PQ = 16
-        const val HLG = 18
-    }
-}
 
 private val HIGH_AVCC_PROFILES = setOf(100, 110, 122, 144)
 

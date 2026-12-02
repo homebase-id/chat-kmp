@@ -48,8 +48,6 @@ data class VideoTrackInfo(
     val codec: String?,
     val widthPx: Int,
     val heightPx: Int,
-    /** Luma bit depth; null must be treated as possibly 10-bit (fail closed). */
     val bitDepth: Int?,
-    /** HDR flag, or null when the probe couldn't determine it (fail closed, as with [bitDepth]). */
     val isHdr: Boolean?,
 )
