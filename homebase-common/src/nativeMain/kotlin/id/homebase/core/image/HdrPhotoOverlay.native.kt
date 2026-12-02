@@ -28,6 +28,10 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import platform.CoreFoundation.CFRelease
 import platform.CoreGraphics.CGImageGetContentHeadroom
 import platform.CoreGraphics.CGImageGetHeight
@@ -35,6 +39,7 @@ import platform.CoreGraphics.CGImageGetWidth
 import platform.CoreGraphics.CGImageRelease
 import platform.CoreGraphics.CGRectMake
 import platform.UIKit.UIImage
+import platform.UIKit.UIScreen
 import platform.UIKit.UIImageDynamicRangeHigh
 import platform.UIKit.UIImageView
 import platform.UIKit.UIView
@@ -85,6 +90,20 @@ private fun decodeHdrPhoto(source: CGImageSourceRef, header: ByteArray, maxLongE
 // An Ultra HDR JPEG's MPF index sits after EXIF, XMP and ICC; 256 KB reaches past them, as the upload path's read does.
 private const val HEADER_BYTES = 256L * 1024
 
+internal fun hasHdrHeadroom(headroom: Float): Boolean = headroom > 1f
+
+/** Runs [run]s one at a time; an ImageIO decode can't be cancelled, so a page that has gone never starts one. */
+internal class OneAtATime {
+    private val permit = Semaphore(1)
+
+    suspend fun <T> run(block: () -> T): T = permit.withPermit {
+        currentCoroutineContext().ensureActive()
+        block()
+    }
+}
+
+private val hdrDecodes = OneAtATime()
+
 @Composable
 internal actual fun HdrPhotoOverlay(
     active: Boolean,
@@ -93,14 +112,17 @@ internal actual fun HdrPhotoOverlay(
     displayedRect: () -> Rect,
     modifier: Modifier,
 ) {
-    if (!active) return
+    if (!active || !hasHdrHeadroom(UIScreen.mainScreen.potentialEDRHeadroom.toFloat())) return
     val window = LocalWindowInfo.current.containerSize
     val maxLongEdge = max(window.width, window.height)
     val photo by produceState<HdrPhoto?>(null, encoded, path, maxLongEdge) {
         if (maxLongEdge <= 0) return@produceState
         value = withContext(Dispatchers.Default) {
             try {
-                if (path != null) decodeHdrPhoto(path, maxLongEdge) else encoded()?.let { decodeHdrPhoto(it, maxLongEdge) }
+                val bytes = if (path == null) encoded() ?: return@withContext null else null
+                hdrDecodes.run {
+                    if (path != null) decodeHdrPhoto(path, maxLongEdge) else decodeHdrPhoto(bytes!!, maxLongEdge)
+                }?.takeIf { hasHdrHeadroom(it.headroom) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
