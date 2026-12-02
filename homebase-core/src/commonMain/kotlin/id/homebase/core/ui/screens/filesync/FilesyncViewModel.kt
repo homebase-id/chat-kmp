@@ -108,6 +108,7 @@ class FilesyncViewModel(
     )
 
     private var setupPaused = false
+    private val sharingAnswers = setOf(FilesyncSharingSetup.REQUESTER, null)
 
     private var discussionJob: Job? = null
     // In the order asked: a quick add-then-remove must reach the server in that order.
@@ -119,8 +120,9 @@ class FilesyncViewModel(
         viewModelScope.launch {
             eventBus.events.collect { event ->
                 when (event) {
-                    is BackendEvent.PermissionsExtensionReturned -> if (event.requester == FilesyncSharingSetup.REQUESTER) sharing.ownerAnswered(canceled = false)
-                    is BackendEvent.PermissionsExtensionCanceled -> if (event.requester == FilesyncSharingSetup.REQUESTER) sharing.ownerAnswered(canceled = true)
+                    // An untagged answer (an older URL) is everyone's, as ExtendPermissionViewModel takes it.
+                    is BackendEvent.PermissionsExtensionReturned -> if (event.requester in sharingAnswers) sharing.ownerAnswered(canceled = false)
+                    is BackendEvent.PermissionsExtensionCanceled -> if (event.requester in sharingAnswers) sharing.ownerAnswered(canceled = true)
                     else -> Unit
                 }
             }

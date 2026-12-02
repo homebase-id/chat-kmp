@@ -19,7 +19,8 @@ fun RedactedCircleDefinition.widenedTo(declared: AppCircleDeclaration): CircleDe
         val type = drive.type?.let(Uuid::parseOrNull) ?: return null
         val names = grant.permissionedDrive.permission.orEmpty()
         if (names.split(",").map { it.trim() }.filter { it.isNotEmpty() }.any { DrivePermission.fromNames(it).isEmpty() }) return null
-        current[TargetDrive(alias, type)] = DrivePermission.fromNames(names)
+        val key = TargetDrive(alias, type)
+        current[key] = (current[key].orEmpty() + DrivePermission.fromNames(names)).distinct()
     }
     val widened = current.toMutableMap()
     declared.drives.forEach { d ->

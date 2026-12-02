@@ -3366,7 +3366,7 @@
     <string name="filesync_sharing_turn_on">Slå deling til</string>
     <string name="filesync_shared_with">Delt med</string>
     <string name="filesync_shared_with_failed">Kunne ikke indlæse, hvem den er delt med.</string>
-    <string name="filesync_share_needs_permission">Filesync skal have flere tilladelser for at dele filer. Din Homebase beder dig give dem.</string>
+    <string name="filesync_share_needs_permission">Drive skal have flere tilladelser for at dele filer. Din Homebase beder dig give dem.</string>
     <string name="filesync_share_grant">Giv tilladelse</string>
     <string name="filesync_shared_with_none">Ikke delt med nogen.</string>
     <string name="filesync_unshare">Stop deling med %1$s</string>

@@ -65,4 +65,10 @@ class AppCircleRepairTest {
         assertNull(circle(drive to "read", other to "read,someFutureFlag").widenedTo(declared))
         assertNull(circle(drive to "read", "not-a-uuid" to "read").widenedTo(declared))
     }
+
+    @Test
+    fun twoGrantsOnOneDriveAreMergedNotDropped() {
+        val update = assertNotNull(circle(drive to "read,write", drive to "read").widenedTo(declared))
+        assertEquals(DrivePermission.entries, update.permissionsOn(drive))
+    }
 }
