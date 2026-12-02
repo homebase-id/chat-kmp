@@ -223,7 +223,9 @@ fun PhotoGalleryScreen(
         }
     }
     LaunchedEffect(drops) { drops?.outcomes?.collect { snackbar.show(it) } }
-    val dropProgress = drops?.progress?.collectAsStateWithLifecycle()?.value
+    val dropProgress = drops?.progress?.collectAsStateWithLifecycle()
+    // Read in derivedStateOf and the card alone, so each upload's verdict doesn't recompose the gallery.
+    val dropGoing by remember(dropProgress) { derivedStateOf { dropProgress?.value != null } }
     var picking by remember { mutableStateOf<AlbumPick?>(null) }
     var naming by remember { mutableStateOf<AlbumNaming?>(null) }
     val albumName = viewModel.albumName.collectAsStateWithLifecycle().value
@@ -345,7 +347,7 @@ fun PhotoGalleryScreen(
     // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
     val fadeSpec = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
     FileDropZone(
-        enabled = drops?.isSupported == true && dropProgress == null,
+        enabled = drops?.isSupported == true && !dropGoing,
         wording = PhotoDropWording,
         onFilesDropped = { drops?.drop(it) },
         modifier = Modifier.fillMaxSize(),
@@ -384,7 +386,7 @@ fun PhotoGalleryScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             SnackbarHost(snackbar)
-            dropProgress?.let { PhotoDropProgressCard(it, Modifier.padding(16.dp)) }
+            if (dropGoing && dropProgress != null) PhotoDropProgressCard({ dropProgress.value }, Modifier.padding(16.dp))
         }
     }
 }

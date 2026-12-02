@@ -48,7 +48,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @Immutable
 sealed interface FileDropPreview {
-    /** Over the target, but this platform only surrenders the payload on release (X11 does this). */
+    /** Over the target, but its files can't be counted until the drop: X11 surrenders them only then, and a folder isn't walked before. */
     data object Unreadable : FileDropPreview
 
     data class Attachable(val total: Int, val images: Int) : FileDropPreview

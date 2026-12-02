@@ -35,6 +35,7 @@ import id.homebase.resources.photobase_drop_stopped
 import id.homebase.resources.photobase_drop_title
 import id.homebase.resources.photobase_drop_unreadable
 import id.homebase.resources.storage_full_upload_failed
+import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
@@ -43,7 +44,8 @@ import org.jetbrains.compose.resources.stringResource
 internal val PhotoDropWording = FileDropWording(MR.string.photobase_drop_title, MR.string.photobase_drop_hint, MR.string.photobase_drop_rejected_title)
 
 @Composable
-internal fun PhotoDropProgressCard(progress: PhotoDropProgress, modifier: Modifier = Modifier) {
+internal fun PhotoDropProgressCard(progressNow: () -> PhotoDropProgress?, modifier: Modifier = Modifier) {
+    val progress = progressNow() ?: return
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
@@ -78,10 +80,13 @@ internal suspend fun SnackbarHostState.show(outcome: PhotoDropOutcome) {
         }
         is PhotoDropOutcome.Failed -> getString(MR.string.photobase_drop_stopped, outcome.reason)
         is PhotoDropOutcome.Done -> buildList {
-            if (outcome.added > 0) add(getPluralString(MR.plurals.photobase_drop_added, outcome.added, outcome.added))
-            if (outcome.alreadyThere > 0) add(getPluralString(MR.plurals.photobase_drop_already_there, outcome.alreadyThere, outcome.alreadyThere))
-            if (outcome.deletedBefore > 0) add(getPluralString(MR.plurals.photobase_drop_deleted_before, outcome.deletedBefore, outcome.deletedBefore))
-            if (outcome.notMedia > 0) add(getPluralString(MR.plurals.photobase_drop_not_media, outcome.notMedia, outcome.notMedia))
+            suspend fun count(resource: PluralStringResource, n: Int) {
+                if (n > 0) add(getPluralString(resource, n, n))
+            }
+            count(MR.plurals.photobase_drop_added, outcome.added)
+            count(MR.plurals.photobase_drop_already_there, outcome.alreadyThere)
+            count(MR.plurals.photobase_drop_deleted_before, outcome.deletedBefore)
+            count(MR.plurals.photobase_drop_not_media, outcome.notMedia)
             if (outcome.failed > 0) {
                 val reason = outcome.failure ?: getString(MR.string.photobase_drop_unreadable)
                 add(getPluralString(MR.plurals.photobase_drop_failed, outcome.failed, outcome.failed, reason))

@@ -30,10 +30,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
-import java.awt.image.BufferedImage
-import java.io.ByteArrayOutputStream
 import java.io.File
-import javax.imageio.ImageIO
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -148,7 +145,7 @@ class PhotoDropsTest {
 
     @Test
     fun aPhotoWithNoCaptureTimeIsDatedByItsFile() = runTest {
-        val photo = file("Scans/scan.jpg", jpeg(), modifiedAtMs = 1_650_000_000_000)
+        val photo = file("Scans/scan.jpg", jpeg(64, 48), modifiedAtMs = 1_650_000_000_000)
 
         backgroundScope.drops().add(dropOf(photo))
 
@@ -160,7 +157,7 @@ class PhotoDropsTest {
     fun filesThatArentPhotosOrVideosAreSkippedAndCounted() = runTest {
         val notes = file("Docs/notes.txt", "not a photo".encodeToByteArray())
         val renamed = file("Docs/fake.jpg", "nor is this".encodeToByteArray())
-        val photo = file("Docs/real.jpg", jpeg())
+        val photo = file("Docs/real.jpg", jpeg(64, 48))
 
         val outcome = backgroundScope.drops().add(dropOf(notes, renamed, photo))
 
@@ -170,7 +167,7 @@ class PhotoDropsTest {
 
     @Test
     fun aRedropOfWhatIsAlreadyThereSendsNothing() = runTest {
-        val bytes = jpeg()
+        val bytes = jpeg(64, 48)
         val photo = file("Camera/a.jpg", bytes)
         val copy = file("Backup/a copy.jpg", bytes)
         val id = HashedAsset(listOf(digest(bytes))).uniqueId
@@ -191,16 +188,10 @@ class PhotoDropsTest {
             override suspend fun notReadyNow(): BackupPauseReason? = BackupPauseReason.NeedsSignIn
         }
 
-        val outcome = backgroundScope.drops(drive = noKey).add(dropOf(file("Camera/a.jpg", jpeg())))
+        val outcome = backgroundScope.drops(drive = noKey).add(dropOf(file("Camera/a.jpg", jpeg(64, 48))))
 
         assertEquals(PhotoDropOutcome.Blocked(BackupPauseReason.NeedsSignIn), outcome)
         assertTrue(sent.isEmpty())
-    }
-
-    private fun jpeg(): ByteArray {
-        val image = BufferedImage(64, 48, BufferedImage.TYPE_INT_RGB)
-        for (x in 0 until 64) for (y in 0 until 48) image.setRGB(x, y, (x * 31 + y * 17) and 0xFFFFFF)
-        return ByteArrayOutputStream().also { ImageIO.write(image, "jpg", it) }.toByteArray()
     }
 }
 

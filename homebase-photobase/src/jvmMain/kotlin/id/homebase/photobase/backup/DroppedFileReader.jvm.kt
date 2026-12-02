@@ -42,7 +42,7 @@ internal fun readDropped(roots: List<File>): DroppedFiles {
     return DroppedFiles(files, unreadable)
 }
 
-internal fun droppedFile(file: File, modifiedAtMs: Long, sizeBytes: Long) = DroppedFile(
+private fun droppedFile(file: File, modifiedAtMs: Long, sizeBytes: Long) = DroppedFile(
     path = file.absolutePath,
     name = file.name,
     folder = file.absoluteFile.parentFile?.name?.ifEmpty { null },

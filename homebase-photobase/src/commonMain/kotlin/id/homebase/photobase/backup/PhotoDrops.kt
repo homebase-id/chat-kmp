@@ -4,10 +4,10 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.api.file.contentTypeOfFile
+import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.file.detectContentTypeFromExtensionOrHint
 import id.homebase.api.file.isUntyped
-import id.homebase.api.file.videoContentTypeOfFile
+import id.homebase.api.file.videoContentTypeFromBytes
 import id.homebase.api.sync.database.DeviceBackupAsset
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.core.photobase.PhotobaseProtocol
@@ -79,7 +79,6 @@ class PhotoDrops(
     private val uploadService: UploadService,
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
-    private val photosDriveId: Uuid = PhotobaseProtocol.DriveAlias,
 ) {
     val isSupported: Boolean get() = reader != null
 
@@ -90,10 +89,10 @@ class PhotoDrops(
     private val _outcomes = Channel<PhotoDropOutcome>(Channel.BUFFERED)
     val outcomes: Flow<PhotoDropOutcome> = _outcomes.receiveAsFlow()
 
-    /** False, doing nothing, while another drop is going. */
-    fun drop(dropped: List<PlatformFile>): Boolean {
-        val reader = reader ?: return false
-        if (!_progress.compareAndSet(null, PhotoDropProgress())) return false
+    /** Does nothing while another drop is going. */
+    fun drop(dropped: List<PlatformFile>) {
+        val reader = reader ?: return
+        if (!_progress.compareAndSet(null, PhotoDropProgress())) return
         scope.launch {
             val outcome = try {
                 add(reader.read(dropped))
@@ -107,7 +106,6 @@ class PhotoDrops(
             }
             _outcomes.send(outcome)
         }
-        return true
     }
 
     internal suspend fun add(dropped: DroppedFiles): PhotoDropOutcome {
@@ -121,13 +119,9 @@ class PhotoDrops(
         val exports = DroppedSource()
         val hasher = AssetHasher(HashedExports(exports, fileOps), fileOps)
         for (file in dropped.files) {
-            val media = mediaOf(file, fileOps)
-            if (media == null) {
-                notMedia++
-                continue
-            }
             try {
-                items += DroppedItem(file, media, HashedAsset(listOf(hasher.digest(file.path))))
+                val media = mediaOf(file, fileOps)
+                if (media == null) notMedia++ else items += DroppedItem(file, media, HashedAsset(listOf(hasher.digest(file.path))))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -138,13 +132,12 @@ class PhotoDrops(
 
         val unique = items.distinctBy { it.hashed.uniqueId }
         val onServer = unique.chunked(DEDUPE_BATCH).fold(OnServer(emptySet())) { found, batch ->
-            val more = dedupe.existing(batch.map { it.hashed.uniqueId })
-            OnServer(found.has + more.has, found.deletedForGood + more.deletedForGood)
+            found + dedupe.existing(batch.map { it.hashed.uniqueId })
         }
         val toSend = unique.filter { it.hashed.uniqueId !in onServer.has && it.hashed.uniqueId !in onServer.deletedForGood }
         exports.files = toSend.associateBy { it.file.path }
-        val requests = BackupRequestBuilder(fileOps, hasher, settings, photosDriveId)
-        val uploader = OutboxBackupUploader(fileOps, exports, hasher, requests, outboxSync, uploadService, scope, photosDriveId)
+        val requests = BackupRequestBuilder(fileOps, hasher, settings)
+        val uploader = OutboxBackupUploader(fileOps, exports, hasher, requests, outboxSync, uploadService, scope)
         val sent = send(toSend, uploader, failures)
         return PhotoDropOutcome.Done(
             added = sent,
@@ -165,19 +158,19 @@ class PhotoDrops(
         // Listening before the first hand-off: a small photo's verdict can beat its hand-off's return.
         val verdicts = launch(start = CoroutineStart.UNDISPATCHED) {
             eventBus.events.collect { event ->
-                val settled = when (event) {
-                    is BackendEvent.OutboxEvent.ItemCompleted -> event.takeIf { it.driveId == photosDriveId }?.uniqueId?.also { id ->
-                        if (id in waiting.value) sent.update { it + 1 }
-                    }
-                    is BackendEvent.OutboxEvent.OutboxItemDropped -> event.takeIf { it.driveId == photosDriveId }?.uniqueId?.also { id ->
-                        if (id in waiting.value) {
-                            Logger.w(tag = TAG) { "Outbox dropped $id: ${event.reason}" }
-                            dropped.update { it + (event.reason ?: "dropped by the Outbox") }
-                        }
-                    }
-                    else -> null
-                } ?: return@collect
-                waiting.update { it - settled }
+                val (driveId, id) = when (event) {
+                    is BackendEvent.OutboxEvent.ItemCompleted -> event.driveId to event.uniqueId
+                    is BackendEvent.OutboxEvent.OutboxItemDropped -> event.driveId to event.uniqueId
+                    else -> return@collect
+                }
+                if (driveId != PhotobaseProtocol.DriveAlias || id !in waiting.value) return@collect
+                if (event is BackendEvent.OutboxEvent.OutboxItemDropped) {
+                    Logger.w(tag = TAG) { "Outbox dropped $id: ${event.reason}" }
+                    dropped.update { it + (event.reason ?: "dropped by the Outbox") }
+                } else {
+                    sent.update { it + 1 }
+                }
+                waiting.update { it - id }
                 _progress.value = PhotoDropProgress(sent.value, items.size)
             }
         }
@@ -246,7 +239,6 @@ class PhotoDrops(
 
     private companion object {
         const val TAG = "PhotoDrops"
-        const val DEDUPE_BATCH = 20
     }
 }
 
@@ -257,9 +249,10 @@ internal data class DroppedMedia(val type: BackupMediaType, val contentType: Str
  * else. An image only its name calls one isn't taken: the builder couldn't read it to make its thumbnails.
  */
 internal suspend fun mediaOf(file: DroppedFile, fileOps: FileOperationsProvider): DroppedMedia? {
-    val image = contentTypeOfFile(file.path, fileOps)
+    val header = fileOps.readFileHeaderBytes(file.path)
+    val image = contentTypeFromBytes(header)
     if (image.startsWith("image/")) return DroppedMedia(BackupMediaType.Image, image)
-    val video = videoContentTypeOfFile(file.path, fileOps).takeUnless(::isUntyped)
+    val video = videoContentTypeFromBytes(header).takeUnless(::isUntyped)
         ?: detectContentTypeFromExtensionOrHint(file.name).takeIf { it.startsWith("video/") }
         ?: return null
     return DroppedMedia(BackupMediaType.Video, video)
