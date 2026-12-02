@@ -105,9 +105,10 @@ object VideoCompressionService : VideoCompressor, VideoProber {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int?,
     ): String =
         heavy {
-            compressor.compress(inputPath, onProgress, trimStartMs, trimEndMs, quality, keepMetadata)
+            compressor.compress(inputPath, onProgress, trimStartMs, trimEndMs, quality, keepMetadata, sourceVideoBitrateBps)
         }
 
     override fun readsInPlace(path: String): Boolean = compressor.readsInPlace(path)

@@ -1,5 +1,7 @@
 package id.homebase.api.video
 
+import id.homebase.api.video.hls.Mp4Movie
+
 import id.homebase.api.client.KeyHeader
 
 /**
@@ -29,6 +31,8 @@ interface VideoCompressor {
         trimEndMs: Long? = null,
         quality: VideoQuality = VideoQuality.STANDARD,
         keepMetadata: Boolean = false,
+        /** The source's video bitrate ([Mp4Movie.videoTrackBitrateBps]), the most the output is asked for; null if unknown. */
+        sourceVideoBitrateBps: Int? = null,
     ): String
 
     /**

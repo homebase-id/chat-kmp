@@ -75,7 +75,6 @@ import platform.AVFoundation.AVVideoYCbCrMatrixKey
 import platform.AVFoundation.AVVideoYCbCrMatrix_ITU_R_709_2
 import platform.AVFoundation.creationDate
 import platform.AVFoundation.duration
-import platform.AVFoundation.estimatedDataRate
 import platform.AVFoundation.formatDescriptions
 import platform.AVFoundation.nominalFrameRate
 import platform.AVFoundation.tracksWithMediaType
@@ -115,6 +114,7 @@ internal object IosVideoCompressor : VideoCompressor {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int?,
     ): String {
         val input = filePath(inputPath)
         val output = withContext(Dispatchers.IO) {
@@ -124,7 +124,7 @@ internal object IosVideoCompressor : VideoCompressor {
         val trim = if (trimStartMs != null && trimEndMs != null) trimStartMs to trimEndMs else null
         val started = TimeSource.Monotonic.markNow()
         try {
-            Export(input, output, quality.targets(), trim, keepMetadata).run(onProgress)
+            Export(input, output, quality.targets(), trim, keepMetadata, sourceVideoBitrateBps).run(onProgress)
         } catch (e: Exception) {
             fileOps.deleteTempFile(output)
             if (e is CancellationException || e is VideoCompressionFailedException) throw e
@@ -147,6 +147,7 @@ internal object IosVideoCompressor : VideoCompressor {
         private val targets: QualityTargets,
         private val trim: Pair<Long, Long>?,
         private val keepMetadata: Boolean,
+        private val sourceVideoBitrateBps: Int?,
     ) {
         private val asset = AVURLAsset.URLAssetWithURL(fileUrl(input), null)
 
@@ -241,7 +242,7 @@ internal object IosVideoCompressor : VideoCompressor {
                 videoComposition = composition
                 alwaysCopiesSampleData = false
             }
-            val bitrate = targets.encoderVideoBitrate(srcW, srcH, track.estimatedDataRate.toInt().takeIf { it > 0 })
+            val bitrate = targets.encoderVideoBitrate(srcW, srcH, sourceVideoBitrateBps)
             val settings = mapOf<Any?, Any?>(
                 AVVideoCodecKey to AVVideoCodecTypeH264,
                 AVVideoWidthKey to width,

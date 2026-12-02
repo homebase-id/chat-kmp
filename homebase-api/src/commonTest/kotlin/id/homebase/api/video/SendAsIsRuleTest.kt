@@ -99,6 +99,14 @@ class SendAsIsRuleTest {
         assertFalse(meetsWithoutTranscode(movie().withSps(cut), VideoQuality.STANDARD))
     }
 
+    // Sample bytes over the media duration, whatever the codec: the same number the as-is check works out.
+    @Test
+    fun theSourceBitrateIsReadFromTheMoov() {
+        val fromTrack = assertNotNull(Mp4Movie.videoTrackBitrateBps(moov()))
+        val fromMovie = assertNotNull(movie().videoBitrateBps)
+        assertTrue(kotlin.math.abs(fromTrack - fromMovie) / fromMovie < 0.05, "$fromTrack against $fromMovie")
+    }
+
     @Test
     fun aFrameLargerThanTheSettingIsTranscoded() {
         assertFalse(meetsWithoutTranscode(movie().withSps(fullHd), VideoQuality.STANDARD))

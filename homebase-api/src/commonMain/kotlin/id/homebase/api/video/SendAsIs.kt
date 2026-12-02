@@ -8,8 +8,7 @@ internal fun meetsWithoutTranscode(movie: Mp4Movie, quality: VideoQuality): Bool
     if (movie.trimmedByEdits || movie.video.nalLengthSize != 4) return false
     val sps = movie.video.sps.firstOrNull()?.let(::readSps) ?: return false
     if (sps.bitDepthLuma != 8 || sps.bitDepthChroma != 8 || sps.chromaFormat != 1) return false
-    val video = movie.video
-    if (!sps.colourReadable || sps.colour?.isHdr == true || video.colr?.isHdr == true || video.hdrMetadata) return false
+    if (movie.mayBeHdr) return false
     val audio = movie.audio
     if (audio != null && (audio.profile != AAC_LC_PROFILE || audio.channels !in 1..2)) return false
     val targets = quality.targets()

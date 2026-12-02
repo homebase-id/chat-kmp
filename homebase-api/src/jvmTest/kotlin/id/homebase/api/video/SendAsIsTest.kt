@@ -4,10 +4,12 @@ import id.homebase.api.TestTempDirs
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.file.OkioFileOperationsProvider
+import id.homebase.api.video.hls.Mp4Movie
 import id.homebase.api.video.hls.hlsFixture
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlinx.coroutines.test.runTest
 import okio.FileSystem
 import org.junit.Test
@@ -51,11 +53,14 @@ class SendAsIsTest {
                 videoQuality = VideoQuality.STANDARD,
             )
             assertEquals(1, compressor.calls, "stripMetadata=${payload.stripMetadata} trim=$trim")
+            val moov = assertNotNull(readMoov(fileOps, source.absolutePath))
+            assertEquals(Mp4Movie.videoTrackBitrateBps(moov), compressor.bitrates.single(), "the encoder is capped at the source's bitrate")
         }
     }
 
     private class RecordingCompressor(private val output: String) : VideoCompressor {
         var calls = 0
+        val bitrates = mutableListOf<Int?>()
 
         override suspend fun compress(
             inputPath: String,
@@ -64,8 +69,10 @@ class SendAsIsTest {
             trimEndMs: Long?,
             quality: VideoQuality,
             keepMetadata: Boolean,
+            sourceVideoBitrateBps: Int?,
         ): String {
             calls++
+            bitrates += sourceVideoBitrateBps
             return output
         }
 

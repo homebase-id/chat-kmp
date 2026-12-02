@@ -160,17 +160,19 @@ class VideoPayloadProcessor(
                 onProgress?.invoke(VideoPayloadProgressPhase(payload.key, VideoProcessingPhase.COMPRESSING, it))
             }
         }
-        // Read by Kotlin, so not a web blob: handle, whose bytes stay in JS.
+        val sourceMoov = moovOrNull(ffmpegInputPath)
+        // A remux reads the samples through Kotlin, so not from a web blob: handle, whose bytes stay in JS.
         val mayGoAsIs = payload.stripMetadata && trimStartMs == null && trimEndMs == null && ffmpegInputPath == payload.filePath
         val (compressedPath, compressElapsed) =
             measureTimedValue {
-                (if (mayGoAsIs) remuxIfAlreadyMet(payload.filePath, videoQuality, compressProgress) else null) ?: compressor.compress(
+                (if (mayGoAsIs && sourceMoov != null) remuxIfAlreadyMet(payload.filePath, sourceMoov, videoQuality, compressProgress) else null) ?: compressor.compress(
                     inputPath = ffmpegInputPath,
                     trimStartMs = trimStartMs,
                     trimEndMs = trimEndMs,
                     quality = videoQuality,
                     keepMetadata = !payload.stripMetadata,
                     onProgress = compressProgress,
+                    sourceVideoBitrateBps = sourceMoov?.let(Mp4Movie::videoTrackBitrateBps),
                 )
             }
 
@@ -204,12 +206,22 @@ class VideoPayloadProcessor(
         }
     }
 
+    // The same reader on every platform, a web blob: handle included (it reads ranges of the blob).
+    private suspend fun moovOrNull(path: String): ByteArray? = try {
+        readMoov(fileOperationsProvider, path)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(tag = "VideoProcessing", throwable = e) { "moov unreadable; transcoding without the source's bitrate" }
+        null
+    }
+
     /** A remuxed copy of [path] when it already meets [quality] (THUMBNAILS.md, "Video"), else null: transcode it. */
     @OptIn(ExperimentalUuidApi::class)
-    private suspend fun remuxIfAlreadyMet(path: String, quality: VideoQuality, onProgress: VideoProgressListener): String? {
+    private suspend fun remuxIfAlreadyMet(path: String, moov: ByteArray, quality: VideoQuality, onProgress: VideoProgressListener): String? {
         var output: String? = null
         return try {
-            val movie = readMoov(fileOperationsProvider, path)?.let(Mp4Movie::parse) ?: return null
+            val movie = Mp4Movie.parse(moov) ?: return null
             if (!meetsWithoutTranscode(movie, quality)) return null
             output = "${fileOperationsProvider.scratchDir(AppCacheDirs.MEDIA_WORK)}/remuxed_${Uuid.random()}.mp4"
             Mp4Remux.remux(fileOperationsProvider, path, movie, output, onProgress)
@@ -371,7 +383,7 @@ class VideoPayloadProcessor(
                 widthPx = outProbe?.widthPx ?: 0,
                 heightPx = outProbe?.heightPx ?: 0,
                 bitDepth = outProbe?.bitDepth ?: 0,
-                isHdr = outProbe?.isHdr ?: false,
+                isHdr = moovOrNull(compressedPath)?.let(Mp4Movie::parse)?.mayBeHdr ?: false,
                 videoBitrateBps = videoBitrateBps,
             )
 

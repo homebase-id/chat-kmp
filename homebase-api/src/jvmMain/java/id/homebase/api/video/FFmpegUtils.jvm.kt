@@ -141,6 +141,7 @@ actual object FFmpegUtils {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int?,
     ): String = withContext(Dispatchers.IO) {
         if (!FFmpegBinaryManager.isAvailable()) {
             throw VideoCompressionFailedException(inputPath, "no bundled ffmpeg for this platform")
@@ -179,7 +180,7 @@ actual object FFmpegUtils {
             probedWidthPx = probe.widthPx,
             probedHeightPx = probe.heightPx,
             rotationDegrees = rotation,
-            sourceVideoBitrateBps = probe.bitrateBps,
+            sourceVideoBitrateBps = sourceVideoBitrateBps,
         )
 
         // Planner emits "argv after ffmpeg" — Desktop's ProcessBuilder needs
@@ -219,7 +220,6 @@ actual object FFmpegUtils {
         val heightPx: Int,
         val bitDepth: Int? = null,
         val isHdr: Boolean? = null,
-        val bitrateBps: Int? = null,
     )
 
     actual suspend fun probeVideo(inputPath: String): VideoTrackInfo? = withContext(Dispatchers.IO) {
@@ -236,7 +236,7 @@ actual object FFmpegUtils {
             "-v", "quiet",
             "-select_streams", "v:0",
             // Field order here == column order in the csv output below.
-            "-show_entries", "stream=codec_name,width,height,pix_fmt,color_transfer,color_primaries,bit_rate",
+            "-show_entries", "stream=codec_name,width,height,pix_fmt,color_transfer,color_primaries",
             "-of", "csv=p=0",
             inputPath,
         )
@@ -252,7 +252,6 @@ actual object FFmpegUtils {
             heightPx = parts[2].toIntOrNull() ?: 0,
             bitDepth = bitDepthFromPixFmt(pixFmt),
             isHdr = isHdrFromColorTags(colorTransfer, colorPrimaries),
-            bitrateBps = parts.getOrNull(6)?.trim()?.toIntOrNull()?.takeIf { it > 0 },
         )
     }
 

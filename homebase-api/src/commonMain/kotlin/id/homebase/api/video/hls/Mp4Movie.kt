@@ -58,6 +58,13 @@ internal class Mp4Movie(
     val end90k: Long,
     val trimmedByEdits: Boolean = false,
 ) {
+    /** HDR by the video's own tags (THUMBNAILS.md, "Video"). A colour that can't be read can't be told from HDR. */
+    val mayBeHdr: Boolean
+        get() {
+            val sps = video.sps.firstOrNull()?.let(::readSps) ?: return true
+            return !sps.colourReadable || sps.colour?.isHdr == true || video.colr?.isHdr == true || video.hdrMetadata
+        }
+
     /** Null when the movie has no duration. */
     val videoBitrateBps: Double?
         get() {
@@ -97,6 +104,23 @@ internal class Mp4Movie(
             }
             samples.sortBy { it.offset }
             return Mp4Movie(video ?: return null, audio, samples, start90k, end90k, trimmed)
+        }
+
+        /**
+         * The first video track's average bitrate, whatever its codec or rotation: its sample bytes over its media
+         * duration. What every platform caps its encoder at, so they all measure a source alike.
+         */
+        fun videoTrackBitrateBps(moov: ByteArray): Int? {
+            val trak = mp4Boxes(moov, 0, moov.size).firstOrNull { it.type == "trak" && handlerType(moov, it) == "vide" } ?: return null
+            val mdia = child(moov, trak, "mdia") ?: return null
+            val mdhd = child(moov, mdia, "mdhd") ?: return null
+            val v1 = moov[mdhd.start].toInt() == 1
+            val timescale = u32(moov, mdhd.start + if (v1) 20 else 12)
+            val duration = if (v1) readU64(moov, mdhd.start + 24) else u32(moov, mdhd.start + 16).toLong() and 0xFFFFFFFFL
+            if (timescale <= 0 || duration <= 0) return null
+            val stsz = child(moov, mdia, "minf")?.let { child(moov, it, "stbl") }?.let { child(moov, it, "stsz") } ?: return null
+            val bytes = sampleSizes(moov, stsz)?.sumOf { it.toLong() } ?: return null
+            return (bytes * 8 * timescale / duration).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
         }
 
         private class Track(val track: Mp4Track, val samples: List<Mp4Sample>, val end90k: Long, val trimmed: Boolean = false)
