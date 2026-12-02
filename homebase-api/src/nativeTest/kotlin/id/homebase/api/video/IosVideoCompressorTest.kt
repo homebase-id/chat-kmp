@@ -182,10 +182,8 @@ class IosVideoCompressorTest {
         }
         val shown = track.shownRanges()
         assertEquals(listOf(0L until 500L, 1500L until 2000L), shown)
-        for (ms in listOf(0L, 499L, 500L, 1000L, 1499L, 1500L, 1999L, 2500L)) {
-            val mapped = shown.snapToShown(ms)
-            assertTrue(shown.any { mapped in it }, "$ms mapped to $mapped, outside every shown range")
-        }
+        val nearest = mapOf(0L to 0L, 499L to 499L, 500L to 499L, 1000L to 1500L, 1499L to 1500L, 1500L to 1500L, 1999L to 1999L, 2500L to 1999L)
+        assertEquals(nearest, nearest.keys.associateWith(shown::snapToShown))
     }
 
     @OptIn(BetaInteropApi::class)
