@@ -897,7 +897,7 @@ fun AppNavHost(
                 is NotificationNavigationEvent.OpenWebDropCompose -> {
                     Logger.i(tag = "AppNavHost") { "OpenWebDropCompose received" }
                     // The share flow seeded WebDropShareFlowState before launching us;
-                    // WebDropViewModel consumes it on init and opens the compose sheet.
+                    // WebDropViewModel takes it once the screen starts and opens the compose sheet.
                     // The share picker only offers "New WebDrop" when the drive is
                     // activated, so no extra gate here - and if it ever fires without
                     // activation, the WebDrop screen itself shows onboarding.
@@ -2324,6 +2324,12 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     val webDropViewModel: WebDropViewModel = koinViewModel()
                                     val webDropUiState by webDropViewModel.uiState.collectAsStateWithLifecycle()
+                                    val webDropLifecycle = LocalLifecycleOwner.current
+                                    LaunchedEffect(webDropViewModel, webDropLifecycle) {
+                                        webDropLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                                            webDropViewModel.receiveSharedFiles()
+                                        }
+                                    }
                                     Crossfade(
                                         targetState = webDropUiState.driveActivated,
                                         animationSpec = chromeMotion.defaultEffectsSpec(),

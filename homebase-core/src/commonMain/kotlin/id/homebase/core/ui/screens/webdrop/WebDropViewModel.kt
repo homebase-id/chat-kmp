@@ -31,7 +31,7 @@ class WebDropViewModel(
     private val webDropStream: WebDropStream,
     private val webDropPermissionViewModel: ExtendPermissionViewModel,
     private val optionalDriveActivation: OptionalDriveActivation,
-    webDropShareFlowState: WebDropShareFlowState,
+    private val webDropShareFlowState: WebDropShareFlowState,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(WebDropUiState())
@@ -44,15 +44,16 @@ class WebDropViewModel(
     val extendPermissionViewModel: ExtendPermissionViewModel
         get() = webDropPermissionViewModel
 
+    // Collected only while the screen is started: a WebDrop entry kept alive below the top would take the files first.
+    suspend fun receiveSharedFiles() {
+        webDropShareFlowState.pending.filterNotNull().collect {
+            val shared = webDropShareFlowState.consume() ?: return@collect
+            _uiState.update { it.copy(composeOpen = true, pickedFiles = shared) }
+        }
+    }
+
     init {
         addCloseable(webDropPermissionViewModel)
-        viewModelScope.launch {
-            webDropShareFlowState.pending.filterNotNull().collect { _ ->
-                val shared = webDropShareFlowState.consume() ?: return@collect
-                _uiState.update { it.copy(composeOpen = true, pickedFiles = shared) }
-            }
-        }
-
         viewModelScope.launch {
             optionalDriveActivation.isActivatedFlow(webDropLabeledDrive).collect { activated ->
                 _uiState.update { it.copy(driveActivated = activated) }
