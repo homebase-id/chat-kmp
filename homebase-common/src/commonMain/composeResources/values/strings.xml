@@ -3607,6 +3607,8 @@
     <string name="photobase_info_accuracy">Within %1$s m</string>
     <string name="photobase_info_location_details">Location details</string>
     <string name="photobase_info_lens">Lens</string>
+    <string name="photobase_info_lens_make">Lens maker</string>
+    <string name="photobase_info_more_details">More details</string>
     <string name="photobase_info_exposure">Exposure</string>
     <string name="photobase_info_exposure_bias">%1$s EV</string>
     <string name="photobase_info_exposure_bias_plus">+%1$s EV</string>
@@ -3659,7 +3661,6 @@
     <string name="photobase_info_lens_serial">Lens %1$s</string>
     <string name="photobase_info_gps_time">GPS time %1$s</string>
     <string name="photobase_info_speed">%1$s km/h</string>
-    <string name="photobase_info_edits_note">Changes are saved to your Homebase. The original file keeps the camera's time and place.</string>
     <string name="photobase_archive_title">Archive</string>
     <string name="photobase_archive_empty_state">Photos you archive leave your library and wait here.</string>
     <string name="photobase_archive_move">Archive</string>
