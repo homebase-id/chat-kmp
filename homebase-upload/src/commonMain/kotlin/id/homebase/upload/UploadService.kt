@@ -61,14 +61,16 @@ class UploadService(
         val videos = spec.bundle?.payloads.orEmpty().count { !it.isPreEncrypted && it.transcodes }
         val window = beginSendWindow(if (videos > 0) SENDING_VIDEO else null)
         val preparing = object : BackgroundExecutionAssertion {
-            // Each video reports its own 0..1, one after the other.
+            // Each video reports its own 0..1, one after the other; a restarted encode mustn't move the bar back.
             private var done = 0
             private var last = 0f
+            private var shown = 0f
             override fun end() = Unit
             override fun reportProgress(fraction: Float) {
                 if (fraction < last && done < videos - 1) done++
                 last = fraction
-                window.reportProgress(PREPARE_SHARE * (done + fraction) / videos.coerceAtLeast(1))
+                shown = maxOf(shown, PREPARE_SHARE * (done + fraction) / videos.coerceAtLeast(1))
+                window.reportProgress(shown)
             }
         }
         var watch: Job? = null
@@ -86,7 +88,7 @@ class UploadService(
                         },
                     )
                     // A row that doesn't upload now (offline, behind an earlier row, or replacing one whose attempt's
-                    // events it can't tell from its own) is covered by the window of the drain that does send it.
+                    // events it can't tell from its own) gets only the plain window of the drain that later sends it.
                     queue(prepared).also {
                         handedOver = it is UploadOutcome.Enqueued && !spec.replace && outboxSync.isCurrentlyOnline() &&
                             outboxSync.isDueNow(spec.driveId, spec.uniqueId)

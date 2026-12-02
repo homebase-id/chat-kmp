@@ -624,7 +624,7 @@ class OutboxSync(
 
     /**
      * Calls [onEnd] when an upload attempt at the row ends, however it ended, or when the drain goes idle without
-     * having started it while it isn't [isDueNow]. Call it just before the enqueue: it listens from the call on.
+     * having started it, once it's queued, while it isn't [isDueNow]. Call it before the enqueue: it listens from the call on.
      */
     public fun watchAttempt(driveId: Uuid, uniqueId: Uuid, onProgress: (Float) -> Unit, onEnd: () -> Unit): Job =
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -637,10 +637,12 @@ class OutboxSync(
                     }
                 }
                 // Only this attempt's events: the replayed one, and a replaced row's, came before it started.
+                var queued = false
                 var started = false
                 eventBus.events.drop(eventBus.events.replayCache.size).first {
                     val row = when (it) {
-                        is BackendEvent.OutboxEvent.Completed -> return@first !started && !isDueNow(driveId, uniqueId)
+                        is BackendEvent.OutboxEvent.Completed -> return@first queued && !started && !isDueNow(driveId, uniqueId)
+                        is BackendEvent.OutboxEvent.ItemEnqueued -> it.driveId to it.uniqueId
                         is BackendEvent.OutboxEvent.ItemStarted -> it.driveId to it.fileId
                         is BackendEvent.OutboxEvent.ItemCompleted -> it.driveId to it.uniqueId
                         is BackendEvent.OutboxEvent.ItemFailed -> it.driveId to it.uniqueId
@@ -649,6 +651,7 @@ class OutboxSync(
                     }
                     when {
                         row != (driveId to uniqueId) -> false
+                        it is BackendEvent.OutboxEvent.ItemEnqueued -> { queued = true; false }
                         it is BackendEvent.OutboxEvent.ItemStarted -> { started = true; false }
                         else -> started
                     }
