@@ -1,5 +1,12 @@
 package id.homebase.api.file
 
+import okio.Path.Companion.toPath
+import okio.Path
+import okio.ForwardingFileSystem
+import okio.FileHandle
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -207,5 +214,19 @@ class OkioFileOperationsProviderTest {
     @Test
     fun sourceExistsFalseForMissingPath() = runTest {
         assertTrue(!provider().sourceExists("/tmp/homebase/never-written.bin"))
+    }
+
+    @Test
+    fun aCallerCancelledAsTheOpenReturnsLeavesNoFileOpen() = runTest {
+        val fs = FakeFileSystem().apply { write("/a".toPath()) { write(ByteArray(10)) } }
+        lateinit var caller: Job
+        val cancelsOnOpen = object : ForwardingFileSystem(fs) {
+            override fun openReadOnly(file: Path): FileHandle = super.openReadOnly(file).also { caller.cancel() }
+        }
+        val provider = OkioFileOperationsProvider(cancelsOnOpen, "/tmp/homebase", io = Dispatchers.Default)
+        caller = launch { provider.readFileRange("/a", 0, 4) }
+        caller.join()
+        assertTrue(caller.isCancelled)
+        fs.checkNoOpenFiles()
     }
 }

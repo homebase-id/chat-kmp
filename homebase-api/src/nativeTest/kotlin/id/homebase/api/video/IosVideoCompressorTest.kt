@@ -2,6 +2,7 @@
 
 package id.homebase.api.video
 
+import id.homebase.api.file.fileUrl
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.file.scratchDir
