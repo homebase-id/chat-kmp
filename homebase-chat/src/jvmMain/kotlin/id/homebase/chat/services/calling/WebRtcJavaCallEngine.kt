@@ -29,7 +29,6 @@ import dev.onvoid.webrtc.RTCSessionDescription
 import dev.onvoid.webrtc.logging.LogSink
 import dev.onvoid.webrtc.logging.Logging
 import dev.onvoid.webrtc.media.Device
-import dev.onvoid.webrtc.media.DeviceChangeListener
 import dev.onvoid.webrtc.media.MediaDevices
 import dev.onvoid.webrtc.media.MediaStreamTrack
 import dev.onvoid.webrtc.media.audio.AudioDevice
@@ -50,7 +49,6 @@ import java.nio.ByteBuffer
 import java.util.Timer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.concurrent.thread
 import kotlin.concurrent.timerTask
 import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,7 +77,7 @@ internal object HostAudioDevices : AudioDeviceList {
 /**
  * Desktop engine over webrtc-java. A supplied [audioDevice] (e.g. a headless module) defaults to no [audioDevices],
  * since asking the host for them can block forever without sound hardware; with [renderVideo] false as well, no
- * hot-plug listener is registered, nor with a [cameraSource], which replaces the camera as the video source.
+ * device changes are followed, nor with a [cameraSource], which replaces the camera as the video source.
  */
 class WebRtcJavaCallEngine(
     iceServers: List<CallIceServer>,
@@ -92,6 +90,7 @@ class WebRtcJavaCallEngine(
     private val ownsAudioDevice: Boolean = audioDevice == null,
     private val audioDevices: AudioDeviceList? = if (audioDevice == null) HostAudioDevices else null,
     hostAudioDevice: () -> AudioDeviceModuleBase = { AudioDeviceModule() },
+    private val deviceChangeFanOut: DeviceChangeFanOut = DeviceChangeFanOut.host,
 ) : CallEngine {
     private val _events = Channel<MediaEvent>(Channel.UNLIMITED)
     override val events: Flow<MediaEvent> = _events.receiveAsFlow()
@@ -163,13 +162,9 @@ class WebRtcJavaCallEngine(
     @Volatile private var micMuted = false
 
     private val deviceExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "call-devices").apply { isDaemon = true } }
-    internal val listenerRegistered = AtomicBoolean(false)
-    internal var unregisterDeviceListener: (DeviceChangeListener) -> Unit = MediaDevices::removeDeviceChangeListener
     private val refreshQueued = AtomicBoolean(false)
-    private val deviceListener = object : DeviceChangeListener {
-        override fun deviceConnected(device: Device) = guardNative("deviceConnected", {}) { refreshDevices() }
-        override fun deviceDisconnected(device: Device) = guardNative("deviceDisconnected", {}) { refreshDevices() }
-    }
+    @Volatile private var deviceChanges: AutoCloseable? = null
+    internal val followsDeviceChanges: Boolean get() = deviceChanges != null
 
     private val devices = ManagedCallMediaDevices(
         enumerate = ::enumerateDevices,
@@ -211,11 +206,9 @@ class WebRtcJavaCallEngine(
 
     init {
         timed("devices") { devices.refresh() }
-        // Hot-plug needs the platform device monitor (PulseAudio on Linux, which webrtc-java reports as java.lang.Error); without it the call still runs on the devices enumerated above.
+        // Without hot-plug the call still runs on the devices enumerated above.
         if (!closed && (hostDevices != null || (renderVideo && cameraSource == null))) {
-            timed("hot-plug") { runCatching { MediaDevices.addDeviceChangeListener(deviceListener) } }
-                .onSuccess { listenerRegistered.set(true) }
-                .onFailure { Logger.w(it, "WebRtcJava") { "device hot-plug unavailable, the pickers will not follow device changes" } }
+            deviceChanges = timed("hot-plug") { deviceChangeFanOut.follow(::refreshDevices) }
         }
         Logger.i(tag = "WebRtcJava") { "engine built: ${buildSteps.joinToString()}" }
     }
@@ -615,30 +608,11 @@ class WebRtcJavaCallEngine(
 
     override fun setAudioRoute(route: AudioRoute) = Unit
 
-    // A native teardown call can hang with no trace of its own, so log the stuck thread's stack.
-    private inline fun <T> reportIfStalled(call: String, block: () -> T): T {
-        val caller = Thread.currentThread()
-        val watchdog = Timer("call-close-watchdog", true)
-        watchdog.schedule(timerTask {
-            Logger.e(tag = "WebRtcJava") { "$call still running after ${CLOSE_STALL_MS} ms on ${caller.name}:\n" + caller.stackTrace.joinToString("\n") { "\tat $it" } }
-        }, CLOSE_STALL_MS)
-        try {
-            return block()
-        } finally {
-            watchdog.cancel()
-        }
-    }
-
     override suspend fun close() = withContext(ioDispatcher + NonCancellable) { closeBlocking() }
 
     internal fun closeBlocking() {
-        // Before [lock]: the listener's native thread can be inside a refresh that waits for [lock].
-        // The native unregister can spin indefinitely, so it gets a bounded wait instead of holding up the release path.
-        if (listenerRegistered.compareAndSet(true, false)) {
-            thread(isDaemon = true, name = "call-device-teardown") {
-                reportIfStalled("removeDeviceChangeListener") { runCatching { unregisterDeviceListener(deviceListener) } }
-            }.join(LISTENER_TEARDOWN_WAIT_MS)
-        }
+        deviceChanges?.close()
+        deviceChanges = null
         deviceExecutor.shutdownNow()
         micLevelTimer.cancel()
         // Unregistering waits out an open callback, so nothing schedules on the timer once it is cancelled.
@@ -682,8 +656,6 @@ class WebRtcJavaCallEngine(
         const val STREAM_ID = "homebase-call"
         const val STATS_PERIOD_MS = 5_000L
         const val MIC_LEVEL_PERIOD_MS = 100L
-        const val CLOSE_STALL_MS = 10_000L
-        const val LISTENER_TEARDOWN_WAIT_MS = 1_000L
         const val CAMERA_SILENCE_MS = 3_000L
 
         // A camera that starts but sends nothing is reported only through the native log, which otherwise goes nowhere.
