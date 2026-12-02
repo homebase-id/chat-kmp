@@ -66,7 +66,7 @@ struct ContentView: View {
         .persistentSystemOverlays(systemBarsHidden ? .hidden : .automatic)
         .animation(.default, value: systemBarsHidden)
         .task {
-            let stop = SystemBarsObserver.shared.track { hidden in
+            let stop = SystemBarsObserverKt.observeSystemBars { hidden in
                 systemBarsHidden = hidden.boolValue
             }
             defer { _ = stop() }
