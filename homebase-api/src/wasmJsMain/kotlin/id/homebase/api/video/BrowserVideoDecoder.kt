@@ -136,7 +136,7 @@ private fun revokeObjectUrlJs(url: String): Unit = js("{ URL.revokeObjectURL(url
  * Loads [url] into a hidden `<video>`, seeks slightly past 0, and returns the first frame as
  * base64 JPEG (or `""` on any failure). Does NOT revoke [url] — the caller owns its lifetime.
  */
-// The size mirrors VideoThumbnailQuality.fullPosterLongEdge, with its constants passed in.
+// Mirrors VideoThumbnailQuality.fullPosterLongEdge; JS can only size the frame once it has loaded.
 private fun extractPosterFrameJs(url: String, quality: Double, longCap: Int, shortCap: Int): Promise<JsString> = js(
     """{
         return new Promise(function (resolve) {
