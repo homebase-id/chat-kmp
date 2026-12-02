@@ -100,6 +100,9 @@ class SendAsIsRuleTest {
         assertFalse(meetsWithoutTranscode(parsed(nclx(primaries = 9, transfer = 16)), bitrate, VideoQuality.STANDARD), "PQ")
         assertFalse(meetsWithoutTranscode(parsed(icc, nclx(primaries = 9, transfer = 18)), bitrate, VideoQuality.STANDARD), "HLG after an ICC profile")
         assertFalse(meetsWithoutTranscode(parsed(box("mdcv", ByteArray(24))), bitrate, VideoQuality.STANDARD), "mastering metadata")
+        // The sent file's own flag goes by its tags: a transcode relabelled BT.709 may still carry the source's mdcv.
+        assertFalse(parsed(box("mdcv", ByteArray(24))).taggedHdr)
+        assertTrue(parsed(nclx(primaries = 9, transfer = 16)).taggedHdr)
     }
 
     @Test
@@ -125,6 +128,9 @@ class SendAsIsRuleTest {
         val stsz = videoTrackBoxes(moov).last().child(moov, "stsz")!!
         val emptied = moov.copyOf().also { for (k in 0 until 8) it[stsz.start + 4 + k] = 0 }
         assertNull(Mp4Movie.videoTrackBitrateBps(emptied))
+        val wholeFile = SampleVideoFixture.bytes.size.toLong()
+        val fromFile = assertNotNull(Mp4Movie.sourceBitrateBps(emptied, wholeFile), "the file's size over its duration")
+        assertTrue(fromFile >= assertNotNull(bitrate), "$fromFile counts the audio too, so it isn't below $bitrate")
     }
 
     @Test

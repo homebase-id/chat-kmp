@@ -161,7 +161,7 @@ class VideoPayloadProcessor(
             }
         }
         val sourceMoov = moovOrNull(ffmpegInputPath)
-        val sourceBitrate = sourceMoov?.let(Mp4Movie::videoTrackBitrateBps)
+        val sourceBitrate = sourceMoov?.let { Mp4Movie.sourceBitrateBps(it, inputSize) }
         // A remux reads the samples through Kotlin, so not from a web blob: handle, whose bytes stay in JS.
         val mayGoAsIs = payload.stripMetadata && trimStartMs == null && trimEndMs == null && ffmpegInputPath == payload.filePath
         val (compressedPath, compressElapsed) =
@@ -173,7 +173,8 @@ class VideoPayloadProcessor(
                     quality = videoQuality,
                     keepMetadata = !payload.stripMetadata,
                     onProgress = compressProgress,
-                    sourceVideoBitrateBps = sourceBitrate,
+                    // A trim's own bitrate isn't the whole video's: a busy minute of a still recording needs more.
+                    sourceVideoBitrateBps = sourceBitrate.takeIf { trimStartMs == null || trimEndMs == null },
                 )
             }
 
@@ -384,8 +385,8 @@ class VideoPayloadProcessor(
                 widthPx = outProbe?.widthPx ?: 0,
                 heightPx = outProbe?.heightPx ?: 0,
                 bitDepth = outProbe?.bitDepth ?: 0,
-                // Our own output; one Mp4Movie can't read (rotated, or not AAC) counts as SDR, as the transcode made it.
-                isHdr = moovOrNull(compressedPath)?.let { runCatching { Mp4Movie.parse(it) }.getOrNull() }?.mayBeHdr ?: false,
+                // Our own output, SDR unless its tags say otherwise; one Mp4Movie can't read (rotated, not AAC) counts as SDR.
+                isHdr = moovOrNull(compressedPath)?.let { runCatching { Mp4Movie.parse(it) }.getOrNull() }?.taggedHdr ?: false,
                 videoBitrateBps = videoBitrateBps,
             )
 

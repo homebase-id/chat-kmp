@@ -32,7 +32,7 @@ interface VideoCompressor {
         trimEndMs: Long? = null,
         quality: VideoQuality = VideoQuality.STANDARD,
         keepMetadata: Boolean = false,
-        /** The source's video bitrate ([Mp4Movie.videoTrackBitrateBps]), the most the output is asked for; null if unknown. */
+        /** The source's bitrate ([Mp4Movie.sourceBitrateBps]), the most the output is asked for; null if unknown or trimmed. */
         sourceVideoBitrateBps: Int? = null,
     ): String
 
@@ -54,9 +54,9 @@ interface VideoCompressor {
     ): SegmentedVideo?
 }
 
-/** [path]'s video bitrate as [Mp4Movie.videoTrackBitrateBps] reads it, or null when its moov can't be read. */
+/** [path]'s bitrate as [Mp4Movie.sourceBitrateBps] reads it, or null when its moov can't be read. */
 internal suspend fun sourceVideoBitrateBps(fileOps: FileOperationsProvider, path: String): Int? = try {
-    readMoov(fileOps, path)?.let(Mp4Movie::videoTrackBitrateBps)
+    readMoov(fileOps, path)?.let { Mp4Movie.sourceBitrateBps(it, fileOps.getFileSize(path)) }
 } catch (e: CancellationException) {
     throw e
 } catch (_: Exception) {

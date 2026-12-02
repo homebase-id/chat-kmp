@@ -62,8 +62,12 @@ internal class Mp4Movie(
     val mayBeHdr: Boolean
         get() {
             val sps = video.sps.firstOrNull()?.let(::readSps) ?: return true
-            return !sps.colourReadable || sps.colour?.isHdr == true || video.colr?.isHdr == true || video.hdrMetadata
+            return !sps.colourReadable || taggedHdr || video.hdrMetadata
         }
+
+    /** HDR by the colour tags alone: what the sent file says of itself, unknown counting as SDR. */
+    val taggedHdr: Boolean
+        get() = video.sps.firstOrNull()?.let(::readSps)?.colour?.isHdr == true || video.colr?.isHdr == true
 
     companion object {
         fun parse(moov: ByteArray): Mp4Movie? {
@@ -106,6 +110,31 @@ internal class Mp4Movie(
             videoTrackBitrate(moov)
         } catch (_: IndexOutOfBoundsException) {
             null
+        }
+
+        /**
+         * What a source's transcode is capped at (THUMBNAILS.md, "Video"): [videoTrackBitrateBps], or, for a moov that
+         * lists no samples (a fragmented MP4), the whole file's [fileSizeBytes] over the movie's duration.
+         */
+        fun sourceBitrateBps(moov: ByteArray, fileSizeBytes: Long): Int? = videoTrackBitrateBps(moov) ?: try {
+            fileBitrate(moov, fileSizeBytes)
+        } catch (_: IndexOutOfBoundsException) {
+            null
+        }
+
+        // A fragmented MP4's mvhd may give no duration; its mvex/mehd gives the whole movie's.
+        private fun fileBitrate(moov: ByteArray, fileSizeBytes: Long): Int? {
+            if (fileSizeBytes <= 0) return null
+            val boxes = mp4Boxes(moov, 0, moov.size)
+            val mvhd = boxes.firstOrNull { it.type == "mvhd" } ?: return null
+            val v1 = moov[mvhd.start].toInt() == 1
+            val timescale = u32(moov, mvhd.start + if (v1) 20 else 12)
+            val mvhdDuration = if (v1) readU64(moov, mvhd.start + 24) else u32(moov, mvhd.start + 16).toLong() and 0xFFFFFFFFL
+            val duration = mvhdDuration.takeIf { it > 0 } ?: boxes.firstOrNull { it.type == "mvex" }?.let { child(moov, it, "mehd") }?.let { mehd ->
+                if (moov[mehd.start].toInt() == 1) readU64(moov, mehd.start + 4) else u32(moov, mehd.start + 4).toLong() and 0xFFFFFFFFL
+            } ?: return null
+            if (timescale <= 0 || duration <= 0) return null
+            return (fileSizeBytes * 8.0 * timescale / duration).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt()
         }
 
         // Null, not 0, for a track with no sample sizes (a fragmented MP4): 0 would ask an encoder for nothing.
