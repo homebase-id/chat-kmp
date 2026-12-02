@@ -31,8 +31,22 @@ import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.Foundation.dataWithBytes
 import platform.Foundation.dataWithContentsOfFile
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSTemporaryDirectory
+import platform.Foundation.NSUUID
 import platform.Foundation.writeToFile
 import platform.Foundation.NSThread
+
+/** A 720x540 clip with `pasp` 4:3, shown 960x540, written to a temp file that is removed after [block]. */
+internal inline fun withAnamorphicVideo(block: (path: String) -> Unit) {
+    val path = "${NSTemporaryDirectory()}anamorphic_${NSUUID.UUID().UUIDString}.mp4"
+    try {
+        writeAnamorphicVideo(path, storedWidth = 720, storedHeight = 540, parHorizontal = 4, parVertical = 3)
+        block(path)
+    } finally {
+        NSFileManager.defaultManager.removeItemAtPath(path, null)
+    }
+}
 
 internal fun writeAnamorphicVideo(path: String, storedWidth: Int, storedHeight: Int, parHorizontal: Int, parVertical: Int) = memScoped {
     val error = alloc<ObjCObjectVar<NSError?>>()

@@ -101,9 +101,7 @@ class IosVideoCompressorTest {
 
     @Test
     fun anAnamorphicVideoComesOutAtItsDisplayAspectWithEvenDimensions() = runBlocking<Unit> {
-        val source = "${platform.Foundation.NSTemporaryDirectory()}anamorphic_${platform.Foundation.NSUUID.UUID().UUIDString}.mp4"
-        try {
-            writeAnamorphicVideo(source, storedWidth = 720, storedHeight = 540, parHorizontal = 4, parVertical = 3)
+        withAnamorphicVideo { source ->
             val out = IosVideoCompressor.compress(source, null, null, null, VideoQuality.STANDARD, false)
             try {
                 val info = assertNotNull(IosVideoProber.probeVideo(out))
@@ -113,8 +111,6 @@ class IosVideoCompressorTest {
             } finally {
                 fileOps.deleteTempFile(out)
             }
-        } finally {
-            NSFileManager.defaultManager.removeItemAtPath(source, null)
         }
     }
 
