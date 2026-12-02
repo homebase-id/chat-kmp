@@ -971,7 +971,8 @@ val appModule = module {
     // the shared UploadService writes optimistic rows without homebase-upload depending on chat.
     single<OptimisticLocalWriter> { OptimisticWriterPort(get()) }
     // The one shared, feature-agnostic upload pipeline (#844 Deliverable B).
-    singleOf(::UploadService)
+    // Not singleOf: a constructor reference would ask Koin for the defaulted window factory.
+    single { UploadService(get(), get(), get(), get()) }
     // Shared optimistic-send cache seeder — used by Chat, Moments, Vault, Stickers
     // so a just-sent image shows its sharp thumbnail through "finalizing".
     singleOf(::PayloadCacheSeeder)

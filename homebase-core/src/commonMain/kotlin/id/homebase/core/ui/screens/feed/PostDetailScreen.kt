@@ -61,6 +61,7 @@ import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.isAuthoredBy
+import id.homebase.core.feed.services.shareAction
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.feed.widget.CommentComposer
@@ -78,6 +79,7 @@ import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
 import id.homebase.core.ui.screens.feed.widget.PostCard
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
 import id.homebase.core.ui.screens.feed.widget.PostReactionsSheet
+import id.homebase.core.ui.screens.feed.widget.rememberShareLink
 import id.homebase.core.widget.SnackbarAboveInput
 import id.homebase.core.widget.keepSnackbarsAbove
 import id.homebase.resources.MR
@@ -114,6 +116,7 @@ fun PostDetailScreen(
     var preparedUrl by remember { mutableStateOf<Any?>(null) }
     // Pure view state; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
+    var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
     // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps this screen out of the composition, so
     // a state remembered inside it would come back scrolled to the top.
     val postListState = rememberLazyListState()
@@ -154,7 +157,7 @@ fun PostDetailScreen(
 
     val post = uiState.post
 
-    FeedMediaFullScreenHost(overlay = overlay, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
+    FeedMediaFullScreenHost(overlay = overlay, filePost = overlayPost, snackbarHostState = snackbarHostState, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
         Scaffold(
             topBar = {
                 var menuOpen by remember { mutableStateOf(false) }
@@ -249,8 +252,9 @@ fun PostDetailScreen(
                     composerFocus = composerFocus,
                     draft = viewModel.commentDraft,
                     actions = remember(viewModel) { viewModel.actions() },
+                    shareLink = rememberShareLink(snackbarHostState),
                     onMediaClick = { mediaPost, index, title ->
-                        feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it }
+                        feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it; overlayPost = mediaPost }
                     },
                     articlePage = { article ->
                         ArticleWebContent(post = article, isSystemDark = isSystemInDarkTheme(), onClosed = onBack)
@@ -294,6 +298,7 @@ internal fun PostDetailBody(
     // Opened from the comment button: start at the thread once, then report it done.
     openAtThread: Boolean = false,
     onOpenedAtThread: () -> Unit = {},
+    shareLink: ((String) -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -390,6 +395,7 @@ internal fun PostDetailBody(
                                     ?.takeIf { OdinId.isValid(it) }
                                     ?.let { displayNameFor(OdinId(it)) },
                                 selfOdinId = uiState.selfOdinId,
+                                onShare = shareLink?.let { post.shareAction(it) },
                                 showCommentPreview = false,
                                 textInset = textInset,
                             )

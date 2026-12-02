@@ -307,6 +307,7 @@ import id.homebase.resources.feed_open_link_failed
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
+import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.core.feed.services.toEmbeddedPostJson
 import id.homebase.core.util.OpenUrlFailures
@@ -570,7 +571,9 @@ fun AppNavHost(
     val isViewOnceViewerOpen = chromeEntry != null && entryShowsViewOnceViewer(chromeEntry)
     // The Call lab drives the real call screen, which must be edge-to-edge like CallHost to show its insets truthfully.
     val isCallLabOpen = chromeDestination?.hasRoute(Route.DevCallLab::class) == true
-    val paintsUnderNavigationBar = chromeDestination.isCardRoute() || isVaultOverlayOpen || isViewOnceViewerOpen
+    val isMediaViewerOpen by ViewerPresence.open.collectAsStateWithLifecycle()
+    val paintsUnderNavigationBar =
+        chromeDestination.isCardRoute() || isVaultOverlayOpen || isViewOnceViewerOpen || isMediaViewerOpen
     val showBottomNavigationBar = isOnTopLevelScreen && !showNavigationRail
     val railVisible = showNavigationRail && isAuthenticated && !chromeOwnedByScreen &&
         (isTopLevelRoute || chromeDestination.isSidebarPlace())
