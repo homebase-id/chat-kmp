@@ -239,7 +239,7 @@ fun PhotoInfoSheet(
                     )
                 }
             }
-            // Half open, the field sits off screen below the fold: it's reached, and typed in, only once the sheet is pulled up.
+            // Below the fold of a half-open sheet: pulling it up, or starting an edit, brings it into view.
             comments?.field?.invoke { expand() }
         }
     }

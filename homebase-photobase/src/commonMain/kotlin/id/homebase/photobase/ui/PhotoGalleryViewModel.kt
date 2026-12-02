@@ -313,13 +313,21 @@ class PhotoGalleryViewModel(
             is PhotoGalleryUiAction.DeleteComment -> comments?.let { service ->
                 val id = action.commentId
                 _uiState.update { it.copy(deletingComments = it.deletingComments + id) }
-                social(PhotoGalleryEvent.CommentDeleteFailed, done = { _uiState.update { it.copy(deletingComments = it.deletingComments - id) } }) { service.delete(id) }
+                // Kept on success: the row stays until the re-read that drops it, which waits on the server.
+                social(PhotoGalleryEvent.CommentDeleteFailed) {
+                    try {
+                        service.delete(id)
+                    } catch (e: Exception) {
+                        _uiState.update { it.copy(deletingComments = it.deletingComments - id) }
+                        throw e
+                    }
+                }
             }
         }
     }
 
     // The app's scope, like a move: a comment sent as the screen closes must still be queued.
-    private fun social(failed: PhotoGalleryEvent = PhotoGalleryEvent.CommentFailed, done: () -> Unit = {}, write: suspend () -> Unit) {
+    private fun social(failed: PhotoGalleryEvent = PhotoGalleryEvent.CommentFailed, write: suspend () -> Unit) {
         (moveScope ?: viewModelScope).launch {
             try {
                 write()
@@ -328,8 +336,6 @@ class PhotoGalleryViewModel(
             } catch (e: Exception) {
                 Logger.w(tag = TAG, throwable = e) { "comment or reaction not written" }
                 _events.send(failed)
-            } finally {
-                done()
             }
         }
     }
