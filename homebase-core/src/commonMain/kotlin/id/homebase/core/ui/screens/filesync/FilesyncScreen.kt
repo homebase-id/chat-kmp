@@ -745,11 +745,16 @@ internal fun OverflowMenu(
 }
 
 @Composable
-internal fun Breadcrumbs(path: List<FilesyncCrumb>, onCrumb: (Int) -> Unit, heading: Boolean = false) {
+internal fun Breadcrumbs(
+    path: List<FilesyncCrumb>,
+    onCrumb: (Int) -> Unit,
+    heading: Boolean = false,
+    modifier: Modifier = Modifier.padding(horizontal = 8.dp),
+) {
     val names = crumbNames(path)
     val style = if (heading) MaterialTheme.typography.titleLarge else LocalTextStyle.current
     LazyRow(
-        modifier = Modifier.padding(horizontal = 8.dp),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         itemsIndexed(path, key = { _, crumb -> crumb.nodeId.toString() }) { index, crumb ->

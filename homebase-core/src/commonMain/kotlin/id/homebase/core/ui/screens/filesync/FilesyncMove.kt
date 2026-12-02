@@ -1,12 +1,31 @@
 package id.homebase.core.ui.screens.filesync
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material3.Button
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.vector.ImageVector
+import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.widget.SegmentGap
+import id.homebase.core.widget.segmentedShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material3.AlertDialog
@@ -72,21 +91,42 @@ internal fun FilesyncMoveDialog(picker: FilesyncMovePicker, onAction: (FilesyncU
         },
         text = {
             Column {
-                Breadcrumbs(picker.path, onCrumb = { onAction(FilesyncUiAction.MovePickerToCrumb(it)) })
-                if (picker.incoming.isNotEmpty()) {
+                CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.titleSmall) {
+                    Row(modifier = Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RowIcon(Icons.Outlined.FolderOpen, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+                        Breadcrumbs(
+                            picker.path,
+                            onCrumb = { onAction(FilesyncUiAction.MovePickerToCrumb(it)) },
+                            modifier = Modifier.padding(start = 4.dp, end = 8.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                val newFolderRows = if (picker.incoming.isNotEmpty()) 1 else 0
+                val segments = newFolderRows + picker.folders.size
+                if (newFolderRows == 1) {
                     val canCreate = !picker.loading && !picker.loadFailed
                     ListItem(
                         headlineContent = { Text(stringResource(MR.string.filesync_new_folder)) },
-                        leadingContent = { Icon(Icons.Outlined.CreateNewFolder, contentDescription = null) },
+                        leadingContent = {
+                            RowIcon(Icons.Outlined.CreateNewFolder, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                        },
                         colors = ListItemDefaults.colors(
-                            containerColor = Color.Transparent,
+                            containerColor = PickerRowColor,
                             headlineColor = MaterialTheme.colorScheme.primary,
-                            leadingIconColor = MaterialTheme.colorScheme.primary,
                         ),
-                        modifier = Modifier.alpha(if (canCreate) 1f else 0.38f).clickable(enabled = canCreate) { showNewFolder = true },
+                        modifier = Modifier
+                            .clip(segmentedShape(0, segments))
+                            .alpha(if (canCreate) 1f else 0.38f)
+                            .clickable(enabled = canCreate) { showNewFolder = true },
                     )
+                    Spacer(Modifier.height(SegmentGap))
                 }
-                Box(modifier = Modifier.fillMaxWidth().height(320.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (picker.folders.isEmpty()) Modifier.height(160.dp) else Modifier.heightIn(max = 360.dp)),
+                ) {
                     FilesyncListBody(
                         isEmpty = picker.folders.isEmpty(),
                         isLoading = picker.loading,
@@ -95,15 +135,17 @@ internal fun FilesyncMoveDialog(picker: FilesyncMovePicker, onAction: (FilesyncU
                         emptyMessage = MR.string.filesync_no_folders,
                         onRetry = { onAction(FilesyncUiAction.MovePickerToCrumb(picker.path.lastIndex)) },
                     ) {
-                        LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                            items(picker.folders, key = { it.nodeId.toString() }) { folder ->
+                        LazyColumn(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SegmentGap)) {
+                            itemsIndexed(picker.folders, key = { _, it -> it.nodeId.toString() }) { index, folder ->
                                 val moving = picker.isMoving(folder.nodeId)
                                 ListItem(
-                                    leadingContent = { FileTypeTile(folder, size = 32.dp) },
+                                    leadingContent = { FileTypeTile(folder, size = RowIconSize) },
+                                    colors = ListItemDefaults.colors(containerColor = PickerRowColor),
                                     modifier = Modifier
+                                        .clip(segmentedShape(newFolderRows + index, segments))
                                         .alpha(if (moving) 0.38f else 1f)
                                         .clickable(enabled = !moving) { onAction(FilesyncUiAction.MovePickerOpen(folder)) },
-                                ) { NodeName(folder, ringColor = MaterialTheme.colorScheme.surfaceContainerHigh) }
+                                ) { NodeName(folder, ringColor = PickerRowColor) }
                             }
                         }
                     }
@@ -111,7 +153,7 @@ internal fun FilesyncMoveDialog(picker: FilesyncMovePicker, onAction: (FilesyncU
             }
         },
         confirmButton = {
-            TextButton(onClick = { onAction(FilesyncUiAction.ConfirmMove) }, enabled = picker.canMoveHere) {
+            Button(onClick = { onAction(FilesyncUiAction.ConfirmMove) }, enabled = picker.canMoveHere) {
                 Text(stringResource(if (picker.incoming.isNotEmpty()) MR.string.filesync_upload_here else MR.string.filesync_move_here))
             }
         },
@@ -119,4 +161,16 @@ internal fun FilesyncMoveDialog(picker: FilesyncMovePicker, onAction: (FilesyncU
             TextButton(onClick = { onAction(FilesyncUiAction.DismissMove) }) { Text(stringResource(MR.string.cancel)) }
         },
     )
+}
+
+private val RowIconSize = 32.dp
+
+private val PickerRowColor: Color
+    @Composable get() = HomebaseTheme.extendedColors.neutralSurface.compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh)
+
+@Composable
+private fun RowIcon(icon: ImageVector, container: Color, content: Color) {
+    Box(modifier = Modifier.size(RowIconSize).background(container, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
+    }
 }
