@@ -49,6 +49,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.*
 import kotlin.time.Duration.Companion.seconds
@@ -621,7 +622,10 @@ class OutboxSync(
         sendNow,
     )
 
-    /** Calls [onEnd] when an upload attempt at the row ends, however it ended. Call it before the enqueue: it listens from the call on. */
+    /**
+     * Calls [onEnd] when an upload attempt at the row ends, however it ended, or when the drain goes idle without
+     * having started it (it waits on an earlier row). Call it just before the enqueue: it listens from the call on.
+     */
     public fun watchAttempt(driveId: Uuid, uniqueId: Uuid, onProgress: (Float) -> Unit, onEnd: () -> Unit): Job =
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -632,13 +636,22 @@ class OutboxSync(
                         }
                     }
                 }
-                eventBus.events.first {
-                    when (it) {
+                // Only this attempt's events: the replayed one, and a replaced row's, came before it started.
+                var started = false
+                eventBus.events.drop(eventBus.events.replayCache.size).first {
+                    val row = when (it) {
+                        is BackendEvent.OutboxEvent.Completed -> return@first !started
+                        is BackendEvent.OutboxEvent.ItemStarted -> it.driveId to it.fileId
                         is BackendEvent.OutboxEvent.ItemCompleted -> it.driveId to it.uniqueId
                         is BackendEvent.OutboxEvent.ItemFailed -> it.driveId to it.uniqueId
                         is BackendEvent.OutboxEvent.OutboxItemDropped -> it.driveId to it.uniqueId
                         else -> null
-                    } == (driveId to uniqueId)
+                    }
+                    when {
+                        row != (driveId to uniqueId) -> false
+                        it is BackendEvent.OutboxEvent.ItemStarted -> { started = true; false }
+                        else -> started
+                    }
                 }
                 progress.cancel()
             } finally {

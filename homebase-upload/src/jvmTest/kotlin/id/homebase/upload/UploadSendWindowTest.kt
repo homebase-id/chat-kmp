@@ -28,7 +28,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -54,7 +55,7 @@ class UploadSendWindowTest {
 
     @AfterTest
     fun close() {
-        outboxScope.cancel()
+        runBlocking { outboxScope.coroutineContext.job.cancelAndJoin() }
         db.close()
         http.close()
     }
@@ -95,8 +96,7 @@ class UploadSendWindowTest {
         beginSendWindow = { title -> Window(title).also { windows += it } },
     )
 
-    private fun spec(priority: Long = 1, contentType: String = "video/mp4"): MediaUploadSpec {
-        val uniqueId = Uuid.random()
+    private fun spec(priority: Long = 1, contentType: String = "video/mp4", uniqueId: Uuid = Uuid.random(), after: Uuid? = null): MediaUploadSpec {
         return MediaUploadSpec(
             driveId = driveId,
             uniqueId = uniqueId,
@@ -106,6 +106,7 @@ class UploadSendWindowTest {
             writeOptimistic = false,
             seedCache = false,
             priority = priority,
+            dependencyUniqueId = after,
         )
     }
 
@@ -149,5 +150,25 @@ class UploadSendWindowTest {
         assertIs<UploadOutcome.Enqueued>(service(Uploader(), online = false).upload(spec(), this))
 
         windows.single().ended.within()
+    }
+
+    @Test
+    fun aSendWaitingOnAnEarlierRowLetsGoOnceTheDrainIsIdle() = runBlocking {
+        val earlier = Uuid.random()
+        val attempted = mutableListOf<Uuid>()
+        val failsTheEarlier = object : OutboxUploader {
+            override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
+                attempted += outboxRecord.uniqueId
+                if (outboxRecord.uniqueId == earlier) error("server said no")
+            }
+        }
+        val service = service(failsTheEarlier)
+
+        assertIs<UploadOutcome.Enqueued>(service.upload(spec(contentType = "image/jpeg", uniqueId = earlier), this))
+        windows.single().ended.within()
+        assertIs<UploadOutcome.Enqueued>(service.upload(spec(contentType = "image/jpeg", after = earlier), this))
+
+        windows.last().ended.within()
+        assertEquals(listOf(earlier), attempted, "the later row waits out the earlier one's backoff")
     }
 }
