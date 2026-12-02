@@ -228,4 +228,32 @@
         <item quantity="one">%1$d photo or video keeps failing to back up</item>
         <item quantity="other">%1$d photos or videos keep failing to back up</item>
     </plurals>
+    <plurals name="photobase_drop_sending">
+        <item quantity="one">Adding %1$d of %2$d to Photos…</item>
+        <item quantity="other">Adding %1$d of %2$d to Photos…</item>
+    </plurals>
+    <plurals name="photobase_drop_added">
+        <item quantity="one">Added %1$d to Photos.</item>
+        <item quantity="other">Added %1$d to Photos.</item>
+    </plurals>
+    <plurals name="photobase_drop_already_there">
+        <item quantity="one">%1$d was already there.</item>
+        <item quantity="other">%1$d were already there.</item>
+    </plurals>
+    <plurals name="photobase_drop_deleted_before">
+        <item quantity="one">%1$d was deleted from Photos before, so it wasn't added again.</item>
+        <item quantity="other">%1$d were deleted from Photos before, so they weren't added again.</item>
+    </plurals>
+    <plurals name="photobase_drop_retrying">
+        <item quantity="one">%1$d couldn't upload yet and will be tried again.</item>
+        <item quantity="other">%1$d couldn't upload yet and will be tried again.</item>
+    </plurals>
+    <plurals name="photobase_drop_not_media">
+        <item quantity="one">Skipped %1$d file that isn't a photo or video.</item>
+        <item quantity="other">Skipped %1$d files that aren't photos or videos.</item>
+    </plurals>
+    <plurals name="photobase_drop_failed">
+        <item quantity="one">Couldn't add %1$d: %2$s</item>
+        <item quantity="other">Couldn't add %1$d: %2$s</item>
+    </plurals>
 </resources>

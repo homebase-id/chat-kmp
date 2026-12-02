@@ -20,12 +20,14 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.scratchDir
 import id.homebase.api.file.withResolvedFile
 import id.homebase.api.image.createThumbnails
+import id.homebase.api.platform.HeldBackgroundExecution
 import id.homebase.api.platform.beginBackgroundExecutionAssertion
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.util.isBlobUrl
 import id.homebase.api.video.hls.Mp4Movie
 import id.homebase.api.video.hls.Mp4Remux
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import io.ktor.utils.io.core.toByteArray
 import okio.Path.Companion.toPath
 import kotlin.time.Duration
@@ -54,9 +56,10 @@ class VideoPayloadProcessor(
         inputBlobUrl: String? = null,
         playlistPayloadKey: String,
     ): VideoProcessResult {
+        val held = currentCoroutineContext()[HeldBackgroundExecution]?.assertion
         // Without it iOS suspends ffmpeg mid-encode as soon as the user leaves the app.
         val assertion =
-            beginBackgroundExecutionAssertion("video-bundle", continuedProcessingTitle = "Preparing video")
+            held ?: beginBackgroundExecutionAssertion("video-bundle", continuedProcessingTitle = "Preparing video")
         val reportingProgress: (VideoPayloadProgressPhase) -> Unit = { phase ->
             assertion.reportProgress(videoOverallFraction(phase.phase, phase.progress))
             onProgress?.invoke(phase)
@@ -79,7 +82,7 @@ class VideoPayloadProcessor(
                 )
             }
         } finally {
-            assertion.end()
+            if (held == null) assertion.end()
         }
     }
 

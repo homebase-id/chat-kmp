@@ -1668,6 +1668,10 @@
     <!-- Accessibility: content descriptions -->
     <string name="cd_play_video">Play video</string>
     <string name="cd_pause_video">Pause video</string>
+    <string name="cd_toggle_video_controls">Show or hide video controls</string>
+    <string name="cd_video_skip_back">Back %1$d seconds</string>
+    <string name="cd_video_skip_forward">Forward %1$d seconds</string>
+    <string name="cd_video_position">Playback position</string>
     <string name="cd_file_attachment">File attachment</string>
     <string name="cd_image_attachment">Image attachment</string>
     <string name="cd_video_thumbnail">Video thumbnail</string>
@@ -2350,6 +2354,8 @@
     <string name="feed_post_comment">Comment</string>
     <string name="feed_post_comment_count">%1$d</string>
     <string name="feed_post_repost">Repost</string>
+    <string name="feed_post_share">Share</string>
+    <string name="feed_post_share_failed">Couldn't share the link.</string>
     <string name="feed_post_react">React</string>
     <string name="feed_post_show_reactors">See who reacted</string>
     <string name="feed_channel_locked">Restricted channel</string>
@@ -3557,6 +3563,8 @@
     <string name="photobase_favorites_empty_state">Tap the heart on a photo to keep it here.</string>
     <string name="photobase_favorites_add">Add to favorites</string>
     <string name="photobase_favorites_remove">Remove from favorites</string>
+    <string name="photobase_recently_added_title">Recently added</string>
+    <string name="photobase_recently_added_empty_state">Photos added in the past 24 hours show here.</string>
     <string name="photobase_albums_title">Albums</string>
     <string name="photobase_album_title">Album</string>
     <string name="photobase_album_new">New album</string>
@@ -3703,6 +3711,17 @@
     <string name="feed_settings_show_icon">Show Feed in the navigation bar</string>
     <string name="filesync_settings_open">Open Drive</string>
     <string name="photobase_settings_open">Open Photos</string>
+    <string name="photobase_drop_title">Drop to add to Photos</string>
+    <string name="photobase_drop_hint">Photos and videos, folders included</string>
+    <string name="photobase_drop_rejected_title">Nothing here can be added</string>
+    <string name="photobase_drop_reading">Reading what was dropped…</string>
+    <string name="photobase_drop_nothing">Nothing was added: no photos or videos were dropped.</string>
+    <string name="photobase_drop_stopped">Couldn't add what was dropped: %1$s</string>
+    <string name="photobase_drop_changed">%1$s changed while it was being added. Drop it again.</string>
+    <string name="photobase_drop_no_reason">your Homebase gave no reason</string>
+    <string name="photobase_drop_folders_subtitle">Drop photos, videos or folders you can open</string>
+    <string name="photobase_drop_unreadable">it couldn't be read</string>
+    <string name="photobase_drop_needs_sign_in">Sign in again to add photos to your private Photos drive.</string>
     <string name="webdrop_settings_open">Open WebDrop</string>
     <string name="calls_settings_open">Open Calls</string>
     <string name="location_settings_open">Open Location</string>

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +60,7 @@ import id.homebase.resources.feed_post_comment
 import id.homebase.resources.feed_post_comment_count
 import id.homebase.resources.feed_post_react
 import id.homebase.resources.feed_post_repost
+import id.homebase.resources.feed_post_share
 import id.homebase.resources.feed_post_show_reactors
 import kotlinx.collections.immutable.toImmutableList
 import org.jetbrains.compose.resources.stringResource
@@ -77,6 +79,7 @@ fun PostInteracts(
     onShowReactors: () -> Unit,
     modifier: Modifier = Modifier,
     onRepost: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
     permission: CanReact? = null,
 ) {
     val canReact = (reactAccess == ReactAccess.All || reactAccess == ReactAccess.EmojiOnly) &&
@@ -150,6 +153,14 @@ fun PostInteracts(
                 } else {
                     null
                 },
+            )
+        }
+
+        if (onShare != null) {
+            FeedActionButton(
+                icon = Icons.Outlined.Share,
+                contentDescription = stringResource(MR.string.feed_post_share),
+                onClick = onShare,
             )
         }
     }
