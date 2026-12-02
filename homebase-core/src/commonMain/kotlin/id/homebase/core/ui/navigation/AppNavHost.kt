@@ -901,6 +901,7 @@ fun AppNavHost(
                     // The share picker only offers "New WebDrop" when the drive is
                     // activated, so no extra gate here - and if it ever fires without
                     // activation, the WebDrop screen itself shows onboarding.
+                    navController.awaitChatList()
                     openWebDrop()
                 }
 
