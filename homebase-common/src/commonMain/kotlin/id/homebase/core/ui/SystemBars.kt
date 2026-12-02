@@ -29,7 +29,7 @@ class SystemBarsRegistry {
 val SystemBars = SystemBarsRegistry()
 
 @Composable
-internal expect fun rememberSystemBarsApplier(): (hidden: () -> Boolean) -> Unit
+internal expect fun PlatformHideSystemBars(hidden: Boolean)
 
 /**
  * Hides the system bars while [hidden] is true and this composable is in the composition; shows them
@@ -37,21 +37,18 @@ internal expect fun rememberSystemBarsApplier(): (hidden: () -> Boolean) -> Unit
  * request. Transient bars revealed by an edge swipe go away on their own.
  *
  * Per platform:
- * - Android: status and navigation bars, swipe from the edge shows them transiently.
+ * - Android: status and navigation bars of the window the caller is in (a dialog's own, else the activity's),
+ *   counted per window; swipe from the edge shows them transiently, and the previous bar behaviour is restored.
  * - iOS: status bar and home indicator, applied by the Swift host observing [SystemBarsRegistry.hidden]
  *   of [SystemBars].
  * - Desktop and web: no system bars, so this only keeps the registry in step.
  */
 @Composable
 fun HideSystemBars(hidden: Boolean, registry: SystemBarsRegistry = SystemBars) {
-    val apply = rememberSystemBarsApplier()
     DisposableEffect(hidden, registry) {
         if (!hidden) return@DisposableEffect onDispose {}
         registry.acquire()
-        apply { registry.hidden.value }
-        onDispose {
-            registry.release()
-            apply { registry.hidden.value }
-        }
+        onDispose { registry.release() }
     }
+    PlatformHideSystemBars(hidden)
 }
