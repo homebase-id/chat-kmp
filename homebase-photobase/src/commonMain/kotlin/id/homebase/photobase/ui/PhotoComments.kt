@@ -29,6 +29,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import id.homebase.resources.photobase_comments_deleting
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.util.formatMomentDate
@@ -72,6 +81,7 @@ internal fun PhotoComments(
     photoReactions: Flow<PhotoReactions>,
     commentReactionsOf: (PhotoComment) -> Flow<PhotoReactions>,
     draft: PhotoCommentDraft,
+    deleting: Set<Uuid>,
     onAction: (PhotoGalleryUiAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -106,14 +116,9 @@ internal fun PhotoComments(
         Reactions(
             photoReactions,
             onReact = { startReacting(photoId) { emoji -> PhotoGalleryUiAction.ToggleReaction(photoId, emoji) } },
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 24.dp),
         )
         picker(photoId)
-        Text(
-            stringResource(MR.string.photobase_comments_title),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
-        )
         val list = shown
         when {
             list == null -> Unit
@@ -124,6 +129,11 @@ internal fun PhotoComments(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
             else -> {
+                Text(
+                    stringResource(MR.string.photobase_comments_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
+                )
                 // The earlier ones come in above, where they belong in the thread.
                 val earlier = (list.size - showing).coerceAtMost(SHOWN_MORE)
                 val expanded = showing > FIRST_SHOWN && list.size > FIRST_SHOWN
@@ -144,6 +154,7 @@ internal fun PhotoComments(
                         CommentRow(
                             comment,
                             remember(comment) { commentReactionsOf(comment) },
+                            deleting = comment.id in deleting,
                             // A comment takes reactions once the server has it.
                             onReact = { startReacting(comment.id) { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) } }
                                 .takeIf { comment.fileId != null },
@@ -197,6 +208,7 @@ private fun Reactions(of: Flow<PhotoReactions>, onReact: (() -> Unit)?, modifier
 private fun CommentRow(
     comment: PhotoComment,
     reactions: Flow<PhotoReactions>,
+    deleting: Boolean,
     onReact: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?,
@@ -210,7 +222,12 @@ private fun CommentRow(
             Text(comment.body, style = MaterialTheme.typography.bodyMedium)
             Reactions(reactions, onReact)
         }
-        if (onEdit != null || onDelete != null) {
+        if (deleting) {
+            val busy = stringResource(MR.string.photobase_comments_deleting)
+            Box(Modifier.size(48.dp).semantics { contentDescription = busy }, contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+            }
+        } else if (onEdit != null || onDelete != null) {
             Box {
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Default.MoreVert, contentDescription = stringResource(MR.string.photobase_comments_more))
@@ -225,8 +242,15 @@ private fun CommentRow(
 }
 
 @Composable
-internal fun PhotoCommentField(photoId: Uuid, draft: PhotoCommentDraft, onAction: (PhotoGalleryUiAction) -> Unit) {
+internal fun PhotoCommentField(photoId: Uuid, draft: PhotoCommentDraft, onAction: (PhotoGalleryUiAction) -> Unit, expandSheet: suspend () -> Unit) {
     val editing = draft.editing != null
+    val focus = remember { FocusRequester() }
+    // The field is below the fold of a half-open sheet: an edit started from the thread brings it up and into it.
+    LaunchedEffect(draft.editing) {
+        if (draft.editing == null) return@LaunchedEffect
+        expandSheet()
+        focus.requestFocus()
+    }
     val send = {
         val body = draft.text.trim()
         if (body.isNotEmpty()) {
@@ -254,7 +278,7 @@ internal fun PhotoCommentField(photoId: Uuid, draft: PhotoCommentDraft, onAction
                 onValueChange = { draft.text = it.truncateToCodePoints(MAX_COMMENT_CODE_POINTS) },
                 placeholder = { Text(stringResource(MR.string.photobase_comments_hint)) },
                 maxLines = 4,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).focusRequester(focus),
             )
             IconButton(onClick = send, enabled = draft.text.isNotBlank()) {
                 Icon(

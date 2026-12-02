@@ -336,10 +336,11 @@ fun PhotoGalleryScreen(
                             photoReactions = remember(photoId) { viewModel.reactionsOf(photoId) },
                             commentReactionsOf = viewModel::reactionsOf,
                             draft = draft,
+                            deleting = uiState.deletingComments,
                             onAction = onAction,
                         )
                     },
-                    field = { PhotoCommentField(photoId, draft, onAction) },
+                    field = { expandSheet -> PhotoCommentField(photoId, draft, onAction, expandSheet) },
                 )
             },
         )

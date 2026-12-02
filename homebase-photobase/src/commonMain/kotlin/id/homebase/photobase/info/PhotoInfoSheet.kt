@@ -240,7 +240,7 @@ fun PhotoInfoSheet(
                 }
             }
             // Half open, the field sits off screen below the fold: it's reached, and typed in, only once the sheet is pulled up.
-            comments?.field?.invoke()
+            comments?.field?.invoke { expand() }
         }
     }
     when (val opened = editing) {
@@ -270,7 +270,7 @@ fun PhotoInfoSheet(
 }
 
 /** [thread] goes first under the title; [field], which adds one, stays pinned at the sheet's foot. */
-data class PhotoInfoComments(val thread: @Composable () -> Unit, val field: @Composable () -> Unit)
+data class PhotoInfoComments(val thread: @Composable () -> Unit, val field: @Composable (expandSheet: suspend () -> Unit) -> Unit)
 
 private sealed interface Editing {
     /** The time and zone as the dialog opened on them. */
