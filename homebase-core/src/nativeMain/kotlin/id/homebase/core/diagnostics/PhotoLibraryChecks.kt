@@ -44,7 +44,6 @@ import platform.Photos.PHContentEditingOutput
 import platform.Photos.PHPhotoLibrary
 import platform.Photos.requestContentEditingInputWithOptions
 import platform.UIKit.UIImage
-import platform.UIKit.UIImageJPEGRepresentation
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -123,7 +122,10 @@ object PhotoLibraryChecks {
     private fun requireOriginal(path: String, original: NSData, assetId: String, what: String): ByteArray {
         val bytes = checkNotNull(NSData.dataWithContentsOfFile(path)?.toByteArray()) { "$what is unreadable" }
         val expected = original.toByteArray()
-        if (withoutExif(bytes).contentEquals(withoutExif(expected))) return bytes
+        if (withoutExif(bytes).contentEquals(withoutExif(expected))) {
+            requireExifKept(bytes, expected, what)
+            return bytes
+        }
         throw IllegalArgumentException(
             "$what isn't the original: ${bytes.size} B against the original's ${expected.size} B; " +
                 "segments ${jpegSegments(bytes)} against ${jpegSegments(expected)}; the asset's resources: ${resources(assetId)}",
@@ -205,7 +207,7 @@ object PhotoLibraryChecks {
         val image = checkNotNull(CGBitmapContextCreateImage(context)) { "no ${width}x$height image" }
         CGContextRelease(context)
         try {
-            return checkNotNull(UIImageJPEGRepresentation(UIImage.imageWithCGImage(image), 0.9)) { "no JPEG" }
+            return encodeJpegWithExif(image)
         } finally {
             CGImageRelease(image)
         }
