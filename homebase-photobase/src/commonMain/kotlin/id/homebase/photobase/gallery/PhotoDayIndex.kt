@@ -42,7 +42,7 @@ class LibraryDays(val days: IntArray, val counts: IntArray) {
  */
 class PhotoDayIndex(
     private val dayCounts: suspend () -> List<DayCount>,
-    private val dayOf: suspend (userDate: Long) -> Int?,
+    private val dayOf: suspend (atMs: Long) -> Int?,
     private val photosOn: suspend (day: Int) -> Int,
     // The identity, time zone and photos the days were counted for: any changing means counting again.
     private val countedFor: suspend () -> String,
@@ -51,8 +51,7 @@ class PhotoDayIndex(
     private val recountGap: Duration = 2.seconds,
     // For photos that leave with time alone: how often a watched index checks whether countedFor moved.
     recheckEvery: Duration? = null,
-    // The time whose day a file is on.
-    private val placedAtMs: (HomebaseFile) -> Long = HomebaseFile::sqlUserDateMs,
+    private val placedBy: PhotoTime = PhotoTime.Taken,
 ) {
     private val mutex = Mutex()
     private val current = MutableStateFlow<LibraryDays?>(null)
@@ -143,15 +142,15 @@ class PhotoDayIndex(
             if (files.size > REBUILD_ABOVE || builtFor != countedFor()) return@orCountAgainLater rebuild()
             // A photo timed by hand may have left a day this change doesn't name: rare, so counted again in full, and
             // the change's own days still touched, so a big day held merges what arrived.
-            if (files.any { it.timedByHand() }) rebuild()
+            if (placedBy == PhotoTime.Taken && files.any { it.timedByHand() }) rebuild()
             // A quarter hour of photos is on at most two days (a few historical zones were odd minutes from UTC), so
             // its earliest and latest photo settle each one's day without a lookup per photo.
             val byDay = mutableMapOf<Int, MutableList<HomebaseFile>>()
-            for (quarter in files.sortedBy(placedAtMs).groupBy { placedAtMs(it).floorDiv(QUARTER_HOUR_MS) }.values) {
-                val first = dayOf(placedAtMs(quarter.first()))
-                val last = dayOf(placedAtMs(quarter.last()))
+            for (quarter in files.sortedBy(placedBy::of).groupBy { placedBy.of(it).floorDiv(QUARTER_HOUR_MS) }.values) {
+                val first = dayOf(placedBy.of(quarter.first()))
+                val last = dayOf(placedBy.of(quarter.last()))
                 for (file in quarter) {
-                    val day = if (first == last) first else dayOf(placedAtMs(file))
+                    val day = if (first == last) first else dayOf(placedBy.of(file))
                     if (day != null) byDay.getOrPut(day) { mutableListOf() } += file
                 }
             }
@@ -227,7 +226,7 @@ fun photoDayIndex(store: PhotoGalleryStore, changes: Flow<PhotoChange>, scope: C
     changes = changes.heardBy(store.gallery),
     scope = scope,
     recheckEvery = 1.minutes.takeIf { store.gallery == PhotoGallery.RecentlyAdded },
-    placedAtMs = store.gallery.placedBy::of,
+    placedBy = store.gallery.placedBy,
 )
 
 private fun HomebaseFile.timedByHand(): Boolean {

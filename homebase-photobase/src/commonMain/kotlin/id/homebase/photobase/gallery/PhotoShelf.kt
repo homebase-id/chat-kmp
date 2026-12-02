@@ -80,7 +80,7 @@ sealed interface PhotoGallery {
         override val listedEmpty: Boolean = false
         override val placedBy: PhotoTime = PhotoTime.Added
 
-        override fun holds(file: HomebaseFile): Boolean = Library.holds(file) && file.fileMetadata.created.milliseconds >= recentlyAddedSince()
+        override fun holds(file: HomebaseFile): Boolean = Library.holds(file) && placedBy.of(file) >= recentlyAddedSince()
     }
 
     companion object {

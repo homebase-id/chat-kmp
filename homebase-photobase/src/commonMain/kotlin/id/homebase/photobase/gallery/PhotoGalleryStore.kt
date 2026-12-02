@@ -57,7 +57,7 @@ class PhotoGalleryStore internal constructor(
         return db.photoDays.dayCounts(identityId(), photosDriveId, counting).also { filter = counting }
     }
 
-    suspend fun dayOf(userDate: Long): Int? = db.photoDays.dayOf(userDate)
+    suspend fun dayOf(atMs: Long): Int? = db.photoDays.dayOf(atMs)
 
     suspend fun photosOn(day: Int): Int = db.photoDays.photosOn(identityId(), photosDriveId, filter, day)
 

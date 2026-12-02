@@ -4,7 +4,6 @@ import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.files.LocalAppMetadata
-import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.PhotoFilter
 import id.homebase.core.photobase.PhotobaseProtocol
 import kotlin.time.Clock
@@ -35,7 +34,7 @@ class PhotoGalleryTest {
     fun recentlyAddedHoldsTheLibrarysPhotosCreatedInThePastDayWhenEverTheyWereTaken() {
         val now = Clock.System.now().toEpochMilliseconds()
         fun added(atMs: Long, status: ArchivalStatus = ArchivalStatus.None) =
-            galleryTestFile(capturedAtMs = 0).at(status).let { it.copy(fileMetadata = it.fileMetadata.copy(created = UnixTimeUtc(atMs))) }
+            galleryTestFile(capturedAtMs = 0).at(status).addedAt(atMs)
         val recently = PhotoGallery.RecentlyAdded
 
         assertTrue(recently.holds(added(now)), "an old photo just added")

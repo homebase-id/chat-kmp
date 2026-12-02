@@ -180,7 +180,6 @@ class PhotoDaysWrapperTest {
         val lateOnTheNinth = local(2024, 3, 9, 23, 30)
         val tenthMorning = local(2024, 3, 10, 8, 0)
         val tenthEvening = local(2024, 3, 10, 20, 0)
-        // Taken today, added first; taken years ago, a drop added last: by when they were added, not taken.
         val takenToday = db.add(local(2024, 3, 10, 7, 0), created = tenthMorning)
         val droppedOld = db.add(local(2019, 6, 1, 12, 0), created = tenthEvening)
         val ninth = db.add(local(2024, 3, 10, 6, 0), created = lateOnTheNinth)

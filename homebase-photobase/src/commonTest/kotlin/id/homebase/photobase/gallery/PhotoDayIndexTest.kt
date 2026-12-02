@@ -1,7 +1,6 @@
 package id.homebase.photobase.gallery
 
 import id.homebase.api.client.drives.HomebaseFile
-import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.DayCount
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
@@ -45,7 +44,7 @@ class PhotoDayIndexTest {
             changes = changes,
             scope = scope.backgroundScope,
             recheckEvery = recheckEvery,
-            placedAtMs = placedBy::of,
+            placedBy = placedBy,
         )
     }
 
@@ -116,7 +115,7 @@ class PhotoDayIndexTest {
         val watching = launch { index.days.collect { } }
         runCurrent()
 
-        val oldPhotoAddedOnDay20 = galleryTestFile(15 * DAY_MS).let { it.copy(fileMetadata = it.fileMetadata.copy(created = UnixTimeUtc(20 * DAY_MS + 5))) }
+        val oldPhotoAddedOnDay20 = galleryTestFile(15 * DAY_MS).addedAt(20 * DAY_MS + 5)
         changes.emit(PhotoChange.FilesArrived(listOf(oldPhotoAddedOnDay20)))
         runCurrent()
 
