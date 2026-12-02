@@ -20,6 +20,8 @@ class WebFileOperationsProvider : OkioFileOperationsProvider(systemFileSystem, "
     override suspend fun openRanges(path: String): FileRanges =
         pickedFile(path)?.let(::FileSlices) ?: super.openRanges(path)
 
+    override fun getFileSize(path: String): Long = pickedFile(path)?.let { size(it).toLong() } ?: super.getFileSize(path)
+
     override suspend fun readFileRange(path: String, offset: Long, length: Int): ByteArray =
         pickedFile(path)?.let { FileSlices(it).read(offset, length) } ?: super.readFileRange(path, offset, length)
 }

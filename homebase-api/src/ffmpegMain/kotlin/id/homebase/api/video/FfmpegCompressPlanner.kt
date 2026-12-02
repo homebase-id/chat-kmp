@@ -107,7 +107,8 @@ object FfmpegCompressPlanner {
             if (encoder == "libx264") {
                 add("-preset"); add("veryfast")
             }
-            add("-b:v"); add("${targets.encoderVideoBitrate(displayWidthPx, displayHeightPx, sourceVideoBitrateBps) / 1000}k")
+            // In bps: whole kbps would make a source under 1 kbps "0k", which libx264 takes as no target at all.
+            add("-b:v"); add("${targets.encoderVideoBitrate(displayWidthPx, displayHeightPx, sourceVideoBitrateBps)}")
             addAll(scaleArgs)
             // Pin output to 8-bit 4:2:0. A 10-bit/HDR source (H.264 High 10,
             // avc1.6E001F) otherwise round-trips through libx264 as 10-bit

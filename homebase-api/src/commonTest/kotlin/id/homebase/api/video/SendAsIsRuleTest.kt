@@ -7,6 +7,7 @@ import id.homebase.api.video.hls.Mp4Sample
 import id.homebase.api.video.hls.Mp4Track
 import id.homebase.api.video.hls.readSps
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -129,6 +130,25 @@ class SendAsIsRuleTest {
         val wholeFile = SampleVideoFixture.bytes.size.toLong()
         val fromFile = assertNotNull(sourceBitrateBps(emptied, wholeFile), "the file's size over its duration")
         assertTrue(fromFile >= assertNotNull(bitrate), "$fromFile counts the audio too, so it isn't below $bitrate")
+    }
+
+    // All ones is "unknown": read as a duration, it would cap a fragmented MP4 at a few bps.
+    @Test
+    fun anUnknownDurationGivesNoBitrate() {
+        val moov = moov()
+        val stsz = child(moov, videoTrackBoxes(moov).last(), "stsz")!!
+        val mvhd = mp4Boxes(moov, 0, moov.size).first { it.type == "mvhd" }
+        assertEquals(0, moov[mvhd.start].toInt(), "the fixture's mvhd is version 0")
+        val unknown = moov.copyOf().also {
+            for (k in 0 until 8) it[stsz.start + 4 + k] = 0
+            for (k in 0 until 4) it[mvhd.start + 16 + k] = -1
+        }
+        assertNull(sourceBitrateBps(unknown, SampleVideoFixture.bytes.size.toLong()))
+    }
+
+    @Test
+    fun aFragmentedMp4IsNotSentAsItIs() {
+        assertNull(Mp4Movie.parse(moov() + box("mvex", box("mehd", ByteArray(8)))))
     }
 
     @Test

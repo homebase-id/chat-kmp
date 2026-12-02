@@ -1,5 +1,6 @@
 package id.homebase.api.file
 
+import id.homebase.api.video.filePath
 import io.ktor.client.request.forms.InputProvider
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -55,7 +56,7 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
     override suspend fun readFileRange(path: String, offset: Long, length: Int): ByteArray {
         val closeScope = accessSecurityScope(path)
         try {
-            return super.readFileRange(path, offset, length)
+            return super.readFileRange(filePath(path), offset, length)
         } finally {
             closeScope()
         }
@@ -64,7 +65,8 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
     override suspend fun openRanges(path: String): FileRanges {
         val closeScope = accessSecurityScope(path)
         val ranges = try {
-            super.openRanges(path)
+            // A picked file can come as a file:// URL, which okio can't open.
+            super.openRanges(filePath(path))
         } catch (t: Throwable) {
             closeScope()
             throw t

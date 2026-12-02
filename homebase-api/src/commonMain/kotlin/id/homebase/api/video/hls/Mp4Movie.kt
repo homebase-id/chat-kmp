@@ -81,6 +81,8 @@ internal class Mp4Movie(
             var trimmed = false
             val boxes = mp4Boxes(moov, 0, moov.size)
             val mvhd = boxes.firstOrNull { it.type == "mvhd" } ?: return null
+            // A fragmented MP4 keeps samples in moof boxes this moov doesn't list: they'd be left out.
+            if (boxes.any { it.type == "mvex" }) return null
             val movieTimescale = timescaleAndDuration(moov, mvhd).first
             if (movieTimescale <= 0) return null
             for (trak in boxes.filter { it.type == "trak" }) {
@@ -109,11 +111,26 @@ internal class Mp4Movie(
          * duration. Null for a track that lists no samples (a fragmented MP4): 0 would ask an encoder for nothing.
          */
         fun videoTrackBitrateBps(moov: ByteArray): Int? = readOrNull {
-            val mdia = videoTrak(moov)?.let { child(moov, it, "mdia") } ?: return@readOrNull null
-            val (timescale, duration) = timescaleAndDuration(moov, child(moov, mdia, "mdhd") ?: return@readOrNull null)
-            val stsz = child(moov, mdia, "minf")?.let { child(moov, it, "stbl") }?.let { child(moov, it, "stsz") } ?: return@readOrNull null
-            val bytes = sampleSizes(moov, stsz)?.sumOf { it.toLong() }?.takeIf { it > 0 } ?: return@readOrNull null
-            if (timescale <= 0 || duration <= 0) null else bitsPerSecond(bytes, duration.toDouble() / timescale)
+            // A proxy track can come first; the highest is what any encoder would take as the video.
+            videoTraks(moov).mapNotNull { trak -> readOrNull { trackBitrate(moov, trak) } }.maxOrNull()
+        }
+
+        private fun trackBitrate(moov: ByteArray, trak: Mp4Box): Int? {
+            val mdia = child(moov, trak, "mdia") ?: return null
+            val (timescale, duration) = timescaleAndDuration(moov, child(moov, mdia, "mdhd") ?: return null)
+            val stsz = child(moov, mdia, "minf")?.let { child(moov, it, "stbl") }?.let { child(moov, it, "stsz") } ?: return null
+            val bytes = sampleBytes(moov, stsz)?.takeIf { it > 0 } ?: return null
+            return if (timescale <= 0 || duration <= 0) null else bitsPerSecond(bytes, duration.toDouble() / timescale)
+        }
+
+        private fun sampleBytes(b: ByteArray, stsz: Mp4Box): Long? {
+            val fixed = u32(b, stsz.start + 4)
+            val count = u32(b, stsz.start + 8)
+            if (count < 0 || (fixed == 0 && stsz.start + 12 + 4L * count > stsz.end)) return null
+            if (fixed != 0) return fixed.toLong() * count
+            var sum = 0L
+            for (i in 0 until count) sum += u32(b, stsz.start + 12 + 4 * i).toLong() and 0xFFFFFFFFL
+            return sum
         }
 
         /** The movie's duration in seconds: mvhd's, or a fragmented MP4's mvex/mehd when mvhd gives none. */
@@ -128,7 +145,7 @@ internal class Mp4Movie(
 
         /** Whether the video's colour tags name HDR, read from its sample entry alone: what a file says of itself. */
         fun videoTaggedHdr(moov: ByteArray): Boolean = readOrNull {
-            val stsd = videoTrak(moov)?.let { child(moov, it, "mdia") }?.let { child(moov, it, "minf") }
+            val stsd = videoTraks(moov).firstOrNull()?.let { child(moov, it, "mdia") }?.let { child(moov, it, "minf") }
                 ?.let { child(moov, it, "stbl") }?.let { child(moov, it, "stsd") } ?: return@readOrNull null
             val avc = sampleEntry(moov, stsd) as? Mp4Track.Avc ?: return@readOrNull null
             avc.sps.firstOrNull()?.let(::readSps)?.vuiHdr == true || avc.colrHdr
@@ -137,14 +154,16 @@ internal class Mp4Movie(
         // A field cut short by the moov's end reads as unknown.
         private inline fun <T> readOrNull(read: () -> T?): T? = try { read() } catch (_: IndexOutOfBoundsException) { null }
 
-        private fun videoTrak(moov: ByteArray) = mp4Boxes(moov, 0, moov.size).firstOrNull { it.type == "trak" && handlerType(moov, it) == "vide" }
+        private fun videoTraks(moov: ByteArray) = mp4Boxes(moov, 0, moov.size).filter { it.type == "trak" && handlerType(moov, it) == "vide" }
 
         // mvhd and mdhd: a version byte, then (v0) 32-bit or (v1) 64-bit times, the timescale and the duration.
         private fun timescaleAndDuration(b: ByteArray, box: Mp4Box): Pair<Int, Long> =
             u32(b, box.start + if (b[box.start].toInt() == 1) 20 else 12) to versionedField(b, box.start, 16, 24)
 
+        // All ones is ISO 14496-12's "unknown duration", read as 0: taken at face value it is weeks.
         private fun versionedField(b: ByteArray, boxStart: Int, v0At: Int, v1At: Int): Long =
-            if (b[boxStart].toInt() == 1) readU64(b, boxStart + v1At) else u32(b, boxStart + v0At).toLong() and 0xFFFFFFFFL
+            if (b[boxStart].toInt() == 1) readU64(b, boxStart + v1At).takeIf { it != -1L } ?: 0L
+            else (u32(b, boxStart + v0At).toLong() and 0xFFFFFFFFL).takeIf { it != 0xFFFFFFFFL } ?: 0L
 
         private class Track(val track: Mp4Track, val samples: List<Mp4Sample>, val end90k: Long, val trimmed: Boolean = false)
 

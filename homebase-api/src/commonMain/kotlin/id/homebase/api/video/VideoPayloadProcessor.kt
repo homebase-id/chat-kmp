@@ -161,7 +161,7 @@ class VideoPayloadProcessor(
             }
         }
         val sourceMoov = readMoovOrNull(fileOperationsProvider, ffmpegInputPath)
-        val sourceBitrate = sourceMoov?.let { sourceBitrateBps(it, inputSize) }
+        val sourceBitrate = sourceMoov?.let { sourceBitrateBps(it, fileOperationsProvider.getFileSize(ffmpegInputPath)) }
         // A remux reads the samples through Kotlin, so not from a web blob: handle, whose bytes stay in JS.
         val mayGoAsIs = payload.stripMetadata && trimStartMs == null && trimEndMs == null && ffmpegInputPath == payload.filePath
         val (compressedPath, compressElapsed) =
