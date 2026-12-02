@@ -209,7 +209,7 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
                     if (i + 10 > b.size) return
                     val packed = b[i + 9].toInt() and 0xFF
                     var at = i + 10
-                    val colors = if (packed and 0x80 != 0) {
+                    val lut = if (packed and 0x80 != 0) {
                         val n = 2 shl (packed and 7)
                         readLut(at, n).also { at += n * 3 }
                     } else {
@@ -217,7 +217,7 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
                     }
                     // A frame bigger than the screen is malformed, and would size the decode buffer from its own header.
                     if (at >= b.size || u16(i + 5).toLong() * u16(i + 7) > width.toLong() * height) return
-                    onImage(Image(u16(i + 1), u16(i + 3), u16(i + 5), u16(i + 7), colors, transparent, disposal,
+                    onImage(Image(u16(i + 1), u16(i + 3), u16(i + 5), u16(i + 7), lut, transparent, disposal,
                         playedDelayCs(delayCs), packed and 0x40 != 0, at))
                     transparent = -1
                     disposal = 0
