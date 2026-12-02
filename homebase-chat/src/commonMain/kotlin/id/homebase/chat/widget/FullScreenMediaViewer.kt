@@ -2,7 +2,9 @@ package id.homebase.chat.widget
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -76,6 +78,10 @@ import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.isCopyChord
 import id.homebase.core.settings.label
+import id.homebase.core.ui.HideSystemBars
+import id.homebase.core.ui.SystemBars
+import id.homebase.core.ui.SystemBarsRegistry
+import id.homebase.core.ui.ViewerPresence
 import id.homebase.resources.MR
 import id.homebase.resources.chat_image_unavailable
 import id.homebase.resources.chat_message_image_attachment
@@ -89,6 +95,23 @@ import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 import id.homebase.chat.services.collectContext
 import id.homebase.core.image.mediaSharedKey
+
+/**
+ * Black and no system bars while the chrome is hidden, the theme surface and bars otherwise (see [HideSystemBars]).
+ * [barsMayHide] is false for a neighbouring page or a closing viewer, which must not keep the bars hidden.
+ */
+@Composable
+internal fun viewerBackdrop(showUI: Boolean, barsMayHide: Boolean = true, systemBars: SystemBarsRegistry = SystemBars): Color {
+    ViewerPresence.Hold()
+    HideSystemBars(hidden = !showUI && barsMayHide, registry = systemBars)
+    // Immersive media sits on black in light and dark alike, like Google Photos and iOS Photos.
+    val target = if (showUI) MaterialTheme.colorScheme.surface else Color.Black
+    return animateColorAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "viewerBackdrop").value
+}
+
+// An empty bar still paints its translucent surface, padding and home-indicator inset: a light strip.
+internal fun hasBottomChrome(caption: String, payloadCount: Int, canShare: Boolean): Boolean =
+    caption.isNotBlank() || payloadCount > 1 || canShare
 
 internal fun imageOnlyAction(contentType: String?, action: (() -> Unit)?): (() -> Unit)? =
     action.takeIf { contentType?.startsWith("image/") == true }
@@ -152,15 +175,16 @@ fun FullScreenMediaViewer(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
 
+    val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
+    val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing)
+
     BoxWithConstraints(
-        // Deliberate divergence from the chat bubble: the bubble renders stickers
-        // transparently (no backdrop), but the full-screen viewer keeps a solid
-        // surface backdrop for all media — including stickers — so a maximised
-        // cut-out image sits on a clean, predictable surface rather than whatever
-        // is behind the viewer.
+        // Deliberate divergence from the chat bubble: the bubble renders stickers transparently,
+        // but the viewer keeps a solid backdrop for all media (a maximised cut-out sits on a
+        // predictable surface), going black while the chrome is hidden.
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(backdrop)
             .focusRequester(focusRequester)
             .pagerArrowKeys(pagerState)
             .onKeyEvent { event ->
@@ -234,6 +258,7 @@ fun FullScreenMediaViewer(
                     message = stringResource(MR.string.chat_image_unavailable),
                     icon = Icons.Default.BrokenImage,
                     onTap = { showUI = !showUI },
+                    contentColor = if (showUI) MaterialTheme.colorScheme.onSurface else Color.White,
                 )
             }
         }
@@ -344,7 +369,7 @@ fun FullScreenMediaViewer(
         }
 
         AnimatedVisibility(
-            visible = showUI,
+            visible = showUI && hasBottomChrome(data.content, data.payloads.size, onShare != null),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
