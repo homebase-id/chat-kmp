@@ -104,7 +104,7 @@ internal fun FeedMediaFullScreenHost(
                 // Chat-composer overlay; [feedMediaOverlay] never produces it.
                 is FullScreenOverlay.AttachmentData -> Unit
                 is FullScreenOverlay.FilePreviewData ->
-                    if (filePost != null) FeedFilePreview(target, filePost, snackbarHostState, onDismiss) else onDismiss()
+                    filePost?.let { FeedFilePreview(target, it, snackbarHostState, onDismiss) }
 
                 is FullScreenOverlay.ViewOnceViewer -> Unit
             }

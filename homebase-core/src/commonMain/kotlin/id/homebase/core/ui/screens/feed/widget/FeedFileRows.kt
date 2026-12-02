@@ -27,13 +27,13 @@ internal fun FeedFileRows(
     onFileClick: (PayloadDescriptor) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val source = post.mediaSource()
     Column(
         modifier = modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         files.forEach { payload ->
             key(payload.key) {
-                val source = post.mediaSource()
                 val previewImageData = remember(post.fileId, source, payload) {
                     if (payload.thumbnails.isNullOrEmpty() && payload.previewThumbnail == null) {
                         null
