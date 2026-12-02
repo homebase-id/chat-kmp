@@ -8,9 +8,11 @@ import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileStateFilter
 import id.homebase.api.client.drives.QueryBatchRequest
+import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
@@ -25,14 +27,20 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import java.util.Collections
+import java.util.concurrent.Executors
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -267,5 +275,29 @@ class ChatServerHistoryTest {
 
         history.reset()
         assertTrue(history.mayHaveOlderHistory(conversationId), "Logout reset clears the session flag")
+    }
+
+    @Test
+    fun fetchOlderPage_decodesThePageOffTheCallingThread() = runTest {
+        val conversationId = Uuid.random()
+        val bodyReadOn = Collections.synchronizedList(mutableListOf<String>())
+        val bodyReadProbe = createClientPlugin("BodyReadProbe") {
+            transformResponseBody { _, _, _ -> bodyReadOn += Thread.currentThread().name; null }
+        }
+        val engine = MockEngine {
+            respond(responseBody(listOf(serverFileJson(conversationId, 1_600_000_000_000L)), hasMoreRows = true), HttpStatusCode.OK)
+        }
+        val provider = DriveQueryProvider(HttpClient(engine) { install(bodyReadProbe) }, credentialsManager)
+        val history = ChatServerHistory(credentialsManager, dbm, provider)
+
+        Executors.newSingleThreadExecutor { Thread(it, "fake-main") }.asCoroutineDispatcher().use { main ->
+            withContext(main) {
+                provider.queryBatch(chatDriveId, QueryBatchRequest(FileQueryParams(), QueryBatchResultOptionsRequest()))
+                history.fetchOlderPage(conversationId, oldestLocalSqlUserDateMs = null)
+            }
+        }
+
+        assertEquals("fake-main", bodyReadOn[0], "the probe sees the thread that decodes the response")
+        assertNotEquals("fake-main", bodyReadOn[1], "the chat screen calls this on Main: decrypt and decode must not run there")
     }
 }

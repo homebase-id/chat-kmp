@@ -13,8 +13,10 @@ import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.core.config.chatTargetDrive
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
 /**
@@ -68,7 +70,8 @@ class ChatServerHistory(
                 sorting = QueryBatchSortField.UserDate,
             ),
         )
-        val response = driveQueryProvider.queryBatch(chatDrive, request)
+        // Called from the chat screen's viewModelScope: decrypting and decoding a 1000-row page would hold Main.
+        val response = withContext(Dispatchers.Default) { driveQueryProvider.queryBatch(chatDrive, request) }
 
         val upserted = if (response.searchResults.isNotEmpty()) {
             fileProcessor.baseUpsertEntryZapZap(
