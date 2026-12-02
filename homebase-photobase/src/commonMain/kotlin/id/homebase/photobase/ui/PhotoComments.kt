@@ -157,7 +157,7 @@ internal fun PhotoComments(
                             deleting = comment.id in deleting,
                             // A comment takes reactions once the server has it.
                             onReact = { startReacting(comment.id) { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) } }
-                                .takeIf { comment.fileId != null },
+                                .takeIf { comment.fileId != null && comment.id !in deleting },
                             onEdit = { draft.edit(comment) }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
                             onDelete = {
                                 if (draft.editing?.id == comment.id) draft.clear()
@@ -248,8 +248,8 @@ internal fun PhotoCommentField(photoId: Uuid, draft: PhotoCommentDraft, onAction
     // The field is below the fold of a half-open sheet: an edit started from the thread brings it up and into it.
     LaunchedEffect(draft.editing) {
         if (draft.editing == null) return@LaunchedEffect
-        expandSheet()
         focus.requestFocus()
+        expandSheet()
     }
     val send = {
         val body = draft.text.trim()
