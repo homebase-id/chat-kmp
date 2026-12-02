@@ -1,68 +1,113 @@
 package id.homebase.chat.widget
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.image.toImageBitmap
+import id.homebase.chat.calling.isCompactHeight
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.UploadStatus
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.widget.video.LocalVideoPlayerSurface
 import id.homebase.chat.widget.video.TrimmableVideoPlayerSurface
+import id.homebase.chat.widget.video.VideoControlsStyle
+import id.homebase.chat.widget.video.VideoPlayback
+import id.homebase.chat.widget.video.VideoPlaybackControls
+import id.homebase.chat.widget.video.VideoPlaybackDriver
 import id.homebase.chat.widget.video.VideoPlayerSurface
-import id.homebase.chat.widget.video.nativeVideoControlsOwnTopCorners
+import id.homebase.chat.widget.video.platformVideoControlsStyle
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
+import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.subsample.fullScreenImageSharedBounds
+import id.homebase.core.util.formatTimestamp
 import id.homebase.resources.MR
-import id.homebase.resources.chat_message_play_video
 import id.homebase.resources.cd_pause_video
+import id.homebase.resources.cd_toggle_video_controls
+import id.homebase.resources.chat_message_forward
+import id.homebase.resources.chat_message_play_video
 import id.homebase.resources.chat_message_video_thumbnail
 import id.homebase.resources.chat_options
 import id.homebase.resources.menu_back
+import id.homebase.resources.share
 import id.homebase.resources.upload_done
-import id.homebase.resources.upload_preparing
 import id.homebase.resources.upload_finalizing
+import id.homebase.resources.upload_preparing
 import id.homebase.resources.upload_sending
 import id.homebase.resources.upload_step_percent
 import id.homebase.resources.upload_uploading
+import kotlinx.coroutines.delay
+import id.homebase.resources.upload_percent
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
+import kotlin.time.Instant
 
+/** On web the browser's `<video>` draws its own controls, so the chrome sits around it rather than over it. */
 @Composable
 fun FullScreenVideoPlayer(
     data: FullScreenOverlay.VideoPlayerData,
@@ -75,166 +120,362 @@ fun FullScreenVideoPlayer(
     uploadStatus: UploadStatus? = null,
     extraActions: @Composable () -> Unit = {},
     menuItems: List<ViewerMenuItem> = emptyList(),
+    onShare: (() -> Unit)? = null,
+    onForward: (() -> Unit)? = null,
+    style: VideoControlsStyle? = platformVideoControlsStyle,
+    // The bubble's thumbnail grows into the player, as images do.
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
-    var isPlaying by remember(data) { mutableStateOf(true) }
-    var progress by remember(data) { mutableFloatStateOf(0f) }
-
-    val payloadIv = remember(data.payload.iv) {
-        data.payload.iv?.bytes
-    }
+    var showUI by remember(data) { mutableStateOf(true) }
+    val playback = remember(data) { VideoPlayback() }
+    var downloadProgress by remember(data) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null
+    val framesMoving = playback.isPlaying && !playback.isBuffering && (isLocalPlayback || downloadProgress >= 1f)
+    var interactions by remember(data) { mutableIntStateOf(0) }
+    key(data) { AutoHideChrome(style, framesMoving, showUI, interactions) { showUI = false } }
 
-    val localVideoContextStore = org.koin.compose.koinInject<LocalAttachmentContextStore>()
-    val localCtx = data.uploadMessageId?.let {
-        localVideoContextStore.get(it, data.payloadKey) as? LocalAttachmentContext.Video
-    }
+    VideoViewerLayout(
+        caption = data.caption,
+        style = style,
+        playback = playback,
+        showUI = showUI,
+        onToggleUI = { showUI = !showUI },
+        onInteraction = { interactions++ },
+        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
+        onShare = onShare,
+        onForward = onForward,
+        modifier = modifier,
+        topBar = { barModifier ->
+            FullScreenVideoTopBar(
+                title = data.title,
+                userDate = data.userDate,
+                onDismiss = onDismiss,
+                onSave = onSave.takeIf { !isLocalPlayback },
+                isDownloading = isDownloading,
+                uploadStatus = uploadStatus,
+                extraActions = extraActions,
+                menuItems = menuItems,
+                modifier = barModifier,
+            )
+        },
+        video = { videoModifier ->
+            VideoContent(
+                data = data,
+                playback = playback.takeIf { style != null },
+                onDownloadProgress = { downloadProgress = it },
+                modifier = videoModifier.fullScreenImageSharedBounds(
+                    mediaSharedKey(data.fileId, data.payloadKey),
+                    sharedTransitionScope,
+                    animatedVisibilityScope,
+                ),
+            )
+        },
+    )
+}
 
-    val topBar = @Composable { barModifier: Modifier ->
-        FullScreenVideoTopBar(
-            onDismiss = onDismiss,
-            onSave = onSave.takeIf { !isLocalPlayback },
-            isDownloading = isDownloading,
-            uploadStatus = uploadStatus,
-            extraActions = extraActions,
-            menuItems = menuItems,
-            modifier = barModifier,
-        )
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black)
+/** The viewer's layout around any [video], so the chrome can be tested without a player. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun VideoViewerLayout(
+    caption: String,
+    style: VideoControlsStyle?,
+    playback: VideoPlayback,
+    showUI: Boolean,
+    onToggleUI: () -> Unit,
+    downloadProgress: Float?,
+    onShare: (() -> Unit)?,
+    onForward: (() -> Unit)?,
+    topBar: @Composable (Modifier) -> Unit,
+    video: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+    onInteraction: () -> Unit = {},
+) {
+    val backdrop = viewerBackdrop(showUI)
+    val toggleUI by rememberUpdatedState(onToggleUI)
+    val interacted by rememberUpdatedState(onInteraction)
+    BoxWithConstraints(
+        modifier.fillMaxSize().background(backdrop).testTag("fullScreenVideo").pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                interacted()
+            }
+        },
     ) {
-        if (nativeVideoControlsOwnTopCorners) topBar(Modifier)
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            // Video player surface - prefer local file when available, and clip to the
-            // sender-chosen trim range so the bubble matches what the receiver gets.
-            if (isLocalPlayback) {
-                // data.localFilePath is smart-cast to non-null here via isLocalPlayback,
-                // so localPath is inferred as String. No explicit null check needed.
-                val localPath = data.localFilePath
-                val hasTrim = localCtx != null &&
-                    (localCtx.trimStartMs != null || localCtx.trimEndMs != null)
-                val clipDuration = localCtx?.durationMs ?: 0L
-                if (hasTrim && clipDuration > 0L) {
-                    val clipStart = localCtx.trimStartMs ?: 0L
-                    val clipEnd = localCtx.trimEndMs ?: clipDuration
-                    val pauseDescription = stringResource(MR.string.cd_pause_video)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("fullScreenVideoTap")
-                            .semantics { contentDescription = pauseDescription }
-                            .clickable(interactionSource = null, indication = null) { isPlaying = !isPlaying },
-                    ) {
-                        TrimmableVideoPlayerSurface(
-                            filePath = localPath,
-                            clipStartMs = clipStart,
-                            clipEndMs = clipEnd,
-                            isPlaying = isPlaying,
-                            seekRequestMs = null,
-                            onPositionMs = { /* no-op; bubble has no scrubber */ },
-                            modifier = Modifier.fillMaxSize(),
-                            hideWhenPaused = true,
-                        )
-                        if (!isPlaying) {
-                            val localBitmap = localCtx.thumbnailBytes.takeIf { it.isNotEmpty() }?.let { bytes ->
-                                remember(bytes) { bytes.toImageBitmap() }
-                            }
-                            if (localBitmap != null) {
-                                androidx.compose.foundation.Image(
-                                    bitmap = localBitmap,
-                                    contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
-                                    modifier = Modifier.fillMaxSize().testTag("fullScreenVideoPoster"),
-                                    contentScale = ContentScale.Fit,
-                                )
-                            } else if (payloadIv != null || !data.isEncrypted) {
-                                val imageData = remember(
-                                    data.driveId,
-                                    data.fileId,
-                                    data.payloadKey,
-                                    data.payload.lastModified,
-                                    data.peer,
-                                    payloadIv,
-                                    data.keyHeader.aesKey,
-                                ) {
-                                    HomebaseImageData.from(
-                                        driveId = data.driveId,
-                                        fileId = data.fileId,
-                                        descriptor = data.payload,
-                                        availableThumbSizes = emptyList(),
-                                        isEncrypted = payloadIv != null,
-                                        keyHeader = payloadIv
-                                            ?.let { KeyHeader(iv = it, aesKey = data.keyHeader.aesKey) }
-                                            ?: KeyHeader.empty(),
-                                        peer = data.peer,
-                                    )
-                                }
-                                HomebaseImage(
-                                    imageData = imageData,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Fit,
-                                    contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Default.PlayCircle,
-                                contentDescription = stringResource(MR.string.chat_message_play_video),
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .align(Alignment.Center)
-                                    .testTag("fullScreenVideoPlay")
-                                    .clickable { isPlaying = true },
-                                tint = Color.White.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
-                } else {
-                    LocalVideoPlayerSurface(
-                        filePath = data.localFilePath,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+        val compactHeight = isCompactHeight(maxWidth, maxHeight)
+        CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
+            if (style == null) {
+                // The browser's <video> sits above the page, so nothing may be drawn over it.
+                Column(Modifier.fillMaxSize()) {
+                    topBar(Modifier)
+                    video(Modifier.weight(1f).fillMaxWidth())
+                    BottomBar(caption, onShare, onForward, controls = null)
                 }
             } else {
-                VideoPlayerSurface(
-                    data = data,
-                    modifier = Modifier.fillMaxSize(),
-                    onProgress = { progress = it },
+                val toggleLabel = stringResource(MR.string.cd_toggle_video_controls)
+                video(
+                    Modifier.fillMaxSize()
+                        .semantics { onClick(label = toggleLabel) { toggleUI(); true } }
+                        .pointerInput(Unit) { detectTapGestures(onTap = { toggleUI() }) },
                 )
-            }
-
-            // Download/playback progress (only for server-based playback)
-            if (!isLocalPlayback && progress < 1f) {
-                val progressString = "${(progress * 100).toInt()}%"
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .align(Alignment.Center),
-                    contentAlignment = Alignment.Center,
+                AnimatedVisibility(
+                    visible = showUI,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    enter = fadeIn() + slideInVertically(),
+                    exit = fadeOut() + slideOutVertically(),
+                ) { topBar(Modifier) }
+                AnimatedVisibility(
+                    visible = showUI,
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    enter = fadeIn() + slideInVertically { it },
+                    exit = fadeOut() + slideOutVertically { it },
                 ) {
-                    CircularProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxSize(),
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.3f),
-                    )
-                    Text(
-                        text = progressString,
-                        color = Color.White,
-                        fontSize = 12.sp,
-                    )
+                    BottomBar(caption, onShare, onForward) { leading, trailing ->
+                        VideoPlaybackControls(playback, style, compactHeight = compactHeight, leading = leading, trailing = trailing)
+                    }
                 }
             }
+            if (downloadProgress != null) {
+                DownloadProgress(downloadProgress, Modifier.align(Alignment.Center))
+            } else if (playback.isBuffering) {
+                LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
+            }
+        }
+    }
+}
 
-            if (!nativeVideoControlsOwnTopCorners) topBar(Modifier.align(Alignment.TopStart))
+/**
+ * Hides the chrome once, [VideoControlsStyle.autoHideAfterPlayMs] after playback first starts or the last
+ * [interactions] bump; a tap brings it back for good.
+ */
+@Composable
+internal fun AutoHideChrome(style: VideoControlsStyle?, isPlaying: Boolean, showUI: Boolean, interactions: Int, onHide: () -> Unit) {
+    val delayMs = style?.autoHideAfterPlayMs ?: return
+    val hide by rememberUpdatedState(onHide)
+    val shown by rememberUpdatedState(showUI)
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(isPlaying, interactions) {
+        if (!isPlaying || done) return@LaunchedEffect
+        delay(delayMs)
+        done = true
+        if (shown) hide()
+    }
+}
+
+@Composable
+private fun BottomBar(
+    caption: String,
+    onShare: (() -> Unit)?,
+    onForward: (() -> Unit)?,
+    controls: (@Composable (leading: @Composable () -> Unit, trailing: @Composable () -> Unit) -> Unit)?,
+) {
+    val share = @Composable {
+        if (onShare != null) {
+            IconButton(onClick = onShare, modifier = Modifier.testTag("videoShare")) {
+                Icon(Icons.Default.Share, contentDescription = stringResource(MR.string.share))
+            }
+        }
+    }
+    val forward = @Composable {
+        if (onForward != null) {
+            IconButton(onClick = onForward, modifier = Modifier.testTag("videoForward")) {
+                Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = stringResource(MR.string.chat_message_forward))
+            }
+        }
+    }
+    if (controls == null && caption.isBlank() && onShare == null && onForward == null) return
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val maxCaptionHeight = (maxHeight * 0.15f).coerceAtLeast(60.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
+                // A tap between the buttons must not reach the video and hide the chrome.
+                .pointerInput(Unit) { detectTapGestures { } }
+                .navigationBarsPadding()
+                .padding(top = 8.dp),
+        ) {
+            if (caption.isNotBlank()) {
+                ChatMarkdown(
+                    content = caption,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+                        .heightIn(max = maxCaptionHeight)
+                        .verticalScroll(rememberScrollState())
+                        .testTag("videoCaption"),
+                )
+            }
+            if (controls != null) {
+                controls(share, forward)
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    share()
+                    forward()
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun DownloadProgress(progress: Float, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        LoadingIndicator(progress = { progress }, modifier = Modifier.size(72.dp))
+        Text(
+            text = stringResource(MR.string.upload_percent, (progress * 100).toInt()),
+            style = MaterialTheme.typography.labelMedium,
+            color = LocalContentColor.current,
+        )
+    }
+}
+
+/** The surface for [data]: the local file when there is one (trimmed to the sender's range), else the drive's copy. */
+@Composable
+private fun VideoContent(
+    data: FullScreenOverlay.VideoPlayerData,
+    playback: VideoPlayback?,
+    onDownloadProgress: (Float) -> Unit,
+    modifier: Modifier,
+) {
+    val localStore = koinInject<LocalAttachmentContextStore>()
+    val localCtx = data.uploadMessageId?.let { localStore.get(it, data.payloadKey) as? LocalAttachmentContext.Video }
+    val localPath = data.localFilePath
+    val clipDuration = localCtx?.durationMs ?: 0L
+    val trimmed = localCtx != null && (localCtx.trimStartMs != null || localCtx.trimEndMs != null) && clipDuration > 0L
+    when {
+        localPath == null -> VideoPlayerSurface(
+            data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
+            onError = { onDownloadProgress(1f) },
+        )
+        trimmed && playback != null -> TrimmedClip(
+            filePath = localPath,
+            clipStartMs = localCtx.trimStartMs ?: 0L,
+            clipEndMs = localCtx.trimEndMs ?: clipDuration,
+            playback = playback,
+            modifier = modifier,
+        )
+        trimmed -> PosterTrimmedClip(data, localCtx, localPath, modifier)
+        else -> LocalVideoPlayerSurface(filePath = localPath, modifier = modifier, playback = playback)
+    }
+}
+
+/** A sender-trimmed local clip, reported through [playback] relative to its own start. */
+@Composable
+private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, playback: VideoPlayback, modifier: Modifier) {
+    var isPlaying by remember(filePath) { mutableStateOf(true) }
+    // iOS's player starts at the file's 0:00, before the sender's cut.
+    var seekRequestMs by remember(filePath) { mutableStateOf<Long?>(clipStartMs) }
+    val driver = remember(filePath, clipStartMs, clipEndMs) {
+        object : VideoPlaybackDriver {
+            override fun play() { isPlaying = true }
+            override fun pause() { isPlaying = false }
+            override fun seekTo(positionMs: Long) {
+                // At clipEnd the surfaces loop back and play.
+                val target = (clipStartMs + positionMs).coerceAtMost(clipEndMs - 1)
+                // ponytail: the surfaces seek only when the request changes, so a repeat is nudged 1 ms toward the clip's start; a request token if that ever shows.
+                seekRequestMs = if (target == seekRequestMs) (if (target > clipStartMs) target - 1 else target + 1) else target
+            }
+        }
+    }
+    DisposableEffect(driver, playback) {
+        playback.attach(driver)
+        onDispose { playback.detach(driver) }
+    }
+    TrimmableVideoPlayerSurface(
+        filePath = filePath,
+        clipStartMs = clipStartMs,
+        clipEndMs = clipEndMs,
+        isPlaying = isPlaying,
+        seekRequestMs = seekRequestMs,
+        onPositionMs = { playback.publish(it - clipStartMs, clipEndMs - clipStartMs, isPlaying, isBuffering = false) },
+        modifier = modifier,
+    )
+}
+
+/** Web's trimmed clip: the `<video>` has no controls there, so a tap pauses it and shows the poster with a play button. */
+@Composable
+private fun PosterTrimmedClip(
+    data: FullScreenOverlay.VideoPlayerData,
+    localCtx: LocalAttachmentContext.Video,
+    localPath: String,
+    modifier: Modifier,
+) {
+    var isPlaying by remember(data) { mutableStateOf(true) }
+    val payloadIv = remember(data.payload.iv) { data.payload.iv?.bytes }
+    val clipDuration = localCtx.durationMs ?: 0L
+    val pauseDescription = stringResource(MR.string.cd_pause_video)
+    Box(
+        modifier = modifier
+            .testTag("fullScreenVideoTap")
+            .semantics { contentDescription = pauseDescription }
+            .clickable(interactionSource = null, indication = null) { isPlaying = !isPlaying },
+    ) {
+        TrimmableVideoPlayerSurface(
+            filePath = localPath,
+            clipStartMs = localCtx.trimStartMs ?: 0L,
+            clipEndMs = localCtx.trimEndMs ?: clipDuration,
+            isPlaying = isPlaying,
+            seekRequestMs = null,
+            onPositionMs = {},
+            modifier = Modifier.fillMaxSize(),
+            hideWhenPaused = true,
+        )
+        if (!isPlaying) {
+            val localBitmap = localCtx.thumbnailBytes.takeIf { it.isNotEmpty() }?.let { bytes ->
+                remember(bytes) { bytes.toImageBitmap() }
+            }
+            if (localBitmap != null) {
+                Image(
+                    bitmap = localBitmap,
+                    contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
+                    modifier = Modifier.fillMaxSize().testTag("fullScreenVideoPoster"),
+                    contentScale = ContentScale.Fit,
+                )
+            } else if (payloadIv != null || !data.isEncrypted) {
+                val imageData = remember(data.driveId, data.fileId, data.payloadKey, data.payload.lastModified, data.peer, payloadIv, data.keyHeader.aesKey) {
+                    HomebaseImageData.from(
+                        driveId = data.driveId,
+                        fileId = data.fileId,
+                        descriptor = data.payload,
+                        availableThumbSizes = emptyList(),
+                        isEncrypted = payloadIv != null,
+                        keyHeader = payloadIv?.let { KeyHeader(iv = it, aesKey = data.keyHeader.aesKey) } ?: KeyHeader.empty(),
+                        peer = data.peer,
+                    )
+                }
+                HomebaseImage(
+                    imageData = imageData,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                    contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.PlayCircle,
+                contentDescription = stringResource(MR.string.chat_message_play_video),
+                modifier = Modifier
+                    .size(72.dp)
+                    .align(Alignment.Center)
+                    .testTag("fullScreenVideoPlay")
+                    .clickable { isPlaying = true },
+                tint = Color.White.copy(alpha = 0.85f),
+            )
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FullScreenVideoTopBar(
+internal fun FullScreenVideoTopBar(
+    title: String,
+    userDate: Instant?,
     onDismiss: () -> Unit,
     onSave: (() -> Unit)?,
     isDownloading: Boolean,
@@ -246,24 +487,34 @@ private fun FullScreenVideoTopBar(
     var showMenu by remember { mutableStateOf(false) }
     TopAppBar(
         modifier = modifier,
-        title = {},
+        title = {
+            val date = userDate?.let { formatTimestamp(it) }
+            Column {
+                when {
+                    title.isNotBlank() -> {
+                        Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        if (date != null) Text(text = date, style = MaterialTheme.typography.labelMedium)
+                    }
+                    date != null -> Text(text = date, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
         navigationIcon = {
             IconButton(onClick = onDismiss) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(MR.string.menu_back),
-                    tint = Color.White
                 )
             }
         },
         actions = {
-            CompositionLocalProvider(LocalContentColor provides Color.White) { extraActions() }
+            extraActions()
             if (isDownloading) {
                 CircularProgressIndicator(
                     modifier = Modifier
                         .padding(end = 8.dp)
                         .size(16.dp),
-                    color = Color.White,
+                    color = LocalContentColor.current,
                     strokeWidth = 2.dp,
                 )
             }
@@ -283,7 +534,7 @@ private fun FullScreenVideoTopBar(
                 }
                 Text(
                     text = statusText,
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(end = 8.dp),
                 )
@@ -294,7 +545,6 @@ private fun FullScreenVideoTopBar(
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = stringResource(MR.string.chat_options),
-                            tint = Color.White
                         )
                     }
                     FullScreenMediaMenu(
@@ -311,6 +561,8 @@ private fun FullScreenVideoTopBar(
                 }
             }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+        ),
     )
 }

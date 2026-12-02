@@ -1249,6 +1249,9 @@
     <!-- Accessibility: content descriptions -->
     <string name="cd_play_video">Afspil video</string>
     <string name="cd_pause_video">Sæt video på pause</string>
+    <string name="cd_video_skip_back">%1$d sekunder tilbage</string>
+    <string name="cd_video_skip_forward">%1$d sekunder frem</string>
+    <string name="cd_video_position">Afspilningsposition</string>
     <string name="cd_file_attachment">Vedhæftet fil</string>
     <string name="cd_image_attachment">Vedhæftet billede</string>
     <string name="cd_video_thumbnail">Videominiature</string>
@@ -3541,6 +3544,8 @@
     <string name="photobase_favorites_empty_state">Tryk på hjertet på et billede for at gemme det her.</string>
     <string name="photobase_favorites_add">Føj til favoritter</string>
     <string name="photobase_favorites_remove">Fjern fra favoritter</string>
+    <string name="photobase_recently_added_title">Senest tilføjet</string>
+    <string name="photobase_recently_added_empty_state">Billeder tilføjet inden for de seneste 24 timer vises her.</string>
     <string name="photobase_albums_title">Albummer</string>
     <string name="photobase_album_title">Album</string>
     <string name="photobase_album_new">Nyt album</string>

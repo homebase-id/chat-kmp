@@ -9,4 +9,5 @@ actual fun Modifier.fileDropTarget(
     enabled: Boolean,
     onDragPreviewChanged: (FileDropPreview?) -> Unit,
     onFilesDropped: (List<PlatformFile>) -> Unit,
+    acceptFolders: Boolean,
 ): Modifier = this

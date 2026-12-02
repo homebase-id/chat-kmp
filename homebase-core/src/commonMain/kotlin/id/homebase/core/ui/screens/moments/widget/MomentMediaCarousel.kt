@@ -20,8 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
@@ -47,6 +44,7 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.core.util.supportsHoverActions
+import id.homebase.core.widget.PageArrow
 import id.homebase.resources.MR
 import id.homebase.resources.media_carousel_next
 import id.homebase.resources.media_carousel_previous
@@ -336,17 +334,5 @@ fun MomentMediaCarousel(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PageArrow(
-    icon: ImageVector,
-    contentDescription: String,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    FilledTonalIconButton(onClick = onClick, modifier = modifier.padding(horizontal = 8.dp)) {
-        Icon(imageVector = icon, contentDescription = contentDescription)
     }
 }

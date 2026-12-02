@@ -109,6 +109,8 @@ internal fun galleryTestFile(capturedAtMs: Long, fileId: Uuid = Uuid.random(), p
     serverMetadata = ServerMetadata(),
 )
 
+internal fun HomebaseFile.addedAt(ms: Long) = copy(fileMetadata = fileMetadata.copy(created = UnixTimeUtc(ms)))
+
 internal fun HomebaseFile.newVersion() = copy(fileMetadata = fileMetadata.copy(versionTag = Uuid.random()))
 
 internal fun HomebaseFile.at(status: ArchivalStatus) =
