@@ -60,14 +60,17 @@ sealed interface FileDropPreview {
 /**
  * Makes the node accept files dragged in from outside the app while [enabled]. [onDragPreviewChanged] gets a preview
  * while a drag hovers and null when it leaves or ends, or when the target is disabled or disposed mid-hover;
- * [onFilesDropped] gets the dropped files once, folders excluded.
+ * [onFilesDropped] gets the dropped files once, folders excluded unless [acceptFolders], when a dropped folder comes
+ * as it is, for the caller to walk, and its hover shows the wording's hint rather than a count.
  * Desktop and web only; Android and iOS have no external file-drag source and return the modifier unchanged.
+ * A browser hands over no folder as a file, so web leaves folders out whatever [acceptFolders] says.
  */
 @Composable
 expect fun Modifier.fileDropTarget(
     enabled: Boolean,
     onDragPreviewChanged: (FileDropPreview?) -> Unit,
     onFilesDropped: (List<PlatformFile>) -> Unit,
+    acceptFolders: Boolean = false,
 ): Modifier
 
 internal data class DropItem(val kind: String, val mimeType: String, val isDirectory: Boolean)
@@ -91,10 +94,11 @@ fun FileDropZone(
     wording: FileDropWording,
     onFilesDropped: (List<PlatformFile>) -> Unit,
     modifier: Modifier = Modifier,
+    acceptFolders: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var preview by remember { mutableStateOf<FileDropPreview?>(null) }
-    Box(modifier.fileDropTarget(enabled, onDragPreviewChanged = { preview = it }, onFilesDropped = onFilesDropped)) {
+    Box(modifier.fileDropTarget(enabled, onDragPreviewChanged = { preview = it }, onFilesDropped = onFilesDropped, acceptFolders = acceptFolders)) {
         content()
         FileDropOverlay(preview, wording, Modifier.matchParentSize())
     }

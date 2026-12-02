@@ -2349,6 +2349,7 @@ fun AppNavHost(
                                             onOpenSettings = { navController.navigate(AppsPage.Photobase.route) },
                                             backupIndicator = { PhotobaseBackupIndicator { navController.navigate(Route.PhotoBackupStatus) } },
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
+                                            drops = koinInject(),
                                         )
                                     }
                                 }

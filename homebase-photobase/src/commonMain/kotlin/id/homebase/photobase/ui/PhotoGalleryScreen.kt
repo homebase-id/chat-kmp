@@ -52,6 +52,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import id.homebase.common.widget.FileDropZone
+import id.homebase.photobase.backup.PhotoDrops
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -188,6 +190,7 @@ fun PhotoGalleryScreen(
     onOpenLibrary: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     haptics: Haptics = rememberHaptics(),
+    drops: PhotoDrops? = null,
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     val uiState by state
@@ -219,6 +222,8 @@ fun PhotoGalleryScreen(
             if (event == PhotoGalleryEvent.AlbumDeleted) leave?.invoke() else snackbar.show(event, onAction)
         }
     }
+    LaunchedEffect(drops) { drops?.outcomes?.collect { snackbar.show(it) } }
+    val dropProgress = drops?.progress?.collectAsStateWithLifecycle()?.value
     var picking by remember { mutableStateOf<AlbumPick?>(null) }
     var naming by remember { mutableStateOf<AlbumNaming?>(null) }
     val albumName = viewModel.albumName.collectAsStateWithLifecycle().value
@@ -339,7 +344,13 @@ fun PhotoGalleryScreen(
     }
     // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
     val fadeSpec = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
-    Box(Modifier.fillMaxSize()) {
+    FileDropZone(
+        enabled = drops?.isSupported == true && dropProgress == null,
+        wording = PhotoDropWording,
+        onFilesDropped = { drops?.drop(it) },
+        modifier = Modifier.fillMaxSize(),
+        acceptFolders = true,
+    ) {
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = uiState.openedFileId != null,
@@ -368,7 +379,13 @@ fun PhotoGalleryScreen(
             }
         }
         // Above the selection's toolbar when a failed action gives the selection back.
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (uiState.selecting) TOOLBAR_ROOM else 0.dp))
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = if (uiState.selecting) TOOLBAR_ROOM else 0.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            SnackbarHost(snackbar)
+            dropProgress?.let { PhotoDropProgressCard(it, Modifier.padding(16.dp)) }
+        }
     }
 }
 
