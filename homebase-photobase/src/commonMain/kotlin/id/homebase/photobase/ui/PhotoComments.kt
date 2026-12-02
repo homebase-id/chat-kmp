@@ -148,7 +148,10 @@ internal fun PhotoComments(
                             onReact = { startReacting(comment.id) { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) } }
                                 .takeIf { comment.fileId != null },
                             onEdit = { draft.edit(comment) }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
-                            onDelete = { onAction(PhotoGalleryUiAction.DeleteComment(comment.id)) }.takeIf { comment.senderOdinId == null },
+                            onDelete = {
+                                if (draft.editing?.id == comment.id) draft.clear()
+                                onAction(PhotoGalleryUiAction.DeleteComment(comment.id))
+                            }.takeIf { comment.senderOdinId == null },
                         )
                         picker(comment.id)
                     }

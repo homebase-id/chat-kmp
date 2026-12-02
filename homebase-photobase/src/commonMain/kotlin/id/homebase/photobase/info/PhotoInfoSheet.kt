@@ -186,12 +186,10 @@ fun PhotoInfoSheet(
     val canEdit = editable && uiState != null && !uiState.saving
     // Only once the EXIF is read: its zone is the clock the time is picked on, and a failed read would lose it.
     val canEditTime = canEdit && uiState?.camera is InfoPart.Read
-    AdaptiveSheet(
-        onDismiss = onDismiss,
-        maxWidth = 480.dp,
-        // Half open, the sheet's foot and the keyboard inset it pads in both hang off screen, under the comment field.
-        expandFully = comments != null,
-    ) {
+    // Half open, the sheet's foot and the keyboard inset it pads in both hang off screen, under the comment field.
+    // Kept as opened: a change rebuilds the sheet's state, which hides it and slides it up again.
+    val expandFully = remember { comments != null }
+    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, expandFully = expandFully) {
         Column {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Text(
