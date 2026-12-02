@@ -23,9 +23,9 @@ class PhotoDaysWrapper(
             }.executeAsList()
         }
 
-    /** The day a photo taken at [userDate] falls on, or null for a date SQLite has no day for. */
-    suspend fun dayOf(userDate: Long): Int? =
-        databaseManager.readValue("photoDays.dayNumberOf") { queries.dayNumberOf(userDate).executeAsOne() }.toInt().takeIf { it != Int.MIN_VALUE }
+    /** The local day [atMs] falls on, or null for a time SQLite has no day for. */
+    suspend fun dayOf(atMs: Long): Int? =
+        databaseManager.readValue("photoDays.dayNumberOf") { queries.dayNumberOf(atMs).executeAsOne() }.toInt().takeIf { it != Int.MIN_VALUE }
 
     suspend fun photosOn(identityId: Uuid, driveId: Uuid, filter: PhotoFilter, day: Int): Int =
         databaseManager.readValue("photoDays.photosOnDay") {

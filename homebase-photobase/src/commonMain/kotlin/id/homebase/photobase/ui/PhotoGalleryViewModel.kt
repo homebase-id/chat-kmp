@@ -505,7 +505,8 @@ class PhotoGalleryViewModel(
         _uiState.update { state ->
             val without = state.loaded.mapValues { (_, items) -> items.filterNot { it.fileId in ids } }
             val onDay = without[day] ?: return@update state
-            state.copy(loaded = without + (day to (onDay + arrived).sortedByDescending(gallery.placedBy::of)))
+            // Arrivals first: on a tie the stable sort keeps them on top, as the reads' rowId DESC does.
+            state.copy(loaded = without + (day to (arrived + onDay).sortedByDescending(gallery.placedBy::of)))
         }
     }
 

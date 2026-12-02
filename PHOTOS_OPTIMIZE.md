@@ -224,8 +224,13 @@ local days they were added and newest added first, so a drop of old photos sits 
 | The library's headers for a day, for scale | 0.33 ms | 4.6 ms |
 
 - **Everything by `created`:** the gallery is only the past day's arrivals, so Idx0's range reads exactly its own
-  photos; the shelf index would read every library row for `created`. A day's reads are bounded by what arrived that
-  day.
+  photos; the shelf index would read every library row for `created`.
+- **The cost grows with the gallery:** the gallery spans about two local days, so a day's count or page reads every
+  photo added since the cutoff, not only that day's: 3.7 ms for a day's count at 10,000 added on the JVM. During a
+  big first backup the day index counts a day every 2 s; at about 20 µs a row on a phone that is near 400 ms per count
+  at 20,000 added (extrapolated, not measured). Not built: a covering photo index on `created`
+  (`identityId, driveId, archivalStatus, fileState, created`), which would read index entries only; measure on a phone
+  during a large backup before adding one.
 - **Recounts:** the cutoff moves to the start of each minute; while the gallery or the Albums screen is watched, its
   day index counts again once a minute (one count above) and re-reads days only if the counts changed.
 

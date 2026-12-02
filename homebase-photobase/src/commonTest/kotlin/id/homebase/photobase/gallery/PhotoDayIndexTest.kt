@@ -32,9 +32,9 @@ class PhotoDayIndexTest {
 
         fun index(scope: TestScope, changes: MutableSharedFlow<PhotoChange>, recheckEvery: Duration? = null, placedBy: PhotoTime = PhotoTime.Taken) = PhotoDayIndex(
             dayCounts = { check(!failRebuild) { "database closed" }; builds++; days.entries.sortedByDescending { it.key }.map { DayCount(it.key, it.value) } },
-            dayOf = { userDate ->
+            dayOf = { atMs ->
                 check(!failDayOf) { "database closed" }
-                if (userDate == NO_DAY) null else ((userDate + offsetMs).floorDiv(DAY_MS)).toInt()
+                if (atMs == NO_DAY) null else ((atMs + offsetMs).floorDiv(DAY_MS)).toInt()
             },
             photosOn = { day ->
                 recounted += day

@@ -23,8 +23,8 @@ ORDER BY day DESC;
 -- Outside dayCounts' bounds, so a photo it leaves out has no day here either: -2147483648, since SQLDelight types this
 -- as never NULL.
 dayNumberOf:
-SELECT CASE WHEN CAST(:userDate AS INTEGER) BETWEEN -62167132800000 AND 253402214399999
-  THEN CAST(julianday(date(CAST(:userDate AS INTEGER) / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER)
+SELECT CASE WHEN CAST(:atMs AS INTEGER) BETWEEN -62167132800000 AND 253402214399999
+  THEN CAST(julianday(date(CAST(:atMs AS INTEGER) / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER)
   ELSE -2147483648
 END AS day;
 
