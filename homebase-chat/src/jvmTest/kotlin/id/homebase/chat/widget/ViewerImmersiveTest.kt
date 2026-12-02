@@ -128,6 +128,26 @@ class ViewerImmersiveTest {
     }
 
     @Test
+    fun `the shell keeps leaving the inset to the viewer until the last viewer is gone`() = runComposeUiTest {
+        var first by mutableStateOf(true)
+        var second by mutableStateOf(true)
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                if (first) viewerBackdrop(true, systemBars = SystemBarsRegistry())
+                if (second) viewerBackdrop(true, systemBars = SystemBarsRegistry())
+            }
+        }
+        waitForIdle()
+        first = false
+        waitForIdle()
+        assertTrue(ViewerPresence.open.value)
+
+        second = false
+        waitForIdle()
+        assertFalse(ViewerPresence.open.value)
+    }
+
+    @Test
     fun `swapping one viewer page for another keeps the bars hidden`() = runComposeUiTest {
         val bars = SystemBarsRegistry()
         var page by mutableStateOf(0)
