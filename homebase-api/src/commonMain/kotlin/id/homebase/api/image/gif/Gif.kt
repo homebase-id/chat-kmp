@@ -122,12 +122,16 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
 
     fun delaysCs(): IntArray = IntArray(images.size) { images[it].delayCs }
 
+    fun colorsOf(frame: Int): IntArray = images[frame].colors
+
     /** The frames in order; [Frames.next] returns the same canvas each time, so copy what must be kept. */
     fun frames() = Frames()
 
     inner class Frames {
         private val canvas = IntArray(width * height)
         private val pixels = ByteArray(width * height)
+        private val lut = IntArray(256)
+        private var lutColors: IntArray? = null
         private var index = 0
         private var dispose: (() -> Unit)? = null
 
@@ -135,7 +139,12 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
             val image = images[index++]
             dispose?.invoke()
             val saved = if (image.disposal == 3) canvas.copyOf() else null
-            image.draw(canvas, pixels)
+            if (image.colors !== lutColors) {
+                lutColors = image.colors
+                image.colors.copyInto(lut)
+                lut.fill(0, image.colors.size)
+            }
+            image.draw(canvas, pixels, lut)
             dispose = when (image.disposal) {
                 2 -> { { image.clear(canvas) } }
                 3 -> { { saved!!.copyInto(canvas) } }
@@ -150,9 +159,7 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
         val colors: IntArray, val transparent: Int, val disposal: Int, val delayCs: Int,
         val interlaced: Boolean, val dataStart: Int,
     ) {
-        private val lut = IntArray(256) { if (it < colors.size) colors[it] else 0 }
-
-        fun draw(canvas: IntArray, pixels: ByteArray) {
+        fun draw(canvas: IntArray, pixels: ByteArray, lut: IntArray) {
             // A short frame leaves the rest of its rectangle as it was, as browsers and ffmpeg do.
             val decoded = lzwDecode(b, dataStart, w * h, pixels)
             if (decoded == 0) return
@@ -213,7 +220,7 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
                         val n = 2 shl (packed and 7)
                         readColors(at, n).also { at += n * 3 }
                     } else {
-                        globalColors ?: IntArray(0)
+                        globalColors ?: NO_COLORS
                     }
                     // A frame bigger than the screen is malformed, and would size the decode buffer from its own header.
                     if (at >= b.size || u16(i + 5).toLong() * u16(i + 7) > width.toLong() * height) return
@@ -240,6 +247,7 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
     }
 
     companion object {
+        private val NO_COLORS = IntArray(0)
         private val NO_INTERLACE = listOf(0 to 1)
         private val INTERLACE = listOf(0 to 8, 4 to 8, 2 to 4, 1 to 2)
 
