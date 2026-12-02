@@ -2,6 +2,7 @@ package id.homebase.chat.widget
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -94,10 +95,13 @@ import kotlin.uuid.Uuid
 import id.homebase.chat.services.collectContext
 import id.homebase.core.image.mediaSharedKey
 
-/** Black and no system bars while the chrome is hidden, the theme surface and bars otherwise (see [HideSystemBars]). */
+/**
+ * Black and no system bars while the chrome is hidden, the theme surface and bars otherwise (see [HideSystemBars]).
+ * [barsMayHide] is false for a neighbouring page or a closing viewer, which must not keep the bars hidden.
+ */
 @Composable
-internal fun viewerBackdrop(showUI: Boolean, systemBars: SystemBarsRegistry = SystemBars): Color {
-    HideSystemBars(hidden = !showUI, registry = systemBars)
+internal fun viewerBackdrop(showUI: Boolean, barsMayHide: Boolean = true, systemBars: SystemBarsRegistry = SystemBars): Color {
+    HideSystemBars(hidden = !showUI && barsMayHide, registry = systemBars)
     // Immersive media sits on black in light and dark alike, like Google Photos and iOS Photos.
     val target = if (showUI) MaterialTheme.colorScheme.surface else Color.Black
     return animateColorAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "viewerBackdrop").value
@@ -167,7 +171,8 @@ fun FullScreenMediaViewer(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
 
-    val backdrop = viewerBackdrop(showUI)
+    val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
+    val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing)
 
     BoxWithConstraints(
         // Deliberate divergence from the chat bubble: the bubble renders stickers transparently,

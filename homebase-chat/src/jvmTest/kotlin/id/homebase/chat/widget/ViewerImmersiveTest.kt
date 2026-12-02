@@ -27,7 +27,7 @@ class ViewerImmersiveTest {
         setContent {
             HomebaseTheme(darkTheme = false) {
                 surface = MaterialTheme.colorScheme.surface
-                backdrop = viewerBackdrop(showUI, bars)
+                backdrop = viewerBackdrop(showUI, systemBars = bars)
             }
         }
         waitForIdle()
@@ -46,7 +46,7 @@ class ViewerImmersiveTest {
     fun `system bars are requested hidden exactly while the chrome is hidden`() = runComposeUiTest {
         val bars = SystemBarsRegistry()
         var showUI by mutableStateOf(true)
-        setContent { HomebaseTheme(darkTheme = false) { viewerBackdrop(showUI, bars) } }
+        setContent { HomebaseTheme(darkTheme = false) { viewerBackdrop(showUI, systemBars = bars) } }
         waitForIdle()
         assertFalse(bars.hidden.value)
 
@@ -64,7 +64,7 @@ class ViewerImmersiveTest {
         val bars = SystemBarsRegistry()
         var present by mutableStateOf(true)
         setContent {
-            HomebaseTheme(darkTheme = false) { if (present) viewerBackdrop(false, bars) }
+            HomebaseTheme(darkTheme = false) { if (present) viewerBackdrop(false, systemBars = bars) }
         }
         waitForIdle()
         assertTrue(bars.hidden.value)
@@ -81,8 +81,8 @@ class ViewerImmersiveTest {
         var second by mutableStateOf(true)
         setContent {
             HomebaseTheme(darkTheme = false) {
-                if (first) viewerBackdrop(false, bars)
-                if (second) viewerBackdrop(false, bars)
+                if (first) viewerBackdrop(false, systemBars = bars)
+                if (second) viewerBackdrop(false, systemBars = bars)
             }
         }
         waitForIdle()
@@ -98,11 +98,26 @@ class ViewerImmersiveTest {
     }
 
     @Test
+    fun `a neighbouring or closing viewer does not hold the bars hidden`() = runComposeUiTest {
+        val bars = SystemBarsRegistry()
+        var mayHide by mutableStateOf(true)
+        setContent {
+            HomebaseTheme(darkTheme = false) { viewerBackdrop(false, barsMayHide = mayHide, systemBars = bars) }
+        }
+        waitForIdle()
+        assertTrue(bars.hidden.value)
+
+        mayHide = false
+        waitForIdle()
+        assertFalse(bars.hidden.value)
+    }
+
+    @Test
     fun `swapping one viewer page for another keeps the bars hidden`() = runComposeUiTest {
         val bars = SystemBarsRegistry()
         var page by mutableStateOf(0)
         setContent {
-            HomebaseTheme(darkTheme = false) { key(page) { viewerBackdrop(false, bars) } }
+            HomebaseTheme(darkTheme = false) { key(page) { viewerBackdrop(false, systemBars = bars) } }
         }
         waitForIdle()
         page = 1
