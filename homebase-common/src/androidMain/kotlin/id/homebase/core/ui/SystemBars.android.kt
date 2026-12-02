@@ -12,18 +12,21 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 @Composable
-internal actual fun rememberSystemBarsApplier(): (Boolean) -> Unit {
+internal actual fun rememberSystemBarsApplier(): (() -> Boolean) -> Unit {
     val view = LocalView.current
     return remember(view) {
         { hidden ->
-            val window = (view.parent as? DialogWindowProvider)?.window ?: view.context.findActivity()?.window
-            if (window != null) {
-                val controller = WindowCompat.getInsetsController(window, view)
-                if (hidden) {
-                    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    controller.hide(WindowInsetsCompat.Type.systemBars())
-                } else {
-                    controller.show(WindowInsetsCompat.Type.systemBars())
+            // Posted so a page swap (old releases, new acquires in the same pass) never shows the bars in between.
+            view.post {
+                val window = (view.parent as? DialogWindowProvider)?.window ?: view.context.findActivity()?.window
+                if (window != null) {
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    if (hidden()) {
+                        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        controller.hide(WindowInsetsCompat.Type.systemBars())
+                    } else {
+                        controller.show(WindowInsetsCompat.Type.systemBars())
+                    }
                 }
             }
         }

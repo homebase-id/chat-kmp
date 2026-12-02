@@ -2,6 +2,7 @@ package id.homebase.chat.widget
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
@@ -94,6 +95,19 @@ class ViewerImmersiveTest {
         second = false
         waitForIdle()
         assertFalse(bars.hidden.value)
+    }
+
+    @Test
+    fun `swapping one viewer page for another keeps the bars hidden`() = runComposeUiTest {
+        val bars = SystemBarsRegistry()
+        var page by mutableStateOf(0)
+        setContent {
+            HomebaseTheme(darkTheme = false) { key(page) { viewerBackdrop(false, bars) } }
+        }
+        waitForIdle()
+        page = 1
+        waitForIdle()
+        assertTrue(bars.hidden.value)
     }
 
     @Test

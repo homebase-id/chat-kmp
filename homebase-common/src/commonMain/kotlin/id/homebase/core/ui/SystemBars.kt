@@ -29,7 +29,7 @@ class SystemBarsRegistry {
 val SystemBars = SystemBarsRegistry()
 
 @Composable
-internal expect fun rememberSystemBarsApplier(): (hidden: Boolean) -> Unit
+internal expect fun rememberSystemBarsApplier(): (hidden: () -> Boolean) -> Unit
 
 /**
  * Hides the system bars while [hidden] is true and this composable is in the composition; shows them
@@ -46,11 +46,12 @@ internal expect fun rememberSystemBarsApplier(): (hidden: Boolean) -> Unit
 fun HideSystemBars(hidden: Boolean, registry: SystemBarsRegistry = SystemBars) {
     val apply = rememberSystemBarsApplier()
     DisposableEffect(hidden, registry) {
-        if (hidden) registry.acquire()
-        apply(registry.hidden.value)
+        if (!hidden) return@DisposableEffect onDispose {}
+        registry.acquire()
+        apply { registry.hidden.value }
         onDispose {
-            if (hidden) registry.release()
-            apply(registry.hidden.value)
+            registry.release()
+            apply { registry.hidden.value }
         }
     }
 }

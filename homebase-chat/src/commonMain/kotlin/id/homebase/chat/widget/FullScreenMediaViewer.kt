@@ -94,12 +94,7 @@ import kotlin.uuid.Uuid
 import id.homebase.chat.services.collectContext
 import id.homebase.core.image.mediaSharedKey
 
-/**
- * The viewer's backdrop. While the chrome is hidden (`showUI` false) it animates to black and the
- * system bars are hidden through [HideSystemBars]; showing the chrome again restores the theme
- * surface and the bars, and so does leaving the composition. Android also hides the navigation bar,
- * iOS the status bar and home indicator; desktop and web have no system bars, so only the backdrop changes.
- */
+/** Black and no system bars while the chrome is hidden, the theme surface and bars otherwise (see [HideSystemBars]). */
 @Composable
 internal fun viewerBackdrop(showUI: Boolean, systemBars: SystemBarsRegistry = SystemBars): Color {
     HideSystemBars(hidden = !showUI, registry = systemBars)
@@ -108,7 +103,7 @@ internal fun viewerBackdrop(showUI: Boolean, systemBars: SystemBarsRegistry = Sy
     return animateColorAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "viewerBackdrop").value
 }
 
-/** The bottom bar paints a translucent surface plus padding and the home-indicator inset, so with nothing to show it is an empty light strip. */
+// An empty bar still paints its translucent surface, padding and home-indicator inset: a light strip.
 internal fun hasBottomChrome(caption: String, payloadCount: Int, canShare: Boolean): Boolean =
     caption.isNotBlank() || payloadCount > 1 || canShare
 
@@ -254,6 +249,7 @@ fun FullScreenMediaViewer(
                     message = stringResource(MR.string.chat_image_unavailable),
                     icon = Icons.Default.BrokenImage,
                     onTap = { showUI = !showUI },
+                    contentColor = if (showUI) MaterialTheme.colorScheme.onSurface else Color.White,
                 )
             }
         }
