@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.feed.widget
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -65,43 +66,31 @@ class PostShareTest {
         assertNull(post(isEncrypted = false, author = null).shareAction { shared += it })
     }
 
-    @Test
-    fun theShareButtonShowsOnlyWhenThereIsAnAction() = runComposeUiTest {
-        val action = post(isEncrypted = false).shareAction { shared += it }
-        setContent {
-            MaterialTheme {
-                PostInteracts(
-                    reactionSummary = null,
-                    ownReactions = emptyList(),
-                    commentCount = 0,
-                    reactAccess = ReactAccess.All,
-                    onToggleReaction = {},
-                    onOpenComments = {},
-                    onShowReactors = {},
-                    onShare = action,
-                )
-            }
+    private fun ComposeUiTest.interacts(onShare: (() -> Unit)?) = setContent {
+        MaterialTheme {
+            PostInteracts(
+                reactionSummary = null,
+                ownReactions = emptyList(),
+                commentCount = 0,
+                reactAccess = ReactAccess.All,
+                onToggleReaction = {},
+                onOpenComments = {},
+                onShowReactors = {},
+                onShare = onShare,
+            )
         }
+    }
+
+    @Test
+    fun tappingTheShareButtonSharesThePermalink() = runComposeUiTest {
+        interacts(post(isEncrypted = false).shareAction { shared += it })
         onNodeWithContentDescription("Share").performClick()
         assertEquals(listOf("https://frodo.baggins.demo.rocks/posts/chan-1/the-slug"), shared)
     }
 
     @Test
-    fun noShareButtonWithoutAnAction() = runComposeUiTest {
-        setContent {
-            MaterialTheme {
-                PostInteracts(
-                    reactionSummary = null,
-                    ownReactions = emptyList(),
-                    commentCount = 0,
-                    reactAccess = ReactAccess.All,
-                    onToggleReaction = {},
-                    onOpenComments = {},
-                    onShowReactors = {},
-                    onShare = post(isEncrypted = true).shareAction { shared += it },
-                )
-            }
-        }
+    fun noShareButtonForAnEncryptedPost() = runComposeUiTest {
+        interacts(post(isEncrypted = true).shareAction { shared += it })
         onNodeWithContentDescription("Share").assertDoesNotExist()
     }
 }
