@@ -1,6 +1,36 @@
 package id.homebase.photobase.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.BufferOverflow
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import id.homebase.core.widget.PageArrow
+import id.homebase.core.widget.adaptiveSheetIsWide
+import id.homebase.photobase.info.PhotoInfoPanel
+import id.homebase.photobase.info.PhotoInfoSource
+import id.homebase.resources.media_carousel_next
+import id.homebase.resources.media_carousel_previous
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -31,6 +61,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -319,44 +350,31 @@ fun PhotoGalleryScreen(
     var infoOn by remember { mutableStateOf<PhotoGalleryItem?>(null) }
     val infoEdge = remember { AdaptiveSheetEdge() }
     var motionReplay by remember { mutableIntStateOf(0) }
-    // The sheet goes with its photo, or it opens again over the next one viewed.
-    LaunchedEffect(uiState.openedFileId) { infoOn = null }
+    val wide = adaptiveSheetIsWide()
+    // A sheet goes with its photo, or it opens again over the next one viewed; a docked panel follows the paging.
+    LaunchedEffect(uiState.openedFileId) {
+        infoOn = uiState.openedFileId?.takeIf { wide && infoOn != null }?.let { opened -> loaded.value.itemOf(opened) }
+    }
     val source = viewModel.photoInfo
     // The gallery's newest copy, kept once seen, so the sheet follows a sync of its own edits wherever the photo goes.
     val newest by remember(infoOn?.fileId) {
-        derivedStateOf { infoOn?.let { shown -> loaded.value.values.firstNotNullOfOrNull { day -> day.firstOrNull { it.fileId == shown.fileId } } } }
+        derivedStateOf { infoOn?.let { shown -> loaded.value.itemOf(shown.fileId) } }
     }
     LaunchedEffect(newest) { newest?.let { infoOn = it } }
     val item = infoOn
-    if (item != null && source != null && uiState.openedFileId != null) {
-        val albums by viewModel.albums.collectAsStateWithLifecycle()
-        PhotoInfoSheet(
-            item = item,
-            source = source,
-            albums = remember(albums, item) { albums.orEmpty().filter { it.id in item.tags }.map { it.name } },
-            backedUp = gallery != PhotoGallery.Bin,
-            editable = gallery != PhotoGallery.Bin,
-            onDismiss = { infoOn = null },
-            edge = infoEdge,
-            // A photo takes comments once the server has it: they point at its globalTransitId.
-            comments = item.uniqueId?.takeIf { item.globalTransitId != null && viewModel.canComment && gallery != PhotoGallery.Bin }?.let { photoId ->
-                val draft = remember(photoId) { PhotoCommentDraft() }
-                PhotoInfoComments(
-                    thread = {
-                        PhotoComments(
-                            photoId = photoId,
-                            comments = remember(photoId) { viewModel.commentsOf(photoId) },
-                            photoReactions = remember(photoId) { viewModel.reactionsOf(photoId) },
-                            commentReactionsOf = viewModel::reactionsOf,
-                            draft = draft,
-                            deleting = uiState.deletingComments,
-                            onAction = onAction,
-                        )
-                    },
-                    field = { expandSheet -> PhotoCommentField(photoId, draft, onAction, expandSheet) },
-                )
-            },
-        )
+    if (!wide && item != null && source != null && uiState.openedFileId != null) {
+        GalleryPhotoInfo(item, viewModel, source, gallery, uiState.deletingComments, onAction) { albums, comments ->
+            PhotoInfoSheet(
+                item = item,
+                source = source,
+                albums = albums,
+                backedUp = gallery != PhotoGallery.Bin,
+                editable = gallery != PhotoGallery.Bin,
+                onDismiss = { infoOn = null },
+                edge = infoEdge,
+                comments = comments,
+            )
+        }
     }
     // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
     val fadeSpec = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
@@ -382,6 +400,23 @@ fun PhotoGalleryScreen(
                         onInfo = { item: PhotoGalleryItem -> infoOn = item }.takeIf { source != null },
                         infoEdge = infoEdge,
                         infoShown = { infoOn != null },
+                        wide = wide,
+                        infoPanel = source?.takeIf { wide }?.let { source ->
+                            { shown ->
+                                GalleryPhotoInfo(shown, viewModel, source, gallery, uiState.deletingComments, onAction) { albums, comments ->
+                                    PhotoInfoPanel(
+                                        item = shown,
+                                        source = source,
+                                        albums = albums,
+                                        backedUp = gallery != PhotoGallery.Bin,
+                                        editable = gallery != PhotoGallery.Bin,
+                                        onClose = { infoOn = null },
+                                        comments = comments,
+                                    )
+                                }
+                            }
+                        },
+                        onCloseInfo = { infoOn = null },
                         motionReplay = motionReplay,
                         onReplay = { motionReplay += 1 },
                         onUnreadPage = { memory.returnToSlot = it },
@@ -405,6 +440,41 @@ fun PhotoGalleryScreen(
             if (dropGoing && dropProgress != null) PhotoDropProgressCard({ dropProgress.value }, Modifier.padding(16.dp))
         }
     }
+}
+
+private fun Map<Int, List<PhotoGalleryItem>>.itemOf(fileId: Uuid): PhotoGalleryItem? =
+    values.firstNotNullOfOrNull { day -> day.firstOrNull { it.fileId == fileId } }
+
+/** [item]'s albums, and its comments once the server has it: they point at its globalTransitId. */
+@Composable
+private fun GalleryPhotoInfo(
+    item: PhotoGalleryItem,
+    viewModel: PhotoGalleryViewModel,
+    source: PhotoInfoSource,
+    gallery: PhotoGallery,
+    deletingComments: Set<Uuid>,
+    onAction: (PhotoGalleryUiAction) -> Unit,
+    content: @Composable (albums: List<String>, comments: PhotoInfoComments?) -> Unit,
+) {
+    val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val comments = item.uniqueId?.takeIf { item.globalTransitId != null && viewModel.canComment && gallery != PhotoGallery.Bin }?.let { photoId ->
+        val draft = remember(photoId) { PhotoCommentDraft() }
+        PhotoInfoComments(
+            thread = {
+                PhotoComments(
+                    photoId = photoId,
+                    comments = remember(photoId) { viewModel.commentsOf(photoId) },
+                    photoReactions = remember(photoId) { viewModel.reactionsOf(photoId) },
+                    commentReactionsOf = viewModel::reactionsOf,
+                    draft = draft,
+                    deleting = deletingComments,
+                    onAction = onAction,
+                )
+            },
+            field = { expandSheet -> PhotoCommentField(photoId, draft, onAction, expandSheet) },
+        )
+    }
+    content(remember(albums, item) { albums.orEmpty().filter { it.id in item.tags }.map { it.name } }, comments)
 }
 
 /** Outlives the grid while the viewer covers it. */
@@ -432,6 +502,11 @@ internal fun GalleryViewer(
     onInfo: ((PhotoGalleryItem) -> Unit)?,
     infoEdge: AdaptiveSheetEdge,
     infoShown: () -> Boolean,
+    /** A wide window: arrows at the photo's sides, and Info as [infoPanel] instead of a sheet. */
+    wide: Boolean,
+    /** Info docked at the end, for the photo shown; null on a narrow window or without Info. */
+    infoPanel: (@Composable (PhotoGalleryItem) -> Unit)?,
+    onCloseInfo: () -> Unit,
     motionReplay: Int,
     onReplay: () -> Unit,
     onUnreadPage: (Pair<Int, Int>?) -> Unit,
@@ -445,6 +520,7 @@ internal fun GalleryViewer(
     ScreenBackHandler(onBack = close)
     val showUI = remember { mutableStateOf(true) }
     val keys = remember { FocusRequester() }
+    // Over the viewer and its panel: the panel's comment field keeps the keys while it's typed in.
     val hasKeys = remember { mutableStateOf(false) }
     // A page's focused content can leave (a video becomes its still), which clears focus altogether.
     LaunchedEffect(keys) { snapshotFlow { hasKeys.value }.collect { if (!it) keys.requestFocus() } }
@@ -490,70 +566,142 @@ internal fun GalleryViewer(
     val barInsets = TopAppBarDefaults.windowInsets
     val barsHeight: Density.() -> Float = { barInsets.getTop(this) + if (showUI.value) TopAppBarDefaults.TopAppBarExpandedHeight.toPx() else 0f }
     var zoomed by remember { mutableStateOf(false) }
-    HorizontalPager(
-        state = pagerState,
-        key = { page -> layout.photoAt(page, loaded)?.fileId?.toString() ?: "slot-$page" },
-        beyondViewportPageCount = 1,
-        pageSpacing = 24.dp,
-        // Around the pager, not inside a page: from inside a page the open animation restarts mid-flight and jumps.
-        modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
-            shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
-            sharedTransitionScope,
-            animatedVisibilityScope,
-        ).pagerArrowKeys(pagerState).onFocusChanged { hasKeys.value = it.hasFocus }.focusRequester(keys).focusable()
-            .swipeUpForInfo(
-                aboveSheet.lift,
-                canStart = {
-                    shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
-                },
-                onSwipeUp = {
-                    shown?.let { onInfo?.invoke(it) }
-                    scope.launch { aboveSheet.handOver(settle, infoShown) }
-                },
-            ),
-    ) { page ->
-        val item = layout.photoAt(page, loaded)
-        if (item == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            return@HorizontalPager
+    val panelOpen = infoPanel != null && infoShown()
+    // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
+    ScreenBackHandler(enabled = panelOpen, onBack = onCloseInfo)
+    val toggleInfo = onInfo?.let { open -> { item: PhotoGalleryItem -> if (infoShown()) onCloseInfo() else open(item) } }
+    val pointerMoves = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST) }
+    var arrowsShown by remember { mutableStateOf(false) }
+    val panelHasFocus = remember { mutableStateOf(false) }
+    LaunchedEffect(pointerMoves) {
+        pointerMoves.collectLatest {
+            arrowsShown = true
+            delay(ARROWS_IDLE_MS)
+            arrowsShown = false
         }
-        // And the open photo: when photos change places, the settled page briefly shows another, whose focus would scroll back to it.
-        val settled = page == pagerState.settledPage && item.fileId == openedFileId
-        when (val viewer = remember(item) { item.toViewer() }) {
-            is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
-                // On the page, not the pager: the pager carries the shared bounds the open animation flies from.
-                mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) },
-                data = viewer,
-                onDelete = onMoveToBin,
-                extraActions = { FavoriteAction(item, photoActions, onAction) },
-                menuItems = photoMenu(item, photoActions, onAddToAlbum, onInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
-                onDismiss = close,
-                sharedTransitionScope = null,
-                animatedVisibilityScope = null,
-                showUIState = showUI,
-                // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
-                isFocused = settled && !animatedVisibilityScope.transition.isRunning,
-                motionReplay = if (settled) motionReplay else 0,
-                onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
-            )
-            // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
-            // The open video caches itself as it plays; preloading it too would download it twice.
-            is FullScreenOverlay.VideoPlayerData -> if (settled) {
-                // Not moved above the sheet: like the open flight, a native video view can't follow it.
-                FullScreenVideoPlayer(
-                    data = viewer,
-                    onDismiss = close,
-                    extraActions = { FavoriteAction(item, photoActions, onAction) },
-                    menuItems = photoMenu(item, photoActions, onAddToAlbum, onInfo, onReplay = null),
-                )
-            } else {
-                VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
-                VideoStill(item)
+    }
+    Row(
+        Modifier.fillMaxSize().onFocusChanged { hasKeys.value = it.hasFocus }.onKeyEvent { event ->
+            // Not from the panel: desktop text fields type on a key's typed event, so its key-down still bubbles here.
+            val item = shown?.takeIf { event.isInfoKey() && !panelHasFocus.value } ?: return@onKeyEvent false
+            toggleInfo?.invoke(item)
+            toggleInfo != null
+        },
+    ) {
+        Box(
+            Modifier.weight(1f).fillMaxHeight().testTag(VIEWER_PHOTOS_TAG).pointerInput(wide) {
+                if (!wide) return@pointerInput
+                awaitPointerEventScope {
+                    // A relayout's synthetic move stays put: without this the arrows' own fade would bring them back.
+                    var lastAt: Offset? = null
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val mouse = event.changes.firstOrNull { it.type == PointerType.Mouse } ?: continue
+                        if (mouse.position != lastAt) pointerMoves.tryEmit(Unit)
+                        lastAt = mouse.position
+                        // A click on the photo takes the arrow keys back from the panel's comment field.
+                        if (event.type == PointerEventType.Press && panelHasFocus.value) keys.requestFocus()
+                    }
+                }
+            },
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                key = { page -> layout.photoAt(page, loaded)?.fileId?.toString() ?: "slot-$page" },
+                beyondViewportPageCount = 1,
+                pageSpacing = 24.dp,
+                // Around the pager, not inside a page: from inside a page the open animation restarts mid-flight and jumps.
+                modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
+                    shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
+                    sharedTransitionScope,
+                    animatedVisibilityScope,
+                ).pagerArrowKeys(pagerState).focusRequester(keys).focusable()
+                    .swipeUpForInfo(
+                        aboveSheet.lift,
+                        canStart = {
+                            !wide && shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
+                        },
+                        onSwipeUp = {
+                            shown?.let { onInfo?.invoke(it) }
+                            scope.launch { aboveSheet.handOver(settle, infoShown) }
+                        },
+                    ),
+            ) { page ->
+                val item = layout.photoAt(page, loaded)
+                if (item == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    return@HorizontalPager
+                }
+                // And the open photo: when photos change places, the settled page briefly shows another, whose focus would scroll back to it.
+                val settled = page == pagerState.settledPage && item.fileId == openedFileId
+                when (val viewer = remember(item) { item.toViewer() }) {
+                    is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
+                        // On the page, not the pager: the pager carries the shared bounds the open animation flies from.
+                        mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) },
+                        data = viewer,
+                        onDelete = onMoveToBin,
+                        extraActions = { FavoriteAction(item, photoActions, onAction) },
+                        menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
+                        onDismiss = close,
+                        sharedTransitionScope = null,
+                        animatedVisibilityScope = null,
+                        showUIState = showUI,
+                        // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
+                        isFocused = settled && !animatedVisibilityScope.transition.isRunning,
+                        motionReplay = if (settled) motionReplay else 0,
+                        onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
+                    )
+                    // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
+                    // The open video caches itself as it plays; preloading it too would download it twice.
+                    is FullScreenOverlay.VideoPlayerData -> if (settled) {
+                        // Not moved above the sheet: like the open flight, a native video view can't follow it.
+                        FullScreenVideoPlayer(
+                            data = viewer,
+                            onDismiss = close,
+                            extraActions = { FavoriteAction(item, photoActions, onAction) },
+                            menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay = null),
+                        )
+                    } else {
+                        VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
+                        VideoStill(item)
+                    }
+                    else -> Unit
+                }
             }
-            else -> Unit
+            PageArrows(pagerState, visible = wide && arrowsShown && showUI.value)
+        }
+        if (infoPanel != null) {
+            AnimatedVisibility(panelOpen) {
+                shown?.let { Box(Modifier.width(INFO_PANEL_WIDTH).onFocusChanged { panelHasFocus.value = it.hasFocus }) { infoPanel(it) } }
+            }
         }
     }
 }
+
+/** Not focusable: the arrow keys stay with the pager. */
+@Composable
+private fun PageArrows(pagerState: PagerState, visible: Boolean) {
+    val scope = rememberCoroutineScope()
+    val turn = { step: Int -> scope.launch { pagerState.animateScrollToPage(pagerState.targetPage + step) } }
+    val unfocused = Modifier.focusProperties { canFocus = false }
+    AnimatedVisibility(visible, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
+        Box {
+            if (pagerState.targetPage > 0) {
+                PageArrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(MR.string.media_carousel_previous), unfocused.align(Alignment.CenterStart)) { turn(-1) }
+            }
+            if (pagerState.targetPage < pagerState.pageCount - 1) {
+                PageArrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(MR.string.media_carousel_next), unfocused.align(Alignment.CenterEnd)) { turn(1) }
+            }
+        }
+    }
+}
+
+private fun KeyEvent.isInfoKey() =
+    type == KeyEventType.KeyDown && key == Key.I && !isCtrlPressed && !isMetaPressed && !isAltPressed && !isShiftPressed
+
+private val INFO_PANEL_WIDTH = 360.dp
+private const val ARROWS_IDLE_MS = 2_000L
+internal const val VIEWER_PHOTOS_TAG = "gallery-viewer-photos"
 
 @Composable
 private fun FavoriteAction(item: PhotoGalleryItem, enabled: Boolean?, onAction: (PhotoGalleryUiAction) -> Unit) {
