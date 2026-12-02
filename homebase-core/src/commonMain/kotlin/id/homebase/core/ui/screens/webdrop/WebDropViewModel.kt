@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -45,10 +46,11 @@ class WebDropViewModel(
 
     init {
         addCloseable(webDropPermissionViewModel)
-        // Files shared in from the OS share sheet: the share flow seeded these before
-        // deep-linking here, so land straight in the composer with them picked.
-        webDropShareFlowState.consume()?.let { shared ->
-            _uiState.update { it.copy(composeOpen = true, pickedFiles = shared) }
+        viewModelScope.launch {
+            webDropShareFlowState.pending.filterNotNull().collect { _ ->
+                val shared = webDropShareFlowState.consume() ?: return@collect
+                _uiState.update { it.copy(composeOpen = true, pickedFiles = shared) }
+            }
         }
 
         viewModelScope.launch {

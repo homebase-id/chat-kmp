@@ -1,6 +1,10 @@
 package id.homebase.core.ui.screens.webdrop
 
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 
 /**
  * In-memory hand-off from the platform share sheet into the WebDrop composer.
@@ -15,16 +19,19 @@ import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
  */
 class WebDropShareFlowState {
 
-    private var draft: List<PickedDropFile>? = null
+    private val _pending = MutableStateFlow<List<PickedDropFile>?>(null)
+
+    /** Observed by a WebDrop screen that is already alive when a second share arrives. */
+    val pending: StateFlow<List<PickedDropFile>?> = _pending.asStateFlow()
 
     fun setDraft(files: List<PickedDropFile>) {
-        draft = files.takeIf { it.isNotEmpty() }
+        _pending.value = files.takeIf { it.isNotEmpty() }
     }
 
     /** Returns the seeded files and forgets them. */
-    fun consume(): List<PickedDropFile>? = draft.also { draft = null }
+    fun consume(): List<PickedDropFile>? = _pending.getAndUpdate { null }
 
     fun clear() {
-        draft = null
+        _pending.value = null
     }
 }
