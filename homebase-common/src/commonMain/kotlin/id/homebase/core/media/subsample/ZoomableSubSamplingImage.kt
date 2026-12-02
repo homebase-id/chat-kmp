@@ -20,8 +20,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -270,7 +270,7 @@ fun ZoomableSubSamplingImage(
             },
         )
         // A native view can't follow the Compose fade or the shared-element flight, so it waits for both to end.
-        val settled by rememberFadeSettled({ sharpAlpha.value }, animatedVisibilityScope)
+        val settled by rememberFadeSettled(sharpAlpha, animatedVisibilityScope)
         HdrPhotoOverlay(
             active = showsHdr && imageLoaded && settled,
             encoded = encodedPhoto,
@@ -375,6 +375,14 @@ fun Modifier.fullScreenImageSharedBounds(
     }
 }
 
+@Composable
+internal fun rememberFadeSettled(
+    alpha: State<Float>,
+    animatedVisibilityScope: AnimatedVisibilityScope?,
+): State<Boolean> = remember(alpha, animatedVisibilityScope) {
+    derivedStateOf { alpha.value == 1f && animatedVisibilityScope?.transition?.isRunning != true }
+}
+
 /**
  * Re-applies the user's zoom/pan after the zoomimage library resets the
  * transform on a base-painter size change (e.g. cached thumbnail → full image).
@@ -387,17 +395,6 @@ fun Modifier.fullScreenImageSharedBounds(
  * size: capture it on every stable frame and, when the library resets it on a
  * size change, restore the same visible region at the same relative scale.
  */
-@Composable
-internal fun rememberFadeSettled(
-    alphaProvider: () -> Float,
-    animatedVisibilityScope: AnimatedVisibilityScope?,
-): State<Boolean> {
-    val alpha by rememberUpdatedState(alphaProvider)
-    return remember(animatedVisibilityScope) {
-        derivedStateOf { alpha() == 1f && animatedVisibilityScope?.transition?.isRunning != true }
-    }
-}
-
 @Composable
 private fun PreserveUserZoomAcrossContentSizeChange(zoomable: ZoomableState) {
     LaunchedEffect(zoomable) {
