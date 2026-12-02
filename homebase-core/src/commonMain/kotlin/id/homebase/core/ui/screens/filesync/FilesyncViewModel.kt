@@ -11,7 +11,6 @@ import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
-import id.homebase.core.filesync.FilesyncPreferences
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
@@ -59,7 +58,6 @@ class FilesyncViewModel(
     sharingSetup: FilesyncSharingSetup,
     shareMessages: FilesyncShareMessages,
     peerSends: FilesyncPeerSends,
-    preferences: FilesyncPreferences,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -115,9 +113,6 @@ class FilesyncViewModel(
 
     init {
         addCloseable(extendPermissionViewModel)
-        viewModelScope.launch {
-            preferences.syncSharedOffered.collect { on -> _uiState.update { it.copy(sharing = it.sharing.copy(syncOffered = on)) } }
-        }
         sharing.start()
         viewModelScope.launch {
             snapshotFlow { search.text.toString() }.collect { text -> arrange { it.copy(query = text) } }

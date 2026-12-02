@@ -1283,8 +1283,6 @@
     <string name="settings_feed_desc">Opslag fra dem, du følger</string>
     <string name="settings_native_feed">Indbygget feed (eksperimentel)</string>
     <string name="settings_filesync_icon_desc">Vis Drive i navigationslinjen</string>
-    <string name="filesync_settings_sync_shared">Synkronisér delte filer til computere</string>
-    <string name="filesync_settings_sync_shared_desc">Vis "Synkroniser til mine computere" for hver person under Delt med mig.</string>
     <string name="contactbook_tab_calls">Opkald</string>
     <string name="calls_empty_find_contact">Find en at ringe til</string>
     <string name="calls_new_call">Nyt opkald</string>

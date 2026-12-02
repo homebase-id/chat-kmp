@@ -3370,8 +3370,6 @@
     <string name="filesync_sign_in_again_title">Sign in again to open your files</string>
     <string name="filesync_sign_in_again_body">Drive is now private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
     <string name="settings_filesync_icon_desc">Show Drive in the navigation bar</string>
-    <string name="filesync_settings_sync_shared">Sync shared files to computers</string>
-    <string name="filesync_settings_sync_shared_desc">Show "Sync to my computers" for each person in Shared with me.</string>
     <string name="vault_save_to">Save to Vault</string>
     <string name="vault_saved">Saved to Vault</string>
     <string name="vault_save_failed">Couldn't save to Vault</string>
