@@ -1,5 +1,6 @@
 package id.homebase.api.sync.database
 
+import app.cash.sqldelight.db.QueryResult
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -12,6 +13,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -23,7 +25,7 @@ class PhotoDaysWrapperTest {
 
     private fun runDbTest(body: suspend TestScope.(DatabaseManager) -> Unit) = runTest {
         val dbDispatcher = StandardTestDispatcher(testScheduler)
-        val db = DatabaseManager({ createInMemoryDatabase() }, dispatcher = dbDispatcher, readDispatcher = dbDispatcher)
+        val db = DatabaseManager({ SqlCapture(createInMemoryDatabase()) }, dispatcher = dbDispatcher, readDispatcher = dbDispatcher)
         try {
             body(db)
         } finally {
@@ -173,6 +175,57 @@ class PhotoDaysWrapperTest {
         assertEquals(listOf(binned), bin)
     }
 
+    @Test
+    fun recentlyAddedHoldsTheLibrarysPhotosCreatedFromTheCutoffOnTheDaysTheyWereTaken() = runDbTest { db ->
+        val since = local(2024, 3, 10, 9, 0)
+        val morning = local(2024, 3, 9, 8, 0)
+        val evening = local(2024, 3, 9, 20, 0)
+        val older = local(2019, 6, 1, 12, 0)
+        db.add(morning, created = since)
+        db.add(evening, created = since + 60_000)
+        db.add(older, created = since + 120_000)
+        db.add(morning + 60_000, created = since - 1)
+        db.add(evening + 60_000, created = since + 1, archivalStatus = ARCHIVED)
+        db.add(evening + 60_000, created = since + 1, archivalStatus = BIN)
+        db.add(evening + 60_000, created = since + 1, state = "deleted")
+        db.add(evening + 60_000, created = since + 1, drive = Uuid.random())
+        val day = morning.localDay()
+        val added = PhotoFilter.AddedSince(since, LIBRARY)
+
+        assertEquals(listOf(DayCount(day, 2), DayCount(older.localDay(), 1)), db.photoDays.dayCounts(identity, photos, added), "from the cutoff on, and only the library's")
+        assertEquals(2, db.photoDays.photosOn(identity, photos, added, day))
+        assertEquals(listOf(evening, morning), db.photoDays.headersOnDays(identity, photos, added, day, day).map {
+            OdinSystemSerializer.deserialize<HomebaseFile>(it.jsonHeader).fileMetadata.appData.userDate
+        }, "newest taken first")
+        assertEquals(listOf(DayCount(day, 1)), db.photoDays.dayCounts(identity, photos, PhotoFilter.AddedSince(since + 60_000, LIBRARY)).filter { it.day == day })
+    }
+
+    // Counting reads only the photos created since the cutoff; a day or a page reads the shelf index's days, as the
+    // library's do (PHOTOS_OPTIMIZE.md).
+    @Test
+    fun recentlyAddedCountsFromTheCreatedIndexAndReadsDaysFromTheShelfIndex() = runDbTest { db ->
+        db.add(local(2024, 3, 9, 12, 0), created = 1)
+        val added = PhotoFilter.AddedSince(0, LIBRARY)
+        val capture = db.driver as SqlCapture
+        fun plan(): String = capture.executeQuery(null, "EXPLAIN QUERY PLAN ${capture.lastQuery}", { cursor ->
+            val lines = mutableListOf<String>()
+            while (cursor.next().value) lines += cursor.getString(3).orEmpty()
+            QueryResult.Value(lines.joinToString(" | "))
+        }, 0).value
+
+        db.photoDays.dayCounts(identity, photos, added)
+        val counts = plan()
+        db.photoDays.photosOn(identity, photos, added, 0)
+        val oneDay = plan()
+        db.photoDays.headersOnDays(identity, photos, added, 0, 1)
+        val page = plan()
+
+        assertEquals("SEARCH DriveMainIndex USING INDEX Idx0DriveMainIndex (identityId=? AND driveId=? AND fileSystemType=? AND created>?) | USE TEMP B-TREE FOR GROUP BY", counts)
+        val shelfDays = "SEARCH DriveMainIndex USING INDEX IdxPhotoShelf (identityId=? AND driveId=? AND archivalStatus=? AND fileState=? AND userDate>? AND userDate<?)"
+        assertEquals(shelfDays, oneDay)
+        assertTrue(page.startsWith(shelfDays), page)
+    }
+
     private fun local(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
         LocalDateTime(year, month, day, hour, minute).toInstant(zone).toEpochMilliseconds()
 
@@ -180,6 +233,7 @@ class PhotoDaysWrapperTest {
 
     private suspend fun DatabaseManager.add(
         userDate: Long,
+        created: Long = userDate,
         state: String = "active",
         fileType: Long = PHOTO_TYPE,
         drive: Uuid = photos,
@@ -187,7 +241,7 @@ class PhotoDaysWrapperTest {
         localTags: List<Uuid> = emptyList(),
     ): Uuid {
         val processor = MainIndexMetaHelpers.HomebaseFileProcessor(this)
-        val file = file(drive, userDate, state, fileType, archivalStatus, localTags)
+        val file = file(drive, userDate, created, state, fileType, archivalStatus, localTags)
         // As the sync writes a file: with its local tags.
         if (localTags.isEmpty()) {
             MainIndexMetaHelpers.upsertDriveMainIndex(this, processor.convertFileHeaderToDriveMainIndexRecord(identity, drive, file))
@@ -197,13 +251,13 @@ class PhotoDaysWrapperTest {
         return file.fileId
     }
 
-    private fun file(drive: Uuid, userDate: Long, state: String, fileType: Long, archivalStatus: Long, localTags: List<Uuid>): HomebaseFile = OdinSystemSerializer.deserialize(
+    private fun file(drive: Uuid, userDate: Long, created: Long, state: String, fileType: Long, archivalStatus: Long, localTags: List<Uuid>): HomebaseFile = OdinSystemSerializer.deserialize(
         """{
             "fileId": "${Uuid.random()}", "driveId": "$drive", "fileState": "$state", "fileSystemType": "standard",
             "serverFileIsEncrypted": false,
             "keyHeader": {"iv": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], "aesKey": {"bytes": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}},
             "fileMetadata": {
-                "globalTransitId": "${Uuid.random()}", "created": $userDate, "updated": $userDate,
+                "globalTransitId": "${Uuid.random()}", "created": $created, "updated": $created,
                 "transitCreated": 0, "transitUpdated": 0, "isEncrypted": false,
                 "senderOdinId": "test.sender", "originalAuthor": "test.sender",
                 "appData": {"uniqueId": "${Uuid.random()}", "tags": null, "fileType": $fileType, "dataType": 0, "groupId": null,

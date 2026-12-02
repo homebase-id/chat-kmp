@@ -81,7 +81,8 @@ internal class SqlCapture(private val driver: SqlDriver) : SqlDriver by driver {
         parameters: Int,
         binders: (SqlPreparedStatement.() -> Unit)?,
     ): QueryResult<R> {
-        if (identifier != null) lastQuery = sql
+        // A query with a nullable parameter has no identifier: its SQL changes with the value.
+        if (!sql.startsWith("EXPLAIN")) lastQuery = sql
         return driver.executeQuery(identifier, sql, mapper, parameters, binders)
     }
 }

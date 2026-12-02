@@ -161,7 +161,7 @@ class PhotoGalleryViewModel(
     private val comments: PhotoCommentsService? = null,
     private val actions: PhotoActionService? = null,
 ) : ViewModel() {
-    private val shelf = (gallery as? PhotoGallery.OnShelf)?.shelf
+    private val shelf = gallery.shelf
     private val album = gallery as? PhotoGallery.Album
 
     /** Every album, to add photos to one; null until read. */

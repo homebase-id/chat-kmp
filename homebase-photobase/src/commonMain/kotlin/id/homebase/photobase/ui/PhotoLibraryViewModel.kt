@@ -31,14 +31,19 @@ class PhotoLibraryViewModel(
     // Main only: what each gallery last counted, shown again at once when the screen comes back.
     private val held = mutableMapOf<PhotoGallery, Int>()
 
-    /** Null while a gallery's photos are being counted, or the count failed, and none was held before. */
+    /**
+     * Null while a gallery's photos are being counted, or the count failed, and none was held before. Recently added is
+     * left out until it has photos.
+     */
     val counts: StateFlow<Map<PhotoGallery, Int?>> = combine(
         // Something first, or combine waits for the slowest gallery before showing any count.
         galleries.map { (gallery, days) ->
             days.map<LibraryDays, Int?> { it.photos.also { photos -> held[gallery] = photos } }.onStart { emit(held[gallery]) }
         },
-    ) { counted -> galleries.map { it.first }.zip(counted).toMap() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), galleries.associate { it.first to null })
+    ) { counted -> galleries.map { it.first }.zip(counted).toMap().shown() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), galleries.associate { it.first to null }.shown())
+
+    private fun Map<PhotoGallery, Int?>.shown() = filter { (gallery, count) -> gallery != PhotoGallery.RecentlyAdded || (count ?: 0) > 0 }
 
     /** Null until read. */
     val albums: StateFlow<List<PhotoAlbum>?> = albumSource?.albums ?: MutableStateFlow(null)

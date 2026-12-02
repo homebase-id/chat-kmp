@@ -75,14 +75,15 @@ internal fun SelectionToolbar(
         val heart: @Composable () -> Unit = { FavoriteButton(allFavorite, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(!allFavorite)) } }
         val toAlbum: @Composable () -> Unit = { AlbumButton(enabled, onAddToAlbum) }
         val toBin: @Composable () -> Unit = { ToolbarAction(Icons.Outlined.Delete, MR.string.photobase_bin_move, enabled) { onConfirm(PhotoGalleryUiAction.MoveSelected(PhotoShelf.Bin)) } }
+        val library: @Composable () -> Unit = {
+            heart()
+            toAlbum()
+            ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
+            toBin()
+        }
         when (gallery) {
             is PhotoGallery.OnShelf -> when (gallery.shelf) {
-                PhotoShelf.Library -> {
-                    heart()
-                    toAlbum()
-                    ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
-                    toBin()
-                }
+                PhotoShelf.Library -> library()
                 PhotoShelf.Archive -> {
                     heart()
                     toAlbum()
@@ -98,6 +99,7 @@ internal fun SelectionToolbar(
                 ToolbarAction(Icons.Outlined.HeartBroken, MR.string.photobase_favorites_remove, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(false)) }
                 toAlbum()
             }
+            PhotoGallery.RecentlyAdded -> library()
             is PhotoGallery.Album -> {
                 heart()
                 toAlbum()

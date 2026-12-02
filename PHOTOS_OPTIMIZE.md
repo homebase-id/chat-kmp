@@ -205,6 +205,29 @@ Not tried:
   so it needs triggers and a backfill. Totals can drift, and only a recount repairs them. An index-only scan of
   40,000 entries is a few milliseconds.
 
+### 2026-12-02, Recently added (PhotoAddedSinceBench, JVM, in-memory SQLite 3.51.2), synthetic 40K photos
+
+Recently added is the library's photos with `created` (when the file reached the Homebase) in the past day, by the
+same days as the library. `PhotoDaysWrapperTest` pins the plans on JVM and iOS: counting searches
+`Idx0DriveMainIndex (identityId, driveId, fileSystemType, created>?)`; a day or a page searches `IdxPhotoShelf` on the
+userDate range, with `+created` as a filter. No new index. 2,700-character headers; medians of 15; `DB_BENCH=1`.
+
+| Query | 500 added | 10,000 added |
+|---|---|---|
+| Library day counts (for scale) | 16.6 ms | 15.5 ms |
+| Day counts, shipped (Idx0's created range) | 0.48 ms | 10.8 ms |
+| Day counts through IdxPhotoShelf | 24.2 ms | 42.5 ms |
+| Today's count, shipped (IdxPhotoShelf's days) | 0.18 ms | 1.9 ms |
+| Today's headers, shipped | 0.32 ms | 6.1 ms |
+| Today's headers, same raw SQL, IdxPhotoShelf / Idx0 | 0.47 / 0.53 ms | 11.4 / 14.5 ms |
+
+- **Counting by `created`:** the shelf index has no `created`, so it reads every library row; Idx0 reads only the
+  photos added. SQLite picks Idx0 without a hint.
+- **A day or a page by the shelf index:** without the `+`, SQLite picked Idx0 for these too, which reads every photo
+  added for each page: cost grows with the gallery (a 20,000-photo first backup). By the shelf index a page costs what
+  the library's page of the same days costs. On a phone, where a row read is about 20 µs, the gap should be wider than
+  on the JVM (not measured on a phone).
+
 ### Tried for albums, and why not
 
 | Idea | Result |
