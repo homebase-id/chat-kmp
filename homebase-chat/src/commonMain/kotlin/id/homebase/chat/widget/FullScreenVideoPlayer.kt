@@ -62,6 +62,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -87,6 +88,7 @@ import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 import id.homebase.core.util.formatTimestamp
 import id.homebase.resources.MR
 import id.homebase.resources.cd_pause_video
+import id.homebase.resources.cd_toggle_video_controls
 import id.homebase.resources.chat_message_forward
 import id.homebase.resources.chat_message_play_video
 import id.homebase.resources.chat_message_video_thumbnail
@@ -210,10 +212,11 @@ internal fun VideoViewerLayout(
                     BottomBar(caption, onShare, onForward, controls = null)
                 }
             } else {
+                val toggleLabel = stringResource(MR.string.cd_toggle_video_controls)
                 video(
-                    Modifier.fillMaxSize().pointerInput(Unit) {
-                        detectTapGestures(onTap = { toggleUI() })
-                    },
+                    Modifier.fillMaxSize()
+                        .semantics { onClick(label = toggleLabel) { toggleUI(); true } }
+                        .pointerInput(Unit) { detectTapGestures(onTap = { toggleUI() }) },
                 )
                 AnimatedVisibility(
                     visible = showUI,
@@ -347,7 +350,10 @@ private fun VideoContent(
     val clipDuration = localCtx?.durationMs ?: 0L
     val trimmed = localCtx != null && (localCtx.trimStartMs != null || localCtx.trimEndMs != null) && clipDuration > 0L
     when {
-        localPath == null -> VideoPlayerSurface(data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback)
+        localPath == null -> VideoPlayerSurface(
+            data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
+            onError = { onDownloadProgress(1f) },
+        )
         trimmed && playback != null -> TrimmedClip(
             filePath = localPath,
             clipStartMs = localCtx.trimStartMs ?: 0L,
