@@ -86,7 +86,7 @@ private val TAGGED_SHELVES = listOf(PhotoShelf.Library, PhotoShelf.Archive)
 internal val TAGGED_STATUSES = TAGGED_SHELVES.map { it.status.value.toLong() }
 private const val ALBUM_KEY = "album-"
 
-// Whole minutes, so a count and the reads after it agree on the photos; the day index counts again once it moves.
+// Whole minutes, so a count and the reads after it agree on the photos; a watched day index counts again once it moves.
 internal fun recentlyAddedSince(nowMs: Long = Clock.System.now().toEpochMilliseconds()): Long =
     nowMs - nowMs.mod(1.minutes.inWholeMilliseconds) - 1.days.inWholeMilliseconds
 

@@ -13,12 +13,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTimedValue
 
@@ -40,11 +44,13 @@ class PhotoDayIndex(
     private val dayCounts: suspend () -> List<DayCount>,
     private val dayOf: suspend (userDate: Long) -> Int?,
     private val photosOn: suspend (day: Int) -> Int,
-    // The identity and time zone the days were counted for: either changing means counting again.
+    // The identity, time zone and photos the days were counted for: any changing means counting again.
     private val countedFor: suspend () -> String,
     changes: Flow<PhotoChange>,
     scope: CoroutineScope,
     private val recountGap: Duration = 2.seconds,
+    // For photos that leave with time alone: how often a watched index checks whether countedFor moved.
+    recheckEvery: Duration? = null,
 ) {
     private val mutex = Mutex()
     private val current = MutableStateFlow<LibraryDays?>(null)
@@ -72,6 +78,14 @@ class PhotoDayIndex(
                 mutex.withLock { recountArrived() }
                 // A backup brings a photo every second or so, often to one busy day that takes tens of ms to count.
                 delay(recountGap)
+            }
+        }
+        if (recheckEvery != null) scope.launch {
+            current.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { watched ->
+                while (watched) {
+                    delay(recheckEvery)
+                    mutex.withLock { orCountAgainLater { if (builtFor != null && builtFor != countedFor()) rebuild() } }
+                }
             }
         }
     }
@@ -209,6 +223,7 @@ fun photoDayIndex(store: PhotoGalleryStore, changes: Flow<PhotoChange>, scope: C
     countedFor = store::daysCountedFor,
     changes = changes.heardBy(store.gallery),
     scope = scope,
+    recheckEvery = 1.minutes.takeIf { store.gallery == PhotoGallery.RecentlyAdded },
 )
 
 private fun HomebaseFile.timedByHand(): Boolean {

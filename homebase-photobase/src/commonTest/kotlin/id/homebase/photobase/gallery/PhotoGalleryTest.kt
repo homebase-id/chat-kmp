@@ -13,6 +13,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
@@ -53,7 +54,9 @@ class PhotoGalleryTest {
         val since = recentlyAddedSince(now)
         assertEquals(minuteStart - 1.days.inWholeMilliseconds, since)
         assertEquals(since, recentlyAddedSince(now - 59_999), "the same all minute")
-        assertEquals(PhotoFilter.AddedSince(recentlyAddedSince(), 0), PhotoGallery.RecentlyAdded.filter)
+        val filter = assertIs<PhotoFilter.AddedSince>(PhotoGallery.RecentlyAdded.filter)
+        assertEquals(0, filter.archivalStatus)
+        assertTrue(recentlyAddedSince() - filter.sinceMs in 0..60_000, "the cutoff of now, give or take a minute ticking over")
     }
 
     @Test

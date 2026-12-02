@@ -14,6 +14,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 class PhotoDayIndexTest {
@@ -29,7 +30,7 @@ class PhotoDayIndexTest {
         var countedFor = "frodo UTC"
         var signedOut = false
 
-        fun index(scope: TestScope, changes: MutableSharedFlow<PhotoChange>) = PhotoDayIndex(
+        fun index(scope: TestScope, changes: MutableSharedFlow<PhotoChange>, recheckEvery: Duration? = null) = PhotoDayIndex(
             dayCounts = { check(!failRebuild) { "database closed" }; builds++; days.entries.sortedByDescending { it.key }.map { DayCount(it.key, it.value) } },
             dayOf = { userDate ->
                 check(!failDayOf) { "database closed" }
@@ -42,6 +43,7 @@ class PhotoDayIndexTest {
             countedFor = { check(!signedOut) { "no active credentials" }; countedFor },
             changes = changes,
             scope = scope.backgroundScope,
+            recheckEvery = recheckEvery,
         )
     }
 
@@ -134,6 +136,28 @@ class PhotoDayIndexTest {
         runCurrent()
         assertEquals(2, library.builds)
         watching.cancel()
+    }
+
+    @Test
+    fun aWatchedIndexWhosePhotosLeaveWithTimeCountsAgainOnceItsKeyMovesAndOnlyWhileWatched() = runTest {
+        val library = Library()
+        val index = library.index(this, MutableSharedFlow(), recheckEvery = 60.seconds)
+        val watching = launch { index.days.collect { } }
+        runCurrent()
+
+        advanceTimeBy(61.seconds)
+        assertEquals(1, library.builds, "nothing moved")
+        library.countedFor = "frodo UTC since 1"
+        library.days.remove(18)
+        advanceTimeBy(60.seconds)
+        assertEquals(2, library.builds)
+        assertContentEquals(intArrayOf(20, 15), index.days.first().days)
+
+        watching.cancel()
+        runCurrent()
+        library.countedFor = "frodo UTC since 2"
+        advanceTimeBy(180.seconds)
+        assertEquals(2, library.builds, "not while nobody looks")
     }
 
     @Test
