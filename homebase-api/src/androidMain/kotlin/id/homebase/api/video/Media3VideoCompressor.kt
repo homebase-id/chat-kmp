@@ -92,6 +92,7 @@ internal object Media3VideoCompressor {
                 )
             }
         }.build()
+        val videoBitrate = targets.encoderVideoBitrate(source.width, source.height, sourceVideoBitrateBps)
         val scale = if (computeOutputDims(source.width, source.height, targets.shortEdgePx) != null) {
             listOf(Presentation.createForShortSide(targets.shortEdgePx).copyWithUnsetSideRoundedTo(2))
         } else {
@@ -105,7 +106,7 @@ internal object Media3VideoCompressor {
 
         val started = System.currentTimeMillis()
         try {
-            export(composition, output, targets, source, sourceVideoBitrateBps, keepMetadata, onProgress)
+            export(composition, output, targets, source, videoBitrate, keepMetadata, onProgress)
         } catch (e: CancellationException) {
             output.delete()
             throw e
@@ -116,7 +117,8 @@ internal object Media3VideoCompressor {
         }
         Logger.i(tag = TAG) {
             "compress: ${System.currentTimeMillis() - started}ms ${source.width}x${source.height} " +
-                "out=${output.length()}B trimMs=${trim?.let { it.second - it.first } ?: 0} quality=$quality"
+                "out=${output.length()}B trimMs=${trim?.let { it.second - it.first } ?: 0} quality=$quality " +
+                "bitrate=$videoBitrate (source $sourceVideoBitrateBps)"
         }
         return output.absolutePath
     }
@@ -126,13 +128,13 @@ internal object Media3VideoCompressor {
         output: File,
         targets: QualityTargets,
         source: Source,
-        sourceVideoBitrateBps: Int?,
+        videoBitrate: Int,
         keepMetadata: Boolean,
         onProgress: VideoProgressListener?,
     ) = withContext(transformerThread) {
         val context = fileOps.context
         val encoders = DefaultEncoderFactory.Builder(context)
-            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targets.encoderVideoBitrate(source.width, source.height, sourceVideoBitrateBps)).build())
+            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(videoBitrate).build())
             .apply {
                 // With no audio settings asked for, Transformer copies AAC as it is.
                 if (!source.copyableAudio) setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(targets.audioBitrateBps).build())
