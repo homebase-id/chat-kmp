@@ -3,7 +3,6 @@ package id.homebase.api.video
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.useContents
 import platform.AVFoundation.AVAsset
 import platform.AVFoundation.AVAssetTrack
@@ -16,7 +15,6 @@ import platform.AVFoundation.AVVideoColorPrimaries_ITU_R_709_2
 import platform.AVFoundation.AVVideoTransferFunction_ITU_R_709_2
 import platform.AVFoundation.AVVideoYCbCrMatrix_ITU_R_709_2
 import platform.AVFoundation.duration
-import platform.AVFoundation.formatDescriptions
 import platform.AVFoundation.naturalSize
 import platform.AVFoundation.nominalFrameRate
 import platform.AVFoundation.preferredTransform
@@ -32,11 +30,9 @@ import platform.CoreGraphics.CGRectApplyAffineTransform
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
 import platform.Foundation.CFBridgingRelease
-import platform.Foundation.CFBridgingRetain
 import platform.CoreFoundation.CFRelease
 import platform.CoreFoundation.CFRetain
 import platform.CoreMedia.CMFormatDescriptionGetExtension
-import platform.CoreMedia.CMFormatDescriptionRef
 import platform.CoreMedia.CMTime
 import platform.CoreMedia.kCMFormatDescriptionExtension_PixelAspectRatio
 import platform.CoreMedia.CMTimeMake
@@ -62,8 +58,7 @@ private fun CMTime.ms() = value * 1000 / timescale
 /** Horizontal stretch from stored to shown pixels: the `pasp` pixel aspect ratio, which naturalSize leaves out. */
 @OptIn(ExperimentalForeignApi::class)
 private fun AVAssetTrack.pixelAspect(): Double {
-    val description = formatDescriptions.firstOrNull() ?: return 1.0
-    val format: CMFormatDescriptionRef = CFBridgingRetain(description)?.reinterpret() ?: return 1.0
+    val format = retainedFormat() ?: return 1.0
     val spacing = try {
         CMFormatDescriptionGetExtension(format, kCMFormatDescriptionExtension_PixelAspectRatio)?.let { CFBridgingRelease(CFRetain(it)) } as? Map<*, *>
     } finally {
