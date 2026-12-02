@@ -265,6 +265,22 @@ class SwipeUpForInfoTest {
     }
 
     @Test
+    fun aSteepSwipeUpWhoseFirstMoveIsASlopSidewaysOpensInfo() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            // The pager would take this move for its sideways part alone.
+            moveBy(Offset(-20.dp.toPx(), -36.dp.toPx()), delayMillis = 16)
+            repeat(6) { moveBy(Offset(-4.dp.toPx(), -25.dp.toPx()), delayMillis = 16) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(1, viewer.opened())
+        assertEquals(0, viewer.pager.settledPage)
+        assertEquals(0f, viewer.pager.currentPageOffsetFraction)
+    }
+
+    @Test
     fun aClearlySidewaysFlickIsThePagersFromTheStart() = runComposeUiTest {
         val viewer = showPager()
         onNodeWithTag("viewer").performTouchInput {

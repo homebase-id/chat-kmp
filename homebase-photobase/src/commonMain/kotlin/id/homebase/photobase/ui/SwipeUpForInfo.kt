@@ -74,10 +74,13 @@ internal fun Modifier.swipeUpForInfo(
                     }
                     if (!change.pressed || change.isConsumed) return@awaitEachGesture
                     velocity.addPointerInputChange(change)
-                    // Content that drags from its first move, like a seek bar, keeps the drag.
-                    awaitPointerEvent(PointerEventPass.Final)
-                    if (change.isConsumed) return@awaitEachGesture
                     moved = change.position - down.position
+                    // The pager takes a move whose sideways part alone is a slop, in this event's Main pass: decide before it.
+                    if (abs(moved.x) < viewConfiguration.touchSlop) {
+                        // Content that drags from its first move, like a seek bar, keeps the drag.
+                        awaitPointerEvent(PointerEventPass.Final)
+                        if (change.isConsumed) return@awaitEachGesture
+                    }
                     if (moved.getDistance() > viewConfiguration.touchSlop) {
                         if (-moved.y <= abs(moved.x) * CLEARLY_SIDEWAYS) return@awaitEachGesture
                         change.consume()
