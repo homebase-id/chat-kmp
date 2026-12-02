@@ -17,7 +17,7 @@ class VaultShareFlowState {
     val pending: StateFlow<VaultShareDraft?> = _pending.asStateFlow()
 
     fun setDraft(draft: VaultShareDraft) {
-        _pending.value = draft.takeIf { it.images.isNotEmpty() || it.documents.isNotEmpty() }
+        _pending.value = draft
     }
 
     fun consume(): VaultShareDraft? = _pending.getAndUpdate { null }
