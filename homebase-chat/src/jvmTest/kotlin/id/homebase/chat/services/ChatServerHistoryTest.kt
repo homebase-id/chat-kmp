@@ -30,6 +30,7 @@ import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -284,8 +285,9 @@ class ChatServerHistoryTest {
         val bodyReadProbe = createClientPlugin("BodyReadProbe") {
             transformResponseBody { _, _, _ -> bodyReadOn += Thread.currentThread().name; null }
         }
+        val body = responseBody(listOf(serverFileJson(conversationId, 1_600_000_000_000L)), hasMoreRows = true)
         val engine = MockEngine {
-            respond(responseBody(listOf(serverFileJson(conversationId, 1_600_000_000_000L)), hasMoreRows = true), HttpStatusCode.OK)
+            respond(OdinSystemSerializer.serialize(CryptoHelper.encryptData(body, sharedSecret)), HttpStatusCode.OK, headersOf("X-SSE", "1"))
         }
         val provider = DriveQueryProvider(HttpClient(engine) { install(bodyReadProbe) }, credentialsManager)
         val history = ChatServerHistory(credentialsManager, dbm, provider)
@@ -297,7 +299,7 @@ class ChatServerHistoryTest {
             }
         }
 
-        assertEquals("fake-main", bodyReadOn[0], "the probe sees the thread that decodes the response")
-        assertNotEquals("fake-main", bodyReadOn[1], "the chat screen calls this on Main: decrypt and decode must not run there")
+        assertEquals("fake-main", bodyReadOn[0], "the probe sees the thread that reads, then decrypts and decodes, the response")
+        assertNotEquals("fake-main", bodyReadOn[1], "the chat screen calls this on Main: the page must be read, decrypted and decoded elsewhere")
     }
 }

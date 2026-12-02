@@ -91,8 +91,8 @@ class ChatServerHistory(
         OlderPage(upsertedCount = upserted, serverHasMore = response.hasMoreRows)
     }
 
-    fun reset() {
-        completedConversations.clear()
+    suspend fun reset() {
+        mutex.withLock { completedConversations.clear() }
     }
 
     companion object {
