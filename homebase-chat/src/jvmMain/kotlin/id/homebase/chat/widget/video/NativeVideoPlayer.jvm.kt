@@ -145,6 +145,7 @@ internal fun NativeAvPlayer(
     val ended = remember(videoPath) { AtomicBoolean(false) }
     var firstFrame by remember(videoPath) { mutableStateOf(false) }
     var isPlaying by remember(videoPath) { mutableStateOf(true) }
+    var playbackWanted by remember(videoPath) { mutableStateOf(true) }
     var position by remember(videoPath) { mutableFloatStateOf(0f) }
     var duration by remember(videoPath) { mutableFloatStateOf(0f) }
     var isSeeking by remember(videoPath) { mutableStateOf(false) }
@@ -159,10 +160,15 @@ internal fun NativeAvPlayer(
         state.volume = if (mutedState.value) 0f else 1f
     }
 
-    suspend fun seekMs(ms: Long, thenPause: Boolean) {
+    fun seekNow(ms: Long): Boolean {
         val d = state.duration
-        if (d <= 0.0) return
+        if (d <= 0.0) return false
         state.seekTo((ms / 1000.0 / d * 1000.0).toFloat().coerceIn(0f, 1000f))
+        return true
+    }
+
+    suspend fun seekMs(ms: Long, thenPause: Boolean) {
+        if (!seekNow(ms)) return
         if (thenPause) {
             // 0.10.0 does not repaint after a paused seek; a brief muted play pulls the new frame in.
             state.volume = 0f
@@ -208,6 +214,7 @@ internal fun NativeAvPlayer(
                         state.play()
                     } else {
                         isPlaying = false
+                        playbackWanted = false
                         onEndedState.value()
                     }
                 }
@@ -217,7 +224,8 @@ internal fun NativeAvPlayer(
                 }
                 if (!ended.get()) isPlaying = state.isPlaying
                 onPosition.value?.invoke(tMs)
-                playback?.publish(position.toLong(), duration.toLong(), isPlaying, isBuffering = false)
+                // The player reads as playing during a paused seek's muted frame pull; the driver's intent doesn't.
+                playback?.publish(position.toLong(), duration.toLong(), playbackWanted, isBuffering = false)
             }
             delay(33)
         }
@@ -250,20 +258,22 @@ internal fun NativeAvPlayer(
             val driver = object : VideoPlaybackDriver {
                 // A paused seek's frame-pulling pause must not land after a play() that follows it.
                 var seekJob: Job? = null
-                // Ours, not the poll's isPlaying: a seek's brief muted play would read as playing.
-                var wanted = isPlaying
+                var pendingSeekMs: Long? = null
 
                 override fun play() {
+                    if (seekJob?.isActive == true) {
+                        seekJob?.cancel()
+                        pendingSeekMs?.let(::seekNow)
+                    }
                     // A cancelled seek leaves the volume at 0.
-                    seekJob?.cancel()
                     applyVolume()
-                    wanted = true
+                    playbackWanted = true
                     if (duration > 0f && position >= duration - 250f) state.restart() else state.play()
                     isPlaying = true
                 }
 
                 override fun pause() {
-                    wanted = false
+                    playbackWanted = false
                     state.pause()
                     isPlaying = false
                 }
@@ -271,7 +281,8 @@ internal fun NativeAvPlayer(
                 override fun seekTo(positionMs: Long) {
                     position = positionMs.toFloat()
                     seekJob?.cancel()
-                    val paused = !wanted
+                    pendingSeekMs = positionMs
+                    val paused = !playbackWanted
                     seekJob = scope.launch { seekMs(positionMs, thenPause = paused) }
                 }
             }

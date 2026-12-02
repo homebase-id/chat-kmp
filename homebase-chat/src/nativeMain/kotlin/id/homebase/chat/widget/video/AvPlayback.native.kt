@@ -48,14 +48,15 @@ internal fun BindAvPlayback(player: AVPlayer?, playback: VideoPlayback?) {
                 player.seekToTime(CMTimeMake(positionMs, 1000), toleranceBefore = CMTimeMake(0, 1), toleranceAfter = CMTimeMake(0, 1))
             }
 
-            override fun setRate(rate: Float) {
+            override fun setRate(rate: Float): Boolean {
                 val item = player.currentItem
                 when {
                     rate == 0f -> player.pause()
-                    rate < 0f && item?.canPlayFastReverse != true -> Unit
-                    rate > 1f && item?.canPlayFastForward != true -> Unit
+                    rate < 0f && item?.canPlayFastReverse != true -> return false
+                    rate > 1f && item?.canPlayFastForward != true -> return false
                     else -> player.setRate(rate)
                 }
+                return true
             }
         }
         playback.attach(driver)

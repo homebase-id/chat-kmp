@@ -73,7 +73,6 @@ class VideoViewerTest {
             override fun play() {}
             override fun pause() {}
             override fun seekTo(positionMs: Long) { seeks += positionMs }
-            override fun setRate(rate: Float) {}
         })
         playback.publish(5_000, 30_000, isPlaying = true, isBuffering = false)
         setContent { HomebaseTheme(darkTheme = false) { VideoPlaybackControls(playback, VideoControlsStyle.Android) } }

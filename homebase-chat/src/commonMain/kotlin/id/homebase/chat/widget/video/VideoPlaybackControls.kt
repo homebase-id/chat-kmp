@@ -279,8 +279,8 @@ private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forwa
                         hold = scope.launch {
                             delay(HOLD_TO_SCAN_MS)
                             wasPlaying = playback.isPlaying
-                            scanning = true
-                            playback.setRate(if (forward) SCAN_RATE else -SCAN_RATE)
+                            // Where the player can't scan, the hold falls back to a skip on release.
+                            scanning = playback.setRate(if (forward) SCAN_RATE else -SCAN_RATE)
                         }
                     }
                     val released = tryAwaitRelease()

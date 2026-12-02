@@ -12,11 +12,11 @@ interface VideoPlaybackDriver {
     fun pause()
     fun seekTo(positionMs: Long)
 
-    /** 1 plays, 0 pauses; any other rate (2, -2) is asked for only where [VideoControlsStyle.holdToScan] is on. */
-    fun setRate(rate: Float) = when (rate) {
-        0f -> pause()
-        1f -> play()
-        else -> Unit
+    /** 1 plays, 0 pauses, ±2 scans (iOS only); false when the player can't take [rate], and nothing changed. */
+    fun setRate(rate: Float): Boolean = when (rate) {
+        0f -> { pause(); true }
+        1f -> { play(); true }
+        else -> false
     }
 }
 
@@ -81,9 +81,7 @@ class VideoPlayback {
 
     fun skipBy(deltaMs: Long) = seekTo(positionMs + deltaMs)
 
-    fun setRate(rate: Float) {
-        driver?.setRate(rate)
-    }
+    fun setRate(rate: Float): Boolean = driver?.setRate(rate) ?: false
 }
 
 /** Resumes on release only if it was playing when the drag began, as both Signal apps do. */

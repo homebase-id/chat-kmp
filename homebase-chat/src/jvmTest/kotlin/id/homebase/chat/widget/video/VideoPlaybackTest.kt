@@ -12,7 +12,7 @@ class VideoPlaybackTest {
         override fun play() { calls += "play" }
         override fun pause() { calls += "pause" }
         override fun seekTo(positionMs: Long) { calls += "seek $positionMs" }
-        override fun setRate(rate: Float) { calls += "rate $rate" }
+        override fun setRate(rate: Float): Boolean { calls += "rate $rate"; return true }
     }
 
     private fun playback(isPlaying: Boolean, durationMs: Long = 60_000, positionMs: Long = 10_000) =

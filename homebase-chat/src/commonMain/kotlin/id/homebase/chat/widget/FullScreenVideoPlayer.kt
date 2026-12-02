@@ -300,6 +300,8 @@ private fun BottomBar(
             Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
+                // A tap between the buttons must not reach the video and hide the chrome.
+                .pointerInput(Unit) { detectTapGestures { } }
                 .navigationBarsPadding()
                 .padding(top = 8.dp),
         ) {
@@ -377,12 +379,13 @@ private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, pl
     var isPlaying by remember(filePath) { mutableStateOf(true) }
     // iOS's player starts at the file's 0:00, before the sender's cut.
     var seekRequestMs by remember(filePath) { mutableStateOf<Long?>(clipStartMs) }
-    val driver = remember(filePath, clipStartMs) {
+    val driver = remember(filePath, clipStartMs, clipEndMs) {
         object : VideoPlaybackDriver {
             override fun play() { isPlaying = true }
             override fun pause() { isPlaying = false }
             override fun seekTo(positionMs: Long) {
-                val target = clipStartMs + positionMs
+                // At clipEnd the surfaces loop back and play.
+                val target = (clipStartMs + positionMs).coerceAtMost(clipEndMs - 1)
                 // ponytail: the surfaces seek only when the request changes, so a repeat is nudged by 1 ms; a request token if that ever shows.
                 seekRequestMs = if (target == seekRequestMs) target + 1 else target
             }

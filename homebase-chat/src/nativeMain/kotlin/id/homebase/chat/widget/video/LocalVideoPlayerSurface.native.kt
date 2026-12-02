@@ -63,7 +63,7 @@ actual fun LocalVideoPlayerSurface(
     // battery cost in the uncommon "pause and leave it" case. KVO on rate if it
     // ever matters.
     val ended = remember(filePath) { mutableStateOf(false) }
-    KeepScreenOn(!ended.value)
+    KeepScreenOn(if (playback != null) playback.isPlaying else !ended.value)
 
     DisposableEffect(filePath) {
         val observer = NSNotificationCenter.defaultCenter.addObserverForName(

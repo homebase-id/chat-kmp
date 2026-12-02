@@ -20,7 +20,11 @@ internal fun BindExoPlayback(player: Player?, playback: VideoPlayback?) {
 
             override fun pause() = player.pause()
 
-            override fun seekTo(positionMs: Long) = player.seekTo(positionMs)
+            override fun seekTo(positionMs: Long) {
+                // ENDED keeps playWhenReady, so a seek out of it would resume on its own.
+                if (player.playbackState == Player.STATE_ENDED) player.playWhenReady = false
+                player.seekTo(positionMs)
+            }
         }
         playback.attach(driver)
         onDispose { playback.detach(driver) }
