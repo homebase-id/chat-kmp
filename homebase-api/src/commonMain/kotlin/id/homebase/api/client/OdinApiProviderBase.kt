@@ -348,6 +348,7 @@ abstract class OdinApiProviderBase(
         val started = TimeSource.Monotonic.markNow()
         // "Finalizing" in the app is the time from the last byte sent to the answer: these split the two.
         val bodySent = atomic<TimeMark?>(null)
+        val pause = LongestPause()
         val stalled = {
             UploadStalledException(uploadStallTimeout, sent.value, total).also {
                 Logger.w(tag = "HttpIO") { "${method.value} $url: ${it.message}" }
@@ -364,9 +365,10 @@ abstract class OdinApiProviderBase(
                         uploadTimeout(formData)
 
                         onUpload { bytesSent, totalBytes ->
+                            pause.tick(sent.value)
                             sent.value = bytesSent
                             if (total != null && bytesSent >= total && bodySent.compareAndSet(null, TimeSource.Monotonic.markNow())) {
-                                Logger.i(tag = "HttpIO") { "${method.value} $url: body of $total bytes sent in ${started.elapsedNow()}" }
+                                Logger.i(tag = "HttpIO") { "${method.value} $url: body of $total bytes sent in ${started.elapsedNow()}, ${pause.describe(total)}" }
                             }
                             // Without a length the end of the body is unknowable, so the first byte disarms it.
                             progress(total == null || bytesSent >= total)
