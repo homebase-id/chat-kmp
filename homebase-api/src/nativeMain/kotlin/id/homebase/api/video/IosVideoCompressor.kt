@@ -322,7 +322,6 @@ internal object IosVideoCompressor : VideoCompressor {
         private lateinit var stop: AtomicBoolean
         private lateinit var onDone: (refused: Boolean) -> Unit
 
-        // Ends a pump that's waiting for the writer without waiting for it; one inside the reader or writer ends itself.
         fun halt() = gate.halt { onDone(false) }
 
         fun start(stop: AtomicBoolean, onDone: (refused: Boolean) -> Unit) {
