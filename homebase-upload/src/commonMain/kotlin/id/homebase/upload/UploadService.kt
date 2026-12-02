@@ -58,15 +58,17 @@ class UploadService(
     suspend fun upload(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
         // Bulk work isn't anyone's send, and an unkicked row has no upload coming: the outbox's own window covers their drain.
         if (!spec.sendNow || spec.priority >= OUTBOX_BULK_PRIORITY) return prepareAndQueue(spec, scope) { queue(it) }
-        val transcodes = spec.bundle?.payloads.orEmpty().any { !it.isPreEncrypted && it.transcodes }
-        val window = beginSendWindow(if (transcodes) SENDING_VIDEO else null)
+        val videos = spec.bundle?.payloads.orEmpty().count { !it.isPreEncrypted && it.transcodes }
+        val window = beginSendWindow(if (videos > 0) SENDING_VIDEO else null)
         val preparing = object : BackgroundExecutionAssertion {
-            // Each video of the send reports its own 0..1.
-            private var prepared = 0f
+            // Each video reports its own 0..1, one after the other.
+            private var done = 0
+            private var last = 0f
             override fun end() = Unit
             override fun reportProgress(fraction: Float) {
-                prepared = maxOf(prepared, fraction)
-                window.reportProgress(PREPARE_SHARE * prepared)
+                if (fraction < last && done < videos - 1) done++
+                last = fraction
+                window.reportProgress(PREPARE_SHARE * (done + fraction) / videos.coerceAtLeast(1))
             }
         }
         var watch: Job? = null
@@ -83,8 +85,12 @@ class UploadService(
                             window.end()
                         },
                     )
-                    // Queued offline, it waits for the reconnect, whose drain brings its own window.
-                    queue(prepared).also { handedOver = it is UploadOutcome.Enqueued && outboxSync.isCurrentlyOnline() }
+                    // A row that doesn't upload now (offline, behind an earlier row, or replacing one whose attempt's
+                    // events it can't tell from its own) is covered by the window of the drain that does send it.
+                    queue(prepared).also {
+                        handedOver = it is UploadOutcome.Enqueued && !spec.replace && outboxSync.isCurrentlyOnline() &&
+                            outboxSync.isDueNow(spec.driveId, spec.uniqueId)
+                    }
                 }
             }
         } finally {

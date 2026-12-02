@@ -624,7 +624,7 @@ class OutboxSync(
 
     /**
      * Calls [onEnd] when an upload attempt at the row ends, however it ended, or when the drain goes idle without
-     * having started it (it waits on an earlier row). Call it just before the enqueue: it listens from the call on.
+     * having started it while it isn't [isDueNow]. Call it just before the enqueue: it listens from the call on.
      */
     public fun watchAttempt(driveId: Uuid, uniqueId: Uuid, onProgress: (Float) -> Unit, onEnd: () -> Unit): Job =
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -640,7 +640,7 @@ class OutboxSync(
                 var started = false
                 eventBus.events.drop(eventBus.events.replayCache.size).first {
                     val row = when (it) {
-                        is BackendEvent.OutboxEvent.Completed -> return@first !started
+                        is BackendEvent.OutboxEvent.Completed -> return@first !started && !isDueNow(driveId, uniqueId)
                         is BackendEvent.OutboxEvent.ItemStarted -> it.driveId to it.fileId
                         is BackendEvent.OutboxEvent.ItemCompleted -> it.driveId to it.uniqueId
                         is BackendEvent.OutboxEvent.ItemFailed -> it.driveId to it.uniqueId
@@ -857,6 +857,14 @@ class OutboxSync(
         /** The last attempt was refused because the identity's storage is full. */
         val storageFull: Boolean = false,
     )
+
+    /** Whether the row is queued and free to upload now: in flight, or due and not waiting on an earlier row. */
+    public suspend fun isDueNow(driveId: Uuid, uniqueId: Uuid): Boolean {
+        val row = databaseManager.outbox.selectByDriveAndUnique(driveId, uniqueId) ?: return false
+        if (row.checkOutStamp != null) return true
+        return row.nextRunTime <= UnixTimeUtc.now().milliseconds &&
+            row.dependencyUniqueId?.let { databaseManager.outbox.existsByUniqueId(it) } != true
+    }
 
     public suspend fun pendingRowSnapshot(driveId: Uuid, uniqueId: Uuid): PendingRowSnapshot? {
         val row = databaseManager.outbox.selectByDriveAndUnique(driveId, uniqueId) ?: return null

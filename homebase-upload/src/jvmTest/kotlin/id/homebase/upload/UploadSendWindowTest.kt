@@ -73,7 +73,10 @@ class UploadSendWindowTest {
         override suspend fun discard(bundle: PayloadBundle) = Unit
         override suspend fun encryptBundle(uniqueId: Uuid, bundle: PayloadBundle?, aesKey: SecureByteArray, scope: CoroutineScope, hashes: ContentHashes?): PayloadBundle {
             heldWhileProcessing = currentCoroutineContext()[HeldBackgroundExecution]?.assertion
-            heldWhileProcessing?.reportProgress(1f)
+            bundle!!.payloads.forEach {
+                heldWhileProcessing?.reportProgress(0.5f)
+                heldWhileProcessing?.reportProgress(1f)
+            }
             return PayloadBundle(bundle!!.payloads.map { it.copy(isPreEncrypted = true) }, emptyList(), emptyList())
         }
     }
@@ -96,12 +99,12 @@ class UploadSendWindowTest {
         beginSendWindow = { title -> Window(title).also { windows += it } },
     )
 
-    private fun spec(priority: Long = 1, contentType: String = "video/mp4", uniqueId: Uuid = Uuid.random(), after: Uuid? = null): MediaUploadSpec {
+    private fun spec(priority: Long = 1, contentType: String = "video/mp4", uniqueId: Uuid = Uuid.random(), after: Uuid? = null, videos: Int = 1): MediaUploadSpec {
         return MediaUploadSpec(
             driveId = driveId,
             uniqueId = uniqueId,
             keyHeader = KeyHeader.newRandom16(),
-            bundle = PayloadBundle(listOf(PayloadFile(key = "pay_0", filePath = "src", contentType = contentType)), emptyList(), emptyList()),
+            bundle = PayloadBundle(List(videos) { PayloadFile(key = "pay_$it", filePath = "src", contentType = contentType) }, emptyList(), emptyList()),
             metadata = UploadFileMetadata(allowDistribution = false, isEncrypted = true, appData = UploadAppFileMetaData(uniqueId = uniqueId, fileType = 1, userDate = 0)),
             writeOptimistic = false,
             seedCache = false,
@@ -170,5 +173,13 @@ class UploadSendWindowTest {
 
         windows.last().ended.within()
         assertEquals(listOf(earlier), attempted, "the later row waits out the earlier one's backoff")
+    }
+
+    @Test
+    fun twoVideosMoveTheProgressForwardThroughBoth() = runBlocking {
+        assertIs<UploadOutcome.Enqueued>(service(Uploader(finishes = false)).upload(spec(videos = 2), this))
+
+        val progress = windows.single().progress
+        assertEquals(listOf(0.2f, 0.4f, 0.6f, 0.8f), progress.take(4))
     }
 }
