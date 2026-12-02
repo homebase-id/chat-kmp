@@ -1,6 +1,7 @@
 package id.homebase.chat.services.calling
 
 import dev.onvoid.webrtc.media.audio.HeadlessAudioDeviceModule
+import dev.onvoid.webrtc.media.video.CustomVideoSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -41,8 +42,10 @@ class WebRtcJavaMediaStateTest {
     }
 
     @Test
-    fun cameraOffAndMuteOnOneSideReachTheOther() = SyntheticCameras().use { cameras ->
-        call(cameras.factory()) { caller, callee ->
+    fun cameraOffAndMuteOnOneSideReachTheOther() {
+        // The media state travels on the data channel, so a camera that sends no frames is enough.
+        val cameras = CallEngineFactory { stun -> WebRtcJavaCallEngine(stun, HeadlessAudioDeviceModule(), cameraSource = { CustomVideoSource() }) }
+        call(cameras) { caller, callee ->
             caller.setMuted(true)
             withTimeout(5_000) { callee.state.first { it.media.remoteMuted } }
             withTimeout(5_000) { callee.state.first { it.media.remoteVideo } }
@@ -56,11 +59,10 @@ class WebRtcJavaMediaStateTest {
         }
     }
 
-    // The native capturer throws java.lang.Error, not an Exception, when a camera won't start (another app holds it).
     @Test
     fun aCameraThatWontStartLeavesTheCallAudioOnly() {
         val refusing = CallEngineFactory { stun ->
-            WebRtcJavaCallEngine(stun, HeadlessAudioDeviceModule(), cameraSource = { throw Error("Unhandled Exception") })
+            WebRtcJavaCallEngine(stun, HeadlessAudioDeviceModule(), cameraSource = { throw IllegalStateException("camera could not be started") })
         }
         call(refusing) { caller, callee ->
             assertNull(caller.videos.value.local)

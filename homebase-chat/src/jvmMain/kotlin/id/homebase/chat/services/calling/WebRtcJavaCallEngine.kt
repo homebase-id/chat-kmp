@@ -212,7 +212,7 @@ class WebRtcJavaCallEngine(
     init {
         timed("devices") { devices.refresh() }
         // Hot-plug needs the platform device monitor (PulseAudio on Linux, which webrtc-java reports as java.lang.Error); without it the call still runs on the devices enumerated above.
-        if (!closed && (hostDevices != null || renderVideo && cameraSource == null)) {
+        if (!closed && (hostDevices != null || (renderVideo && cameraSource == null))) {
             timed("hot-plug") { runCatching { MediaDevices.addDeviceChangeListener(deviceListener) } }
                 .onSuccess { listenerRegistered.set(true) }
                 .onFailure { Logger.w(it, "WebRtcJava") { "device hot-plug unavailable, the pickers will not follow device changes" } }
@@ -289,10 +289,20 @@ class WebRtcJavaCallEngine(
         }
     }
 
+    // Native capture throws java.lang.Error (not Exception) when a device won't start, e.g. a camera another app holds.
+    internal fun startNative(what: String, onFailure: () -> Unit = {}, start: () -> Unit) {
+        try {
+            start()
+        } catch (e: Throwable) {
+            onFailure()
+            throw IllegalStateException("$what could not be started: ${e.message}", e)
+        }
+    }
+
     private var activeMic: AudioDevice? = null
     private var activeSpeaker: AudioDevice? = null
 
-    // The native ADM throws java.lang.Error (not Exception) when a device refuses to start, e.g. a Continuity mic.
+    // The native ADM throws java.lang.Error (not Exception) when a device refuses to start, e.g. a Continuity mic; see [startNative].
     // With no known previous device (no system default either), [resume] restarts audio on whatever the module still has selected.
     internal fun switchAudio(target: AudioDevice, previous: AudioDevice?, remember: (AudioDevice) -> Unit, resume: () -> Unit, start: (AudioDevice) -> Unit) {
         try {
@@ -454,8 +464,7 @@ class WebRtcJavaCallEngine(
             videoTrack = track
             _local.value = handle
             if (videoSource != null) watchForSilentCamera(cameraTried)
-        } catch (e: Throwable) {
-            // Native capture throws java.lang.Error (not Exception) when a camera won't start, e.g. one another app holds.
+        } catch (e: Exception) {
             Logger.w(e, "WebRtcJava") { "camera unavailable, continuing audio-only" }
         }
     }
@@ -472,12 +481,7 @@ class WebRtcJavaCallEngine(
             setVideoCaptureDevice(device)
             captureCapability(device)?.let { setVideoCaptureCapability(it) }
         }
-        try {
-            source.start()
-        } catch (e: Throwable) {
-            runCatching { source.dispose() }
-            throw e
-        }
+        startNative("camera ${device.name}", onFailure = { runCatching { source.dispose() } }) { source.start() }
         videoSource = source
         cameraTried = listOf(device.descriptor)
         // A webcam faces the user, so its preview is mirrored; the transmitted frames are untouched.

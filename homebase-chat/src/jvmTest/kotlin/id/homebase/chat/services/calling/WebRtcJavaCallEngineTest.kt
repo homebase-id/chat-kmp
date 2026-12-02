@@ -11,6 +11,7 @@ import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -209,11 +210,20 @@ class WebRtcJavaCallEngineTest {
         engine.closeBlocking()
     }
 
-    // With its camera and audio supplied, an engine has no host device to follow, and leaves webrtc-java's device monitor alone.
     @Test
     fun aSuppliedCameraAndAudioModuleRegisterNoHotPlugListener() = nativeTest {
         val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), cameraSource = { CustomVideoSource() })
         assertFalse(engine.listenerRegistered.get())
+        engine.closeBlocking()
+    }
+
+    @Test
+    fun aNativeStartThatThrowsAnErrorBecomesAnExceptionAfterItsCleanup() = nativeTest {
+        val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), renderVideo = false)
+        var cleaned = false
+        val failure = runCatching { engine.startNative("camera", onFailure = { cleaned = true }) { throw Error("Unhandled Exception") } }.exceptionOrNull()
+        assertIs<IllegalStateException>(failure)
+        assertTrue(cleaned)
         engine.closeBlocking()
     }
 
