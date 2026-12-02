@@ -260,8 +260,7 @@ object ImageMetadataScrubber {
         }
         if (readU16(b, tiff + 2, little) != 42) return null
         val ifd = tiff.toLong() + (readU32(b, tiff + 4, little).toLong() and 0xFFFFFFFFL)
-        if (ifd > until - 2) return null
-        val entry = tiffEntry(b, ifd.toInt(), little, 0x0112, until) ?: return null
+        val entry = tiffEntry(b, ifd, little, 0x0112, until) ?: return null
         return readU16(b, entry + 8, little).takeIf { it in 1..8 }
     }
 
@@ -510,13 +509,13 @@ object ImageMetadataScrubber {
             tiff[0] == 'M'.code.toByte() && tiff[1] == 'M'.code.toByte() -> false
             else -> return null
         }
-        val exifIfd = tiffEntry(tiff, readU32(tiff, 4, little), little, 0x8769)?.let { readU32(tiff, it + 8, little) } ?: return null
-        val makerNote = tiffEntry(tiff, exifIfd, little, 0x927C) ?: return null
+        val exifIfd = tiffEntry(tiff, readU32(tiff, 4, little).toLong(), little, 0x8769)?.let { readU32(tiff, it + 8, little) } ?: return null
+        val makerNote = tiffEntry(tiff, exifIfd.toLong(), little, 0x927C) ?: return null
         val start = readU32(tiff, makerNote + 8, little)
         if (start < 0 || start.toLong() + APPLE_MAKER_NOTE.size + 6 > tiff.size || !startsWith(tiff, start, tiff.size, APPLE_MAKER_NOTE)) return null
         val mnLittle = tiff[start + 12] == 'I'.code.toByte()
         fun srational(tag: Int): ByteArray? {
-            val entry = tiffEntry(tiff, start + 14, mnLittle, tag) ?: return null
+            val entry = tiffEntry(tiff, start + 14L, mnLittle, tag) ?: return null
             if (readU16(tiff, entry + 2, mnLittle) != TIFF_SRATIONAL || readU32(tiff, entry + 4, mnLittle) != 1) return null
             val at = start + readU32(tiff, entry + 8, mnLittle)
             if (at < start || at.toLong() + 8 > tiff.size) return null
@@ -528,11 +527,11 @@ object ImageMetadataScrubber {
         return AppleHeadroomTags(srational(0x21) ?: return null, srational(0x30) ?: return null)
     }
 
-    private fun tiffEntry(b: ByteArray, ifd: Int, little: Boolean, tag: Int, until: Int = b.size): Int? {
-        if (ifd < 0 || ifd.toLong() + 2 > until) return null
-        val count = readU16(b, ifd, little)
+    private fun tiffEntry(b: ByteArray, ifd: Long, little: Boolean, tag: Int, until: Int = b.size): Int? {
+        if (ifd < 0 || ifd + 2 > until) return null
+        val count = readU16(b, ifd.toInt(), little)
         for (e in 0 until count) {
-            val entry = ifd.toLong() + 2 + e * 12
+            val entry = ifd + 2 + e * 12
             if (entry + 12 > until) return null
             if (readU16(b, entry.toInt(), little) == tag) return entry.toInt()
         }
