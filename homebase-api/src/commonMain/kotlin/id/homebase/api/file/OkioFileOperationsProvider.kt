@@ -1,5 +1,6 @@
 package id.homebase.api.file
 
+import kotlinx.coroutines.NonCancellable
 import io.ktor.client.request.forms.InputProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.CoroutineDispatcher
@@ -61,7 +62,8 @@ open class OkioFileOperationsProvider(
         openRanges(path).use { it.read(offset, length) }
 
     override suspend fun openRanges(path: String): FileRanges {
-        val handle = withContext(io) { fileSystem.openReadOnly(pathOf(path)) }
+        // NonCancellable: a cancel as the open returns would otherwise drop the open handle.
+        val handle = withContext(io + NonCancellable) { fileSystem.openReadOnly(pathOf(path)) }
         return object : FileRanges {
             override suspend fun read(offset: Long, length: Int) = withContext(io) { handle.readUpTo(offset, length) }
             override suspend fun size() = withContext(io) { handle.size() }

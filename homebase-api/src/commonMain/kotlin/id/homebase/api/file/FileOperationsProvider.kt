@@ -6,6 +6,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 
+/**
+ * A read's path is a plain file path on every platform; each also takes what its pickers hand out: Android a
+ * `content://` URI, iOS a `ph://` Photos asset (read whole) or a `file://` URL, the web a picked file's `blob:` URL.
+ * Any other form reads as a relative path and fails.
+ */
 interface FileOperationsProvider {
     fun openFileInput(path: String): InputProvider
     suspend fun readFileBytes(path: String): ByteArray

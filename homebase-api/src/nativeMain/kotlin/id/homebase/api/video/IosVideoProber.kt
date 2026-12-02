@@ -33,7 +33,6 @@ import platform.Foundation.CFBridgingRelease
 import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSNumber
-import platform.Foundation.NSURL
 
 internal actual fun platformVideoProber(): VideoProber = IosVideoProber
 
