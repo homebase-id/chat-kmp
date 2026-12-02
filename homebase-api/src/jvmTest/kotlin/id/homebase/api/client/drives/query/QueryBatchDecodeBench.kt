@@ -41,11 +41,7 @@ import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.measureTime
 import kotlin.uuid.Uuid
 
-/**
- * One server history page in chat (ChatServerHistory.fetchOlderPage): 335 encrypted message headers, as the
- * iPhone fetched on 2026-12-02. Times each stage, and the CPU the calling ("main") thread spends on the page
- * when queryBatch runs on it versus inside withContext(Dispatchers.Default). `QUERY_BATCH_BENCH=1`; see OPTIMIZE.md.
- */
+/** Chat's server history page: decode stages, and the calling thread's CPU on and off Default. `QUERY_BATCH_BENCH=1`; see OPTIMIZE.md. */
 class QueryBatchDecodeBench {
 
     private val secret = ByteArray(16) { it.toByte() }
@@ -55,8 +51,8 @@ class QueryBatchDecodeBench {
     @Test
     fun olderPageStages() = runBlocking {
         assumeTrue("Set QUERY_BATCH_BENCH=1 to run", System.getenv("QUERY_BATCH_BENCH") == "1")
-        val count = System.getenv("QUERY_BATCH_BENCH_FILES")?.toInt() ?: 335
-        val runs = System.getenv("QUERY_BATCH_BENCH_RUNS")?.toInt() ?: 15
+        val count = 335
+        val runs = 15
 
         val plainBody = responseBody(count)
         val envelope = OdinSystemSerializer.serialize(CryptoHelper.encryptData(plainBody, secret))
@@ -69,8 +65,7 @@ class QueryBatchDecodeBench {
         )
         val request = QueryBatchRequest(FileQueryParams(groupId = listOf(conversationId)), QueryBatchResultOptionsRequest())
 
-        val mainExecutor = Executors.newSingleThreadExecutor { Thread(it, "fake-main") }
-        val main = mainExecutor.asCoroutineDispatcher()
+        val main = Executors.newSingleThreadExecutor { Thread(it, "fake-main") }.asCoroutineDispatcher()
         val threads = ManagementFactory.getThreadMXBean()
         suspend fun mainCpu(block: suspend () -> Unit): Duration = withContext(main) {
             val before = threads.currentThreadCpuTime
@@ -83,7 +78,7 @@ class QueryBatchDecodeBench {
         val dbUpsert = mutableListOf<Duration>()
         val mainCpuOnMain = mutableListOf<Duration>()
         val mainCpuOffMain = mutableListOf<Duration>()
-        repeat(5 + runs) { i ->
+        main.use { repeat(5 + runs) { i ->
             lateinit var plain: String
             val d1 = measureTime { plain = CryptoHelper.decryptContentAsString(envelope, secret) }
             lateinit var files: List<HomebaseFile>
@@ -100,8 +95,7 @@ class QueryBatchDecodeBench {
                 envelopeDecrypt += d1; headerDecode += d2; dbUpsert += d3
                 mainCpuOnMain += onMain; mainCpuOffMain += offMain
             }
-        }
-        main.close()
+        } }
 
         fun List<Duration>.median() = sorted()[size / 2]
         println(
