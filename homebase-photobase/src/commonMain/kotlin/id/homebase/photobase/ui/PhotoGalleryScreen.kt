@@ -1,36 +1,29 @@
 package id.homebase.photobase.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.channels.BufferOverflow
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import id.homebase.core.widget.PageArrow
 import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.photobase.info.PhotoInfoPanel
 import id.homebase.photobase.info.PhotoInfoSource
 import id.homebase.resources.media_carousel_next
 import id.homebase.resources.media_carousel_previous
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -145,6 +138,7 @@ import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.isPlainKeyDown
 import id.homebase.core.media.pagerArrowKeys
 import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 import id.homebase.core.util.formatMomentDate
@@ -351,9 +345,9 @@ fun PhotoGalleryScreen(
     val infoEdge = remember { AdaptiveSheetEdge() }
     var motionReplay by remember { mutableIntStateOf(0) }
     val wide = adaptiveSheetIsWide()
-    // A sheet goes with its photo, or it opens again over the next one viewed; a docked panel follows the paging.
-    LaunchedEffect(uiState.openedFileId) {
-        infoOn = uiState.openedFileId?.takeIf { wide && infoOn != null }?.let { opened -> loaded.value.itemOf(opened) }
+    // A sheet goes with its photo, or it opens again over the next one viewed; a docked panel shows whichever photo is shown.
+    LaunchedEffect(uiState.openedFileId, wide) {
+        if (!wide || uiState.openedFileId == null) infoOn = null
     }
     val source = viewModel.photoInfo
     // The gallery's newest copy, kept once seen, so the sheet follows a sync of its own edits wherever the photo goes.
@@ -363,18 +357,7 @@ fun PhotoGalleryScreen(
     LaunchedEffect(newest) { newest?.let { infoOn = it } }
     val item = infoOn
     if (!wide && item != null && source != null && uiState.openedFileId != null) {
-        GalleryPhotoInfo(item, viewModel, source, gallery, uiState.deletingComments, onAction) { albums, comments ->
-            PhotoInfoSheet(
-                item = item,
-                source = source,
-                albums = albums,
-                backedUp = gallery != PhotoGallery.Bin,
-                editable = gallery != PhotoGallery.Bin,
-                onDismiss = { infoOn = null },
-                edge = infoEdge,
-                comments = comments,
-            )
-        }
+        GalleryPhotoInfo(item, docked = false, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge)
     }
     // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
     val fadeSpec = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
@@ -402,19 +385,7 @@ fun PhotoGalleryScreen(
                         infoShown = { infoOn != null },
                         wide = wide,
                         infoPanel = source?.takeIf { wide }?.let { source ->
-                            { shown ->
-                                GalleryPhotoInfo(shown, viewModel, source, gallery, uiState.deletingComments, onAction) { albums, comments ->
-                                    PhotoInfoPanel(
-                                        item = shown,
-                                        source = source,
-                                        albums = albums,
-                                        backedUp = gallery != PhotoGallery.Bin,
-                                        editable = gallery != PhotoGallery.Bin,
-                                        onClose = { infoOn = null },
-                                        comments = comments,
-                                    )
-                                }
-                            }
+                            { shown -> GalleryPhotoInfo(shown, docked = true, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge) }
                         },
                         onCloseInfo = { infoOn = null },
                         motionReplay = motionReplay,
@@ -445,19 +416,23 @@ fun PhotoGalleryScreen(
 private fun Map<Int, List<PhotoGalleryItem>>.itemOf(fileId: Uuid): PhotoGalleryItem? =
     values.firstNotNullOfOrNull { day -> day.firstOrNull { it.fileId == fileId } }
 
-/** [item]'s albums, and its comments once the server has it: they point at its globalTransitId. */
+/** Info on [item], [docked] beside the viewer or in a sheet; it takes comments once the server has it: they point at its globalTransitId. */
 @Composable
 private fun GalleryPhotoInfo(
     item: PhotoGalleryItem,
+    docked: Boolean,
     viewModel: PhotoGalleryViewModel,
     source: PhotoInfoSource,
     gallery: PhotoGallery,
     deletingComments: Set<Uuid>,
     onAction: (PhotoGalleryUiAction) -> Unit,
-    content: @Composable (albums: List<String>, comments: PhotoInfoComments?) -> Unit,
+    onClose: () -> Unit,
+    edge: AdaptiveSheetEdge,
 ) {
-    val albums by viewModel.albums.collectAsStateWithLifecycle()
-    val comments = item.uniqueId?.takeIf { item.globalTransitId != null && viewModel.canComment && gallery != PhotoGallery.Bin }?.let { photoId ->
+    val albumList by viewModel.albums.collectAsStateWithLifecycle()
+    val albums = remember(albumList, item) { albumList.orEmpty().filter { it.id in item.tags }.map { it.name } }
+    val inBin = gallery == PhotoGallery.Bin
+    val comments = item.uniqueId?.takeIf { item.globalTransitId != null && viewModel.canComment && !inBin }?.let { photoId ->
         val draft = remember(photoId) { PhotoCommentDraft() }
         PhotoInfoComments(
             thread = {
@@ -474,7 +449,11 @@ private fun GalleryPhotoInfo(
             field = { expandSheet -> PhotoCommentField(photoId, draft, onAction, expandSheet) },
         )
     }
-    content(remember(albums, item) { albums.orEmpty().filter { it.id in item.tags }.map { it.name } }, comments)
+    if (docked) {
+        PhotoInfoPanel(item, source, albums, backedUp = !inBin, editable = !inBin, onClose = onClose, comments = comments)
+    } else {
+        PhotoInfoSheet(item, source, albums, backedUp = !inBin, editable = !inBin, onDismiss = onClose, edge = edge, comments = comments)
+    }
 }
 
 /** Outlives the grid while the viewer covers it. */
@@ -504,7 +483,7 @@ internal fun GalleryViewer(
     infoShown: () -> Boolean,
     /** A wide window: arrows at the photo's sides, and Info as [infoPanel] instead of a sheet. */
     wide: Boolean,
-    /** Info docked at the end, for the photo shown; null on a narrow window or without Info. */
+    /** Info docked at the end, for the photo shown; null without it. */
     infoPanel: (@Composable (PhotoGalleryItem) -> Unit)?,
     onCloseInfo: () -> Unit,
     motionReplay: Int,
@@ -580,17 +559,9 @@ internal fun GalleryViewer(
             arrowsShown = false
         }
     }
-    Row(
-        Modifier.fillMaxSize().onFocusChanged { hasKeys.value = it.hasFocus }.onKeyEvent { event ->
-            // Not from the panel: desktop text fields type on a key's typed event, so its key-down still bubbles here.
-            val item = shown?.takeIf { event.isInfoKey() && !panelHasFocus.value } ?: return@onKeyEvent false
-            toggleInfo?.invoke(item)
-            toggleInfo != null
-        },
-    ) {
+    Row(Modifier.fillMaxSize().onFocusChanged { hasKeys.value = it.hasFocus }) {
         Box(
-            Modifier.weight(1f).fillMaxHeight().testTag(VIEWER_PHOTOS_TAG).pointerInput(wide) {
-                if (!wide) return@pointerInput
+            Modifier.weight(1f).fillMaxHeight().testTag(VIEWER_PHOTOS_TAG).then(if (!wide) Modifier else Modifier.pointerInput(Unit) {
                 awaitPointerEventScope {
                     // A relayout's synthetic move stays put: without this the arrows' own fade would bring them back.
                     var lastAt: Offset? = null
@@ -603,7 +574,7 @@ internal fun GalleryViewer(
                         if (event.type == PointerEventType.Press && panelHasFocus.value) keys.requestFocus()
                     }
                 }
-            },
+            }),
         ) {
             HorizontalPager(
                 state = pagerState,
@@ -615,7 +586,10 @@ internal fun GalleryViewer(
                     shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
                     sharedTransitionScope,
                     animatedVisibilityScope,
-                ).pagerArrowKeys(pagerState).focusRequester(keys).focusable()
+                ).pagerArrowKeys(pagerState).onKeyEvent { event ->
+                    val item = shown?.takeIf { event.isPlainKeyDown() && event.key == Key.I } ?: return@onKeyEvent false
+                    toggleInfo?.invoke(item) != null
+                }.focusRequester(keys).focusable()
                     .swipeUpForInfo(
                         aboveSheet.lift,
                         canStart = {
@@ -668,11 +642,11 @@ internal fun GalleryViewer(
                     else -> Unit
                 }
             }
-            PageArrows(pagerState, visible = wide && arrowsShown && showUI.value)
+            PageArrows(pagerState) { wide && arrowsShown && showUI.value }
         }
-        if (infoPanel != null) {
+        infoPanel?.let { panel ->
             AnimatedVisibility(panelOpen) {
-                shown?.let { Box(Modifier.width(INFO_PANEL_WIDTH).onFocusChanged { panelHasFocus.value = it.hasFocus }) { infoPanel(it) } }
+                shown?.let { Box(Modifier.width(INFO_PANEL_WIDTH).onFocusChanged { panelHasFocus.value = it.hasFocus }) { panel(it) } }
             }
         }
     }
@@ -680,11 +654,11 @@ internal fun GalleryViewer(
 
 /** Not focusable: the arrow keys stay with the pager. */
 @Composable
-private fun PageArrows(pagerState: PagerState, visible: Boolean) {
+private fun PageArrows(pagerState: PagerState, visible: () -> Boolean) {
     val scope = rememberCoroutineScope()
     val turn = { step: Int -> scope.launch { pagerState.animateScrollToPage(pagerState.targetPage + step) } }
     val unfocused = Modifier.focusProperties { canFocus = false }
-    AnimatedVisibility(visible, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
+    AnimatedVisibility(visible(), Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
         Box {
             if (pagerState.targetPage > 0) {
                 PageArrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(MR.string.media_carousel_previous), unfocused.align(Alignment.CenterStart)) { turn(-1) }
@@ -695,9 +669,6 @@ private fun PageArrows(pagerState: PagerState, visible: Boolean) {
         }
     }
 }
-
-private fun KeyEvent.isInfoKey() =
-    type == KeyEventType.KeyDown && key == Key.I && !isCtrlPressed && !isMetaPressed && !isAltPressed && !isShiftPressed
 
 private val INFO_PANEL_WIDTH = 360.dp
 private const val ARROWS_IDLE_MS = 2_000L

@@ -142,6 +142,7 @@ class GalleryViewerArrowKeysTest {
     ): () -> Int? {
         val opened = mutableStateOf(loaded.getValue(layout.locate(0).first)[0].fileId)
         val unread = mutableStateOf<Pair<Int, Int>?>(null)
+        val wideWindow = wide || docked != null
         val viewModels = object : ViewModelStoreOwner {
             override val viewModelStore = ViewModelStore()
         }
@@ -158,7 +159,7 @@ class GalleryViewerArrowKeysTest {
                 ) {
                     SharedTransitionLayout(Modifier.onKeyEvent { escape.onKeyEvent(it) }) {
                         AnimatedVisibility(visible = true) {
-                            Box(if (wide || docked != null) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
+                            Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
                                 GalleryViewer(
                                     openedFileId = opened.value,
                                     layout = layout,
@@ -176,7 +177,7 @@ class GalleryViewerArrowKeysTest {
                                     onInfo = docked?.let { d -> { item: PhotoGalleryItem -> d.info.value = item } } ?: onInfo,
                                     infoEdge = remember { AdaptiveSheetEdge() },
                                     infoShown = { docked?.info?.value != null },
-                                    wide = wide || docked != null,
+                                    wide = wideWindow,
                                     infoPanel = docked?.let { d -> { item -> d.Panel(item) } },
                                     onCloseInfo = { docked?.info?.value = null },
                                     motionReplay = 0,
@@ -508,7 +509,6 @@ class GalleryViewerArrowKeysTest {
         assertEquals(0, shown())
         assertNotNull(docked.info.value)
 
-        // A click on the photo gives the keys back to the viewer.
         onNodeWithTag(VIEWER_PHOTOS_TAG).performMouseInput { click(center) }
         waitForIdle()
         press(Key.DirectionRight)
