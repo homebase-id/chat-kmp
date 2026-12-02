@@ -52,7 +52,10 @@ class PhotoGalleryStore internal constructor(
         null
     }
 
-    suspend fun dayCounts(): List<DayCount> = db.photoDays.dayCounts(identityId(), photosDriveId, gallery.filter.also { filter = it })
+    suspend fun dayCounts(): List<DayCount> {
+        val counting = gallery.filter
+        return db.photoDays.dayCounts(identityId(), photosDriveId, counting).also { filter = counting }
+    }
 
     suspend fun dayOf(userDate: Long): Int? = db.photoDays.dayOf(userDate)
 

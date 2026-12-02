@@ -84,7 +84,7 @@ class PhotoDayIndex(
             current.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { watched ->
                 while (watched) {
                     delay(recheckEvery)
-                    mutex.withLock { orCountAgainLater { if (builtFor != countedFor()) rebuild(touchUnchanged = false) } }
+                    mutex.withLock { orCountAgainLater { if (builtFor != countedFor()) rebuild(touchUnchanged = builtFor == null) } }
                 }
             }
         }

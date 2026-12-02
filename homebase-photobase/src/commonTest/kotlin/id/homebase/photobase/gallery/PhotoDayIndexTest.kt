@@ -163,7 +163,7 @@ class PhotoDayIndexTest {
 
         watching.cancel()
         runCurrent()
-        library.countedFor = "frodo UTC since 2"
+        library.countedFor = "frodo UTC since 3"
         advanceTimeBy(180.seconds)
         assertEquals(3, library.builds, "not while nobody looks")
     }
