@@ -69,7 +69,7 @@ class AppCircleRepairTest {
     @Test
     fun anEmptyGrantIsReadNotRefused() {
         val update = assertNotNull(circle(drive to "read", other to "none").widenedTo(declared))
-        assertEquals(emptyList(), update.permissionsOn(other))
+        assertEquals(listOf(drive), update.driveGrants.map { it.permissionedDrive.drive.alias.toHexString() })
     }
 
     @Test

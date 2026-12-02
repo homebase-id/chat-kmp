@@ -485,7 +485,7 @@ internal class FilesyncSharingController(
 
     private fun loadOffered() {
         offeredJob?.cancel()
-        update { it.copy(offerFailed = false) }
+        update { it.copy(offered = null, offerFailed = false) }
         offeredJob = scope.launch {
             // Without Filesync's own grant nothing can be offered or widened: offering nothing asks for the owner's page.
             val lacks = guarded { setup.lacksPermission() }

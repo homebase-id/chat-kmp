@@ -38,7 +38,8 @@ fun RedactedCircleDefinition.widenedTo(declared: AppCircleDeclaration): CircleDe
         grantOn = grantOn,
         designation = designation,
         emoji = emoji,
-        driveGrants = widened.map { (drive, permissions) ->
+        // A grant of nothing would go out as "", which the server can't parse; leaving it out grants the same.
+        driveGrants = widened.filterValues { it.isNotEmpty() }.map { (drive, permissions) ->
             DriveGrantRequest(PermissionedDrive(drive, DrivePermissionSet(permissions.sortedBy { it.ordinal })))
         },
         permissions = PermissionSet(permissions?.keys.orEmpty()),
