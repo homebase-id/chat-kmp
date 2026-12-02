@@ -35,7 +35,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import platform.AVFoundation.AVMediaTypeVideo
+import platform.AVFoundation.AVMutableComposition
 import platform.AVFoundation.AVURLAsset
+import platform.AVFoundation.addMutableTrackWithMediaType
+import platform.AVFoundation.insertTimeRange
 import platform.AVFoundation.creationDate
 import platform.AVFoundation.dateValue
 import platform.CoreFoundation.CFDataGetBytePtr
@@ -48,9 +52,12 @@ import platform.CoreGraphics.CGImageGetColorSpace
 import platform.CoreGraphics.CGImageRelease
 import platform.CoreGraphics.CGSizeMake
 import platform.CoreMedia.CMTimeMake
+import platform.CoreMedia.CMTimeRangeMake
+import platform.CoreMedia.kCMPersistentTrackID_Invalid
 import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSURL
 import platform.Foundation.create
 import platform.UIKit.UIImage
 import platform.Foundation.timeIntervalSince1970
@@ -96,6 +103,21 @@ class IosVideoCompressorTest {
             assertTrue(abs(IosVideoProber.getDurationMs(out) - 3_000) < 200, "duration ${IosVideoProber.getDurationMs(out)}")
             assertNull(MediaMetadataReader(fileOps).videoLocation(out), "a stripped video must not carry its location")
             assertNotEquals(CAPTURED_AT, captureTime(out), "a stripped video must not carry its capture time")
+        }
+    }
+
+    @Test
+    fun anAnamorphicVideoComesOutAtItsDisplayAspectWithEvenDimensions() = runBlocking<Unit> {
+        withAnamorphicVideo { source ->
+            val out = IosVideoCompressor.compress(source, null, null, null, VideoQuality.STANDARD, false)
+            try {
+                val info = assertNotNull(IosVideoProber.probeVideo(out))
+                assertEquals(0, info.widthPx % 2)
+                assertEquals(0, info.heightPx % 2)
+                assertEquals(16.0 / 9, info.widthPx.toDouble() / info.heightPx, 0.02, "${info.widthPx}x${info.heightPx}")
+            } finally {
+                fileOps.deleteTempFile(out)
+            }
         }
     }
 
@@ -162,6 +184,21 @@ class IosVideoCompressorTest {
         val frames = VideoThumbnailService.extractThumbnailStrip(clip(name), IosVideoProber.getDurationMs(clip(name)), 4, 96).toList()
         assertEquals((0 until 4).toList(), frames.map { it.index }.sorted(), "strip slots")
         for (frame in frames) assertTrue(brightness(frame.jpegBytes) > 200, "strip frame ${frame.index} is ${brightness(frame.jpegBytes)}")
+    }
+
+    // Video at 0-0.5 s and 1.5-2 s with an empty edit between: a strip time inside it would draw black.
+    @Test
+    fun aStripTimeInAMidTrackEmptyEditMapsToAShownPicture() {
+        val source = checkNotNull(AVURLAsset.URLAssetWithURL(NSURL.fileURLWithPath(clip("portrait_1080p.mp4")), null).firstVideoTrack())
+        val composition = AVMutableComposition()
+        val track = checkNotNull(composition.addMutableTrackWithMediaType(AVMediaTypeVideo, kCMPersistentTrackID_Invalid))
+        for ((from, at) in listOf(0L to 0L, 500L to 1500L)) {
+            assertTrue(track.insertTimeRange(CMTimeRangeMake(CMTimeMake(from, 1000), CMTimeMake(500, 1000)), source, CMTimeMake(at, 1000), null), "insert at $at")
+        }
+        val shown = track.shownRanges()
+        assertEquals(listOf(0L until 500L, 1500L until 2000L), shown)
+        val nearest = mapOf(0L to 0L, 499L to 499L, 500L to 499L, 1000L to 1500L, 1499L to 1500L, 1500L to 1500L, 1999L to 1999L, 2500L to 1999L)
+        assertEquals(nearest, nearest.keys.associateWith(shown::snapToShown))
     }
 
     @OptIn(BetaInteropApi::class)

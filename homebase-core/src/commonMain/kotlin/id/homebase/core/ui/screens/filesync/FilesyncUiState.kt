@@ -154,7 +154,9 @@ data class FilesyncSharingState(
     val turningOn: Boolean = false,
     /** Asks whom to share these files with. */
     val shareWith: List<FilesyncNode>? = null,
-    val offered: List<FilesyncAccess> = emptyList(),
+    /** Null until read; empty then needs the owner's permission. */
+    val offered: List<FilesyncAccess>? = null,
+    val offerFailed: Boolean = false,
     val sending: Boolean = false,
     /** Who the file the info pane shows is shared with; null until loaded. */
     val sharedWith: FilesyncSharedWith? = null,
@@ -162,8 +164,6 @@ data class FilesyncSharingState(
     val sharers: List<OdinId> = emptyList(),
     /** The sharers whose files this identity's computers sync. */
     val syncedSharers: Set<OdinId> = emptySet(),
-    /** From the developer menu, until computers act on the choice. */
-    val syncOffered: Boolean = false,
     /** Whose shared files are shown. */
     val sharer: OdinId? = null,
     /** The folder of theirs shown, below what they share at the top. */
@@ -190,14 +190,14 @@ data class FilesyncSharingState(
     val viewing: Boolean get() = sharer != null || recipient != null
 
     /** Whose "Sync to my computers" is shown: the sharer's, at the top of what they share. */
-    val syncSwitchFor: OdinId? get() = sharer?.takeIf { syncOffered && sharerPath.isEmpty() }
+    val syncSwitchFor: OdinId? get() = sharer?.takeIf { sharerPath.isEmpty() }
 }
 
 @Immutable
 data class FilesyncOutgoingShare(val node: FilesyncNode, val access: FilesyncAccess, val expiresAt: Long?)
 
 @Immutable
-data class FilesyncSharedWith(val nodeId: Uuid, val recipients: List<FilesyncShareRecipient>? = null)
+data class FilesyncSharedWith(val nodeId: Uuid, val recipients: List<FilesyncShareRecipient>? = null, val failed: Boolean = false)
 
 /** A downloaded file shown in the app: [path] is its copy in the cache, thrown away when the preview closes. */
 data class FilesyncPreviewFile(val path: String, val name: String, val kind: FilePreviewKind)

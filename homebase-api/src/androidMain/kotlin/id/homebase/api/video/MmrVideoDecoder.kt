@@ -137,33 +137,12 @@ internal class MmrVideoDecoder : VideoDecoder {
     private fun MediaMetadataRetriever.posterJpeg(fullSize: Boolean): ByteArray? {
         val quality = VideoThumbnailQuality.posterJpegQuality0To100(fullSize)
         val frame = frameAtZero() ?: return null
-        val poster = if (fullSize) frame.shrunkForUpload() else frame
+        val poster = frame.shrunkForPoster()
         return poster.toJpegBytes(quality).also { poster.recycle() }
     }
 
     private fun MediaMetadataRetriever.frameAtZero(): Bitmap? =
         getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-
-    // getScaledFrameAtTime builds the full-size Bitmap too, then scales it bilinearly, so Lanczos here instead.
-    private fun Bitmap.shrunkForUpload(): Bitmap {
-        val longEdge = maxOf(width, height)
-        val target = VideoThumbnailQuality.fullPosterLongEdge(width, height)
-        if (target >= longEdge) return this
-        val out = Bitmap.createBitmap(
-            (width.toLong() * target / longEdge).toInt().coerceAtLeast(1),
-            (height.toLong() * target / longEdge).toInt().coerceAtLeast(1),
-            Bitmap.Config.ARGB_8888,
-        )
-        try {
-            NativeResize.lanczos(if (config == Bitmap.Config.ARGB_8888) this else copy(Bitmap.Config.ARGB_8888, false), out)
-        } catch (e: Throwable) {
-            out.recycle()
-            throw e
-        } finally {
-            recycle()
-        }
-        return out
-    }
 
     private fun Bitmap.toJpegBytes(quality: Int): ByteArray {
         val out = ByteArrayOutputStream()
@@ -174,4 +153,28 @@ internal class MmrVideoDecoder : VideoDecoder {
     companion object {
         private const val TAG = "MmrVideoDecoder"
     }
+}
+
+// getScaledFrameAtTime builds the full-size Bitmap too, then scales it bilinearly, so Lanczos here instead.
+internal fun Bitmap.shrunkForPoster(resize: (Bitmap, Bitmap) -> Unit = NativeResize::lanczos): Bitmap {
+    val longEdge = maxOf(width, height)
+    val target = VideoThumbnailQuality.fullPosterLongEdge(width, height)
+    if (target >= longEdge) return this
+    val out = Bitmap.createBitmap(
+        (width.toLong() * target / longEdge).toInt().coerceAtLeast(1),
+        (height.toLong() * target / longEdge).toInt().coerceAtLeast(1),
+        Bitmap.Config.ARGB_8888,
+    )
+    var src: Bitmap? = null
+    try {
+        src = if (config == Bitmap.Config.ARGB_8888) this else copy(Bitmap.Config.ARGB_8888, false)
+        resize(src, out)
+    } catch (e: Throwable) {
+        out.recycle()
+        throw e
+    } finally {
+        if (src !== this) src?.recycle()
+        recycle()
+    }
+    return out
 }
