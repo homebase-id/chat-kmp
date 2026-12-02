@@ -37,16 +37,16 @@ private const val MAX_FPS = 60
 
 internal fun AVAsset.firstVideoTrack(): AVAssetTrack? = tracksWithMediaType(AVMediaTypeVideo).firstOrNull() as? AVAssetTrack
 
-/** The milliseconds the track has pictures for: a composition draws black outside them, such as an empty edit before a late start. */
+/** The millisecond ranges the track has pictures for, in order: a composition draws black outside them, such as an empty edit before a late start or between two clips. */
 @OptIn(ExperimentalForeignApi::class)
-internal fun AVAssetTrack.shownMs(): LongRange? {
-    val shown = segments.filterIsInstance<AVAssetTrackSegment>().filterNot { it.isEmpty() }.map { segment ->
-        segment.timeMapping.useContents { target.start.ms() to target.start.ms() + target.duration.ms() }
-    }
-    val first = shown.minOfOrNull { it.first } ?: return null
-    val end = shown.maxOf { it.second }
-    return if (end > first) first until end else null
-}
+internal fun AVAssetTrack.shownRanges(): List<LongRange> =
+    segments.filterIsInstance<AVAssetTrackSegment>().filterNot { it.isEmpty() }.map { segment ->
+        segment.timeMapping.useContents { target.start.ms() until target.start.ms() + target.duration.ms() }
+    }.filterNot { it.isEmpty() }.sortedBy { it.first }
+
+/** [ms] if a picture is shown there, else the closest millisecond that has one; null when nothing is shown. */
+internal fun List<LongRange>.snapToShown(ms: Long): Long? =
+    if (any { ms in it }) ms else flatMap { listOf(it.first, it.last) }.minByOrNull { abs(it - ms) }
 
 private fun CMTime.ms() = value * 1000 / timescale
 
