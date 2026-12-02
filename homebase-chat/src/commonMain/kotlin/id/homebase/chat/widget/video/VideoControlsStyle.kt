@@ -25,7 +25,6 @@ data class VideoControlsStyle(
     val autoHideAfterPlayMs: Long?,
     /** Holding a skip button scans at ±2× instead of skipping. */
     val holdToScan: Boolean,
-    val dragToDismiss: Boolean,
     val transportBesideScrubberWhenShort: Boolean,
     val skipButtonSize: Dp,
     val transportSpacing: Dp,
@@ -45,7 +44,6 @@ data class VideoControlsStyle(
             playPauseSwap = PlayPauseSwap.Rotate,
             autoHideAfterPlayMs = 2_000,
             holdToScan = false,
-            dragToDismiss = false,
             transportBesideScrubberWhenShort = false,
             skipButtonSize = 36.dp,
             transportSpacing = 16.dp,
@@ -63,7 +61,6 @@ data class VideoControlsStyle(
             playPauseSwap = PlayPauseSwap.Crossfade,
             autoHideAfterPlayMs = null,
             holdToScan = true,
-            dragToDismiss = true,
             transportBesideScrubberWhenShort = true,
             skipButtonSize = 48.dp,
             transportSpacing = 12.dp,

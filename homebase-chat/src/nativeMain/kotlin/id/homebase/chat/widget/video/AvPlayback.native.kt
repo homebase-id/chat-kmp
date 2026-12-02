@@ -53,7 +53,8 @@ internal fun BindAvPlayback(player: AVPlayer?, playback: VideoPlayback?) {
                 when {
                     rate == 0f -> player.pause()
                     rate < 0f && item?.canPlayFastReverse != true -> return false
-                    rate > 1f && item?.canPlayFastForward != true -> return false
+                    // Our HLS has no I-frame playlist, so canPlayFastForward is false, yet AVPlayer plays it at 2×.
+                    rate > 2f && item?.canPlayFastForward != true -> return false
                     else -> player.setRate(rate)
                 }
                 return true

@@ -140,7 +140,6 @@ class VideoViewerTest {
                             showUI = shot.showUI,
                             onToggleUI = {},
                             downloadProgress = null,
-                            onDismiss = {},
                             onShare = {},
                             onForward = {},
                             topBar = { FullScreenVideoTopBar(data.title, data.userDate, {}, {}, false, null, {}, emptyList(), it) },

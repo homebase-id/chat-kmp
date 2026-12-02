@@ -3,7 +3,6 @@ package id.homebase.chat.widget
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -11,10 +10,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -57,13 +53,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -147,7 +141,6 @@ fun FullScreenVideoPlayer(
         onToggleUI = { showUI = !showUI },
         onInteraction = { interactions++ },
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
-        onDismiss = onDismiss,
         onShare = onShare,
         onForward = onForward,
         modifier = modifier,
@@ -189,7 +182,6 @@ internal fun VideoViewerLayout(
     showUI: Boolean,
     onToggleUI: () -> Unit,
     downloadProgress: Float?,
-    onDismiss: () -> Unit,
     onShare: (() -> Unit)?,
     onForward: (() -> Unit)?,
     topBar: @Composable (Modifier) -> Unit,
@@ -218,13 +210,11 @@ internal fun VideoViewerLayout(
                     BottomBar(caption, onShare, onForward, controls = null)
                 }
             } else {
-                DismissibleByDrag(enabled = style.dragToDismiss, onDismiss = onDismiss) {
-                    video(
-                        Modifier.fillMaxSize().pointerInput(Unit) {
-                            detectTapGestures(onTap = { toggleUI() })
-                        },
-                    )
-                }
+                video(
+                    Modifier.fillMaxSize().pointerInput(Unit) {
+                        detectTapGestures(onTap = { toggleUI() })
+                    },
+                )
                 AnimatedVisibility(
                     visible = showUI,
                     modifier = Modifier.align(Alignment.TopCenter),
@@ -266,29 +256,6 @@ internal fun AutoHideChrome(style: VideoControlsStyle?, isPlaying: Boolean, show
         delay(delayMs)
         done = true
         if (shown) hide()
-    }
-}
-
-@Composable
-private fun DismissibleByDrag(enabled: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    if (!enabled) return content()
-    // Set synchronously: a coroutine per delta could land after the spring-back started and stop it.
-    var offsetPx by remember { mutableFloatStateOf(0f) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val dismissAtPx = constraints.maxHeight / 4f
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { translationY = offsetPx }
-                .draggable(
-                    orientation = Orientation.Vertical,
-                    state = rememberDraggableState { delta -> offsetPx = (offsetPx + delta).coerceAtLeast(0f) },
-                    onDragStopped = { velocity ->
-                        if (offsetPx > dismissAtPx || velocity > 1_000f) onDismiss()
-                        else animate(offsetPx, 0f) { value, _ -> offsetPx = value }
-                    },
-                ),
-        ) { content() }
     }
 }
 
