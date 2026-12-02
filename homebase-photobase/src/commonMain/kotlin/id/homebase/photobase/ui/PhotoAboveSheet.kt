@@ -2,6 +2,8 @@ package id.homebase.photobase.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -10,12 +12,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Density
 import id.homebase.core.widget.AdaptiveSheetEdge
 import kotlin.math.min
+import kotlin.math.sqrt
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @Stable
 internal class PhotoAboveSheet(private val edge: AdaptiveSheetEdge) {
@@ -23,6 +29,7 @@ internal class PhotoAboveSheet(private val edge: AdaptiveSheetEdge) {
     val lift = Animatable(0f)
     private var windowTop by mutableFloatStateOf(0f)
     private var height by mutableFloatStateOf(0f)
+    private var windowHeight by mutableFloatStateOf(0f)
 
     private fun sheetTop(): Float? = edge.top?.minus(windowTop)
 
@@ -31,6 +38,7 @@ internal class PhotoAboveSheet(private val edge: AdaptiveSheetEdge) {
         onPlaced {
             windowTop = it.positionInWindow().y
             height = it.size.height.toFloat()
+            windowHeight = it.findRootCoordinates().size.height.toFloat()
         }.graphicsLayer {
             if (size.height <= 0f) return@graphicsLayer
             val foot = min(size.height + lift.value, sheetTop() ?: size.height)
@@ -41,10 +49,19 @@ internal class PhotoAboveSheet(private val edge: AdaptiveSheetEdge) {
         }
 
     /**
-     * After a swipe, [lift] holds until the sheet's edge passes it, so the photo never drops back first. It settles instead
-     * when [infoShown] turns false, the sheet is a dialog, or the sheet comes to rest below a long drag.
+     * After a swipe released at [upward] px/s, [lift] carries on up to where the sheet will rest, so the photo doesn't
+     * wait while the sheet opens, and holds there until the sheet's edge passes it. It settles instead when [infoShown]
+     * turns false, the sheet is a dialog, or the sheet comes to rest below it.
      */
-    suspend fun handOver(settle: AnimationSpec<Float>, infoShown: () -> Boolean) {
+    suspend fun handOver(settle: AnimationSpec<Float>, upward: Float, infoShown: () -> Boolean) = coroutineScope {
+        // Where Material rests a sheet taller than half the window; a shorter one rests lower and the photo settles onto it.
+        val rest = windowHeight / 2 - windowTop - height
+        val rising = launch {
+            val distance = lift.value - rest
+            if (distance <= 0f) return@launch
+            // Critically damped, and no faster than it can stop at the rest without overshooting it.
+            lift.animateTo(rest, spring(stiffness = RISE_STIFFNESS), -upward.coerceIn(0f, sqrt(RISE_STIFFNESS) * distance))
+        }
         val passed = snapshotFlow {
             val top = sheetTop()
             when {
@@ -53,9 +70,12 @@ internal class PhotoAboveSheet(private val edge: AdaptiveSheetEdge) {
                 else -> null
             }
         }.first { it != null }
+        rising.cancel()
         if (passed == true) lift.snapTo(0f) else lift.animateTo(0f, settle)
     }
 }
+
+private const val RISE_STIFFNESS = Spring.StiffnessMediumLow
 
 internal data class PageFit(val scale: Float, val translationY: Float)
 

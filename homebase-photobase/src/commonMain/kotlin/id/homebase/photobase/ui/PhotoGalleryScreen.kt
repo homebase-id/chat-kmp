@@ -613,10 +613,10 @@ internal fun GalleryViewer(
                         canStart = {
                             shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
                         },
-                        onSwipeUp = {
+                        onSwipeUp = { upward ->
                             shown?.let { onInfo?.invoke(it) }
                             // A docked panel has no edge to hand the photo over to.
-                            scope.launch { if (wide) aboveSheet.lift.animateTo(0f, settle) else aboveSheet.handOver(settle, infoShown) }
+                            scope.launch { if (wide) aboveSheet.lift.animateTo(0f, settle) else aboveSheet.handOver(settle, upward, infoShown) }
                         },
                     ),
             ) { page ->

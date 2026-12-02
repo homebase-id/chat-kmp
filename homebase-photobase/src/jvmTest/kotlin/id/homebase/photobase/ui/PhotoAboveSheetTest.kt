@@ -108,6 +108,47 @@ class PhotoAboveSheetTest {
     }
 
     @Test
+    fun theReleasedPhotoKeepsRisingWhileTheSheetOpens() = runSkikoComposeUiTest(size = page) {
+        showViewer(AdaptiveSheetEdge()) {}
+        onNodeWithTag(VIEWER).performTouchInput {
+            down(center)
+            repeat(8) { moveBy(Offset(0f, -20.dp.toPx())) }
+        }
+        waitForIdle()
+
+        mainClock.autoAdvance = false
+        onNodeWithTag(VIEWER).performTouchInput { up() }
+        // An animation's first frame only sets its start time.
+        mainClock.advanceTimeByFrame()
+        var last = photoBottom()
+        repeat(6) {
+            mainClock.advanceTimeByFrame()
+            val now = photoBottom()
+            assertTrue(now < last, "frame $it: the photo stopped at $now")
+            last = now
+        }
+        mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun aShortSheetRestingBelowTheRiseSettlesThePhotoDownOntoIt() = runSkikoComposeUiTest(size = page) {
+        val edge = AdaptiveSheetEdge()
+        lateinit var above: PhotoAboveSheet
+        showViewer(edge, sheetHeight = 200.dp) { above = it }
+        onNodeWithTag(VIEWER).performTouchInput {
+            down(center)
+            repeat(8) { moveBy(Offset(0f, -20.dp.toPx())) }
+            up()
+        }
+        waitForIdle()
+
+        assertEquals(0f, above.lift.value)
+        val sheetTop = with(density) { edge.top!!.toDp() }
+        val photo = onNodeWithTag(PHOTO).getBoundsInRoot()
+        assertTrue(abs((photo.top + photo.bottom).value / 2 - sheetTop.value / 2) < 1f, "the photo is centred in the room above the sheet")
+    }
+
+    @Test
     fun aDragPastWhereTheSheetRestsSettlesThePhotoDownOntoIt() = runSkikoComposeUiTest(size = page) {
         val edge = AdaptiveSheetEdge()
         lateinit var above: PhotoAboveSheet
@@ -144,7 +185,13 @@ class PhotoAboveSheetTest {
 
     private fun SkikoComposeUiTest.photoBottom(): Dp = onNodeWithTag(PHOTO).getBoundsInRoot().bottom
 
-    private fun SkikoComposeUiTest.showViewer(edge: AdaptiveSheetEdge, opens: Boolean = true, onAbove: (PhotoAboveSheet) -> Unit) {
+    private fun SkikoComposeUiTest.showViewer(
+        edge: AdaptiveSheetEdge,
+        opens: Boolean = true,
+        // Taller than half the window, like the info sheet.
+        sheetHeight: Dp = 500.dp,
+        onAbove: (PhotoAboveSheet) -> Unit,
+    ) {
         setContent {
             MaterialTheme {
                 val above = remember { PhotoAboveSheet(edge).also(onAbove) }
@@ -157,9 +204,9 @@ class PhotoAboveSheetTest {
                         pager,
                         PagerDefaults.flingBehavior(state = pager),
                         canStart = { !open },
-                        onSwipeUp = {
+                        onSwipeUp = { upward ->
                             open = opens
-                            scope.launch { above.handOver(spring()) { open } }
+                            scope.launch { above.handOver(spring(), upward) { open } }
                         },
                     ),
                 ) {
@@ -169,8 +216,8 @@ class PhotoAboveSheetTest {
                 }
                 if (open) {
                     AdaptiveSheet(onDismiss = { open = false }, scrimColor = Color.Transparent, edge = edge) {
-                        Box(Modifier.fillMaxWidth().height(300.dp))
                         TextButton(onClick = { dismiss() }) { Text(CLOSE) }
+                        Box(Modifier.fillMaxWidth().height(sheetHeight))
                     }
                 }
             }
