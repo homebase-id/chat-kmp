@@ -51,6 +51,7 @@ import id.homebase.core.util.showSavedTo
 import id.homebase.resources.MR
 import id.homebase.resources.chat_error_downloading_file
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.time.Instant
@@ -68,6 +69,7 @@ internal fun FeedMediaFullScreenHost(
     content: @Composable (SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
 ) {
     val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val hostScope = rememberCoroutineScope()
     SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = overlay,
@@ -104,7 +106,7 @@ internal fun FeedMediaFullScreenHost(
                 // Chat-composer overlay; [feedMediaOverlay] never produces it.
                 is FullScreenOverlay.AttachmentData -> Unit
                 is FullScreenOverlay.FilePreviewData ->
-                    filePost?.let { FeedFilePreview(target, it, snackbarHostState, onDismiss) }
+                    filePost?.let { FeedFilePreview(target, it, snackbarHostState, hostScope, onDismiss) }
 
                 is FullScreenOverlay.ViewOnceViewer -> Unit
             }
@@ -171,6 +173,7 @@ private fun FeedFilePreview(
     data: FullScreenOverlay.FilePreviewData,
     post: FeedPostItem,
     snackbarHostState: SnackbarHostState,
+    hostScope: CoroutineScope,
     onDismiss: () -> Unit,
 ) {
     val payloadReader = koinInject<PayloadReader>()
@@ -203,7 +206,7 @@ private fun FeedFilePreview(
         if (written) {
             filePath = path
         } else {
-            snackbarHostState.showSnackbar(TranslationUtil.getString(MR.string.chat_error_downloading_file))
+            hostScope.launch { snackbarHostState.showSnackbar(TranslationUtil.getString(MR.string.chat_error_downloading_file)) }
             onDismiss()
         }
     }

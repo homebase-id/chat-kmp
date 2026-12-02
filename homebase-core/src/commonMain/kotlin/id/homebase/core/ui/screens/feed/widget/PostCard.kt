@@ -439,7 +439,7 @@ internal fun QuotedPost(
 
 // An article's payloads are every image inside it; the card shows only the cover, or none.
 internal fun EmbeddedPost.quotedMedia(): List<PayloadDescriptor> {
-    if (type != PostType.Article) return payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
+    if (type != PostType.Article) return payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) && !it.isFeedFile() }
     // Web looks the cover up by key alone; Journal's cover key needn't carry the media prefix.
     val coverKey = primaryMediaFile?.fileKey ?: return emptyList()
     return listOfNotNull(payloads?.firstOrNull { it.key == coverKey && it.isImage() })
