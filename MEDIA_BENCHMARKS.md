@@ -95,6 +95,16 @@ The iPhone 15 rows are AVFoundation's reader and writer with our segmenter (rele
 
 Compressing is almost all of a send. Our MP4 encrypt also takes both payload hashes: 0.14–0.27 s against ffmpeg's plain 0.12–0.17 s, and 0.40 s on a process's first send, which also loads the native BLAKE3 and checks it.
 
+### A small, untagged video sent as it is (2026-12-02)
+
+A 10-minute 320×180 H.264 clip at 0.70 Mbps with stereo AAC, 64.7 MB and no colour tags (`benchmarkSend`, Pixel 5; desktop from the app's log). Before, Android's probe couldn't tell its HDR status and the as-is check held it to an area-scaled 156 kbps, so it was transcoded; desktop's libx264 was asked for 2.5 Mbps and grew it. Now HDR is read from the video's own tags and its bitrate is compared with the setting's (THUMBNAILS.md, "Video").
+
+| | Before | After |
+|---|---|---|
+| Pixel 5, Standard | 65.1 s, transcoded to 24.0 MB | 4.9 s, remuxed, 64.7 MB |
+| Pixel 5, HD | 53.4 s, transcoded to 24.0 MB | 2.8 s, remuxed, 64.7 MB |
+| Desktop, Standard | 12.6 s compress, 166 MB | 0.38 s remux, 64.7 MB |
+
 ## Compression: Media3 against ffmpeg
 
 The compress step alone. On the HDR phone video, Media3 tone-maps to SDR; ffmpeg only relabels the colours.
@@ -383,7 +393,7 @@ The Pixel 8 and S23+ columns are from #2364 and OPTIMIZE.md. The 48 MP HEIC fixt
 - **Our own segmenter rather than ffmpeg's** (2026-11-16). It's faster with the hashes included, it reads the file once, and it never re-encodes portrait video. It must keep the same cuts and decoded frames as ffmpeg's; `HlsSegmenterTest.theSegmentsAndDecodedFramesMatchFfmpegsOwnHls` checks that.
 
 - **iOS compresses with an AVFoundation reader and writer, not an export session** (2026-11-19).
-  - **Why:** `AVAssetExportSession` has no bitrate setting. Its presets encoded Standard (720p) at about 8 Mbps, 3.2× the 2.5 Mbps target, on every size preset; iPhone videos would be 3× Android's and cross the 5 MB HLS line sooner. The reader/writer asks the hardware encoder for the same bitrate as Media3 (`hardwareVideoBitrate`) and lands on it.
+  - **Why:** `AVAssetExportSession` has no bitrate setting. Its presets encoded Standard (720p) at about 8 Mbps, 3.2× the 2.5 Mbps target, on every size preset; iPhone videos would be 3× Android's and cross the 5 MB HLS line sooner. The reader/writer asks the hardware encoder for the same bitrate as Media3 (`encoderVideoBitrate`) and lands on it.
   - **Also learned:** the size presets don't override a video composition's `renderSize`, so they weren't the problem; a rotation written by ffmpeg has no translation and must be moved back onto the canvas, or the picture is blank; in an MP4, AVAssetWriter writes a kept location and capture time as 3GPP `loci` and `date` boxes, not Apple's keys.
   - **Reopen** if Apple adds a bitrate setting to export sessions.
 ## History

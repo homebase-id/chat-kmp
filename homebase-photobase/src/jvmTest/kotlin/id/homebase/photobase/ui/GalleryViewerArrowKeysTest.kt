@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.ComposeUiTest
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.LayoutDirection
@@ -52,6 +54,7 @@ import kotlin.uuid.Uuid
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -178,6 +181,30 @@ class GalleryViewerArrowKeysTest {
         onRoot().performTouchInput { swipeUp() }
         waitForIdle()
         assertEquals(photos[1].fileId, info?.fileId)
+    }
+
+    @Test
+    fun aSwipeUpThatDriftsSidewaysOpensInfoAndKeepsThePhoto() = runComposeUiTest {
+        var info: PhotoGalleryItem? = null
+        val shown = showViewer(onInfo = { info = it })
+        onRoot().performTouchInput {
+            swipe(center, center + Offset(viewConfiguration.touchSlop * 1.5f, -200.dp.toPx()), durationMillis = 300)
+        }
+        waitForIdle()
+        assertEquals(0, shown())
+        assertEquals(photos[0].fileId, info?.fileId)
+    }
+
+    @Test
+    fun aSidewaysSwipeThatDriftsUpTurnsThePageAndLeavesInfo() = runComposeUiTest {
+        var info: PhotoGalleryItem? = null
+        val shown = showViewer(onInfo = { info = it })
+        onRoot().performTouchInput {
+            swipe(center, center + Offset(-width * 0.6f, -60.dp.toPx()), durationMillis = 200)
+        }
+        waitForIdle()
+        assertEquals(1, shown())
+        assertNull(info)
     }
 
     private fun video() = galleryItem().copy(payload = PayloadDescriptor(key = "photo_main", contentType = "video/mp4"))

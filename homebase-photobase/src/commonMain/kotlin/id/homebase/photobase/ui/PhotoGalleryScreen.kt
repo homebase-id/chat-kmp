@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,8 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,7 +79,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CollectionInfo
@@ -124,6 +122,7 @@ import id.homebase.photobase.gallery.GalleryLines
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.photobase.gallery.PhotoShelf
+import id.homebase.photobase.info.PhotoInfoComments
 import id.homebase.photobase.info.PhotoInfoSheet
 import id.homebase.resources.MR
 import id.homebase.resources.menu_back
@@ -159,7 +158,6 @@ import id.homebase.resources.photobase_selection_day_clear
 import id.homebase.resources.photobase_selection_select
 import id.homebase.resources.save
 import id.homebase.resources.settings
-import kotlin.math.abs
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -322,15 +320,20 @@ fun PhotoGalleryScreen(
             onDismiss = { infoOn = null },
             // A photo takes comments once the server has it: they point at its globalTransitId.
             comments = item.uniqueId?.takeIf { item.globalTransitId != null && viewModel.canComment && gallery != PhotoGallery.Bin }?.let { photoId ->
-                {
-                    PhotoComments(
-                        photoId = photoId,
-                        comments = remember(photoId) { viewModel.commentsOf(photoId) },
-                        photoReactions = remember(photoId) { viewModel.reactionsOf(photoId) },
-                        commentReactionsOf = viewModel::reactionsOf,
-                        onAction = onAction,
-                    )
-                }
+                val draft = remember(photoId) { PhotoCommentDraft() }
+                PhotoInfoComments(
+                    thread = {
+                        PhotoComments(
+                            photoId = photoId,
+                            comments = remember(photoId) { viewModel.commentsOf(photoId) },
+                            photoReactions = remember(photoId) { viewModel.reactionsOf(photoId) },
+                            commentReactionsOf = viewModel::reactionsOf,
+                            draft = draft,
+                            onAction = onAction,
+                        )
+                    },
+                    field = { PhotoCommentField(photoId, draft, onAction) },
+                )
             },
         )
     }
@@ -444,6 +447,8 @@ internal fun GalleryViewer(
         }
     }
     val shown = layout.photoAt(pagerState.settledPage, loaded)
+    val lift = remember { Animatable(0f) }
+    var zoomed by remember { mutableStateOf(false) }
     HorizontalPager(
         state = pagerState,
         key = { page -> layout.photoAt(page, loaded)?.fileId?.toString() ?: "slot-$page" },
@@ -455,7 +460,13 @@ internal fun GalleryViewer(
             sharedTransitionScope,
             animatedVisibilityScope,
         ).pagerArrowKeys(pagerState).onFocusChanged { hasKeys.value = it.hasFocus }.focusRequester(keys).focusable()
-            .onSwipeUp { shown?.let { onInfo?.invoke(it) } },
+            .swipeUpForInfo(
+                lift,
+                canStart = {
+                    shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
+                },
+                onSwipeUp = { shown?.let { onInfo?.invoke(it) } },
+            ),
     ) { page ->
         val item = layout.photoAt(page, loaded)
         if (item == null) {
@@ -466,6 +477,8 @@ internal fun GalleryViewer(
         val settled = page == pagerState.settledPage && item.fileId == openedFileId
         when (val viewer = remember(item) { item.toViewer() }) {
             is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
+                // On the page, not the pager: the pager carries the shared bounds the open animation flies from.
+                modifier = Modifier.graphicsLayer { translationY = lift.value },
                 data = viewer,
                 onDelete = onMoveToBin,
                 extraActions = { FavoriteAction(item, photoActions, onAction) },
@@ -477,10 +490,12 @@ internal fun GalleryViewer(
                 // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
                 isFocused = settled && !animatedVisibilityScope.transition.isRunning,
                 motionReplay = if (settled) motionReplay else 0,
+                onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
             )
             // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
             // The open video caches itself as it plays; preloading it too would download it twice.
             is FullScreenOverlay.VideoPlayerData -> if (settled) {
+                // Not lifted with a swipe up: like the open flight, a native video view can't follow it.
                 FullScreenVideoPlayer(
                     data = viewer,
                     onDismiss = close,
@@ -998,27 +1013,5 @@ private fun PhotoCell(
             )
         }
         if (selecting) SelectionMark(selected, MaterialTheme.colorScheme.inverseOnSurface, Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp))
-    }
-}
-
-/**
- * Calls [onSwipeUp] for a drag that goes mostly up, far enough. It only watches, after the content: a drag the
- * content moved with (a zoomed image panning, the pager turning) is left to it.
- */
-private fun Modifier.onSwipeUp(onSwipeUp: () -> Unit): Modifier = pointerInput(Unit) {
-    val distance = 72.dp.toPx()
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        var taken = false
-        while (true) {
-            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-            // A move the content used is its drag; the release it consumes too, as a tap would.
-            if (change.pressed && change.isConsumed) taken = true
-            if (!change.pressed) {
-                val moved = change.position - down.position
-                if (!taken && -moved.y > distance && -moved.y > 2 * abs(moved.x)) onSwipeUp()
-                break
-            }
-        }
     }
 }
