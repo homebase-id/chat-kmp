@@ -1,10 +1,5 @@
 package id.homebase.api.video
 
-/**
- * The HDR rule: a PQ or HLG transfer, or BT.2020 primaries, as the video's own tags number them ([VideoColour]).
- * Send-as-is and the sent file's hdr flag read them.
- */
-
 /** ISO/IEC 23091-2 code points, as the SPS and the MP4 colr box carry them. */
 internal class VideoColour(val primaries: Int, val transfer: Int) {
     val isHdr: Boolean get() = transfer == PQ || transfer == HLG || primaries == BT2020

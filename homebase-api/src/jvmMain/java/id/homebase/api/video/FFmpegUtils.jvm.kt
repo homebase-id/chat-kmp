@@ -177,8 +177,8 @@ actual object FFmpegUtils {
             keepMetadata = keepMetadata,
             trimStartMs = effectiveTrimStart,
             trimEndMs = effectiveTrimEnd,
-            probedWidthPx = probe.widthPx,
-            probedHeightPx = probe.heightPx,
+            probedWidthPx = probe?.widthPx ?: 0,
+            probedHeightPx = probe?.heightPx ?: 0,
             rotationDegrees = rotation,
             sourceVideoBitrateBps = sourceVideoBitrateBps,
         )
@@ -208,28 +208,13 @@ actual object FFmpegUtils {
         }
     }
 
-    /**
-     * Probes (codec, width, height) of the first video track via `ffprobe`.
-     * Returns null codec / zero dims on any probe failure — caller falls back
-     * to "no -vf scale" and the already-optimal predicate fails through to a
-     * real transcode.
-     */
-    private data class FfprobeResult(
-        val codec: String?,
-        val widthPx: Int,
-        val heightPx: Int,
-        val bitDepth: Int? = null,
-    )
-
     actual suspend fun probeVideo(inputPath: String): VideoTrackInfo? = withContext(Dispatchers.IO) {
         if (!FFmpegBinaryManager.isAvailable()) return@withContext null
         if (!File(inputPath).exists()) return@withContext null
-        val p = probeVideoTrackViaFfprobe(inputPath)
-        if (p.codec == null && p.widthPx == 0 && p.heightPx == 0) return@withContext null
-        VideoTrackInfo(p.codec, p.widthPx, p.heightPx, p.bitDepth)
+        probeVideoTrackViaFfprobe(inputPath)?.takeUnless { it.codec == null && it.widthPx == 0 && it.heightPx == 0 }
     }
 
-    private suspend fun probeVideoTrackViaFfprobe(inputPath: String): FfprobeResult {
+    private suspend fun probeVideoTrackViaFfprobe(inputPath: String): VideoTrackInfo? {
         val probeCommand = listOf(
             FFmpegBinaryManager.ffprobePath(),
             "-v", "quiet",
@@ -241,13 +226,12 @@ actual object FFmpegUtils {
         )
         val output = runProcessWithOutput(probeCommand).trim()
         val parts = output.split(",")
-        if (parts.size < 3) return FfprobeResult(null, 0, 0)
-        val pixFmt = parts.getOrNull(3)?.trim()?.lowercase().orEmpty()
-        return FfprobeResult(
+        if (parts.size < 3) return null
+        return VideoTrackInfo(
             codec = parts[0].lowercase().ifBlank { null },
             widthPx = parts[1].toIntOrNull() ?: 0,
             heightPx = parts[2].toIntOrNull() ?: 0,
-            bitDepth = bitDepthFromPixFmt(pixFmt),
+            bitDepth = bitDepthFromPixFmt(parts.getOrNull(3)),
         )
     }
 

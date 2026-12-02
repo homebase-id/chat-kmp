@@ -43,22 +43,20 @@ internal object IosVideoProber : VideoProber {
 
     override suspend fun getFfmpegVersion(): String? = null
 
-    // Bit depth and HDR stay null when the track doesn't say: that is "unknown", not 8-bit SDR.
+    // Bit depth stays null when the track doesn't say: that is "unknown", not 8-bit.
     override suspend fun probeVideo(inputPath: String): VideoTrackInfo? = withContext(Dispatchers.IO) {
         if (!NSFileManager.defaultManager.fileExistsAtPath(filePath(inputPath))) return@withContext null
         val track = AVURLAsset.URLAssetWithURL(fileUrl(inputPath), null)
             .tracksWithMediaType(AVMediaTypeVideo).firstOrNull() as? AVAssetTrack ?: return@withContext null
         val (width, height) = track.naturalSize.useContents { width.toInt() to height.toInt() }
         if (width <= 0 || height <= 0) return@withContext null
-        val info = track.retainedFormat()?.let { desc ->
+        track.retainedFormat()?.let { desc ->
             try {
-                codecName(CMFormatDescriptionGetMediaSubType(desc)) to bitDepth(desc)
+                VideoTrackInfo(codecName(CMFormatDescriptionGetMediaSubType(desc)), width, height, bitDepth(desc))
             } finally {
                 CFRelease(desc)
             }
-        }
-        if (info == null) Logger.w(tag = TAG) { "no format description for $inputPath" }
-        VideoTrackInfo(info?.first, width, height, info?.second)
+        } ?: VideoTrackInfo(null, width, height, null).also { Logger.w(tag = TAG) { "no format description for $inputPath" } }
     }
 
     // AVFoundation opens MP4, MOV, M4V, 3GP and AVI; MKV and WebM it refuses.
