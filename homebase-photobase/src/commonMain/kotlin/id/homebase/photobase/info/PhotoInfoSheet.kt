@@ -237,7 +237,8 @@ fun PhotoInfoSheet(
                     )
                 }
             }
-            comments?.field?.invoke()
+            // Comments arriving after a half-open start get their field on the next open.
+            if (expandFully) comments?.field?.invoke()
         }
     }
     when (val opened = editing) {
