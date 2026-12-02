@@ -89,6 +89,9 @@ import org.jetbrains.compose.resources.stringResource
 // convention, so the next post always peeks below; the detail view still shows the image uncropped.
 internal const val FeedMinMediaAspect = MaxFeedMediaAspect
 
+// Which part of a post a card draws: the post dialog's wide layout puts the media and the rest in separate panes.
+enum class PostCardPart { Whole, MediaOnly, WithoutMedia }
+
 // Deliberately NOT a Material Card: each post is a flat full-bleed band on `surface`, with the list painting
 // the gap between posts.
 @Composable
@@ -121,7 +124,10 @@ fun PostCard(
     showCommentPreview: Boolean = true,
     // Text, links and the action row; media always spans the card.
     textInset: Dp = 16.dp,
+    part: PostCardPart = PostCardPart.Whole,
 ) {
+    val showsMedia = part != PostCardPart.WithoutMedia
+    val showsRest = part != PostCardPart.MediaOnly
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -129,7 +135,7 @@ fun PostCard(
             .padding(bottom = 4.dp),
     ) {
         val authorOdinId = post.authorOdinId
-        if (authorOdinId != null) {
+        if (authorOdinId != null && showsRest) {
             PostAuthorHeader(
                 authorOdinId = authorOdinId,
                 displayName = displayName,
@@ -165,7 +171,7 @@ fun PostCard(
             val captionIsLoneUrl = post.caption.trim().let { c ->
                 c.startsWith("http", ignoreCase = true) && c.none { it.isWhitespace() }
             }
-            if (post.caption.isNotBlank() && !(hasLinkCard && captionIsLoneUrl)) {
+            if (showsRest && post.caption.isNotBlank() && !(hasLinkCard && captionIsLoneUrl)) {
                 PostBody(
                     caption = post.caption,
                     onExpandFetchFullText = onExpandFetchFullText,
@@ -173,7 +179,7 @@ fun PostCard(
                 )
             }
 
-            post.embeddedPost?.let { embedded ->
+            post.embeddedPost?.takeIf { showsRest }?.let { embedded ->
                 QuotedPost(
                     embedded = embedded,
                     authorName = embeddedAuthorName,
@@ -183,22 +189,26 @@ fun PostCard(
             }
 
             // Mutually exclusive with media: the sender saves one or the other.
-            PostLinkPreview(
-                post = post,
-                modifier = Modifier.padding(horizontal = textInset, vertical = 4.dp),
-            )
+            if (showsRest) {
+                PostLinkPreview(
+                    post = post,
+                    modifier = Modifier.padding(horizontal = textInset, vertical = 4.dp),
+                )
+            }
 
-            PostMedia(
-                post = post,
-                onMediaClick = onMediaClick,
-                onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            )
+            if (showsMedia) {
+                PostMedia(
+                    post = post,
+                    onMediaClick = onMediaClick,
+                    onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+            }
         }
 
-        PostInteracts(
+        if (showsRest) PostInteracts(
             reactionSummary = post.reactionPreview,
             ownReactions = post.ownReactions,
             commentCount = post.commentCount,
@@ -213,7 +223,7 @@ fun PostCard(
             modifier = Modifier.padding(horizontal = textInset - 8.dp, vertical = 2.dp),
         )
 
-        if (showCommentPreview) {
+        if (showsRest && showCommentPreview) {
             PostCommentPreview(
                 summary = post.reactionPreview,
                 displayNames = displayNames,
