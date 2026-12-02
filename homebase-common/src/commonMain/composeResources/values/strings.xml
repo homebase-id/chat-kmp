@@ -3307,6 +3307,11 @@
     <string name="filesync_share_send">Share</string>
     <string name="filesync_shared">Shared.</string>
     <string name="filesync_sharing_failed">Couldn't share. Try again.</string>
+    <string name="filesync_unshare_failed">Couldn't stop sharing it.</string>
+    <string name="filesync_expiry_failed">Couldn't change when sharing ends.</string>
+    <string name="filesync_group_failed">Couldn't change the group.</string>
+    <string name="filesync_permission_still_missing">Drive still doesn't have the permission it needs to share. Grant it on Drive's page in your Homebase's settings.</string>
+    <string name="filesync_error_with_reason">%1$s Your Homebase said: %2$s</string>
     <string name="filesync_not_reviewed_by">%1$s hasn't reviewed your connection yet, so the files they shared can't be opened until they do.</string>
     <string name="filesync_share_not_told">Shared, but the chat message to %1$s didn't go out, so they won't find the files yet.</string>
     <string name="filesync_share_note">Message (optional)</string>

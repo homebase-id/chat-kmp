@@ -248,7 +248,7 @@ internal class FilesyncSharingController(
 
     fun unshare(node: FilesyncNode, recipient: FilesyncAudience) {
         scope.launch {
-            attempt("withdrawing ${node.nodeId} from $recipient") { sharing.withdraw(withDescendants(listOf(node)), recipient) } ?: return@launch
+            attempt("withdrawing ${node.nodeId} from $recipient", FilesyncError.UnshareFailed) { sharing.withdraw(withDescendants(listOf(node)), recipient) } ?: return@launch
             loadSharedWith(node.nodeId)
             loadSharedIn()
         }
@@ -297,7 +297,7 @@ internal class FilesyncSharingController(
 
     fun setGroupMembers(group: FilesyncAudience.Group, members: List<OdinId>) {
         scope.launch {
-            val added = attempt("changing ${group.circleId}'s members") { sharing.setGroupMembers(group, members) }
+            val added = attempt("changing ${group.circleId}'s members", FilesyncError.GroupFailed) { sharing.setGroupMembers(group, members) }
             if (!added.isNullOrEmpty()) tellAboutGroup(group, added)
             // Read back, so a change that only partly went through shows as it is.
             val recipients = guarded { sharing.audiences() } ?: return@launch
@@ -354,7 +354,7 @@ internal class FilesyncSharingController(
         val recipient = state().recipient ?: return
         val node = state().recipientFiles?.firstOrNull { it.node.nodeId == nodeId }?.node ?: return
         scope.launch {
-            val stopped = attempt("withdrawing $nodeId from $recipient") { sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient) } ?: return@launch
+            val stopped = attempt("withdrawing $nodeId from $recipient", FilesyncError.UnshareFailed) { sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient) } ?: return@launch
             update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
             loadSharedIn()
         }
@@ -369,7 +369,7 @@ internal class FilesyncSharingController(
         val shown = state().recipientFiles?.firstOrNull { it.node.nodeId == nodeId } ?: return
         scope.launch {
             val expiresAt = expiry.expiresAt(Clock.System.now().toEpochMilliseconds())
-            attempt("changing $nodeId's expiry for $recipient") { sharing.renew(handle, recipient, shown.access, expiresAt) } ?: return@launch
+            attempt("changing $nodeId's expiry for $recipient", FilesyncError.ExpiryFailed) { sharing.renew(handle, recipient, shown.access, expiresAt) } ?: return@launch
             update { s -> s.copy(recipientFiles = s.recipientFiles?.map { if (it.node.nodeId == nodeId) it.copy(expiresAt = expiresAt) else it }) }
         }
     }
@@ -474,7 +474,8 @@ internal class FilesyncSharingController(
             return failed(FilesyncError.SharingFailed)
         }
         if (permissionsUrl != null) {
-            if (!openOwnerPage) return failed(FilesyncError.SharingFailed)
+            // The owner answered, yet the grant is still missing: trying again opens the same page.
+            if (!openOwnerPage) return failed(FilesyncError.PermissionStillMissing)
             awaitingOwner = true
             send(FilesyncUiEvent.OpenOwnerConsole(permissionsUrl))
             return
@@ -532,7 +533,7 @@ internal class FilesyncSharingController(
             send(
                 when (e) {
                     is FilesyncSharingException.RecipientNotAdded -> FilesyncUiEvent.NotAdded(e.recipients)
-                    else -> FilesyncUiEvent.Error(error)
+                    else -> FilesyncUiEvent.Error(error, e.serverReason())
                 }
             )
             null

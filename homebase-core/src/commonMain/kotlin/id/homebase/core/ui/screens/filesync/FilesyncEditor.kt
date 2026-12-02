@@ -468,16 +468,18 @@ internal suspend fun reportWrite(
     send: suspend (FilesyncUiEvent) -> Unit,
     write: suspend () -> FilesyncWriteResult,
 ): Boolean {
+    var reason: String? = null
     val result = try {
         write()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Logger.e(e, TAG) { "$done failed" }
+        reason = e.serverReason()
         null
     }
     if (result == null) {
-        send(FilesyncUiEvent.Error(failed))
+        send(FilesyncUiEvent.Error(failed, reason))
         return false
     }
     // Nothing lists those until a computer syncs, so saying where comes first; a retry won't plan them, so it's said now.

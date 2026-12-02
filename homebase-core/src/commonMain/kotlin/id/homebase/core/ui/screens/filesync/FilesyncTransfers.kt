@@ -141,7 +141,7 @@ internal class FilesyncTransfers(
                         is FilesyncArchiveDamaged -> FilesyncUiEvent.ArchiveDamaged(e.name)
                         is PayloadDamagedException -> FilesyncUiEvent.Error(FilesyncError.Damaged)
                         is FileTooLargeForMemoryException -> FilesyncUiEvent.Error(FilesyncError.TooLargeHere)
-                        else -> FilesyncUiEvent.Error(FilesyncError.DownloadFailed)
+                        else -> FilesyncUiEvent.Error(FilesyncError.DownloadFailed, e.serverReason())
                     }
                 )
             } finally {

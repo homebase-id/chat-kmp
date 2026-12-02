@@ -1,5 +1,11 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.OdinApiException
+import id.homebase.resources.filesync_unshare_failed
+import id.homebase.resources.filesync_expiry_failed
+import id.homebase.resources.filesync_group_failed
+import id.homebase.resources.filesync_permission_still_missing
+import id.homebase.resources.filesync_error_with_reason
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -189,7 +195,14 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.MoveCheckFailed -> MR.string.filesync_move_check_failed
     FilesyncError.MoveSharingFailed -> MR.string.filesync_move_sharing_failed
     FilesyncError.SyncChoiceFailed -> MR.string.filesync_sync_sharer_failed
+    FilesyncError.UnshareFailed -> MR.string.filesync_unshare_failed
+    FilesyncError.ExpiryFailed -> MR.string.filesync_expiry_failed
+    FilesyncError.GroupFailed -> MR.string.filesync_group_failed
+    FilesyncError.PermissionStillMissing -> MR.string.filesync_permission_still_missing
 }
+
+/** The server's own words for [this] failure, if it gave any: none for a lost connection or the app's own fault. */
+internal fun Throwable.serverReason(): String? = (this as? OdinApiException)?.problem?.title?.takeIf { it.isNotBlank() }
 
 internal val FilesyncRowInset = 8.dp
 internal val FilesyncTileSize = 40.dp
@@ -212,8 +225,11 @@ internal fun FilesyncEventsEffect(
 ) {
     val fileSystemHandler = getUriHandler()
     val scope = rememberCoroutineScope()
-    fun show(message: StringResource) {
-        scope.launch { snackbarHostState.showSnackbar(getString(message)) }
+    fun show(message: StringResource, reason: String? = null) {
+        scope.launch {
+            val text = getString(message)
+            snackbarHostState.showSnackbar(reason?.let { getString(MR.string.filesync_error_with_reason, text, it) } ?: text)
+        }
     }
     fun showAbout(message: StringResource, people: List<OdinId>) {
         scope.launch { snackbarHostState.showSnackbar(getString(message, people.joinToString { it.domainName })) }
@@ -243,7 +259,7 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.SendToChat -> onSendToChat(event.path, event.name)
                 is FilesyncUiEvent.OpenSignIn -> onOpenSignIn(event.url)
                 is FilesyncUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
-                is FilesyncUiEvent.Error -> show(event.error.message())
+                is FilesyncUiEvent.Error -> show(event.error.message(), event.reason)
                 is FilesyncUiEvent.Notice -> show(
                     when (event.notice) {
                         FilesyncNotice.Restored -> MR.string.filesync_restored
