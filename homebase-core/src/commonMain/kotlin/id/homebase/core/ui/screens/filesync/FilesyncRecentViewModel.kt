@@ -32,6 +32,8 @@ data class FilesyncRecentUiState(
     val folderNames: Map<Uuid, String> = emptyMap(),
     val transfer: FilesyncTransfer? = null,
     val shareChooser: FilesyncShareChoice? = null,
+    /** Being restored: their Restore buttons are busy. */
+    val restoring: Set<Uuid> = emptySet(),
 )
 
 sealed interface FilesyncRecentAction {
@@ -84,8 +86,13 @@ class FilesyncRecentViewModel(
             FilesyncRecentAction.DismissShare -> _uiState.update { it.copy(shareChooser = null) }
             FilesyncRecentAction.CancelTransfer -> transfers.cancel()
             is FilesyncRecentAction.PreviewGone -> repository.discard(action.path)
-            is FilesyncRecentAction.Restore -> viewModelScope.launch {
-                reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(setOf(action.nodeId)) }
+            is FilesyncRecentAction.Restore -> if (action.nodeId !in _uiState.value.restoring) viewModelScope.launch {
+                _uiState.update { it.copy(restoring = it.restoring + action.nodeId) }
+                try {
+                    reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(setOf(action.nodeId)) }
+                } finally {
+                    _uiState.update { it.copy(restoring = it.restoring - action.nodeId) }
+                }
             }
         }
     }

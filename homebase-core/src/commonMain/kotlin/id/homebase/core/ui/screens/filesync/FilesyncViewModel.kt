@@ -293,8 +293,16 @@ class FilesyncViewModel(
                 loadCurrentFolder()
             }
 
-            is FilesyncUiAction.Restore -> viewModelScope.launch {
-                reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(action.nodeIds) }
+            is FilesyncUiAction.Restore -> {
+                val ids = action.nodeIds - _uiState.value.restoring
+                if (ids.isNotEmpty()) viewModelScope.launch {
+                    _uiState.update { it.copy(restoring = it.restoring + ids) }
+                    try {
+                        reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(ids) }
+                    } finally {
+                        _uiState.update { it.copy(restoring = it.restoring - ids) }
+                    }
+                }
             }
 
             is FilesyncUiAction.AskDelete -> if (action.nodes.isNotEmpty() && !_uiState.value.inDeletedFolder) _uiState.update { it.copy(confirmDelete = action.nodes) }

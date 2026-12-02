@@ -248,9 +248,22 @@ internal class FilesyncSharingController(
 
     fun unshare(node: FilesyncNode, recipient: FilesyncAudience) {
         scope.launch {
-            attempt("withdrawing ${node.nodeId} from $recipient", FilesyncError.UnshareFailed) { sharing.withdraw(withDescendants(listOf(node)), recipient) } ?: return@launch
+            working(node.nodeId to recipient) {
+                attempt("withdrawing ${node.nodeId} from $recipient", FilesyncError.UnshareFailed) { sharing.withdraw(withDescendants(listOf(node)), recipient) }
+            } ?: return@launch
             loadSharedWith(node.nodeId)
             loadSharedIn()
+        }
+    }
+
+    // UI_BEHAVIORS.md §1: busy from before the work to its end, and nothing starts it twice.
+    private suspend fun <T : Any> working(key: Pair<Uuid, FilesyncAudience>, block: suspend () -> T?): T? {
+        if (key in state().working) return null
+        update { it.copy(working = it.working + key) }
+        return try {
+            block()
+        } finally {
+            update { it.copy(working = it.working - key) }
         }
     }
 
@@ -354,7 +367,9 @@ internal class FilesyncSharingController(
         val recipient = state().recipient ?: return
         val node = state().recipientFiles?.firstOrNull { it.node.nodeId == nodeId }?.node ?: return
         scope.launch {
-            val stopped = attempt("withdrawing $nodeId from $recipient", FilesyncError.UnshareFailed) { sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient) } ?: return@launch
+            val stopped = working(nodeId to recipient) {
+                attempt("withdrawing $nodeId from $recipient", FilesyncError.UnshareFailed) { sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient) }
+            } ?: return@launch
             update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
             loadSharedIn()
         }
@@ -369,7 +384,9 @@ internal class FilesyncSharingController(
         val shown = state().recipientFiles?.firstOrNull { it.node.nodeId == nodeId } ?: return
         scope.launch {
             val expiresAt = expiry.expiresAt(Clock.System.now().toEpochMilliseconds())
-            attempt("changing $nodeId's expiry for $recipient", FilesyncError.ExpiryFailed) { sharing.renew(handle, recipient, shown.access, expiresAt) } ?: return@launch
+            working(nodeId to recipient) {
+                attempt("changing $nodeId's expiry for $recipient", FilesyncError.ExpiryFailed) { sharing.renew(handle, recipient, shown.access, expiresAt) }
+            } ?: return@launch
             update { s -> s.copy(recipientFiles = s.recipientFiles?.map { if (it.node.nodeId == nodeId) it.copy(expiresAt = expiresAt) else it }) }
         }
     }

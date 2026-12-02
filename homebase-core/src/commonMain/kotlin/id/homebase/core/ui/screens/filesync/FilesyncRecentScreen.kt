@@ -158,7 +158,7 @@ private fun RecentList(
                             details = stringResource(MR.string.filesync_from_folder, folder) + " · " +
                                 if (node.shownRemovedMs == null) stringResource(MR.string.filesync_deleted) else deletedAt(time),
                             dimDeleted = false,
-                            trailing = { RestoreButton { onAction(FilesyncRecentAction.Restore(node.nodeId)) } },
+                            trailing = { RestoreButton(busy = node.nodeId in uiState.restoring) { onAction(FilesyncRecentAction.Restore(node.nodeId)) } },
                         )
                     } else {
                         FilesyncNodeRow(

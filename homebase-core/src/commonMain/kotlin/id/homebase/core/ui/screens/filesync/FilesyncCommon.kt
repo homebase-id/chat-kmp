@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.resources.filesync_restoring
 import id.homebase.api.client.OdinApiException
 import id.homebase.resources.filesync_unshare_failed
 import id.homebase.resources.filesync_expiry_failed
@@ -547,9 +548,14 @@ internal fun CancelTransferButton(progress: Float, onCancel: () -> Unit) {
 }
 
 @Composable
-internal fun RestoreButton(enabled: Boolean = true, onRestore: () -> Unit) {
-    IconButton(onClick = onRestore, enabled = enabled) {
-        Icon(Icons.Outlined.RestoreFromTrash, contentDescription = stringResource(MR.string.filesync_restore))
+internal fun RestoreButton(enabled: Boolean = true, busy: Boolean = false, onRestore: () -> Unit) {
+    IconButton(onClick = onRestore, enabled = enabled && !busy) {
+        if (busy) {
+            val restoring = stringResource(MR.string.filesync_restoring)
+            CircularProgressIndicator(modifier = Modifier.size(24.dp).semantics { contentDescription = restoring }, strokeWidth = 2.dp)
+        } else {
+            Icon(Icons.Outlined.RestoreFromTrash, contentDescription = stringResource(MR.string.filesync_restore))
+        }
     }
 }
 

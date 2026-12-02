@@ -82,6 +82,8 @@ data class FilesyncUiState(
     val privateDrive: PrivateDriveState = PrivateDriveState(),
     /** Asked about before they go to Recently deleted. */
     val confirmDelete: List<FilesyncNode>? = null,
+    /** Being restored: their Restore buttons are busy. */
+    val restoring: Set<Uuid> = emptySet(),
     val movePicker: FilesyncMovePicker? = null,
     /** What Share asks a target for. */
     val shareChooser: FilesyncShareChoice? = null,
@@ -158,6 +160,8 @@ data class FilesyncSharingState(
     val offered: List<FilesyncAccess>? = null,
     val offerFailed: Boolean = false,
     val sending: Boolean = false,
+    /** A file and the audience whose sharing of it is being stopped or changed: busy until it ends. */
+    val working: Set<Pair<Uuid, FilesyncAudience>> = emptySet(),
     /** Who the file the info pane shows is shared with; null until loaded. */
     val sharedWith: FilesyncSharedWith? = null,
     /** The people who have files for this identity. */

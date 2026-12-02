@@ -3325,6 +3325,7 @@
     <string name="filesync_in_folder">i %1$s</string>
     <string name="filesync_from_folder">fra %1$s</string>
     <string name="filesync_restore">Gendan</string>
+    <string name="filesync_restoring">Gendanner…</string>
     <string name="filesync_restore_confirm">Gendan %1$s?</string>
     <string name="filesync_restored">Gendannet</string>
     <string name="filesync_restored_into_recovered">Gendannet. Mapper, der lå inden i hinanden, er tilbage i Gendannede filer.</string>
@@ -3379,6 +3380,7 @@
     <string name="filesync_sharing_opening">Åbner din Homebase…</string>
     <string name="filesync_share_checking">Tjekker…</string>
     <string name="filesync_share_sending">Deler…</string>
+    <string name="filesync_share_changing">Ændrer deling…</string>
     <string name="filesync_shared_with_none">Ikke delt med nogen.</string>
     <string name="filesync_unshare">Stop deling med %1$s</string>
     <string name="filesync_access_view">Kan se og kommentere</string>

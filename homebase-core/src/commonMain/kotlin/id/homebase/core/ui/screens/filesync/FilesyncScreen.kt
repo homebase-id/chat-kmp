@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.resources.filesync_restoring
 import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -334,6 +335,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 discussion = uiState.discussion,
                 commentDraft = scope.commentDraft,
                 sharing = uiState.sharing,
+                restoring = node.nodeId in uiState.restoring,
                 onAction = {
                     if (it !is FilesyncDiscussionAction) dismiss()
                     scope.onAction(it)
@@ -545,8 +547,10 @@ internal fun FilesyncPrivateDriveBanners(state: PrivateDriveState, signIn: SignI
 internal fun DeletedFolderBanner(scope: FilesyncBrowserScope) {
     ListItem(
         trailingContent = {
-            TextButton(onClick = { scope.onAction(FilesyncUiAction.Restore(setOf(scope.uiState.path.last().nodeId))) }) {
-                Text(stringResource(MR.string.filesync_restore))
+            val folder = scope.uiState.path.last().nodeId
+            val busy = folder in scope.uiState.restoring
+            TextButton(onClick = { scope.onAction(FilesyncUiAction.Restore(setOf(folder))) }, enabled = !busy) {
+                BusyLabel(busy, MR.string.filesync_restore, MR.string.filesync_restoring)
             }
         },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
