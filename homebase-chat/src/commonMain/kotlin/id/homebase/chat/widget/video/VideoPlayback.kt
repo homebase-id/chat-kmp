@@ -13,7 +13,7 @@ interface VideoPlaybackDriver {
     fun seekTo(positionMs: Long)
 
     /** 1 plays, 0 pauses; any other rate (2, -2) is asked for only where [VideoControlsStyle.holdToScan] is on. */
-    fun setRate(rate: Float)
+    fun setRate(rate: Float) = if (rate == 0f) pause() else play()
 }
 
 /**
@@ -24,10 +24,9 @@ interface VideoPlaybackDriver {
  * - [attach] a driver once it has a player and [detach] it when it leaves composition;
  * - [publish] at least every 100 ms while attached: [positionMs] in `0..durationMs`, [durationMs] 0 until known,
  *   [isPlaying] true while playback is wanted (buffering included, false once paused or ended), [isBuffering]
- *   true while it waits for data;
- * - restart from 0 when [play] is called at the end.
+ *   true while it waits for data.
  *
- * Commands with no driver attached are dropped. Web has none of this: its `<video>` keeps the browser's own
+ * [play] at the end restarts from 0. Commands with no driver attached are dropped. Web has none of this: its `<video>` keeps the browser's own
  * controls ([platformVideoControlsStyle] is null there) and its surfaces ignore the playback they are given.
  * Main thread only.
  */
@@ -41,20 +40,15 @@ class VideoPlayback {
         private set
     var isBuffering by mutableStateOf(false)
         private set
-    var isAttached by mutableStateOf(false)
-        private set
 
     private var driver: VideoPlaybackDriver? = null
 
     fun attach(driver: VideoPlaybackDriver) {
         this.driver = driver
-        isAttached = true
     }
 
     fun detach(driver: VideoPlaybackDriver) {
-        if (this.driver !== driver) return
-        this.driver = null
-        isAttached = false
+        if (this.driver === driver) this.driver = null
     }
 
     fun publish(positionMs: Long, durationMs: Long, isPlaying: Boolean, isBuffering: Boolean) {
@@ -85,10 +79,7 @@ class VideoPlayback {
     }
 }
 
-/**
- * Signal's dragging rule (both apps): playback pauses while the scrubber is held and resumes on release only
- * if it was playing when the drag began.
- */
+/** Resumes on release only if it was playing when the drag began, as both Signal apps do. */
 class ScrubSession(private val playback: VideoPlayback) {
     private var wasPlaying = false
 

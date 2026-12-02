@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -121,14 +122,14 @@ private fun ScrubberRow(playback: VideoPlayback, style: VideoControlsStyle, modi
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (style.scrubberThumbRadius == null) 12.dp else 4.dp),
     ) {
-        Text(formatPlaybackTime(playback.positionMs, style), style = textStyle, color = color, modifier = Modifier.testTag("videoElapsed"))
+        // Derived, so the labels recompose once a second rather than on every publish.
+        val elapsed by remember(playback, style) { derivedStateOf { formatPlaybackTime(playback.positionMs, style) } }
+        val remaining by remember(playback, style) {
+            derivedStateOf { formatRemainingTime(playback.positionMs, playback.durationMs, style) }
+        }
+        Text(elapsed, style = textStyle, color = color, modifier = Modifier.testTag("videoElapsed"))
         Scrubber(playback, style, Modifier.weight(1f))
-        Text(
-            formatRemainingTime(playback.positionMs, playback.durationMs, style),
-            style = textStyle,
-            color = color,
-            modifier = Modifier.testTag("videoRemaining"),
-        )
+        Text(remaining, style = textStyle, color = color, modifier = Modifier.testTag("videoRemaining"))
     }
 }
 
@@ -140,7 +141,6 @@ private fun Scrubber(playback: VideoPlayback, style: VideoControlsStyle, modifie
     val unplayed = MaterialTheme.colorScheme.onSurface.copy(alpha = if (style.scrubberThumbRadius == null) 0.18f else 0.2f)
     val description = stringResource(MR.string.cd_video_position)
     val duration = playback.durationMs
-    val fraction = if (duration > 0) playback.positionMs.toFloat() / duration else 0f
     Canvas(
         modifier
             .height(style.scrubberRowHeight)
@@ -175,6 +175,7 @@ private fun Scrubber(playback: VideoPlayback, style: VideoControlsStyle, modifie
                 }
             },
     ) {
+        val fraction = if (duration > 0) playback.positionMs.toFloat() / duration else 0f
         val track = style.scrubberTrackHeight.toPx()
         val y = (size.height - track) / 2f
         val radius = CornerRadius(track / 2f)
@@ -214,7 +215,6 @@ private fun PlayPauseButton(playback: VideoPlayback, style: VideoControlsStyle) 
 private fun SwappingIcon(shown: Boolean, hiddenRotation: Float, style: VideoControlsStyle, icon: @Composable () -> Unit) {
     val spec = when (style.playPauseSwap) {
         VideoControlsStyle.PlayPauseSwap.Rotate -> tween<Float>(150, easing = SignalAndroidEasing)
-        // Signal iOS: UIViewPropertyAnimator(duration: 0.3, springDamping: 0.7, springResponse: 0.3).
         VideoControlsStyle.PlayPauseSwap.Crossfade -> spring(dampingRatio = 0.7f, stiffness = 438f)
     }
     val t by animateFloatAsState(if (shown) 1f else 0f, spec, label = "playPause")
@@ -231,6 +231,9 @@ private fun SwappingIcon(shown: Boolean, hiddenRotation: Float, style: VideoCont
         },
     ) { icon() }
 }
+
+private const val HOLD_TO_SCAN_MS = 150L
+private const val SCAN_RATE = 2f
 
 @Composable
 private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forward: Boolean) {
@@ -267,10 +270,10 @@ private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forwa
                     var hold: Job? = null
                     if (style.holdToScan) {
                         hold = scope.launch {
-                            delay(style.holdThresholdMs)
+                            delay(HOLD_TO_SCAN_MS)
                             wasPlaying = playback.isPlaying
                             scanning = true
-                            playback.setRate(if (forward) style.scanRate else -style.scanRate)
+                            playback.setRate(if (forward) SCAN_RATE else -SCAN_RATE)
                         }
                     }
                     val released = tryAwaitRelease()

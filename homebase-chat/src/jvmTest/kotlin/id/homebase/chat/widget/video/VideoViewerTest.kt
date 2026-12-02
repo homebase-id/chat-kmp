@@ -114,7 +114,7 @@ class VideoViewerTest {
                     HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
                         val data = remember { data() }
                         VideoViewerLayout(
-                            data = data,
+                            caption = data.caption,
                             style = style,
                             playback = playback,
                             showUI = shot.showUI,

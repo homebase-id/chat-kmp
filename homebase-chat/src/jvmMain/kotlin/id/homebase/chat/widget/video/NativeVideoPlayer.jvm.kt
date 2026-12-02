@@ -261,8 +261,6 @@ internal fun NativeAvPlayer(
                     position = positionMs.toFloat()
                     scope.launch { seekMs(positionMs, thenPause = !state.isPlaying) }
                 }
-
-                override fun setRate(rate: Float) = if (rate == 0f) pause() else play()
             }
             playback.attach(driver)
             onDispose { playback.detach(driver) }

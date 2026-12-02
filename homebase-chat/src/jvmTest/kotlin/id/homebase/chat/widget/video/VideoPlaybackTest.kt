@@ -72,7 +72,6 @@ class VideoPlaybackTest {
             attach(new)
             detach(old)
         }
-        assertTrue(playback.isAttached)
         playback.play()
         assertEquals(listOf("play"), new.calls)
     }

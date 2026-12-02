@@ -46,7 +46,6 @@ internal fun BindAvPlayback(player: AVPlayer?, playback: VideoPlayback?) {
                 player.seekToTime(CMTimeMake(positionMs, 1000), toleranceBefore = CMTimeMake(0, 1), toleranceAfter = CMTimeMake(0, 1))
             }
 
-            // Signal iOS scans at -2x and 2x while a skip button is held.
             override fun setRate(rate: Float) {
                 if (rate == 0f) player.pause() else player.setRate(rate)
             }

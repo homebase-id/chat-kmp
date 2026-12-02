@@ -107,12 +107,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import kotlin.time.Instant
 
-/**
- * Plays one video full screen with Signal's chrome: a top bar (back, the data's title and date, actions) and a
- * bottom bar (its caption, the platform's [VideoPlaybackControls] between [onShare] and [onForward]). A tap hides both, turning the
- * backdrop black and the system bars off. On web the browser draws the controls and the chrome stays put.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** On web the browser's `<video>` draws its own controls, so the chrome sits around it rather than over it. */
 @Composable
 fun FullScreenVideoPlayer(
     data: FullScreenOverlay.VideoPlayerData,
@@ -139,7 +134,7 @@ fun FullScreenVideoPlayer(
     AutoHideChrome(style, playback.isPlaying, showUI) { showUI = false }
 
     VideoViewerLayout(
-        data = data,
+        caption = data.caption,
         style = style,
         playback = playback,
         showUI = showUI,
@@ -181,7 +176,7 @@ fun FullScreenVideoPlayer(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun VideoViewerLayout(
-    data: FullScreenOverlay.VideoPlayerData,
+    caption: String,
     style: VideoControlsStyle?,
     playback: VideoPlayback,
     showUI: Boolean,
@@ -203,7 +198,7 @@ internal fun VideoViewerLayout(
                 Column(Modifier.fillMaxSize()) {
                     topBar(Modifier)
                     video(Modifier.weight(1f).fillMaxWidth())
-                    BottomBar(data.caption, onShare, onForward, controls = null)
+                    BottomBar(caption, onShare, onForward, controls = null)
                 }
             } else {
                 DismissibleByDrag(enabled = style.dragToDismiss, onDismiss = onDismiss) {
@@ -225,7 +220,7 @@ internal fun VideoViewerLayout(
                     enter = fadeIn() + slideInVertically { it },
                     exit = fadeOut() + slideOutVertically { it },
                 ) {
-                    BottomBar(data.caption, onShare, onForward) { leading, trailing ->
+                    BottomBar(caption, onShare, onForward) { leading, trailing ->
                         VideoPlaybackControls(playback, style, compactHeight = compactHeight, leading = leading, trailing = trailing)
                     }
                 }
@@ -267,7 +262,6 @@ private fun DismissibleByDrag(enabled: Boolean, onDismiss: () -> Unit, content: 
                     orientation = Orientation.Vertical,
                     state = rememberDraggableState { delta -> scope.launch { offset.snapTo((offset.value + delta).coerceAtLeast(0f)) } },
                     onDragStopped = { velocity ->
-                        // Signal iOS's MediaInteractiveDismiss: past a quarter of the height, or flung down.
                         if (offset.value > dismissAtPx || velocity > 1_000f) onDismiss() else offset.animateTo(0f)
                     },
                 ),
@@ -384,7 +378,6 @@ private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, pl
             override fun play() { isPlaying = true }
             override fun pause() { isPlaying = false }
             override fun seekTo(positionMs: Long) { seekRequestMs = clipStartMs + positionMs }
-            override fun setRate(rate: Float) { isPlaying = rate != 0f }
         }
     }
     DisposableEffect(driver, playback) {

@@ -11,9 +11,7 @@ import androidx.compose.ui.unit.dp
  */
 @Immutable
 data class VideoControlsStyle(
-    /** `03:07` (Android) or `3:07` (iOS). */
     val padMinutes: Boolean,
-    /** Before the remaining time: an en dash on Android, a hyphen on iOS. */
     val remainingPrefix: String,
     val tabularTimeLabels: Boolean,
     val timeInset: Dp,
@@ -23,26 +21,16 @@ data class VideoControlsStyle(
     val scrubberThumbDraggedRadius: Dp?,
     val scrubberRowHeight: Dp,
     val playPauseSwap: PlayPauseSwap,
-    /** Hide the chrome this long after playback starts; null keeps it until tapped. */
+    /** Null keeps the chrome until tapped. */
     val autoHideAfterPlayMs: Long?,
-    /** Holding a skip button scans at ±[scanRate] instead of skipping. */
+    /** Holding a skip button scans at ±2× instead of skipping. */
     val holdToScan: Boolean,
-    val scanRate: Float = 2f,
-    val holdThresholdMs: Long = 150,
-    /** Dragging the video down closes the viewer. */
     val dragToDismiss: Boolean,
-    /** In a short window the transport sits beside the scrubber in one row. */
     val transportBesideScrubberWhenShort: Boolean,
     val skipButtonSize: Dp,
     val transportSpacing: Dp,
 ) {
-    enum class PlayPauseSwap {
-        /** Android: the incoming icon turns in from ±90° and grows from half size, 150 ms. */
-        Rotate,
-
-        /** iOS: a spring crossfade, damping 0.7, response 0.3 s. */
-        Crossfade,
-    }
+    enum class PlayPauseSwap { Rotate, Crossfade }
 
     companion object {
         val Android = VideoControlsStyle(

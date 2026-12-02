@@ -444,8 +444,6 @@ internal fun VlcjPlayer(
                     position = positionMs.toFloat()
                     mediaPlayer.controls().setTime(positionMs)
                 }
-
-                override fun setRate(rate: Float) = if (rate == 0f) pause() else play()
             }
             playback.attach(driver)
             onDispose { playback.detach(driver) }

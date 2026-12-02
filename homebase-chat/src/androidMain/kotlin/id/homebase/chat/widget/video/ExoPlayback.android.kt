@@ -21,11 +21,6 @@ internal fun BindExoPlayback(player: Player?, playback: VideoPlayback?) {
             override fun pause() = player.pause()
 
             override fun seekTo(positionMs: Long) = player.seekTo(positionMs)
-
-            // ExoPlayer can't play backwards; the Android style never asks it to.
-            override fun setRate(rate: Float) {
-                if (rate <= 0f) player.pause() else player.setPlaybackSpeed(rate).also { player.play() }
-            }
         }
         playback.attach(driver)
         onDispose { playback.detach(driver) }
