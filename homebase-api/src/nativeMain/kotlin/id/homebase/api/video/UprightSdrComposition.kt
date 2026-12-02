@@ -44,9 +44,9 @@ internal fun AVAssetTrack.shownRanges(): List<LongRange> =
         segment.timeMapping.useContents { target.start.ms() until target.start.ms() + target.duration.ms() }
     }.filterNot { it.isEmpty() }.sortedBy { it.first }
 
-/** [ms] if a picture is shown there, else the closest millisecond that has one; null when nothing is shown. */
-internal fun List<LongRange>.snapToShown(ms: Long): Long? =
-    if (any { ms in it }) ms else flatMap { listOf(it.first, it.last) }.minByOrNull { abs(it - ms) }
+/** [ms] if a picture is shown there, else the closest millisecond that has one. The list must not be empty. */
+internal fun List<LongRange>.snapToShown(ms: Long): Long =
+    if (any { ms in it }) ms else flatMap { listOf(it.first, it.last) }.minBy { abs(it - ms) }
 
 private fun CMTime.ms() = value * 1000 / timescale
 

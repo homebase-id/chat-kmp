@@ -44,7 +44,7 @@ internal class AvFoundationVideoDecoder : VideoDecoder {
 
         // Aim slightly past the first picture to dodge the all-black opening frame some captures have — same
         // heuristic the web <video> decoder uses.
-        val target = NSValue.valueWithCMTime(CMTimeMake(checkNotNull(shown.snapToShown(shown.first().first + POSTER_TARGET_MS)), 1000))
+        val target = NSValue.valueWithCMTime(CMTimeMake(shown.snapToShown(shown.first().first + POSTER_TARGET_MS), 1000))
 
         return suspendCancellableCoroutine { cont ->
             generator.generateCGImagesAsynchronouslyForTimes(listOf(target)) { _, image, _, _, error ->
@@ -76,7 +76,7 @@ internal class AvFoundationVideoDecoder : VideoDecoder {
         generator.setMaximumSize(CGSizeMake(0.0, targetHeightPx.toDouble()))
 
         val step = durationMs.toDouble() / frameCount
-        val requestedMs = LongArray(frameCount) { i -> (step * (i + 0.5)).toLong().coerceIn(0L, durationMs - 1).let { shown.snapToShown(it) ?: it } }
+        val requestedMs = LongArray(frameCount) { i -> (step * (i + 0.5)).toLong().coerceIn(0L, durationMs - 1).let(shown::snapToShown) }
         // Clamped slots can share a time, so each answer goes to the first slot still waiting for it.
         val waiting = (0 until frameCount).toMutableList()
 
