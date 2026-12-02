@@ -90,7 +90,7 @@ fun FilesyncRecentScreen(viewModel: FilesyncRecentViewModel, places: FilesyncPla
             }
             val deletedTab = uiState.tab == FilesyncRecentTab.Deleted
             val files = if (deletedTab) uiState.deleted else uiState.added
-            val recentList = rememberLazyListState()
+            val recentList = remember(uiState.tab) { LazyListState() }
             TouchPullToRefreshBox(
                 isRefreshing = uiState.isLoading && files.isNotEmpty(),
                 onRefresh = { viewModel.onAction(FilesyncRecentAction.Refresh) },

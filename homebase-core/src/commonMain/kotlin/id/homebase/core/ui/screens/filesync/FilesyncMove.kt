@@ -34,7 +34,7 @@ import org.jetbrains.compose.resources.stringResource
 /** Move to…: walk the folders, then move here. A folder being moved is shown but can't be opened. */
 @Composable
 internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUiAction) -> Unit) {
-    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissMove) }) {
+    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissMove) }, expandFully = true) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 if (picker.nodes.size == 1) {
@@ -45,7 +45,8 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
                 style = MaterialTheme.typography.titleMedium,
             )
             Breadcrumbs(picker.path, onCrumb = { onAction(FilesyncUiAction.MovePickerToCrumb(it)) })
-            Box(modifier = Modifier.fillMaxWidth().height(320.dp)) {
+            // Shrinks first, so a short window keeps the buttons.
+            Box(modifier = Modifier.fillMaxWidth().height(320.dp).weight(1f, fill = false)) {
                 FilesyncListBody(
                     isEmpty = picker.folders.isEmpty(),
                     isLoading = picker.loading,
@@ -69,8 +70,8 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = { onAction(FilesyncUiAction.DismissMove) }) { Text(stringResource(MR.string.cancel)) }
-                TextButton(onClick = { onAction(FilesyncUiAction.ConfirmMove) }, enabled = picker.canMoveHere) {
+                TextButton(onClick = { dismiss { onAction(FilesyncUiAction.DismissMove) } }) { Text(stringResource(MR.string.cancel)) }
+                TextButton(onClick = { dismiss { onAction(FilesyncUiAction.ConfirmMove) } }, enabled = picker.canMoveHere) {
                     Text(stringResource(MR.string.filesync_move_here))
                 }
             }

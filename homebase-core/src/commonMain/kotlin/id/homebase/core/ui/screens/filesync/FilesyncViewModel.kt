@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.serverReason
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.snapshotFlow
@@ -474,7 +475,7 @@ class FilesyncViewModel(
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "${if (adding) "adding" else "removing"} a reaction on ${shown.nodeId} failed" }
                 updateDiscussion(shown.nodeId) { it.toggled(emoji) }
-                _events.send(FilesyncUiEvent.Error(FilesyncError.ReactionFailed))
+                _events.send(FilesyncUiEvent.Error(FilesyncError.ReactionFailed, e.serverReason()))
             }
         }
     }
@@ -490,7 +491,7 @@ class FilesyncViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "commenting on ${shown.nodeId} failed" }
-                _events.send(FilesyncUiEvent.Error(FilesyncError.CommentFailed))
+                _events.send(FilesyncUiEvent.Error(FilesyncError.CommentFailed, e.serverReason()))
                 null
             }
             if (added != null && commentDraft.text.toString().trim() == body) commentDraft.clearText()

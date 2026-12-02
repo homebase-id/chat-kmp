@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.foundation.lazy.LazyListState
 import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.filesync_restoring
 import id.homebase.core.util.onSecondaryPress
@@ -449,7 +450,8 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                     onRefresh = { scope.onAction(FilesyncUiAction.Refresh) },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    val compactList = rememberLazyListState()
+                    // Each folder opens at its top, as the wide browser's does.
+                    val compactList = remember(uiState.path.last().nodeId) { LazyListState() }
                     BrowserListBody(scope) {
                         // Bottom padding keeps the last row's buttons clear of the upload button.
                         LazyColumn(state = compactList, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
@@ -482,6 +484,9 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
 private fun CompactRow(node: FilesyncNode, checked: Boolean?, progress: Float?, shared: Boolean, actions: FilesyncBrowserActions, onInfo: (FilesyncNode) -> Unit) {
     val toggle = { actions.onAction(FilesyncUiAction.Select(node.nodeId, FilesyncSelectMode.Toggle)) }
     var expanded by remember { mutableStateOf(false) }
+    // Left for selection or a transfer, the menu doesn't come back by itself.
+    val menuHidden = checked != null || progress != null
+    LaunchedEffect(menuHidden) { if (menuHidden) expanded = false }
     FilesyncNodeRow(
         node = node,
         details = nodeDetails(node),

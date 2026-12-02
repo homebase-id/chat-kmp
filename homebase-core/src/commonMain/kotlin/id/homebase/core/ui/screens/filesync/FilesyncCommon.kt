@@ -199,8 +199,6 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.PermissionStillMissing -> MR.string.filesync_permission_still_missing
 }
 
-
-
 internal val FilesyncRowInset = 8.dp
 internal val FilesyncTileSize = 40.dp
 
@@ -655,4 +653,3 @@ internal fun FilesyncArchiveBar(transfer: FilesyncTransfer, onCancel: () -> Unit
         }
     }
 }
-

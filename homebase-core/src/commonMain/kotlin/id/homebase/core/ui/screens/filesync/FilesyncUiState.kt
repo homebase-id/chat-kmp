@@ -160,7 +160,7 @@ data class FilesyncSharingState(
     val offerFailed: Boolean = false,
     val sending: Boolean = false,
     /** A file and the audience whose sharing of it is being stopped or changed: busy until it ends. */
-    val working: Set<Pair<Uuid, FilesyncAudience>> = emptySet(),
+    val working: Set<Pair<Uuid, String>> = emptySet(),
     /** Who the file the info pane shows is shared with; null until loaded. */
     val sharedWith: FilesyncSharedWith? = null,
     /** The people who have files for this identity. */

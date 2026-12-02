@@ -53,6 +53,9 @@ fun Throwable.causes(): Sequence<Throwable> = sequence {
     }
 }
 
-/** The server's own words for [this] failure (UI_BEHAVIORS.md §3), if it gave any: none for a lost connection or the app's own fault. */
+/**
+ * The server's own words for [this] failure (UI_BEHAVIORS.md §3), if it gave any: none for a lost connection or the
+ * app's own fault, nor for a 403, whose words name grants and keys (§2).
+ */
 fun Throwable.serverReason(): String? =
-    causes().firstNotNullOfOrNull { (it as? OdinApiException)?.problem?.title?.takeIf(String::isNotBlank) }
+    causes().firstNotNullOfOrNull { (it as? OdinApiException)?.takeIf { e -> e !is ForbiddenException }?.problem?.title?.takeIf(String::isNotBlank) }

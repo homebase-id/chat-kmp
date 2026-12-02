@@ -296,7 +296,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
         }
         if (sameGroup != null && !newGroupInstead) {
             Text(stringResource(MR.string.filesync_group_same_people, sameGroup.name), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { newGroupInstead = true }) { Text(stringResource(MR.string.filesync_group_new_instead)) }
+            TextButton(onClick = { newGroupInstead = true }, enabled = !sharing.sending) { Text(stringResource(MR.string.filesync_group_new_instead)) }
         }
         if (makesGroup) {
             OutlinedTextField(
@@ -350,7 +350,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
         )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
-        TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }) { Text(stringResource(MR.string.cancel)) }
+        TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }, enabled = !sharing.sending) { Text(stringResource(MR.string.cancel)) }
         Button(
             modifier = Modifier.testTag(FILESYNC_SHARE_SEND_TAG),
             enabled = (audience != null || (makesGroup && groupName.isNotBlank())) && access in offered && !sharing.sending,
@@ -400,7 +400,7 @@ internal fun FilesyncSharedWithSection(node: FilesyncNode, sharing: FilesyncShar
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    UnshareButton(recipient.audience.label, busy = (node.nodeId to recipient.audience) in sharing.working) {
+                    UnshareButton(recipient.audience.label, busy = (node.nodeId to recipient.audience.id) in sharing.working) {
                         onAction(FilesyncUiAction.Unshare(node, recipient.audience))
                     }
                 }
@@ -554,7 +554,7 @@ internal fun FilesyncShareView(
                         details = listOf(stringResource(share.access.label), expiryText(share.expiresAt), share.node.sharedDetails())
                             .filter { it.isNotEmpty() }.joinToString(" · "),
                         trailing = {
-                            val busy = (share.node.nodeId to shown) in sharing.working
+                            val busy = (share.node.nodeId to shown.id) in sharing.working
                             ExpiryMenu(enabled = !busy, onPick = { onAction(FilesyncUiAction.ChangeExpiry(share.node.nodeId, it)) })
                             UnshareButton(shown.label, busy) { onAction(FilesyncUiAction.StopSharing(share.node.nodeId)) }
                         },
