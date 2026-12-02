@@ -121,6 +121,9 @@ fun FullScreenMediaViewer(
     isFocused: Boolean = true,
     // A change plays a Live photo's clip again.
     motionReplay: Int = 0,
+    onZoomedChanged: ((Boolean) -> Unit)? = null,
+    // On the media alone, under the bars.
+    mediaModifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -171,7 +174,7 @@ fun FullScreenMediaViewer(
 
         MediaPager(
             pageCount = data.payloads.size,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(mediaModifier),
             state = pagerState,
         ) { page ->
             val payload = data.payloads[page]
@@ -214,6 +217,7 @@ fun FullScreenMediaViewer(
                     sharedTransitionScope = if (isSettled) sharedTransitionScope else null,
                     animatedVisibilityScope = if (isSettled) animatedVisibilityScope else null,
                     sharedContentStateKey = mediaSharedKey(data.fileId, payload.key),
+                    onZoomedChanged = onZoomedChanged.takeIf { isSettled },
                     showsHdr = isSettled && isFocused && motion?.shown != true,
                     underPhoto = motion?.takeIf { it.mounted }?.let { m -> { placed -> MotionClipUnderPhoto(m, placed) } },
                     photoAlpha = { 1f - (motion?.alpha?.value ?: 0f) },

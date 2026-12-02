@@ -1283,8 +1283,6 @@
     <string name="settings_feed_desc">Opslag fra dem, du følger</string>
     <string name="settings_native_feed">Indbygget feed (eksperimentel)</string>
     <string name="settings_filesync_icon_desc">Vis Drive i navigationslinjen</string>
-    <string name="filesync_settings_sync_shared">Synkronisér delte filer til computere</string>
-    <string name="filesync_settings_sync_shared_desc">Vis "Synkroniser til mine computere" for hver person under Delt med mig.</string>
     <string name="contactbook_tab_calls">Opkald</string>
     <string name="calls_empty_find_contact">Find en at ringe til</string>
     <string name="calls_new_call">Nyt opkald</string>
@@ -3367,6 +3365,11 @@
     <string name="filesync_sharing_body">Deling logger også denne enhed ind på Drive, så den kan dele dine filer. Din browser åbner, så du kan bekræfte.</string>
     <string name="filesync_sharing_turn_on">Slå deling til</string>
     <string name="filesync_shared_with">Delt med</string>
+    <string name="filesync_shared_with_failed">Kunne ikke indlæse, hvem den er delt med.</string>
+    <string name="filesync_share_needs_permission">Drive skal have flere tilladelser for at dele filer. Din Homebase beder dig give dem.</string>
+    <string name="filesync_share_grant">Giv tilladelse</string>
+    <string name="filesync_share_options_failed">Kunne ikke indlæse delingsmulighederne.</string>
+    <string name="filesync_share_options_retry">Prøv igen</string>
     <string name="filesync_shared_with_none">Ikke delt med nogen.</string>
     <string name="filesync_unshare">Stop deling med %1$s</string>
     <string name="filesync_access_view">Kan se og kommentere</string>

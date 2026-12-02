@@ -75,7 +75,6 @@ import platform.AVFoundation.AVVideoYCbCrMatrixKey
 import platform.AVFoundation.AVVideoYCbCrMatrix_ITU_R_709_2
 import platform.AVFoundation.creationDate
 import platform.AVFoundation.duration
-import platform.AVFoundation.estimatedDataRate
 import platform.AVFoundation.formatDescriptions
 import platform.AVFoundation.nominalFrameRate
 import platform.AVFoundation.tracksWithMediaType
@@ -115,6 +114,7 @@ internal object IosVideoCompressor : VideoCompressor {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int?,
     ): String {
         val input = filePath(inputPath)
         val output = withContext(Dispatchers.IO) {
@@ -124,7 +124,7 @@ internal object IosVideoCompressor : VideoCompressor {
         val trim = if (trimStartMs != null && trimEndMs != null) trimStartMs to trimEndMs else null
         val started = TimeSource.Monotonic.markNow()
         try {
-            Export(input, output, quality.targets(), trim, keepMetadata).run(onProgress)
+            Export(input, output, quality.targets(), trim, keepMetadata, sourceVideoBitrateBps).run(onProgress)
         } catch (e: Exception) {
             fileOps.deleteTempFile(output)
             if (e is CancellationException || e is VideoCompressionFailedException) throw e
@@ -147,6 +147,7 @@ internal object IosVideoCompressor : VideoCompressor {
         private val targets: QualityTargets,
         private val trim: Pair<Long, Long>?,
         private val keepMetadata: Boolean,
+        private val sourceVideoBitrateBps: Int?,
     ) {
         private val asset = AVURLAsset.URLAssetWithURL(fileUrl(input), null)
 
@@ -203,6 +204,7 @@ internal object IosVideoCompressor : VideoCompressor {
             // The reader is cancelled only once they have: cancelling it under a pump's copyNextSampleBuffer crashes.
             suspend fun stopPumps() {
                 stop.store(true)
+                pumps.forEach { it.halt() }
                 drained.await()
                 reader.cancelReading()
             }
@@ -241,7 +243,7 @@ internal object IosVideoCompressor : VideoCompressor {
                 videoComposition = composition
                 alwaysCopiesSampleData = false
             }
-            val bitrate = targets.hardwareVideoBitrate(srcW, srcH, track.estimatedDataRate.toInt().takeIf { it > 0 })
+            val bitrate = targets.encoderVideoBitrate(srcW, srcH, sourceVideoBitrateBps)
             val settings = mapOf<Any?, Any?>(
                 AVVideoCodecKey to AVVideoCodecTypeH264,
                 AVVideoWidthKey to width,
@@ -317,26 +319,42 @@ internal object IosVideoCompressor : VideoCompressor {
 
     /** Copies [output]'s samples into [input] on its own queue, as the writer asks for them. */
     private class Pump(val output: AVAssetReaderOutput, val input: AVAssetWriterInput, private val onTime: ((Double) -> Unit)? = null) {
+        private val gate = PumpGate()
+        private lateinit var stop: AtomicBoolean
+        private lateinit var onDone: (refused: Boolean) -> Unit
+
+        fun halt() = gate.halt { onDone(false) }
+
         fun start(stop: AtomicBoolean, onDone: (refused: Boolean) -> Unit) {
-            val done = atomic(false)
-            fun finish(refused: Boolean = false) {
-                if (done.compareAndSet(false, true)) {
-                    if (!refused && !stop.load()) input.markAsFinished()
-                    onDone(refused)
-                }
-            }
+            this.stop = stop
+            this.onDone = onDone
             input.requestMediaDataWhenReadyOnQueue(dispatch_queue_create("id.homebase.video.pump", null)) {
-                while (!done.value && input.isReadyForMoreMediaData()) {
-                    if (stop.load()) return@requestMediaDataWhenReadyOnQueue finish()
-                    val sample = output.copyNextSampleBuffer() ?: return@requestMediaDataWhenReadyOnQueue finish()
-                    try {
-                        onTime?.invoke(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)))
-                        if (!input.appendSampleBuffer(sample)) return@requestMediaDataWhenReadyOnQueue finish(refused = true)
-                    } finally {
-                        CFRelease(sample)
-                    }
+                if (gate.enter() && !copyWhileReady()) {
+                    gate.leave()
+                    if (stop.load()) halt()
                 }
             }
+        }
+
+        private fun finish(refused: Boolean = false) {
+            gate.finish()
+            if (!refused && !stop.load()) input.markAsFinished()
+            onDone(refused)
+        }
+
+        /** False when the writer wants no more for now; true once the pump has finished. */
+        private fun copyWhileReady(): Boolean {
+            while (input.isReadyForMoreMediaData()) {
+                if (stop.load()) { finish(); return true }
+                val sample = output.copyNextSampleBuffer() ?: run { finish(); return true }
+                try {
+                    onTime?.invoke(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)))
+                    if (!input.appendSampleBuffer(sample)) { finish(refused = true); return true }
+                } finally {
+                    CFRelease(sample)
+                }
+            }
+            return false
         }
     }
 }

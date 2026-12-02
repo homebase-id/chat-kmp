@@ -1,0 +1,199 @@
+package id.homebase.photobase.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.github.panpf.zoomimage.compose.rememberZoomState
+import com.github.panpf.zoomimage.compose.zoom.ZoomableState
+import com.github.panpf.zoomimage.compose.zoom.zoom
+import kotlinx.coroutines.flow.first
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+class SwipeUpForInfoTest {
+    private class Viewer(val pager: PagerState, val lift: Animatable<Float, *>, val zoomable: ZoomableState, val opened: () -> Int)
+
+    private fun ComposeUiTest.showPager(zoomedTo: Float? = null, page: Modifier = Modifier): Viewer {
+        lateinit var viewer: Viewer
+        var opened = 0
+        setContent {
+            val pager = rememberPagerState { 3 }
+            val lift = remember { Animatable(0f) }
+            val zoomState = rememberZoomState()
+            if (zoomedTo != null) {
+                LaunchedEffect(Unit) {
+                    snapshotFlow { zoomState.zoomable.containerSize }.first { it != IntSize.Zero }
+                    zoomState.zoomable.scale(zoomedTo)
+                }
+            }
+            viewer = Viewer(pager, lift, zoomState.zoomable) { opened }
+            Box(Modifier.size(400.dp, 800.dp)) {
+                HorizontalPager(
+                    pager,
+                    Modifier.fillMaxSize().testTag("viewer").swipeUpForInfo(
+                        lift,
+                        canStart = { zoomState.zoomable.userTransform.scaleX <= 1.01f && !pager.isScrollInProgress },
+                        onSwipeUp = { opened++ },
+                    ),
+                    pageSpacing = 24.dp,
+                ) { index ->
+                    Box(if (index == 0) Modifier.fillMaxSize().zoom(zoomState.zoomable).then(page) else Modifier.fillMaxSize())
+                }
+            }
+        }
+        waitForIdle()
+        return viewer
+    }
+
+    @Test
+    fun theLiftFollowsTheFingerAndIsLeftForTheSheetWhenInfoOpens() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            repeat(5) { moveBy(Offset(0f, -20.dp.toPx())) }
+        }
+        waitForIdle()
+        val lifted = viewer.lift.value
+        assertTrue(lifted < 0f)
+        onNodeWithTag("viewer").performTouchInput { up() }
+        waitForIdle()
+        assertEquals(lifted, viewer.lift.value)
+        assertEquals(1, viewer.opened())
+    }
+
+    @Test
+    fun aShortSlowLiftSpringsBackWithoutInfo() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            swipe(center, center + Offset(0f, -40.dp.toPx()), durationMillis = 1000)
+        }
+        waitForIdle()
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(0, viewer.opened())
+    }
+
+    @Test
+    fun aMouseDragUpOpensInfo() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performMouseInput {
+            moveTo(center)
+            press()
+            repeat(10) { moveBy(Offset(2.dp.toPx(), -20.dp.toPx())) }
+            release()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.pager.currentPage)
+        assertEquals(1, viewer.opened())
+    }
+
+    @Test
+    fun aDragOnAZoomedPhotoPansItAndLeavesInfo() = runComposeUiTest {
+        val viewer = showPager(zoomedTo = 3f)
+        val before = viewer.zoomable.transform.offset
+        onNodeWithTag("viewer").performTouchInput {
+            swipe(center, center + Offset(0f, -200.dp.toPx()), durationMillis = 300)
+        }
+        waitForIdle()
+        assertNotEquals(before, viewer.zoomable.transform.offset)
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(0, viewer.opened())
+    }
+
+    @Test
+    fun aDoubleTapHeldAndDraggedUpIsLeftToTheImage() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            click(center)
+            advanceEventTime(100)
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -20.dp.toPx())) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(0, viewer.opened())
+    }
+
+    @Test
+    fun aSeekBarKeepsADragThatStartsUpward() = runComposeUiTest {
+        var seeks = 0
+        // Like the desktop player's seek bar: it takes the press and every move in the Main pass.
+        val seekBar = Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown().consume()
+                do {
+                    val event = awaitPointerEvent()
+                    event.changes.forEach { it.consume() }
+                    seeks++
+                } while (event.changes.any { it.pressed })
+            }
+        }
+        val viewer = showPager(page = seekBar)
+        onNodeWithTag("viewer").performTouchInput {
+            swipe(center, center + Offset(20.dp.toPx(), -200.dp.toPx()), durationMillis = 300)
+        }
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            moveBy(Offset(10.dp.toPx(), -100.dp.toPx()))
+            up()
+        }
+        waitForIdle()
+        assertTrue(seeks > 2)
+        assertEquals(0, viewer.opened())
+    }
+
+    @Test
+    fun aDragThatCurvesOffSidewaysLeavesInfo() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            repeat(2) { moveBy(Offset(-8.dp.toPx(), -14.dp.toPx())) }
+            repeat(10) { moveBy(Offset(-25.dp.toPx(), -7.dp.toPx())) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+    }
+
+    @Test
+    fun aSecondFingerEndsTheLiftWithoutInfo() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(0, center)
+            repeat(5) { moveBy(0, Offset(0f, -20.dp.toPx())) }
+            down(1, center + Offset(100.dp.toPx(), 0f))
+            repeat(5) { moveBy(0, Offset(0f, -20.dp.toPx())) }
+            up(1)
+            up(0)
+        }
+        waitForIdle()
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(0, viewer.opened())
+    }
+}

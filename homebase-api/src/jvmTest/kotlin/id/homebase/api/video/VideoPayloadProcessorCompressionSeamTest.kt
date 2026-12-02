@@ -124,6 +124,7 @@ class VideoPayloadProcessorCompressionSeamTest {
             trimEndMs: Long?,
             quality: VideoQuality,
             keepMetadata: Boolean,
+            sourceVideoBitrateBps: Int?,
         ): String {
             compressInput = inputPath
             compressQuality = quality

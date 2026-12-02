@@ -40,6 +40,7 @@ class PublicVideoStageTest {
             trimEndMs: Long?,
             quality: VideoQuality,
             keepMetadata: Boolean,
+            sourceVideoBitrateBps: Int?,
         ): String {
             this.quality = quality
             return files.writeBytesToTempFile(compressed, "compressed_", ".mp4")
@@ -104,6 +105,7 @@ class PublicVideoStageTest {
             VideoPayloadProcessor(files, object : VideoCompressor by compressor {
                 override suspend fun compress(
                     inputPath: String, onProgress: VideoProgressListener?, trimStartMs: Long?, trimEndMs: Long?, quality: VideoQuality, keepMetadata: Boolean,
+                    sourceVideoBitrateBps: Int?,
                 ): String = error("transcode failed")
             }, prober),
             EventBus(),

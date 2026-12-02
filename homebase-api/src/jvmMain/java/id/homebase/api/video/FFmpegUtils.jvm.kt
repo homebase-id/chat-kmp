@@ -141,6 +141,7 @@ actual object FFmpegUtils {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int?,
     ): String = withContext(Dispatchers.IO) {
         if (!FFmpegBinaryManager.isAvailable()) {
             throw VideoCompressionFailedException(inputPath, "no bundled ffmpeg for this platform")
@@ -179,6 +180,7 @@ actual object FFmpegUtils {
             probedWidthPx = probe.widthPx,
             probedHeightPx = probe.heightPx,
             rotationDegrees = rotation,
+            sourceVideoBitrateBps = sourceVideoBitrateBps,
         )
 
         // Planner emits "argv after ffmpeg" — Desktop's ProcessBuilder needs
