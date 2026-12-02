@@ -122,7 +122,7 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
 
     fun delaysCs(): IntArray = IntArray(images.size) { images[it].delayCs }
 
-    internal fun colourTableOf(frame: Int): IntArray = images[frame].lut
+    fun lutOf(frame: Int): IntArray = images[frame].lut
 
     /** The frames in order; [Frames.next] returns the same canvas each time, so copy what must be kept. */
     fun frames() = Frames()

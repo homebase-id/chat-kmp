@@ -116,8 +116,8 @@ class GifTest {
         repeat(500) { n -> writer.add(writer.indices(frame(2, 2) { x, y -> if ((x + y + n) % 2 == 0) red else blue }), 5) }
         val decoder = assertNotNull(GifDecoder.open(writer.finish()))
         assertEquals(500, decoder.frameCount)
-        val first = decoder.colourTableOf(0)
-        for (i in 1 until decoder.frameCount) assertTrue(first === decoder.colourTableOf(i), "frame $i has its own table")
+        val first = decoder.lutOf(0)
+        for (i in 1 until decoder.frameCount) assertTrue(first === decoder.lutOf(i), "frame $i has its own table")
     }
 
     @Test
