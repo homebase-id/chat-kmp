@@ -9,7 +9,6 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
-import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ObjCObjectVar
 import platform.AVFoundation.AVAssetWriter
 import platform.AVFoundation.AVAssetWriterInput
@@ -33,10 +32,7 @@ import platform.Foundation.NSError
 import platform.Foundation.dataWithBytes
 import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.writeToFile
-import platform.Foundation.NSFileManager
-import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSThread
-import platform.Foundation.NSUUID
 
 internal fun writeAnamorphicVideo(path: String, storedWidth: Int, storedHeight: Int, parHorizontal: Int, parVertical: Int) = memScoped {
     val error = alloc<ObjCObjectVar<NSError?>>()
