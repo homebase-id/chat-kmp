@@ -693,11 +693,7 @@ private fun PageArrows(pagerState: PagerState, visible: () -> Boolean) {
     }
 }
 
-/**
- * One instance for the pager and the swipe-up, so a drag handed over snaps with the pager's settings. Each fling turns
- * one page on from where the fling it cut off was going: Compose's counts from the first visible page, so a fast
- * swiper's flicks fell behind and the cut-off page was dropped.
- */
+// Shared with the swipe-up so a handed-over drag snaps the same; a fling that cuts off another turns one page past where that one was going.
 @Composable
 internal fun rememberQueuedPageFling(pager: PagerState): TargetedFlingBehavior {
     val pages = remember(pager) { QueuedPages(pager) }
@@ -705,27 +701,21 @@ internal fun rememberQueuedPageFling(pager: PagerState): TargetedFlingBehavior {
     return remember(fling, pages) {
         object : TargetedFlingBehavior {
             override suspend fun ScrollScope.performFling(initialVelocity: Float, onRemainingDistanceUpdated: (Float) -> Unit): Float =
-                with(fling) { performFling(initialVelocity, onRemainingDistanceUpdated) }.also { pages.queued = null }
+                with(fling) { performFling(initialVelocity, onRemainingDistanceUpdated) }.also { pages.cutOffTarget = null }
         }
     }
 }
 
 internal class QueuedPages(private val pager: PagerState) : PagerSnapDistance {
-    /** Where a fling cut off before it arrived was going; cleared when a fling arrives. */
-    var queued: Int? = null
+    var cutOffTarget: Int? = null
 
     override fun calculateTargetPage(startPage: Int, suggestedTargetPage: Int, velocity: Float, pageSize: Int, pageSpacing: Int): Int {
         if (velocity == 0f) return startPage
         val at = pager.currentPage + pager.currentPageOffsetFraction
-        // The page past the one being left, or past where a cut-off fling was going if that's further.
-        val target = if (velocity > 0) {
-            val next = floor(at).toInt() + 1
-            queued?.takeIf { it >= next }?.plus(1) ?: next
-        } else {
-            val previous = ceil(at).toInt() - 1
-            queued?.takeIf { it <= previous }?.minus(1) ?: previous
-        }
-        return target.coerceIn(0, pager.pageCount - 1).also { queued = it }
+        val step = if (velocity > 0) 1 else -1
+        val next = (if (step > 0) floor(at) else ceil(at)).toInt() + step
+        val target = cutOffTarget?.takeIf { (it - next) * step >= 0 }?.plus(step) ?: next
+        return target.coerceIn(0, pager.pageCount - 1).also { cutOffTarget = it }
     }
 }
 
