@@ -1,11 +1,14 @@
 package id.homebase.api.video.hls
 
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.video.VideoColour
 import id.homebase.api.image.readU16
 import id.homebase.api.image.fourCc
 import id.homebase.api.image.readU32
 import id.homebase.api.image.readU64
 import id.homebase.api.video.Mp4Box
+import id.homebase.api.video.bitsPerSecond
+import id.homebase.api.video.child
 import id.homebase.api.video.mp4Boxes
 import kotlinx.coroutines.flow.buffer
 
@@ -21,7 +24,15 @@ internal class Mp4Sample(
 
 internal sealed class Mp4Track {
     /** H.264 with [nalLengthSize]-byte NAL lengths; [sps] and [pps] go before every keyframe in Annex B. */
-    class Avc(val nalLengthSize: Int, val sps: List<ByteArray>, val pps: List<ByteArray>) : Mp4Track()
+    class Avc(
+        val nalLengthSize: Int,
+        val sps: List<ByteArray>,
+        val pps: List<ByteArray>,
+        /** Whether any colr box names an HDR colour ([VideoColour.isHdr]). */
+        val colrHdr: Boolean = false,
+        /** An mdcv or clli box: HDR mastering metadata, whatever the colour tags say. */
+        val hdrMetadata: Boolean = false,
+    ) : Mp4Track()
 
     /** AAC: the fields of an ADTS header. */
     class Aac(val profile: Int, val sampleRateIndex: Int, val channels: Int) : Mp4Track() {
@@ -50,6 +61,16 @@ internal class Mp4Movie(
     val end90k: Long,
     val trimmedByEdits: Boolean = false,
 ) {
+    /** The first SPS, read once; null when it can't be read. */
+    val sps: Sps? by lazy { video.sps.firstOrNull()?.let(::readSps) }
+
+    /** HDR by the video's own tags (THUMBNAILS.md, "Video"). Colour that can't be read can't be told from HDR. */
+    val mayBeHdr: Boolean
+        get() {
+            val sps = sps ?: return true
+            return sps.vuiHdr != false || video.colrHdr || video.hdrMetadata
+        }
+
     companion object {
         fun parse(moov: ByteArray): Mp4Movie? {
             val samples = mutableListOf<Mp4Sample>()
@@ -60,7 +81,9 @@ internal class Mp4Movie(
             var trimmed = false
             val boxes = mp4Boxes(moov, 0, moov.size)
             val mvhd = boxes.firstOrNull { it.type == "mvhd" } ?: return null
-            val movieTimescale = if (moov[mvhd.start].toInt() == 1) u32(moov, mvhd.start + 20) else u32(moov, mvhd.start + 12)
+            // A fragmented MP4 keeps samples in moof boxes this moov doesn't list: they'd be left out.
+            if (boxes.any { it.type == "mvex" }) return null
+            val movieTimescale = timescaleAndDuration(moov, mvhd).first
             if (movieTimescale <= 0) return null
             for (trak in boxes.filter { it.type == "trak" }) {
                 val handler = handlerType(moov, trak)
@@ -83,13 +106,72 @@ internal class Mp4Movie(
             return Mp4Movie(video ?: return null, audio, samples, start90k, end90k, trimmed)
         }
 
+        /**
+         * The highest of the video tracks' average bitrates, whatever their codec or rotation: sample bytes over media
+         * duration. Null when no track lists samples (a fragmented MP4): 0 would ask an encoder for nothing.
+         */
+        fun videoTrackBitrateBps(moov: ByteArray): Int? = readOrNull {
+            // A proxy track can come first; the highest is what any encoder would take as the video.
+            videoTraks(moov).mapNotNull { trak -> readOrNull { trackBitrate(moov, trak) } }.maxOrNull()
+        }
+
+        private fun trackBitrate(moov: ByteArray, trak: Mp4Box): Int? {
+            val mdia = child(moov, trak, "mdia") ?: return null
+            val (timescale, duration) = timescaleAndDuration(moov, child(moov, mdia, "mdhd") ?: return null)
+            val stsz = child(moov, mdia, "minf")?.let { child(moov, it, "stbl") }?.let { child(moov, it, "stsz") } ?: return null
+            val bytes = sampleBytes(moov, stsz)?.takeIf { it > 0 } ?: return null
+            return if (timescale <= 0 || duration <= 0) null else bitsPerSecond(bytes, duration.toDouble() / timescale)
+        }
+
+        private fun sampleBytes(b: ByteArray, stsz: Mp4Box): Long? {
+            val fixed = u32(b, stsz.start + 4)
+            val count = u32(b, stsz.start + 8)
+            if (count < 0 || (fixed == 0 && stsz.start + 12 + 4L * count > stsz.end)) return null
+            if (fixed != 0) return fixed.toLong() * count
+            var sum = 0L
+            for (i in 0 until count) sum += u32(b, stsz.start + 12 + 4 * i).toLong() and 0xFFFFFFFFL
+            return sum
+        }
+
+        /** The movie's duration in seconds: mvhd's, or a fragmented MP4's mvex/mehd when mvhd gives none. */
+        fun durationSeconds(moov: ByteArray): Double? = readOrNull {
+            val boxes = mp4Boxes(moov, 0, moov.size)
+            val (timescale, mvhdDuration) = timescaleAndDuration(moov, boxes.firstOrNull { it.type == "mvhd" } ?: return@readOrNull null)
+            val duration = mvhdDuration.takeIf { it > 0 }
+                ?: boxes.firstOrNull { it.type == "mvex" }?.let { child(moov, it, "mehd") }?.let { versionedField(moov, it.start, 4, 4) }
+                ?: return@readOrNull null
+            if (timescale <= 0 || duration <= 0) null else duration.toDouble() / timescale
+        }
+
+        /** Whether the video's colour tags name HDR, read from its sample entry alone: what a file says of itself. */
+        fun videoTaggedHdr(moov: ByteArray): Boolean = readOrNull {
+            val stsd = videoTraks(moov).firstOrNull()?.let { child(moov, it, "mdia") }?.let { child(moov, it, "minf") }
+                ?.let { child(moov, it, "stbl") }?.let { child(moov, it, "stsd") } ?: return@readOrNull null
+            val avc = sampleEntry(moov, stsd) as? Mp4Track.Avc ?: return@readOrNull null
+            avc.sps.firstOrNull()?.let(::readSps)?.vuiHdr == true || avc.colrHdr
+        } == true
+
+        // A field cut short by the moov's end reads as unknown.
+        private inline fun <T> readOrNull(read: () -> T?): T? = try { read() } catch (_: IndexOutOfBoundsException) { null }
+
+        private fun videoTraks(moov: ByteArray) = mp4Boxes(moov, 0, moov.size).filter { it.type == "trak" && handlerType(moov, it) == "vide" }
+
+        // mvhd and mdhd: a version byte, then (v0) 32-bit or (v1) 64-bit times, the timescale and the duration.
+        private fun timescaleAndDuration(b: ByteArray, box: Mp4Box): Pair<Int, Long> =
+            u32(b, box.start + if (b[box.start].toInt() == 1) 20 else 12) to versionedField(b, box.start, 16, 24)
+
+        // All ones is ISO 14496-12's "unknown duration", read as 0: taken at face value it is weeks.
+        private fun versionedField(b: ByteArray, boxStart: Int, v0At: Int, v1At: Int): Long =
+            if (b[boxStart].toInt() == 1) readU64(b, boxStart + v1At).takeIf { it != -1L } ?: 0L
+            else (u32(b, boxStart + v0At).toLong() and 0xFFFFFFFFL).takeIf { it != 0xFFFFFFFFL } ?: 0L
+
         private class Track(val track: Mp4Track, val samples: List<Mp4Sample>, val end90k: Long, val trimmed: Boolean = false)
 
         // Null for a track that is neither H.264 nor AAC.
         private fun parseTrack(b: ByteArray, trak: Mp4Box, movieTimescale: Int): Track? {
             val mdia = child(b, trak, "mdia") ?: return null
             val mdhd = child(b, mdia, "mdhd") ?: return null
-            val timescale = if (b[mdhd.start].toInt() == 1) u32(b, mdhd.start + 20) else u32(b, mdhd.start + 12)
+            val timescale = timescaleAndDuration(b, mdhd).first
             if (timescale <= 0) return null
             val stbl = child(b, mdia, "minf")?.let { child(b, it, "stbl") } ?: return null
             val stsd = child(b, stbl, "stsd") ?: return null
@@ -126,8 +208,12 @@ internal class Mp4Movie(
             return when (entry.type) {
                 "avc1", "avc3" -> {
                     // VisualSampleEntry: 78 bytes before its child boxes.
-                    val avcC = mp4Boxes(b, entry.start + 78, entry.end).firstOrNull { it.type == "avcC" } ?: return null
-                    parseAvcC(b, avcC.start, avcC.end)
+                    val children = mp4Boxes(b, entry.start + 78, entry.end)
+                    val avcC = children.firstOrNull { it.type == "avcC" } ?: return null
+                    // ICC colr boxes carry no code points; any of the others naming HDR makes it HDR.
+                    val colrHdr = children.filter { it.type == "colr" }.any { parseColr(b, it.start, it.end)?.isHdr == true }
+                    val hdrMetadata = children.any { it.type == "mdcv" || it.type == "clli" }
+                    parseAvcC(b, avcC.start, avcC.end, colrHdr, hdrMetadata)
                 }
                 "mp4a" -> {
                     // AudioSampleEntry: 28 bytes before its child boxes.
@@ -138,7 +224,15 @@ internal class Mp4Movie(
             }
         }
 
-        private fun parseAvcC(b: ByteArray, start: Int, end: Int): Mp4Track.Avc? {
+        // nclx and nclc both start with the primaries and the transfer; an ICC profile carries neither.
+        private fun parseColr(b: ByteArray, start: Int, end: Int): VideoColour? {
+            if (start + 8 > end) return null
+            val type = fourCc(b, start)
+            if (type != "nclx" && type != "nclc") return null
+            return VideoColour(primaries = readU16(b, start + 4, little = false), transfer = readU16(b, start + 6, little = false))
+        }
+
+        private fun parseAvcC(b: ByteArray, start: Int, end: Int, colrHdr: Boolean, hdrMetadata: Boolean): Mp4Track.Avc? {
             if (start + 6 > end) return null
             val nalLengthSize = (b[start + 4].toInt() and 3) + 1
             var at = start + 5
@@ -156,7 +250,7 @@ internal class Mp4Movie(
             val sps = sets(b[at++].toInt() and 31) ?: return null
             if (at >= end) return null
             val pps = sets(b[at++].toInt() and 0xFF) ?: return null
-            return Mp4Track.Avc(nalLengthSize, sps, pps)
+            return Mp4Track.Avc(nalLengthSize, sps, pps, colrHdr, hdrMetadata)
         }
 
         // ES_Descriptor (3) > DecoderConfigDescriptor (4) > DecoderSpecificInfo (5): the AudioSpecificConfig.
@@ -330,7 +424,6 @@ internal class Mp4Movie(
             return count.takeIf { it >= 0 && box.start + 8 + entrySize.toLong() * it <= box.end }
         }
 
-        private fun child(b: ByteArray, parent: Mp4Box, type: String): Mp4Box? = mp4Boxes(b, parent.start, parent.end).firstOrNull { it.type == type }
 
         private fun u32(b: ByteArray, at: Int): Int = readU32(b, at, little = false)
 

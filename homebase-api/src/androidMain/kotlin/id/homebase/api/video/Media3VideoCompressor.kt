@@ -71,6 +71,7 @@ internal object Media3VideoCompressor {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int? = null,
     ): String {
         val uri = if (fileOps.isContentUri(inputPath)) Uri.parse(inputPath) else File(inputPath).toUri()
         val targets = quality.targets()
@@ -91,6 +92,7 @@ internal object Media3VideoCompressor {
                 )
             }
         }.build()
+        val videoBitrate = targets.encoderVideoBitrate(source.width, source.height, sourceVideoBitrateBps)
         val scale = if (computeOutputDims(source.width, source.height, targets.shortEdgePx) != null) {
             listOf(Presentation.createForShortSide(targets.shortEdgePx).copyWithUnsetSideRoundedTo(2))
         } else {
@@ -104,7 +106,7 @@ internal object Media3VideoCompressor {
 
         val started = System.currentTimeMillis()
         try {
-            export(composition, output, targets, source, keepMetadata, onProgress)
+            export(composition, output, targets, source, videoBitrate, keepMetadata, onProgress)
         } catch (e: CancellationException) {
             output.delete()
             throw e
@@ -115,7 +117,8 @@ internal object Media3VideoCompressor {
         }
         Logger.i(tag = TAG) {
             "compress: ${System.currentTimeMillis() - started}ms ${source.width}x${source.height} " +
-                "out=${output.length()}B trimMs=${trim?.let { it.second - it.first } ?: 0} quality=$quality"
+                "out=${output.length()}B trimMs=${trim?.let { it.second - it.first } ?: 0} quality=$quality " +
+                "bitrate=$videoBitrate (source $sourceVideoBitrateBps)"
         }
         return output.absolutePath
     }
@@ -125,12 +128,13 @@ internal object Media3VideoCompressor {
         output: File,
         targets: QualityTargets,
         source: Source,
+        videoBitrate: Int,
         keepMetadata: Boolean,
         onProgress: VideoProgressListener?,
     ) = withContext(transformerThread) {
         val context = fileOps.context
         val encoders = DefaultEncoderFactory.Builder(context)
-            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targets.hardwareVideoBitrate(source.width, source.height, source.videoBitrateBps)).build())
+            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(videoBitrate).build())
             .apply {
                 // With no audio settings asked for, Transformer copies AAC as it is.
                 if (!source.copyableAudio) setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(targets.audioBitrateBps).build())
@@ -204,7 +208,7 @@ internal object Media3VideoCompressor {
         }
     }
 
-    private class Source(val width: Int, val height: Int, val videoBitrateBps: Int?, val copyableAudio: Boolean, val location: MediaLocation?)
+    private class Source(val width: Int, val height: Int, val copyableAudio: Boolean, val location: MediaLocation?)
 
     // Headers only: Transformer's export is the one pass over the media.
     private suspend fun probeSource(path: String, uri: Uri, keepMetadata: Boolean): Source {
@@ -222,7 +226,6 @@ internal object Media3VideoCompressor {
         return Source(
             width = video?.int(MediaFormat.KEY_WIDTH) ?: 0,
             height = video?.int(MediaFormat.KEY_HEIGHT) ?: 0,
-            videoBitrateBps = video?.int(MediaFormat.KEY_BIT_RATE)?.takeIf { it > 0 },
             // Plain stereo AAC-LC plays everywhere; HE-AAC, xHE-AAC and surround are re-encoded.
             copyableAudio = audio.size == 1 && audio[0].let {
                 it.getString(MediaFormat.KEY_MIME) == MimeTypes.AUDIO_AAC &&

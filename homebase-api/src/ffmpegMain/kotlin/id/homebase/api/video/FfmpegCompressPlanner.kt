@@ -51,12 +51,12 @@ object FfmpegCompressPlanner {
      *   swapped before any dim math. Otherwise a portrait video gets the
      *   landscape scale target, squishing the decoded frames into the wrong
      *   aspect.
-     * @param encoder ffmpeg encoder name. Defaults to `"libx264"`; iOS passes
-     *   `"h264_videotoolbox"` first and falls back to libx264 on failure
+     * @param encoder ffmpeg encoder name. Defaults to `"libx264"`
+     * @param sourceVideoBitrateBps the source's video bitrate, the most the output is asked for; null if unknown
      *
      * Takes no codec/bit-depth/HDR/size input: the output format is unconditional, so
-     * nothing the prober reports can change what is encoded. Geometry is the only
-     * probed value that still matters.
+     * nothing the prober reports can change what is encoded. Geometry and the source's
+     * bitrate are the only probed values that matter.
      */
     fun plan(
         inputPath: String,
@@ -69,6 +69,7 @@ object FfmpegCompressPlanner {
         rotationDegrees: Int = 0,
         encoder: String = "libx264",
         keepMetadata: Boolean = false,
+        sourceVideoBitrateBps: Int? = null,
     ): FfmpegCompressPlan {
         // Reason in display dims from here on — FFmpeg auto-rotate has already
         // swapped them by the time the scale filter sees the frames.
@@ -106,7 +107,8 @@ object FfmpegCompressPlanner {
             if (encoder == "libx264") {
                 add("-preset"); add("veryfast")
             }
-            add("-b:v"); add("${targets.videoBitrateBps / 1000}k")
+            // In bps: whole kbps would make a source under 1 kbps "0k", which libx264 takes as no target at all.
+            add("-b:v"); add("${targets.encoderVideoBitrate(displayWidthPx, displayHeightPx, sourceVideoBitrateBps)}")
             addAll(scaleArgs)
             // Pin output to 8-bit 4:2:0. A 10-bit/HDR source (H.264 High 10,
             // avc1.6E001F) otherwise round-trips through libx264 as 10-bit

@@ -54,6 +54,7 @@ class VideoCompressionServiceSerializationTest {
                 trimEndMs: Long?,
                 quality: VideoQuality,
                 keepMetadata: Boolean,
+                sourceVideoBitrateBps: Int?,
             ): String {
                 active++
                 totalEntries++
@@ -100,6 +101,7 @@ class VideoCompressionServiceSerializationTest {
             trimEndMs: Long?,
             quality: VideoQuality,
             keepMetadata: Boolean,
+            sourceVideoBitrateBps: Int?,
         ): String {
             entered += inputPath
             if (inputPath != "background") return "out_$inputPath"
@@ -188,6 +190,7 @@ private open class NoopVideoCompressor : VideoCompressor {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int?,
     ): String = "out_$inputPath"
 
     override suspend fun segmentAndEncrypt(

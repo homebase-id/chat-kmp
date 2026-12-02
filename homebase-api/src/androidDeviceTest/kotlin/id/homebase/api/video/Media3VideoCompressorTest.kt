@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.homebase.api.ActivityProvider
+import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.PayloadHashAlgorithm
 import id.homebase.api.crypto.encryptWithPayloadHash
 import id.homebase.api.file.AndroidFileOperationsProvider
@@ -246,6 +247,27 @@ class Media3VideoCompressorTest {
                     File(compressed).delete()
                 }
             }
+        }
+    }
+
+    /** Not a check: what sending each bench input costs through the real send path, the as-is check included. */
+    @Test
+    fun benchmarkSend() = runBlocking {
+        val fileOps = AndroidFileOperationsProvider(InstrumentationRegistry.getInstrumentation().targetContext)
+        for (input in benchInputs()) for (quality in listOf(VideoQuality.STANDARD, VideoQuality.HIGH)) {
+            delay(COOL_DOWN_MS)
+            val started = System.currentTimeMillis()
+            val result = VideoPayloadProcessor(fileOps).process(
+                payload = PayloadFile(key = "vid", filePath = input.absolutePath),
+                keyHeader = KeyHeader.newRandom16(),
+                onProgress = null,
+                descriptorContentPayloadKey = "descriptor",
+                playlistPayloadKey = "pls_0000",
+                videoQuality = quality,
+            )
+            val sent = result.payloads.sumOf { File(it.filePath).walk().filter(File::isFile).sumOf(File::length) }
+            Log.i("Media3Benchmark", "${input.name} ${input.length() / 1000}kB $quality send: ${System.currentTimeMillis() - started}ms, ${sent / 1000}kB sent")
+            result.payloads.forEach { File(it.filePath).deleteRecursively() }
         }
     }
 

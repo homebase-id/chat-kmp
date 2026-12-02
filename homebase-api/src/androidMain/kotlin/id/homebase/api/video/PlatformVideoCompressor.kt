@@ -23,9 +23,10 @@ internal object AndroidVideoCompressor : VideoCompressor {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int?,
     ): String {
         val output = try {
-            Media3VideoCompressor.compress(inputPath, onProgress, trimStartMs, trimEndMs, quality, keepMetadata)
+            Media3VideoCompressor.compress(inputPath, onProgress, trimStartMs, trimEndMs, quality, keepMetadata, sourceVideoBitrateBps)
         } catch (e: VideoCompressionFailedException) {
             Logger.e(tag = TAG, throwable = e) { "Media3 compress failed: ${e.message}" }
             throw e
