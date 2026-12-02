@@ -83,7 +83,7 @@ class SendAsIsTest {
     private object SdrProbe : VideoProber {
         override suspend fun getDurationMs(inputPath: String): Long = 14_000
         override suspend fun getFfmpegVersion(): String? = null
-        override suspend fun probeVideo(inputPath: String) = VideoTrackInfo("h264", 320, 180, 8, isHdr = false)
+        override suspend fun probeVideo(inputPath: String) = VideoTrackInfo("h264", 320, 180, 8)
         override fun canRead(contentType: String): Boolean = true
     }
 }

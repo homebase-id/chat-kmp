@@ -1,7 +1,6 @@
 package id.homebase.api.video
 
 import co.touchlab.kermit.Logger
-import id.homebase.api.image.ns
 import kotlin.math.roundToLong
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.reinterpret
@@ -24,9 +23,6 @@ import platform.CoreMedia.CMFormatDescriptionGetMediaSubType
 import platform.CoreMedia.CMFormatDescriptionRef
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.kCMFormatDescriptionExtension_BitsPerComponent
-import platform.CoreMedia.kCMFormatDescriptionExtension_TransferFunction
-import platform.CoreMedia.kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG
-import platform.CoreMedia.kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
 import platform.Foundation.CFBridgingRelease
 import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSFileManager
@@ -56,13 +52,13 @@ internal object IosVideoProber : VideoProber {
         if (width <= 0 || height <= 0) return@withContext null
         val info = track.retainedFormat()?.let { desc ->
             try {
-                Triple(codecName(CMFormatDescriptionGetMediaSubType(desc)), bitDepth(desc), isHdr(desc))
+                codecName(CMFormatDescriptionGetMediaSubType(desc)) to bitDepth(desc)
             } finally {
                 CFRelease(desc)
             }
         }
         if (info == null) Logger.w(tag = TAG) { "no format description for $inputPath" }
-        VideoTrackInfo(info?.first, width, height, info?.second, info?.third)
+        VideoTrackInfo(info?.first, width, height, info?.second)
     }
 
     // AVFoundation opens MP4, MOV, M4V, 3GP and AVI; MKV and WebM it refuses.
@@ -78,11 +74,6 @@ internal object IosVideoProber : VideoProber {
 
     private fun bitDepth(desc: CMFormatDescriptionRef): Int? =
         (extension(desc, kCMFormatDescriptionExtension_BitsPerComponent) as? NSNumber)?.intValue
-
-    private fun isHdr(desc: CMFormatDescriptionRef): Boolean? {
-        val transfer = extension(desc, kCMFormatDescriptionExtension_TransferFunction) as? String ?: return null
-        return transfer == kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG.ns || transfer == kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ.ns
-    }
 
     private fun extension(desc: CMFormatDescriptionRef, key: CFStringRef?): Any? =
         CMFormatDescriptionGetExtension(desc, key)?.let { CFBridgingRelease(CFRetain(it)) }

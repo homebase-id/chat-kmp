@@ -1,8 +1,8 @@
 package id.homebase.api.video
 
 /**
- * The HDR rule: a PQ or HLG transfer, or BT.2020 primaries. ffprobe names them and the video's own tags number them.
- * Send-as-is and the sent file's hdr flag read the video's own tags ([VideoColour]); the ffprobe form is the JVM probe's.
+ * The HDR rule: a PQ or HLG transfer, or BT.2020 primaries, as the video's own tags number them ([VideoColour]).
+ * Send-as-is and the sent file's hdr flag read them.
  */
 
 /** ISO/IEC 23091-2 code points, as the SPS and the MP4 colr box carry them. */
@@ -29,17 +29,4 @@ internal fun bitDepthFromPixFmt(pixFmt: String?): Int? {
         "10" in f || f.startsWith("p010") -> 10
         else -> 8
     }
-}
-
-/**
- * HDR flag from ffprobe colour tags, or null when neither the transfer nor the primaries tag is
- * present.
- */
-internal fun isHdrFromColorTags(colorTransfer: String?, colorPrimaries: String?): Boolean? {
-    val transfer = colorTransfer?.trim()?.lowercase()
-    val primaries = colorPrimaries?.trim()?.lowercase()
-    if (transfer.isNullOrBlank() && primaries.isNullOrBlank()) return null
-    return transfer == "smpte2084" ||
-        transfer == "arib-std-b67" ||
-        (primaries?.startsWith("bt2020") == true)
 }

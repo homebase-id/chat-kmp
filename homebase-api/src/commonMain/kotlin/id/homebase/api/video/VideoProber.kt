@@ -50,5 +50,4 @@ data class VideoTrackInfo(
     val heightPx: Int,
     /** Luma bit depth; null when the probe couldn't tell. */
     val bitDepth: Int?,
-    val isHdr: Boolean?,
 )

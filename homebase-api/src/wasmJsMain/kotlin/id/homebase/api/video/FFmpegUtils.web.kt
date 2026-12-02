@@ -64,7 +64,7 @@ actual object FFmpegUtils {
         val p = FFmpegBridge.probe(bytes) ?: return null
         // mp4box probe doesn't expose bit depth / colour info — report null (undeterminable) so the
         // planner fails closed and re-encodes rather than assuming 8-bit SDR (#959).
-        return VideoTrackInfo(p.codec, p.widthPx, p.heightPx, null, null)
+        return VideoTrackInfo(p.codec, p.widthPx, p.heightPx, null)
     }
 
     /**

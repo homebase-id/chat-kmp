@@ -91,6 +91,9 @@ class IosVideoCompressorTest {
 
     private suspend fun movie(path: String) = readMoov(fileOps, path)?.let(Mp4Movie::parse)
 
+    // The sent file's hdr flag, as VideoPayloadProcessor reads it.
+    private suspend fun taggedHdr(path: String) = assertNotNull(readMoov(fileOps, path)).let(Mp4Movie::videoTaggedHdr)
+
     private fun captureTime(path: String) =
         AVURLAsset.URLAssetWithURL(fileUrl(path), null).creationDate?.dateValue?.timeIntervalSince1970?.toLong()
 
@@ -244,7 +247,7 @@ class IosVideoCompressorTest {
                 val info = assertNotNull(IosVideoProber.probeVideo(out), name)
                 assertEquals("h264", info.codec, name)
                 assertEquals(720 to 1280, info.widthPx to info.heightPx, name)
-                assertNotEquals(true, info.isHdr, name)
+                assertFalse(taggedHdr(out), name)
                 assertNotNull(movie(out)?.audio, "$name: AAC audio in an MP4 our segmenter takes")
             }
         }
@@ -293,10 +296,10 @@ class IosVideoCompressorTest {
 
     @Test
     fun hdrComesOutAsEightBitSdr() = runBlocking<Unit> {
-        assertEquals(true, IosVideoProber.probeVideo(clip("hdr10_720p_short.mp4"))?.isHdr, "the fixture is HDR")
+        // The fixture is HEVC HDR10 (PQ, BT.2020), which videoTaggedHdr doesn't read: only the H.264 output is checked.
         compressed("hdr10_720p_short.mp4") { out ->
             val info = assertNotNull(IosVideoProber.probeVideo(out))
-            assertEquals(false, info.isHdr)
+            assertFalse(taggedHdr(out))
             assertNotEquals(10, info.bitDepth)
         }
     }

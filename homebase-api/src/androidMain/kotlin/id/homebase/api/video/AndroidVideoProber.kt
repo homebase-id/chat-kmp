@@ -5,7 +5,6 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Build
 import co.touchlab.kermit.Logger
 import id.homebase.api.ActivityProvider
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +53,6 @@ internal object AndroidVideoProber : VideoProber {
                 format.dimension(MediaFormat.KEY_WIDTH, "display-width"),
                 format.dimension(MediaFormat.KEY_HEIGHT, "display-height"),
                 format.bitDepth(),
-                format.isHdr(),
             )
         } catch (e: Exception) {
             Logger.w(tag = TAG, throwable = e) { "probeVideo failed for $inputPath" }
@@ -71,14 +69,6 @@ internal object AndroidVideoProber : VideoProber {
         if (!containsKey(MediaFormat.KEY_PROFILE)) return null
         val profile = runCatching { getInteger(MediaFormat.KEY_PROFILE) }.getOrNull() ?: return null
         return if (profile in TEN_BIT_PROFILES) 10 else 8
-    }
-
-    private fun MediaFormat.isHdr(): Boolean? {
-        val hasPlus = Build.VERSION.SDK_INT >= 29 && containsKey(MediaFormat.KEY_HDR10_PLUS_INFO)
-        if (containsKey(MediaFormat.KEY_HDR_STATIC_INFO) || hasPlus) return true
-        if (!containsKey(MediaFormat.KEY_COLOR_TRANSFER)) return null
-        val transfer = runCatching { getInteger(MediaFormat.KEY_COLOR_TRANSFER) }.getOrNull() ?: return null
-        return transfer == MediaFormat.COLOR_TRANSFER_ST2084 || transfer == MediaFormat.COLOR_TRANSFER_HLG
     }
 
     private val TEN_BIT_PROFILES = setOf(

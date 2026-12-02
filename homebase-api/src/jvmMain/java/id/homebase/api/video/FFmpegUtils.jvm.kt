@@ -219,7 +219,6 @@ actual object FFmpegUtils {
         val widthPx: Int,
         val heightPx: Int,
         val bitDepth: Int? = null,
-        val isHdr: Boolean? = null,
     )
 
     actual suspend fun probeVideo(inputPath: String): VideoTrackInfo? = withContext(Dispatchers.IO) {
@@ -227,7 +226,7 @@ actual object FFmpegUtils {
         if (!File(inputPath).exists()) return@withContext null
         val p = probeVideoTrackViaFfprobe(inputPath)
         if (p.codec == null && p.widthPx == 0 && p.heightPx == 0) return@withContext null
-        VideoTrackInfo(p.codec, p.widthPx, p.heightPx, p.bitDepth, p.isHdr)
+        VideoTrackInfo(p.codec, p.widthPx, p.heightPx, p.bitDepth)
     }
 
     private suspend fun probeVideoTrackViaFfprobe(inputPath: String): FfprobeResult {
@@ -236,7 +235,7 @@ actual object FFmpegUtils {
             "-v", "quiet",
             "-select_streams", "v:0",
             // Field order here == column order in the csv output below.
-            "-show_entries", "stream=codec_name,width,height,pix_fmt,color_transfer,color_primaries",
+            "-show_entries", "stream=codec_name,width,height,pix_fmt",
             "-of", "csv=p=0",
             inputPath,
         )
@@ -244,14 +243,11 @@ actual object FFmpegUtils {
         val parts = output.split(",")
         if (parts.size < 3) return FfprobeResult(null, 0, 0)
         val pixFmt = parts.getOrNull(3)?.trim()?.lowercase().orEmpty()
-        val colorTransfer = parts.getOrNull(4)?.trim()?.lowercase().orEmpty()
-        val colorPrimaries = parts.getOrNull(5)?.trim()?.lowercase().orEmpty()
         return FfprobeResult(
             codec = parts[0].lowercase().ifBlank { null },
             widthPx = parts[1].toIntOrNull() ?: 0,
             heightPx = parts[2].toIntOrNull() ?: 0,
             bitDepth = bitDepthFromPixFmt(pixFmt),
-            isHdr = isHdrFromColorTags(colorTransfer, colorPrimaries),
         )
     }
 
