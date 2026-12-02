@@ -54,6 +54,7 @@ class PostComposeCloseGuardTest {
                 onPost = {},
                 onCaptionChange = {},
                 onAddMedia = {},
+                onAddPdf = {},
                 onCamera = {},
                 onRemoveAttachment = {},
                 onSelectChannel = {},
