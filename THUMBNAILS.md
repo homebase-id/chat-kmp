@@ -8,9 +8,9 @@ How chat-kmp turns a photo into the images people see. Read this before changing
 > |---|---|
 > | #2221 | Goals for the pipeline |
 > | #2230 | Spec for the settings and the table |
-> | #2235 | Fixes from review of the pipeline and the table |
-> | #2236 | The resampler |
-> | #2301 | Native resampling on the phones |
+> | #2235 | Fixes from review of the pipeline and the table (closed) |
+> | #2236 | The resampler (closed) |
+> | #2301 | Native resampling on the phones (closed, built) |
 
 ## Contents
 
@@ -414,7 +414,7 @@ Any 2× block shrink, our 2×2 average or a phone decoder's own reduction, alias
 
 **How others choose.** Quality-first tools keep the gap and pay in memory: Immich makes its thumbnails on the server with libvips (and resamples in linear light). Apps that make images on the phone keep them small or skip the derived large image: Ente (end-to-end encrypted, like us) has the OS make a 512 px thumbnail and shows the untouched original at full size; Signal lets the decoder shrink as far as it can (Glide's power-of-two sampling), at 1600 px (Standard) or 4096 px (HD). We make 2048 and 4096 px images on the phone, as a chat app does, at a photo app's quality, so we take the memory cost where it's bounded.
 
-**iOS's memory guard is at 100 MP.** It used to be 24 MP, which made ImageIO halve the iPhone's 24 and 48 MP photos when they were 2–4× too big, and shrink 1.43× for HD on a 48 MP photo, which aliased. At 100 MP they decode in full: on an iPhone 15 (6 GB, a 3 GB per-app limit), three 48 MP photos sent at once peak at 1.09 GB at Standard and about 0.8 GB at HD (OPTIMIZE.md). The guard is a fixed pixel count, not the memory the phone has free, so the same photo always gives the same images. Over 100 MP, it still never makes ImageIO shrink by less than 2×: it decodes in full instead. Still to measure: a release build, and a 4 GB iPhone.
+**iOS's memory guard is at 100 MP.** It used to be 24 MP, which made ImageIO halve the iPhone's 24 and 48 MP photos when they were 2–4× too big, and shrink 1.43× for HD on a 48 MP photo, which aliased. At 100 MP they decode in full: on an iPhone 15 (6 GB, a 3 GB per-app limit), three 48 MP photos sent at once peak at 1.09 GB at Standard and about 0.8 GB at HD (OPTIMIZE.md). The guard is a fixed pixel count, not the memory the phone has free, so the same photo always gives the same images. Over 100 MP, it still never makes ImageIO shrink by less than 2×: it decodes in full instead. Measured on an iPhone 15 Plus with a release framework, one photo at a time: a 48 MP HEIC at HD peaks at 1273 MB (820 MB before the guard moved), JPEG at 1112 MB (`OPTIMIZE.md`, "Media on an iPhone"). There's no 4 GB iPhone to measure, so the guard stays a fixed 100 MP, chosen over `os_proc_available_memory()`; a free-memory guard is only worth building if a 4 GB phone shows full 48 MP decodes being killed.
 
 ### On the phones: native where it's better
 
@@ -768,7 +768,7 @@ for src, dst in [(4032, 2048), (1080, 640), (3000, 2048), (2560, 2048)]:
 | Display shrinks that still alias: iOS JPEG and HEIC (ImageIO straight to the view's size, against rule 2), the zoom view's tiles, and the web's quarter-turn JPEGs | – |
 | iOS: peak memory of a 48 MP decode on a real iPhone, and whether ImageIO's own decoded copy can be skipped | #2273 |
 | Make the keep-or-strip metadata parameter required (`UploadOptions.metadata` defaults to strip; Photos and Vault pass keep) | – |
-| iOS: peak memory of 48 MP photos with the 100 MP guard on a release build and on a 4 GB iPhone, recorded in `OPTIMIZE.md` | #2365 |
+| iOS: peak memory of 48 MP photos on a 4 GB iPhone with the 100 MP guard (none available; see the guard note under rule 2) | – |
 | Time, memory and battery measured on a real iPhone and Android phone | #2383, #2384 |
 | RAW: thumbnails from the embedded preview when it's large enough, rendering otherwise | – |
 | RAW: verify on real phones which formats decode (ProRAW and DNG on iOS; DNG on Android) | – |
