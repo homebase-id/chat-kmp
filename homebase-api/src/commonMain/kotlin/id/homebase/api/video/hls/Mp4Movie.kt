@@ -107,8 +107,8 @@ internal class Mp4Movie(
         }
 
         /**
-         * The first video track's average bitrate, whatever its codec or rotation: its sample bytes over its media
-         * duration. Null for a track that lists no samples (a fragmented MP4): 0 would ask an encoder for nothing.
+         * The highest of the video tracks' average bitrates, whatever their codec or rotation: sample bytes over media
+         * duration. Null when no track lists samples (a fragmented MP4): 0 would ask an encoder for nothing.
          */
         fun videoTrackBitrateBps(moov: ByteArray): Int? = readOrNull {
             // A proxy track can come first; the highest is what any encoder would take as the video.

@@ -16,7 +16,8 @@ import kotlinx.coroutines.await
  * `FakeFileSystem` (the same FS type [systemFileSystem] is on web).
  */
 class WebFileOperationsProvider : OkioFileOperationsProvider(systemFileSystem, "/tmp/homebase", downloadLimitBytes = WEB_DOWNLOAD_LIMIT_BYTES) {
-    // A picked file stays a File in JS, behind its blob: URL; it's read a slice at a time, never whole.
+    // A picked file stays a File in JS, behind its blob: URL: sized and read a slice at a time (openRanges,
+    // readFileRange, getFileSize), never whole. Its other reads (a remux's samples) go through ffmpeg in JS.
     override suspend fun openRanges(path: String): FileRanges =
         pickedFile(path)?.let(::FileSlices) ?: super.openRanges(path)
 

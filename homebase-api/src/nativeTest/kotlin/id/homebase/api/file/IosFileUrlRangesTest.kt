@@ -2,6 +2,7 @@ package id.homebase.api.file
 
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -20,6 +21,7 @@ class IosFileUrlRangesTest {
             val url = "file://$path"
             provider.openRanges(url).use { assertContentEquals(bytes.copyOfRange(100, 300), it.read(100, 200)) }
             assertContentEquals(bytes.copyOfRange(5, 15), provider.readFileRange(url, 5, 10))
+            assertEquals(1000L, provider.getFileSize(url))
         } finally {
             FileSystem.SYSTEM.delete(path.toPath())
         }

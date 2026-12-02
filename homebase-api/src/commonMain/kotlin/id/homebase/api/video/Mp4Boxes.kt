@@ -28,7 +28,9 @@ internal fun mp4Boxes(b: ByteArray, from: Int, until: Int): List<Mp4Box> {
     return boxes
 }
 
-internal fun bitsPerSecond(bytes: Long, seconds: Double): Int = (bytes * 8 / seconds).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt()
+/** Null under 1 bps: an encoder asked for 0 takes it as no target. */
+internal fun bitsPerSecond(bytes: Long, seconds: Double): Int? =
+    (bytes * 8 / seconds).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt().takeIf { it > 0 }
 
 internal fun child(b: ByteArray, parent: Mp4Box, type: String): Mp4Box? = mp4Boxes(b, parent.start, parent.end).firstOrNull { it.type == type }
 
