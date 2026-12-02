@@ -65,14 +65,6 @@ internal class Mp4Movie(
             return !sps.colourReadable || sps.colour?.isHdr == true || video.colr?.isHdr == true || video.hdrMetadata
         }
 
-    /** Null when the movie has no duration. */
-    val videoBitrateBps: Double?
-        get() {
-            val seconds = (end90k - start90k) / 90_000.0
-            if (seconds <= 0) return null
-            return samples.sumOf { if (it.track is Mp4Track.Avc) it.size.toLong() else 0L } * 8 / seconds
-        }
-
     companion object {
         fun parse(moov: ByteArray): Mp4Movie? {
             val samples = mutableListOf<Mp4Sample>()
@@ -110,7 +102,14 @@ internal class Mp4Movie(
          * The first video track's average bitrate, whatever its codec or rotation: its sample bytes over its media
          * duration. What every platform caps its encoder at, so they all measure a source alike.
          */
-        fun videoTrackBitrateBps(moov: ByteArray): Int? {
+        fun videoTrackBitrateBps(moov: ByteArray): Int? = try {
+            videoTrackBitrate(moov)
+        } catch (_: IndexOutOfBoundsException) {
+            null
+        }
+
+        // Null, not 0, for a track with no sample sizes (a fragmented MP4): 0 would ask an encoder for nothing.
+        private fun videoTrackBitrate(moov: ByteArray): Int? {
             val trak = mp4Boxes(moov, 0, moov.size).firstOrNull { it.type == "trak" && handlerType(moov, it) == "vide" } ?: return null
             val mdia = child(moov, trak, "mdia") ?: return null
             val mdhd = child(moov, mdia, "mdhd") ?: return null
@@ -119,8 +118,8 @@ internal class Mp4Movie(
             val duration = if (v1) readU64(moov, mdhd.start + 24) else u32(moov, mdhd.start + 16).toLong() and 0xFFFFFFFFL
             if (timescale <= 0 || duration <= 0) return null
             val stsz = child(moov, mdia, "minf")?.let { child(moov, it, "stbl") }?.let { child(moov, it, "stsz") } ?: return null
-            val bytes = sampleSizes(moov, stsz)?.sumOf { it.toLong() } ?: return null
-            return (bytes * 8 * timescale / duration).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
+            val bytes = sampleSizes(moov, stsz)?.sumOf { it.toLong() }?.takeIf { it > 0 } ?: return null
+            return (bytes * 8.0 * timescale / duration).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt()
         }
 
         private class Track(val track: Mp4Track, val samples: List<Mp4Sample>, val end90k: Long, val trimmed: Boolean = false)

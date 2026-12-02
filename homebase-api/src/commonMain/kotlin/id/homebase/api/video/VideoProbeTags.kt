@@ -2,7 +2,7 @@ package id.homebase.api.video
 
 /**
  * The HDR rule: a PQ or HLG transfer, or BT.2020 primaries. ffprobe names them and the video's own tags number them.
- * Send-as-is reads the video's own tags ([VideoColour]); the probe's answer only describes the sent file.
+ * Send-as-is and the sent file's hdr flag read the video's own tags ([VideoColour]); the ffprobe form is the JVM probe's.
  */
 
 /** ISO/IEC 23091-2 code points, as the SPS and the MP4 colr box carry them. */

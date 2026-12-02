@@ -1,8 +1,9 @@
 package id.homebase.api.video
 
-import id.homebase.api.video.hls.Mp4Movie
-
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.video.hls.Mp4Movie
+import kotlinx.coroutines.CancellationException
 
 /**
  * The encode/segment side of the video pipeline. Callers reach it through [VideoCompressionService]; each platform
@@ -51,4 +52,13 @@ interface VideoCompressor {
         keyHeader: KeyHeader?,
         onProgress: VideoProgressListener?,
     ): SegmentedVideo?
+}
+
+/** [path]'s video bitrate as [Mp4Movie.videoTrackBitrateBps] reads it, or null when its moov can't be read. */
+internal suspend fun sourceVideoBitrateBps(fileOps: FileOperationsProvider, path: String): Int? = try {
+    readMoov(fileOps, path)?.let(Mp4Movie::videoTrackBitrateBps)
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
 }

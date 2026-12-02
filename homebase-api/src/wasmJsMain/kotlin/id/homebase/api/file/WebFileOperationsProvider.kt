@@ -1,6 +1,6 @@
 package id.homebase.api.file
 
-import id.homebase.api.util.isBlobUrl
+import id.homebase.api.util.pickedFile
 import id.homebase.api.util.jsUint8ArrayToByteArray
 import kotlin.js.Promise
 import kotlinx.coroutines.await
@@ -16,21 +16,22 @@ import kotlinx.coroutines.await
  * `FakeFileSystem` (the same FS type [systemFileSystem] is on web).
  */
 class WebFileOperationsProvider : OkioFileOperationsProvider(systemFileSystem, "/tmp/homebase", downloadLimitBytes = WEB_DOWNLOAD_LIMIT_BYTES) {
-    // A picked file stays a blob: URL in JS; Blob.slice reads only the bytes asked for, so a moov is read without the video.
+    // A picked file stays a File in JS, behind its blob: URL; it's read a slice at a time, never whole.
     override suspend fun openRanges(path: String): FileRanges =
-        if (path.isBlobUrl()) BlobRanges(fetchBlob(path).await()) else super.openRanges(path)
+        pickedFile(path)?.let(::FileSlices) ?: super.openRanges(path)
+
+    override suspend fun readFileRange(path: String, offset: Long, length: Int): ByteArray =
+        pickedFile(path)?.let { FileSlices(it).read(offset, length) } ?: super.readFileRange(path, offset, length)
 }
 
-private class BlobRanges(private val blob: JsAny) : FileRanges {
+private class FileSlices(private val file: JsAny) : FileRanges {
     override suspend fun read(offset: Long, length: Int): ByteArray =
-        jsUint8ArrayToByteArray(blobSlice(blob, offset.toDouble(), (offset + length).toDouble()).await())
+        jsUint8ArrayToByteArray(slice(file, offset.toDouble(), (offset + length).toDouble()).await())
 
-    override suspend fun size(): Long = blobSize(blob).toLong()
+    override suspend fun size(): Long = size(file).toLong()
 }
 
-private fun fetchBlob(url: String): Promise<JsAny> = js("fetch(url).then(function (r) { return r.blob(); })")
+private fun slice(file: JsAny, start: Double, end: Double): Promise<JsAny> =
+    js("file.slice(start, end).arrayBuffer().then(function (b) { return new Uint8Array(b); })")
 
-private fun blobSlice(blob: JsAny, start: Double, end: Double): Promise<JsAny> =
-    js("blob.slice(start, end).arrayBuffer().then(function (b) { return new Uint8Array(b); })")
-
-private fun blobSize(blob: JsAny): Double = js("blob.size")
+private fun size(file: JsAny): Double = js("file.size")

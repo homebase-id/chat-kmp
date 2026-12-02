@@ -7,6 +7,7 @@ import id.homebase.api.video.hls.readSps
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -22,12 +23,14 @@ class SendAsIsRuleTest {
 
     private fun movie(bytes: ByteArray = SampleVideoFixture.bytes) = assertNotNull(Mp4Movie.parse(moov(bytes)))
 
+    private val bitrate = Mp4Movie.videoTrackBitrateBps(moov())
+
     private fun Mp4Movie.with(video: Mp4Track.Avc = this.video, audio: Mp4Track.Aac? = this.audio, samples: List<Mp4Sample> = this.samples) =
         Mp4Movie(video, audio, samples, start90k, end90k, trimmedByEdits)
 
     @Test
     fun aSmallSdrH264WithAacLcMeetsBothSettings() {
-        for (quality in listOf(VideoQuality.STANDARD, VideoQuality.HIGH)) assertTrue(meetsWithoutTranscode(movie(), quality), "$quality")
+        for (quality in listOf(VideoQuality.STANDARD, VideoQuality.HIGH)) assertTrue(meetsWithoutTranscode(movie(), bitrate, quality), "$quality")
     }
 
     // SPSs libx264 wrote for these tags (ffmpeg -color_primaries/-color_trc), so the VUI is read as encoders write it.
@@ -42,28 +45,34 @@ class SendAsIsRuleTest {
 
     @Test
     fun hdrIsReadFromTheVideosOwnTagsAndUntaggedIsSdr() {
-        assertTrue(meetsWithoutTranscode(movie().withSps(untagged), VideoQuality.STANDARD), "untagged")
-        assertTrue(meetsWithoutTranscode(movie().withSps(bt709), VideoQuality.STANDARD), "BT.709")
-        assertFalse(meetsWithoutTranscode(movie().withSps(pq), VideoQuality.STANDARD), "PQ in the SPS")
-        assertFalse(meetsWithoutTranscode(movie().withSps(hlg), VideoQuality.STANDARD), "HLG in the SPS")
-        assertFalse(meetsWithoutTranscode(movie().withSps(untagged, colr = VideoColour(primaries = 9, transfer = 1)), VideoQuality.STANDARD), "BT.2020 in colr")
-        assertFalse(meetsWithoutTranscode(movie().withSps(bt709, colr = VideoColour(primaries = 9, transfer = 16)), VideoQuality.STANDARD), "PQ in colr")
+        assertTrue(meetsWithoutTranscode(movie().withSps(untagged), bitrate, VideoQuality.STANDARD), "untagged")
+        assertTrue(meetsWithoutTranscode(movie().withSps(bt709), bitrate, VideoQuality.STANDARD), "BT.709")
+        assertFalse(meetsWithoutTranscode(movie().withSps(pq), bitrate, VideoQuality.STANDARD), "PQ in the SPS")
+        assertFalse(meetsWithoutTranscode(movie().withSps(hlg), bitrate, VideoQuality.STANDARD), "HLG in the SPS")
+        assertFalse(meetsWithoutTranscode(movie().withSps(untagged, colr = VideoColour(primaries = 9, transfer = 1)), bitrate, VideoQuality.STANDARD), "BT.2020 in colr")
+        assertFalse(meetsWithoutTranscode(movie().withSps(bt709, colr = VideoColour(primaries = 9, transfer = 16)), bitrate, VideoQuality.STANDARD), "PQ in colr")
     }
+
+    private fun Mp4Box.child(moov: ByteArray, type: String, skip: Int = 0) = mp4Boxes(moov, start + skip, end).firstOrNull { it.type == type }
+
+    // The video trak and its mdia, minf and stbl.
+    private fun videoTrackBoxes(moov: ByteArray): List<Mp4Box> = mp4Boxes(moov, 0, moov.size).filter { it.type == "trak" }.firstNotNullOf { trak ->
+        val mdia = trak.child(moov, "mdia") ?: return@firstNotNullOf null
+        if (mdia.child(moov, "hdlr")?.let { fourCcAt(moov, it.start + 8) } != "vide") return@firstNotNullOf null
+        val minf = mdia.child(moov, "minf") ?: return@firstNotNullOf null
+        listOf(trak, mdia, minf, minf.child(moov, "stbl") ?: return@firstNotNullOf null)
+    }
+
+    private fun fourCcAt(b: ByteArray, at: Int) = b.decodeToString(at, at + 4)
 
     // The fixture's moov with [boxes] added to the end of its avc1 sample entry, every parent's size grown to match.
     private fun moovWithSampleEntryBoxes(vararg boxes: ByteArray): ByteArray {
         val moov = moov()
         val extra = boxes.fold(ByteArray(0), ByteArray::plus)
-        fun Mp4Box.child(type: String, skip: Int = 0) = mp4Boxes(moov, start + skip, end).firstOrNull { it.type == type }
-        val parents = mp4Boxes(moov, 0, moov.size).filter { it.type == "trak" }.firstNotNullOf { trak ->
-            val mdia = trak.child("mdia") ?: return@firstNotNullOf null
-            val minf = mdia.child("minf") ?: return@firstNotNullOf null
-            val stbl = minf.child("stbl") ?: return@firstNotNullOf null
-            val stsd = stbl.child("stsd") ?: return@firstNotNullOf null
-            // stsd's entry count, and avc1's 78 bytes of fields, come before their children.
-            val avc1 = stsd.child("avc1", skip = 8) ?: return@firstNotNullOf null
-            listOf(trak, mdia, minf, stbl, stsd, avc1)
-        }
+        val track = videoTrackBoxes(moov)
+        // stsd's entry count, and avc1's 78 bytes of fields, come before their children.
+        val stsd = track.last().child(moov, "stsd")!!
+        val parents = track + stsd + stsd.child(moov, "avc1", skip = 8)!!
         val at = parents.last().end
         val out = moov.copyOfRange(0, at) + extra + moov.copyOfRange(at, moov.size)
         for (box in parents) {
@@ -87,65 +96,70 @@ class SendAsIsRuleTest {
     fun theColrBoxIsReadFromTheFileEvenAfterAnIccProfile() {
         fun parsed(vararg boxes: ByteArray) = assertNotNull(Mp4Movie.parse(moovWithSampleEntryBoxes(*boxes)))
         val icc = box("colr", "prof".encodeToByteArray() + ByteArray(16))
-        assertTrue(meetsWithoutTranscode(parsed(nclx(primaries = 1, transfer = 1)), VideoQuality.STANDARD), "BT.709")
-        assertFalse(meetsWithoutTranscode(parsed(nclx(primaries = 9, transfer = 16)), VideoQuality.STANDARD), "PQ")
-        assertFalse(meetsWithoutTranscode(parsed(icc, nclx(primaries = 9, transfer = 18)), VideoQuality.STANDARD), "HLG after an ICC profile")
-        assertFalse(meetsWithoutTranscode(parsed(box("mdcv", ByteArray(24))), VideoQuality.STANDARD), "mastering metadata")
+        assertTrue(meetsWithoutTranscode(parsed(nclx(primaries = 1, transfer = 1)), bitrate, VideoQuality.STANDARD), "BT.709")
+        assertFalse(meetsWithoutTranscode(parsed(nclx(primaries = 9, transfer = 16)), bitrate, VideoQuality.STANDARD), "PQ")
+        assertFalse(meetsWithoutTranscode(parsed(icc, nclx(primaries = 9, transfer = 18)), bitrate, VideoQuality.STANDARD), "HLG after an ICC profile")
+        assertFalse(meetsWithoutTranscode(parsed(box("mdcv", ByteArray(24))), bitrate, VideoQuality.STANDARD), "mastering metadata")
     }
 
     @Test
     fun aVuiCutShortIsNotTakenForUntagged() {
         val cut = (1 until bt709.size).map { bt709.copyOf(it) }.first { readSps(it)?.colourReadable == false }
-        assertFalse(meetsWithoutTranscode(movie().withSps(cut), VideoQuality.STANDARD))
+        assertFalse(meetsWithoutTranscode(movie().withSps(cut), bitrate, VideoQuality.STANDARD))
     }
 
     // Sample bytes over the media duration, whatever the codec: the same number the as-is check works out.
     @Test
     fun theSourceBitrateIsReadFromTheMoov() {
+        val movie = movie()
+        val seconds = (movie.end90k - movie.start90k) / 90_000.0
+        val videoBits = movie.samples.sumOf { if (it.track is Mp4Track.Avc) it.size.toLong() else 0L } * 8
         val fromTrack = assertNotNull(Mp4Movie.videoTrackBitrateBps(moov()))
-        val fromMovie = assertNotNull(movie().videoBitrateBps)
-        assertTrue(kotlin.math.abs(fromTrack - fromMovie) / fromMovie < 0.05, "$fromTrack against $fromMovie")
+        assertTrue(kotlin.math.abs(fromTrack - videoBits / seconds) / fromTrack < 0.05, "$fromTrack against ${videoBits / seconds}")
+    }
+
+    // A fragmented MP4 lists no sample sizes in its moov: unknown, not 0 bps.
+    @Test
+    fun aTrackWithNoSampleSizesHasNoBitrate() {
+        val moov = moov()
+        val stsz = videoTrackBoxes(moov).last().child(moov, "stsz")!!
+        val emptied = moov.copyOf().also { for (k in 0 until 8) it[stsz.start + 4 + k] = 0 }
+        assertNull(Mp4Movie.videoTrackBitrateBps(emptied))
     }
 
     @Test
     fun aFrameLargerThanTheSettingIsTranscoded() {
-        assertFalse(meetsWithoutTranscode(movie().withSps(fullHd), VideoQuality.STANDARD))
-    }
-
-    private fun Mp4Movie.atVideoBitrate(bps: Int): Mp4Movie {
-        val scale = bps / assertNotNull(videoBitrateBps)
-        return with(samples = samples.map {
-            if (it.track is Mp4Track.Avc) Mp4Sample(it.track, it.offset, (it.size * scale).toInt(), it.dts90k, it.pts90k, it.isKey) else it
-        })
+        assertFalse(meetsWithoutTranscode(movie().withSps(fullHd), bitrate, VideoQuality.STANDARD))
     }
 
     @Test
     fun aSmallFrameUnderTheSettingsBitrateIsSentAsItIs() {
         for (quality in listOf(VideoQuality.STANDARD, VideoQuality.HIGH)) {
-            assertTrue(meetsWithoutTranscode(movie().atVideoBitrate(700_000), quality), "$quality")
+            assertTrue(meetsWithoutTranscode(movie(), 700_000, quality), "$quality")
         }
     }
 
     @Test
     fun aBitrateOverTheSettingsIsTranscoded() {
-        assertFalse(meetsWithoutTranscode(movie().atVideoBitrate(2_600_000), VideoQuality.STANDARD))
-        assertTrue(meetsWithoutTranscode(movie().atVideoBitrate(2_600_000), VideoQuality.HIGH))
-        assertFalse(meetsWithoutTranscode(movie().atVideoBitrate(5_100_000), VideoQuality.HIGH))
+        assertFalse(meetsWithoutTranscode(movie(), 2_600_000, VideoQuality.STANDARD))
+        assertTrue(meetsWithoutTranscode(movie(), 2_600_000, VideoQuality.HIGH))
+        assertFalse(meetsWithoutTranscode(movie(), 5_100_000, VideoQuality.HIGH))
+        assertFalse(meetsWithoutTranscode(movie(), null, VideoQuality.HIGH), "unknown")
     }
 
     @Test
     fun audioOtherThanStereoAacLcIsTranscoded() {
         val movie = movie()
         val aac = assertNotNull(movie.audio)
-        assertFalse(meetsWithoutTranscode(movie.with(audio = Mp4Track.Aac(0, aac.sampleRateIndex, 2)), VideoQuality.STANDARD), "AAC Main")
-        assertFalse(meetsWithoutTranscode(movie.with(audio = Mp4Track.Aac(1, aac.sampleRateIndex, 6)), VideoQuality.STANDARD), "5.1")
-        assertTrue(meetsWithoutTranscode(movie.with(audio = null), VideoQuality.STANDARD), "no audio")
+        assertFalse(meetsWithoutTranscode(movie.with(audio = Mp4Track.Aac(0, aac.sampleRateIndex, 2)), bitrate, VideoQuality.STANDARD), "AAC Main")
+        assertFalse(meetsWithoutTranscode(movie.with(audio = Mp4Track.Aac(1, aac.sampleRateIndex, 6)), bitrate, VideoQuality.STANDARD), "5.1")
+        assertTrue(meetsWithoutTranscode(movie.with(audio = null), bitrate, VideoQuality.STANDARD), "no audio")
     }
 
     @Test
     fun nalLengthsOtherThanFourBytesAreTranscoded() {
         val movie = movie()
-        assertFalse(meetsWithoutTranscode(movie.with(video = Mp4Track.Avc(2, movie.video.sps, movie.video.pps)), VideoQuality.STANDARD))
+        assertFalse(meetsWithoutTranscode(movie.with(video = Mp4Track.Avc(2, movie.video.sps, movie.video.pps)), bitrate, VideoQuality.STANDARD))
     }
 
     @Test
@@ -160,7 +174,7 @@ class SendAsIsRuleTest {
         for (i in 0..3) bytes[durationAt + i] = (half ushr (24 - 8 * i)).toByte()
         val trimmed = movie(bytes)
         assertTrue(trimmed.trimmedByEdits)
-        assertFalse(meetsWithoutTranscode(trimmed, VideoQuality.STANDARD))
+        assertFalse(meetsWithoutTranscode(trimmed, bitrate, VideoQuality.STANDARD))
         assertFalse(movie().trimmedByEdits, "an edit that only skips the encoder's start delay isn't a trim")
     }
 
