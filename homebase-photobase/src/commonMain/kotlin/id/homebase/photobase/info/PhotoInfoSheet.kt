@@ -63,6 +63,7 @@ import id.homebase.core.util.formatMediumDate
 import id.homebase.core.util.formatTime
 import id.homebase.core.util.offsetLabel
 import id.homebase.core.widget.AdaptiveSheet
+import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_info_accuracy
@@ -171,6 +172,7 @@ fun PhotoInfoSheet(
     backedUp: Boolean,
     editable: Boolean,
     onDismiss: () -> Unit,
+    edge: AdaptiveSheetEdge,
     comments: PhotoInfoComments? = null,
 ) {
     // One per screen: the photo before's reads are dropped when another opens, and all of them when the sheet closes.
@@ -189,7 +191,8 @@ fun PhotoInfoSheet(
     // Half open, the sheet's foot and the keyboard inset it pads in both hang off screen, under the comment field.
     // Kept as opened: a change rebuilds the sheet's state, which hides it and slides it up again.
     val expandFully = remember { comments != null }
-    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, expandFully = expandFully) {
+    // No scrim: the photo stays in view above the sheet.
+    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, expandFully = expandFully, scrimColor = Color.Transparent, edge = edge) {
         Column {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Text(

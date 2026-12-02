@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -50,6 +49,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -57,6 +57,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
@@ -67,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -113,6 +115,7 @@ import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.media.pagerArrowKeys
 import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 import id.homebase.core.util.formatMomentDate
+import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.NameDialog
 import id.homebase.core.widget.ScreenBackHandler
@@ -164,6 +167,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -299,6 +303,7 @@ fun PhotoGalleryScreen(
         }
     }
     var infoOn by remember { mutableStateOf<PhotoGalleryItem?>(null) }
+    val infoEdge = remember { AdaptiveSheetEdge() }
     var motionReplay by remember { mutableIntStateOf(0) }
     // The sheet goes with its photo, or it opens again over the next one viewed.
     LaunchedEffect(uiState.openedFileId) { infoOn = null }
@@ -318,6 +323,7 @@ fun PhotoGalleryScreen(
             backedUp = gallery != PhotoGallery.Bin,
             editable = gallery != PhotoGallery.Bin,
             onDismiss = { infoOn = null },
+            edge = infoEdge,
             // A photo takes comments once the server has it: they point at its globalTransitId.
             comments = item.uniqueId?.takeIf { item.globalTransitId != null && viewModel.canComment && gallery != PhotoGallery.Bin }?.let { photoId ->
                 val draft = remember(photoId) { PhotoCommentDraft() }
@@ -353,6 +359,7 @@ fun PhotoGalleryScreen(
                         photoActions = if (gallery == PhotoGallery.Bin) null else !uiState.busy,
                         onAddToAlbum = { picking = AlbumPick(it) },
                         onInfo = { item: PhotoGalleryItem -> infoOn = item }.takeIf { source != null },
+                        infoEdge = infoEdge,
                         motionReplay = motionReplay,
                         onReplay = { motionReplay += 1 },
                         onUnreadPage = { memory.returnToSlot = it },
@@ -383,7 +390,7 @@ internal class GridMemory(val state: LazyListState, val columns: MutableIntState
 }
 
 /** Every photo of the library in the grid's order, one per page; a page whose day isn't read yet reads it. */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun GalleryViewer(
     openedFileId: Uuid?,
@@ -395,6 +402,7 @@ internal fun GalleryViewer(
     photoActions: Boolean?,
     onAddToAlbum: (Uuid) -> Unit,
     onInfo: ((PhotoGalleryItem) -> Unit)?,
+    infoEdge: AdaptiveSheetEdge,
     motionReplay: Int,
     onReplay: () -> Unit,
     onUnreadPage: (Pair<Int, Int>?) -> Unit,
@@ -447,7 +455,11 @@ internal fun GalleryViewer(
         }
     }
     val shown = layout.photoAt(pagerState.settledPage, loaded)
-    val lift = remember { Animatable(0f) }
+    val aboveSheet = remember(infoEdge) { PhotoAboveSheet(infoEdge) }
+    val settle = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val scope = rememberCoroutineScope()
+    val barInsets = TopAppBarDefaults.windowInsets
+    val barsHeight: Density.() -> Float = { barInsets.getTop(this) + if (showUI.value) TopAppBarDefaults.TopAppBarExpandedHeight.toPx() else 0f }
     var zoomed by remember { mutableStateOf(false) }
     HorizontalPager(
         state = pagerState,
@@ -461,11 +473,14 @@ internal fun GalleryViewer(
             animatedVisibilityScope,
         ).pagerArrowKeys(pagerState).onFocusChanged { hasKeys.value = it.hasFocus }.focusRequester(keys).focusable()
             .swipeUpForInfo(
-                lift,
+                aboveSheet.lift,
                 canStart = {
                     shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
                 },
-                onSwipeUp = { shown?.let { onInfo?.invoke(it) } },
+                onSwipeUp = {
+                    shown?.let { onInfo?.invoke(it) }
+                    scope.launch { aboveSheet.handOver(settle) }
+                },
             ),
     ) { page ->
         val item = layout.photoAt(page, loaded)
@@ -478,7 +493,7 @@ internal fun GalleryViewer(
         when (val viewer = remember(item) { item.toViewer() }) {
             is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                 // On the page, not the pager: the pager carries the shared bounds the open animation flies from.
-                modifier = Modifier.graphicsLayer { translationY = lift.value },
+                mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect(), barsHeight) },
                 data = viewer,
                 onDelete = onMoveToBin,
                 extraActions = { FavoriteAction(item, photoActions, onAction) },
@@ -495,7 +510,7 @@ internal fun GalleryViewer(
             // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
             // The open video caches itself as it plays; preloading it too would download it twice.
             is FullScreenOverlay.VideoPlayerData -> if (settled) {
-                // Not lifted with a swipe up: like the open flight, a native video view can't follow it.
+                // Not moved above the sheet: like the open flight, a native video view can't follow it.
                 FullScreenVideoPlayer(
                     data = viewer,
                     onDismiss = close,

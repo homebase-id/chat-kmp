@@ -40,6 +40,8 @@ import id.homebase.api.video.VideoPreloadService
 import id.homebase.api.video.VideoPreloader
 import id.homebase.api.video.videoAccess
 import id.homebase.chat.services.LocalAttachmentContextStore
+import androidx.compose.runtime.remember
+import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.photobase.gallery.GalleryLayout
 import id.homebase.photobase.gallery.LibraryDays
@@ -120,6 +122,7 @@ class GalleryViewerArrowKeysTest {
                                     photoActions = null,
                                     onAddToAlbum = {},
                                     onInfo = onInfo,
+                                    infoEdge = remember { AdaptiveSheetEdge() },
                                     motionReplay = 0,
                                     onReplay = {},
                                     onUnreadPage = { unread.value = it },
@@ -277,6 +280,7 @@ class GalleryViewerArrowKeysTest {
                                 photoActions = null,
                                 onAddToAlbum = {},
                                 onInfo = null,
+                                infoEdge = remember { AdaptiveSheetEdge() },
                                 motionReplay = 0,
                                 onReplay = {},
                                 onUnreadPage = {},

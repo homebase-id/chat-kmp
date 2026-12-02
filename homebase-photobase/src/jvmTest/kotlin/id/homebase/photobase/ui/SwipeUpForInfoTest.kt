@@ -72,17 +72,18 @@ class SwipeUpForInfoTest {
     }
 
     @Test
-    fun theLiftFollowsTheFingerAndSettlesBack() = runComposeUiTest {
+    fun theLiftFollowsTheFingerAndIsLeftForTheSheetWhenInfoOpens() = runComposeUiTest {
         val viewer = showPager()
         onNodeWithTag("viewer").performTouchInput {
             down(center)
             repeat(5) { moveBy(Offset(0f, -20.dp.toPx())) }
         }
         waitForIdle()
-        assertTrue(viewer.lift.value < 0f)
+        val lifted = viewer.lift.value
+        assertTrue(lifted < 0f)
         onNodeWithTag("viewer").performTouchInput { up() }
         waitForIdle()
-        assertEquals(0f, viewer.lift.value)
+        assertEquals(lifted, viewer.lift.value)
         assertEquals(1, viewer.opened())
     }
 

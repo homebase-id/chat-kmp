@@ -1,0 +1,145 @@
+package id.homebase.photobase.ui
+
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SkikoComposeUiTest
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.v2.runSkikoComposeUiTest
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import id.homebase.core.widget.AdaptiveSheet
+import id.homebase.core.widget.AdaptiveSheetEdge
+import kotlinx.coroutines.launch
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+class PhotoAboveSheetTest {
+    private val page = Size(400f, 800f)
+
+    @Test
+    fun aClosedSheetLeavesThePageAsItIs() {
+        assertEquals(PageFit(1f, 0f), fitAbove(page, foot = 800f, bars = 50f, aspect = 1f))
+    }
+
+    @Test
+    fun thePhotoEasesBelowTheBarsAsTheFootRises() {
+        // A page-tall photo: the room loses 10 at each end, so it shrinks in place rather than jumping 50 down.
+        assertEquals(PageFit(0.975f, 0f), fitAbove(page, foot = 790f, bars = 50f, aspect = 0.5f))
+    }
+
+    @Test
+    fun aPhotoTallerThanTheRoomShrinksToFitBetweenTheBarsAndTheSheet() {
+        // A square photo is 400 tall on this page; 350 is left between the bars and the sheet.
+        assertEquals(PageFit(0.875f, -175f), fitAbove(page, foot = 400f, bars = 50f, aspect = 1f))
+    }
+
+    @Test
+    fun aWidePhotoThatFitsOnlyMovesUp() {
+        assertEquals(PageFit(1f, -175f), fitAbove(page, foot = 400f, bars = 50f, aspect = 2f))
+    }
+
+    @Test
+    fun aSheetThatLeavesNoRoomShrinksThePhotoToNothing() {
+        assertEquals(0f, fitAbove(page, foot = 30f, bars = 50f, aspect = 1f).scale)
+    }
+
+    @Test
+    fun aSwipeUpCarriesThePhotoOntoTheSheetWithoutDroppingBack() = runSkikoComposeUiTest(size = page) {
+        val edge = AdaptiveSheetEdge()
+        lateinit var above: PhotoAboveSheet
+        showViewer(edge) { above = it }
+        val full = photoBottom()
+
+        onNodeWithTag(VIEWER).performTouchInput {
+            down(center)
+            repeat(8) { moveBy(Offset(0f, -20.dp.toPx())) }
+        }
+        waitForIdle()
+        val lifted = photoBottom()
+        assertTrue(lifted < full, "the photo follows the finger up")
+
+        mainClock.autoAdvance = false
+        onNodeWithTag(VIEWER).performTouchInput { up() }
+        var last = lifted
+        repeat(120) {
+            mainClock.advanceTimeByFrame()
+            val now = photoBottom()
+            assertTrue(now <= last + 0.5.dp, "frame $it: the photo dropped from $last to $now")
+            last = now
+        }
+        mainClock.autoAdvance = true
+        waitForIdle()
+
+        assertEquals(0f, above.lift.value)
+        val sheetTop = with(density) { edge.top!!.toDp() }
+        assertTrue(photoBottom() <= sheetTop + 0.5.dp, "the photo sits above the sheet")
+
+        onNodeWithText(CLOSE).performClick()
+        waitForIdle()
+        assertEquals(full, photoBottom())
+    }
+
+    private fun SkikoComposeUiTest.photoBottom(): Dp = onNodeWithTag(PHOTO).getBoundsInRoot().bottom
+
+    private fun SkikoComposeUiTest.showViewer(edge: AdaptiveSheetEdge, onAbove: (PhotoAboveSheet) -> Unit) {
+        setContent {
+            MaterialTheme {
+                val above = remember { PhotoAboveSheet(edge).also(onAbove) }
+                val scope = rememberCoroutineScope()
+                var open by remember { mutableStateOf(false) }
+                Box(
+                    Modifier.fillMaxSize().testTag(VIEWER).swipeUpForInfo(
+                        above.lift,
+                        canStart = { !open },
+                        onSwipeUp = {
+                            open = true
+                            scope.launch { above.handOver(spring()) }
+                        },
+                    ),
+                ) {
+                    Box(with(above) { Modifier.fillMaxSize().fitAbove(aspect = 1f) { 0f } }) {
+                        Box(Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(1f).testTag(PHOTO))
+                    }
+                }
+                if (open) {
+                    AdaptiveSheet(onDismiss = { open = false }, scrimColor = Color.Transparent, edge = edge) {
+                        Box(Modifier.fillMaxWidth().height(300.dp))
+                        TextButton(onClick = { dismiss() }) { Text(CLOSE) }
+                    }
+                }
+            }
+        }
+        waitForIdle()
+    }
+
+    private companion object {
+        const val VIEWER = "viewer"
+        const val PHOTO = "photo"
+        const val CLOSE = "Close"
+    }
+}

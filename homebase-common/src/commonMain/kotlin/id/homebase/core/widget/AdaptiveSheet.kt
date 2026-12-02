@@ -25,17 +25,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -72,6 +76,22 @@ class AdaptiveSheetScope internal constructor(
     }
 }
 
+/** Where an [AdaptiveSheet] is, for content that keeps itself in view above it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Stable
+class AdaptiveSheetEdge {
+    internal var sheetState: SheetState? by mutableStateOf(null)
+    internal var shownAsDialog: Boolean by mutableStateOf(false)
+
+    /** True from the sheet's first composition until it leaves, on either branch. */
+    val isPresent: Boolean get() = sheetState != null || shownAsDialog
+
+    val isDialog: Boolean get() = shownAsDialog
+
+    /** The compact sheet's top edge in window pixels, read live as it slides or is dragged; null on the wide branch or with no sheet. */
+    val top: Float? get() = sheetState?.takeIf { it.hasExpandedState }?.requireOffset()
+}
+
 /**
  * Presents transient content adaptively: a bottom sheet on compact (phone) widths,
  * a centered constrained dialog on medium+ widths (tablet / desktop), where a
@@ -89,6 +109,8 @@ class AdaptiveSheetScope internal constructor(
  * @param dismissible false pins the sheet open while the caller has work in flight. Gating
  *   [onDismiss] would not: `ModalBottomSheet` runs `hide()` *before* consulting `onDismissRequest`,
  *   so a refused dismissal leaves an invisible sheet mounted with no way to bring it back.
+ * @param scrimColor compact branch only.
+ * @param edge reports where the sheet is while it's up.
  * @param contentWindowInsets compact branch only. Content that sizes itself off the sheet's own
  *   height (`fillMaxHeight(fraction)`) must pass zero here — the default insets pad inside the
  *   draggable surface, so height tracks position and the anchors oscillate on fling.
@@ -100,6 +122,8 @@ fun AdaptiveSheet(
     dismissible: Boolean = true,
     expandFully: Boolean = false,
     maxWidth: Dp = 520.dp,
+    scrimColor: Color = BottomSheetDefaults.ScrimColor,
+    edge: AdaptiveSheetEdge? = null,
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
     content: @Composable AdaptiveSheetScope.() -> Unit,
 ) {
@@ -117,6 +141,12 @@ fun AdaptiveSheet(
             AdaptiveSheetScope(null, scope, currentOnDismiss, dismissing) { then ->
                 pendingThen.value = then
                 transition.targetState = false
+            }
+        }
+        if (edge != null) {
+            DisposableEffect(edge) {
+                edge.shownAsDialog = true
+                onDispose { edge.shownAsDialog = false }
             }
         }
         LaunchedEffect(pendingThen.value) {
@@ -168,10 +198,17 @@ fun AdaptiveSheet(
         val sheetScope = remember(sheetState) {
             AdaptiveSheetScope(sheetState, scope, currentOnDismiss, dismissing)
         }
+        if (edge != null) {
+            DisposableEffect(edge, sheetState) {
+                edge.sheetState = sheetState
+                onDispose { edge.sheetState = null }
+            }
+        }
         val screenIme = WindowInsets.ime
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = sheetState,
+            scrimColor = scrimColor,
             sheetGesturesEnabled = dismissible,
             contentWindowInsets = {
                 KeyboardLiftedSheetInsets(contentWindowInsets(), screenIme, WindowInsets.ime, WindowInsets.navigationBars)
