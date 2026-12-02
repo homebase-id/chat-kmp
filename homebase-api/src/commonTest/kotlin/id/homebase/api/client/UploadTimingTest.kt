@@ -57,6 +57,26 @@ class UploadTimingTest {
     }
 
     @Test
+    fun aResentBodyGetsItsOwnTimeline() {
+        val clock = TestTimeSource()
+        val timing = UploadTiming(total = 100, time = clock)
+        timing.tick(100)
+        clock += 4.seconds
+        assertEquals("body restarted after 100 bytes", timing.tick(40))
+        assertNull(timing.sinceBody())
+        assertEquals(40, timing.sent)
+        clock += 1.seconds
+        assertEquals("first byte after 4s, body of 100 bytes written in 1s, longest pause 1s after 40 bytes (40%)", timing.tick(100))
+    }
+
+    @Test
+    fun theStallWatchdogReadsTheBytesSent() {
+        val timing = UploadTiming(total = 100, time = TestTimeSource())
+        timing.tick(30)
+        assertEquals(30, timing.sent)
+    }
+
+    @Test
     fun anUnknownLengthHasNoSummaryNorWait() {
         val timing = UploadTiming(total = null, time = TestTimeSource())
         assertNull(timing.tick(1_000_000))
