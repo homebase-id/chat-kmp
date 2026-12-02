@@ -1,5 +1,6 @@
 package id.homebase.chat.services.calling
 
+import dev.onvoid.webrtc.media.DeviceChangeListener
 import dev.onvoid.webrtc.media.video.CustomVideoSource
 import id.homebase.api.client.calling.CallIceServer
 import dev.onvoid.webrtc.RTCBundlePolicy
@@ -226,6 +227,29 @@ class WebRtcJavaCallEngineTest {
         assertEquals(1, fanOut.followerCount)
         runWithin(3_000) { second.closeBlocking() }
         assertEquals(0, fanOut.followerCount)
+    }
+
+    @Test
+    fun aDeviceChangeMakesAnEngineReadItsDevicesAgainAndNothingOnceAllAreClosed() = nativeTest {
+        var listener: DeviceChangeListener? = null
+        val fanOut = DeviceChangeFanOut { listener = it }
+        var reads = 0
+        val counting = object : AudioDeviceList {
+            override fun mics(): List<AudioDevice> = fakeAudio.mics().also { reads++ }
+            override fun speakers() = fakeAudio.speakers()
+            override fun defaultMic() = fakeAudio.defaultMic()
+            override fun defaultSpeaker() = fakeAudio.defaultSpeaker()
+        }
+        val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), audioDevices = counting, deviceChangeFanOut = fanOut)
+        val before = reads
+        listener!!.deviceConnected(null)
+        runWithin(3_000) { while (reads == before) Thread.sleep(10) }
+        engine.closeBlocking()
+        // After the last call the monitor stays attached; a change then reaches no one.
+        val afterClose = reads
+        listener!!.deviceDisconnected(null)
+        Thread.sleep(100)
+        assertEquals(afterClose, reads)
     }
 
     @Test

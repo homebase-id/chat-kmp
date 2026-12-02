@@ -28,8 +28,10 @@ class DeviceChangeFanOut internal constructor(private val attach: (DeviceChangeL
                 .isSuccess
             if (!attached) return null
         }
-        followers += onChange
-        return AutoCloseable { followers -= onChange }
+        // Its own entry, so closing one subscription can't drop another for the same callback.
+        val entry: () -> Unit = { onChange() }
+        followers += entry
+        return AutoCloseable { followers -= entry }
     }
 
     internal val followerCount: Int get() = followers.size

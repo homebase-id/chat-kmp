@@ -34,6 +34,19 @@ class DeviceChangeFanOutTest {
     }
 
     @Test
+    fun theSameCallbackFollowedTwiceIsTwoSubscriptions() {
+        var listener: DeviceChangeListener? = null
+        val fanOut = DeviceChangeFanOut { listener = it }
+        var calls = 0
+        val callback: () -> Unit = { calls++ }
+        val one = assertNotNull(fanOut.follow(callback))
+        assertNotNull(fanOut.follow(callback))
+        one.close()
+        listener!!.deviceConnected(null)
+        assertEquals(1, calls)
+    }
+
+    @Test
     fun aFailedAttachFollowsNothingAndIsTriedAgain() {
         var attempts = 0
         val fanOut = DeviceChangeFanOut { attempts++; if (attempts == 1) throw Error("no PulseAudio") }
