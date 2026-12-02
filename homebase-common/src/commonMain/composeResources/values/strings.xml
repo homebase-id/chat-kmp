@@ -3329,7 +3329,7 @@
     <string name="filesync_share_options_failed">Couldn't load the sharing options.</string>
     <string name="filesync_share_options_retry">Try again</string>
     <string name="filesync_sharing_opening">Opening your Homebase…</string>
-    <string name="filesync_share_checking">Checking…</string>
+    <string name="filesync_sharing_turning_on">Turning on…</string>
     <string name="filesync_share_sending">Sharing…</string>
     <string name="filesync_share_changing">Changing sharing…</string>
     <string name="filesync_shared_with_none">Not shared with anyone.</string>

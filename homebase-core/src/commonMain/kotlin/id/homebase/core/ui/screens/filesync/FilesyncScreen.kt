@@ -1,12 +1,12 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListState
 import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.filesync_restoring
 import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.lazy.rememberLazyListState
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.NameDialog
 import id.homebase.core.widget.SelectionTopBar
@@ -451,7 +451,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     // Each folder opens at its top, as the wide browser's does.
-                    val compactList = remember(uiState.path.last().nodeId) { LazyListState() }
+                    val compactList = rememberSaveable(uiState.path.last().nodeId, saver = LazyListState.Saver) { LazyListState() }
                     BrowserListBody(scope) {
                         // Bottom padding keeps the last row's buttons clear of the upload button.
                         LazyColumn(state = compactList, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {

@@ -6,27 +6,27 @@ import kotlin.test.assertNull
 
 class ServerReasonTest {
     private fun problem(title: String?) = ProblemDetails(title = title)
+    private fun refused(title: String?) = ClientException(400, message = "refused", correlationId = null, problem = problem(title))
 
     @Test
-    fun theServersTitleIsTheReason() {
-        assertEquals("Folder is full", ServerException(500, null, problem("Folder is full")).serverReason())
+    fun aClientErrorsTitleIsTheReason() {
+        assertEquals("Folder is full", refused("Folder is full").serverReason())
     }
 
     @Test
     fun aWrappedFailureStillGivesItsReason() {
-        val wrapped = IllegalStateException("upload step", ServerException(500, null, problem("Folder is full")))
-        assertEquals("Folder is full", wrapped.serverReason())
+        assertEquals("Folder is full", IllegalStateException("upload step", refused("Folder is full")).serverReason())
     }
 
     @Test
-    fun aRefusalsWordsAreNotQuoted() {
+    fun aRefusalsAndAServerFaultsWordsAreNotQuoted() {
         assertNull(ForbiddenException(problem("bob.id isn't granted the drive Read")).serverReason())
+        assertNull(ServerException(500, null, problem("Internal Server Error")).serverReason())
     }
 
     @Test
     fun noWordsNoReason() {
-        assertNull(ServerException(500, null, problem("  ")).serverReason())
-        assertNull(ServerException(500, null, null).serverReason())
+        assertNull(refused("  ").serverReason())
         assertNull(RuntimeException("connection reset").serverReason())
     }
 }

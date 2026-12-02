@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import id.homebase.api.client.serverReason
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
@@ -573,5 +575,17 @@ internal suspend fun <T> whileBusy(mark: (Boolean) -> Unit, block: suspend () ->
         return block()
     } finally {
         mark(false)
+    }
+}
+
+/** [whileBusy] in a new coroutine, marked before it's launched: a second tap meanwhile already sees it busy. */
+internal fun CoroutineScope.launchBusy(mark: (Boolean) -> Unit, block: suspend () -> Unit) {
+    mark(true)
+    launch {
+        try {
+            block()
+        } finally {
+            mark(false)
+        }
     }
 }

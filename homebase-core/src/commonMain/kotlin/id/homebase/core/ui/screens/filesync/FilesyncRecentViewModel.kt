@@ -85,9 +85,9 @@ class FilesyncRecentViewModel(
             FilesyncRecentAction.DismissShare -> _uiState.update { it.copy(shareChooser = null) }
             FilesyncRecentAction.CancelTransfer -> transfers.cancel()
             is FilesyncRecentAction.PreviewGone -> repository.discard(action.path)
-            is FilesyncRecentAction.Restore -> if (action.nodeId !in _uiState.value.restoring) viewModelScope.launch {
+            is FilesyncRecentAction.Restore -> if (action.nodeId !in _uiState.value.restoring) {
                 val id = action.nodeId
-                whileBusy({ on -> _uiState.update { it.copy(restoring = if (on) it.restoring + id else it.restoring - id) } }) {
+                viewModelScope.launchBusy({ on -> _uiState.update { it.copy(restoring = if (on) it.restoring + id else it.restoring - id) } }) {
                     reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(setOf(id)) }
                 }
             }

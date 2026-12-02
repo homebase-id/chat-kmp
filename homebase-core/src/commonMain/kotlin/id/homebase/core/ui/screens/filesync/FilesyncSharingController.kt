@@ -257,7 +257,6 @@ internal class FilesyncSharingController(
         }
     }
 
-    // [attempt] while [key] shows busy; one already busy isn't started again.
     private suspend fun <T : Any> working(key: Pair<Uuid, String>, what: String, error: FilesyncError, block: suspend () -> T): T? {
         if (key in state().working) return null
         return whileBusy({ on -> update { it.copy(working = if (on) it.working + key else it.working - key) } }) { attempt(what, error, block) }

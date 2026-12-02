@@ -1,10 +1,10 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.resources.filesync_sharing_turning_on
 import id.homebase.core.widget.BusyIcon
 import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.filesync_share_changing
 import id.homebase.resources.filesync_sharing_opening
-import id.homebase.resources.filesync_share_checking
 import id.homebase.resources.filesync_share_sending
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.fileshare.FileShareDescriptor
@@ -216,7 +216,7 @@ private fun TurnOnSharing(turningOn: Boolean, onAction: (FilesyncUiAction) -> Un
         TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }) { Text(stringResource(MR.string.cancel)) }
         // Clickable again while waiting: back from the browser or the owner's page, it carries on.
         Button(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) {
-            BusyLabel(turningOn, MR.string.filesync_sharing_turn_on, MR.string.filesync_sharing_opening)
+            BusyLabel(turningOn, MR.string.filesync_sharing_turn_on, MR.string.filesync_sharing_turning_on)
         }
     }
 }
@@ -312,7 +312,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
             sharing.offerFailed -> {
                 Text(stringResource(MR.string.filesync_share_options_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) {
-                    BusyLabel(sharing.turningOn, MR.string.filesync_share_options_retry, MR.string.filesync_share_checking)
+                    BusyLabel(sharing.turningOn, MR.string.filesync_share_options_retry, MR.string.filesync_sharing_turning_on)
                 }
             }
             sharing.offered == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp))

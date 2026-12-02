@@ -3378,7 +3378,7 @@
     <string name="filesync_share_options_failed">Kunne ikke indlæse delingsmulighederne.</string>
     <string name="filesync_share_options_retry">Prøv igen</string>
     <string name="filesync_sharing_opening">Åbner din Homebase…</string>
-    <string name="filesync_share_checking">Tjekker…</string>
+    <string name="filesync_sharing_turning_on">Slår til…</string>
     <string name="filesync_share_sending">Deler…</string>
     <string name="filesync_share_changing">Ændrer deling…</string>
     <string name="filesync_shared_with_none">Ikke delt med nogen.</string>

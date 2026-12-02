@@ -1,10 +1,10 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import id.homebase.core.util.usesPointerUx
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
@@ -90,7 +90,7 @@ fun FilesyncRecentScreen(viewModel: FilesyncRecentViewModel, places: FilesyncPla
             }
             val deletedTab = uiState.tab == FilesyncRecentTab.Deleted
             val files = if (deletedTab) uiState.deleted else uiState.added
-            val recentList = remember(uiState.tab) { LazyListState() }
+            val recentList = rememberSaveable(uiState.tab, saver = LazyListState.Saver) { LazyListState() }
             TouchPullToRefreshBox(
                 isRefreshing = uiState.isLoading && files.isNotEmpty(),
                 onRefresh = { viewModel.onAction(FilesyncRecentAction.Refresh) },
