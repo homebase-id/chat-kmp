@@ -35,7 +35,7 @@ open class OkioFileOperationsProvider(
     private val downloadLimitBytes: Long? = null,
 ) : FileOperationsProvider {
 
-    /** The file a read's [path] names; iOS also takes a picked file's `file://` URL. */
+    /** The file a read's [path] names; iOS also takes a `file://` URL. */
     protected open fun pathOf(path: String): Path = path.toPath()
 
     protected open fun openSource(path: String): Source = fileSystem.source(pathOf(path))
@@ -57,9 +57,8 @@ open class OkioFileOperationsProvider(
         openSource(path).buffer().use { it.readByteArray() }
     }
 
-    override suspend fun readFileRange(path: String, offset: Long, length: Int): ByteArray = withContext(io) {
-        fileSystem.openReadOnly(pathOf(path)).use { it.readUpTo(offset, length) }
-    }
+    override suspend fun readFileRange(path: String, offset: Long, length: Int): ByteArray =
+        openRanges(path).use { it.read(offset, length) }
 
     override suspend fun openRanges(path: String): FileRanges {
         val handle = withContext(io) { fileSystem.openReadOnly(pathOf(path)) }

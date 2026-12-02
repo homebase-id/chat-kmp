@@ -1,7 +1,5 @@
 package id.homebase.api.file
 
-import id.homebase.api.video.filePath
-import id.homebase.api.video.fileUrl
 import io.ktor.client.request.forms.InputProvider
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -44,6 +42,10 @@ import platform.posix.memcpy
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+internal fun filePath(path: String): String = if (path.startsWith("file://")) NSURL.URLWithString(path)?.path ?: path else path
+
+internal fun fileUrl(path: String): NSURL = NSURL.fileURLWithPath(filePath(path))
+
 internal fun isPhotoLibraryPath(path: String) = path.startsWith("ph://") || path.contains("/L0/")
 
 /** Opens [path]'s security scope, so a Files-app pick outside the sandbox stays readable; call the result to close it. */
@@ -57,15 +59,6 @@ internal fun accessSecurityScope(path: String): () -> Unit {
 class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, "") {
 
     override fun pathOf(path: String): Path = filePath(path).toPath()
-
-    override suspend fun readFileRange(path: String, offset: Long, length: Int): ByteArray {
-        val closeScope = accessSecurityScope(path)
-        try {
-            return super.readFileRange(path, offset, length)
-        } finally {
-            closeScope()
-        }
-    }
 
     override suspend fun openRanges(path: String): FileRanges {
         val closeScope = accessSecurityScope(path)

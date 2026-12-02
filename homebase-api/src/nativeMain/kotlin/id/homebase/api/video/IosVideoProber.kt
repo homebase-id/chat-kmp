@@ -1,5 +1,7 @@
 package id.homebase.api.video
 
+import id.homebase.api.file.filePath
+import id.homebase.api.file.fileUrl
 import co.touchlab.kermit.Logger
 import id.homebase.api.image.ns
 import kotlin.math.roundToLong
@@ -94,7 +96,3 @@ internal object IosVideoProber : VideoProber {
 /** The track's first format description, retained: release it with CFRelease. */
 @OptIn(ExperimentalForeignApi::class)
 internal fun AVAssetTrack.retainedFormat(): CMFormatDescriptionRef? = formatDescriptions.firstOrNull()?.let { CFBridgingRetain(it) }?.reinterpret()
-
-internal fun filePath(path: String): String = if (path.startsWith("file://")) NSURL.URLWithString(path)?.path ?: path else path
-
-internal fun fileUrl(path: String): NSURL = NSURL.fileURLWithPath(filePath(path))
