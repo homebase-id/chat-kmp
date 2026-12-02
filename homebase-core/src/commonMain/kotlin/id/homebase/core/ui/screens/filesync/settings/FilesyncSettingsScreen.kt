@@ -4,8 +4,6 @@ import id.homebase.core.ui.screens.settings.NavigationBarSwitchRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -20,8 +18,6 @@ import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.resources.MR
 import id.homebase.resources.filesync_settings_open
 import id.homebase.resources.filesync_label
-import id.homebase.resources.filesync_settings_sync_shared
-import id.homebase.resources.filesync_settings_sync_shared_desc
 import id.homebase.resources.settings_filesync_icon_desc
 import org.jetbrains.compose.resources.stringResource
 
@@ -60,16 +56,6 @@ fun FilesyncSettingsUi(
             title = stringResource(MR.string.settings_filesync_icon_desc),
             checked = uiState.iconVisible,
             onCheckedChange = { onAction(FilesyncSettingsUiAction.SetIconVisible(it)) },
-        )
-        SettingsRow(
-            modifier = Modifier.testTag("filesyncSyncSharedToggle"),
-            icon = Icons.Outlined.Computer,
-            title = stringResource(MR.string.filesync_settings_sync_shared),
-            supportingText = stringResource(MR.string.filesync_settings_sync_shared_desc),
-            action = SettingsRowAction.Toggle(
-                checked = uiState.syncSharedOffered,
-                onCheckedChange = { onAction(FilesyncSettingsUiAction.SetSyncSharedOffered(it)) },
-            ),
         )
         Spacer(modifier = Modifier.fillMaxWidth().height(24.dp))
     }

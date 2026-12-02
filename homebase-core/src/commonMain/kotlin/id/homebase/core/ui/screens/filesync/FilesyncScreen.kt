@@ -79,6 +79,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.common.widget.FileDropWording
 import id.homebase.common.widget.FileDropZone
@@ -200,6 +202,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     val snackbarHostState = remember { SnackbarHostState() }
 
     val signIn = rememberSignInAgainLauncher()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAction(FilesyncUiAction.Resumed) }
     FilesyncEventsEffect(
         viewModel.events,
         snackbarHostState,

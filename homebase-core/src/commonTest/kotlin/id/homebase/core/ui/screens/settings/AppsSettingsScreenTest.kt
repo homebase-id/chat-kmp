@@ -97,13 +97,11 @@ class AppsSettingsScreenTest {
         tap("feedIconToggle")
         page = 1
         tap("filesyncIconToggle")
-        tap("filesyncSyncSharedToggle")
         assertEquals(
             listOf(
                 FeedSettingsUiAction.SetUseNativeFeed(false),
                 FeedSettingsUiAction.SetIconVisible(false),
                 FilesyncSettingsUiAction.SetIconVisible(false),
-                FilesyncSettingsUiAction.SetSyncSharedOffered(true),
             ),
             seen,
         )
