@@ -2,13 +2,6 @@ package id.homebase.photobase.info
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -69,8 +62,6 @@ import id.homebase.chat.widget.LocationPreviewCard
 import id.homebase.core.util.formatMediumDate
 import id.homebase.core.util.formatTime
 import id.homebase.core.util.offsetLabel
-import id.homebase.core.util.rememberKeyboardPanelState
-import id.homebase.core.util.sheetComposerInset
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.resources.MR
@@ -195,19 +186,11 @@ fun PhotoInfoSheet(
     val canEdit = editable && uiState != null && !uiState.saving
     // Only once the EXIF is read: its zone is the clock the time is picked on, and a failed read would lose it.
     val canEditTime = canEdit && uiState?.camera is InfoPart.Read
-    // Read outside the sheet: an iOS sheet is lifted onto the keyboard and reads it as 0 inside.
-    val keyboard = rememberKeyboardPanelState()
     AdaptiveSheet(
         onDismiss = onDismiss,
         maxWidth = 480.dp,
-        // A half-open sheet leaves its pinned foot, the comment field, off screen.
+        // Half open, the sheet's foot and the keyboard inset it pads in both hang off screen, under the comment field.
         expandFully = comments != null,
-        // The comment field owns the bottom inset, keyboard included.
-        contentWindowInsets = if (comments != null) {
-            { WindowInsets.safeDrawing.only(WindowInsetsSides.Top) }
-        } else {
-            { BottomSheetDefaults.modalWindowInsets }
-        },
     ) {
         Column {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
@@ -256,9 +239,7 @@ fun PhotoInfoSheet(
                     )
                 }
             }
-            if (comments != null) {
-                Box(if (isDialog) Modifier else Modifier.sheetComposerInset(keyboard, WindowInsets.ime)) { comments.field() }
-            }
+            comments?.field?.invoke()
         }
     }
     when (val opened = editing) {
@@ -287,8 +268,8 @@ fun PhotoInfoSheet(
     }
 }
 
-/** A photo's reactions and comments, first under the title, and the field that adds one, pinned at the sheet's foot. */
-class PhotoInfoComments(val thread: @Composable () -> Unit, val field: @Composable () -> Unit)
+/** [thread] goes first under the title; [field], which adds one, stays pinned at the sheet's foot. */
+data class PhotoInfoComments(val thread: @Composable () -> Unit, val field: @Composable () -> Unit)
 
 private sealed interface Editing {
     /** The time and zone as the dialog opened on them. */

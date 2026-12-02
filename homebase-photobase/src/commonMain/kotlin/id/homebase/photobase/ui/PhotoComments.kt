@@ -62,8 +62,8 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * The photo's reactions and comments: a section of its Info sheet, with the [PhotoCommentField] at its foot. It starts on the
- * newest few and shows more of the earlier ones a few at a time, so a long thread doesn't bury the photo's details.
+ * The photo's reactions and comments: a section of its Info sheet. It starts on the newest few and shows more of the
+ * earlier ones a few at a time, so a long thread doesn't bury the photo's details.
  */
 @Composable
 internal fun PhotoComments(
@@ -147,7 +147,7 @@ internal fun PhotoComments(
                             // A comment takes reactions once the server has it.
                             onReact = { startReacting(comment.id) { emoji -> PhotoGalleryUiAction.ToggleCommentReaction(comment, emoji) } }
                                 .takeIf { comment.fileId != null },
-                            onEdit = { draft.editing = comment; draft.text = comment.body }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
+                            onEdit = { draft.edit(comment) }.takeIf { comment.senderOdinId == null && comment.versionTag != null },
                             onDelete = { onAction(PhotoGalleryUiAction.DeleteComment(comment.id)) }.takeIf { comment.senderOdinId == null },
                         )
                         picker(comment.id)
@@ -158,31 +158,22 @@ internal fun PhotoComments(
     }
 }
 
-/** What [PhotoComments] and [PhotoCommentField] share: the field sits apart from the thread, pinned above the keyboard. */
+// Shared with the thread, whose menu starts an edit, because the field is pinned apart from it.
 @Stable
 internal class PhotoCommentDraft {
     var text by mutableStateOf("")
     var editing by mutableStateOf<PhotoComment?>(null)
-}
+        private set
 
-@Composable
-internal fun PhotoCommentField(photoId: Uuid, draft: PhotoCommentDraft, onAction: (PhotoGalleryUiAction) -> Unit) {
-    CommentField(
-        draft = draft.text,
-        onDraft = { draft.text = it },
-        editing = draft.editing != null,
-        onCancelEdit = { draft.editing = null; draft.text = "" },
-        onSend = {
-            val body = draft.text.trim()
-            if (body.isNotEmpty()) {
-                val edited = draft.editing
-                val tag = edited?.versionTag
-                onAction(if (edited != null && tag != null) PhotoGalleryUiAction.EditComment(edited.id, tag, body) else PhotoGalleryUiAction.PostComment(photoId, body))
-                draft.editing = null
-                draft.text = ""
-            }
-        },
-    )
+    fun edit(comment: PhotoComment) {
+        editing = comment
+        text = comment.body
+    }
+
+    fun clear() {
+        editing = null
+        text = ""
+    }
 }
 
 private const val FIRST_SHOWN = 3
@@ -231,7 +222,17 @@ private fun CommentRow(
 }
 
 @Composable
-private fun CommentField(draft: String, onDraft: (String) -> Unit, editing: Boolean, onCancelEdit: () -> Unit, onSend: () -> Unit) {
+internal fun PhotoCommentField(photoId: Uuid, draft: PhotoCommentDraft, onAction: (PhotoGalleryUiAction) -> Unit) {
+    val editing = draft.editing != null
+    val send = {
+        val body = draft.text.trim()
+        if (body.isNotEmpty()) {
+            val edited = draft.editing
+            val tag = edited?.versionTag
+            onAction(if (edited != null && tag != null) PhotoGalleryUiAction.EditComment(edited.id, tag, body) else PhotoGalleryUiAction.PostComment(photoId, body))
+            draft.clear()
+        }
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (editing) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -241,18 +242,18 @@ private fun CommentField(draft: String, onDraft: (String) -> Unit, editing: Bool
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onCancelEdit) { Icon(Icons.Default.Close, contentDescription = stringResource(MR.string.cancel)) }
+                IconButton(onClick = draft::clear) { Icon(Icons.Default.Close, contentDescription = stringResource(MR.string.cancel)) }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                value = draft,
-                onValueChange = { onDraft(it.truncateToCodePoints(MAX_COMMENT_CODE_POINTS)) },
+                value = draft.text,
+                onValueChange = { draft.text = it.truncateToCodePoints(MAX_COMMENT_CODE_POINTS) },
                 placeholder = { Text(stringResource(MR.string.photobase_comments_hint)) },
                 maxLines = 4,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onSend, enabled = draft.isNotBlank()) {
+            IconButton(onClick = send, enabled = draft.text.isNotBlank()) {
                 Icon(
                     Icons.AutoMirrored.Filled.Send,
                     contentDescription = stringResource(if (editing) MR.string.save else MR.string.send),
