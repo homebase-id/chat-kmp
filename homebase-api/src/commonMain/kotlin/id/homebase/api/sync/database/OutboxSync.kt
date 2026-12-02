@@ -48,6 +48,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.*
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -618,6 +620,34 @@ class OutboxSync(
         ),
         sendNow,
     )
+
+    /**
+     * Calls [onEnd] once an upload attempt at ([driveId], [uniqueId]) ends, however it ended, passing on its progress
+     * (0..1) until then. It listens from the call on, so call it before the enqueue. Cancelling the job calls [onEnd] now.
+     */
+    public fun watchAttempt(driveId: Uuid, uniqueId: Uuid, onProgress: (Float) -> Unit, onEnd: () -> Unit): Job =
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val progress = launch(start = CoroutineStart.UNDISPATCHED) {
+                    eventBus.progress.collect {
+                        if (it is BackendEvent.OutboxEvent.ItemProgress && it.driveId == driveId && it.uniqueId == uniqueId) {
+                            onProgress(it.progress / 100f)
+                        }
+                    }
+                }
+                eventBus.events.first {
+                    when (it) {
+                        is BackendEvent.OutboxEvent.ItemCompleted -> it.driveId == driveId && it.uniqueId == uniqueId
+                        is BackendEvent.OutboxEvent.ItemFailed -> it.driveId == driveId && it.uniqueId == uniqueId
+                        is BackendEvent.OutboxEvent.OutboxItemDropped -> it.driveId == driveId && it.uniqueId == uniqueId
+                        else -> false
+                    }
+                }
+                progress.cancel()
+            } finally {
+                onEnd()
+            }
+        }
 
     /** Upload type of the pending row for (driveId, uniqueId), or null if none
      *  is queued. Lets a caller branch on create-vs-update before enqueuing. */

@@ -704,7 +704,8 @@ class AuthConnectionCoordinator(
                     // fires. Mark offline here ourselves — otherwise isOnline stays stale-true and
                     // BackgroundSyncOrchestrator.syncIfAuthenticated() would skip the FCM→HTTP
                     // background sync ("WS online — skipping"), silently breaking background sync.
-                    outboxSync.setOnline(false)
+                    // The outbox stays online: closing the WS by choice says nothing about the network,
+                    // and a send finishing in the background must upload then, not on the next foreground.
                     _connectionState.update { connectionStateAfterWsPark(it) }
                     BgTrace.log(BgTrace.wsPark("backgrounded-push-covered"))
                     Logger.i(tag = "AuthLifecycle") {
