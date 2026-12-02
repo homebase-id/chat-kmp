@@ -3,6 +3,7 @@ package id.homebase.chat.widget
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -76,6 +77,9 @@ import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.isCopyChord
 import id.homebase.core.settings.label
+import id.homebase.core.ui.HideSystemBars
+import id.homebase.core.ui.SystemBars
+import id.homebase.core.ui.SystemBarsRegistry
 import id.homebase.resources.MR
 import id.homebase.resources.chat_image_unavailable
 import id.homebase.resources.chat_message_image_attachment
@@ -89,6 +93,24 @@ import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 import id.homebase.chat.services.collectContext
 import id.homebase.core.image.mediaSharedKey
+
+/**
+ * The viewer's backdrop. While the chrome is hidden (`showUI` false) it animates to black and the
+ * system bars are hidden through [HideSystemBars]; showing the chrome again restores the theme
+ * surface and the bars, and so does leaving the composition. Android also hides the navigation bar,
+ * iOS the status bar and home indicator; desktop and web have no system bars, so only the backdrop changes.
+ */
+@Composable
+internal fun viewerBackdrop(showUI: Boolean, systemBars: SystemBarsRegistry = SystemBars): Color {
+    HideSystemBars(hidden = !showUI, registry = systemBars)
+    // Immersive media sits on black in light and dark alike, like Google Photos and iOS Photos.
+    val target = if (showUI) MaterialTheme.colorScheme.surface else Color.Black
+    return animateColorAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "viewerBackdrop").value
+}
+
+/** The bottom bar paints a translucent surface plus padding and the home-indicator inset, so with nothing to show it is an empty light strip. */
+internal fun hasBottomChrome(caption: String, payloadCount: Int, canShare: Boolean): Boolean =
+    caption.isNotBlank() || payloadCount > 1 || canShare
 
 internal fun imageOnlyAction(contentType: String?, action: (() -> Unit)?): (() -> Unit)? =
     action.takeIf { contentType?.startsWith("image/") == true }
@@ -150,15 +172,15 @@ fun FullScreenMediaViewer(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
 
+    val backdrop = viewerBackdrop(showUI)
+
     BoxWithConstraints(
-        // Deliberate divergence from the chat bubble: the bubble renders stickers
-        // transparently (no backdrop), but the full-screen viewer keeps a solid
-        // surface backdrop for all media — including stickers — so a maximised
-        // cut-out image sits on a clean, predictable surface rather than whatever
-        // is behind the viewer.
+        // Deliberate divergence from the chat bubble: the bubble renders stickers transparently,
+        // but the viewer keeps a solid backdrop for all media (a maximised cut-out sits on a
+        // predictable surface), going black while the chrome is hidden.
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(backdrop)
             .focusRequester(focusRequester)
             .pagerArrowKeys(pagerState)
             .onKeyEvent { event ->
@@ -342,7 +364,7 @@ fun FullScreenMediaViewer(
         }
 
         AnimatedVisibility(
-            visible = showUI,
+            visible = showUI && hasBottomChrome(data.content, data.payloads.size, onShare != null),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),

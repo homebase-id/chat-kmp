@@ -95,4 +95,13 @@ class ViewerImmersiveTest {
         waitForIdle()
         assertFalse(bars.hidden.value)
     }
+
+    @Test
+    fun `a bottom bar with nothing to show is not laid out`() {
+        assertFalse(hasBottomChrome(caption = "", payloadCount = 1, canShare = false))
+        assertFalse(hasBottomChrome(caption = "  ", payloadCount = 1, canShare = false))
+        assertTrue(hasBottomChrome(caption = "hi", payloadCount = 1, canShare = false))
+        assertTrue(hasBottomChrome(caption = "", payloadCount = 2, canShare = false))
+        assertTrue(hasBottomChrome(caption = "", payloadCount = 1, canShare = true))
+    }
 }
