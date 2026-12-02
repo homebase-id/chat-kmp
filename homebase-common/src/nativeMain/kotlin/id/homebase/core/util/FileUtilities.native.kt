@@ -117,7 +117,7 @@ actual fun getUriHandler(): FileSystemHandler {
         override fun offerRefused(refused: AlbumSaveResult.Refused, onError: (Throwable) -> Unit) =
             saver.offerRefused(refused, onError)
 
-        override fun shareText(text: String, onError: (Throwable) -> Unit) {
+        override fun shareText(text: String, onError: (Throwable) -> Unit, onCopied: () -> Unit) {
             try {
                 val activityVC = UIActivityViewController(
                     activityItems = listOf(text), applicationActivities = null

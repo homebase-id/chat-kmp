@@ -88,6 +88,7 @@ internal fun CommentsDialog(
                 draft = viewModel.commentDraft,
                 actions = remember(viewModel) { viewModel.actions() },
                 onMediaClick = onMediaClick,
+                shareLink = rememberShareLink(snackbarHostState),
                 onPostClick = { if (uiState.post?.type == PostType.Article) onOpenArticle() },
             )
         }

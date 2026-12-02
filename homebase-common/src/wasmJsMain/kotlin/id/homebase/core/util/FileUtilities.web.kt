@@ -7,6 +7,10 @@ import id.homebase.api.file.detectContentTypeFromExtensionOrHint
 import id.homebase.api.file.readWebFileBytes
 import id.homebase.api.util.toBlobObjectUrl
 import kotlinx.browser.window
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.await
+import kotlinx.coroutines.launch
+import kotlin.js.Promise
 import kotlinx.io.files.Path
 
 @Composable
@@ -49,7 +53,21 @@ actual fun getUriHandler(): FileSystemHandler {
         }
         override fun openFileBrowser(file: Path, onError: (Throwable) -> Unit) {}
         override fun shareFile(file: Path, onError: (Throwable) -> Unit) {}
-        override fun shareText(text: String, onError: (Throwable) -> Unit) {}
+        override fun shareText(text: String, onError: (Throwable) -> Unit, onCopied: () -> Unit) {
+            val shared = if (canNativeShare()) nativeShare(text) else null
+            MainScope().launch {
+                try {
+                    if (shared != null) {
+                        shared.await<JsAny?>()
+                    } else {
+                        copyToClipboard(text).await<JsAny?>()
+                        onCopied()
+                    }
+                } catch (e: Throwable) {
+                    onError(e)
+                }
+            }
+        }
         override fun openAppStore(onError: (Throwable) -> Unit) {}
 
         override fun saveFile(
@@ -121,3 +139,11 @@ private fun closePopup(): Unit = js(
         if (w) try { w.close(); } catch(e) {}
     }"""
 )
+
+private fun canNativeShare(): Boolean = js("typeof navigator !== 'undefined' && typeof navigator.share === 'function'")
+
+// A dismissed share sheet rejects with AbortError; that is the person's choice, not a failure.
+private fun nativeShare(text: String): Promise<JsAny?> =
+    js("navigator.share({ text: text }).catch(function (e) { if (!e || e.name !== 'AbortError') throw e; })")
+
+private fun copyToClipboard(text: String): Promise<JsAny?> = js("navigator.clipboard.writeText(text)")

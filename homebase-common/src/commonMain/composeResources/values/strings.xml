@@ -2350,6 +2350,8 @@
     <string name="feed_post_comment">Comment</string>
     <string name="feed_post_comment_count">%1$d</string>
     <string name="feed_post_repost">Repost</string>
+    <string name="feed_post_share">Share</string>
+    <string name="feed_post_share_failed">Couldn't share the link.</string>
     <string name="feed_post_react">React</string>
     <string name="feed_post_show_reactors">See who reacted</string>
     <string name="feed_channel_locked">Restricted channel</string>
