@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -437,6 +438,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                                     sharerRows(uiState.rootSharers, scope.onAction)
                                 }
                             }
+                            HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), listState)
                         }
                         HorizontalDivider()
                         Footer(uiState)

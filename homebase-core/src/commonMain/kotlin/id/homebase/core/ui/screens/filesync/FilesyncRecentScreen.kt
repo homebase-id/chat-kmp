@@ -1,5 +1,11 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.HomebaseVerticalScrollbar
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Box
+import id.homebase.core.util.usesPointerUx
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -124,59 +130,63 @@ private fun RecentList(
     val now = remember(files) { Clock.System.now().toEpochMilliseconds() }
     val timeOf = { node: FilesyncNode -> if (node.removed) node.shownRemovedMs ?: now else node.addedMs }
     // Waiting out a double-click would hold up every tap on a phone.
-    val mouse = isExpandedLayout()
+    val mouse = usesPointerUx()
     val days = remember(files) {
         val zone = TimeZone.currentSystemDefault()
         files.groupBy { Instant.fromEpochMilliseconds(timeOf(it)).toLocalDateTime(zone).date }.values.toList()
     }
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        days.forEach { day ->
-            item(key = "day-${timeOf(day.first())}") {
-                Text(
-                    text = formatMomentDate(Instant.fromEpochMilliseconds(timeOf(day.first()))),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
-                )
-            }
-            items(day, key = { it.nodeId.toString() }) { node ->
-                val ask = { onAction(FilesyncRecentAction.AskShare(node, opening = true)) }
-                val folder = folderName(node.parentId, uiState.folderNames)
-                val ms = timeOf(node)
-                val time = remember(ms) { formatTime(Instant.fromEpochMilliseconds(ms)) }
-                if (deletedTab) {
-                    FilesyncNodeRow(
-                        node = node,
-                        details = stringResource(MR.string.filesync_from_folder, folder) + " · " +
-                            if (node.shownRemovedMs == null) stringResource(MR.string.filesync_deleted) else deletedAt(time),
-                        dimDeleted = false,
-                        trailing = { RestoreButton { onAction(FilesyncRecentAction.Restore(node.nodeId)) } },
+    val recentList = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(state = recentList, modifier = Modifier.fillMaxSize()) {
+            days.forEach { day ->
+                item(key = "day-${timeOf(day.first())}") {
+                    Text(
+                        text = formatMomentDate(Instant.fromEpochMilliseconds(timeOf(day.first()))),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
                     )
-                } else {
-                    FilesyncNodeRow(
-                        node = node,
-                        details = listOfNotNull(
-                            stringResource(MR.string.filesync_in_folder, folder),
-                            node.sizeBytes?.let { formatBytes(it) },
-                            time,
-                        ).joinToString(" · "),
-                        // A double-click asks on its second press, which would otherwise close the dialog the first one opened.
-                        modifier = Modifier.combinedClickable(
-                            onDoubleClick = if (mouse) ask else null,
-                            onClick = ask,
-                        ),
-                        trailing = {
-                            TransferButton(
-                                progress = uiState.transfer.progressOf(node.nodeId),
-                                icon = Icons.Outlined.Share,
-                                label = MR.string.filesync_share,
-                                onClick = { onAction(FilesyncRecentAction.AskShare(node, opening = false)) },
-                                onCancel = { onAction(FilesyncRecentAction.CancelTransfer) },
-                            )
-                        },
-                    )
+                }
+                items(day, key = { it.nodeId.toString() }) { node ->
+                    val ask = { onAction(FilesyncRecentAction.AskShare(node, opening = true)) }
+                    val folder = folderName(node.parentId, uiState.folderNames)
+                    val ms = timeOf(node)
+                    val time = remember(ms) { formatTime(Instant.fromEpochMilliseconds(ms)) }
+                    if (deletedTab) {
+                        FilesyncNodeRow(
+                            node = node,
+                            details = stringResource(MR.string.filesync_from_folder, folder) + " · " +
+                                if (node.shownRemovedMs == null) stringResource(MR.string.filesync_deleted) else deletedAt(time),
+                            dimDeleted = false,
+                            trailing = { RestoreButton { onAction(FilesyncRecentAction.Restore(node.nodeId)) } },
+                        )
+                    } else {
+                        FilesyncNodeRow(
+                            node = node,
+                            details = listOfNotNull(
+                                stringResource(MR.string.filesync_in_folder, folder),
+                                node.sizeBytes?.let { formatBytes(it) },
+                                time,
+                            ).joinToString(" · "),
+                            // A double-click asks on its second press, which would otherwise close the dialog the first one opened.
+                            modifier = Modifier.combinedClickable(
+                                onDoubleClick = if (mouse) ask else null,
+                                onClick = ask,
+                            ),
+                            trailing = {
+                                TransferButton(
+                                    progress = uiState.transfer.progressOf(node.nodeId),
+                                    icon = Icons.Outlined.Share,
+                                    label = MR.string.filesync_share,
+                                    onClick = { onAction(FilesyncRecentAction.AskShare(node, opening = false)) },
+                                    onCancel = { onAction(FilesyncRecentAction.CancelTransfer) },
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
-    }
+        HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), recentList)
+}
 }

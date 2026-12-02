@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.HomebaseVerticalScrollbar
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.rememberLazyListState
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.SelectionTopBar
 import androidx.compose.foundation.clickable
@@ -154,19 +158,23 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                     emptyMessage = MR.string.filesync_trash_empty,
                     onRetry = { viewModel.onAction(FilesyncTrashAction.Refresh) },
                 ) {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(uiState.items, key = { it.node.nodeId.toString() }) { item ->
-                            TrashRow(
-                                item = item,
-                                folder = folderName(item.node.parentId, uiState.folderNames),
-                                selected = item.node.nodeId in uiState.selection.ids,
-                                enabled = !uiState.busy,
-                                onToggle = { viewModel.onAction(FilesyncTrashAction.ToggleSelected(item.node.nodeId)) },
-                                onRestore = { viewModel.onAction(FilesyncTrashAction.Restore(setOf(item.node.nodeId))) },
-                                onDelete = { askDelete = setOf(item.node.nodeId) },
-                            )
+                    val trashList = rememberLazyListState()
+                    Box(Modifier.fillMaxSize()) {
+                        LazyColumn(state = trashList, modifier = Modifier.fillMaxSize()) {
+                            items(uiState.items, key = { it.node.nodeId.toString() }) { item ->
+                                TrashRow(
+                                    item = item,
+                                    folder = folderName(item.node.parentId, uiState.folderNames),
+                                    selected = item.node.nodeId in uiState.selection.ids,
+                                    enabled = !uiState.busy,
+                                    onToggle = { viewModel.onAction(FilesyncTrashAction.ToggleSelected(item.node.nodeId)) },
+                                    onRestore = { viewModel.onAction(FilesyncTrashAction.Restore(setOf(item.node.nodeId))) },
+                                    onDelete = { askDelete = setOf(item.node.nodeId) },
+                                )
+                            }
                         }
-                    }
+                        HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), trashList)
+                }
                 }
             }
         }

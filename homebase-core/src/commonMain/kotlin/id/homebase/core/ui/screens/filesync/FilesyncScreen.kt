@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.HomebaseVerticalScrollbar
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.rememberLazyListState
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.NameDialog
 import id.homebase.core.widget.SelectionTopBar
@@ -442,9 +445,10 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                     onRefresh = { scope.onAction(FilesyncUiAction.Refresh) },
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    val compactList = rememberLazyListState()
                     BrowserListBody(scope) {
                         // Bottom padding keeps the last row's buttons clear of the upload button.
-                        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                        LazyColumn(state = compactList, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                             if (scope.uploads.isNotEmpty()) {
                                 item(key = "uploads") {
                                     UploadStrip(scope.uploads, scope.onAction, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -461,6 +465,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                             sharerRows(uiState.rootSharers, scope.onAction)
                         }
                     }
+                    HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), compactList)
                 }
             }
         }
