@@ -151,16 +151,25 @@ internal class FilesyncSharingController(
         state().sharedWith?.nodeId?.let { loadSharedWith(it) }
     }
 
-    /** Back in the app with the browser's page unanswered: it stops spinning, and a late answer still carries on. */
+    /**
+     * Back in the app while the owner's page is out: granted already (its answer lost), it turns on; otherwise it stops
+     * spinning, and a late answer still carries on.
+     */
     fun resumed() {
-        if (awaitingOwner || awaitingSignIn) update { it.copy(turningOn = false) }
+        if (!awaitingOwner) return
+        scope.launch {
+            if (guarded { setup.lacksPermission() } == false) ownerAnswered(canceled = false)
+            else if (awaitingOwner) update { it.copy(turningOn = false) }
+        }
     }
 
     /** The owner's page answered: once granted it turns on; if not, the user turns it on again. */
     fun ownerAnswered(canceled: Boolean) {
         if (!awaitingOwner) return
         awaitingOwner = false
-        if (canceled) update { it.copy(turningOn = false) } else scope.launch { finishTurningOn(openOwnerPage = false) }
+        if (canceled) return update { it.copy(turningOn = false) }
+        update { it.copy(turningOn = true) }
+        scope.launch { finishTurningOn(openOwnerPage = false) }
     }
 
     fun share(audience: FilesyncAudience, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) = share(access, expiry, note) { audience }
@@ -473,12 +482,15 @@ internal class FilesyncSharingController(
     private fun loadOffered() {
         offeredJob?.cancel()
         offeredJob = scope.launch {
-            // Offering nothing asks for the owner's page, so only when that is what's missing; anything else failed.
-            val read = guarded { sharing.offeredAccess() }
+            // Without Filesync's own grant nothing can be offered or widened: offering nothing asks for the owner's page.
+            val lacks = guarded { setup.lacksPermission() }
+            val offered = when (lacks) {
+                true -> emptyList()
+                false -> guarded { sharing.offeredAccess() }?.takeIf { it.isNotEmpty() }
+                null -> null
+            }
             // Revoked: sharing is off now, and the open sheet asks to turn it on.
             if (!state().on) return@launch
-            val offered = read?.takeIf { it.isNotEmpty() }
-                ?: if (guarded { setup.lacksPermission() } == true) emptyList() else null
             if (offered != null) return@launch update { it.copy(offered = offered) }
             update { it.copy(shareWith = null) }
             send(FilesyncUiEvent.Error(FilesyncError.SharingFailed))
@@ -486,7 +498,8 @@ internal class FilesyncSharingController(
     }
 
     private fun loadSharedWith(nodeId: Uuid) {
-        val fileId = handles()[nodeId]?.fileId ?: return
+        val fileId = handles()[nodeId]?.fileId
+            ?: return update { s -> s.sharedWith?.takeIf { it.nodeId == nodeId }?.let { s.copy(sharedWith = it.copy(failed = true)) } ?: s }
         sharedWithJob?.cancel()
         update { s -> s.sharedWith?.takeIf { it.nodeId == nodeId }?.let { s.copy(sharedWith = FilesyncSharedWith(nodeId)) } ?: s }
         sharedWithJob = scope.launch {

@@ -222,8 +222,8 @@ class FilesyncSharing(
      * circle. That circle is widened to Filesync's declaration first, which needs no one's consent.
      */
     suspend fun offeredAccess(): List<FilesyncAccess> {
-        // Read with the key that writes it: the update rewrites what this read returns.
-        val circle = asFilesync.getCirclesWithMembers()
+        // Filesync's own key may update the circle but not read it (ReadCircleMembership).
+        val circle = connections.getCirclesWithMembers()
             .firstOrNull { it.circle.slug == FilesyncProtocol.CircleSlug && it.circle.appId == filesyncAppId }?.circle
         // No circle yet: share() makes it at the declaration.
         val granted = (circle?.let { recipientsGrant(it) } ?: declaredGrant()) + DrivePermission.Write

@@ -12,7 +12,6 @@ import kotlin.uuid.Uuid
  * in full leaves the circle alone, since the update rewrites every grant.
  */
 fun RedactedCircleDefinition.widenedTo(declared: AppCircleDeclaration): CircleDefinitionUpdate? {
-    val keys = permissions?.keys ?: return null
     val current = mutableMapOf<TargetDrive, List<DrivePermission>>()
     for (grant in driveGrants.orEmpty()) {
         val drive = grant.permissionedDrive?.drive ?: return null
@@ -42,6 +41,6 @@ fun RedactedCircleDefinition.widenedTo(declared: AppCircleDeclaration): CircleDe
         driveGrants = widened.map { (drive, permissions) ->
             DriveGrantRequest(PermissionedDrive(drive, DrivePermissionSet(permissions.sortedBy { it.ordinal })))
         },
-        permissions = PermissionSet(keys),
+        permissions = PermissionSet(permissions?.keys.orEmpty()),
     )
 }

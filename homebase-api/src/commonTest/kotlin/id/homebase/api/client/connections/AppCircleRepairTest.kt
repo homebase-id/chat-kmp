@@ -64,7 +64,6 @@ class AppCircleRepairTest {
     fun aGrantItCantReadLeavesTheCircleAlone() {
         assertNull(circle(drive to "read", other to "read,someFutureFlag").widenedTo(declared))
         assertNull(circle(drive to "read", "not-a-uuid" to "read").widenedTo(declared))
-        assertNull(circle(drive to "read").copy(permissions = null).widenedTo(declared))
     }
 
     @Test
@@ -77,5 +76,12 @@ class AppCircleRepairTest {
     fun twoGrantsOnOneDriveAreMergedNotDropped() {
         val update = assertNotNull(circle(drive to "read,write", drive to "read").widenedTo(declared))
         assertEquals(DrivePermission.entries, update.permissionsOn(drive))
+    }
+
+    // The server sends no permission set for a circle without one: that's no keys, not an unreadable circle.
+    @Test
+    fun aCircleWithoutPermissionsIsWidenedWithNone() {
+        val update = assertNotNull(circle(drive to "read").copy(permissions = null).widenedTo(declared))
+        assertEquals(emptyList(), update.permissions.keys)
     }
 }
