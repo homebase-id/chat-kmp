@@ -222,7 +222,10 @@ userDate range, with `+created` as a filter. No new index. 2,700-character heade
 | Today's headers, same raw SQL, IdxPhotoShelf / Idx0 | 0.47 / 0.53 ms | 11.4 / 14.5 ms |
 
 - **Counting by `created`:** the shelf index has no `created`, so it reads every library row; Idx0 reads only the
-  photos added. SQLite picks Idx0 without a hint.
+  photos added. JVM and iOS SQLite pick Idx0 unaided; `+fileState` and `+archivalStatus` keep any other build
+  (SQLCipher's on Android) off the shelf index.
+- **Recounts:** the cutoff moves to the start of each minute; while the gallery or the Albums screen is watched, its
+  day index counts again once a minute (one count above) and re-reads days only if the counts changed.
 - **A day or a page by the shelf index:** without the `+`, SQLite picked Idx0 for these too, which reads every photo
   added for each page: cost grows with the gallery (a 20,000-photo first backup). By the shelf index a page costs what
   the library's page of the same days costs. On a phone, where a row read is about 20 µs, the gap should be wider than
