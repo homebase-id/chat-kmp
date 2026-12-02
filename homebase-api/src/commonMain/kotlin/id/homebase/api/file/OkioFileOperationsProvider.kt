@@ -17,6 +17,7 @@ import okio.IOException
 import okio.Source
 import okio.buffer
 import okio.use
+import okio.Path
 import okio.Path.Companion.toPath
 import kotlin.random.Random
 
@@ -34,7 +35,10 @@ open class OkioFileOperationsProvider(
     private val downloadLimitBytes: Long? = null,
 ) : FileOperationsProvider {
 
-    protected open fun openSource(path: String): Source = fileSystem.source(path.toPath())
+    /** The file a read's [path] names; iOS also takes a picked file's `file://` URL. */
+    protected open fun pathOf(path: String): Path = path.toPath()
+
+    protected open fun openSource(path: String): Source = fileSystem.source(pathOf(path))
 
     /**
      * Lazy, CHUNKED multipart upload source (#947). Previously this read the whole
@@ -45,7 +49,7 @@ open class OkioFileOperationsProvider(
      * Content-Length and is pinned by OkioFileOperationsProviderTest.
      */
     override fun openFileInput(path: String): InputProvider =
-        InputProvider(size = fileSystem.metadataOrNull(path.toPath())?.size) {
+        InputProvider(size = fileSystem.metadataOrNull(pathOf(path))?.size) {
             OkioBackedRawSource(openSource(path).buffer()).buffered()
         }
 
@@ -54,11 +58,11 @@ open class OkioFileOperationsProvider(
     }
 
     override suspend fun readFileRange(path: String, offset: Long, length: Int): ByteArray = withContext(io) {
-        fileSystem.openReadOnly(path.toPath()).use { it.readUpTo(offset, length) }
+        fileSystem.openReadOnly(pathOf(path)).use { it.readUpTo(offset, length) }
     }
 
     override suspend fun openRanges(path: String): FileRanges {
-        val handle = withContext(io) { fileSystem.openReadOnly(path.toPath()) }
+        val handle = withContext(io) { fileSystem.openReadOnly(pathOf(path)) }
         return object : FileRanges {
             override suspend fun read(offset: Long, length: Int) = withContext(io) { handle.readUpTo(offset, length) }
             override suspend fun size() = withContext(io) { handle.size() }
@@ -113,10 +117,10 @@ open class OkioFileOperationsProvider(
     override fun getCacheDirectory(): String = cacheDir
 
     override fun getFileSize(path: String): Long =
-        fileSystem.metadataOrNull(path.toPath())?.size ?: 0L
+        fileSystem.metadataOrNull(pathOf(path))?.size ?: 0L
 
     override suspend fun sourceExists(path: String): Boolean = withContext(io) {
-        fileSystem.exists(path.toPath())
+        fileSystem.exists(pathOf(path))
     }
 
     override suspend fun writeBytesToTempFile(

@@ -15,6 +15,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.io.Buffer
 import okio.FileSystem
+import okio.Path
+import okio.Path.Companion.toPath
 import okio.ForwardingSource
 import okio.Source
 import platform.Foundation.NSApplicationSupportDirectory
@@ -54,12 +56,12 @@ internal fun accessSecurityScope(path: String): () -> Unit {
 
 class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, "") {
 
-    override fun getFileSize(path: String): Long = super.getFileSize(filePath(path))
+    override fun pathOf(path: String): Path = filePath(path).toPath()
 
     override suspend fun readFileRange(path: String, offset: Long, length: Int): ByteArray {
         val closeScope = accessSecurityScope(path)
         try {
-            return super.readFileRange(filePath(path), offset, length)
+            return super.readFileRange(path, offset, length)
         } finally {
             closeScope()
         }
@@ -68,8 +70,7 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
     override suspend fun openRanges(path: String): FileRanges {
         val closeScope = accessSecurityScope(path)
         val ranges = try {
-            // A picked file can come as a file:// URL, which okio can't open.
-            super.openRanges(filePath(path))
+            super.openRanges(path)
         } catch (t: Throwable) {
             closeScope()
             throw t
