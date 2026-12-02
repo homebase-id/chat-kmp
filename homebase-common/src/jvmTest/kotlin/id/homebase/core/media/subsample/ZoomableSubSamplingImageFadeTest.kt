@@ -6,6 +6,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ZoomableSubSamplingImageFadeTest {
@@ -28,11 +30,11 @@ class ZoomableSubSamplingImageFadeTest {
             waitForIdle()
         }
         assertEquals(baseline, compositions, "intermediate fade frames recomposed the viewer")
-        assertEquals(false, lastSettled)
+        assertFalse(lastSettled)
 
         alpha.floatValue = 1f
         waitForIdle()
         assertEquals(baseline + 1, compositions)
-        assertEquals(true, lastSettled)
+        assertTrue(lastSettled)
     }
 }
