@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -328,8 +329,7 @@ private fun WhereSection(at: MediaLocation, place: InfoPart<LocationPreview>, so
 @Composable
 private fun AltitudeRow(altitude: Double) {
     val meters = formatDecimal(abs(altitude), 0)
-    val text = stringResource(if (altitude < 0) MR.string.photobase_info_altitude_below else MR.string.photobase_info_altitude_above, meters)
-    InfoRow(Icons.Outlined.Explore, stringResource(MR.string.photobase_info_location_details), text)
+    InfoRow(Icons.Outlined.Explore, stringResource(if (altitude < 0) MR.string.photobase_info_altitude_below else MR.string.photobase_info_altitude_above, meters), null)
 }
 
 @Composable
@@ -390,7 +390,7 @@ internal fun ExifDetailsSection(photo: Uuid, exif: ImageMetadata, showGpsFix: Bo
         Icons.Outlined.Info,
         stringResource(MR.string.photobase_info_more_details),
         null,
-        Modifier.testTag(EXIF_DETAILS_HEADER_TAG).clickable { expanded = !expanded },
+        Modifier.testTag(EXIF_DETAILS_HEADER_TAG).clickable(role = Role.Button) { expanded = !expanded },
         trailing = {
             Icon(
                 Icons.Outlined.ExpandMore,
@@ -441,7 +441,7 @@ private fun exifDetails(exif: ImageMetadata, showGpsFix: Boolean): List<InfoLine
         lineOrNull(Icons.Outlined.Tune, null, settings),
         lensMake?.let { InfoLine(Icons.Outlined.Camera, it, stringResource(MR.string.photobase_info_lens_make)) },
         lineOrNull(Icons.Outlined.Exposure, stringResource(MR.string.photobase_info_exposure), exposure).takeIf { exposure.isNotEmpty() },
-        lineOrNull(Icons.Outlined.Explore, null, fix),
+        lineOrNull(Icons.Outlined.Explore, stringResource(MR.string.photobase_info_location_details), fix).takeIf { fix.isNotEmpty() },
         editedLine(exif),
     ) + aboutLines(exif)
 }
