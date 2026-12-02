@@ -4,6 +4,7 @@ package id.homebase.core.image
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -28,10 +29,6 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import platform.CoreFoundation.CFRelease
 import platform.CoreGraphics.CGImageGetContentHeadroom
 import platform.CoreGraphics.CGImageGetHeight
@@ -46,6 +43,7 @@ import platform.UIKit.UIView
 import platform.UIKit.UIViewContentMode
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.time.TimeSource
 
 /** [capped] when the decode is smaller than the photo, so zooming past it would show less than the SDR tiles. */
 internal class HdrPhoto(val image: UIImage, val width: Int, val height: Int, val headroom: Float, val capped: Boolean)
@@ -90,19 +88,24 @@ private fun decodeHdrPhoto(source: CGImageSourceRef, header: ByteArray, maxLongE
 // An Ultra HDR JPEG's MPF index sits after EXIF, XMP and ICC; 256 KB reaches past them, as the upload path's read does.
 private const val HEADER_BYTES = 256L * 1024
 
-internal fun hasHdrHeadroom(headroom: Float): Boolean = headroom > 1f
-
-// An ImageIO decode can't be cancelled, so a page that has gone must never start one.
-internal class OneAtATime {
-    private val permit = Semaphore(1)
-
-    suspend fun <T> run(block: () -> T): T = permit.withPermit {
-        currentCoroutineContext().ensureActive()
-        block()
-    }
-}
+private const val TAG = "HdrPhotoOverlay"
 
 private val hdrDecodes = OneAtATime()
+
+private suspend fun <T> gatedHdrDecode(block: suspend () -> T): T = try {
+    hdrDecodes.run {
+        val started = TimeSource.Monotonic.markNow()
+        Logger.d(tag = TAG) { "HDR decode start" }
+        try {
+            block()
+        } finally {
+            Logger.d(tag = TAG) { "HDR decode end ${started.elapsedNow().inWholeMilliseconds} ms" }
+        }
+    }
+} catch (e: CancellationException) {
+    Logger.d(tag = TAG) { "HDR decode skipped: page gone" }
+    throw e
+}
 
 @Composable
 internal actual fun HdrPhotoOverlay(
@@ -112,7 +115,9 @@ internal actual fun HdrPhotoOverlay(
     displayedRect: () -> Rect,
     modifier: Modifier,
 ) {
-    if (!active || !hasHdrHeadroom(UIScreen.mainScreen.potentialEDRHeadroom.toFloat())) return
+    val screenHasHeadroom = hasHdrHeadroom(UIScreen.mainScreen.potentialEDRHeadroom.toFloat())
+    if (active && !screenHasHeadroom) LaunchedEffect(Unit) { Logger.d(tag = TAG) { "HDR decode skipped: screen has no headroom" } }
+    if (!active || !screenHasHeadroom) return
     val window = LocalWindowInfo.current.containerSize
     val maxLongEdge = max(window.width, window.height)
     val photo by produceState<HdrPhoto?>(null, encoded, path, maxLongEdge) {
@@ -120,16 +125,18 @@ internal actual fun HdrPhotoOverlay(
         value = withContext(Dispatchers.Default) {
             try {
                 val decoded = if (path != null) {
-                    hdrDecodes.run { decodeHdrPhoto(path, maxLongEdge) }
+                    gatedHdrDecode { decodeHdrPhoto(path, maxLongEdge) }
                 } else {
                     val bytes = encoded() ?: return@withContext null
-                    hdrDecodes.run { decodeHdrPhoto(bytes, maxLongEdge) }
+                    gatedHdrDecode { decodeHdrPhoto(bytes, maxLongEdge) }
                 }
-                decoded?.takeIf { hasHdrHeadroom(it.headroom) }
+                decoded?.takeIf { hasHdrHeadroom(it.headroom) }.also {
+                    if (decoded != null && it == null) Logger.d(tag = TAG) { "HDR decode skipped: image has no headroom" }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logger.w(tag = "HdrPhotoOverlay", throwable = e) { "The photo couldn't be decoded in HDR; it shows SDR" }
+                Logger.w(tag = TAG, throwable = e) { "The photo couldn't be decoded in HDR; it shows SDR" }
                 null
             }
         }

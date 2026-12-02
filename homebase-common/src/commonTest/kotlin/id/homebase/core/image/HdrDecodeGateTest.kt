@@ -1,16 +1,15 @@
 package id.homebase.core.image
 
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.yield
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class HdrPhotoOverlayGateTest {
+class HdrDecodeGateTest {
     @Test
     fun aScreenOrDecodeWithoutHeadroomIsNotHdr() {
         assertFalse(hasHdrHeadroom(1f))
@@ -19,22 +18,13 @@ class HdrPhotoOverlayGateTest {
     }
 
     @Test
-    fun decodesRunOneAtATime() = runBlocking {
+    fun decodesRunOneAtATime() = runTest {
         val gate = OneAtATime()
-        val firstStarted = CompletableDeferred<Unit>()
         val releaseFirst = CompletableDeferred<Unit>()
         val log = mutableListOf<String>()
-        val first = async {
-            gate.run {
-                log += "first start"
-                firstStarted.complete(Unit)
-                runBlocking { releaseFirst.await() }
-                log += "first end"
-            }
-        }
-        firstStarted.await()
-        val second = async(start = CoroutineStart.UNDISPATCHED) { gate.run { log += "second" } }
-        yield()
+        val first = async { gate.run { log += "first start"; releaseFirst.await(); log += "first end" } }
+        val second = async { gate.run { log += "second" } }
+        advanceUntilIdle()
         assertEquals(listOf("first start"), log)
         releaseFirst.complete(Unit)
         first.await()
@@ -43,18 +33,17 @@ class HdrPhotoOverlayGateTest {
     }
 
     @Test
-    fun aDecodeWhosePageHasGoneNeverStarts() = runBlocking {
+    fun aDecodeWhosePageHasGoneNeverStarts() = runTest {
         val gate = OneAtATime()
-        val firstStarted = CompletableDeferred<Unit>()
         val releaseFirst = CompletableDeferred<Unit>()
         var secondRan = false
-        val first = async { gate.run { firstStarted.complete(Unit); runBlocking { releaseFirst.await() } } }
-        firstStarted.await()
-        val second = async(start = CoroutineStart.UNDISPATCHED) { gate.run { secondRan = true } }
+        val first = async { gate.run { releaseFirst.await() } }
+        val second = async { gate.run { secondRan = true } }
+        advanceUntilIdle()
         second.cancel()
         releaseFirst.complete(Unit)
         first.await()
-        second.join()
+        advanceUntilIdle()
         assertFalse(secondRan)
     }
 }
