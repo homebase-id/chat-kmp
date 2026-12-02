@@ -235,7 +235,6 @@ fun PhotoInfoSheet(
                 FileRow(item)
                 if (item.motion != null) LiveRow()
                 CameraSection(uiState?.camera ?: InfoPart.Loading)
-                exif?.let { ExifDetailsSection(item.fileId, it, showGpsFix = location != null && !header.placeByHand) }
                 if (albums.isNotEmpty()) InfoRow(Icons.Outlined.PhotoAlbum, stringResource(MR.string.photobase_info_albums), joined(albums, MR.string.photobase_info_list))
                 if (item.archived) InfoRow(Icons.Outlined.Archive, stringResource(MR.string.photobase_info_archived), stringResource(MR.string.photobase_info_archived_body))
                 if (backedUp) BackedUpRow(item)
@@ -247,6 +246,7 @@ fun PhotoInfoSheet(
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                     )
                 }
+                exif?.let { ExifDetailsSection(item.fileId, it, showGpsFix = location != null && !header.placeByHand) }
             }
             // Comments arriving after a half-open start get their field on the next open.
             if (expandFully) comments?.field?.invoke()
