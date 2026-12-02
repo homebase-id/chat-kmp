@@ -143,21 +143,29 @@ class PhotoDayIndexTest {
         val library = Library()
         val index = library.index(this, MutableSharedFlow(), recheckEvery = 60.seconds)
         val watching = launch { index.days.collect { } }
+        val touched = mutableListOf<Map<Int, List<HomebaseFile>>?>()
+        val listening = launch { index.touched.collect { touched += it } }
         runCurrent()
 
         advanceTimeBy(61.seconds)
         assertEquals(1, library.builds, "nothing moved")
         library.countedFor = "frodo UTC since 1"
-        library.days.remove(18)
         advanceTimeBy(60.seconds)
         assertEquals(2, library.builds)
+        assertEquals(emptyList<Map<Int, List<HomebaseFile>>?>(), touched, "only time passed and no photo left: nothing to read again")
+        library.countedFor = "frodo UTC since 2"
+        library.days.remove(18)
+        advanceTimeBy(60.seconds)
+        assertEquals(3, library.builds)
         assertContentEquals(intArrayOf(20, 15), index.days.first().days)
+        assertEquals(listOf<Map<Int, List<HomebaseFile>>?>(null), touched)
+        listening.cancel()
 
         watching.cancel()
         runCurrent()
         library.countedFor = "frodo UTC since 2"
         advanceTimeBy(180.seconds)
-        assertEquals(2, library.builds, "not while nobody looks")
+        assertEquals(3, library.builds, "not while nobody looks")
     }
 
     @Test

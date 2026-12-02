@@ -84,7 +84,7 @@ class PhotoDayIndex(
             current.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { watched ->
                 while (watched) {
                     delay(recheckEvery)
-                    mutex.withLock { orCountAgainLater { if (builtFor != null && builtFor != countedFor()) rebuild() } }
+                    mutex.withLock { orCountAgainLater { if (builtFor != countedFor()) rebuild(touchUnchanged = false) } }
                 }
             }
         }
@@ -158,7 +158,7 @@ class PhotoDayIndex(
         }
     }
 
-    private suspend fun rebuild() {
+    private suspend fun rebuild(touchUnchanged: Boolean = true) {
         val key = countedFor()
         val (counted, took) = try {
             measureTimedValue { dayCounts() }
@@ -171,11 +171,12 @@ class PhotoDayIndex(
         val days = IntArray(counted.size) { counted[it].day }
         val counts = IntArray(counted.size) { counted[it].photos }
         val held = current.value
-        if (held == null || !held.days.contentEquals(days) || !held.counts.contentEquals(counts)) current.value = LibraryDays(days, counts)
+        val changed = held == null || !held.days.contentEquals(days) || !held.counts.contentEquals(counts)
+        if (changed) current.value = LibraryDays(days, counts)
         builtFor = key
         _failed.value = false
-        // Equal counts can still hide a photo replaced by another.
-        _touched.emit(null)
+        // Equal counts can still hide a photo replaced by another, unless only time passed.
+        if (changed || touchUnchanged) _touched.emit(null)
         Logger.i(tag = TAG) { "counted ${counted.size} days, ${counted.sumOf { it.photos }} photos in $took" }
     }
 

@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
 
 /**
@@ -26,8 +27,9 @@ class PhotoGalleryStore internal constructor(
     val gallery: PhotoGallery = PhotoGallery.Library,
     private val photosDriveId: Uuid = PhotobaseProtocol.DriveAlias,
 ) : PhotoGallerySource {
-    // Read each time: Recently added's moves with the clock.
-    private val filter: PhotoFilter get() = gallery.filter
+    // Set by each full count, so the reads after it hold the photos it counted: Recently added's moves with the clock.
+    @Volatile
+    private var filter: PhotoFilter = gallery.filter
 
     // Called from each gallery view model's own reading thread.
     private val unparsable = mutableSetOf<Int>()
@@ -50,7 +52,7 @@ class PhotoGalleryStore internal constructor(
         null
     }
 
-    suspend fun dayCounts(): List<DayCount> = db.photoDays.dayCounts(identityId(), photosDriveId, filter)
+    suspend fun dayCounts(): List<DayCount> = db.photoDays.dayCounts(identityId(), photosDriveId, gallery.filter.also { filter = it })
 
     suspend fun dayOf(userDate: Long): Int? = db.photoDays.dayOf(userDate)
 
@@ -81,7 +83,7 @@ class PhotoGalleryStore internal constructor(
         withContext(Dispatchers.Default) { headers.mapNotNull { parsed(it) } }
 
     /** Whose library, which time zone and which photos the day counts are for. */
-    suspend fun daysCountedFor(): String = "${identityId()} ${TimeZone.currentSystemDefault().id} $filter"
+    suspend fun daysCountedFor(): String = "${identityId()} ${TimeZone.currentSystemDefault().id} ${gallery.filter}"
 
     /** Photobase is gone from the server: its records and where the drive's sync got to. Unmount the drive first. */
     suspend fun forget() {

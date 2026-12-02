@@ -65,6 +65,27 @@ class PhotoLibraryViewModelTest {
     }
 
     @Test
+    fun comingBackDoesntShowRecentlyAddedFromItsLastCountWhosePhotosMayHaveLeft() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val counting = MutableStateFlow(true)
+        val recently = MutableStateFlow(LibraryDays(intArrayOf(1), intArrayOf(4)))
+        val days = counting.flatMapLatest { if (it) recently else emptyFlow<LibraryDays>() }
+        val viewModel = PhotoLibraryViewModel(listOf(PhotoGallery.RecentlyAdded to days))
+        val first = launch { viewModel.counts.collect { } }
+        advanceUntilIdle()
+        assertEquals(mapOf<PhotoGallery, Int?>(PhotoGallery.RecentlyAdded to 4), viewModel.counts.value)
+        first.cancel()
+        advanceTimeBy(6_000)
+        counting.value = false
+
+        val again = launch { viewModel.counts.collect { } }
+        advanceUntilIdle()
+
+        assertEquals(emptyMap<PhotoGallery, Int?>(), viewModel.counts.value, "hidden until counted again")
+        again.cancel()
+    }
+
+    @Test
     fun comingBackShowsTheCountsHeldWhileTheyAreCountedAgain() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val counting = MutableStateFlow(true)
