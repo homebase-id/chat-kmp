@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -465,8 +466,11 @@ internal fun GalleryViewer(
     val barInsets = TopAppBarDefaults.windowInsets
     val barsHeight: Density.() -> Float = { barInsets.getTop(this) + if (showUI.value) TopAppBarDefaults.TopAppBarExpandedHeight.toPx() else 0f }
     var zoomed by remember { mutableStateOf(false) }
+    // One instance for the pager and the swipe-up, so a drag handed over settles like the pager's own.
+    val pageFling = PagerDefaults.flingBehavior(state = pagerState)
     HorizontalPager(
         state = pagerState,
+        flingBehavior = pageFling,
         key = { page -> layout.photoAt(page, loaded)?.fileId?.toString() ?: "slot-$page" },
         beyondViewportPageCount = 1,
         pageSpacing = 24.dp,
@@ -479,6 +483,7 @@ internal fun GalleryViewer(
             .swipeUpForInfo(
                 aboveSheet.lift,
                 pagerState,
+                pageFling,
                 canStart = {
                     shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
                 },

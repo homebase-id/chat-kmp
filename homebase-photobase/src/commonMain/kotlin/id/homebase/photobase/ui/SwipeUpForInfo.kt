@@ -33,22 +33,21 @@ import kotlinx.coroutines.launch
 
 /**
  * Decides at the touch slop in the Initial pass, before [pager] could take the drag for its sideways part. Only a clearly
- * sideways start is left to [pager]: the first few dp of a finger's arc often lean the wrong way, so any other start is
- * held here, and handed to [pager] if it turns sideways later.
+ * sideways start is left to [pager]; any other is held, and handed to it with [fling] if it turns sideways later.
  * [lift] follows the finger, and is left where the finger let go when [onSwipeUp] opens the sheet: the caller hands it over.
  */
 @Composable
 internal fun Modifier.swipeUpForInfo(
     lift: Animatable<Float, AnimationVector1D>,
     pager: PagerState,
+    fling: FlingBehavior = PagerDefaults.flingBehavior(state = pager),
     canStart: () -> Boolean,
     onSwipeUp: () -> Unit,
 ): Modifier {
     val currentSettle by rememberUpdatedState(MaterialTheme.motionScheme.defaultSpatialSpec<Float>())
     val currentCanStart by rememberUpdatedState(canStart)
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
-    // The pager's own, so a drag handed over turns pages exactly as one the pager took itself.
-    val currentFling by rememberUpdatedState(PagerDefaults.flingBehavior(state = pager))
+    val currentFling by rememberUpdatedState(fling)
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
     return pointerInput(lift, pager, forward) {
         val distance = SWIPE_UP_DISTANCE.toPx()
@@ -84,7 +83,6 @@ internal fun Modifier.swipeUpForInfo(
                 }
                 val start = lift.value
                 var released = false
-                var sideways = false
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -96,15 +94,11 @@ internal fun Modifier.swipeUpForInfo(
                     if (!change.pressed) break
                     moved = change.position - down.position
                     if (moved.getDistance() > HAND_OVER_SLOPS * viewConfiguration.touchSlop && abs(moved.x) > abs(moved.y)) {
-                        sideways = true
-                        break
+                        launch { lift.animateTo(0f, currentSettle) }
+                        dragPager(this@coroutineScope, down.id, moved.x, velocity, forward, pager, currentFling)
+                        return@awaitEachGesture
                     }
                     launch { lift.snapTo((start + moved.y).coerceAtMost(0f)) }
-                }
-                if (sideways) {
-                    launch { lift.animateTo(0f, currentSettle) }
-                    dragPager(this@coroutineScope, down.id, moved.x * forward, velocity, forward, pager, currentFling)
-                    return@awaitEachGesture
                 }
                 val risen = -moved.y
                 val upward = -velocity.calculateVelocity().y
@@ -119,11 +113,11 @@ internal fun Modifier.swipeUpForInfo(
     }
 }
 
-/** Scrolls [pager] with the finger from [travelled], then flings it as the pager's own drag would; a cancel settles it in place. */
+/** Scrolls [pager] with the finger from [travelledX], then flings it as the pager's own drag would; a cancel settles it in place. */
 private suspend fun AwaitPointerEventScope.dragPager(
     scope: CoroutineScope,
     pointer: PointerId,
-    travelled: Float,
+    travelledX: Float,
     velocity: VelocityTracker,
     forward: Float,
     pager: PagerState,
@@ -137,7 +131,7 @@ private suspend fun AwaitPointerEventScope.dragPager(
             with(fling) { performFling(releaseVelocity) }
         }
     }
-    deltas.trySend(travelled)
+    deltas.trySend(travelledX * forward)
     while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
         val change = event.changes.firstOrNull { it.id == pointer } ?: break
@@ -163,5 +157,4 @@ private val SWIPE_UP_FLING_VELOCITY = 400.dp
 // tan 30°: a start this flat goes to the pager at once.
 private const val CLEARLY_SIDEWAYS = 0.58f
 
-// A held drag is judged sideways only past this many touch slops, so the first few dp's wobble doesn't decide it.
 private const val HAND_OVER_SLOPS = 2
