@@ -11,6 +11,7 @@ import id.homebase.api.youauth.PermissionExtensionManager
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.core.config.filesyncAppRegistration
+import id.homebase.core.config.returnUrl
 import io.ktor.client.HttpClient
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -35,7 +36,7 @@ class FilesyncSharingSetup(
         FilesyncSession.signInUrl(flow, checkNotNull(identity()) { "signed out" }, onDone)
 
     /** The owner's page granting Filesync what sharing needs, or null once it has it. */
-    suspend fun missingPermissionsUrl(returnUrl: () -> String): String? {
+    suspend fun missingPermissionsUrl(): String? {
         val identity = checkNotNull(identity()) { "signed out" }
         val config = PermissionExtensionConfig(
             appId = filesyncAppRegistration.appId,
@@ -43,14 +44,19 @@ class FilesyncSharingSetup(
             // The recipients circle can grant on the drive only what Filesync holds there.
             drives = filesyncAppRegistration.drives,
             permissions = FilesyncSession.sharingPermissions,
-            returnUrl = returnUrl,
-            requester = "filesync",
+            returnUrl = ::returnUrl,
+            requester = REQUESTER,
         )
         return when (val result = PermissionExtensionManager(SecurityContextProvider(httpClient, FilesyncSession.credentials), identity.domainName).getMissingPermissions(config)) {
             PermissionCheckResult.AllGranted -> null
             is PermissionCheckResult.Missing -> result.details.buildExtendPermissionUrl()
             PermissionCheckResult.Unknown -> error("couldn't read Filesync's permissions")
         }
+    }
+
+    companion object {
+        // Not the install check's "filesync": its answer would reach that check too.
+        const val REQUESTER = "filesync-sharing"
     }
 }
 
@@ -61,7 +67,6 @@ internal class FilesyncSharingController(
     private val setup: FilesyncSharingSetup,
     private val handles: () -> Map<Uuid, FilesyncHandle>,
     private val listFolders: suspend (List<Uuid>) -> FilesyncNodes,
-    private val returnUrl: () -> String,
     /** Tells the people a share reaches about it; the ones it couldn't. */
     private val tell: suspend (List<OdinId>, FileShareDescriptor) -> List<OdinId>,
     private val state: () -> FilesyncSharingState,
@@ -138,11 +143,11 @@ internal class FilesyncSharingController(
         state().sharedWith?.nodeId?.let { loadSharedWith(it) }
     }
 
-    /** Back from the owner's page: the permission may be granted now; if not, the user turns it on again. */
-    fun resumed() {
+    /** The owner's page answered: once granted it turns on; if not, the user turns it on again. */
+    fun ownerAnswered(canceled: Boolean) {
         if (!awaitingOwner) return
         awaitingOwner = false
-        scope.launch { finishTurningOn(openOwnerPage = false) }
+        if (canceled) update { it.copy(turningOn = false) } else scope.launch { finishTurningOn(openOwnerPage = false) }
     }
 
     fun share(audience: FilesyncAudience, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) = share(access, expiry, note) { audience }
@@ -435,7 +440,7 @@ internal class FilesyncSharingController(
 
     private suspend fun finishTurningOn(openOwnerPage: Boolean = true) {
         val permissionsUrl = try {
-            setup.missingPermissionsUrl(returnUrl)
+            setup.missingPermissionsUrl()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

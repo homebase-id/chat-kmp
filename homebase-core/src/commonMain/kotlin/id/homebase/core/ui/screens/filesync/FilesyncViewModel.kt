@@ -6,6 +6,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.eventbus.EventBus
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.filesync.FilesyncProtocol
@@ -51,6 +53,7 @@ class FilesyncViewModel(
     private val uploadQueue: FilesyncUploadQueue,
     private val editor: FilesyncEditor,
     val extendPermissionViewModel: ExtendPermissionViewModel,
+    private val eventBus: EventBus,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val privateDriveOptIn: PrivateDriveOptIn,
     private val discussions: FilesyncDiscussions,
@@ -98,7 +101,6 @@ class FilesyncViewModel(
         handles = { transfers.handles },
         // A folder's sharing reaches what's in Recently deleted too, so a restore brings it back as it was.
         listFolders = { repository.listFolders(it, includeRemoved = true) },
-        returnUrl = extendPermissionViewModel::callbackUrl,
         tell = shareMessages::send,
         state = { _uiState.value.sharing },
         update = { change -> _uiState.update { it.copy(sharing = change(it.sharing)) } },
@@ -114,6 +116,15 @@ class FilesyncViewModel(
     init {
         addCloseable(extendPermissionViewModel)
         sharing.start()
+        viewModelScope.launch {
+            eventBus.events.collect { event ->
+                when (event) {
+                    is BackendEvent.PermissionsExtensionReturned -> if (event.requester == FilesyncSharingSetup.REQUESTER) sharing.ownerAnswered(canceled = false)
+                    is BackendEvent.PermissionsExtensionCanceled -> if (event.requester == FilesyncSharingSetup.REQUESTER) sharing.ownerAnswered(canceled = true)
+                    else -> Unit
+                }
+            }
+        }
         viewModelScope.launch {
             snapshotFlow { search.text.toString() }.collect { text -> arrange { it.copy(query = text) } }
         }
@@ -199,7 +210,6 @@ class FilesyncViewModel(
             }
 
             FilesyncUiAction.Resumed -> {
-                sharing.resumed()
                 if (setupPaused) {
                     setupPaused = false
                     onAction(FilesyncUiAction.SetupClicked)

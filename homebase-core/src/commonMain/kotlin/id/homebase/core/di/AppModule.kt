@@ -1708,6 +1708,7 @@ val appModule = module {
             uploadQueue = get(),
             editor = get(),
             extendPermissionViewModel = get(FilesyncPermissionQualifier),
+            eventBus = get(),
             webDropShareFlowState = get(),
             privateDriveOptIn = get(),
             discussions = get(),
