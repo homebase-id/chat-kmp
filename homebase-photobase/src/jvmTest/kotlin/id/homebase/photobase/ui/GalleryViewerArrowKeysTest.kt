@@ -180,7 +180,7 @@ class GalleryViewerArrowKeysTest {
                                     infoEdge = remember { AdaptiveSheetEdge() },
                                     infoShown = { docked?.info?.value != null },
                                     wide = wideWindow,
-                                    infoPanel = docked?.let { d -> { item, onFieldFocused -> d.Panel(item, onFieldFocused) } },
+                                    infoPanel = docked?.let { d -> { item -> d.Panel(item) } },
                                     onCloseInfo = { docked?.info?.value = null },
                                     motionReplay = 0,
                                     onReplay = {},
@@ -214,7 +214,7 @@ class GalleryViewerArrowKeysTest {
         var viewerClosed = false
 
         @Composable
-        fun Panel(item: PhotoGalleryItem, onFieldFocused: (Boolean) -> Unit) {
+        fun Panel(item: PhotoGalleryItem) {
             val draft = remember { PhotoCommentDraft() }
             PhotoInfoPanel(
                 item = item,
@@ -223,7 +223,6 @@ class GalleryViewerArrowKeysTest {
                 backedUp = false,
                 editable = false,
                 onClose = { info.value = null },
-                onFieldFocused = onFieldFocused,
                 comments = PhotoInfoComments(thread = { TextButton(onClick = {}) { Text("React") } }, field = { expand -> PhotoCommentField(item.fileId, draft, {}, expand) }),
             )
         }
@@ -578,5 +577,18 @@ class GalleryViewerArrowKeysTest {
         waitForIdle()
         assertEquals(photos[0].fileId, docked.info.value?.fileId)
         infoShows(0)
+    }
+
+    @Test
+    fun theIKeyWorksAgainAfterInfoClosesFromItsCommentField() = runComposeUiTest {
+        val docked = Docked()
+        showViewer(docked = docked)
+        press(Key.I)
+        onNode(hasSetTextAction()).performClick()
+        waitForIdle()
+        press(Key.Escape)
+        assertNull(docked.info.value)
+        press(Key.I)
+        assertNotNull(docked.info.value)
     }
 }

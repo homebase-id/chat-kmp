@@ -356,7 +356,7 @@ fun PhotoGalleryScreen(
     }
     LaunchedEffect(newest) { newest?.let { infoOn = it } }
     val item = infoOn
-    if (!wide && item != null && source != null && uiState.openedFileId != null) {
+    if (!wide && item != null && source != null && item.fileId == uiState.openedFileId) {
         GalleryPhotoInfo(item, docked = false, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge)
     }
     // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
@@ -385,9 +385,7 @@ fun PhotoGalleryScreen(
                         infoShown = { infoOn != null },
                         wide = wide,
                         infoPanel = source?.takeIf { wide }?.let { source ->
-                            { shown, onFieldFocused ->
-                                GalleryPhotoInfo(shown, docked = true, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge, onFieldFocused)
-                            }
+                            { shown -> GalleryPhotoInfo(shown, docked = true, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge) }
                         },
                         onCloseInfo = { infoOn = null },
                         motionReplay = motionReplay,
@@ -430,7 +428,6 @@ private fun GalleryPhotoInfo(
     onAction: (PhotoGalleryUiAction) -> Unit,
     onClose: () -> Unit,
     edge: AdaptiveSheetEdge,
-    onFieldFocused: (Boolean) -> Unit = {},
 ) {
     val albumList by viewModel.albums.collectAsStateWithLifecycle()
     val albums = remember(albumList, item) { albumList.orEmpty().filter { it.id in item.tags }.map { it.name } }
@@ -455,7 +452,7 @@ private fun GalleryPhotoInfo(
         )
     }
     if (docked) {
-        PhotoInfoPanel(item, source, albums, backedUp = !inBin, editable = !inBin, onClose = onClose, onFieldFocused = onFieldFocused, comments = comments)
+        PhotoInfoPanel(item, source, albums, backedUp = !inBin, editable = !inBin, onClose = onClose, comments = comments)
     } else {
         PhotoInfoSheet(item, source, albums, backedUp = !inBin, editable = !inBin, onDismiss = onClose, edge = edge, comments = comments)
     }
@@ -489,7 +486,7 @@ internal fun GalleryViewer(
     /** A wide window: arrows at the photo's sides, and Info as [infoPanel] instead of a sheet. */
     wide: Boolean,
     /** Info docked at the end, for the photo shown; null without it. */
-    infoPanel: (@Composable (item: PhotoGalleryItem, onFieldFocused: (Boolean) -> Unit) -> Unit)?,
+    infoPanel: (@Composable (PhotoGalleryItem) -> Unit)?,
     onCloseInfo: () -> Unit,
     motionReplay: Int,
     onReplay: () -> Unit,
@@ -556,7 +553,7 @@ internal fun GalleryViewer(
     val toggleInfo = onInfo?.let { open -> { item: PhotoGalleryItem -> if (infoShown()) onCloseInfo() else open(item) } }
     val pointerMoves = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST) }
     var arrowsShown by remember { mutableStateOf(false) }
-    val typing = remember { mutableStateOf(false) }
+    val panelHasFocus = remember { mutableStateOf(false) }
     // A page whose day is still being read has no photo: the panel stays on the one before.
     var lastShown by remember { mutableStateOf(shown) }
     SideEffect { if (shown != null) lastShown = shown }
@@ -567,14 +564,8 @@ internal fun GalleryViewer(
             arrowsShown = false
         }
     }
-    // Over the panel too, whose buttons can take the focus; its comment field keeps the keys while it has it.
-    Row(
-        Modifier.fillMaxSize().onFocusChanged { hasKeys.value = it.hasFocus }.onKeyEvent { event ->
-            if (typing.value || !event.isPlainKeyDown()) return@onKeyEvent false
-            val item = (shown ?: lastShown).takeIf { event.key == Key.I } ?: return@onKeyEvent false
-            toggleInfo?.invoke(item) != null
-        }.pagerArrowKeys(pagerState),
-    ) {
+    // Over the panel too, whose buttons can take the focus: its text fields use the arrows themselves.
+    Row(Modifier.fillMaxSize().onFocusChanged { hasKeys.value = it.hasFocus }.pagerArrowKeys(pagerState)) {
         Box(
             Modifier.weight(1f).fillMaxHeight().testTag(VIEWER_PHOTOS_TAG).then(if (!wide) Modifier else Modifier.pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -585,8 +576,8 @@ internal fun GalleryViewer(
                         val mouse = event.changes.firstOrNull { it.type == PointerType.Mouse } ?: continue
                         if (event.type != PointerEventType.Exit && mouse.position != lastAt) pointerMoves.tryEmit(Unit)
                         lastAt = mouse.position
-                        // A click on the photo takes the arrow keys back from the panel's comment field.
-                        if (event.type == PointerEventType.Press && typing.value) keys.requestFocus()
+                        // A click on the photo takes the keys back from the panel.
+                        if (event.type == PointerEventType.Press && panelHasFocus.value) keys.requestFocus()
                     }
                 }
             }),
@@ -601,7 +592,11 @@ internal fun GalleryViewer(
                     shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
                     sharedTransitionScope,
                     animatedVisibilityScope,
-                ).focusRequester(keys).focusable()
+                ).onKeyEvent { event ->
+                    // On the photo alone: a text field types a letter on its typed event, so its key-down would bubble.
+                    val item = (shown ?: lastShown)?.takeIf { event.isPlainKeyDown() && event.key == Key.I } ?: return@onKeyEvent false
+                    toggleInfo?.invoke(item) != null
+                }.focusRequester(keys).focusable()
                     .swipeUpForInfo(
                         aboveSheet.lift,
                         canStart = {
@@ -659,7 +654,7 @@ internal fun GalleryViewer(
         }
         infoPanel?.let { panel ->
             AnimatedVisibility(panelOpen) {
-                (shown ?: lastShown)?.let { Box(Modifier.width(INFO_PANEL_WIDTH)) { panel(it) { focused -> typing.value = focused } } }
+                (shown ?: lastShown)?.let { Box(Modifier.width(INFO_PANEL_WIDTH).onFocusChanged { panelHasFocus.value = it.hasFocus }) { panel(it) } }
             }
         }
     }

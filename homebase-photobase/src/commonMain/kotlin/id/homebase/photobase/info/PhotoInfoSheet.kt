@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -61,7 +60,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.graphics.graphicsLayer
@@ -222,10 +220,9 @@ fun PhotoInfoPanel(
     editable: Boolean,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    onFieldFocused: (Boolean) -> Unit = {},
     comments: PhotoInfoComments? = null,
 ) {
-    PhotoInfo(item, source, albums, backedUp, editable, comments, Modifier.onFocusChanged { onFieldFocused(it.hasFocus) }) { body ->
+    PhotoInfo(item, source, albums, backedUp, editable, comments) { body ->
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxHeight()) {
             Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))) {
                 IconButton(onClick = onClose, modifier = Modifier.align(Alignment.End).padding(4.dp)) {
@@ -245,7 +242,6 @@ private fun PhotoInfo(
     backedUp: Boolean,
     editable: Boolean,
     comments: PhotoInfoComments?,
-    fieldModifier: Modifier = Modifier,
     frame: @Composable (body: @Composable (modifier: Modifier, expand: suspend () -> Unit) -> Unit) -> Unit,
 ) {
     // One per screen: the photo before's reads are dropped when another opens, and all of them when the sheet closes.
@@ -265,7 +261,7 @@ private fun PhotoInfo(
         // Spaced apart so a panel taller than its details keeps the comment field at its foot.
         Column(modifier, verticalArrangement = Arrangement.SpaceBetween) {
             val title = stringResource(MR.string.photobase_info_title)
-            Column(Modifier.weight(1f, fill = false).semantics { paneTitle = title }.verticalScroll(remember(item.fileId) { ScrollState(0) }).padding(bottom = 16.dp)) {
+            Column(Modifier.weight(1f, fill = false).semantics { paneTitle = title }.verticalScroll(rememberSaveable(item.fileId, saver = ScrollState.Saver) { ScrollState(0) }).padding(bottom = 16.dp)) {
                 if (uiState?.saving == true) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp))
                 if (uiState?.saveFailed == true) {
                     Text(
@@ -296,7 +292,7 @@ private fun PhotoInfo(
                 exif?.let { ExifDetailsSection(item.fileId, it, showGpsFix = location != null && !header.placeByHand) }
             }
             // Below the fold of a half-open sheet: pulling it up, or starting an edit, brings it into view.
-            comments?.field?.let { field -> Box(fieldModifier) { field(expand) } }
+            comments?.field?.invoke(expand)
         }
     }
     when (val opened = editing) {
