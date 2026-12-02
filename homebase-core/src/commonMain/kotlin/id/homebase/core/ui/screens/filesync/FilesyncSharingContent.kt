@@ -126,6 +126,8 @@ import id.homebase.resources.filesync_shared_with_me
 import id.homebase.resources.filesync_sync_sharer
 import id.homebase.resources.filesync_sync_sharer_hint
 import id.homebase.resources.filesync_share_grant
+import id.homebase.resources.filesync_share_options_failed
+import id.homebase.resources.filesync_share_options_retry
 import id.homebase.resources.filesync_share_needs_permission
 import id.homebase.resources.filesync_shared_with_failed
 import id.homebase.resources.filesync_shared_with_none
@@ -301,6 +303,13 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
             )
         }
         when {
+            sharing.offerFailed -> {
+                Text(stringResource(MR.string.filesync_share_options_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) {
+                    if (sharing.turningOn) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(MR.string.filesync_share_options_retry))
+                }
+            }
             sharing.offered == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
             sharing.offered.isEmpty() -> {
                 Text(stringResource(MR.string.filesync_share_needs_permission), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)

@@ -3368,6 +3368,8 @@
     <string name="filesync_shared_with_failed">Kunne ikke indlæse, hvem den er delt med.</string>
     <string name="filesync_share_needs_permission">Drive skal have flere tilladelser for at dele filer. Din Homebase beder dig give dem.</string>
     <string name="filesync_share_grant">Giv tilladelse</string>
+    <string name="filesync_share_options_failed">Kunne ikke indlæse delingsmulighederne. Tjek din forbindelse, og prøv igen.</string>
+    <string name="filesync_share_options_retry">Prøv igen</string>
     <string name="filesync_shared_with_none">Ikke delt med nogen.</string>
     <string name="filesync_unshare">Stop deling med %1$s</string>
     <string name="filesync_access_view">Kan se og kommentere</string>

@@ -156,6 +156,7 @@ data class FilesyncSharingState(
     val shareWith: List<FilesyncNode>? = null,
     /** Null until read; empty then needs the owner's permission. */
     val offered: List<FilesyncAccess>? = null,
+    val offerFailed: Boolean = false,
     val sending: Boolean = false,
     /** Who the file the info pane shows is shared with; null until loaded. */
     val sharedWith: FilesyncSharedWith? = null,

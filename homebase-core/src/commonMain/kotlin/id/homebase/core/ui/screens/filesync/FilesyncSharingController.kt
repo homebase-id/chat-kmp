@@ -43,7 +43,11 @@ class FilesyncSharingSetup(
     }
 
     // Building the page's URL starts the desktop callback server: only when the page opens.
-    suspend fun lacksPermission(): Boolean = check() is PermissionCheckResult.Missing
+    suspend fun lacksPermission(): Boolean? = when (check()) {
+        is PermissionCheckResult.Missing -> true
+        PermissionCheckResult.AllGranted -> false
+        PermissionCheckResult.Unknown -> null
+    }
 
     private suspend fun check(): PermissionCheckResult {
         val identity = checkNotNull(identity()) { "signed out" }
@@ -99,8 +103,8 @@ internal class FilesyncSharingController(
         scope.launch {
             if (guarded { setup.restore() } == true) {
                 update { it.copy(on = true) }
-                loadRecipients()
-                loadSharedIn()
+                // A sheet opened while this ran is waiting for its options too.
+                reloadShown()
             }
         }
         loadSharers()
@@ -109,7 +113,7 @@ internal class FilesyncSharingController(
     /** Asks whom to share [nodes]' files with, turning sharing on first when it's off. */
     fun ask(nodes: List<FilesyncNode>) {
         val live = nodes.filter { it.removedMs == null }.takeIf { it.isNotEmpty() } ?: return
-        update { it.copy(shareWith = live, offered = null) }
+        update { it.copy(shareWith = live, offered = null, offerFailed = false) }
         if (state().on) loadOffered()
     }
 
@@ -481,6 +485,7 @@ internal class FilesyncSharingController(
 
     private fun loadOffered() {
         offeredJob?.cancel()
+        update { it.copy(offerFailed = false) }
         offeredJob = scope.launch {
             // Without Filesync's own grant nothing can be offered or widened: offering nothing asks for the owner's page.
             val lacks = guarded { setup.lacksPermission() }
@@ -491,9 +496,8 @@ internal class FilesyncSharingController(
             }
             // Revoked: sharing is off now, and the open sheet asks to turn it on.
             if (!state().on) return@launch
-            if (offered != null) return@launch update { it.copy(offered = offered) }
-            update { it.copy(shareWith = null) }
-            send(FilesyncUiEvent.Error(FilesyncError.SharingFailed))
+            // Failed: the sheet stays, with what was picked in it, and says so.
+            update { if (offered != null) it.copy(offered = offered) else it.copy(offerFailed = true) }
         }
     }
 
