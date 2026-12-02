@@ -79,6 +79,7 @@ actual object FFmpegUtils {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int?,
     ): String {
         // Input read strategy:
         //  - blob: URL (web editor's picked File) → probe + writeFile happen entirely in JS
@@ -109,6 +110,7 @@ actual object FFmpegUtils {
             probedWidthPx = probe?.widthPx ?: 0,
             probedHeightPx = probe?.heightPx ?: 0,
             rotationDegrees = probe?.rotationDegrees ?: 0,
+            sourceVideoBitrateBps = sourceVideoBitrateBps,
             // libx264: the single-thread core has no hardware encoder.
         )
 

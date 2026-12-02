@@ -1,6 +1,8 @@
 package id.homebase.chat.conversationlist
 
 import id.homebase.api.util.isBlobUrl
+import id.homebase.api.util.pickedFileUrl
+import id.homebase.api.util.revokePickedFileUrl
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.WebFile
 
@@ -9,12 +11,9 @@ import io.github.vinceglb.filekit.WebFile
 // into wasm, no base64. Reused for poster, duration, filmstrip and playback (the old code base64'd
 // the whole file separately for each of those, which is what made the editor slow on web).
 actual fun PlatformFile.toPlayableUrl(): String =
-    createObjectUrlFromFile((webFile as WebFile.FileWrapper).file)
+    pickedFileUrl((webFile as WebFile.FileWrapper).file)
 
 actual fun revokePlayableUrl(url: String) {
-    if (url.isBlobUrl()) revokeObjectUrlJs(url)
+    if (url.isBlobUrl()) revokePickedFileUrl(url)
 }
 
-private fun createObjectUrlFromFile(file: JsAny): String = js("URL.createObjectURL(file)")
-
-private fun revokeObjectUrlJs(url: String): Unit = js("{ URL.revokeObjectURL(url); }")

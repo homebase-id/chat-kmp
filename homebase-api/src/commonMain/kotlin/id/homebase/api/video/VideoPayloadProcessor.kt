@@ -160,17 +160,21 @@ class VideoPayloadProcessor(
                 onProgress?.invoke(VideoPayloadProgressPhase(payload.key, VideoProcessingPhase.COMPRESSING, it))
             }
         }
-        // Read by Kotlin, so not a web blob: handle, whose bytes stay in JS.
+        val sourceMoov = readMoovOrNull(fileOperationsProvider, ffmpegInputPath)
+        val sourceBitrate = sourceMoov?.let { sourceBitrateBps(it, fileOperationsProvider.getFileSize(ffmpegInputPath)) }
+        // A remux reads the samples through Kotlin, so not from a web blob: handle, whose bytes stay in JS.
         val mayGoAsIs = payload.stripMetadata && trimStartMs == null && trimEndMs == null && ffmpegInputPath == payload.filePath
         val (compressedPath, compressElapsed) =
             measureTimedValue {
-                (if (mayGoAsIs) remuxIfAlreadyMet(payload.filePath, videoQuality, compressProgress) else null) ?: compressor.compress(
+                (if (mayGoAsIs && sourceMoov != null) remuxIfAlreadyMet(payload.filePath, sourceMoov, sourceBitrate, videoQuality, compressProgress) else null) ?: compressor.compress(
                     inputPath = ffmpegInputPath,
                     trimStartMs = trimStartMs,
                     trimEndMs = trimEndMs,
                     quality = videoQuality,
                     keepMetadata = !payload.stripMetadata,
                     onProgress = compressProgress,
+                    // A trim's own bitrate isn't the whole video's: a busy minute of a still recording needs more.
+                    sourceVideoBitrateBps = sourceBitrate.takeIf { trimStartMs == null || trimEndMs == null },
                 )
             }
 
@@ -204,18 +208,13 @@ class VideoPayloadProcessor(
         }
     }
 
-    /**
-     * A remuxed copy of [path] when it already meets [quality] (THUMBNAILS.md, "Video"), else null: transcode it. The
-     * moov is checked before the probe, which on some platforms reads the whole file.
-     */
+    /** A remuxed copy of [path] when it already meets [quality] (THUMBNAILS.md, "Video"), else null: transcode it. */
     @OptIn(ExperimentalUuidApi::class)
-    private suspend fun remuxIfAlreadyMet(path: String, quality: VideoQuality, onProgress: VideoProgressListener): String? {
+    private suspend fun remuxIfAlreadyMet(path: String, moov: ByteArray, bitrate: Int?, quality: VideoQuality, onProgress: VideoProgressListener): String? {
         var output: String? = null
         return try {
-            val movie = readMoov(fileOperationsProvider, path)?.let(Mp4Movie::parse) ?: return null
-            if (!meetsWithoutTranscode(movie, quality)) return null
-            val info = probe.probeVideo(path) ?: return null
-            if (!mightMeetWithoutTranscode(info, quality)) return null
+            val movie = Mp4Movie.parse(moov) ?: return null
+            if (!meetsWithoutTranscode(movie, bitrate, quality)) return null
             output = "${fileOperationsProvider.scratchDir(AppCacheDirs.MEDIA_WORK)}/remuxed_${Uuid.random()}.mp4"
             Mp4Remux.remux(fileOperationsProvider, path, movie, output, onProgress)
             Logger.i(tag = "VideoProcessing") { "already meets $quality: remuxed, not transcoded" }
@@ -376,7 +375,7 @@ class VideoPayloadProcessor(
                 widthPx = outProbe?.widthPx ?: 0,
                 heightPx = outProbe?.heightPx ?: 0,
                 bitDepth = outProbe?.bitDepth ?: 0,
-                isHdr = outProbe?.isHdr ?: false,
+                isHdr = readMoovOrNull(fileOperationsProvider, compressedPath)?.let(Mp4Movie::videoTaggedHdr) ?: false,
                 videoBitrateBps = videoBitrateBps,
             )
 

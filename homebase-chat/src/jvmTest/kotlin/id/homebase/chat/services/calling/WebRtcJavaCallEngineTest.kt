@@ -1,5 +1,6 @@
 package id.homebase.chat.services.calling
 
+import dev.onvoid.webrtc.media.video.CustomVideoSource
 import id.homebase.api.client.calling.CallIceServer
 import dev.onvoid.webrtc.RTCBundlePolicy
 import dev.onvoid.webrtc.RTCRtcpMuxPolicy
@@ -204,6 +205,13 @@ class WebRtcJavaCallEngineTest {
     fun aSuppliedAudioModuleWithoutVideoNeverAsksTheHostForDevices() = nativeTest {
         val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), renderVideo = false)
         assertEquals(emptyList(), engine.mediaDevices.devices.value)
+        assertFalse(engine.listenerRegistered.get())
+        engine.closeBlocking()
+    }
+
+    @Test
+    fun aSuppliedCameraAndAudioModuleRegisterNoHotPlugListener() = nativeTest {
+        val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), cameraSource = { CustomVideoSource() })
         assertFalse(engine.listenerRegistered.get())
         engine.closeBlocking()
     }

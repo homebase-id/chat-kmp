@@ -1014,7 +1014,7 @@ private fun fakeMp4(size: Int) = ByteArray(size) { (it * 13).toByte() }.also {
 
 /** A transcode that copies its input, so the encryption step runs with no ffmpeg. */
 private object CopyingCompressor : VideoCompressor {
-    override suspend fun compress(inputPath: String, onProgress: VideoProgressListener?, trimStartMs: Long?, trimEndMs: Long?, quality: VideoQuality, keepMetadata: Boolean): String =
+    override suspend fun compress(inputPath: String, onProgress: VideoProgressListener?, trimStartMs: Long?, trimEndMs: Long?, quality: VideoQuality, keepMetadata: Boolean, sourceVideoBitrateBps: Int?): String =
         File.createTempFile("copy", ".mp4").also { File(inputPath).copyTo(it, overwrite = true) }.path
 
     override suspend fun segmentAndEncrypt(inputPath: String, keyHeader: KeyHeader?, onProgress: VideoProgressListener?): SegmentedVideo? = null
