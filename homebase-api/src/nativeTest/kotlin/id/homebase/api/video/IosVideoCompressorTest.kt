@@ -107,6 +107,21 @@ class IosVideoCompressorTest {
     }
 
     @Test
+    fun anAnamorphicVideoComesOutAtItsDisplayAspectWithEvenDimensions() = runBlocking<Unit> {
+        withAnamorphicVideo { source ->
+            val out = IosVideoCompressor.compress(source, null, null, null, VideoQuality.STANDARD, false)
+            try {
+                val info = assertNotNull(IosVideoProber.probeVideo(out))
+                assertEquals(0, info.widthPx % 2)
+                assertEquals(0, info.heightPx % 2)
+                assertEquals(16.0 / 9, info.widthPx.toDouble() / info.heightPx, 0.02, "${info.widthPx}x${info.heightPx}")
+            } finally {
+                fileOps.deleteTempFile(out)
+            }
+        }
+    }
+
+    @Test
     fun aPortraitVideoComesOutUprightWithItsPictureAndSegments() = runBlocking<Unit> {
         compressed("portrait_1080p.mp4") { out ->
             val info = assertNotNull(IosVideoProber.probeVideo(out))

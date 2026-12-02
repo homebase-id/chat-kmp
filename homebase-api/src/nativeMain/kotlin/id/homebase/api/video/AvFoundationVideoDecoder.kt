@@ -4,7 +4,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.foundation.toByteArray
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.channels.awaitClose
@@ -14,11 +13,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import platform.AVFoundation.AVAsset
 import platform.AVFoundation.AVAssetImageGenerator
-import platform.AVFoundation.AVAssetTrack
-import platform.AVFoundation.AVMediaTypeVideo
 import platform.AVFoundation.AVURLAsset
-import platform.AVFoundation.naturalSize
-import platform.AVFoundation.tracksWithMediaType
 import platform.AVFoundation.valueWithCMTime
 import platform.CoreGraphics.CGSizeMake
 import platform.CoreMedia.CMTime
@@ -102,11 +97,9 @@ internal class AvFoundationVideoDecoder : VideoDecoder {
         }
     }
 
-    // naturalSize is before the track's rotation, which doesn't change either edge's length.
     private fun fullPosterLongEdge(asset: AVAsset): Int {
-        val track = asset.tracksWithMediaType(AVMediaTypeVideo).firstOrNull() as? AVAssetTrack
-            ?: return VideoThumbnailQuality.FULL_POSTER_LONG_EDGE_PX
-        return track.naturalSize.useContents { VideoThumbnailQuality.fullPosterLongEdge(width.toInt(), height.toInt()) }
+        val (width, height) = asset.firstVideoTrack()?.uprightSize() ?: return VideoThumbnailQuality.FULL_POSTER_LONG_EDGE_PX
+        return VideoThumbnailQuality.fullPosterLongEdge(width, height)
     }
 
     companion object {
