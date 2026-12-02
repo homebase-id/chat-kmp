@@ -459,8 +459,6 @@ internal fun GalleryViewer(
     }
     val shown = layout.photoAt(pagerState.settledPage, loaded)
     val aboveSheet = remember(infoEdge) { PhotoAboveSheet(infoEdge) }
-    // An iOS HDR overlay or Live clip is a native view, which can't follow the photo up above the sheet.
-    val fullScreen by remember { derivedStateOf { aboveSheet.lift.value == 0f && !infoShown() } }
     val settle = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val scope = rememberCoroutineScope()
     val barInsets = TopAppBarDefaults.windowInsets
@@ -498,7 +496,7 @@ internal fun GalleryViewer(
         when (val viewer = remember(item) { item.toViewer() }) {
             is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                 // On the page, not the pager: the pager carries the shared bounds the open animation flies from.
-                mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect(), barsHeight) },
+                mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) },
                 data = viewer,
                 onDelete = onMoveToBin,
                 extraActions = { FavoriteAction(item, photoActions, onAction) },
@@ -508,7 +506,7 @@ internal fun GalleryViewer(
                 animatedVisibilityScope = null,
                 showUIState = showUI,
                 // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
-                isFocused = settled && !animatedVisibilityScope.transition.isRunning && fullScreen,
+                isFocused = settled && !animatedVisibilityScope.transition.isRunning,
                 motionReplay = if (settled) motionReplay else 0,
                 onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
             )

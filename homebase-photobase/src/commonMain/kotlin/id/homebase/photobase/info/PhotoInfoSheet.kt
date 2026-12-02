@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -191,8 +192,9 @@ fun PhotoInfoSheet(
     // Half open, the sheet's foot and the keyboard inset it pads in both hang off screen, under the comment field.
     // Kept as opened: a change rebuilds the sheet's state, which hides it and slides it up again.
     val expandFully = remember { comments != null }
-    // No scrim: the photo stays in view above the sheet.
-    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, expandFully = expandFully, scrimColor = Color.Transparent, edge = edge) {
+    // No scrim over a photo, which stays in view above the sheet; a video stays full screen under it.
+    val scrimColor = if (item.payload.isVideo()) BottomSheetDefaults.ScrimColor else Color.Transparent
+    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, expandFully = expandFully, scrimColor = scrimColor, edge = edge) {
         Column {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Text(
