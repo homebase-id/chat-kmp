@@ -156,7 +156,7 @@ class UploadSendWindowTest {
     }
 
     @Test
-    fun aSendWaitingOnAnEarlierRowLetsGoOnceTheDrainIsIdle() = runBlocking {
+    fun aSendQueuedBehindAnEarlierRowLetsGoOnceQueued() = runBlocking {
         val earlier = Uuid.random()
         val attempted = mutableListOf<Uuid>()
         val failsTheEarlier = object : OutboxUploader {

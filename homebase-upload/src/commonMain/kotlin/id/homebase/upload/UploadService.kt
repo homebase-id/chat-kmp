@@ -53,7 +53,8 @@ class UploadService(
     /**
      * Encrypt (or stage) + enqueue [spec] and (best-effort) seed the cache and write the optimistic row: [prepare]
      * then [queue]. Returns a typed [UploadOutcome]; never throws for an expected failure (a missing source
-     * yields [UploadOutcome.SourceMissing], a failed enqueue yields [UploadOutcome.Failed]).
+     * yields [UploadOutcome.SourceMissing], a failed enqueue yields [UploadOutcome.Failed]). A send holds one background
+     * window from prepare to the end of its upload attempt when its row uploads now.
      */
     suspend fun upload(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
         // Bulk work isn't anyone's send, and an unkicked row has no upload coming: the outbox's own window covers their drain.
@@ -90,8 +91,11 @@ class UploadService(
                     // A row that doesn't upload now (offline, behind an earlier row, or replacing one whose attempt's
                     // events it can't tell from its own) gets only the plain window of the drain that later sends it.
                     queue(prepared).also {
-                        handedOver = it is UploadOutcome.Enqueued && !spec.replace && outboxSync.isCurrentlyOnline() &&
-                            outboxSync.isDueNow(spec.driveId, spec.uniqueId)
+                        // The kick already ran: a cancelled caller must not take the upload's window with it.
+                        handedOver = withContext(NonCancellable) {
+                            it is UploadOutcome.Enqueued && !spec.replace && outboxSync.isCurrentlyOnline() &&
+                                outboxSync.isDueNow(spec.driveId, spec.uniqueId)
+                        }
                     }
                 }
             }
