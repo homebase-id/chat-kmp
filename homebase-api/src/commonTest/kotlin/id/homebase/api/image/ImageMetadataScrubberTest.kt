@@ -300,6 +300,12 @@ class ImageMetadataScrubberTest {
                 byteArrayOf(0x69, 0x87.toByte(), 0x04, 0x00, 0x01, 0x00, 0x00, 0x00) + u32(26) + ByteArray(4)
             val c = ifd0 + byteArrayOf(1, 0) + mn + ByteArray(8)
             assertNull(ImageMetadataScrubber.appleHeadroomTags(c))
+            // MakerNote at 44 whose tag 33 SRATIONAL points at h - 3, so the old at + 8 wrapped
+            val mnAt44 = byteArrayOf(0x7C, 0x92.toByte(), 0x07, 0x00, 0x01, 0x00, 0x00, 0x00) + u32(44)
+            val tag33 = byteArrayOf(0x21, 0x00, 0x0A, 0x00, 0x01, 0x00, 0x00, 0x00) + u32(h - 3 - 44)
+            val d = ifd0 + byteArrayOf(1, 0) + mnAt44 + ByteArray(4) +
+                "Apple iOS\u0000".encodeToByteArray() + byteArrayOf(0, 1, 0x49, 0x49) + byteArrayOf(1, 0) + tag33 + ByteArray(8)
+            assertNull(ImageMetadataScrubber.appleHeadroomTags(d))
         }
     }
 
