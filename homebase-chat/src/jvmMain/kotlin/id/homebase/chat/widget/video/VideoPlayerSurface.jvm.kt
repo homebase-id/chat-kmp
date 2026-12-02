@@ -113,6 +113,7 @@ actual fun VideoPlayerSurface(
     // flag is accepted to satisfy the expect signature but not wired here.
     @Suppress("UNUSED_PARAMETER") paused: Boolean,
     onError: (String) -> Unit,
+    playback: VideoPlayback?,
 ) {
     // ponytail: no keep-screen-awake on Desktop. There is no portable JDK API to
     // inhibit display sleep — it needs per-OS native calls (Windows
@@ -222,8 +223,9 @@ actual fun VideoPlayerSurface(
     Box(modifier) {
         when (val s = state) {
             VpsState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            is VpsState.Error -> Text(text = s.message, modifier = Modifier.align(Alignment.Center))
+            is VpsState.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
             is VpsState.Playing -> DesktopVideoPlayer(
+                playback = playback,
                 videoPath = s.videoPath,
                 aspectRatio = s.aspectRatio,
                 modifier = Modifier.fillMaxSize(),
@@ -313,6 +315,7 @@ internal fun VlcjPlayer(
     muted: Boolean = false,
     onEnded: () -> Unit = {},
     replayToken: Int = 0,
+    playback: VideoPlayback? = null,
 ) {
     val vlcFound by produceState<Boolean?>(null) {
         value = withContext(Dispatchers.IO) { vlcNativesAvailable }
@@ -340,6 +343,8 @@ internal fun VlcjPlayer(
     val pendingFrame = remember(videoPath) { AtomicReference<ImageBitmap?>(null) }
     var currentFrame by remember(videoPath) { mutableStateOf<ImageBitmap?>(null) }
     var isPlaying by remember(videoPath) { mutableStateOf(true) }
+    // VLC's status lags play()/setPause(), so the viewer is told the driver's intent.
+    var playbackWanted by remember(videoPath) { mutableStateOf(true) }
     var position by remember(videoPath) { mutableFloatStateOf(0f) }
     var duration by remember(videoPath) { mutableFloatStateOf(0f) }
     var isSeeking by remember { mutableStateOf(false) }
@@ -384,6 +389,7 @@ internal fun VlcjPlayer(
                     mediaPlayer.controls().setTime(0)
                     position = 0f
                     isPlaying = false
+                    playbackWanted = false
                     // End-of-clip: let the host raise its "Watch again"
                     // affordance instead of looping.
                     onEnded()
@@ -392,6 +398,7 @@ internal fun VlcjPlayer(
                 isPlaying = mediaPlayer.status().isPlaying
             }
             onPositionMs?.invoke(atomicPositionMs.get())
+            playback?.publish(position.toLong(), duration.toLong(), playbackWanted, isBuffering = false)
             delay(33)
         }
     }
@@ -420,6 +427,32 @@ internal fun VlcjPlayer(
             mediaPlayer.controls().setTime(0)
             mediaPlayer.controls().play()
             isPlaying = true
+            playbackWanted = true
+        }
+    }
+
+    if (playback != null) {
+        DisposableEffect(playback, mediaPlayer) {
+            val driver = object : VideoPlaybackDriver {
+                override fun play() {
+                    mediaPlayer.controls().play()
+                    isPlaying = true
+                    playbackWanted = true
+                }
+
+                override fun pause() {
+                    mediaPlayer.controls().setPause(true)
+                    isPlaying = false
+                    playbackWanted = false
+                }
+
+                override fun seekTo(positionMs: Long) {
+                    position = positionMs.toFloat()
+                    mediaPlayer.controls().setTime(positionMs)
+                }
+            }
+            playback.attach(driver)
+            onDispose { playback.detach(driver) }
         }
     }
 
@@ -531,7 +564,7 @@ internal fun VlcjPlayer(
             CircularProgressIndicator()
         }
 
-        if (showControls) TransportBar(
+        if (showControls && playback == null) TransportBar(
             isPlaying = isPlaying,
             position = position,
             duration = duration,
@@ -662,6 +695,6 @@ private fun formatMs(ms: Long): String {
     return "%d:%02d".format(minutes, seconds)
 }
 
-actual val nativeVideoControlsOwnTopCorners: Boolean = false
+actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Android
 
 actual val playsMotionClips: Boolean = false

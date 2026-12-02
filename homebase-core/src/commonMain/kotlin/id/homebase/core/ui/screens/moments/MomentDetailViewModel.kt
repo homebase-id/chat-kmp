@@ -436,6 +436,8 @@ class MomentDetailViewModel(
                             payload = payload,
                             localFilePath = null,
                             uploadMessageId = null,
+                            userDate = Instant.fromEpochMilliseconds(moment.userDateMs),
+                            caption = moment.description,
                         )
                     }
 

@@ -74,7 +74,8 @@ class FullScreenVideoPlayerTest {
         setContent {
             KoinIsolatedContext(koin) {
                 HomebaseTheme(darkTheme = false) {
-                    FullScreenVideoPlayer(data = data("v1"), onDismiss = {})
+                    // Web's path: the browser's <video> has no app controls, so a tap shows the poster.
+                    FullScreenVideoPlayer(data = data("v1"), onDismiss = {}, style = null)
                 }
             }
         }

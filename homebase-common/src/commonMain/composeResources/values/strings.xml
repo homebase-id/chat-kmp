@@ -1668,6 +1668,10 @@
     <!-- Accessibility: content descriptions -->
     <string name="cd_play_video">Play video</string>
     <string name="cd_pause_video">Pause video</string>
+    <string name="cd_toggle_video_controls">Show or hide video controls</string>
+    <string name="cd_video_skip_back">Back %1$d seconds</string>
+    <string name="cd_video_skip_forward">Forward %1$d seconds</string>
+    <string name="cd_video_position">Playback position</string>
     <string name="cd_file_attachment">File attachment</string>
     <string name="cd_image_attachment">Image attachment</string>
     <string name="cd_video_thumbnail">Video thumbnail</string>

@@ -67,6 +67,8 @@ actual fun VideoPlayerSurface(
     // signature but not wired here.
     @Suppress("UNUSED_PARAMETER") paused: Boolean,
     onError: (String) -> Unit,
+    // The browser's <video> keeps its own controls on web (see VideoPlayback).
+    @Suppress("UNUSED_PARAMETER") playback: VideoPlayback?,
 ) {
     val payloadReader = koinInject<PayloadReader>()
     val density = LocalDensity.current.density
@@ -192,15 +194,11 @@ actual fun VideoPlayerSurface(
                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
             )
 
-            is WebVps.Error -> Text(
-                text = s.message,
-                color = Color.White,
-                modifier = Modifier.align(Alignment.Center).padding(24.dp),
-            )
+            is WebVps.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
         }
     }
 }
 
-actual val nativeVideoControlsOwnTopCorners: Boolean = false
+actual val platformVideoControlsStyle: VideoControlsStyle? = null
 
 actual val playsMotionClips: Boolean = false
