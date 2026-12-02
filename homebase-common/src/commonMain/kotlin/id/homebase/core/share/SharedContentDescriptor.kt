@@ -17,6 +17,7 @@ data class SharedContentDescriptor(
     val mimeTypes: List<String> = emptyList(),
     val targetConversationId: String = "",
     val targetConversationIds: List<String> = emptyList(),
+    val destination: ShareDestination = ShareDestination.Chat,
 )
 
 /** Every conversation to send to, in picked order; reads iOS's single-id descriptors too. */
@@ -66,4 +67,15 @@ enum class SharedContentType {
     VIDEO,
     FILE,
     MIXED,
+}
+
+/** Which app a share lands in; files written by older apps carry none and mean [Chat]. */
+@Serializable
+enum class ShareDestination {
+    Chat,
+    Filesync,
+    Vault,
+    Moments,
+    Feed,
+    WebDrop,
 }

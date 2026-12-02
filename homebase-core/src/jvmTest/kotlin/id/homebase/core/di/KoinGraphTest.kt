@@ -46,6 +46,7 @@ class KoinGraphTest {
                 definition<id.homebase.photobase.gallery.PhotoAlbums>(kotlinx.coroutines.flow.Flow::class, kotlin.Function0::class),
                 definition<id.homebase.photobase.PhotobaseRecord>(kotlin.Function3::class, kotlin.Function2::class),
                 definition<id.homebase.core.notifications.NotificationService>(kotlinx.coroutines.flow.StateFlow::class, kotlinx.coroutines.flow.Flow::class),
+                definition<id.homebase.core.share.ShareRouter>(id.homebase.core.notifications.AppNavigator::class),
                 definition<id.homebase.core.share.IncomingLinks>(id.homebase.core.notifications.AppNavigator::class),
                 definition<id.homebase.core.upgrade.PendingUpgradeManager>(kotlin.Function1::class),
                 definition<id.homebase.photobase.backup.PhotoBackupController>(id.homebase.photobase.backup.PhotoBackupRun::class, id.homebase.photobase.backup.BackupSettingsStore::class, id.homebase.photobase.backup.BackupPushSchedule::class, id.homebase.photobase.PhotobaseConfigFile::class, id.homebase.photobase.backup.BackupOutboxResults::class, id.homebase.photobase.backup.BackupTriggers::class),

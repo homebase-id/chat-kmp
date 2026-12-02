@@ -39,6 +39,9 @@ class IncomingLinksTest {
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
         }
+        override fun navigateToSharePicker() {
+            events.trySend(NotificationNavigationEvent.OpenSharePicker)
+        }
     }
 
     private val navigator = ChannelNavigator()
@@ -47,7 +50,8 @@ class IncomingLinksTest {
     private val eventBus = EventBus()
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
-    private val links = IncomingLinks(navigator, processor, eventBus, session, CoroutineScope(Dispatchers.Unconfined))
+    private val router = ShareRouter(navigator, processor, session, CoroutineScope(Dispatchers.Unconfined))
+    private val links = IncomingLinks(navigator, router, eventBus)
 
     private val a = "11111111-1111-1111-1111-111111111111"
     private val b = "22222222-2222-2222-2222-222222222222"
@@ -181,5 +185,18 @@ class IncomingLinksTest {
         assertFalse(links.handle("homebase-share://send?conversationIds=,"))
         assertFalse(links.handle("https://example.com"))
         assertNull(IncomingLinks.parse("homebase-fchat://auth-callback?code=1"))
+    }
+
+    @Test
+    fun destinationLinksParseToTheirDestination() {
+        assertEquals(IncomingLink.ShareTo(ShareDestination.Moments), IncomingLinks.parse("homebase-share://moment"))
+        assertEquals(IncomingLink.ShareTo(ShareDestination.Moments), IncomingLinks.parse("homebase-share://moments"))
+        assertEquals(IncomingLink.ShareTo(ShareDestination.Filesync), IncomingLinks.parse("homebase-share-dev://filesync"))
+        assertEquals(IncomingLink.ShareTo(ShareDestination.Vault), IncomingLinks.parse("homebase-share://vault"))
+        assertEquals(IncomingLink.ShareTo(ShareDestination.Feed), IncomingLinks.parse("homebase-share://feed"))
+        assertEquals(IncomingLink.ShareTo(ShareDestination.WebDrop), IncomingLinks.parse("homebase-share://webdrop"))
+        assertEquals(IncomingLink.ShareTo(ShareDestination.Chat), IncomingLinks.parse("homebase-share://chat"))
+        assertEquals(IncomingLink.ShareTo(null), IncomingLinks.parse("homebase-share://picker"))
+        assertNull(IncomingLinks.parse("homebase-share://nonsense"))
     }
 }
