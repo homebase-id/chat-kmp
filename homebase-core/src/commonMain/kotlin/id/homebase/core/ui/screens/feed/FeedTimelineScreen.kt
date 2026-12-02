@@ -136,6 +136,7 @@ fun FeedTimelineScreen(
     var preparedUrl by remember { mutableStateOf<Any?>(null) }
     // Pure view state, so it lives here rather than in the VM; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
+    var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
     // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps the list out of the composition, so a
     // state remembered inside it would come back scrolled to the top.
     val listState = rememberLazyListState()
@@ -210,7 +211,7 @@ fun FeedTimelineScreen(
         }
     }
 
-    FeedMediaFullScreenHost(overlay = overlay, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
+    FeedMediaFullScreenHost(overlay = overlay, filePost = overlayPost, snackbarHostState = snackbarHostState, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
@@ -310,7 +311,7 @@ fun FeedTimelineScreen(
                             commentsAtThread = atThread
                         },
                         onOpenMedia = { post, index, title ->
-                            feedMediaOverlay(post, index, title)?.let { overlay = it }
+                            feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post }
                         },
                         onShowReactors = viewModel::showReactors,
                         onToggleReaction = viewModel::onToggleReaction,
@@ -350,7 +351,7 @@ fun FeedTimelineScreen(
                     snackbarHostState = commentsSnackbar,
                     onDismiss = { commentsPostId = null },
                     onAuthorClick = onAuthorClick,
-                    onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it } },
+                    onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post } },
                     onOpenArticle = {
                         commentsPostId = null
                         viewModel.onPostClick(pid)
