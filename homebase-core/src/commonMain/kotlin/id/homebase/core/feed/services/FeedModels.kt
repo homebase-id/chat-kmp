@@ -62,7 +62,7 @@ val FeedPostItem.permalink: String? get() = authorOdinId?.let { "https://${it.do
 
 // An encrypted post's link opens for nobody else.
 fun FeedPostItem.shareAction(share: (String) -> Unit): (() -> Unit)? =
-    permalink?.takeUnless { isEncrypted }?.let { link -> { share(link) } }
+    permalink?.takeUnless { isEncrypted || slug.isBlank() }?.let { link -> { share(link) } }
 
 fun FeedPostItem.isAuthoredBy(self: OdinId?): Boolean = self != null && authorOdinId == self
 
