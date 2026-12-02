@@ -694,8 +694,6 @@
 		FC00000000000000000000A1 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				APP_GROUP_IDENTIFIER = group.id.homebase.feed.dev;
-				CODE_SIGN_ENTITLEMENTS = FilesyncExtension/FilesyncExtensionDebug.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -727,8 +725,6 @@
 		FC00000000000000000000A2 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				APP_GROUP_IDENTIFIER = group.id.homebase.feed;
-				CODE_SIGN_ENTITLEMENTS = FilesyncExtension/FilesyncExtension.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -762,7 +758,6 @@
 			baseConfigurationReferenceAnchor = 77B4216A23B10141C86A920D /* Configuration */;
 			baseConfigurationReferenceRelativePath = Dev.xcconfig;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = FilesyncExtension/FilesyncExtensionDev.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
