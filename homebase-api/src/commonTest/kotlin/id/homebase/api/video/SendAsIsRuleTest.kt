@@ -38,16 +38,28 @@ class SendAsIsRuleTest {
         assertFalse(mightMeetWithoutTranscode(VideoTrackInfo("h264", 1920, 1080, 8, isHdr = false), VideoQuality.STANDARD))
     }
 
-    @Test
-    fun aBitrateOverWhatTheEncoderWouldAskForIsTranscoded() {
-        // A 320x180 transcode asks for 156 kbps at Standard and 139 kbps at HD.
-        val movie = movie()
-        val bitrate = movie.samples.filter { it.track is Mp4Track.Avc }.sumOf { it.size.toLong() } * 8 / ((movie.end90k - movie.start90k) / 90_000.0)
-        val over = (200_000 / bitrate).toInt() + 1
-        val heavy = movie.with(samples = movie.samples.map {
-            if (it.track is Mp4Track.Avc) Mp4Sample(it.track, it.offset, it.size * over, it.dts90k, it.pts90k, it.isKey) else it
+    private fun Mp4Movie.atVideoBitrate(bps: Int): Mp4Movie {
+        val seconds = (end90k - start90k) / 90_000.0
+        val videoBytes = samples.filter { it.track is Mp4Track.Avc }.sumOf { it.size.toLong() }
+        val scale = bps * seconds / 8 / videoBytes
+        return with(samples = samples.map {
+            if (it.track is Mp4Track.Avc) Mp4Sample(it.track, it.offset, (it.size * scale).toInt(), it.dts90k, it.pts90k, it.isKey) else it
         })
-        for (quality in listOf(VideoQuality.STANDARD, VideoQuality.HIGH)) assertFalse(meetsWithoutTranscode(heavy, quality), "$quality")
+    }
+
+    // A small frame isn't held to an area-scaled share: under the setting's own bitrate is small enough.
+    @Test
+    fun aSmallFrameUnderTheSettingsBitrateIsSentAsItIs() {
+        for (quality in listOf(VideoQuality.STANDARD, VideoQuality.HIGH)) {
+            assertTrue(meetsWithoutTranscode(movie().atVideoBitrate(700_000), quality), "$quality")
+        }
+    }
+
+    @Test
+    fun aBitrateOverTheSettingsIsTranscoded() {
+        assertFalse(meetsWithoutTranscode(movie().atVideoBitrate(2_600_000), VideoQuality.STANDARD))
+        assertTrue(meetsWithoutTranscode(movie().atVideoBitrate(2_600_000), VideoQuality.HIGH))
+        assertFalse(meetsWithoutTranscode(movie().atVideoBitrate(5_100_000), VideoQuality.HIGH))
     }
 
     @Test
