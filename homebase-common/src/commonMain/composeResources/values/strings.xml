@@ -3604,6 +3604,10 @@
     <string name="photobase_info_accuracy">Within %1$s m</string>
     <string name="photobase_info_location_details">Location details</string>
     <string name="photobase_info_lens">Lens</string>
+    <string name="photobase_info_lens_make">Lens maker</string>
+    <string name="photobase_info_more_details">More details</string>
+    <string name="photobase_info_show_details">Show more details</string>
+    <string name="photobase_info_hide_details">Hide more details</string>
     <string name="photobase_info_exposure">Exposure</string>
     <string name="photobase_info_exposure_bias">%1$s EV</string>
     <string name="photobase_info_exposure_bias_plus">+%1$s EV</string>

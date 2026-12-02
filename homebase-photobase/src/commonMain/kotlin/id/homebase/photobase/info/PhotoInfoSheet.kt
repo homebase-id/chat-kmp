@@ -1,5 +1,7 @@
 package id.homebase.photobase.info
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,14 +20,17 @@ import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Camera
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Exposure
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,11 +47,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -112,6 +120,10 @@ import id.homebase.resources.photobase_info_focal_length
 import id.homebase.resources.photobase_info_iso
 import id.homebase.resources.photobase_info_joined
 import id.homebase.resources.photobase_info_lens
+import id.homebase.resources.photobase_info_lens_make
+import id.homebase.resources.photobase_info_more_details
+import id.homebase.resources.photobase_info_show_details
+import id.homebase.resources.photobase_info_hide_details
 import id.homebase.resources.photobase_info_list
 import id.homebase.resources.photobase_info_live
 import id.homebase.resources.photobase_info_live_body
@@ -158,6 +170,7 @@ import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 /**
  * What's known of [item]: when, where (with its map), the file, the camera, how it was edited, and its [albums]. A
@@ -217,14 +230,11 @@ fun PhotoInfoSheet(
                 } else if (canEdit) {
                     InfoRow(Icons.Outlined.AddLocationAlt, stringResource(MR.string.photobase_info_add_location), null, Modifier.clickable { editing = Editing.Place })
                 }
-                location?.let { LocationDetailsRow(it, exif.takeUnless { header.placeByHand }) }
+                location?.altitude?.let { AltitudeRow(it) }
                 FileRow(item)
                 if (item.motion != null) LiveRow()
                 CameraSection(uiState?.camera ?: InfoPart.Loading)
-                exif?.let {
-                    EditedRow(it)
-                    AboutRows(it)
-                }
+                exif?.let { ExifDetailsSection(item.fileId, it, gps = it.takeUnless { location == null || header.placeByHand }) }
                 if (albums.isNotEmpty()) InfoRow(Icons.Outlined.PhotoAlbum, stringResource(MR.string.photobase_info_albums), joined(albums, MR.string.photobase_info_list))
                 if (item.archived) InfoRow(Icons.Outlined.Archive, stringResource(MR.string.photobase_info_archived), stringResource(MR.string.photobase_info_archived_body))
                 if (backedUp) BackedUpRow(item)
@@ -316,18 +326,10 @@ private fun WhereSection(at: MediaLocation, place: InfoPart<LocationPreview>, so
 }
 
 @Composable
-private fun LocationDetailsRow(location: MediaLocation, exif: ImageMetadata?) {
-    val details = buildList {
-        location.altitude?.let {
-            val meters = formatDecimal(abs(it), 0)
-            add(stringResource(if (it < 0) MR.string.photobase_info_altitude_below else MR.string.photobase_info_altitude_above, meters))
-        }
-        exif?.imageDirectionDegrees?.let { add(stringResource(MR.string.photobase_info_facing, (it.roundToInt() % 360).toString())) }
-        exif?.horizontalErrorMeters?.let { add(stringResource(MR.string.photobase_info_accuracy, formatDecimal(it, 0))) }
-        exif?.speedKmh?.let { add(stringResource(MR.string.photobase_info_speed, formatDecimal(it, 0))) }
-        exif?.gpsTime?.let { add(stringResource(MR.string.photobase_info_gps_time, stringResource(MR.string.photobase_info_date_time, formatMediumDate(it), formatTime(it)))) }
-    }
-    if (details.isNotEmpty()) InfoRow(Icons.Outlined.Explore, stringResource(MR.string.photobase_info_location_details), details)
+private fun AltitudeRow(altitude: Double) {
+    val meters = formatDecimal(abs(altitude), 0)
+    val text = stringResource(if (altitude < 0) MR.string.photobase_info_altitude_below else MR.string.photobase_info_altitude_above, meters)
+    InfoRow(Icons.Outlined.Explore, stringResource(MR.string.photobase_info_location_details), text)
 }
 
 @Composable
@@ -364,6 +366,7 @@ private fun LiveRow() {
     )
 }
 
+// Only what the photo's header also holds: the rest of the EXIF waits in ExifDetailsSection.
 @Composable
 private fun CameraSection(camera: InfoPart<ImageMetadata>) {
     when (camera) {
@@ -371,61 +374,109 @@ private fun CameraSection(camera: InfoPart<ImageMetadata>) {
         InfoPart.Failed -> InfoRow(Icons.Outlined.PhotoCamera, stringResource(MR.string.photobase_info_camera_failed), null)
         is InfoPart.Read -> {
             val exif = camera.value ?: return
-            val settings = buildList {
-                exif.fNumber?.let { add(stringResource(MR.string.photobase_info_aperture, formatDecimal(it, 1))) }
-                exif.exposureTimeSeconds?.let { add(stringResource(MR.string.photobase_info_shutter, shutter(it))) }
-                exif.focalLengthMm?.let { add(stringResource(MR.string.photobase_info_focal_length, formatDecimal(it, 1))) }
-                exif.focalLength35mm?.let { add(stringResource(MR.string.photobase_info_focal_35mm, it)) }
-                exif.digitalZoomRatio?.takeIf { it > 1.0 }?.let { add(stringResource(MR.string.photobase_info_zoom, formatDecimal(it, 1))) }
-                exif.iso?.let { add(stringResource(MR.string.photobase_info_iso, it)) }
-            }
-            InfoRow(Icons.Outlined.PhotoCamera, cameraName(exif.cameraMake, exif.cameraModel), settings)
-            cameraName(exif.lensMake, exif.lensModel)?.let { InfoRow(Icons.Outlined.Camera, it, stringResource(MR.string.photobase_info_lens)) }
-            val exposure = buildList {
-                exif.exposureBiasEv?.let { exposureBias(it) }?.let { (value, above) ->
-                    add(stringResource(if (above) MR.string.photobase_info_exposure_bias_plus else MR.string.photobase_info_exposure_bias, value))
-                }
-                exif.exposureProgram?.let { programName(it) }?.let { add(stringResource(it)) }
-                exif.meteringMode?.let { meteringName(it) }?.let { add(stringResource(it)) }
-                exif.flash?.let { add(stringResource(if (it and 1 == 1) MR.string.photobase_info_flash_fired else MR.string.photobase_info_flash_off)) }
-                exif.whiteBalance?.let { add(stringResource(if (it == 1) MR.string.photobase_info_white_balance_manual else MR.string.photobase_info_white_balance_auto)) }
-                exif.sceneCaptureType?.let { sceneName(it) }?.let { add(stringResource(it)) }
-                if (exif.customRendered == 1) add(stringResource(MR.string.photobase_info_processed))
-                exif.colorSpace?.let { add(stringResource(if (it == 1) MR.string.photobase_info_color_srgb else MR.string.photobase_info_color_wide)) }
-                exif.subjectDistanceMeters?.let { add(stringResource(MR.string.photobase_info_subject_distance, formatDecimal(it, 1))) }
-            }
-            if (exposure.isNotEmpty()) InfoRow(Icons.Outlined.Exposure, stringResource(MR.string.photobase_info_exposure), exposure)
+            cameraName(exif.cameraMake, exif.cameraModel)?.let { InfoRow(Icons.Outlined.PhotoCamera, it, null) }
+            exif.lensModel?.let { InfoRow(Icons.Outlined.Camera, it, stringResource(MR.string.photobase_info_lens)) }
         }
     }
 }
 
+/** The EXIF the photo's header doesn't hold, folded away until tapped open; left out when there's none. */
+@Composable
+internal fun ExifDetailsSection(photo: Uuid, exif: ImageMetadata, gps: ImageMetadata?) {
+    val lines = exifDetails(exif, gps)
+    if (lines.isEmpty()) return
+    var expanded by rememberSaveable(photo) { mutableStateOf(false) }
+    val chevronTurn by animateFloatAsState(if (expanded) 180f else 0f)
+    ListItem(
+        leadingContent = { Icon(Icons.Outlined.Info, contentDescription = null) },
+        headlineContent = { Text(stringResource(MR.string.photobase_info_more_details)) },
+        trailingContent = {
+            Icon(
+                Icons.Outlined.ExpandMore,
+                contentDescription = stringResource(if (expanded) MR.string.photobase_info_hide_details else MR.string.photobase_info_show_details),
+                modifier = Modifier.rotate(chevronTurn),
+            )
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.testTag(EXIF_DETAILS_HEADER_TAG).clickable { expanded = !expanded },
+    )
+    AnimatedVisibility(expanded) {
+        Column { lines.forEach { InfoRow(it.icon, it.headline, it.supporting) } }
+    }
+}
+
+internal const val EXIF_DETAILS_HEADER_TAG = "photo-info-exif-details"
+
+@Composable
+private fun exifDetails(exif: ImageMetadata, gps: ImageMetadata?): List<InfoLine> {
+    val settings = buildList {
+        exif.fNumber?.let { add(stringResource(MR.string.photobase_info_aperture, formatDecimal(it, 1))) }
+        exif.exposureTimeSeconds?.let { add(stringResource(MR.string.photobase_info_shutter, shutter(it))) }
+        exif.focalLengthMm?.let { add(stringResource(MR.string.photobase_info_focal_length, formatDecimal(it, 1))) }
+        exif.focalLength35mm?.let { add(stringResource(MR.string.photobase_info_focal_35mm, it)) }
+        exif.digitalZoomRatio?.takeIf { it > 1.0 }?.let { add(stringResource(MR.string.photobase_info_zoom, formatDecimal(it, 1))) }
+        exif.iso?.let { add(stringResource(MR.string.photobase_info_iso, it)) }
+    }
+    // A model that starts with its maker already says it.
+    val lensMake = exif.lensMake?.takeIf { cameraName(it, exif.lensModel) != exif.lensModel }
+    val exposure = buildList {
+        exif.exposureBiasEv?.let { exposureBias(it) }?.let { (value, above) ->
+            add(stringResource(if (above) MR.string.photobase_info_exposure_bias_plus else MR.string.photobase_info_exposure_bias, value))
+        }
+        exif.exposureProgram?.let { programName(it) }?.let { add(stringResource(it)) }
+        exif.meteringMode?.let { meteringName(it) }?.let { add(stringResource(it)) }
+        exif.flash?.let { add(stringResource(if (it and 1 == 1) MR.string.photobase_info_flash_fired else MR.string.photobase_info_flash_off)) }
+        exif.whiteBalance?.let { add(stringResource(if (it == 1) MR.string.photobase_info_white_balance_manual else MR.string.photobase_info_white_balance_auto)) }
+        exif.sceneCaptureType?.let { sceneName(it) }?.let { add(stringResource(it)) }
+        if (exif.customRendered == 1) add(stringResource(MR.string.photobase_info_processed))
+        exif.colorSpace?.let { add(stringResource(if (it == 1) MR.string.photobase_info_color_srgb else MR.string.photobase_info_color_wide)) }
+        exif.subjectDistanceMeters?.let { add(stringResource(MR.string.photobase_info_subject_distance, formatDecimal(it, 1))) }
+    }
+    val fix = buildList {
+        gps?.imageDirectionDegrees?.let { add(stringResource(MR.string.photobase_info_facing, (it.roundToInt() % 360).toString())) }
+        gps?.horizontalErrorMeters?.let { add(stringResource(MR.string.photobase_info_accuracy, formatDecimal(it, 0))) }
+        gps?.speedKmh?.let { add(stringResource(MR.string.photobase_info_speed, formatDecimal(it, 0))) }
+        gps?.gpsTime?.let { add(stringResource(MR.string.photobase_info_gps_time, stringResource(MR.string.photobase_info_date_time, formatMediumDate(it), formatTime(it)))) }
+    }
+    return listOfNotNull(
+        infoLine(Icons.Outlined.Tune, null, settings),
+        lensMake?.let { InfoLine(Icons.Outlined.Camera, it, stringResource(MR.string.photobase_info_lens_make)) },
+        infoLine(Icons.Outlined.Exposure, stringResource(MR.string.photobase_info_exposure), exposure).takeIf { exposure.isNotEmpty() },
+        infoLine(Icons.Outlined.Explore, null, fix),
+        editedLine(exif),
+    ) + aboutLines(exif)
+}
+
 // "Edited with" only when the file was saved after it was taken: phones write their own version as the software.
 @Composable
-private fun EditedRow(exif: ImageMetadata) {
+private fun editedLine(exif: ImageMetadata): InfoLine? {
     // A camera saving the file a few seconds after it took it hasn't edited it.
     val modified = exif.modifiedAt?.takeIf { saved -> exif.capturedAt?.let { savedLater(it, saved) } == true }
     // EXIF's clock has no zone: read in this device's, it shows as written.
     val modifiedText = modified?.let { stringResource(MR.string.photobase_info_modified, formatMediumDate(it.toInstant(TimeZone.currentSystemDefault()))) }
     val software = exif.software
-    when {
-        software != null && modifiedText != null -> InfoRow(Icons.Outlined.AutoFixHigh, stringResource(MR.string.photobase_info_edited_with, software), modifiedText)
-        modifiedText != null -> InfoRow(Icons.Outlined.AutoFixHigh, modifiedText, null)
-        software != null -> InfoRow(Icons.Outlined.Memory, software, stringResource(MR.string.photobase_info_software))
+    return when {
+        software != null && modifiedText != null -> InfoLine(Icons.Outlined.AutoFixHigh, stringResource(MR.string.photobase_info_edited_with, software), modifiedText)
+        modifiedText != null -> InfoLine(Icons.Outlined.AutoFixHigh, modifiedText, null)
+        software != null -> InfoLine(Icons.Outlined.Memory, software, stringResource(MR.string.photobase_info_software))
+        else -> null
     }
 }
 
 // The words, credit and serials a camera or editor wrote into it.
 @Composable
-private fun AboutRows(exif: ImageMetadata) {
+private fun aboutLines(exif: ImageMetadata): List<InfoLine> {
     val words = listOfNotNull(exif.imageDescription, exif.userComment).distinct()
-    if (words.isNotEmpty()) InfoRow(Icons.AutoMirrored.Outlined.Notes, words.first(), joined(words.drop(1), MR.string.photobase_info_joined) ?: stringResource(MR.string.photobase_info_description))
     val credit = listOfNotNull(exif.artist?.let { stringResource(MR.string.photobase_info_artist, it) }, exif.copyright)
-    InfoRow(Icons.Outlined.Copyright, null, credit)
     val serials = listOfNotNull(
         exif.bodySerial?.let { stringResource(MR.string.photobase_info_body_serial, it) },
         exif.lensSerial?.let { stringResource(MR.string.photobase_info_lens_serial, it) },
     )
-    if (serials.isNotEmpty()) InfoRow(Icons.Outlined.Tag, stringResource(MR.string.photobase_info_serials), serials)
+    return listOfNotNull(
+        words.firstOrNull()?.let { InfoLine(Icons.AutoMirrored.Outlined.Notes, it, joined(words.drop(1), MR.string.photobase_info_joined) ?: stringResource(MR.string.photobase_info_description)) },
+        infoLine(Icons.Outlined.Copyright, null, credit),
+        infoLine(Icons.Outlined.Tag, stringResource(MR.string.photobase_info_serials), serials).takeIf { serials.isNotEmpty() },
+    )
 }
 
 // When it reached your Homebase, when its record there last changed, and the space all its copies take.
@@ -476,11 +527,18 @@ private fun EditButton(label: StringResource, onClick: () -> Unit) {
     IconButton(onClick = onClick) { Icon(Icons.Outlined.Edit, contentDescription = text) }
 }
 
-// With no title the first detail leads; with neither the row is left out.
+private class InfoLine(val icon: ImageVector, val headline: String, val supporting: String?)
+
+// With no title the first detail leads; with neither the line is left out.
+@Composable
+private fun infoLine(icon: ImageVector, title: String?, details: List<String>): InfoLine? {
+    val headline = title ?: details.firstOrNull() ?: return null
+    return InfoLine(icon, headline, joined(details.drop(if (title == null) 1 else 0), MR.string.photobase_info_joined))
+}
+
 @Composable
 private fun InfoRow(icon: ImageVector, title: String?, details: List<String>) {
-    val headline = title ?: details.firstOrNull() ?: return
-    InfoRow(icon, headline, joined(details.drop(if (title == null) 1 else 0), MR.string.photobase_info_joined))
+    infoLine(icon, title, details)?.let { InfoRow(it.icon, it.headline, it.supporting) }
 }
 
 // Through a resource, so a language can join them its own way.
