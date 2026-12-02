@@ -38,6 +38,8 @@ internal data class VideoProbe(
     val durationMs: Long,
     /** Rotation degrees from the tkhd display matrix (0/±90/180). */
     val rotationDegrees: Int,
+    /** The video track's bitrate, null if unknown. */
+    val bitrateBps: Int? = null,
     /** Input size in bytes — only populated by [FFmpegBridge.probeFromUrl] (0 otherwise). */
     val sizeBytes: Long = 0L,
 )
@@ -62,6 +64,7 @@ internal object FFmpegBridge {
             heightPx = parts[2].toIntOrNull() ?: 0,
             durationMs = parts[3].toLongOrNull() ?: 0L,
             rotationDegrees = parts[4].toIntOrNull() ?: 0,
+            bitrateBps = parts.getOrNull(5)?.toIntOrNull()?.takeIf { it > 0 },
         )
     }
 
@@ -81,7 +84,8 @@ internal object FFmpegBridge {
             heightPx = parts[2].toIntOrNull() ?: 0,
             durationMs = parts[3].toLongOrNull() ?: 0L,
             rotationDegrees = parts[4].toIntOrNull() ?: 0,
-            sizeBytes = parts.getOrNull(5)?.toLongOrNull() ?: 0L,
+            bitrateBps = parts.getOrNull(5)?.toIntOrNull()?.takeIf { it > 0 },
+            sizeBytes = parts.getOrNull(6)?.toLongOrNull() ?: 0L,
         )
     }
 

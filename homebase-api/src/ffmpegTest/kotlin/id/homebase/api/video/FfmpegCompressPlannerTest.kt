@@ -205,6 +205,21 @@ class FfmpegCompressPlannerTest {
         assertEquals(320 to 180, plan.outputDims)
     }
 
+    // libx264 is asked for what the phones' encoders are: a small frame's share, never more than the source's own.
+    @Test
+    fun plan_aSmallFrameGetsItsShareAndNeverMoreThanItsSource() {
+        fun videoBitrate(w: Int, h: Int, source: Int?) = FfmpegCompressPlanner.plan(
+            inputPath = "/in.mp4", outputPath = "/out.mp4",
+            quality = VideoQuality.STANDARD,
+            trimStartMs = null, trimEndMs = null,
+            probedWidthPx = w, probedHeightPx = h,
+            sourceVideoBitrateBps = source,
+        ).args.let { it[it.indexOf("-b:v") + 1] }
+        assertEquals("156k", videoBitrate(320, 180, 702_000))
+        assertEquals("1000k", videoBitrate(1280, 720, 1_000_000))
+        assertEquals("2500k", videoBitrate(1920, 1080, 20_000_000))
+    }
+
     @Test
     fun plan_bitrateAndAudioMatchTargets() {
         val plan = FfmpegCompressPlanner.plan(

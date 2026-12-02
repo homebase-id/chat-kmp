@@ -92,7 +92,7 @@
 
   // Core mp4box probe over a Uint8Array. [extraField] is appended as a trailing
   // ";<value>" when non-null (used by probeFromUrl to report the input byte size so the
-  // Kotlin planner needn't read the bytes). Returns "codec;width;height;durationMs;rotation"
+  // Kotlin planner needn't read the bytes). Returns "codec;width;height;durationMs;rotation;bitrate"
   // (+ optional extra), or "" if the file isn't a parseable mp4/mov. Never loads the core.
   function probeBytes(u8, extraField) {
     return new Promise(function (resolve) {
@@ -118,14 +118,15 @@
             for (var j = 0; j < info.tracks.length; j++) {
               if (info.tracks[j].type === "video") { v = info.tracks[j]; break; }
             }
-            var width = 0, height = 0, codec = "";
+            var width = 0, height = 0, codec = "", bitrate = "";
             if (v) {
               width = (v.video && v.video.width) || v.track_width || 0;
               height = (v.video && v.video.height) || v.track_height || 0;
               codec = normalizeCodec(v.codec);
+              if (v.bitrate > 0) bitrate = Math.round(v.bitrate);
             }
             var durationMs = info.timescale ? Math.round((info.duration / info.timescale) * 1000) : 0;
-            var out = codec + ";" + width + ";" + height + ";" + durationMs + ";" + rotation;
+            var out = codec + ";" + width + ";" + height + ";" + durationMs + ";" + rotation + ";" + bitrate;
             if (extraField != null) out += ";" + extraField;
             finish(out);
           } catch (ex) { finish(""); }
@@ -155,7 +156,7 @@
       .then(function (buf) {
         var size = buf.byteLength;
         return probeBytes(new Uint8Array(buf), size).then(function (res) {
-          return res || (";;;;;" + size);
+          return res || (";;;;;;" + size);
         });
       })
       .catch(function () { return ""; });

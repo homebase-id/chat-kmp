@@ -47,12 +47,11 @@ internal fun computeOutputDims(srcW: Int, srcH: Int, shortEdgePx: Int): Pair<Int
 internal fun Int.toEven(): Int = if (this and 1 == 0) this else this + 1
 
 /**
- * What a hardware encoder (Media3, AVFoundation) is asked for. It spends the whole bitrate it's given, where libx264
- * undershoots on simple content, so a source smaller than the target gets the bitrate in proportion to its area, and
- * no source gets more than its own. A setting a person picks never gets less than a lower one would: HD's bits per
- * pixel are below Standard's, so area scaling alone gives a 720p source less at HD.
+ * What every encoder is asked for: a source smaller than the target gets the bitrate in proportion to its area, and no
+ * source gets more than its own. A setting a person picks never gets less than a lower one would: HD's bits per pixel
+ * are below Standard's, so area scaling alone gives a 720p source less at HD.
  */
-internal fun QualityTargets.hardwareVideoBitrate(srcW: Int, srcH: Int, srcBitrateBps: Int?): Int {
+internal fun QualityTargets.encoderVideoBitrate(srcW: Int, srcH: Int, srcBitrateBps: Int?): Int {
     val shortSide = minOf(srcW, srcH)
     val forSize = SendQuality.VideoChoices.map { it.toVideoQuality().targets() }
         .filter { it.shortEdgePx < shortEdgePx }

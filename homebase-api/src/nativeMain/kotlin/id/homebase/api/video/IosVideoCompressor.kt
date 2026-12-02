@@ -241,7 +241,7 @@ internal object IosVideoCompressor : VideoCompressor {
                 videoComposition = composition
                 alwaysCopiesSampleData = false
             }
-            val bitrate = targets.hardwareVideoBitrate(srcW, srcH, track.estimatedDataRate.toInt().takeIf { it > 0 })
+            val bitrate = targets.encoderVideoBitrate(srcW, srcH, track.estimatedDataRate.toInt().takeIf { it > 0 })
             val settings = mapOf<Any?, Any?>(
                 AVVideoCodecKey to AVVideoCodecTypeH264,
                 AVVideoWidthKey to width,

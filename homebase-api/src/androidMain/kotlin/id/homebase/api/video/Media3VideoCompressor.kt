@@ -130,7 +130,7 @@ internal object Media3VideoCompressor {
     ) = withContext(transformerThread) {
         val context = fileOps.context
         val encoders = DefaultEncoderFactory.Builder(context)
-            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targets.hardwareVideoBitrate(source.width, source.height, source.videoBitrateBps)).build())
+            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targets.encoderVideoBitrate(source.width, source.height, source.videoBitrateBps)).build())
             .apply {
                 // With no audio settings asked for, Transformer copies AAC as it is.
                 if (!source.copyableAudio) setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(targets.audioBitrateBps).build())

@@ -23,7 +23,7 @@ internal fun meetsWithoutTranscode(movie: Mp4Movie, quality: VideoQuality): Bool
     val seconds = (movie.end90k - movie.start90k) / 90_000.0
     if (seconds <= 0) return false
     val videoBits = movie.samples.filter { it.track is Mp4Track.Avc }.sumOf { it.size.toLong() } * 8
-    return videoBits / seconds <= targets.hardwareVideoBitrate(sps.width, sps.height, null)
+    return videoBits / seconds <= targets.videoBitrateBps
 }
 
 // ADTS's profile field: the audio object type less one.

@@ -53,6 +53,7 @@ object FfmpegCompressPlanner {
      *   aspect.
      * @param encoder ffmpeg encoder name. Defaults to `"libx264"`; iOS passes
      *   `"h264_videotoolbox"` first and falls back to libx264 on failure
+     * @param sourceVideoBitrateBps the source's video bitrate, the most the output is asked for; null if unknown
      *
      * Takes no codec/bit-depth/HDR/size input: the output format is unconditional, so
      * nothing the prober reports can change what is encoded. Geometry is the only
@@ -69,6 +70,7 @@ object FfmpegCompressPlanner {
         rotationDegrees: Int = 0,
         encoder: String = "libx264",
         keepMetadata: Boolean = false,
+        sourceVideoBitrateBps: Int? = null,
     ): FfmpegCompressPlan {
         // Reason in display dims from here on — FFmpeg auto-rotate has already
         // swapped them by the time the scale filter sees the frames.
@@ -106,7 +108,7 @@ object FfmpegCompressPlanner {
             if (encoder == "libx264") {
                 add("-preset"); add("veryfast")
             }
-            add("-b:v"); add("${targets.videoBitrateBps / 1000}k")
+            add("-b:v"); add("${targets.encoderVideoBitrate(displayWidthPx, displayHeightPx, sourceVideoBitrateBps) / 1000}k")
             addAll(scaleArgs)
             // Pin output to 8-bit 4:2:0. A 10-bit/HDR source (H.264 High 10,
             // avc1.6E001F) otherwise round-trips through libx264 as 10-bit

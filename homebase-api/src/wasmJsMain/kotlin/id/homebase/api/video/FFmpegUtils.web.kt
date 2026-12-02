@@ -109,6 +109,7 @@ actual object FFmpegUtils {
             probedWidthPx = probe?.widthPx ?: 0,
             probedHeightPx = probe?.heightPx ?: 0,
             rotationDegrees = probe?.rotationDegrees ?: 0,
+            sourceVideoBitrateBps = probe?.bitrateBps,
             // libx264: the single-thread core has no hardware encoder.
         )
 
