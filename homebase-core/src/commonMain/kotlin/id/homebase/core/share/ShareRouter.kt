@@ -28,9 +28,7 @@ class ShareRouter(
             ShareDestination.Chat -> chat(conversationIds)
             ShareDestination.Moments -> moments()
             ShareDestination.WebDrop -> webDrop()
-            ShareDestination.Filesync -> navigator.navigateToSharePicker()
-            ShareDestination.Vault -> navigator.navigateToSharePicker()
-            ShareDestination.Feed -> navigator.navigateToSharePicker()
+            ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed -> navigator.navigateToSharePicker()
         }
     }
 
