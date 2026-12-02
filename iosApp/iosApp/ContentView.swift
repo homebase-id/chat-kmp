@@ -33,6 +33,7 @@ struct ContentView: View {
     // native SwiftUI recovery screen INSTEAD of Compose until the user taps Continue
     // (which runs the deferred heavy init and flips pendingReportPath back to nil).
     @ObservedObject private var crashModel = CrashRecoveryModel.shared
+    @State private var systemBarsHidden = false
 
     var body: some View {
         if let reportPath = crashModel.pendingReportPath {
@@ -60,6 +61,16 @@ struct ContentView: View {
                     .ignoresSafeArea()
                     .transition(.opacity)
             }
+        }
+        .statusBarHidden(systemBarsHidden)
+        .persistentSystemOverlays(systemBarsHidden ? .hidden : .automatic)
+        .animation(.default, value: systemBarsHidden)
+        .task {
+            let stop = SystemBarsObserverKt.observeSystemBars { hidden in
+                systemBarsHidden = hidden.boolValue
+            }
+            defer { _ = stop() }
+            try? await Task.sleep(nanoseconds: .max)
         }
         .onAppear {
             // PREVENTION latch (companion to the .active onChange): if the scene is already active

@@ -45,6 +45,7 @@ fun DocumentMediaItem(
     modifier: Modifier = Modifier,
     onDownloadClick: () -> Unit,
     onLongPress: () -> Unit,
+    onClick: () -> Unit = onDownloadClick,
     isDownloading: Boolean = false,
     previewImageData: HomebaseImageData? = null,
     showDownloadButton: Boolean = true,
@@ -58,7 +59,7 @@ fun DocumentMediaItem(
         modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.Message.cornerRadius))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .combinedClickable(
-                onClick = onDownloadClick,
+                onClick = onClick,
                 onLongClick = onLongPress
             )
     ) {

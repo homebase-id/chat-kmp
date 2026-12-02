@@ -12,7 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -46,6 +50,7 @@ import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
@@ -76,12 +81,14 @@ class FeedCarouselScreenshotTest {
         return Bitmap.makeFromImage(SkiaImage.makeFromEncoded(png))
     }
 
-    private fun post(caption: String, sizes: List<Pair<Int, Int>>): FeedPostItem {
+    private fun post(caption: String, sizes: List<Pair<Int, Int>>, pdfs: Int = 0): FeedPostItem {
         val fileId = Uuid.random()
         val payloads = sizes.mapIndexed { i, (w, h) ->
             val key = "${FeedProtocol.MediaPayloadKeyPrefix}$i"
             scenes["$fileId/$key"] = scene(w, h, i * 0.3f + caption.length % 7 * 0.05f)
             PayloadDescriptor(key = key, contentType = "image/jpeg", previewThumbnail = ThumbnailDescriptor(w, h, "image/png"))
+        } + List(pdfs) { i ->
+            PayloadDescriptor(key = "${FeedProtocol.MediaPayloadKeyPrefix}${sizes.size + i}", contentType = "application/pdf", bytesWritten = 9_200_000L)
         }
         return FeedPostItem(
             id = Uuid.random(),
@@ -144,7 +151,7 @@ class FeedCarouselScreenshotTest {
     @AfterTest
     fun stopDi() = stopKoin()
 
-    private fun ComposeUiTest.showFeed(width: Int, height: Int, dark: Boolean) {
+    private fun ComposeUiTest.showFeed(width: Int, height: Int, dark: Boolean, posts: List<FeedPostItem> = this@FeedCarouselScreenshotTest.posts) {
         val wide = width >= 1000
         setContent {
             HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
@@ -185,8 +192,8 @@ class FeedCarouselScreenshotTest {
         }
     }
 
-    private fun shot(name: String, width: Int, height: Int, dark: Boolean) = runDesktopComposeUiTest(width, height) {
-        showFeed(width, height, dark)
+    private fun shot(name: String, width: Int, height: Int, dark: Boolean, posts: List<FeedPostItem> = this.posts, check: ComposeUiTest.() -> Unit = {}) = runDesktopComposeUiTest(width, height) {
+        showFeed(width, height, dark, posts)
         repeat(4) {
             Thread.sleep(120)
             mainClock.advanceTimeBy(500)
@@ -197,6 +204,34 @@ class FeedCarouselScreenshotTest {
         for (x in 0 until image.width step 5) for (y in 0 until image.height step 5) colors += image.getRGB(x, y)
         assertTrue(colors.size > 8, "$name rendered blank")
         ImageIO.write(image, "png", File(outDir, "$name.png"))
+        check()
+    }
+
+    private fun ComposeUiTest.docRow(index: Int) =
+        onNodeWithText("${FeedProtocol.MediaPayloadKeyPrefix}$index", useUnmergedTree = false)
+
+    private fun ComposeUiTest.assertRowHugsItsContent(index: Int, width: Int) {
+        val bounds = docRow(index).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val tall = bounds.bottom - bounds.top
+        assertTrue(tall.value < width / 2f, "document row $index is $tall tall in a $width wide card: an empty media box")
+    }
+
+    private fun ComposeUiTest.assertDownloadArrows(count: Int) =
+        assertEquals(count, onAllNodesWithTag("downloadButton").fetchSemanticsNodes().size, "every document row keeps its download arrow")
+
+    @Test fun onePdf() = shot("feed-pdf-1-411-light", 411, 900, dark = false, posts = listOf(post("One PDF.", emptyList(), pdfs = 1))) {
+        assertRowHugsItsContent(0, 411)
+        assertDownloadArrows(1)
+    }
+
+    @Test fun twoPdfs() = shot("feed-pdf-2-411-light", 411, 900, dark = false, posts = listOf(post("Two PDFs.", emptyList(), pdfs = 2))) {
+        assertRowHugsItsContent(0, 411)
+        assertRowHugsItsContent(1, 411)
+        assertDownloadArrows(2)
+    }
+
+    @Test fun twoPhotosAndAPdf() = shot("feed-pdf-photos-411-light", 411, 1400, dark = false, posts = listOf(post("Photos then a PDF.", listOf(1600 to 900, 900 to 1200), pdfs = 1))) {
+        assertRowHugsItsContent(2, 411)
     }
 
     @Test fun phoneLight() = shot("feed-carousel-411-light", 411, 1400, dark = false)
