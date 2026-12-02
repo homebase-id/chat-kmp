@@ -28,9 +28,9 @@ import platform.ImageIO.kCGImagePropertyGPSLatitudeRef
 import platform.ImageIO.kCGImagePropertyGPSLongitude
 import platform.ImageIO.kCGImagePropertyGPSLongitudeRef
 
-internal const val CHECK_EXIF_DATE = "2024:05:17 10:30:00"
-internal const val CHECK_EXIF_LAT = 55.6761
-internal const val CHECK_EXIF_LON = 12.5683
+private const val CHECK_EXIF_DATE = "2024:05:17 10:30:00"
+private const val CHECK_EXIF_LAT = 55.6761
+private const val CHECK_EXIF_LON = 12.5683
 
 internal fun encodeJpegWithExif(image: CGImageRef): NSData {
     val data = checkNotNull(CFDataCreateMutable(null, 0)) { "no CFData" }
@@ -59,7 +59,6 @@ internal fun encodeJpegWithExif(image: CGImageRef): NSData {
 
 private val CFStringRef?.ns: Any get() = CFBridgingRelease(CFRetain(this))!!
 
-/** Throws unless [copy] still carries the capture date and GPS position [original] has. */
 internal fun requireExifKept(copy: ByteArray, original: ByteArray, what: String) {
     val expected = checkNotNull(readImageMetadata(original)) { "the original has no readable EXIF" }
     require(expected.capturedAt != null && expected.latitude != null && expected.longitude != null) {
