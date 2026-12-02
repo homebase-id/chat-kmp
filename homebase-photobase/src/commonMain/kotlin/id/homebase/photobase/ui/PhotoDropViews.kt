@@ -73,7 +73,7 @@ internal fun PhotoDropProgressCard(progressNow: () -> PhotoDropProgress?, modifi
                 text = if (total == null) {
                     stringResource(MR.string.photobase_drop_reading)
                 } else {
-                    pluralStringResource(MR.plurals.photobase_drop_sending, total, minOf(progress.sent + 1, total), total)
+                    pluralStringResource(MR.plurals.photobase_drop_sending, total, minOf(progress.done + 1, total), total)
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )

@@ -49,7 +49,6 @@ data class OnServer(val has: Set<Uuid>, val deletedForGood: Set<Uuid> = emptySet
     operator fun plus(other: OnServer) = OnServer(has + other.has, deletedForGood + other.deletedForGood)
 }
 
-/** How many uniqueIds one [BackupDedupe.existing] asks about at once. */
 const val DEDUPE_BATCH = 20
 
 fun interface BackupDedupe {

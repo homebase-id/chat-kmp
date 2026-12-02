@@ -233,8 +233,8 @@
         <item quantity="other">%1$d were deleted from Photos before, so they weren't added again.</item>
     </plurals>
     <plurals name="photobase_drop_retrying">
-        <item quantity="one">%1$d is waiting to upload and will go once your Homebase can take it.</item>
-        <item quantity="other">%1$d are waiting to upload and will go once your Homebase can take them.</item>
+        <item quantity="one">%1$d couldn't upload yet and will be tried again.</item>
+        <item quantity="other">%1$d couldn't upload yet and will be tried again.</item>
     </plurals>
     <plurals name="photobase_drop_not_media">
         <item quantity="one">Skipped %1$d file that isn't a photo or video.</item>

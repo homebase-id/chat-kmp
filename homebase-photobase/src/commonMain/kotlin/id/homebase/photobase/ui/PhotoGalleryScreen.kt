@@ -222,7 +222,13 @@ fun PhotoGalleryScreen(
             if (event == PhotoGalleryEvent.AlbumDeleted) leave?.invoke() else snackbar.show(event, onAction)
         }
     }
-    LaunchedEffect(drops) { drops?.outcomes?.collect { snackbar.show(it) } }
+    val dropOutcome = drops?.outcome?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(dropOutcome) {
+        if (drops != null && dropOutcome != null) {
+            snackbar.show(dropOutcome)
+            drops.outcomeShown(dropOutcome)
+        }
+    }
     val dropProgress = drops?.progress?.collectAsStateWithLifecycle()
     // Read in derivedStateOf and the card alone, so each upload's verdict doesn't recompose the gallery.
     val dropGoing by remember(dropProgress) { derivedStateOf { dropProgress?.value != null } }

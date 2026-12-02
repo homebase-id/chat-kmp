@@ -201,9 +201,11 @@ class PhotoDropsTest {
     fun aSendTheOutboxRetriesEndsTheDropAsWaitingNotStuck() = runTest {
         serverDown = true
 
-        val outcome = backgroundScope.drops().add(dropOf(file("Camera/a.jpg", jpeg(64, 48))))
+        val photo = file("Camera/a.jpg", jpeg(64, 48))
+        val waiting = PhotoDropOutcome.Done(added = 0, alreadyThere = 0, deletedBefore = 0, notMedia = 0, failed = 0, failure = null, retrying = 1)
 
-        assertEquals(PhotoDropOutcome.Done(added = 0, alreadyThere = 0, deletedBefore = 0, notMedia = 0, failed = 0, failure = null, retrying = 1), outcome)
+        assertEquals(waiting, backgroundScope.drops().add(dropOf(photo)))
+        assertEquals(waiting, backgroundScope.drops().add(dropOf(photo)), "still queued from the first drop, with no verdict coming to wait for")
     }
 
     @Test

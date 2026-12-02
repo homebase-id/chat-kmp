@@ -16,15 +16,13 @@ import io.github.vinceglb.filekit.PlatformFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
@@ -37,7 +35,8 @@ data class DroppedFiles(val files: List<DroppedFile>, val unreadable: Int = 0)
 /**
  * Lists what was dropped: a dropped file as it is, a dropped folder's files at any depth. A dropped link is followed;
  * links inside a folder aren't, so none can loop. Files and folders named with a leading dot, or hidden by the system,
- * are left out inside a folder, and so are app packages such as a Photos library, whose files aren't the user's photos.
+ * are left out inside a folder. App packages such as a Photos library are left out, dropped or inside a folder: their
+ * files are the app's own copies, not the user's photos.
  * An entry that can't be listed counts in [DroppedFiles.unreadable] and the rest of the drop goes on.
  */
 fun interface DroppedFileReader {
@@ -48,7 +47,7 @@ fun interface DroppedFileReader {
 expect fun droppedFileReader(): DroppedFileReader?
 
 /** [total] is null while the drop is still being read and checked against the drive. */
-data class PhotoDropProgress(val sent: Int = 0, val total: Int? = null)
+data class PhotoDropProgress(val done: Int = 0, val total: Int? = null)
 
 sealed interface PhotoDropOutcome {
     /** Known before anything was read or sent. */
@@ -100,9 +99,13 @@ class PhotoDrops(
     private val _progress = MutableStateFlow<PhotoDropProgress?>(null)
     val progress: StateFlow<PhotoDropProgress?> = _progress.asStateFlow()
 
-    // Kept until the gallery takes it: a drop that ends while the screen is away is told when it's back.
-    private val _outcomes = Channel<PhotoDropOutcome>(Channel.BUFFERED)
-    val outcomes: Flow<PhotoDropOutcome> = _outcomes.receiveAsFlow()
+    // Kept until the gallery has shown it: a drop that ends while the screen is away is told when it's back.
+    private val _outcome = MutableStateFlow<PhotoDropOutcome?>(null)
+    val outcome: StateFlow<PhotoDropOutcome?> = _outcome.asStateFlow()
+
+    fun outcomeShown(shown: PhotoDropOutcome) {
+        _outcome.compareAndSet(shown, null)
+    }
 
     /** Does nothing while another drop is going. */
     fun drop(dropped: List<PlatformFile>) {
@@ -119,7 +122,7 @@ class PhotoDrops(
             } finally {
                 _progress.value = null
             }
-            _outcomes.send(outcome)
+            _outcome.value = outcome
         }
     }
 
@@ -180,6 +183,11 @@ class PhotoDrops(
         val dropped = MutableStateFlow<List<PhotoDropFailure>>(emptyList())
         val sent = MutableStateFlow(0)
         val retrying = MutableStateFlow(0)
+        val done = MutableStateFlow(0)
+
+        fun settled() {
+            _progress.value = PhotoDropProgress(done.updateAndGet { it + 1 }, items.size)
+        }
         // Listening before the first hand-off: a small photo's verdict can beat its hand-off's return.
         val verdicts = launch(start = CoroutineStart.UNDISPATCHED) {
             eventBus.events.collect { event ->
@@ -199,12 +207,18 @@ class PhotoDrops(
                     else -> sent.update { it + 1 }
                 }
                 waiting.update { it - id }
-                _progress.value = PhotoDropProgress(sent.value + retrying.value + dropped.value.size, items.size)
+                settled()
             }
         }
         for (item in items) {
             waiting.first { it.size < MAX_OUTBOX_HANDED_OFF }
             val id = item.hashed.uniqueId
+            // Already queued by an earlier drop, it has no verdict coming until its next retry.
+            if (outboxSync.pendingUploadType(PhotobaseProtocol.DriveAlias, id) != null) {
+                retrying.update { it + 1 }
+                settled()
+                continue
+            }
             waiting.update { it + id }
             val handedOff = try {
                 uploader.handOff(item.row(), id, Unguarded)
@@ -218,6 +232,7 @@ class PhotoDrops(
             if (handedOff != HandOffResult.Queued) {
                 if (handedOff == HandOffResult.ChangedUnderUs) failures += PhotoDropFailure.ChangedWhileAdding(item.file.name)
                 waiting.update { it - id }
+                settled()
             }
             outboxSync.send()
         }
