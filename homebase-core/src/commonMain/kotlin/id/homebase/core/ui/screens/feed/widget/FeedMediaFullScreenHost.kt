@@ -102,6 +102,8 @@ internal fun FeedMediaFullScreenHost(
                     data = target,
                     onDismiss = onDismiss,
                     uploadStatus = null,
+                    sharedTransitionScope = this@SharedTransitionLayout,
+                    animatedVisibilityScope = this@AnimatedContent,
                 )
 
                 // Chat-composer overlay; [feedMediaOverlay] never produces it.
@@ -149,6 +151,9 @@ internal fun feedMediaOverlay(
             payload = payload,
             isEncrypted = post.isEncrypted,
             peer = source.peer,
+            title = title,
+            userDate = Instant.fromEpochMilliseconds(post.userDateMs),
+            caption = post.caption,
         )
     } else {
         FullScreenOverlay.ViewMessageData(

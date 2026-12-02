@@ -39,6 +39,7 @@ actual fun LocalVideoPlayerSurface(
     filePath: String,
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
+    playback: VideoPlayback?,
 ) {
     val player = remember(filePath) {
         AudioSession.ensurePlaybackCapable()
@@ -49,6 +50,7 @@ actual fun LocalVideoPlayerSurface(
         }
         AVPlayer(uRL = url)
     }
+    BindAvPlayback(player, playback)
 
     val controller = remember { mutableStateOf<AVPlayerViewController?>(null) }
     if (onFirstFrameRendered != null) AwaitReadyForDisplay(controller.value, filePath, onFirstFrameRendered)
@@ -61,7 +63,7 @@ actual fun LocalVideoPlayerSurface(
     // battery cost in the uncommon "pause and leave it" case. KVO on rate if it
     // ever matters.
     val ended = remember(filePath) { mutableStateOf(false) }
-    KeepScreenOn(!ended.value)
+    KeepScreenOn(if (playback != null) playback.isPlaying else !ended.value)
 
     DisposableEffect(filePath) {
         val observer = NSNotificationCenter.defaultCenter.addObserverForName(
@@ -83,10 +85,12 @@ actual fun LocalVideoPlayerSurface(
         factory = {
             AVPlayerViewController().apply {
                 this.player = player
+                showsPlaybackControls = playback == null
                 player.play()
             }.also { controller.value = it }
         },
         modifier = modifier,
+        properties = if (playback != null) UIKitInteropProperties(interactionMode = null) else UIKitInteropProperties(),
     )
 }
 
@@ -131,7 +135,7 @@ actual fun TrimmableVideoPlayerSurface(
     // External seek requests
     LaunchedEffect(seekRequestMs) {
         seekRequestMs?.let { ms ->
-            player.seekToTime(CMTimeMake(ms, 1000))
+            player.seekToTime(CMTimeMake(ms, 1000), toleranceBefore = CMTimeMake(0, 1), toleranceAfter = CMTimeMake(0, 1))
         }
     }
 

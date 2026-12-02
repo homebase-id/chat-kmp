@@ -694,7 +694,6 @@ class PhotoBackupRun(
         private const val DELETED_FOR_GOOD = "deleted for good from the bin"
         private const val HASH_PARALLELISM = 3
         private const val HASH_BATCH = 16
-        private const val DEDUPE_BATCH = 20
         private const val PREPARE_PARALLELISM = 2
         private val DRIVE_CHECK_LIMIT = 15.seconds
         private const val MAX_UNFINISHED_PREPARES = 2
