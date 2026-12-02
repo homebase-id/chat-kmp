@@ -268,6 +268,40 @@ class ImageMetadataScrubberTest {
         }
     }
 
+    @Test
+    fun jpeg_exifIfdOffsetNearIntMax_doesNotThrow() {
+        val base = jpeg(withExif = false)
+        val tiffAt = 2 + 4 + 6
+        for (ifd in listOf(Int.MAX_VALUE, Int.MAX_VALUE - 1, Int.MAX_VALUE - 5, Int.MAX_VALUE - 13)) {
+            val off = ifd - tiffAt
+            val bad = exifPayload(6)
+            for (k in 0..3) bad[6 + 4 + k] = (off ushr (8 * k)).toByte()
+            val src = base.copyOfRange(0, 2) + seg(0xE1, bad) + base.copyOfRange(2, base.size)
+            ImageMetadataScrubber.scrub(src) // must not throw
+        }
+    }
+
+    @Test
+    fun appleHeadroom_craftedOffsetsNearIntMax_returnNullInsteadOfThrowing() {
+        fun u32(v: Int) = ByteArray(4) { (v ushr (8 * it)).toByte() }
+        val huge = listOf(Int.MAX_VALUE, Int.MAX_VALUE - 1, Int.MAX_VALUE - 2, Int.MAX_VALUE - 13)
+        for (h in huge) {
+            // IFD0 at h
+            val a = byteArrayOf(0x49, 0x49, 0x2A, 0x00) + u32(h) + ByteArray(32)
+            assertEquals(null, ImageMetadataScrubber.appleHeadroomTags(a))
+            // IFD0 holds ExifIFD pointer to h
+            val entry = byteArrayOf(0x69, 0x87.toByte(), 0x04, 0x00, 0x01, 0x00, 0x00, 0x00) + u32(h)
+            val b = byteArrayOf(0x49, 0x49, 0x2A, 0x00) + u32(8) + byteArrayOf(1, 0) + entry + ByteArray(8)
+            assertEquals(null, ImageMetadataScrubber.appleHeadroomTags(b))
+            // ExifIFD at 8+14 holds a MakerNote pointer to h
+            val mn = byteArrayOf(0x7C, 0x92.toByte(), 0x07, 0x00, 0x01, 0x00, 0x00, 0x00) + u32(h)
+            val ifd0 = byteArrayOf(0x49, 0x49, 0x2A, 0x00) + u32(8) + byteArrayOf(1, 0) +
+                byteArrayOf(0x69, 0x87.toByte(), 0x04, 0x00, 0x01, 0x00, 0x00, 0x00) + u32(26) + ByteArray(4)
+            val c = ifd0 + byteArrayOf(1, 0) + mn + ByteArray(8)
+            assertEquals(null, ImageMetadataScrubber.appleHeadroomTags(c))
+        }
+    }
+
     // --- PNG ------------------------------------------------------------------
 
     @Test

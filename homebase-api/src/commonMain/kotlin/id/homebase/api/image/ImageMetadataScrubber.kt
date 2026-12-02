@@ -252,16 +252,16 @@ object ImageMetadataScrubber {
             b[from + 4] == 0.toByte() && b[from + 5] == 0.toByte()
 
     private fun readTiffOrientation(b: ByteArray, tiff: Int, until: Int): Int? {
-        if (tiff + 8 > until) return null
+        if (tiff.toLong() + 8 > until) return null
         val little = when {
             b[tiff] == 'I'.code.toByte() && b[tiff + 1] == 'I'.code.toByte() -> true
             b[tiff] == 'M'.code.toByte() && b[tiff + 1] == 'M'.code.toByte() -> false
             else -> return null
         }
         if (readU16(b, tiff + 2, little) != 42) return null
-        val ifd = tiff + readU32(b, tiff + 4, little)
-        if (ifd < tiff) return null
-        val entry = tiffEntry(b, ifd, little, 0x0112, until) ?: return null
+        val ifd = tiff.toLong() + (readU32(b, tiff + 4, little).toLong() and 0xFFFFFFFFL)
+        if (ifd > until - 2) return null
+        val entry = tiffEntry(b, ifd.toInt(), little, 0x0112, until) ?: return null
         return readU16(b, entry + 8, little).takeIf { it in 1..8 }
     }
 
@@ -501,9 +501,9 @@ object ImageMetadataScrubber {
     }
 
     /** An Apple MakerNote's headroom tags 33 and 48, each as its big-endian SRATIONAL, or null without both. */
-    private class AppleHeadroomTags(val maker33: ByteArray, val maker48: ByteArray)
+    internal class AppleHeadroomTags(val maker33: ByteArray, val maker48: ByteArray)
 
-    private fun appleHeadroomTags(tiff: ByteArray): AppleHeadroomTags? {
+    internal fun appleHeadroomTags(tiff: ByteArray): AppleHeadroomTags? {
         val little = when {
             tiff.size < 8 -> return null
             tiff[0] == 'I'.code.toByte() && tiff[1] == 'I'.code.toByte() -> true
@@ -513,13 +513,13 @@ object ImageMetadataScrubber {
         val exifIfd = tiffEntry(tiff, readU32(tiff, 4, little), little, 0x8769)?.let { readU32(tiff, it + 8, little) } ?: return null
         val makerNote = tiffEntry(tiff, exifIfd, little, 0x927C) ?: return null
         val start = readU32(tiff, makerNote + 8, little)
-        if (start < 0 || start + APPLE_MAKER_NOTE.size + 6 > tiff.size || !startsWith(tiff, start, tiff.size, APPLE_MAKER_NOTE)) return null
+        if (start < 0 || start.toLong() + APPLE_MAKER_NOTE.size + 6 > tiff.size || !startsWith(tiff, start, tiff.size, APPLE_MAKER_NOTE)) return null
         val mnLittle = tiff[start + 12] == 'I'.code.toByte()
         fun srational(tag: Int): ByteArray? {
             val entry = tiffEntry(tiff, start + 14, mnLittle, tag) ?: return null
             if (readU16(tiff, entry + 2, mnLittle) != TIFF_SRATIONAL || readU32(tiff, entry + 4, mnLittle) != 1) return null
             val at = start + readU32(tiff, entry + 8, mnLittle)
-            if (at < start || at + 8 > tiff.size) return null
+            if (at < start || at.toLong() + 8 > tiff.size) return null
             return ByteBuilder(8).apply {
                 addU32(readU32(tiff, at, mnLittle).toLong() and 0xFFFFFFFFL)
                 addU32(readU32(tiff, at + 4, mnLittle).toLong() and 0xFFFFFFFFL)
@@ -529,11 +529,12 @@ object ImageMetadataScrubber {
     }
 
     private fun tiffEntry(b: ByteArray, ifd: Int, little: Boolean, tag: Int, until: Int = b.size): Int? {
-        if (ifd < 0 || ifd + 2 > until) return null
+        if (ifd < 0 || ifd.toLong() + 2 > until) return null
         val count = readU16(b, ifd, little)
         for (e in 0 until count) {
-            val entry = ifd + 2 + e * 12
-            if (entry + 12 > until) return null
+            val end = ifd.toLong() + 2 + e * 12 + 12
+            if (end > until) return null
+            val entry = (end - 12).toInt()
             if (readU16(b, entry, little) == tag) return entry
         }
         return null
