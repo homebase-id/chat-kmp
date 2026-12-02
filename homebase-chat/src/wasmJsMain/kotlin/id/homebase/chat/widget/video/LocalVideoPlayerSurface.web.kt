@@ -62,6 +62,7 @@ actual fun LocalVideoPlayerSurface(
     filePath: String,
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
+    @Suppress("UNUSED_PARAMETER") playback: VideoPlayback?,
 ) {
     val density = LocalDensity.current.density
     var element by remember(filePath) { mutableStateOf<JsAny?>(null) }

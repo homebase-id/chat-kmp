@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -95,6 +96,7 @@ internal fun DesktopVideoPlayer(
     onEnded: () -> Unit = {},
     replayToken: Int = 0,
     onBackendChosen: (DesktopVideoBackend) -> Unit = {},
+    playback: VideoPlayback? = null,
 ) {
     val nativeOk by produceState<Boolean?>(null) { value = withContext(Dispatchers.IO) { nativeBackendAvailable() } }
     var useVlc by remember(videoPath) { mutableStateOf(false) }
@@ -109,12 +111,13 @@ internal fun DesktopVideoPlayer(
         null -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         DesktopVideoBackend.VLC -> VlcjPlayer(
             videoPath, modifier, onFirstFrameRendered, showControls, clipStartMs, clipEndMs,
-            externalIsPlaying, seekRequestMs, onPositionMs, muted, onEnded, replayToken,
+            externalIsPlaying, seekRequestMs, onPositionMs, muted, onEnded, replayToken, playback,
         )
         DesktopVideoBackend.NATIVE -> NativeAvPlayer(
             videoPath, aspectRatio, modifier, onFirstFrameRendered, showControls, clipStartMs, clipEndMs,
             externalIsPlaying, seekRequestMs, onPositionMs, muted, onEnded, replayToken,
             onUnplayable = { useVlc = true },
+            playback = playback,
         )
     }
 }
@@ -136,11 +139,14 @@ internal fun NativeAvPlayer(
     replayToken: Int = 0,
     onUnplayable: () -> Unit,
     watchdogMs: Long = NATIVE_FIRST_FRAME_WATCHDOG_MS,
+    playback: VideoPlayback? = null,
 ) {
     val state = remember(videoPath) { DefaultVideoPlayerState() }
     val ended = remember(videoPath) { AtomicBoolean(false) }
     var firstFrame by remember(videoPath) { mutableStateOf(false) }
     var isPlaying by remember(videoPath) { mutableStateOf(true) }
+    var playbackWanted by remember(videoPath) { mutableStateOf(true) }
+    var pullingFrame by remember(videoPath) { mutableStateOf(false) }
     var position by remember(videoPath) { mutableFloatStateOf(0f) }
     var duration by remember(videoPath) { mutableFloatStateOf(0f) }
     var isSeeking by remember(videoPath) { mutableStateOf(false) }
@@ -155,17 +161,27 @@ internal fun NativeAvPlayer(
         state.volume = if (mutedState.value) 0f else 1f
     }
 
-    suspend fun seekMs(ms: Long, thenPause: Boolean) {
+    fun seekNow(ms: Long): Boolean {
         val d = state.duration
-        if (d <= 0.0) return
+        if (d <= 0.0) return false
         state.seekTo((ms / 1000.0 / d * 1000.0).toFloat().coerceIn(0f, 1000f))
+        return true
+    }
+
+    suspend fun seekMs(ms: Long, thenPause: Boolean) {
+        if (!seekNow(ms)) return
         if (thenPause) {
             // 0.10.0 does not repaint after a paused seek; a brief muted play pulls the new frame in.
             state.volume = 0f
-            state.play()
-            delay(150)
-            state.pause()
-            applyVolume()
+            pullingFrame = true
+            try {
+                state.play()
+                delay(150)
+                if (!playbackWanted) state.pause()
+            } finally {
+                pullingFrame = false
+                applyVolume()
+            }
         }
     }
 
@@ -196,7 +212,8 @@ internal fun NativeAvPlayer(
                 }
             } else {
                 val tMs = (state.currentTime * 1000).toLong()
-                if (clipEndMs != null && clipEndMs > 0 && tMs >= clipEndMs) {
+                // A paused seek to the clip's end plays 150 ms past it to pull the frame; that isn't the clip ending.
+                if (clipEndMs != null && clipEndMs > 0 && tMs >= clipEndMs && !pullingFrame) {
                     seekMs(clipStartMs ?: 0L, thenPause = false)
                 } else if (ended.getAndSet(false)) {
                     if (clipStartMs != null) {
@@ -204,6 +221,7 @@ internal fun NativeAvPlayer(
                         state.play()
                     } else {
                         isPlaying = false
+                        playbackWanted = false
                         onEndedState.value()
                     }
                 }
@@ -213,6 +231,8 @@ internal fun NativeAvPlayer(
                 }
                 if (!ended.get()) isPlaying = state.isPlaying
                 onPosition.value?.invoke(tMs)
+                // The player reads as playing during a paused seek's muted frame pull; the driver's intent doesn't.
+                playback?.publish(position.toLong(), duration.toLong(), playbackWanted, isBuffering = false)
             }
             delay(33)
         }
@@ -220,6 +240,7 @@ internal fun NativeAvPlayer(
 
     if (externalIsPlaying != null) {
         LaunchedEffect(externalIsPlaying, firstFrame) {
+            playbackWanted = externalIsPlaying
             if (!firstFrame) return@LaunchedEffect
             if (externalIsPlaying) state.play() else state.pause()
             isPlaying = externalIsPlaying
@@ -228,7 +249,7 @@ internal fun NativeAvPlayer(
 
     if (seekRequestMs != null) {
         LaunchedEffect(seekRequestMs, firstFrame) {
-            if (firstFrame) seekMs(seekRequestMs, thenPause = !state.isPlaying)
+            if (firstFrame) seekMs(seekRequestMs, thenPause = !playbackWanted)
         }
     }
 
@@ -237,6 +258,47 @@ internal fun NativeAvPlayer(
             ended.set(false)
             state.restart()
             isPlaying = true
+            playbackWanted = true
+        }
+    }
+
+    if (playback != null && firstFrame) {
+        DisposableEffect(playback) {
+            val driver = object : VideoPlaybackDriver {
+                // A paused seek's frame-pulling pause must not land after a play() that follows it.
+                var seekJob: Job? = null
+                var pendingSeekMs: Long? = null
+
+                override fun play() {
+                    if (seekJob?.isActive == true) {
+                        seekJob?.cancel()
+                        pendingSeekMs?.let(::seekNow)
+                    }
+                    // A cancelled seek leaves the volume at 0.
+                    applyVolume()
+                    playbackWanted = true
+                    // An end the poll hasn't read yet would otherwise stop the restarted video.
+                    ended.set(false)
+                    if (duration > 0f && position >= duration - 250f) state.restart() else state.play()
+                    isPlaying = true
+                }
+
+                override fun pause() {
+                    playbackWanted = false
+                    state.pause()
+                    isPlaying = false
+                }
+
+                override fun seekTo(positionMs: Long) {
+                    position = positionMs.toFloat()
+                    seekJob?.cancel()
+                    pendingSeekMs = positionMs
+                    val paused = !playbackWanted
+                    seekJob = scope.launch { seekMs(positionMs, thenPause = paused) }
+                }
+            }
+            playback.attach(driver)
+            onDispose { playback.detach(driver) }
         }
     }
 
@@ -247,13 +309,14 @@ internal fun NativeAvPlayer(
             contentScale = if (aspectRatio != null) ContentScale.FillBounds else ContentScale.Fit,
         )
         if (!firstFrame) CircularProgressIndicator()
-        if (showControls && firstFrame) TransportBar(
+        if (showControls && playback == null && firstFrame) TransportBar(
             isPlaying = isPlaying,
             position = position,
             duration = duration,
             onTogglePlay = {
                 if (isPlaying) state.pause() else state.play()
                 isPlaying = !isPlaying
+                playbackWanted = isPlaying
             },
             onSeek = { fraction ->
                 isSeeking = true
