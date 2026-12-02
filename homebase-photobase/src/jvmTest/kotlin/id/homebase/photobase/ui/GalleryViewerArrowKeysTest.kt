@@ -1,6 +1,8 @@
 package id.homebase.photobase.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.KeyEventType
@@ -178,7 +180,7 @@ class GalleryViewerArrowKeysTest {
                                     infoEdge = remember { AdaptiveSheetEdge() },
                                     infoShown = { docked?.info?.value != null },
                                     wide = wideWindow,
-                                    infoPanel = docked?.let { d -> { item -> d.Panel(item) } },
+                                    infoPanel = docked?.let { d -> { item, onFieldFocused -> d.Panel(item, onFieldFocused) } },
                                     onCloseInfo = { docked?.info?.value = null },
                                     motionReplay = 0,
                                     onReplay = {},
@@ -212,7 +214,7 @@ class GalleryViewerArrowKeysTest {
         var viewerClosed = false
 
         @Composable
-        fun Panel(item: PhotoGalleryItem) {
+        fun Panel(item: PhotoGalleryItem, onFieldFocused: (Boolean) -> Unit) {
             val draft = remember { PhotoCommentDraft() }
             PhotoInfoPanel(
                 item = item,
@@ -221,7 +223,8 @@ class GalleryViewerArrowKeysTest {
                 backedUp = false,
                 editable = false,
                 onClose = { info.value = null },
-                comments = PhotoInfoComments(thread = {}, field = { expand -> PhotoCommentField(item.fileId, draft, {}, expand) }),
+                onFieldFocused = onFieldFocused,
+                comments = PhotoInfoComments(thread = { TextButton(onClick = {}) { Text("React") } }, field = { expand -> PhotoCommentField(item.fileId, draft, {}, expand) }),
             )
         }
     }
@@ -536,5 +539,44 @@ class GalleryViewerArrowKeysTest {
         onRoot().performTouchInput { swipeUp() }
         waitForIdle()
         assertEquals(photos[0].fileId, info?.fileId)
+    }
+
+    @Test
+    fun aButtonClickedInThePanelLeavesTheKeysWithThePhoto() = runComposeUiTest {
+        val docked = Docked()
+        val shown = showViewer(docked = docked)
+        press(Key.I)
+        onNodeWithText("React").performMouseInput { click(center) }
+        waitForIdle()
+        press(Key.DirectionRight)
+        assertEquals(1, shown())
+        press(Key.I)
+        assertNull(docked.info.value)
+    }
+
+    @Test
+    fun dockedInfoStaysOnThePhotoBeforeWhileADayIsRead() = runComposeUiTest {
+        val docked = Docked()
+        val days = intArrayOf(40, 30)
+        val shown = showViewer(
+            loaded = mapOf(40 to photos.take(1)),
+            layout = GalleryLayout(LibraryDays(days, IntArray(days.size) { 1 }), newestFirst = true),
+            docked = docked,
+        )
+        press(Key.I)
+        press(Key.DirectionRight)
+        assertEquals(1, shown())
+        infoShows(0)
+        onNodeWithTag(VIEWER_PHOTOS_TAG).assertWidthIsEqualTo(640.dp)
+    }
+
+    @Test
+    fun aSwipeUpDocksInfoOnAWideWindow() = runComposeUiTest {
+        val docked = Docked()
+        showViewer(docked = docked)
+        onNodeWithTag(VIEWER_PHOTOS_TAG).performTouchInput { swipeUp() }
+        waitForIdle()
+        assertEquals(photos[0].fileId, docked.info.value?.fileId)
+        infoShows(0)
     }
 }

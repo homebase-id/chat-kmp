@@ -385,7 +385,9 @@ fun PhotoGalleryScreen(
                         infoShown = { infoOn != null },
                         wide = wide,
                         infoPanel = source?.takeIf { wide }?.let { source ->
-                            { shown -> GalleryPhotoInfo(shown, docked = true, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge) }
+                            { shown, onFieldFocused ->
+                                GalleryPhotoInfo(shown, docked = true, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge, onFieldFocused)
+                            }
                         },
                         onCloseInfo = { infoOn = null },
                         motionReplay = motionReplay,
@@ -428,12 +430,15 @@ private fun GalleryPhotoInfo(
     onAction: (PhotoGalleryUiAction) -> Unit,
     onClose: () -> Unit,
     edge: AdaptiveSheetEdge,
+    onFieldFocused: (Boolean) -> Unit = {},
 ) {
     val albumList by viewModel.albums.collectAsStateWithLifecycle()
     val albums = remember(albumList, item) { albumList.orEmpty().filter { it.id in item.tags }.map { it.name } }
     val inBin = gallery == PhotoGallery.Bin
+    // Per photo, so a docked panel's half-typed comment waits on its photo while the user pages on.
+    val drafts = remember { mutableMapOf<Uuid, PhotoCommentDraft>() }
     val comments = item.uniqueId?.takeIf { item.globalTransitId != null && viewModel.canComment && !inBin }?.let { photoId ->
-        val draft = remember(photoId) { PhotoCommentDraft() }
+        val draft = drafts.getOrPut(photoId) { PhotoCommentDraft() }
         PhotoInfoComments(
             thread = {
                 PhotoComments(
@@ -450,7 +455,7 @@ private fun GalleryPhotoInfo(
         )
     }
     if (docked) {
-        PhotoInfoPanel(item, source, albums, backedUp = !inBin, editable = !inBin, onClose = onClose, comments = comments)
+        PhotoInfoPanel(item, source, albums, backedUp = !inBin, editable = !inBin, onClose = onClose, onFieldFocused = onFieldFocused, comments = comments)
     } else {
         PhotoInfoSheet(item, source, albums, backedUp = !inBin, editable = !inBin, onDismiss = onClose, edge = edge, comments = comments)
     }
@@ -484,7 +489,7 @@ internal fun GalleryViewer(
     /** A wide window: arrows at the photo's sides, and Info as [infoPanel] instead of a sheet. */
     wide: Boolean,
     /** Info docked at the end, for the photo shown; null without it. */
-    infoPanel: (@Composable (PhotoGalleryItem) -> Unit)?,
+    infoPanel: (@Composable (item: PhotoGalleryItem, onFieldFocused: (Boolean) -> Unit) -> Unit)?,
     onCloseInfo: () -> Unit,
     motionReplay: Int,
     onReplay: () -> Unit,
@@ -551,7 +556,10 @@ internal fun GalleryViewer(
     val toggleInfo = onInfo?.let { open -> { item: PhotoGalleryItem -> if (infoShown()) onCloseInfo() else open(item) } }
     val pointerMoves = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST) }
     var arrowsShown by remember { mutableStateOf(false) }
-    val panelHasFocus = remember { mutableStateOf(false) }
+    val typing = remember { mutableStateOf(false) }
+    // A page whose day is still being read has no photo: the panel stays on the one before.
+    var lastShown by remember { mutableStateOf(shown) }
+    SideEffect { if (shown != null) lastShown = shown }
     LaunchedEffect(pointerMoves) {
         pointerMoves.collectLatest {
             arrowsShown = true
@@ -559,7 +567,14 @@ internal fun GalleryViewer(
             arrowsShown = false
         }
     }
-    Row(Modifier.fillMaxSize().onFocusChanged { hasKeys.value = it.hasFocus }) {
+    // Over the panel too, whose buttons can take the focus; its comment field keeps the keys while it has it.
+    Row(
+        Modifier.fillMaxSize().onFocusChanged { hasKeys.value = it.hasFocus }.onKeyEvent { event ->
+            if (typing.value || !event.isPlainKeyDown()) return@onKeyEvent false
+            val item = (shown ?: lastShown).takeIf { event.key == Key.I } ?: return@onKeyEvent false
+            toggleInfo?.invoke(item) != null
+        }.pagerArrowKeys(pagerState),
+    ) {
         Box(
             Modifier.weight(1f).fillMaxHeight().testTag(VIEWER_PHOTOS_TAG).then(if (!wide) Modifier else Modifier.pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -568,10 +583,10 @@ internal fun GalleryViewer(
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val mouse = event.changes.firstOrNull { it.type == PointerType.Mouse } ?: continue
-                        if (mouse.position != lastAt) pointerMoves.tryEmit(Unit)
+                        if (event.type != PointerEventType.Exit && mouse.position != lastAt) pointerMoves.tryEmit(Unit)
                         lastAt = mouse.position
                         // A click on the photo takes the arrow keys back from the panel's comment field.
-                        if (event.type == PointerEventType.Press && panelHasFocus.value) keys.requestFocus()
+                        if (event.type == PointerEventType.Press && typing.value) keys.requestFocus()
                     }
                 }
             }),
@@ -586,18 +601,16 @@ internal fun GalleryViewer(
                     shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
                     sharedTransitionScope,
                     animatedVisibilityScope,
-                ).pagerArrowKeys(pagerState).onKeyEvent { event ->
-                    val item = shown?.takeIf { event.isPlainKeyDown() && event.key == Key.I } ?: return@onKeyEvent false
-                    toggleInfo?.invoke(item) != null
-                }.focusRequester(keys).focusable()
+                ).focusRequester(keys).focusable()
                     .swipeUpForInfo(
                         aboveSheet.lift,
                         canStart = {
-                            !wide && shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
+                            shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
                         },
                         onSwipeUp = {
                             shown?.let { onInfo?.invoke(it) }
-                            scope.launch { aboveSheet.handOver(settle, infoShown) }
+                            // A docked panel has no edge to hand the photo over to.
+                            scope.launch { if (wide) aboveSheet.lift.animateTo(0f, settle) else aboveSheet.handOver(settle, infoShown) }
                         },
                     ),
             ) { page ->
@@ -646,7 +659,7 @@ internal fun GalleryViewer(
         }
         infoPanel?.let { panel ->
             AnimatedVisibility(panelOpen) {
-                shown?.let { Box(Modifier.width(INFO_PANEL_WIDTH).onFocusChanged { panelHasFocus.value = it.hasFocus }) { panel(it) } }
+                (shown ?: lastShown)?.let { Box(Modifier.width(INFO_PANEL_WIDTH)) { panel(it) { focused -> typing.value = focused } } }
             }
         }
     }
