@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +51,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -72,6 +75,7 @@ import id.homebase.core.util.formatMediumDate
 import id.homebase.core.util.formatTime
 import id.homebase.core.util.offsetLabel
 import id.homebase.core.widget.AdaptiveSheet
+import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_info_accuracy
@@ -184,6 +188,7 @@ fun PhotoInfoSheet(
     backedUp: Boolean,
     editable: Boolean,
     onDismiss: () -> Unit,
+    edge: AdaptiveSheetEdge,
     comments: PhotoInfoComments? = null,
 ) {
     // One per screen: the photo before's reads are dropped when another opens, and all of them when the sheet closes.
@@ -199,17 +204,12 @@ fun PhotoInfoSheet(
     val canEdit = editable && uiState != null && !uiState.saving
     // Only once the EXIF is read: its zone is the clock the time is picked on, and a failed read would lose it.
     val canEditTime = canEdit && uiState?.camera is InfoPart.Read
-    // Half open, the sheet's foot and the keyboard inset it pads in both hang off screen, under the comment field.
-    // Kept as opened: a change rebuilds the sheet's state, which hides it and slides it up again.
-    val expandFully = remember { comments != null }
-    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, expandFully = expandFully) {
+    // No scrim over a photo, which stays in view above the sheet; a video stays full screen under it.
+    val scrimColor = if (item.payload.isVideo()) BottomSheetDefaults.ScrimColor else Color.Transparent
+    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, scrimColor = scrimColor, edge = edge) {
         Column {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-                Text(
-                    stringResource(MR.string.photobase_info_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
-                )
+            val title = stringResource(MR.string.photobase_info_title)
+            Column(Modifier.weight(1f, fill = false).semantics { paneTitle = title }.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 if (uiState?.saving == true) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp))
                 if (uiState?.saveFailed == true) {
                     Text(
@@ -239,8 +239,8 @@ fun PhotoInfoSheet(
                 if (backedUp) BackedUpRow(item)
                 exif?.let { ExifDetailsSection(item.fileId, it, showGpsFix = location != null && !header.placeByHand) }
             }
-            // Comments arriving after a half-open start get their field on the next open.
-            if (expandFully) comments?.field?.invoke()
+            // Below the fold of a half-open sheet: pulling it up, or starting an edit, brings it into view.
+            comments?.field?.invoke { expand() }
         }
     }
     when (val opened = editing) {
@@ -270,7 +270,7 @@ fun PhotoInfoSheet(
 }
 
 /** [thread] goes first under the title; [field], which adds one, stays pinned at the sheet's foot. */
-data class PhotoInfoComments(val thread: @Composable () -> Unit, val field: @Composable () -> Unit)
+data class PhotoInfoComments(val thread: @Composable () -> Unit, val field: @Composable (expandSheet: suspend () -> Unit) -> Unit)
 
 private sealed interface Editing {
     /** The time and zone as the dialog opened on them. */

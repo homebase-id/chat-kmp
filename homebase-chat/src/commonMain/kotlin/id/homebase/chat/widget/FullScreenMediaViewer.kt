@@ -122,6 +122,8 @@ fun FullScreenMediaViewer(
     // A change plays a Live photo's clip again.
     motionReplay: Int = 0,
     onZoomedChanged: ((Boolean) -> Unit)? = null,
+    // On the media alone, under the bars.
+    mediaModifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -172,7 +174,7 @@ fun FullScreenMediaViewer(
 
         MediaPager(
             pageCount = data.payloads.size,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(mediaModifier),
             state = pagerState,
         ) { page ->
             val payload = data.payloads[page]

@@ -6,7 +6,9 @@ import androidx.compose.runtime.Immutable
 import co.touchlab.kermit.Logger
 import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.image.ImageSize
 import id.homebase.api.image.MediaQuality
+import id.homebase.api.image.aspectRatio
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.video.VideoMetadata
 import kotlinx.serialization.Serializable
@@ -289,4 +291,10 @@ sealed interface DescriptorContent {
             return OdinSystemSerializer.serialize(ImageFile(isSticker, format, quality, pixelWidth, pixelHeight))
         }
     }
+}
+
+/** Width over height from the largest thumbnail, which is upright (THUMBNAILS.md) where the payload's own size may be before EXIF rotation. */
+fun PayloadDescriptor.uprightAspect(): Float? {
+    fun ThumbnailDescriptor.aspect() = ImageSize(pixelWidth ?: 0, pixelHeight ?: 0).aspectRatio
+    return thumbnails.orEmpty().filter { it.aspect() != null }.maxByOrNull { it.pixelWidth ?: 0 }?.aspect() ?: previewThumbnail?.aspect()
 }

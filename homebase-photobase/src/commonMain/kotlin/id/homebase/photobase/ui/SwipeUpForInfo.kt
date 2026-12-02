@@ -21,7 +21,10 @@ import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-/** Decides at the touch slop in the Initial pass, before a pager around the page could take the drag for its sideways part. */
+/**
+ * Decides at the touch slop in the Initial pass, before a pager around the page could take the drag for its sideways part.
+ * [lift] follows the finger, and is left where the finger let go when [onSwipeUp] opens the sheet: the caller hands it over.
+ */
 @Composable
 internal fun Modifier.swipeUpForInfo(
     lift: Animatable<Float, AnimationVector1D>,
@@ -75,14 +78,17 @@ internal fun Modifier.swipeUpForInfo(
                     velocity.addPointerInputChange(change)
                     if (!change.pressed) break
                     moved = change.position - down.position
-                    launch { lift.snapTo((start + moved.y * SWIPE_UP_FOLLOW).coerceAtMost(0f)) }
+                    launch { lift.snapTo((start + moved.y).coerceAtMost(0f)) }
                 }
                 val risen = -moved.y
                 val upward = -velocity.calculateVelocity().y
                 val flung = upward > flingVelocity && risen > distance / 4
                 // Judged on the whole drag too: one that curved off sideways was meant for the pager.
-                if (released && risen > abs(moved.x) && (flung || (risen > distance && upward > -flingVelocity))) currentOnSwipeUp()
-                launch { lift.animateTo(0f, currentSettle) }
+                if (released && risen > abs(moved.x) && (flung || (risen > distance && upward > -flingVelocity))) {
+                    currentOnSwipeUp()
+                } else {
+                    launch { lift.animateTo(0f, currentSettle) }
+                }
             }
         }
     }
@@ -92,5 +98,3 @@ private val SWIPE_UP_DISTANCE = 64.dp
 
 // The pager's own fling threshold.
 private val SWIPE_UP_FLING_VELOCITY = 400.dp
-
-private const val SWIPE_UP_FOLLOW = 0.5f
