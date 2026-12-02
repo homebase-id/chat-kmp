@@ -34,6 +34,12 @@ data class DroppedFile(val path: String, val name: String, val folder: String?, 
 /** What a drop held, its folders walked; [unreadable] entries couldn't be listed or read. */
 data class DroppedFiles(val files: List<DroppedFile>, val unreadable: Int = 0)
 
+/**
+ * Lists what was dropped: a dropped file as it is, a dropped folder's files at any depth. A dropped link is followed;
+ * links inside a folder aren't, so none can loop. Files and folders named with a leading dot, or hidden by the system,
+ * are left out inside a folder, and so are app packages such as a Photos library, whose files aren't the user's photos.
+ * An entry that can't be listed counts in [DroppedFiles.unreadable] and the rest of the drop goes on.
+ */
 fun interface DroppedFileReader {
     suspend fun read(dropped: List<PlatformFile>): DroppedFiles
 }
@@ -58,9 +64,18 @@ sealed interface PhotoDropOutcome {
         val deletedBefore: Int,
         val notMedia: Int,
         val failed: Int,
-        /** The first failure's own words, for the user to act on. */
-        val failure: String?,
+        /** The first failure, for the user to act on; null when all that failed couldn't be read. */
+        val failure: PhotoDropFailure?,
+        /** With the Outbox, which keeps retrying them: the drive was full or out of reach when it tried. */
+        val retrying: Int = 0,
     ) : PhotoDropOutcome
+}
+
+sealed interface PhotoDropFailure {
+    data class ChangedWhileAdding(val name: String) : PhotoDropFailure
+
+    /** In the words of the step that failed, the server's included; null when it gave none. */
+    data class Said(val reason: String?) : PhotoDropFailure
 }
 
 /**
@@ -113,7 +128,7 @@ class PhotoDrops(
         if (isStorageFull()) return PhotoDropOutcome.Blocked(BackupPauseReason.StorageFull)
         if (!outboxSync.isCurrentlyOnline()) return PhotoDropOutcome.Blocked(BackupPauseReason.NoNetwork)
 
-        val failures = mutableListOf<String>()
+        val failures = mutableListOf<PhotoDropFailure>()
         var notMedia = 0
         val items = mutableListOf<DroppedItem>()
         val exports = DroppedSource()
@@ -126,7 +141,7 @@ class PhotoDrops(
                 throw e
             } catch (e: Exception) {
                 Logger.w(tag = TAG, throwable = e) { "couldn't read ${file.path}" }
-                failures += e.message ?: file.name
+                failures += PhotoDropFailure.Said(e.message)
             }
         }
 
@@ -138,7 +153,7 @@ class PhotoDrops(
         exports.files = toSend.associateBy { it.file.path }
         val requests = BackupRequestBuilder(fileOps, hasher, settings)
         val uploader = OutboxBackupUploader(fileOps, exports, hasher, requests, outboxSync, uploadService, scope)
-        val sent = send(toSend, uploader, failures)
+        val (sent, retrying) = send(toSend, uploader, failures)
         return PhotoDropOutcome.Done(
             added = sent,
             alreadyThere = items.size - unique.size + unique.count { it.hashed.uniqueId in onServer.has },
@@ -146,32 +161,45 @@ class PhotoDrops(
             notMedia = notMedia,
             failed = failures.size + dropped.unreadable,
             failure = failures.firstOrNull(),
+            retrying = retrying,
         )
     }
 
-    /** Hands [items] off a few at a time, as each would sit on disk encrypted, and waits for the Outbox's verdicts. */
-    private suspend fun send(items: List<DroppedItem>, uploader: OutboxBackupUploader, failures: MutableList<String>): Int = coroutineScope {
+    /**
+     * Hands [items] off a few at a time, as each would sit on disk encrypted, and waits for each one's first verdict:
+     * sent, dropped, or failed and left to the Outbox's retries. Returns how many were sent and how many are retrying.
+     */
+    private suspend fun send(items: List<DroppedItem>, uploader: OutboxBackupUploader, failures: MutableList<PhotoDropFailure>): Pair<Int, Int> {
+        if (items.isEmpty()) return 0 to 0
+        return coroutineScope { sendAll(items, uploader, failures) }
+    }
+
+    private suspend fun CoroutineScope.sendAll(items: List<DroppedItem>, uploader: OutboxBackupUploader, failures: MutableList<PhotoDropFailure>): Pair<Int, Int> {
         _progress.value = PhotoDropProgress(0, items.size)
         val waiting = MutableStateFlow<Set<Uuid>>(emptySet())
-        val dropped = MutableStateFlow<List<String>>(emptyList())
+        val dropped = MutableStateFlow<List<PhotoDropFailure>>(emptyList())
         val sent = MutableStateFlow(0)
+        val retrying = MutableStateFlow(0)
         // Listening before the first hand-off: a small photo's verdict can beat its hand-off's return.
         val verdicts = launch(start = CoroutineStart.UNDISPATCHED) {
             eventBus.events.collect { event ->
                 val (driveId, id) = when (event) {
                     is BackendEvent.OutboxEvent.ItemCompleted -> event.driveId to event.uniqueId
                     is BackendEvent.OutboxEvent.OutboxItemDropped -> event.driveId to event.uniqueId
+                    is BackendEvent.OutboxEvent.ItemFailed -> event.driveId to event.uniqueId
                     else -> return@collect
                 }
                 if (driveId != PhotobaseProtocol.DriveAlias || id !in waiting.value) return@collect
-                if (event is BackendEvent.OutboxEvent.OutboxItemDropped) {
-                    Logger.w(tag = TAG) { "Outbox dropped $id: ${event.reason}" }
-                    dropped.update { it + (event.reason ?: "dropped by the Outbox") }
-                } else {
-                    sent.update { it + 1 }
+                when (event) {
+                    is BackendEvent.OutboxEvent.OutboxItemDropped -> {
+                        Logger.w(tag = TAG) { "Outbox dropped $id: ${event.reason}" }
+                        dropped.update { it + PhotoDropFailure.Said(event.reason) }
+                    }
+                    is BackendEvent.OutboxEvent.ItemFailed -> retrying.update { it + 1 }
+                    else -> sent.update { it + 1 }
                 }
                 waiting.update { it - id }
-                _progress.value = PhotoDropProgress(sent.value, items.size)
+                _progress.value = PhotoDropProgress(sent.value + retrying.value + dropped.value.size, items.size)
             }
         }
         for (item in items) {
@@ -184,11 +212,11 @@ class PhotoDrops(
                 throw e
             } catch (e: Exception) {
                 Logger.w(tag = TAG, throwable = e) { "couldn't hand off ${item.file.path}" }
-                failures += e.message ?: item.file.name
+                failures += PhotoDropFailure.Said(e.message)
                 null
             }
             if (handedOff != HandOffResult.Queued) {
-                if (handedOff == HandOffResult.ChangedUnderUs) failures += "${item.file.name} changed while it was being added"
+                if (handedOff == HandOffResult.ChangedUnderUs) failures += PhotoDropFailure.ChangedWhileAdding(item.file.name)
                 waiting.update { it - id }
             }
             outboxSync.send()
@@ -196,7 +224,7 @@ class PhotoDrops(
         waiting.first { it.isEmpty() }
         verdicts.cancel()
         failures += dropped.value
-        sent.value
+        return sent.value to retrying.value
     }
 
     private class DroppedItem(val file: DroppedFile, val media: DroppedMedia, val hashed: HashedAsset) {
@@ -245,15 +273,13 @@ class PhotoDrops(
 internal data class DroppedMedia(val type: BackupMediaType, val contentType: String)
 
 /**
- * A photo by its bytes, a video by its bytes or else its name (a Matroska or WebM has no `ftyp`); null for anything
- * else. An image only its name calls one isn't taken: the builder couldn't read it to make its thumbnails.
+ * A photo by its bytes; a video by its name, typed by its bytes where they say. Null for anything else. An `ftyp` alone
+ * isn't a video (an M4A song, a Canon CR3 raw), and an image only its name calls one couldn't be read for thumbnails.
  */
 internal suspend fun mediaOf(file: DroppedFile, fileOps: FileOperationsProvider): DroppedMedia? {
     val header = fileOps.readFileHeaderBytes(file.path)
     val image = contentTypeFromBytes(header)
     if (image.startsWith("image/")) return DroppedMedia(BackupMediaType.Image, image)
-    val video = videoContentTypeFromBytes(header).takeUnless(::isUntyped)
-        ?: detectContentTypeFromExtensionOrHint(file.name).takeIf { it.startsWith("video/") }
-        ?: return null
-    return DroppedMedia(BackupMediaType.Video, video)
+    val byName = detectContentTypeFromExtensionOrHint(file.name).takeIf { it.startsWith("video/") } ?: return null
+    return DroppedMedia(BackupMediaType.Video, videoContentTypeFromBytes(header).takeUnless(::isUntyped) ?: byName)
 }

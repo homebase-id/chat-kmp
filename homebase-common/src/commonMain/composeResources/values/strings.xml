@@ -3701,6 +3701,9 @@
     <string name="photobase_drop_reading">Reading what was dropped…</string>
     <string name="photobase_drop_nothing">Nothing was added: no photos or videos were dropped.</string>
     <string name="photobase_drop_stopped">Couldn't add what was dropped: %1$s</string>
+    <string name="photobase_drop_changed">%1$s changed while it was being added. Drop it again.</string>
+    <string name="photobase_drop_no_reason">your Homebase gave no reason</string>
+    <string name="photobase_drop_folders_subtitle">Drop photos, videos or folders you can open</string>
     <string name="photobase_drop_unreadable">it couldn't be read</string>
     <string name="photobase_drop_needs_sign_in">Sign in again to add photos to your private Photos drive.</string>
     <string name="webdrop_settings_open">Open WebDrop</string>

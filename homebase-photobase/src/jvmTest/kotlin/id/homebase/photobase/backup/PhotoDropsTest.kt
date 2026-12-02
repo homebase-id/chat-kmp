@@ -53,8 +53,10 @@ class PhotoDropsTest {
 
     /** What reached the server, as the Outbox sent it; a send succeeds, as a 4105 for a photo already there does. */
     private val sent = mutableListOf<UploadFileRequest>()
+    private var serverDown = false
     private val server = object : OutboxUploader {
         override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
+            check(!serverDown) { "server down" }
             assertEquals(OUTBOX_BULK_PRIORITY, outboxRecord.priority)
             sent += OutboxSerializer.decode<UploadFileRequest>(outboxRecord)
         }
@@ -123,6 +125,18 @@ class PhotoDropsTest {
     }
 
     @Test
+    fun aDroppedLinkIsFollowedAndAnAppsPackageIsLeftOut() {
+        file("Real/Trip/a.jpg", byteArrayOf(1))
+        file("Real/Trip/Photos Library.photoslibrary/resources/derivatives/b.jpg", byteArrayOf(2))
+        val link = File(workDir, "Trip link").toPath()
+        java.nio.file.Files.createSymbolicLink(link, File(workDir, "Real/Trip").toPath())
+
+        val dropped = readDropped(listOf(link.toFile()))
+
+        assertEquals(listOf("a.jpg" to "Trip"), dropped.files.map { it.name to it.folder })
+    }
+
+    @Test
     fun aDroppedPhotoIsSentAsThePhonesBackupSendsIt() = runTest {
         val bytes = File("../homebase-api/src/jvmTest/resources/test_images/canon_5d_srgb.jpg").readBytes()
         val photo = file("Camera/IMG_0042.jpg", bytes, modifiedAtMs = 1_000)
@@ -158,10 +172,12 @@ class PhotoDropsTest {
         val notes = file("Docs/notes.txt", "not a photo".encodeToByteArray())
         val renamed = file("Docs/fake.jpg", "nor is this".encodeToByteArray())
         val photo = file("Docs/real.jpg", jpeg(64, 48))
+        // An ISO media file that isn't a video: its ftyp alone mustn't make it one.
+        val song = file("Docs/song.m4a", byteArrayOf(0, 0, 0, 20) + "ftypM4A ".encodeToByteArray() + ByteArray(8))
 
-        val outcome = backgroundScope.drops().add(dropOf(notes, renamed, photo))
+        val outcome = backgroundScope.drops().add(dropOf(notes, renamed, photo, song))
 
-        assertEquals(PhotoDropOutcome.Done(added = 1, alreadyThere = 0, deletedBefore = 0, notMedia = 2, failed = 0, failure = null), outcome)
+        assertEquals(PhotoDropOutcome.Done(added = 1, alreadyThere = 0, deletedBefore = 0, notMedia = 3, failed = 0, failure = null), outcome)
         assertEquals(1, sent.size)
     }
 
@@ -179,6 +195,15 @@ class PhotoDropsTest {
         val again = backgroundScope.drops(onServer = setOf(id)).add(dropOf(photo))
         assertEquals(PhotoDropOutcome.Done(added = 0, alreadyThere = 1, deletedBefore = 0, notMedia = 0, failed = 0, failure = null), again)
         assertEquals(1, sent.size, "nothing more sent")
+    }
+
+    @Test
+    fun aSendTheOutboxRetriesEndsTheDropAsWaitingNotStuck() = runTest {
+        serverDown = true
+
+        val outcome = backgroundScope.drops().add(dropOf(file("Camera/a.jpg", jpeg(64, 48))))
+
+        assertEquals(PhotoDropOutcome.Done(added = 0, alreadyThere = 0, deletedBefore = 0, notMedia = 0, failed = 0, failure = null, retrying = 1), outcome)
     }
 
     @Test

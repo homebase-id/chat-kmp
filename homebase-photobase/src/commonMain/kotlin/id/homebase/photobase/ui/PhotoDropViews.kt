@@ -16,14 +16,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import id.homebase.common.widget.FileDropWording
 import id.homebase.photobase.backup.BackupPauseReason
+import id.homebase.photobase.backup.PhotoDropFailure
 import id.homebase.photobase.backup.PhotoDropOutcome
 import id.homebase.photobase.backup.PhotoDropProgress
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_bin_failed
 import id.homebase.resources.photobase_drop_added
+import id.homebase.resources.photobase_drop_changed
+import id.homebase.resources.photobase_drop_no_reason
+import id.homebase.resources.photobase_drop_retrying
 import id.homebase.resources.photobase_drop_already_there
 import id.homebase.resources.photobase_drop_deleted_before
 import id.homebase.resources.photobase_drop_failed
+import id.homebase.resources.photobase_drop_folders_subtitle
 import id.homebase.resources.photobase_drop_hint
 import id.homebase.resources.photobase_drop_needs_sign_in
 import id.homebase.resources.photobase_drop_not_media
@@ -41,7 +46,12 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-internal val PhotoDropWording = FileDropWording(MR.string.photobase_drop_title, MR.string.photobase_drop_hint, MR.string.photobase_drop_rejected_title)
+internal val PhotoDropWording = FileDropWording(
+    MR.string.photobase_drop_title,
+    MR.string.photobase_drop_hint,
+    MR.string.photobase_drop_rejected_title,
+    MR.string.photobase_drop_folders_subtitle,
+)
 
 @Composable
 internal fun PhotoDropProgressCard(progressNow: () -> PhotoDropProgress?, modifier: Modifier = Modifier) {
@@ -86,9 +96,14 @@ internal suspend fun SnackbarHostState.show(outcome: PhotoDropOutcome) {
             count(MR.plurals.photobase_drop_added, outcome.added)
             count(MR.plurals.photobase_drop_already_there, outcome.alreadyThere)
             count(MR.plurals.photobase_drop_deleted_before, outcome.deletedBefore)
+            count(MR.plurals.photobase_drop_retrying, outcome.retrying)
             count(MR.plurals.photobase_drop_not_media, outcome.notMedia)
             if (outcome.failed > 0) {
-                val reason = outcome.failure ?: getString(MR.string.photobase_drop_unreadable)
+                val reason = when (val failure = outcome.failure) {
+                    is PhotoDropFailure.ChangedWhileAdding -> getString(MR.string.photobase_drop_changed, failure.name)
+                    is PhotoDropFailure.Said -> failure.reason ?: getString(MR.string.photobase_drop_no_reason)
+                    null -> getString(MR.string.photobase_drop_unreadable)
+                }
                 add(getPluralString(MR.plurals.photobase_drop_failed, outcome.failed, outcome.failed, reason))
             }
         }.joinToString(" ").ifEmpty { getString(MR.string.photobase_drop_nothing) }

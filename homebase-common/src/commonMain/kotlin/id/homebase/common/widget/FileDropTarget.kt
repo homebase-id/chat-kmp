@@ -86,7 +86,12 @@ internal fun dropPreviewOf(items: List<DropItem>): FileDropPreview {
 
 /** What an app's drop overlay says: [hint] stands in for the file count while the drag can't be read yet. */
 @Immutable
-data class FileDropWording(val title: StringResource, val hint: StringResource, val rejectedTitle: StringResource)
+data class FileDropWording(
+    val title: StringResource,
+    val hint: StringResource,
+    val rejectedTitle: StringResource,
+    val rejectedHint: StringResource = MR.string.drop_folders_subtitle,
+)
 
 @Composable
 fun FileDropZone(
@@ -147,7 +152,7 @@ fun FileDropOverlay(preview: FileDropPreview?, wording: FileDropWording, modifie
                     FileDropCard(
                         preview = shown,
                         heading = heading,
-                        hint = wording.hint,
+                        wording = wording,
                         accent = accent,
                         modifier = Modifier.padding(24.dp)
                             .animateEnterExit(enter = scaleIn(scale, initialScale = 0.92f), exit = scaleOut(scale, targetScale = 0.92f)),
@@ -163,7 +168,7 @@ private val CARD_NEEDS_HEIGHT = 320.dp
 private val CARD_NEEDS_WIDTH = 440.dp
 
 @Composable
-private fun FileDropCard(preview: FileDropPreview, heading: String, hint: StringResource, accent: Color, modifier: Modifier = Modifier) {
+private fun FileDropCard(preview: FileDropPreview, heading: String, wording: FileDropWording, accent: Color, modifier: Modifier = Modifier) {
     val onAccent = if (preview is FileDropPreview.Rejected) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
     Surface(
         modifier = modifier,
@@ -196,7 +201,7 @@ private fun FileDropCard(preview: FileDropPreview, heading: String, hint: String
                 modifier = Modifier.padding(top = 12.dp),
             )
             Text(
-                text = preview.supportingText(hint),
+                text = preview.supportingText(wording),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -212,11 +217,11 @@ private fun FileDropPreview.icon(): ImageVector = when {
 }
 
 @Composable
-private fun FileDropPreview.supportingText(hint: StringResource): String = when {
-    this is FileDropPreview.Rejected -> stringResource(MR.string.drop_folders_subtitle)
+private fun FileDropPreview.supportingText(wording: FileDropWording): String = when {
+    this is FileDropPreview.Rejected -> stringResource(wording.rejectedHint)
     this is FileDropPreview.Attachable && images == total ->
         pluralStringResource(MR.plurals.drop_images_count, total, total)
     this is FileDropPreview.Attachable ->
         pluralStringResource(MR.plurals.drop_files_count, total, total)
-    else -> stringResource(hint)
+    else -> stringResource(wording.hint)
 }
