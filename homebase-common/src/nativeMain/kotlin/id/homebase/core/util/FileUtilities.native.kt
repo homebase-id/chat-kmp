@@ -13,7 +13,11 @@ import platform.Foundation.NSURL
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIDocumentInteractionController
+import platform.UIKit.UIColor
+import platform.UIKit.UIView
 import platform.UIKit.UIViewController
+import platform.UIKit.UIWindow
+import platform.UIKit.UIWindowLevelNormal
 import platform.UIKit.popoverPresentationController
 
 private var shownInteractionController: UIDocumentInteractionController? = null
@@ -134,13 +138,42 @@ actual fun getUriHandler(): FileSystemHandler {
     }
 }
 
-// On iPad a share sheet is a popover, and presenting one without an anchor throws.
+private var shareWindow: UIWindow? = null
+
+// Over the app's window a popover-style share sheet also hands the tap that dismisses it to the views underneath, so it gets a window of its own.
+// On iPad it is a popover, and presenting one without an anchor throws.
 @OptIn(ExperimentalForeignApi::class)
 private fun UIViewController.presentSheet(sheet: UIActivityViewController) {
-    sheet.popoverPresentationController?.let { popover ->
+    val appWindow = view.window
+    val scene = appWindow?.windowScene
+    if (scene == null) {
+        sheet.anchorTo(view)
+        presentViewController(sheet, animated = true, completion = null)
+        return
+    }
+    val window = UIWindow(windowScene = scene)
+    val host = UIViewController()
+    host.view.backgroundColor = UIColor.clearColor
+    window.rootViewController = host
+    window.windowLevel = UIWindowLevelNormal + 1
+    val previous = sheet.completionWithItemsHandler
+    sheet.completionWithItemsHandler = { type, completed, items, error ->
+        previous?.invoke(type, completed, items, error)
+        window.hidden = true
+        if (shareWindow === window) shareWindow = null
+        appWindow.makeKeyWindow()
+    }
+    shareWindow = window
+    window.makeKeyAndVisible()
+    sheet.anchorTo(host.view)
+    host.presentViewController(sheet, animated = true, completion = null)
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun UIActivityViewController.anchorTo(view: UIView) {
+    popoverPresentationController?.let { popover ->
         popover.sourceView = view
         popover.sourceRect = CGRectMake(CGRectGetMidX(view.bounds), CGRectGetMidY(view.bounds), 0.0, 0.0)
         popover.permittedArrowDirections = 0uL
     }
-    presentViewController(sheet, animated = true, completion = null)
 }
