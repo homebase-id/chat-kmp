@@ -10,6 +10,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -49,6 +50,8 @@ internal fun Modifier.swipeUpForInfo(
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
     val currentFling by rememberUpdatedState(fling)
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
+    // Outlives a restart of the gesture handler, so a handed-over fling still settles the pager.
+    val pagerScope = rememberCoroutineScope()
     return pointerInput(lift, pager, forward) {
         val distance = SWIPE_UP_DISTANCE.toPx()
         val flingVelocity = SWIPE_UP_FLING_VELOCITY.toPx()
@@ -94,12 +97,12 @@ internal fun Modifier.swipeUpForInfo(
                     velocity.addPointerInputChange(change)
                     if (change.pressed) change.consume()
                     moved = change.position - down.position
-                    // A quick flick can lift off before the hand-over distance: its release judges it.
-                    if (!judged && (released || moved.getDistance() > HAND_OVER_SLOPS * viewConfiguration.touchSlop)) {
+                    // A quick flick can lift off before the hand-over distance: its release judges it. A cancel doesn't.
+                    if (!judged && (released || change.pressed && moved.getDistance() > HAND_OVER_SLOPS * viewConfiguration.touchSlop)) {
                         judged = true
                         if (abs(moved.x) > abs(moved.y)) {
                             launch { lift.animateTo(0f, currentSettle) }
-                            dragPager(this@coroutineScope, down.id, moved.x, released, velocity, forward, pager, currentFling)
+                            dragPager(pagerScope, down.id, moved.x, released, velocity, forward, pager, currentFling)
                             return@awaitEachGesture
                         }
                     }
@@ -107,7 +110,7 @@ internal fun Modifier.swipeUpForInfo(
                     launch { lift.snapTo((start + moved.y).coerceAtMost(0f)) }
                 }
                 val risen = -moved.y
-                val upward = -velocity.calculateVelocity().y
+                val upward = -velocity.cappedVelocity(viewConfiguration.maximumFlingVelocity).y
                 val flung = upward > flingVelocity && risen > distance / 4
                 if (released && risen > abs(moved.x) && (flung || (risen > distance && upward > -flingVelocity))) {
                     currentOnSwipeUp()
@@ -138,24 +141,29 @@ private suspend fun AwaitPointerEventScope.dragPager(
             with(fling) { performFling(releaseVelocity) }
         }
     }
-    val maxFling = viewConfiguration.maximumFlingVelocity
-    val flung = { velocity.calculateVelocity(Velocity(maxFling, maxFling)).x * forward }
+    val flung = { velocity.cappedVelocity(viewConfiguration.maximumFlingVelocity).x * forward }
     deltas.trySend(travelledX * forward)
     if (ended) releaseVelocity = flung()
-    while (!ended) {
-        val event = awaitPointerEvent(PointerEventPass.Initial)
-        val change = event.changes.firstOrNull { it.id == pointer } ?: break
-        if (event.changes.count { it.pressed } > 1) break
-        velocity.addPointerInputChange(change)
-        if (!change.pressed) {
-            if (!change.isConsumed) releaseVelocity = flung()
-            break
+    try {
+        while (!ended) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == pointer } ?: break
+            if (event.changes.count { it.pressed } > 1) break
+            velocity.addPointerInputChange(change)
+            if (!change.pressed) {
+                if (!change.isConsumed) releaseVelocity = flung()
+                break
+            }
+            deltas.trySend((change.position.x - change.previousPosition.x) * forward)
+            change.consume()
         }
-        deltas.trySend((change.position.x - change.previousPosition.x) * forward)
-        change.consume()
+    } finally {
+        deltas.close()
     }
-    deltas.close()
 }
+
+// The cap the pager's own drag puts on a fling.
+private fun VelocityTracker.cappedVelocity(max: Float): Velocity = calculateVelocity(Velocity(max, max))
 
 private val SWIPE_UP_DISTANCE = 64.dp
 

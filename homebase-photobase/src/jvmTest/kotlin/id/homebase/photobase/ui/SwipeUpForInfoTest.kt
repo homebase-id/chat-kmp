@@ -14,6 +14,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -41,7 +44,7 @@ import kotlin.test.assertTrue
 class SwipeUpForInfoTest {
     private class Viewer(val pager: PagerState, val lift: Animatable<Float, *>, val zoomable: ZoomableState, val opened: () -> Int)
 
-    private fun ComposeUiTest.showPager(zoomedTo: Float? = null, page: Modifier = Modifier): Viewer {
+    private fun ComposeUiTest.showPager(zoomedTo: Float? = null, page: Modifier = Modifier, direction: LayoutDirection = LayoutDirection.Ltr): Viewer {
         lateinit var viewer: Viewer
         var opened = 0
         setContent {
@@ -55,7 +58,7 @@ class SwipeUpForInfoTest {
                 }
             }
             viewer = Viewer(pager, lift, zoomState.zoomable) { opened }
-            Box(Modifier.size(400.dp, 800.dp)) {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) { Box(Modifier.size(400.dp, 800.dp)) {
                 HorizontalPager(
                     pager,
                     Modifier.fillMaxSize().testTag("viewer").swipeUpForInfo(
@@ -69,7 +72,7 @@ class SwipeUpForInfoTest {
                 ) { index ->
                     Box(if (index == 0) Modifier.fillMaxSize().zoom(zoomState.zoomable).then(page) else Modifier.fillMaxSize())
                 }
-            }
+            } }
         }
         waitForIdle()
         return viewer
@@ -230,6 +233,35 @@ class SwipeUpForInfoTest {
         assertEquals(0, viewer.opened())
         assertEquals(0f, viewer.lift.value)
         assertEquals(1, viewer.pager.settledPage)
+    }
+
+    @Test
+    fun inRightToLeftAFlickRightThatStartsWithAnUpwardArcTurnsThePage() = runComposeUiTest {
+        val viewer = showPager(direction = LayoutDirection.Rtl)
+        onNodeWithTag("viewer").performTouchInput {
+            down(Offset(width * 0.25f, height * 0.5f))
+            repeat(2) { moveBy(Offset(6.dp.toPx(), -10.dp.toPx()), delayMillis = 8) }
+            repeat(4) { moveBy(Offset(35.dp.toPx(), -2.dp.toPx()), delayMillis = 16) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+        assertEquals(1, viewer.pager.settledPage)
+    }
+
+    @Test
+    fun aCancelledHeldDragLeavesThePagerAlone() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            repeat(2) { moveBy(Offset(-6.dp.toPx(), -10.dp.toPx())) }
+            cancel()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(0, viewer.pager.settledPage)
+        assertFalse(viewer.pager.isScrollInProgress)
     }
 
     @Test
