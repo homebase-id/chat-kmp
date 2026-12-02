@@ -111,6 +111,29 @@ class GifTest {
     }
 
     @Test
+    fun manyTinyFramesShareTheGlobalColourTable() {
+        val writer = GifWriter(2, 2, intArrayOf(red, green, blue, white), loopCount = 0, anyTransparency = false)
+        repeat(500) { n -> writer.add(writer.indices(frame(2, 2) { x, y -> if ((x + y + n) % 2 == 0) red else blue }), 5) }
+        val decoder = assertNotNull(GifDecoder.open(writer.finish()))
+        assertEquals(500, decoder.frameCount)
+        val first = decoder.colorsOf(0)
+        for (i in 1 until decoder.frameCount) assertTrue(first === decoder.colorsOf(i), "frame $i has its own table")
+    }
+
+    @Test
+    fun eachLocalColourTableHoldsOnlyItsOwnEntries() {
+        // 1x1, no global table; one pixel of index 3: a 4-entry table, then a 2-entry one that has no index 3.
+        val pixel3 = byteArrayOf(2, 2, 0x5C, 1, 0)
+        fun image(tableBits: Int, vararg rgb: Int) =
+            byteArrayOf(0x2C, 0, 0, 0, 0, 1, 0, 1, 0, (0x80 or tableBits).toByte()) + rgb.map { it.toByte() }.toByteArray() + pixel3
+        val gif = "GIF89a".encodeToByteArray() + byteArrayOf(1, 0, 1, 0, 0, 0, 0) +
+            image(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xE0, 0x10, 0x10) + image(0, 0, 0, 0, 0, 0, 0) + byteArrayOf(0x3B)
+        val decoder = assertNotNull(GifDecoder.open(gif))
+        assertEquals(listOf(4, 2), List(decoder.frameCount) { decoder.colorsOf(it).size })
+        assertEquals(listOf(red, 0), decode(gif).map { it.single() })
+    }
+
+    @Test
     fun aLongAnimationRoundTripsPastTheLzwTableLimit() {
         // Noise fills the 4096-entry table, so the encoder clears it mid-frame and the decoder must follow.
         val w = 200
