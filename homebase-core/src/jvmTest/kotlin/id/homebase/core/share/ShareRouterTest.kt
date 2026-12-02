@@ -6,6 +6,7 @@ import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,9 @@ class ShareRouterTest {
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
         }
+        override fun navigateToPostCompose() {
+            events.trySend(NotificationNavigationEvent.OpenPostCompose)
+        }
         override fun navigateToSharePicker() {
             events.trySend(NotificationNavigationEvent.OpenSharePicker)
         }
@@ -47,7 +51,8 @@ class ShareRouterTest {
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
     private val webDropFlow = WebDropShareFlowState()
-    private val router = ShareRouter(navigator, processor, webDropFlow, session, CoroutineScope(Dispatchers.Unconfined))
+    private val postFlow = PostComposeShareFlowState()
+    private val router = ShareRouter(navigator, processor, webDropFlow, postFlow, session, CoroutineScope(Dispatchers.Unconfined))
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -121,9 +126,46 @@ class ShareRouterTest {
 
     @Test
     fun destinationsWithoutAHandlerYetOpenThePicker() = runBlocking<Unit> {
-        listOf(ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed).forEach {
+        listOf(ShareDestination.Filesync, ShareDestination.Vault).forEach {
             router.route(it)
             assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
         }
+    }
+
+    @Test
+    fun feedSeedsTheMediaAndTextAndOpensThePostComposer() = runBlocking<Unit> {
+        processor.writeContent(
+            SharedContentDescriptor(
+                contentType = SharedContentType.FILE,
+                text = "holiday https://example.org",
+                fileNames = listOf("s1/0/photo.jpg"),
+                mimeTypes = listOf("image/jpeg"),
+            )
+        )
+
+        router.route(ShareDestination.Feed)
+
+        val seeded = postFlow.consume()
+        assertEquals("holiday https://example.org", seeded?.text)
+        assertEquals(1, seeded?.attachments?.size)
+        assertNull(postFlow.consume())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+    }
+
+    @Test
+    fun feedWithTextOnlyStillOpensThePostComposer() = runBlocking<Unit> {
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "https://example.org"))
+
+        router.route(ShareDestination.Feed)
+
+        assertEquals("https://example.org", postFlow.consume()?.text)
+        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+    }
+
+    @Test
+    fun feedWithNothingStagedOpensNothing() = runBlocking<Unit> {
+        router.route(ShareDestination.Feed)
+        assertNull(postFlow.consume())
+        assertNull(nothingMore())
     }
 }

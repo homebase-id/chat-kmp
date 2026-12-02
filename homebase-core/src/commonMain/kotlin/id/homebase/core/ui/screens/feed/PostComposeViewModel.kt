@@ -46,6 +46,7 @@ class PostComposeViewModel(
     private val credentialsManager: CredentialsManager,
     private val contactInfo: ContactInfoGateway,
     private val fileOperationsProvider: FileOperationsProvider,
+    shareFlowState: PostComposeShareFlowState,
 ) : ViewModel() {
 
     private val embeddedPost: EmbeddedPost? = savedStateHandle.toRoute<Route.PostCompose>()
@@ -62,6 +63,10 @@ class PostComposeViewModel(
     val events: SharedFlow<PostComposeEvent> = _events.asSharedFlow()
 
     init {
+        shareFlowState.consume()?.let { shared ->
+            onCaptionChange(shared.text)
+            addAttachments(shared.attachments)
+        }
         loadChannels()
         resolveAuthor()
     }

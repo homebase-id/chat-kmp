@@ -534,6 +534,7 @@ fun AppNavHost(
     val shareRouter = koinInject<ShareRouter>()
     if (sharePickerOpen) {
         SharePickerDialog(
+            feedEnabled = feedIconVisible,
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
         )
@@ -903,6 +904,15 @@ fun AppNavHost(
                     // activation, the WebDrop screen itself shows onboarding.
                     navController.awaitChatList()
                     openWebDrop()
+                }
+
+                is NotificationNavigationEvent.OpenPostCompose -> {
+                    Logger.i(tag = "AppNavHost") { "OpenPostCompose received: feedEnabled=$feedIconVisible" }
+                    if (feedIconVisible) {
+                        navController.awaitChatList()
+                        navController.openApp(Route.Feed, tabRoutes)
+                        navController.navigate(Route.PostCompose())
+                    }
                 }
 
                 is NotificationNavigationEvent.OpenSharePicker -> sharePickerOpen = true
