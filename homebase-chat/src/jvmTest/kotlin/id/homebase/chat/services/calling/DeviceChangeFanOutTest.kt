@@ -33,7 +33,6 @@ class DeviceChangeFanOutTest {
         assertEquals(1, reached)
     }
 
-    // Without the platform's device monitor there's nothing to follow; a later engine tries the attach again.
     @Test
     fun aFailedAttachFollowsNothingAndIsTriedAgain() {
         var attempts = 0

@@ -6,11 +6,7 @@ import dev.onvoid.webrtc.media.DeviceChangeListener
 import dev.onvoid.webrtc.media.MediaDevices
 import java.util.concurrent.CopyOnWriteArraySet
 
-/**
- * webrtc-java's device hot-plug monitor, attached once for the process and never detached: its native detach could
- * spin and, left running past an engine's close, crashed (SIGSEGV in DeviceManager::detachHotplugListener). Each
- * engine follows it on the Kotlin side, so closing one touches no native code.
- */
+// webrtc-java's device hot-plug monitor, attached once per process and never detached: the native detach can spin or SIGSEGV.
 class DeviceChangeFanOut internal constructor(private val attach: (DeviceChangeListener) -> Unit) {
     private val followers = CopyOnWriteArraySet<() -> Unit>()
     private var attached = false

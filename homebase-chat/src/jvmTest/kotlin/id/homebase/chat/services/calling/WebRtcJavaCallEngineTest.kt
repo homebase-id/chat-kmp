@@ -208,13 +208,12 @@ class WebRtcJavaCallEngineTest {
     }
 
     @Test
-    fun aSuppliedCameraAndAudioModuleRegisterNoHotPlugListener() = nativeTest {
+    fun aSuppliedCameraAndAudioModuleFollowNoDeviceChanges() = nativeTest {
         val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), cameraSource = { CustomVideoSource() })
         assertFalse(engine.followsDeviceChanges)
         engine.closeBlocking()
     }
 
-    // Two engines share the one native attach, and closing either touches no native code: nothing is ever detached.
     @Test
     fun enginesFollowOneProcessWideHotPlugListenerAndCloseWithoutDetaching() = nativeTest {
         var attaches = 0

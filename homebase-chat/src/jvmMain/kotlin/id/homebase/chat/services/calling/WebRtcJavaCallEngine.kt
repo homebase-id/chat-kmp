@@ -77,7 +77,7 @@ internal object HostAudioDevices : AudioDeviceList {
 /**
  * Desktop engine over webrtc-java. A supplied [audioDevice] (e.g. a headless module) defaults to no [audioDevices],
  * since asking the host for them can block forever without sound hardware; with [renderVideo] false as well, no
- * hot-plug listener is registered, nor with a [cameraSource], which replaces the camera as the video source.
+ * device changes are followed, nor with a [cameraSource], which replaces the camera as the video source.
  */
 class WebRtcJavaCallEngine(
     iceServers: List<CallIceServer>,
