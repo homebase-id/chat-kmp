@@ -9,6 +9,7 @@ import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.post
 import io.ktor.client.request.request
 import io.ktor.http.HttpMethod
+import io.ktor.http.Url
 import kotlinx.atomicfu.atomic
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -344,36 +345,42 @@ abstract class OdinApiProviderBase(
         val total = formData.contentLength
         val sent = atomic(0L)
         val timing = UploadTiming(total)
-        val where = "${method.value} $url"
+        // Host and path only, as the request log: a query can carry tokens.
+        val where = Url(url).let { "${method.value} ${it.host}${it.encodedPath}" }
         val stalled = {
             UploadStalledException(uploadStallTimeout, sent.value, total).also {
                 Logger.w(tag = "HttpIO") { "$where: ${it.message}" }
             }
         }
 
-        return withIdleTimeout(uploadStallTimeout, stalled) { progress ->
-            request(
-                {
-                    httpClient.request(url) {
-                        this.method = method
-                        bearerAuth(token)
-                        setBody(formData)
-                        uploadTimeout(formData)
+        val answer = try {
+            withIdleTimeout(uploadStallTimeout, stalled) { progress ->
+                request(
+                    {
+                        httpClient.request(url) {
+                            this.method = method
+                            bearerAuth(token)
+                            setBody(formData)
+                            uploadTimeout(formData)
 
-                        onUpload { bytesSent, totalBytes ->
-                            sent.value = bytesSent
-                            timing.tick(bytesSent)?.let { Logger.i(tag = "HttpIO") { "$where: $it" } }
-                            // Without a length the end of the body is unknowable, so the first byte disarms it.
-                            progress(total == null || bytesSent >= total)
-                            onProgress?.invoke(bytesSent, totalBytes)
+                            onUpload { bytesSent, totalBytes ->
+                                sent.value = bytesSent
+                                timing.tick(bytesSent)?.let { Logger.i(tag = "HttpIO") { "$where: $it" } }
+                                // Without a length the end of the body is unknowable, so the first byte disarms it.
+                                progress(total == null || bytesSent >= total)
+                                onProgress?.invoke(bytesSent, totalBytes)
+                            }
                         }
-                    }
-                },
-                secret = null
-            )
-        }.also {
-            timing.answered()?.let { Logger.i(tag = "HttpIO") { "$where: $it" } }
+                    },
+                    secret = null
+                )
+            }
+        } catch (e: Throwable) {
+            timing.sinceBody()?.let { Logger.i(tag = "HttpIO") { "$where: no answer, ${e::class.simpleName} $it after the body was written" } }
+            throw e
         }
+        timing.sinceBody()?.let { Logger.i(tag = "HttpIO") { "$where: answered $it after the body was written" } }
+        return answer
     }
 
     protected suspend fun encryptedGet(

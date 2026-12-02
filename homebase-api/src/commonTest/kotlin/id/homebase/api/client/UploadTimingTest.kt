@@ -10,7 +10,7 @@ import kotlin.time.TestTimeSource
 class UploadTimingTest {
 
     @Test
-    fun theBodysSummaryCarriesItsTimeAndLongestPause() {
+    fun theBodysSummaryCarriesItsTimesAndLongestPause() {
         val clock = TestTimeSource()
         val timing = UploadTiming(total = 200_000, time = clock)
         clock += 20.milliseconds
@@ -20,20 +20,26 @@ class UploadTimingTest {
         clock += 2.seconds
         assertNull(timing.tick(100_000))
         clock += 30.milliseconds
-        assertEquals("body of 200000 bytes sent in 2.06s, longest pause 2s after 2000 bytes (1%)", timing.tick(200_000))
+        assertEquals(
+            "first byte after 20ms, body of 200000 bytes written in 2.04s, longest pause 2s after 2000 bytes (1%)",
+            timing.tick(200_000),
+        )
 
         clock += 350.milliseconds
-        assertEquals("answered 350ms after the last byte", timing.answered())
+        assertEquals(350.milliseconds, timing.sinceBody())
     }
 
     @Test
-    fun aWaitBeforeTheFirstByteCountsAsAPauseAtTheStart() {
+    fun aSlowConnectIsTheFirstByteNotAPause() {
         val clock = TestTimeSource()
         val timing = UploadTiming(total = 4_096, time = clock)
         clock += 3.seconds
         assertNull(timing.tick(1_024))
         clock += 5.milliseconds
-        assertEquals("body of 4096 bytes sent in 3.005s, longest pause 3s after 0 bytes (0%)", timing.tick(4_096))
+        assertEquals(
+            "first byte after 3s, body of 4096 bytes written in 5ms, longest pause 5ms after 1024 bytes (25%)",
+            timing.tick(4_096),
+        )
     }
 
     @Test
@@ -44,14 +50,24 @@ class UploadTimingTest {
     }
 
     @Test
-    fun anUnknownLengthHasNoSummaryNorAnswer() {
+    fun beforeTheBodyEndsThereIsNoWaitAfterIt() {
+        val timing = UploadTiming(total = 10, time = TestTimeSource())
+        timing.tick(5)
+        assertNull(timing.sinceBody())
+    }
+
+    @Test
+    fun anUnknownLengthHasNoSummaryNorWait() {
         val timing = UploadTiming(total = null, time = TestTimeSource())
         assertNull(timing.tick(1_000_000))
-        assertNull(timing.answered())
+        assertNull(timing.sinceBody())
     }
 
     @Test
     fun anEmptyBodyDoesntDivideByZero() {
-        assertEquals("body of 0 bytes sent in 0s, longest pause 0s after 0 bytes (0%)", UploadTiming(total = 0, time = TestTimeSource()).tick(0))
+        assertEquals(
+            "first byte after 0s, body of 0 bytes written in 0s, longest pause 0s after 0 bytes (0%)",
+            UploadTiming(total = 0, time = TestTimeSource()).tick(0),
+        )
     }
 }
