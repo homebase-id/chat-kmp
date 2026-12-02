@@ -163,6 +163,7 @@ import id.homebase.core.ui.screens.feed.FeedScreen
 import id.homebase.core.ui.screens.feed.FeedTimelineScreen
 import id.homebase.core.ui.screens.feed.PostComposeDialogWidth
 import id.homebase.core.ui.screens.feed.PostComposeScreen
+import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.feed.PostDetailScreen
 import id.homebase.core.ui.screens.feed.following.FollowingScreen
 import id.homebase.core.ui.screens.home.HomeScreen
@@ -532,6 +533,7 @@ fun AppNavHost(
 
     var sharePickerOpen by remember { mutableStateOf(false) }
     val shareRouter = koinInject<ShareRouter>()
+    val postComposeShareFlowState = koinInject<PostComposeShareFlowState>()
     if (sharePickerOpen) {
         SharePickerDialog(
             feedEnabled = feedIconVisible,
@@ -912,6 +914,9 @@ fun AppNavHost(
                         navController.awaitChatList()
                         navController.openApp(Route.Feed, tabRoutes)
                         navController.navigate(Route.PostCompose())
+                    } else {
+                        // Otherwise the next composer opened by hand, a quote included, takes this share.
+                        postComposeShareFlowState.clear()
                     }
                 }
 

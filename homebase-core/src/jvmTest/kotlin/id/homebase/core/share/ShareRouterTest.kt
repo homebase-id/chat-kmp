@@ -163,6 +163,16 @@ class ShareRouterTest {
     }
 
     @Test
+    fun feedWithAnEmptyShareOpensNothing() = runBlocking<Unit> {
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = " "))
+
+        router.route(ShareDestination.Feed)
+
+        assertNull(postFlow.consume())
+        assertNull(nothingMore())
+    }
+
+    @Test
     fun feedWithNothingStagedOpensNothing() = runBlocking<Unit> {
         router.route(ShareDestination.Feed)
         assertNull(postFlow.consume())
