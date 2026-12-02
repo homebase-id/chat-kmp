@@ -361,8 +361,9 @@ import id.homebase.resources.pending_upgrade_confirm
 import id.homebase.resources.upgrade_running_message
 import id.homebase.core.session.IdentitySessionScope
 
-// Set on the current destination when its already-selected bottom-nav / rail item is re-tapped.
 private const val VAULT_ACTIVATION_WAIT_MS = 5_000L
+
+// Set on the current destination when its already-selected bottom-nav / rail item is re-tapped.
 private const val SCROLL_TO_TOP_KEY = "scrollToTop"
 
 // Set on the ChatList entry by the rail's Archive action; the list pane owns the archived
@@ -920,6 +921,7 @@ fun AppNavHost(
                         openVault()
                     } else {
                         vaultViewModel.onAction(VaultUiAction.DismissShare)
+                        sharePickerOpen = true
                     }
                 }
 
