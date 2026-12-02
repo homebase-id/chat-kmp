@@ -36,11 +36,13 @@ sealed interface PhotoGallery {
     /** The one shelf all its photos are on, which its moves start from; null when they may be on either of two. */
     val shelf: PhotoShelf?
 
+    // No default bodies here: one makes a gallery's own initialiser initialise PhotoGallery, whose companion then
+    // lists that gallery while it's still null.
     /** Which of a photo's times puts it on its day and in its place there. */
-    val placedBy: PhotoTime get() = PhotoTime.Taken
+    val placedBy: PhotoTime
 
     /** Whether the Library screen lists it while it has no photos. */
-    val listedEmpty: Boolean get() = true
+    val listedEmpty: Boolean
 
     /** Whether [file], as it arrived, belongs here now. */
     fun holds(file: HomebaseFile): Boolean
@@ -48,6 +50,8 @@ sealed interface PhotoGallery {
     data class OnShelf(override val shelf: PhotoShelf) : PhotoGallery {
         override val key: String get() = shelf.name
         override val filter: PhotoFilter get() = PhotoFilter.Shelf(shelf.status.value.toLong())
+        override val placedBy: PhotoTime get() = PhotoTime.Taken
+        override val listedEmpty: Boolean get() = true
 
         override fun holds(file: HomebaseFile): Boolean = file.isAt(shelf.status)
     }
@@ -57,6 +61,8 @@ sealed interface PhotoGallery {
         val tag: Uuid
         override val filter: PhotoFilter get() = PhotoFilter.Tagged(tag, TAGGED_STATUSES)
         override val shelf: PhotoShelf? get() = null
+        override val placedBy: PhotoTime get() = PhotoTime.Taken
+        override val listedEmpty: Boolean get() = true
 
         override fun holds(file: HomebaseFile): Boolean = TAGGED_SHELVES.any { file.isAt(it.status) } && tag in file.localTags()
     }
