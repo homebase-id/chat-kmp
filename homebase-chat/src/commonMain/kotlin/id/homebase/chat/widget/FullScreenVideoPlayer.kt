@@ -235,15 +235,17 @@ internal fun VideoViewerLayout(
     }
 }
 
-/** Hides the chrome [VideoControlsStyle.autoHideAfterPlayMs] after playback starts, as Signal Android does; a tap brings it back for good. */
+/** Hides the chrome once, [VideoControlsStyle.autoHideAfterPlayMs] after playback first starts; a tap brings it back for good. */
 @Composable
 internal fun AutoHideChrome(style: VideoControlsStyle?, isPlaying: Boolean, showUI: Boolean, onHide: () -> Unit) {
     val delayMs = style?.autoHideAfterPlayMs ?: return
     val hide by rememberUpdatedState(onHide)
     val shown by rememberUpdatedState(showUI)
+    var done by remember { mutableStateOf(false) }
     LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
+        if (!isPlaying || done) return@LaunchedEffect
         delay(delayMs)
+        done = true
         if (shown) hide()
     }
 }
@@ -373,7 +375,8 @@ private fun VideoContent(
 @Composable
 private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, playback: VideoPlayback, modifier: Modifier) {
     var isPlaying by remember(filePath) { mutableStateOf(true) }
-    var seekRequestMs by remember(filePath) { mutableStateOf<Long?>(null) }
+    // iOS's player starts at the file's 0:00, before the sender's cut.
+    var seekRequestMs by remember(filePath) { mutableStateOf<Long?>(clipStartMs) }
     val driver = remember(filePath, clipStartMs) {
         object : VideoPlaybackDriver {
             override fun play() { isPlaying = true }

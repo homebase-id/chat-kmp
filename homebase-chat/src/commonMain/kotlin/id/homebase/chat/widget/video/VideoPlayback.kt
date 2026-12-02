@@ -13,7 +13,11 @@ interface VideoPlaybackDriver {
     fun seekTo(positionMs: Long)
 
     /** 1 plays, 0 pauses; any other rate (2, -2) is asked for only where [VideoControlsStyle.holdToScan] is on. */
-    fun setRate(rate: Float) = if (rate == 0f) pause() else play()
+    fun setRate(rate: Float) = when (rate) {
+        0f -> pause()
+        1f -> play()
+        else -> Unit
+    }
 }
 
 /**

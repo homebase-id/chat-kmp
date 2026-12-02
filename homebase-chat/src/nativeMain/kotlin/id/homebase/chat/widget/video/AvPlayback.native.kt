@@ -9,6 +9,8 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.delay
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
+import platform.AVFoundation.canPlayFastForward
+import platform.AVFoundation.canPlayFastReverse
 import platform.AVFoundation.currentItem
 import platform.AVFoundation.currentTime
 import platform.AVFoundation.duration
@@ -47,7 +49,13 @@ internal fun BindAvPlayback(player: AVPlayer?, playback: VideoPlayback?) {
             }
 
             override fun setRate(rate: Float) {
-                if (rate == 0f) player.pause() else player.setRate(rate)
+                val item = player.currentItem
+                when {
+                    rate == 0f -> player.pause()
+                    rate < 0f && item?.canPlayFastReverse != true -> Unit
+                    rate > 1f && item?.canPlayFastForward != true -> Unit
+                    else -> player.setRate(rate)
+                }
             }
         }
         playback.attach(driver)

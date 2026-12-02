@@ -82,6 +82,5 @@ fun formatPlaybackTime(ms: Long, style: VideoControlsStyle): String {
     return "${if (style.padMinutes) minutes.padStart(2, '0') else minutes}:$seconds"
 }
 
-/** The true time left. Signal iOS's label subtracts nothing (it formats the asset's whole duration); this doesn't copy that. */
 fun formatRemainingTime(positionMs: Long, durationMs: Long, style: VideoControlsStyle): String =
     style.remainingPrefix + formatPlaybackTime((durationMs - positionMs).coerceAtLeast(0L), style)

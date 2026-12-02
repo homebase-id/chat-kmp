@@ -50,6 +50,22 @@ class VideoViewerTest {
     }
 
     @Test
+    fun theChromeHidesOnlyOnceSoARebufferDoesNotHideItAgain() = runDesktopComposeUiTest(390, 844) {
+        var showUI by mutableStateOf(true)
+        var playing by mutableStateOf(true)
+        mainClock.autoAdvance = false
+        setContent { AutoHideChrome(VideoControlsStyle.Android, isPlaying = playing, showUI = showUI) { showUI = false } }
+        mainClock.advanceTimeBy(2_100)
+        assertEquals(false, showUI)
+        showUI = true
+        playing = false
+        mainClock.advanceTimeBy(100)
+        playing = true
+        mainClock.advanceTimeBy(2_100)
+        assertEquals(true, showUI)
+    }
+
+    @Test
     fun skipButtonsAppearOnlyOverThirtySecondsAndSkipFifteen() = runDesktopComposeUiTest(390, 844) {
         val playback = VideoPlayback()
         val seeks = mutableListOf<Long>()

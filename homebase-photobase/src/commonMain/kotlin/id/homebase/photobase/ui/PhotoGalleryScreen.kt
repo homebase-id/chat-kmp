@@ -102,6 +102,7 @@ import id.homebase.chat.widget.FullScreenMediaViewer
 import id.homebase.chat.widget.FullScreenVideoPlayer
 import id.homebase.chat.widget.ViewerMenuItem
 import id.homebase.chat.widget.video.VideoPreloadEffect
+import id.homebase.chat.widget.video.platformVideoControlsStyle
 import id.homebase.chat.widget.video.playsMotionClips
 import id.homebase.chat.widget.video.toVideoData
 import id.homebase.core.HomebaseConstants
@@ -520,6 +521,8 @@ internal fun GalleryViewer(
                     onDismiss = close,
                     extraActions = { FavoriteAction(item, photoActions, onAction) },
                     menuItems = photoMenu(item, photoActions, onAddToAlbum, onInfo, onReplay = null),
+                    // The pager owns vertical drags here: swipe up for Info, down to close.
+                    style = platformVideoControlsStyle?.copy(dragToDismiss = false),
                 )
             } else {
                 VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })

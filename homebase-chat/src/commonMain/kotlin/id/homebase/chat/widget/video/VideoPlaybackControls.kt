@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -313,15 +314,22 @@ private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forwa
     }
 }
 
-/** What every video surface draws when playback fails, in the caller's [LocalContentColor]. */
+/** What every video surface draws when playback fails. */
 @Composable
 fun VideoErrorMessage(message: String, modifier: Modifier = Modifier) {
-    Column(
+    // Its own container, so it reads over black video, a thumbnail or the viewer's surface alike.
+    Surface(
         modifier.padding(24.dp).testTag("videoError"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Icon(Icons.Default.ErrorOutline, contentDescription = null, modifier = Modifier.size(48.dp))
-        Text(message, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        Column(
+            Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Icons.Default.ErrorOutline, contentDescription = null, modifier = Modifier.size(48.dp))
+            Text(message, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        }
     }
 }
