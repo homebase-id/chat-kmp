@@ -37,9 +37,16 @@ object ImageIOEncoder {
 
     /**
      * [images] as one file of [type]; more than one image is a GIF's frames, 0.1 s each. [orientation] is EXIF's.
-     * With [isoGainmap], an HDR image is written as SDR with an ISO 21496-1 gain map.
+     * With [isoGainmap], an HDR image is written as SDR with an ISO 21496-1 gain map. [metadata] adds property
+     * dictionaries such as EXIF's and GPS's, keyed by their ImageIO name.
      */
-    fun encode(type: String, images: List<CGImageRef>, orientation: Int = 1, isoGainmap: Boolean = false): NSData {
+    fun encode(
+        type: String,
+        images: List<CGImageRef>,
+        orientation: Int = 1,
+        isoGainmap: Boolean = false,
+        metadata: Map<CFStringRef?, Map<Any?, Any?>> = emptyMap(),
+    ): NSData {
         val data = checkNotNull(CFDataCreateMutable(null, 0)) { "no CFData" }
         // Owned by Kotlin from here, so a failure below can't leak the buffer.
         val encoded = CFBridgingRelease(data) as NSData
@@ -55,6 +62,11 @@ object ImageIOEncoder {
             setNumber(gif, kCGImagePropertyGIFDelayTime, NSNumber(double = 0.1))
             CFDictionarySetValue(properties, kCGImagePropertyGIFDictionary, gif)
             CFRelease(gif)
+        }
+        metadata.forEach { (key, dictionary) ->
+            val value = CFBridgingRetain(dictionary)
+            CFDictionarySetValue(properties, key, value)
+            CFRelease(value)
         }
         images.forEach { CGImageDestinationAddImage(destination, it, properties) }
         val written = CGImageDestinationFinalize(destination)
