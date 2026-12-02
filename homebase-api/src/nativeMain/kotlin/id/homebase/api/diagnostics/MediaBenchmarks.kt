@@ -19,7 +19,8 @@ import id.homebase.api.video.GifShrinker
 import id.homebase.api.video.HLS_MIN_BYTES
 import id.homebase.api.video.IosVideoCompressor
 import id.homebase.api.video.VideoQuality
-import id.homebase.api.video.sourceVideoBitrateBps
+import id.homebase.api.video.readMoovOrNull
+import id.homebase.api.video.sourceBitrateBps
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.alloc
@@ -137,7 +138,7 @@ object MediaBenchmarks {
             val key = KeyHeader(Random.nextBytes(16), SecureByteArray(Random.nextBytes(16)))
             val (timed, _, peak) = footprintDuring {
                 val started = TimeSource.Monotonic.markNow()
-                IosVideoCompressor.compress(path, quality = quality, sourceVideoBitrateBps = sourceVideoBitrateBps(fileOps, path)) to started.elapsedNow().inWholeMilliseconds
+                IosVideoCompressor.compress(path, quality = quality, sourceVideoBitrateBps = readMoovOrNull(fileOps, path)?.let { sourceBitrateBps(it, fileOps.getFileSize(path)) }) to started.elapsedNow().inWholeMilliseconds
             }
             val (compressed, compressMs) = timed
             try {

@@ -1,5 +1,7 @@
 package id.homebase.api.video
 
+import id.homebase.api.image.fourCc
+import id.homebase.api.image.readU32
 import id.homebase.api.video.hls.Mp4Movie
 import id.homebase.api.video.hls.Mp4Sample
 import id.homebase.api.video.hls.Mp4Track
@@ -40,8 +42,8 @@ class SendAsIsRuleTest {
     private val hlg = "6764000aacd94426c05a848904a000000300200000030041e244b2c0".hexToByteArray()
     private val fullHd = "67640028acd940780227e5c044000003000400000300083c60c658".hexToByteArray()
 
-    private fun Mp4Movie.withSps(sps: ByteArray, colr: VideoColour? = null) =
-        with(video = Mp4Track.Avc(video.nalLengthSize, listOf(sps), video.pps, colr))
+    private fun Mp4Movie.withSps(sps: ByteArray, colrHdr: Boolean = false) =
+        with(video = Mp4Track.Avc(video.nalLengthSize, listOf(sps), video.pps, colrHdr))
 
     @Test
     fun hdrIsReadFromTheVideosOwnTagsAndUntaggedIsSdr() {
@@ -49,21 +51,17 @@ class SendAsIsRuleTest {
         assertTrue(meetsWithoutTranscode(movie().withSps(bt709), bitrate, VideoQuality.STANDARD), "BT.709")
         assertFalse(meetsWithoutTranscode(movie().withSps(pq), bitrate, VideoQuality.STANDARD), "PQ in the SPS")
         assertFalse(meetsWithoutTranscode(movie().withSps(hlg), bitrate, VideoQuality.STANDARD), "HLG in the SPS")
-        assertFalse(meetsWithoutTranscode(movie().withSps(untagged, colr = VideoColour(primaries = 9, transfer = 1)), bitrate, VideoQuality.STANDARD), "BT.2020 in colr")
-        assertFalse(meetsWithoutTranscode(movie().withSps(bt709, colr = VideoColour(primaries = 9, transfer = 16)), bitrate, VideoQuality.STANDARD), "PQ in colr")
+        assertFalse(meetsWithoutTranscode(movie().withSps(untagged, colrHdr = true), bitrate, VideoQuality.STANDARD), "HDR in colr")
+        assertFalse(meetsWithoutTranscode(movie().withSps(bt709, colrHdr = true), bitrate, VideoQuality.STANDARD), "HDR in colr over a BT.709 SPS")
     }
-
-    private fun Mp4Box.child(moov: ByteArray, type: String, skip: Int = 0) = mp4Boxes(moov, start + skip, end).firstOrNull { it.type == type }
 
     // The video trak and its mdia, minf and stbl.
     private fun videoTrackBoxes(moov: ByteArray): List<Mp4Box> = mp4Boxes(moov, 0, moov.size).filter { it.type == "trak" }.firstNotNullOf { trak ->
-        val mdia = trak.child(moov, "mdia") ?: return@firstNotNullOf null
-        if (mdia.child(moov, "hdlr")?.let { fourCcAt(moov, it.start + 8) } != "vide") return@firstNotNullOf null
-        val minf = mdia.child(moov, "minf") ?: return@firstNotNullOf null
-        listOf(trak, mdia, minf, minf.child(moov, "stbl") ?: return@firstNotNullOf null)
+        val mdia = child(moov, trak, "mdia") ?: return@firstNotNullOf null
+        if (child(moov, mdia, "hdlr")?.let { fourCc(moov, it.start + 8) } != "vide") return@firstNotNullOf null
+        val minf = child(moov, mdia, "minf") ?: return@firstNotNullOf null
+        listOf(trak, mdia, minf, child(moov, minf, "stbl") ?: return@firstNotNullOf null)
     }
-
-    private fun fourCcAt(b: ByteArray, at: Int) = b.decodeToString(at, at + 4)
 
     // The fixture's moov with [boxes] added to the end of its avc1 sample entry, every parent's size grown to match.
     private fun moovWithSampleEntryBoxes(vararg boxes: ByteArray): ByteArray {
@@ -71,13 +69,13 @@ class SendAsIsRuleTest {
         val extra = boxes.fold(ByteArray(0), ByteArray::plus)
         val track = videoTrackBoxes(moov)
         // stsd's entry count, and avc1's 78 bytes of fields, come before their children.
-        val stsd = track.last().child(moov, "stsd")!!
-        val parents = track + stsd + stsd.child(moov, "avc1", skip = 8)!!
+        val stsd = child(moov, track.last(), "stsd")!!
+        val parents = track + stsd + mp4Boxes(moov, stsd.start + 8, stsd.end).first { it.type == "avc1" }
         val at = parents.last().end
         val out = moov.copyOfRange(0, at) + extra + moov.copyOfRange(at, moov.size)
         for (box in parents) {
             val header = box.start - 8
-            val size = (0..3).fold(0) { acc, k -> (acc shl 8) or (out[header + k].toInt() and 0xFF) } + extra.size
+            val size = readU32(out, header, little = false) + extra.size
             for (k in 0..3) out[header + k] = (size ushr (24 - 8 * k)).toByte()
         }
         return out
@@ -101,13 +99,13 @@ class SendAsIsRuleTest {
         assertFalse(meetsWithoutTranscode(parsed(icc, nclx(primaries = 9, transfer = 18)), bitrate, VideoQuality.STANDARD), "HLG after an ICC profile")
         assertFalse(meetsWithoutTranscode(parsed(box("mdcv", ByteArray(24))), bitrate, VideoQuality.STANDARD), "mastering metadata")
         // The sent file's own flag goes by its tags: a transcode relabelled BT.709 may still carry the source's mdcv.
-        assertFalse(parsed(box("mdcv", ByteArray(24))).taggedHdr)
-        assertTrue(parsed(nclx(primaries = 9, transfer = 16)).taggedHdr)
+        assertFalse(Mp4Movie.videoTaggedHdr(moovWithSampleEntryBoxes(box("mdcv", ByteArray(24)))))
+        assertTrue(Mp4Movie.videoTaggedHdr(moovWithSampleEntryBoxes(nclx(primaries = 9, transfer = 16))))
     }
 
     @Test
     fun aVuiCutShortIsNotTakenForUntagged() {
-        val cut = (1 until bt709.size).map { bt709.copyOf(it) }.first { readSps(it)?.colourReadable == false }
+        val cut = (1 until bt709.size).map { bt709.copyOf(it) }.first { readSps(it)?.let { sps -> sps.vuiHdr == null } == true }
         assertFalse(meetsWithoutTranscode(movie().withSps(cut), bitrate, VideoQuality.STANDARD))
     }
 
@@ -125,11 +123,11 @@ class SendAsIsRuleTest {
     @Test
     fun aTrackWithNoSampleSizesHasNoBitrate() {
         val moov = moov()
-        val stsz = videoTrackBoxes(moov).last().child(moov, "stsz")!!
+        val stsz = child(moov, videoTrackBoxes(moov).last(), "stsz")!!
         val emptied = moov.copyOf().also { for (k in 0 until 8) it[stsz.start + 4 + k] = 0 }
         assertNull(Mp4Movie.videoTrackBitrateBps(emptied))
         val wholeFile = SampleVideoFixture.bytes.size.toLong()
-        val fromFile = assertNotNull(Mp4Movie.sourceBitrateBps(emptied, wholeFile), "the file's size over its duration")
+        val fromFile = assertNotNull(sourceBitrateBps(emptied, wholeFile), "the file's size over its duration")
         assertTrue(fromFile >= assertNotNull(bitrate), "$fromFile counts the audio too, so it isn't below $bitrate")
     }
 

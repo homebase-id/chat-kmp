@@ -209,9 +209,8 @@ internal class Sps(
     val chromaFormat: Int,
     val bitDepthLuma: Int,
     val bitDepthChroma: Int,
-    val colour: VideoColour? = null,
-    /** False when the VUI is cut short, so the colour can't be told from untagged. */
-    val colourReadable: Boolean = true,
+    /** Whether the VUI names an HDR colour ([VideoColour.isHdr]): false when untagged, null when cut short. */
+    val vuiHdr: Boolean? = false,
 )
 
 private val HIGH_AVCC_PROFILES = setOf(100, 110, 122, 144)
@@ -265,8 +264,8 @@ internal fun readSps(sps: ByteArray): Sps? = try {
         width -= (left + right) * unitX
         height -= (top + bottom) * unitY
     }
-    val colour = try { Result.success(vuiColour(r)) } catch (e: IndexOutOfBoundsException) { Result.failure(e) }
-    Sps(profile, width, height, chroma, lumaDepth, chromaDepth, colour.getOrNull(), colourReadable = colour.isSuccess)
+    val vuiHdr = try { vuiColour(r)?.isHdr == true } catch (_: IndexOutOfBoundsException) { null }
+    Sps(profile, width, height, chroma, lumaDepth, chromaDepth, vuiHdr)
 } catch (_: IndexOutOfBoundsException) {
     null
 }

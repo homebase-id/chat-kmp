@@ -12,7 +12,6 @@ import kotlinx.coroutines.test.runTest
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 
-// A picked file on web is a File behind a blob: URL; the common moov reader reads it in slices, as a file elsewhere.
 class PickedFileRangesTest {
     @Test
     fun aBlobUrlIsReadInRangesLikeAFile() = runTest {

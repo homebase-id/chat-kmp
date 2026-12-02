@@ -160,8 +160,8 @@ class VideoPayloadProcessor(
                 onProgress?.invoke(VideoPayloadProgressPhase(payload.key, VideoProcessingPhase.COMPRESSING, it))
             }
         }
-        val sourceMoov = moovOrNull(ffmpegInputPath)
-        val sourceBitrate = sourceMoov?.let { Mp4Movie.sourceBitrateBps(it, inputSize) }
+        val sourceMoov = readMoovOrNull(fileOperationsProvider, ffmpegInputPath)
+        val sourceBitrate = sourceMoov?.let { sourceBitrateBps(it, inputSize) }
         // A remux reads the samples through Kotlin, so not from a web blob: handle, whose bytes stay in JS.
         val mayGoAsIs = payload.stripMetadata && trimStartMs == null && trimEndMs == null && ffmpegInputPath == payload.filePath
         val (compressedPath, compressElapsed) =
@@ -206,16 +206,6 @@ class VideoPayloadProcessor(
                 fileOperationsProvider.deleteTempFile(compressedPath)
             }
         }
-    }
-
-    // The same reader on every platform, a web blob: handle included (it reads ranges of the blob).
-    private suspend fun moovOrNull(path: String): ByteArray? = try {
-        readMoov(fileOperationsProvider, path)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Logger.w(tag = "VideoProcessing", throwable = e) { "moov of $path unreadable" }
-        null
     }
 
     /** A remuxed copy of [path] when it already meets [quality] (THUMBNAILS.md, "Video"), else null: transcode it. */
@@ -385,8 +375,7 @@ class VideoPayloadProcessor(
                 widthPx = outProbe?.widthPx ?: 0,
                 heightPx = outProbe?.heightPx ?: 0,
                 bitDepth = outProbe?.bitDepth ?: 0,
-                // Our own output, SDR unless its tags say otherwise; one Mp4Movie can't read (rotated, not AAC) counts as SDR.
-                isHdr = moovOrNull(compressedPath)?.let { runCatching { Mp4Movie.parse(it) }.getOrNull() }?.taggedHdr ?: false,
+                isHdr = readMoovOrNull(fileOperationsProvider, compressedPath)?.let(Mp4Movie::videoTaggedHdr) ?: false,
                 videoBitrateBps = videoBitrateBps,
             )
 

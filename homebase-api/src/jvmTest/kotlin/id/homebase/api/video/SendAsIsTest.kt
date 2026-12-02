@@ -54,7 +54,7 @@ class SendAsIsTest {
             )
             assertEquals(1, compressor.calls, "stripMetadata=${payload.stripMetadata} trim=$trim")
             val moov = assertNotNull(readMoov(fileOps, source.absolutePath))
-            val expected = if (trim.first == null) Mp4Movie.sourceBitrateBps(moov, source.length()) else null
+            val expected = if (trim.first == null) sourceBitrateBps(moov, source.length()) else null
             assertEquals(expected, compressor.bitrates.single(), "capped at the source's bitrate, unless trimmed")
         }
     }

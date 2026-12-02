@@ -1,9 +1,7 @@
 package id.homebase.api.video
 
 import id.homebase.api.client.KeyHeader
-import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.video.hls.Mp4Movie
-import kotlinx.coroutines.CancellationException
 
 /**
  * The encode/segment side of the video pipeline. Callers reach it through [VideoCompressionService]; each platform
@@ -32,7 +30,7 @@ interface VideoCompressor {
         trimEndMs: Long? = null,
         quality: VideoQuality = VideoQuality.STANDARD,
         keepMetadata: Boolean = false,
-        /** The source's bitrate ([Mp4Movie.sourceBitrateBps]), the most the output is asked for; null if unknown or trimmed. */
+        /** The source's bitrate ([sourceBitrateBps]), the most the output is asked for; null if unknown or trimmed. */
         sourceVideoBitrateBps: Int? = null,
     ): String
 
@@ -54,11 +52,10 @@ interface VideoCompressor {
     ): SegmentedVideo?
 }
 
-/** [path]'s bitrate as [Mp4Movie.sourceBitrateBps] reads it, or null when its moov can't be read. */
-internal suspend fun sourceVideoBitrateBps(fileOps: FileOperationsProvider, path: String): Int? = try {
-    readMoov(fileOps, path)?.let { Mp4Movie.sourceBitrateBps(it, fileOps.getFileSize(path)) }
-} catch (e: CancellationException) {
-    throw e
-} catch (_: Exception) {
-    null
-}
+/**
+ * What a source's transcode is capped at (THUMBNAILS.md, "Video"): its video track's bitrate, or, for a moov that lists
+ * no samples (a fragmented MP4), the whole file's [fileSizeBytes] over the movie's duration.
+ */
+internal fun sourceBitrateBps(moov: ByteArray, fileSizeBytes: Long): Int? =
+    Mp4Movie.videoTrackBitrateBps(moov)
+        ?: Mp4Movie.durationSeconds(moov)?.takeIf { fileSizeBytes > 0 }?.let { bitsPerSecond(fileSizeBytes, it) }
