@@ -17,6 +17,16 @@ enum class PhotoShelf(val status: ArchivalStatus) {
     Bin(ArchivalStatus.Removed),
 }
 
+/** When a photo was taken, or when it reached the Homebase. */
+enum class PhotoTime {
+    Taken,
+    Added;
+
+    fun of(file: HomebaseFile): Long = if (this == Taken) file.sqlUserDateMs() else file.fileMetadata.created.milliseconds
+
+    fun of(item: PhotoGalleryItem): Long = if (this == Taken) item.capturedAtMs else item.backedUpAtMs
+}
+
 /** What a gallery shows. */
 sealed interface PhotoGallery {
     /** Names its route. */
@@ -25,6 +35,9 @@ sealed interface PhotoGallery {
 
     /** The one shelf all its photos are on, which its moves start from; null when they may be on either of two. */
     val shelf: PhotoShelf?
+
+    /** Which of a photo's times puts it on its day and in its place there. */
+    val placedBy: PhotoTime get() = PhotoTime.Taken
 
     /** Whether the Library screen lists it while it has no photos. */
     val listedEmpty: Boolean get() = true
@@ -65,6 +78,7 @@ sealed interface PhotoGallery {
         override val shelf: PhotoShelf = PhotoShelf.Library
         override val filter: PhotoFilter get() = PhotoFilter.AddedSince(recentlyAddedSince(), shelf.status.value.toLong())
         override val listedEmpty: Boolean = false
+        override val placedBy: PhotoTime = PhotoTime.Added
 
         override fun holds(file: HomebaseFile): Boolean = Library.holds(file) && file.fileMetadata.created.milliseconds >= recentlyAddedSince()
     }

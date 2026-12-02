@@ -49,34 +49,34 @@ WHERE identityId = :identityId AND driveId = :driveId AND fileSystemType = 0 AND
   AND CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) BETWEEN :fromDay AND :toDay
 ORDER BY userDate DESC, rowId DESC;
 
--- Counting by created uses Idx0 (+ keeps it off the shelf index, which has no created); + keeps a day or a page on the
--- shelf index, or each reads every photo added (PHOTOS_OPTIMIZE.md).
+-- The photos added since :since, by the local day each reached the Homebase (created), newest added first. All walk
+-- Idx0's created range; + keeps them off the shelf index, which has no created.
 addedDayCounts:
-SELECT CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) AS day, count(*) AS photos
+SELECT CAST(julianday(date(created / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) AS day, count(*) AS photos
 FROM DriveMainIndex
 WHERE identityId = :identityId AND driveId = :driveId AND fileSystemType = 0 AND fileType = 7201 AND +fileState = 1
   AND +archivalStatus = :archivalStatus AND created >= :since
-  AND +userDate BETWEEN -62167132800000 AND 253402214399999
+  AND +created BETWEEN -62167132800000 AND 253402214399999
 GROUP BY day
 ORDER BY day DESC;
 
 addedPhotosOnDay:
 SELECT count(*) FROM DriveMainIndex
-WHERE identityId = :identityId AND driveId = :driveId AND fileSystemType = 0 AND fileType = 7201 AND fileState = 1
-  AND archivalStatus = :archivalStatus AND +created >= :since
-  AND userDate >= (CAST(:day AS INTEGER) - 1) * 86400000
-  AND userDate < (CAST(:day AS INTEGER) + 2) * 86400000
-  AND CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) = :day;
+WHERE identityId = :identityId AND driveId = :driveId AND fileSystemType = 0 AND fileType = 7201 AND +fileState = 1
+  AND +archivalStatus = :archivalStatus AND created >= :since
+  AND created >= (CAST(:day AS INTEGER) - 1) * 86400000
+  AND created < (CAST(:day AS INTEGER) + 2) * 86400000
+  AND CAST(julianday(date(created / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) = :day;
 
 addedPhotosOnDays:
-SELECT CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) AS day, jsonHeader
+SELECT CAST(julianday(date(created / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) AS day, jsonHeader
 FROM DriveMainIndex
-WHERE identityId = :identityId AND driveId = :driveId AND fileSystemType = 0 AND fileType = 7201 AND fileState = 1
-  AND archivalStatus = :archivalStatus AND +created >= :since
-  AND userDate >= (CAST(:fromDay AS INTEGER) - 1) * 86400000
-  AND userDate < (CAST(:toDay AS INTEGER) + 2) * 86400000
-  AND CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) BETWEEN :fromDay AND :toDay
-ORDER BY userDate DESC, rowId DESC;
+WHERE identityId = :identityId AND driveId = :driveId AND fileSystemType = 0 AND fileType = 7201 AND +fileState = 1
+  AND +archivalStatus = :archivalStatus AND created >= :since
+  AND created >= (CAST(:fromDay AS INTEGER) - 1) * 86400000
+  AND created < (CAST(:toDay AS INTEGER) + 2) * 86400000
+  AND CAST(julianday(date(created / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) BETWEEN :fromDay AND :toDay
+ORDER BY created DESC, rowId DESC;
 
 headersOf:
 SELECT jsonHeader FROM DriveMainIndex

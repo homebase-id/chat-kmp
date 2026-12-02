@@ -207,29 +207,27 @@ Not tried:
 
 ### 2026-12-02, Recently added (PhotoAddedSinceBench, JVM, in-memory SQLite 3.51.2), synthetic 40K photos
 
-Recently added is the library's photos with `created` (when the file reached the Homebase) in the past day, by the
-same days as the library. `PhotoDaysWrapperTest` pins the plans on JVM and iOS: counting searches
-`Idx0DriveMainIndex (identityId, driveId, fileSystemType, created>?)`; a day or a page searches `IdxPhotoShelf` on the
-userDate range, with `+created` as a filter. No new index. 2,700-character headers; medians of 15; `DB_BENCH=1`.
+Recently added is the library's photos with `created` (when the file reached the Homebase) in the past day, on the
+local days they were added and newest added first, so a drop of old photos sits above the morning's backup.
+`PhotoDaysWrapperTest` pins the plans on JVM and iOS: counts, a day and a page all search `Idx0DriveMainIndex
+(identityId, driveId, fileSystemType, created>?)`, and a page comes in `created` order off the index, with no sort.
+`+fileState` and `+archivalStatus` keep them off `IdxPhotoShelf`, which has no `created`. No new index.
+2,700-character headers; medians of 15; `DB_BENCH=1`.
 
 | Query | 500 added | 10,000 added |
 |---|---|---|
-| Library day counts (for scale) | 16.6 ms | 15.5 ms |
-| Day counts, shipped (Idx0's created range) | 0.48 ms | 10.8 ms |
-| Day counts through IdxPhotoShelf | 24.2 ms | 42.5 ms |
-| Today's count, shipped (IdxPhotoShelf's days) | 0.18 ms | 1.9 ms |
-| Today's headers, shipped | 0.32 ms | 6.1 ms |
-| Today's headers, same raw SQL, IdxPhotoShelf / Idx0 | 0.47 / 0.53 ms | 11.4 / 14.5 ms |
+| Library day counts (for scale) | 15.6 ms | 15.8 ms |
+| Day counts, shipped (Idx0's created range) | 0.37 ms | 7.7 ms |
+| Day counts through IdxPhotoShelf | 23.4 ms | 40.9 ms |
+| One added day's count (Idx0) | 0.29 ms | 3.7 ms |
+| One added day's headers, newest added first (Idx0) | 0.56 ms | 9.3 ms |
+| The library's headers for a day, for scale | 0.33 ms | 4.6 ms |
 
-- **Counting by `created`:** the shelf index has no `created`, so it reads every library row; Idx0 reads only the
-  photos added. JVM and iOS SQLite pick Idx0 unaided; `+fileState` and `+archivalStatus` keep any other build
-  (SQLCipher's on Android) off the shelf index.
+- **Everything by `created`:** the gallery is only the past day's arrivals, so Idx0's range reads exactly its own
+  photos; the shelf index would read every library row for `created`. A day's reads are bounded by what arrived that
+  day.
 - **Recounts:** the cutoff moves to the start of each minute; while the gallery or the Albums screen is watched, its
   day index counts again once a minute (one count above) and re-reads days only if the counts changed.
-- **A day or a page by the shelf index:** without the `+`, SQLite picked Idx0 for these too, which reads every photo
-  added for each page: cost grows with the gallery (a 20,000-photo first backup). By the shelf index a page costs what
-  the library's page of the same days costs. On a phone, where a row read is about 20 µs, the gap should be wider than
-  on the JVM (not measured on a phone).
 
 ### Tried for albums, and why not
 

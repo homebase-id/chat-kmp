@@ -175,32 +175,35 @@ class PhotoDaysWrapperTest {
     }
 
     @Test
-    fun recentlyAddedHoldsTheLibrarysPhotosCreatedFromTheCutoffOnTheDaysTheyWereTaken() = runDbTest { db ->
-        val since = local(2024, 3, 10, 9, 0)
-        val morning = local(2024, 3, 9, 8, 0)
-        val evening = local(2024, 3, 9, 20, 0)
-        val older = local(2019, 6, 1, 12, 0)
-        db.add(morning, created = since)
-        db.add(evening, created = since + 60_000)
-        db.add(older, created = since + 120_000)
-        db.add(morning + 60_000, created = since - 1)
-        db.add(evening + 60_000, created = since + 1, archivalStatus = ARCHIVED)
-        db.add(evening + 60_000, created = since + 1, archivalStatus = BIN)
-        db.add(evening + 60_000, created = since + 1, state = "deleted")
-        db.add(evening + 60_000, created = since + 1, drive = Uuid.random())
-        val day = morning.localDay()
+    fun recentlyAddedHoldsTheLibrarysPhotosCreatedFromTheCutoffOnTheDaysTheyWereAddedNewestAddedFirst() = runDbTest { db ->
+        val since = local(2024, 3, 9, 22, 0)
+        val lateOnTheNinth = local(2024, 3, 9, 23, 30)
+        val tenthMorning = local(2024, 3, 10, 8, 0)
+        val tenthEvening = local(2024, 3, 10, 20, 0)
+        // Taken today, added first; taken years ago, a drop added last: by when they were added, not taken.
+        val takenToday = db.add(local(2024, 3, 10, 7, 0), created = tenthMorning)
+        val droppedOld = db.add(local(2019, 6, 1, 12, 0), created = tenthEvening)
+        val ninth = db.add(local(2024, 3, 10, 6, 0), created = lateOnTheNinth)
+        db.add(local(2024, 3, 9, 12, 0), created = since)
+        db.add(local(2024, 3, 9, 12, 0), created = since - 1)
+        db.add(local(2024, 3, 10, 9, 0), created = tenthMorning, archivalStatus = ARCHIVED)
+        db.add(local(2024, 3, 10, 9, 0), created = tenthMorning, archivalStatus = BIN)
+        db.add(local(2024, 3, 10, 9, 0), created = tenthMorning, state = "deleted")
+        db.add(local(2024, 3, 10, 9, 0), created = tenthMorning, drive = Uuid.random())
+        val tenth = tenthMorning.localDay()
         val added = PhotoFilter.AddedSince(since, LIBRARY)
 
-        assertEquals(listOf(DayCount(day, 2), DayCount(older.localDay(), 1)), db.photoDays.dayCounts(identity, photos, added), "from the cutoff on, and only the library's")
-        assertEquals(2, db.photoDays.photosOn(identity, photos, added, day))
-        assertEquals(listOf(evening, morning), db.photoDays.headersOnDays(identity, photos, added, day, day).map {
-            OdinSystemSerializer.deserialize<HomebaseFile>(it.jsonHeader).fileMetadata.appData.userDate
-        }, "newest taken first")
-        assertEquals(listOf(DayCount(day, 1)), db.photoDays.dayCounts(identity, photos, PhotoFilter.AddedSince(since + 60_000, LIBRARY)).filter { it.day == day })
+        assertEquals(listOf(DayCount(tenth, 2), DayCount(tenth - 1, 2)), db.photoDays.dayCounts(identity, photos, added), "from the cutoff on, only the library's, by the day added")
+        assertEquals(2, db.photoDays.photosOn(identity, photos, added, tenth))
+        assertEquals(2, db.photoDays.photosOn(identity, photos, added, tenth - 1))
+        val page = db.photoDays.headersOnDays(identity, photos, added, tenth - 1, tenth)
+        assertEquals(listOf(tenth, tenth, tenth - 1, tenth - 1), page.map { it.day })
+        assertEquals(listOf(droppedOld, takenToday, ninth), page.take(3).map { OdinSystemSerializer.deserialize<HomebaseFile>(it.jsonHeader).fileId }, "newest added first")
+        assertEquals(listOf(DayCount(tenth, 1)), db.photoDays.dayCounts(identity, photos, PhotoFilter.AddedSince(tenthMorning + 1, LIBRARY)))
     }
 
     @Test
-    fun recentlyAddedCountsFromTheCreatedIndexAndReadsDaysFromTheShelfIndex() = runDbTest { db ->
+    fun recentlyAddedWalksTheCreatedIndexForCountsDaysAndPages() = runDbTest { db ->
         db.add(local(2024, 3, 9, 12, 0), created = 1)
         val added = PhotoFilter.AddedSince(0, LIBRARY)
         val capture = db.driver as SqlCapture
@@ -212,10 +215,11 @@ class PhotoDaysWrapperTest {
         db.photoDays.headersOnDays(identity, photos, added, 0, 1)
         val page = capture.lastPlan()
 
-        assertEquals("SEARCH DriveMainIndex USING INDEX Idx0DriveMainIndex (identityId=? AND driveId=? AND fileSystemType=? AND created>?) | USE TEMP B-TREE FOR GROUP BY", counts)
-        val shelfDays = "SEARCH DriveMainIndex USING INDEX IdxPhotoShelf (identityId=? AND driveId=? AND archivalStatus=? AND fileState=? AND userDate>? AND userDate<?)"
-        assertEquals(shelfDays, oneDay)
-        assertTrue(page.startsWith(shelfDays), page)
+        val byCreated = "SEARCH DriveMainIndex USING INDEX Idx0DriveMainIndex (identityId=? AND driveId=? AND fileSystemType=? AND created>?"
+        assertEquals("$byCreated) | USE TEMP B-TREE FOR GROUP BY", counts)
+        assertTrue(oneDay.startsWith(byCreated), oneDay)
+        assertTrue(page.startsWith(byCreated), page)
+        assertTrue("TEMP B-TREE" !in page, "in created order straight off the index: $page")
     }
 
     private fun local(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =

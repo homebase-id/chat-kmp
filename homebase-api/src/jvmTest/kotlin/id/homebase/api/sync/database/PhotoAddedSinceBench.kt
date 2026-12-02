@@ -57,10 +57,9 @@ class PhotoAddedSinceBench {
         val added = PhotoFilter.AddedSince(since, 0)
         val library = PhotoFilter.Shelf(0)
         val today = db.photoDays.dayCounts(identity, drive, added).first().day
-        val photos = "FROM DriveMainIndex %s WHERE identityId = ? AND driveId = ? AND fileSystemType = 0 AND fileType = 7201 " +
-            "AND fileState = 1 AND archivalStatus = 0 AND created >= ?"
-        val todayRange = " AND userDate >= ${(today - 1L) * day} AND userDate < ${(today + 2L) * day}"
-        fun count(sql: String) = driver.executeQuery(null, "SELECT count(*), sum(length(jsonHeader)) $sql", { QueryResult.Value(it.next().value) }, 3) {
+        val counts = "SELECT count(*), sum(length(jsonHeader)) FROM DriveMainIndex INDEXED BY IdxPhotoShelf WHERE identityId = ? AND driveId = ? " +
+            "AND fileSystemType = 0 AND fileType = 7201 AND fileState = 1 AND archivalStatus = 0 AND created >= ?"
+        fun throughShelf() = driver.executeQuery(null, counts, { QueryResult.Value(it.next().value) }, 3) {
             bindBytes(0, identity.toByteArray())
             bindBytes(1, drive.toByteArray())
             bindLong(2, since)
@@ -73,12 +72,10 @@ class PhotoAddedSinceBench {
         val results = listOf(
             "library day counts" to median { db.photoDays.dayCounts(identity, drive, library) },
             "day counts (shipped: Idx0's created range)" to median { db.photoDays.dayCounts(identity, drive, added) },
-            "day counts through IdxPhotoShelf" to median { count(photos.format("INDEXED BY IdxPhotoShelf")) },
-            "today's count (shipped: IdxPhotoShelf's days)" to median { db.photoDays.photosOn(identity, drive, added, today) },
-            "today's headers (shipped: IdxPhotoShelf's days)" to median { db.photoDays.headersOnDays(identity, drive, added, today, today) },
-            "today's headers, same SQL, through IdxPhotoShelf" to median { count(photos.format("INDEXED BY IdxPhotoShelf") + todayRange) },
-            "today's headers, same SQL, through Idx0" to median { count(photos.format("INDEXED BY Idx0DriveMainIndex") + todayRange) },
-            "library, today's headers" to median { db.photoDays.headersOnDays(identity, drive, library, today, today) },
+            "day counts through IdxPhotoShelf" to median { throughShelf() },
+            "today's count (Idx0)" to median { db.photoDays.photosOn(identity, drive, added, today) },
+            "today's headers, newest added first (Idx0)" to median { db.photoDays.headersOnDays(identity, drive, added, today, today) },
+            "library, one day's headers" to median { db.photoDays.headersOnDays(identity, drive, library, today, today) },
         )
         println("PhotoAddedSinceBench, SQLite $version, 40000 photos, $addedCount added, median of 15:")
         for ((name, took) in results) println("  $name: $took")

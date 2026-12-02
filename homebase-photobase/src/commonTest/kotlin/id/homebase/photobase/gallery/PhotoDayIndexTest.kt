@@ -1,6 +1,7 @@
 package id.homebase.photobase.gallery
 
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.DayCount
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
@@ -30,7 +31,7 @@ class PhotoDayIndexTest {
         var countedFor = "frodo UTC"
         var signedOut = false
 
-        fun index(scope: TestScope, changes: MutableSharedFlow<PhotoChange>, recheckEvery: Duration? = null) = PhotoDayIndex(
+        fun index(scope: TestScope, changes: MutableSharedFlow<PhotoChange>, recheckEvery: Duration? = null, placedBy: PhotoTime = PhotoTime.Taken) = PhotoDayIndex(
             dayCounts = { check(!failRebuild) { "database closed" }; builds++; days.entries.sortedByDescending { it.key }.map { DayCount(it.key, it.value) } },
             dayOf = { userDate ->
                 check(!failDayOf) { "database closed" }
@@ -44,6 +45,7 @@ class PhotoDayIndexTest {
             changes = changes,
             scope = scope.backgroundScope,
             recheckEvery = recheckEvery,
+            placedAtMs = placedBy::of,
         )
     }
 
@@ -103,6 +105,22 @@ class PhotoDayIndexTest {
         assertContentEquals(intArrayOf(4, 1, 1), shown.last().counts)
         assertEquals(listOf(15, 19, 20), library.recounted.sorted(), "each day counted once, however many photos arrived on it")
         assertEquals(1, library.builds)
+        watching.cancel()
+    }
+
+    @Test
+    fun aGalleryByTimeAddedRecountsTheDayAPhotoWasAddedOnNotTaken() = runTest {
+        val library = Library()
+        val changes = MutableSharedFlow<PhotoChange>()
+        val index = library.index(this, changes, placedBy = PhotoTime.Added)
+        val watching = launch { index.days.collect { } }
+        runCurrent()
+
+        val oldPhotoAddedOnDay20 = galleryTestFile(15 * DAY_MS).let { it.copy(fileMetadata = it.fileMetadata.copy(created = UnixTimeUtc(20 * DAY_MS + 5))) }
+        changes.emit(PhotoChange.FilesArrived(listOf(oldPhotoAddedOnDay20)))
+        runCurrent()
+
+        assertEquals(listOf(20), library.recounted)
         watching.cancel()
     }
 

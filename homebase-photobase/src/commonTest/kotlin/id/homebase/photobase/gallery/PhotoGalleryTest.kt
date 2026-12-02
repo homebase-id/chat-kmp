@@ -45,6 +45,11 @@ class PhotoGalleryTest {
         assertFalse(recently.holds(added(now, ArchivalStatus.Removed)))
         assertFalse(recently.holds(added(now).copy(fileState = FileState.Deleted)))
         assertEquals(PhotoShelf.Library, recently.shelf, "its moves start from the library")
+        assertEquals(PhotoTime.Added, recently.placedBy, "on the days photos were added, newest added first")
+        assertEquals(PhotoTime.Taken, PhotoGallery.Favorites.placedBy)
+        val old = added(now).let { it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(userDate = 5))) }
+        assertEquals(now, PhotoTime.Added.of(old))
+        assertEquals(5, PhotoTime.Taken.of(old))
     }
 
     @Test
