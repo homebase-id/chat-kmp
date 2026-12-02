@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import id.homebase.chat.widget.preview.FilePreviewKind
-import id.homebase.chat.widget.preview.filePreviewKind
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import id.homebase.chat.conversationlist.FullScreenOverlay
@@ -24,6 +22,7 @@ import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.mediaSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,7 +85,9 @@ internal fun FeedMediaFullScreenHost(
             transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) },
         ) { target ->
             when (target) {
-                null -> content(this@SharedTransitionLayout, this@AnimatedContent)
+                null -> CompositionLocalProvider(LocalFeedSnackbar provides snackbarHostState) {
+                    content(this@SharedTransitionLayout, this@AnimatedContent)
+                }
 
                 // Share / save / delete need a feed-side action service to decrypt a payload to a file; until
                 // that exists no handler is passed, so those controls stay hidden rather than dead.
@@ -127,9 +128,7 @@ internal fun feedMediaOverlay(
 
     if (payload.isFeedFile()) {
         val name = payload.feedFileName()
-        val kind = filePreviewKind(payload.contentType, name, payload.bytesWritten)
-            ?: FilePreviewKind.Pdf.takeIf { payload.contentType == "application/pdf" }
-            ?: return null
+        val kind = payload.feedFilePreviewKind() ?: return null
         return FullScreenOverlay.FilePreviewData(
             messageId = post.id,
             fileId = post.fileId,
@@ -187,7 +186,7 @@ private fun FeedFilePreview(
 
     LaunchedEffect(data) {
         val source = post.mediaSource()
-        val keyHeader = payload?.iv?.let { KeyHeader(iv = it.bytes, aesKey = post.keyHeader.aesKey) } ?: KeyHeader.empty()
+        val keyHeader = payload?.let(post::payloadKeyHeader) ?: KeyHeader.empty()
         val path = "${fileOps.scratchDir(AppCacheDirs.DOWNLOADS)}/preview_${data.fileId}_${data.payloadKey}.${extensionForContentType(payload?.contentType)}"
         val written = try {
             payload != null && payloadReader.toFile(

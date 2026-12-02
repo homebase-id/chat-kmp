@@ -11,6 +11,7 @@ import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.chat.widget.preview.FilePreviewKind
+import id.homebase.core.ui.screens.feed.widget.feedFilePreviewKind
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -149,5 +150,15 @@ class FeedMediaOverlayTest {
 
         val pdf = assertIs<FullScreenOverlay.FilePreviewData>(feedMediaOverlay(item, 1, "Frodo"))
         assertEquals("pst_mdi1", pdf.payloadKey)
+    }
+
+    @Test
+    fun fileWithNoPreviewKind_hasNoViewerAndIsSavedInstead() {
+        val zip = PayloadDescriptor(key = FeedProtocol.mediaPayloadKey(0), contentType = "application/zip")
+        val item = post(listOf(zip))
+
+        assertNull(feedMediaOverlay(item, 0, "Frodo"))
+        assertNull(zip.feedFilePreviewKind(), "no preview kind means a tap saves the file")
+        assertEquals(FilePreviewKind.Pdf, jsLibPdf(0).feedFilePreviewKind())
     }
 }

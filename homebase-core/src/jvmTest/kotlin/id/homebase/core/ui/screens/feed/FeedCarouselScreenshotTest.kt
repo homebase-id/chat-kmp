@@ -15,6 +15,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -49,6 +50,7 @@ import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
@@ -214,13 +216,18 @@ class FeedCarouselScreenshotTest {
         assertTrue(tall.value < width / 2f, "document row $index is $tall tall in a $width wide card: an empty media box")
     }
 
+    private fun ComposeUiTest.assertDownloadArrows(count: Int) =
+        assertEquals(count, onAllNodesWithTag("downloadButton").fetchSemanticsNodes().size, "every document row keeps its download arrow")
+
     @Test fun onePdf() = shot("feed-pdf-1-411-light", 411, 900, dark = false, posts = listOf(post("One PDF.", emptyList(), pdfs = 1))) {
         assertRowHugsItsContent(0, 411)
+        assertDownloadArrows(1)
     }
 
     @Test fun twoPdfs() = shot("feed-pdf-2-411-light", 411, 900, dark = false, posts = listOf(post("Two PDFs.", emptyList(), pdfs = 2))) {
         assertRowHugsItsContent(0, 411)
         assertRowHugsItsContent(1, 411)
+        assertDownloadArrows(2)
     }
 
     @Test fun twoPhotosAndAPdf() = shot("feed-pdf-photos-411-light", 411, 1400, dark = false, posts = listOf(post("Photos then a PDF.", listOf(1600 to 900, 900 to 1200), pdfs = 1))) {
