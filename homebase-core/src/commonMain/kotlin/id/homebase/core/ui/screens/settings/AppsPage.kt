@@ -18,7 +18,7 @@ import id.homebase.core.ui.screens.vault.settings.VaultSettingsScreen
 import org.koin.compose.viewmodel.koinViewModel
 
 internal enum class AppsPage {
-    Chat, Photobase, Filesync, Email, Feed, Vault, Location, Moments, Calls, Contacts, WebDrop;
+    Chat, Photobase, Email, Feed, Vault, Filesync, Location, Moments, Calls, Contacts, WebDrop;
 
     companion object {
         /** The page of the app whose screen [destination] is, if it's one's main screen. */
