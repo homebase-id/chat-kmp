@@ -1,6 +1,5 @@
 package id.homebase.api.sync.database
 
-import app.cash.sqldelight.db.QueryResult
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -200,25 +199,18 @@ class PhotoDaysWrapperTest {
         assertEquals(listOf(DayCount(day, 1)), db.photoDays.dayCounts(identity, photos, PhotoFilter.AddedSince(since + 60_000, LIBRARY)).filter { it.day == day })
     }
 
-    // Counting reads only the photos created since the cutoff; a day or a page reads the shelf index's days, as the
-    // library's do (PHOTOS_OPTIMIZE.md).
     @Test
     fun recentlyAddedCountsFromTheCreatedIndexAndReadsDaysFromTheShelfIndex() = runDbTest { db ->
         db.add(local(2024, 3, 9, 12, 0), created = 1)
         val added = PhotoFilter.AddedSince(0, LIBRARY)
         val capture = db.driver as SqlCapture
-        fun plan(): String = capture.executeQuery(null, "EXPLAIN QUERY PLAN ${capture.lastQuery}", { cursor ->
-            val lines = mutableListOf<String>()
-            while (cursor.next().value) lines += cursor.getString(3).orEmpty()
-            QueryResult.Value(lines.joinToString(" | "))
-        }, 0).value
 
         db.photoDays.dayCounts(identity, photos, added)
-        val counts = plan()
+        val counts = capture.lastPlan()
         db.photoDays.photosOn(identity, photos, added, 0)
-        val oneDay = plan()
+        val oneDay = capture.lastPlan()
         db.photoDays.headersOnDays(identity, photos, added, 0, 1)
-        val page = plan()
+        val page = capture.lastPlan()
 
         assertEquals("SEARCH DriveMainIndex USING INDEX Idx0DriveMainIndex (identityId=? AND driveId=? AND fileSystemType=? AND created>?) | USE TEMP B-TREE FOR GROUP BY", counts)
         val shelfDays = "SEARCH DriveMainIndex USING INDEX IdxPhotoShelf (identityId=? AND driveId=? AND archivalStatus=? AND fileState=? AND userDate>? AND userDate<?)"

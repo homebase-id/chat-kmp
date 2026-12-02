@@ -8,6 +8,7 @@ import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.PhotoFilter
 import id.homebase.core.photobase.PhotobaseProtocol
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,10 +48,10 @@ class PhotoGalleryTest {
 
     @Test
     fun recentlyAddedsCutoffIsADayBeforeTheStartOfTheMinuteAndItsFilterUsesIt() {
-        val minute = 60_000L
-        val now = 1_700_000_000_000L - 1_700_000_000_000L % minute + 59_999
+        val minuteStart = 1_699_999_980_000L
+        val now = minuteStart + 59_999
         val since = recentlyAddedSince(now)
-        assertEquals(now - 59_999 - 24 * 60 * minute, since)
+        assertEquals(minuteStart - 1.days.inWholeMilliseconds, since)
         assertEquals(since, recentlyAddedSince(now - 59_999), "the same all minute")
         assertEquals(PhotoFilter.AddedSince(recentlyAddedSince(), 0), PhotoGallery.RecentlyAdded.filter)
     }

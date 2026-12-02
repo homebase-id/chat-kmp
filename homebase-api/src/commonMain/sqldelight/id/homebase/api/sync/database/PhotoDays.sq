@@ -49,9 +49,7 @@ WHERE identityId = :identityId AND driveId = :driveId AND fileSystemType = 0 AND
   AND CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) BETWEEN :fromDay AND :toDay
 ORDER BY userDate DESC, rowId DESC;
 
--- The photos that reached the Homebase since :since, by the same days as above. Counting walks Idx0DriveMainIndex's
--- created range, so it reads only those photos. A day or a page walks the shelf index's days, as the library's do: by
--- created, a page would read every photo added (PHOTOS_OPTIMIZE.md), so + makes that a filter.
+-- Counting by created uses Idx0; + keeps a day or a page on the shelf index, or each reads every photo added (PHOTOS_OPTIMIZE.md).
 addedDayCounts:
 SELECT CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) AS day, count(*) AS photos
 FROM DriveMainIndex

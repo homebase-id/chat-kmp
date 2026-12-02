@@ -17,7 +17,7 @@ enum class PhotoShelf(val status: ArchivalStatus) {
     Bin(ArchivalStatus.Removed),
 }
 
-/** What a gallery shows: the photos on one shelf, the tagged photos of the library and the archive, or the library's newest arrivals. */
+/** What a gallery shows. */
 sealed interface PhotoGallery {
     /** Names its route. */
     val key: String
@@ -25,6 +25,9 @@ sealed interface PhotoGallery {
 
     /** The one shelf all its photos are on, which its moves start from; null when they may be on either of two. */
     val shelf: PhotoShelf?
+
+    /** Whether the Library screen lists it while it has no photos. */
+    val listedEmpty: Boolean get() = true
 
     /** Whether [file], as it arrived, belongs here now. */
     fun holds(file: HomebaseFile): Boolean
@@ -61,8 +64,9 @@ sealed interface PhotoGallery {
         override val key: String = "RecentlyAdded"
         override val shelf: PhotoShelf = PhotoShelf.Library
         override val filter: PhotoFilter get() = PhotoFilter.AddedSince(recentlyAddedSince(), shelf.status.value.toLong())
+        override val listedEmpty: Boolean = false
 
-        override fun holds(file: HomebaseFile): Boolean = file.isAt(shelf.status) && file.fileMetadata.created.milliseconds >= recentlyAddedSince()
+        override fun holds(file: HomebaseFile): Boolean = Library.holds(file) && file.fileMetadata.created.milliseconds >= recentlyAddedSince()
     }
 
     companion object {
