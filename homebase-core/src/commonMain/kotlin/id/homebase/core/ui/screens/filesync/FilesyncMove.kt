@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.filesync
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,11 +14,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
+import id.homebase.core.widget.NameDialog
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
+import id.homebase.resources.create
+import id.homebase.resources.filesync_new_folder
+import id.homebase.resources.filesync_new_folder_name
+import id.homebase.resources.filesync_upload_here
+import id.homebase.resources.filesync_upload_to_title
 import id.homebase.resources.filesync_load_failed
 import id.homebase.resources.filesync_move_here
 import id.homebase.resources.filesync_move_title
@@ -29,11 +40,26 @@ import org.jetbrains.compose.resources.stringResource
 /** Move to…: walk the folders, then move here. A folder being moved is shown but can't be opened. */
 @Composable
 internal fun FilesyncMoveDialog(picker: FilesyncMovePicker, onAction: (FilesyncUiAction) -> Unit) {
+    var showNewFolder by remember { mutableStateOf(false) }
+    if (showNewFolder) {
+        NameDialog(
+            title = stringResource(MR.string.filesync_new_folder),
+            label = stringResource(MR.string.filesync_new_folder_name),
+            confirmLabel = stringResource(MR.string.create),
+            onConfirm = { name ->
+                showNewFolder = false
+                onAction(FilesyncUiAction.CreateFolderInPicker(name))
+            },
+            onDismiss = { showNewFolder = false },
+        )
+    }
     AlertDialog(
         onDismissRequest = { onAction(FilesyncUiAction.DismissMove) },
         title = {
             Text(
-                if (picker.nodes.size == 1) {
+                if (picker.incoming.isNotEmpty()) {
+                    pluralStringResource(MR.plurals.filesync_upload_to_title, picker.incoming.size, picker.incoming.size)
+                } else if (picker.nodes.size == 1) {
                     stringResource(MR.string.filesync_move_title, picker.nodes.single().name)
                 } else {
                     pluralStringResource(MR.plurals.filesync_move_title_many, picker.nodes.size, picker.nodes.size)
@@ -69,11 +95,18 @@ internal fun FilesyncMoveDialog(picker: FilesyncMovePicker, onAction: (FilesyncU
         },
         confirmButton = {
             TextButton(onClick = { onAction(FilesyncUiAction.ConfirmMove) }, enabled = picker.canMoveHere) {
-                Text(stringResource(MR.string.filesync_move_here))
+                Text(stringResource(if (picker.incoming.isNotEmpty()) MR.string.filesync_upload_here else MR.string.filesync_move_here))
             }
         },
         dismissButton = {
-            TextButton(onClick = { onAction(FilesyncUiAction.DismissMove) }) { Text(stringResource(MR.string.cancel)) }
+            Row {
+                if (picker.incoming.isNotEmpty()) {
+                    TextButton(onClick = { showNewFolder = true }, enabled = !picker.loading && !picker.loadFailed) {
+                        Text(stringResource(MR.string.filesync_new_folder))
+                    }
+                }
+                TextButton(onClick = { onAction(FilesyncUiAction.DismissMove) }) { Text(stringResource(MR.string.cancel)) }
+            }
         },
     )
 }

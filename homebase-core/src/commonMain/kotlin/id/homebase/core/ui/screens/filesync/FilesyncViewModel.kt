@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -55,6 +57,7 @@ class FilesyncViewModel(
     val extendPermissionViewModel: ExtendPermissionViewModel,
     private val eventBus: EventBus,
     private val webDropShareFlowState: WebDropShareFlowState,
+    private val filesyncShareFlowState: FilesyncShareFlowState,
     private val privateDriveOptIn: PrivateDriveOptIn,
     private val discussions: FilesyncDiscussions,
     filesyncSharing: FilesyncSharing,
@@ -84,6 +87,15 @@ class FilesyncViewModel(
         _events.receiveAsFlow(),
         uploadQueue.errors.map { FilesyncUiEvent.Error(it) },
     )
+
+    // Collected only while the screen is started, and once Filesync is installed: onboarding comes first.
+    suspend fun receiveSharedFiles() {
+        filesyncShareFlowState.pending.filterNotNull().collect {
+            _uiState.first { it.installed == true }
+            val shared = filesyncShareFlowState.consume() ?: return@collect
+            showMoveFolder(FilesyncMovePicker(emptyList(), listOf(FilesyncCrumb(FilesyncProtocol.RootNodeId, null)), incoming = shared))
+        }
+    }
 
     private var loadJob: Job? = null
     private val transfers = FilesyncTransfers(
@@ -159,6 +171,13 @@ class FilesyncViewModel(
 
         viewModelScope.launch {
             editor.changed.collect { loadCurrentFolder() }
+        }
+
+        viewModelScope.launch {
+            // A folder made from the picker.
+            uploadQueue.changedFolders.collect { changed ->
+                _uiState.value.movePicker?.takeIf { it.path.last().nodeId == changed }?.let(::showMoveFolder)
+            }
         }
 
         viewModelScope.launch {
@@ -326,9 +345,17 @@ class FilesyncViewModel(
 
             FilesyncUiAction.DismissMove -> closeMovePicker()
 
+            is FilesyncUiAction.CreateFolderInPicker -> _uiState.value.movePicker?.let { picker ->
+                uploadQueue.createFolder(picker.path.last().nodeId, action.name)
+            }
+
             FilesyncUiAction.ConfirmMove -> {
                 val picker = _uiState.value.movePicker?.takeIf { it.canMoveHere } ?: return
                 closeMovePicker()
+                if (picker.incoming.isNotEmpty()) {
+                    uploadQueue.add(picker.path.last().nodeId, picker.incoming)
+                    return
+                }
                 val handles = transfers.handles
                 val target = picker.path.last()
                 sharing.move(picker.nodes, target.nodeId) {

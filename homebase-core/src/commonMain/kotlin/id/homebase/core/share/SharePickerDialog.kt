@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
+import id.homebase.resources.share_picker_filesync
+import id.homebase.resources.share_picker_filesync_subtitle
 import id.homebase.resources.share_picker_new_moment
 import id.homebase.resources.share_picker_new_moment_subtitle
 import id.homebase.resources.share_picker_new_webdrop
@@ -25,14 +27,16 @@ private val pickerRows = listOf(
     PickerRow(ShareDestination.WebDrop, MR.string.share_picker_new_webdrop, MR.string.share_picker_new_webdrop_subtitle),
 )
 
+private val filesyncRow = PickerRow(ShareDestination.Filesync, MR.string.share_picker_filesync, MR.string.share_picker_filesync_subtitle)
+
 @Composable
-fun SharePickerDialog(onPick: (ShareDestination) -> Unit, onDismiss: () -> Unit) {
+fun SharePickerDialog(filesyncAvailable: Boolean, onPick: (ShareDestination) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(MR.string.share_picker_title)) },
         text = {
             Column {
-                pickerRows.forEach { row ->
+                (if (filesyncAvailable) pickerRows + filesyncRow else pickerRows).forEach { row ->
                     ListItem(
                         headlineContent = { Text(stringResource(row.title)) },
                         supportingContent = { Text(stringResource(row.subtitle)) },

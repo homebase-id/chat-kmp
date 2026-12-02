@@ -534,6 +534,7 @@ fun AppNavHost(
     val shareRouter = koinInject<ShareRouter>()
     if (sharePickerOpen) {
         SharePickerDialog(
+            filesyncAvailable = filesyncIconVisible,
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
         )
@@ -903,6 +904,13 @@ fun AppNavHost(
                     // activation, the WebDrop screen itself shows onboarding.
                     navController.awaitChatList()
                     openWebDrop()
+                }
+
+                is NotificationNavigationEvent.OpenFilesyncShare -> {
+                    Logger.i(tag = "AppNavHost") { "OpenFilesyncShare received" }
+                    // FilesyncShareFlowState is seeded; the Filesync screen asks for the folder once it is installed.
+                    navController.awaitChatList()
+                    openFilesync()
                 }
 
                 is NotificationNavigationEvent.OpenSharePicker -> sharePickerOpen = true

@@ -195,6 +195,7 @@ import id.homebase.core.ui.screens.filesync.FilesyncSharing
 import id.homebase.core.ui.screens.filesync.FilesyncShareMessages
 import id.homebase.core.ui.screens.filesync.FilesyncShareUpkeep
 import id.homebase.core.ui.screens.filesync.FilesyncUploader
+import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.filesync.FilesyncUploadQueue
 import id.homebase.core.ui.screens.filesync.FilesyncMemberWrites
 import id.homebase.core.ui.screens.filesync.FilesyncPeerSends
@@ -920,6 +921,7 @@ val appModule = module {
                 get<VaultStream>().apply { reset(); start() }
                 get<WebDropStream>().apply { reset(); start() }
                 get<WebDropShareFlowState>().clear()
+                get<FilesyncShareFlowState>().clear()
                 get<FilesyncPreferences>().reset()
                 get<FeedPreferences>().reset()
                 get<DeveloperPreferences>().reload()
@@ -1125,7 +1127,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(
@@ -1202,6 +1204,7 @@ val appModule = module {
     single { FilesyncEditor(get(), get(), get(), get()) }
     single { WebDropService(get(), get(), get()) }
     single { WebDropShareFlowState() }
+    single { FilesyncShareFlowState() }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it
@@ -1713,6 +1716,7 @@ val appModule = module {
             extendPermissionViewModel = get(FilesyncPermissionQualifier),
             eventBus = get(),
             webDropShareFlowState = get(),
+            filesyncShareFlowState = get(),
             privateDriveOptIn = get(),
             discussions = get(),
             filesyncSharing = get(),

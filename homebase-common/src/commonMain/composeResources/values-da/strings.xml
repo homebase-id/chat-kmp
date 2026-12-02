@@ -726,6 +726,8 @@
     <string name="share_picker_title">Del til</string>
     <string name="share_picker_next">Næste</string>
     <string name="share_picker_send">Send</string>
+    <string name="share_picker_filesync">Upload til Filesync</string>
+    <string name="share_picker_filesync_subtitle">Vælg en mappe til filerne</string>
     <string name="share_picker_new_webdrop">Nyt WebDrop</string>
     <string name="share_picker_new_webdrop_subtitle">Del som et selvdestruerende link</string>
     <string name="share_picker_new_moment">Nyt øjeblik</string>
@@ -3257,6 +3259,7 @@
     <string name="filesync_share_other">Andre apps</string>
     <string name="filesync_move_title">Flyt %1$s til</string>
     <string name="filesync_move_here">Flyt hertil</string>
+    <string name="filesync_upload_here">Upload hertil</string>
     <string name="filesync_moved">Flyttet til %1$s</string>
     <string name="filesync_replace">Erstat %1$s med en anden fil</string>
     <string name="filesync_peer_added">%1$s ligger nu i %2$ss mappe.</string>
