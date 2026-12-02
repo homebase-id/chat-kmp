@@ -2,6 +2,8 @@ package id.homebase.photobase.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -56,6 +58,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -191,6 +194,8 @@ import id.homebase.resources.photobase_selection_day_clear
 import id.homebase.resources.photobase_selection_select
 import id.homebase.resources.save
 import id.homebase.resources.settings
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -550,8 +555,7 @@ internal fun GalleryViewer(
     val barInsets = TopAppBarDefaults.windowInsets
     val barsHeight: Density.() -> Float = { barInsets.getTop(this) + if (showUI.value) TopAppBarDefaults.TopAppBarExpandedHeight.toPx() else 0f }
     var zoomed by remember { mutableStateOf(false) }
-    // One instance for the pager and the swipe-up, so a drag handed over snaps with the pager's settings.
-    val pageFling = PagerDefaults.flingBehavior(state = pagerState)
+    val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
     // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
     ScreenBackHandler(enabled = panelOpen, onBack = onCloseInfo)
@@ -686,6 +690,42 @@ private fun PageArrows(pagerState: PagerState, visible: () -> Boolean) {
                 PageArrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(MR.string.media_carousel_next), unfocused.align(Alignment.CenterEnd)) { turn(1) }
             }
         }
+    }
+}
+
+/**
+ * One instance for the pager and the swipe-up, so a drag handed over snaps with the pager's settings. Each fling turns
+ * one page on from where the fling it cut off was going: Compose's counts from the first visible page, so a fast
+ * swiper's flicks fell behind and the cut-off page was dropped.
+ */
+@Composable
+internal fun rememberQueuedPageFling(pager: PagerState): TargetedFlingBehavior {
+    val pages = remember(pager) { QueuedPages(pager) }
+    val fling = PagerDefaults.flingBehavior(state = pager, pagerSnapDistance = pages)
+    return remember(fling, pages) {
+        object : TargetedFlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float, onRemainingDistanceUpdated: (Float) -> Unit): Float =
+                with(fling) { performFling(initialVelocity, onRemainingDistanceUpdated) }.also { pages.queued = null }
+        }
+    }
+}
+
+internal class QueuedPages(private val pager: PagerState) : PagerSnapDistance {
+    /** Where a fling cut off before it arrived was going; cleared when a fling arrives. */
+    var queued: Int? = null
+
+    override fun calculateTargetPage(startPage: Int, suggestedTargetPage: Int, velocity: Float, pageSize: Int, pageSpacing: Int): Int {
+        if (velocity == 0f) return startPage
+        val at = pager.currentPage + pager.currentPageOffsetFraction
+        // The page past the one being left, or past where a cut-off fling was going if that's further.
+        val target = if (velocity > 0) {
+            val next = floor(at).toInt() + 1
+            queued?.takeIf { it >= next }?.plus(1) ?: next
+        } else {
+            val previous = ceil(at).toInt() - 1
+            queued?.takeIf { it <= previous }?.minus(1) ?: previous
+        }
+        return target.coerceIn(0, pager.pageCount - 1).also { queued = it }
     }
 }
 
