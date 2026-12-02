@@ -3,6 +3,7 @@ package id.homebase.api.file
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.readByteArray
 import okio.FileSystem
 import okio.Path.Companion.toPath
 import platform.Foundation.NSFileManager
@@ -38,6 +39,9 @@ class IosFileOperationsContractTest : FileOperationsContractTest() {
         assertContentEquals(bytes, provider.readFileBytes(url))
         assertContentEquals(bytes.copyOf(64), provider.readFileHeaderBytes(url, 64))
         assertContentEquals(bytes, provider.readFileAsFlow(url, 256).toList().reduce(ByteArray::plus))
-        assertEquals(1000L, provider.openFileInput(url).size)
+        provider.openFileInput(url).let {
+            assertEquals(1000L, it.size)
+            assertContentEquals(bytes, it.block().readByteArray())
+        }
     }
 }

@@ -1,6 +1,5 @@
 package id.homebase.api.file
 
-import kotlinx.coroutines.NonCancellable
 import android.content.Context
 import androidx.core.net.toUri
 import io.ktor.client.request.forms.InputProvider
@@ -53,12 +52,19 @@ class AndroidFileOperationsProvider(
 
     override suspend fun openRanges(path: String): FileRanges {
         if (!isContentUri(path)) return super.openRanges(path)
-        // NonCancellable: a cancel as the open returns would otherwise drop the open descriptor.
-        val (descriptor, channel) = withContext(Dispatchers.IO + NonCancellable) {
-            val descriptor = context.contentResolver.openFileDescriptor(path.toUri(), "r")
-                ?: throw IllegalArgumentException("Unable to open content URI: $path")
-            descriptor to java.io.FileInputStream(descriptor.fileDescriptor).channel
+        // Kept outside withContext: a caller cancelled as the open returns gets no result, so the descriptor is closed here.
+        var opened: android.os.ParcelFileDescriptor? = null
+        try {
+            withContext(Dispatchers.IO) {
+                opened = context.contentResolver.openFileDescriptor(path.toUri(), "r")
+                    ?: throw IllegalArgumentException("Unable to open content URI: $path")
+            }
+        } catch (t: Throwable) {
+            opened?.close()
+            throw t
         }
+        val descriptor = checkNotNull(opened)
+        val channel = java.io.FileInputStream(descriptor.fileDescriptor).channel
         return object : FileRanges {
             override suspend fun read(offset: Long, length: Int): ByteArray = withContext(Dispatchers.IO) {
                 val buffer = java.nio.ByteBuffer.allocate(length)
