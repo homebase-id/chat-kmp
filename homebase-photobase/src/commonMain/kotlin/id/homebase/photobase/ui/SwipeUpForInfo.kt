@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import co.touchlab.kermit.Logger
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -104,6 +105,7 @@ internal fun Modifier.swipeUpForInfo(
                     if (!judged && (released || change.pressed && moved.getDistance() > HAND_OVER_SLOPS * viewConfiguration.touchSlop)) {
                         judged = true
                         if (abs(moved.x) > abs(moved.y)) {
+                            Logger.i(tag = VIEWER_LOG) { "swipe-up handed a drag to the pager: moved $moved, released $released" }
                             launch { lift.animateTo(0f, currentSettle) }
                             dragPager(pagerScope, down.id, moved.x, released, velocity, forward, pager, currentFling)
                             return@awaitEachGesture
@@ -118,6 +120,7 @@ internal fun Modifier.swipeUpForInfo(
                 if (released && risen > abs(moved.x) && (flung || (risen > distance && upward > -flingVelocity))) {
                     currentOnSwipeUp()
                 } else {
+                    Logger.i(tag = VIEWER_LOG) { "swipe-up held a drag and let it go: moved $moved, upward $upward, released $released" }
                     launch { lift.animateTo(0f, currentSettle) }
                 }
             }

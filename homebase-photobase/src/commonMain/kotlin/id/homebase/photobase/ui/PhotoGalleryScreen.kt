@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import co.touchlab.kermit.Logger
 import id.homebase.core.widget.PageArrow
 import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.photobase.info.PhotoInfoPanel
@@ -521,7 +522,7 @@ internal fun GalleryViewer(
                 close()
                 return@LaunchedEffect
             }
-            if (at != pagerState.settledPage) pagerState.scrollToPage(at)
+            if (at != pagerState.settledPage) repin(pagerState, at, "awaited day")
         } else {
             // Photos arriving above the open one would otherwise leave the pager on a different photo.
             // Against the settled page, not the current one: mid-swipe, current is already the neighbour.
@@ -530,9 +531,10 @@ internal fun GalleryViewer(
                 close()
                 return@LaunchedEffect
             }
-            if (at != pagerState.settledPage) pagerState.scrollToPage(at)
+            if (at != pagerState.settledPage) repin(pagerState, at, "open photo")
         }
         snapshotFlow { pagerState.settledPage }.collect { page ->
+            Logger.i(tag = VIEWER_LOG) { "settled on page $page" }
             val place = layout.locate(page)
             onAction(PhotoGalleryUiAction.Showing(place.first, place.first))
             val item = layout.photoAt(page, loaded)
@@ -687,6 +689,15 @@ private fun PageArrows(pagerState: PagerState, visible: () -> Boolean) {
     }
 }
 
+private suspend fun repin(pagerState: PagerState, page: Int, why: String) {
+    Logger.i(tag = VIEWER_LOG) {
+        "re-pinned to page $page for the $why: settled ${pagerState.settledPage}, current ${pagerState.currentPage}, " +
+            "scrolling ${pagerState.isScrollInProgress}"
+    }
+    pagerState.scrollToPage(page)
+}
+
+internal const val VIEWER_LOG = "PhotoViewer"
 private val INFO_PANEL_WIDTH = 360.dp
 private const val ARROWS_IDLE_MS = 2_000L
 internal const val VIEWER_PHOTOS_TAG = "gallery-viewer-photos"
