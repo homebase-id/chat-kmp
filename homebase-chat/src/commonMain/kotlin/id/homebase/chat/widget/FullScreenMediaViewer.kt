@@ -81,6 +81,7 @@ import id.homebase.core.settings.label
 import id.homebase.core.ui.HideSystemBars
 import id.homebase.core.ui.SystemBars
 import id.homebase.core.ui.SystemBarsRegistry
+import id.homebase.core.ui.ViewerPresence
 import id.homebase.resources.MR
 import id.homebase.resources.chat_image_unavailable
 import id.homebase.resources.chat_message_image_attachment
@@ -101,6 +102,7 @@ import id.homebase.core.image.mediaSharedKey
  */
 @Composable
 internal fun viewerBackdrop(showUI: Boolean, barsMayHide: Boolean = true, systemBars: SystemBarsRegistry = SystemBars): Color {
+    ViewerPresence.Hold()
     HideSystemBars(hidden = !showUI && barsMayHide, registry = systemBars)
     // Immersive media sits on black in light and dark alike, like Google Photos and iOS Photos.
     val target = if (showUI) MaterialTheme.colorScheme.surface else Color.Black

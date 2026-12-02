@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.core.ui.SystemBarsRegistry
+import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.theme.HomebaseTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,6 +111,20 @@ class ViewerImmersiveTest {
         mayHide = false
         waitForIdle()
         assertFalse(bars.hidden.value)
+    }
+
+    @Test
+    fun `an open viewer tells the app shell to leave the bottom inset to it`() = runComposeUiTest {
+        var present by mutableStateOf(true)
+        setContent {
+            HomebaseTheme(darkTheme = false) { if (present) viewerBackdrop(true, systemBars = SystemBarsRegistry()) }
+        }
+        waitForIdle()
+        assertTrue(ViewerPresence.open.value)
+
+        present = false
+        waitForIdle()
+        assertFalse(ViewerPresence.open.value)
     }
 
     @Test
