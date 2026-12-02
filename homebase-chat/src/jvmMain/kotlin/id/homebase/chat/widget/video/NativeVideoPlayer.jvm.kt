@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -166,9 +167,12 @@ internal fun NativeAvPlayer(
             // 0.10.0 does not repaint after a paused seek; a brief muted play pulls the new frame in.
             state.volume = 0f
             state.play()
-            delay(150)
-            state.pause()
-            applyVolume()
+            try {
+                delay(150)
+                state.pause()
+            } finally {
+                applyVolume()
+            }
         }
     }
 
@@ -247,7 +251,11 @@ internal fun NativeAvPlayer(
     if (playback != null && firstFrame) {
         DisposableEffect(playback) {
             val driver = object : VideoPlaybackDriver {
+                // A paused seek's frame-pulling pause must not land after a play() that follows it.
+                var seekJob: Job? = null
+
                 override fun play() {
+                    seekJob?.cancel()
                     if (duration > 0f && position >= duration - 250f) state.restart() else state.play()
                     isPlaying = true
                 }
@@ -259,7 +267,9 @@ internal fun NativeAvPlayer(
 
                 override fun seekTo(positionMs: Long) {
                     position = positionMs.toFloat()
-                    scope.launch { seekMs(positionMs, thenPause = !state.isPlaying) }
+                    seekJob?.cancel()
+                    val paused = !isPlaying
+                    seekJob = scope.launch { seekMs(positionMs, thenPause = paused) }
                 }
             }
             playback.attach(driver)

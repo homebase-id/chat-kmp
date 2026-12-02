@@ -131,7 +131,8 @@ fun FullScreenVideoPlayer(
     val playback = remember(data) { VideoPlayback() }
     var downloadProgress by remember(data) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null
-    AutoHideChrome(style, playback.isPlaying, showUI) { showUI = false }
+    val framesMoving = playback.isPlaying && !playback.isBuffering && (isLocalPlayback || downloadProgress >= 1f)
+    AutoHideChrome(style, framesMoving, showUI) { showUI = false }
 
     VideoViewerLayout(
         caption = data.caption,
@@ -377,7 +378,11 @@ private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, pl
         object : VideoPlaybackDriver {
             override fun play() { isPlaying = true }
             override fun pause() { isPlaying = false }
-            override fun seekTo(positionMs: Long) { seekRequestMs = clipStartMs + positionMs }
+            override fun seekTo(positionMs: Long) {
+                val target = clipStartMs + positionMs
+                // ponytail: the surfaces seek only when the request changes, so a repeat is nudged by 1 ms; a request token if that ever shows.
+                seekRequestMs = if (target == seekRequestMs) target + 1 else target
+            }
         }
     }
     DisposableEffect(driver, playback) {

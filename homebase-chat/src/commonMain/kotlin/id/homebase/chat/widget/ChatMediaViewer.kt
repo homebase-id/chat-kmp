@@ -78,7 +78,8 @@ internal fun ChatMediaViewer(
                 },
                 uploadStatus = data.uploadMessageId?.let { uiState.uploadProgress[it] },
                 // Only once uploaded: sharing reads the drive's copy.
-                onShare = viewed?.takeIf { data.payload.iv != null }?.let { { onUiAction(ShareMedia(it.id, data.payloadKey)) } },
+                onShare = viewed?.takeIf { m -> m.payloads?.find { it.key == data.payloadKey }?.iv != null }
+                    ?.let { { onUiAction(ShareMedia(it.id, data.payloadKey)) } },
                 // The forward sheet opens in the conversation, so the viewer closes first, as Reply does.
                 onForward = viewed?.takeIf { it.actionPolicy.allowForward }?.let { message ->
                     {

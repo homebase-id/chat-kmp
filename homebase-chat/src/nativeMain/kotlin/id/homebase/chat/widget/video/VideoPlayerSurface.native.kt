@@ -247,7 +247,7 @@ actual fun VideoPlayerSurface(
         }
     }
 
-    KeepScreenOn(state is VpsState.Playing && !paused && !ended)
+    KeepScreenOn(state is VpsState.Playing && if (playback != null) playback.isPlaying else !paused && !ended)
     BindAvPlayback((state as? VpsState.Playing)?.player, playback)
 
     LaunchedEffect(data) {

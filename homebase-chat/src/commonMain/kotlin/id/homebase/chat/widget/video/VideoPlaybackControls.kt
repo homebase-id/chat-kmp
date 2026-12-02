@@ -89,29 +89,32 @@ fun VideoPlaybackControls(
     leading: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
 ) {
-    // A timeline runs left to right in every language, as in both Signal apps.
-    CompositionLocalProvider(
-        LocalLayoutDirection provides LayoutDirection.Ltr,
-        LocalContentColor provides MaterialTheme.colorScheme.onSurface,
-    ) {
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         if (compactHeight && style.transportBesideScrubberWhenShort) {
-            Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Transport(playback, style)
-                Spacer(Modifier.width(16.dp))
-                ScrubberRow(playback, style, Modifier.weight(1f))
+            Ltr {
+                Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Transport(playback, style)
+                    Spacer(Modifier.width(16.dp))
+                    ScrubberRow(playback, style, Modifier.weight(1f))
+                }
             }
         } else {
             Column(modifier.fillMaxWidth()) {
-                ScrubberRow(playback, style, Modifier.fillMaxWidth())
+                Ltr { ScrubberRow(playback, style, Modifier.fillMaxWidth()) }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { leading() }
-                    Transport(playback, style)
+                    Ltr { Transport(playback, style) }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { trailing() }
                 }
             }
         }
     }
 }
+
+// A timeline runs left to right in every language, as in both Signal apps; Share and Forward follow the locale.
+@Composable
+private fun Ltr(content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, content = content)
 
 @Composable
 private fun ScrubberRow(playback: VideoPlayback, style: VideoControlsStyle, modifier: Modifier) {
@@ -153,25 +156,28 @@ private fun Scrubber(playback: VideoPlayback, style: VideoControlsStyle, modifie
                     true
                 }
             }
-            .pointerInput(playback, duration) {
-                if (duration <= 0) return@pointerInput
-                fun at(x: Float) = ((x / size.width).coerceIn(0f, 1f) * duration).toLong()
+            .pointerInput(playback) {
+                fun at(x: Float) = ((x / size.width).coerceIn(0f, 1f) * playback.durationMs).toLong()
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    if (playback.durationMs <= 0) return@awaitEachGesture
                     down.consume()
                     dragging = true
                     session.start(at(down.position.x))
                     var lastX = down.position.x
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull() ?: break
-                        change.consume()
-                        lastX = change.position.x
-                        if (!change.pressed) break
-                        session.move(at(lastX))
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            change.consume()
+                            lastX = change.position.x
+                            if (!change.pressed) break
+                            session.move(at(lastX))
+                        }
+                    } finally {
+                        dragging = false
+                        session.stop(at(lastX))
                     }
-                    dragging = false
-                    session.stop(at(lastX))
                 }
             },
     ) {

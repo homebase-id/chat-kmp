@@ -49,6 +49,18 @@ class VideoPlaybackTest {
     }
 
     @Test
+    fun aStalePublishDoesNotMoveTheThumbWhileScrubbing() {
+        val playback = playback(isPlaying = true).apply { attach(FakeDriver()) }
+        val session = ScrubSession(playback)
+        session.start(40_000)
+        playback.publish(10_000, 60_000, isPlaying = false, isBuffering = false)
+        assertEquals(40_000, playback.positionMs)
+        session.stop(45_000)
+        playback.publish(46_000, 60_000, isPlaying = true, isBuffering = false)
+        assertEquals(46_000, playback.positionMs)
+    }
+
+    @Test
     fun skipStaysInsideTheClip() {
         val driver = FakeDriver()
         val playback = playback(isPlaying = true, positionMs = 50_000).apply { attach(driver) }

@@ -51,9 +51,12 @@ class VideoPlayback {
         if (this.driver === driver) this.driver = null
     }
 
+    // While scrubbing, the finger owns the position: a player still seeking would publish the old one.
+    internal var isScrubbing = false
+
     fun publish(positionMs: Long, durationMs: Long, isPlaying: Boolean, isBuffering: Boolean) {
         this.durationMs = durationMs.coerceAtLeast(0L)
-        this.positionMs = positionMs.coerceIn(0L, this.durationMs)
+        if (!isScrubbing) this.positionMs = positionMs.coerceIn(0L, this.durationMs)
         this.isPlaying = isPlaying
         this.isBuffering = isBuffering
     }
@@ -85,6 +88,7 @@ class ScrubSession(private val playback: VideoPlayback) {
 
     fun start(positionMs: Long) {
         wasPlaying = playback.isPlaying
+        playback.isScrubbing = true
         playback.pause()
         playback.seekTo(positionMs)
     }
@@ -93,6 +97,7 @@ class ScrubSession(private val playback: VideoPlayback) {
 
     fun stop(positionMs: Long) {
         playback.seekTo(positionMs)
+        playback.isScrubbing = false
         if (wasPlaying) playback.play()
     }
 }
