@@ -3,7 +3,7 @@ package id.homebase.chat.widget
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -57,7 +57,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -106,7 +106,6 @@ import id.homebase.resources.upload_sending
 import id.homebase.resources.upload_step_percent
 import id.homebase.resources.upload_uploading
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import id.homebase.resources.upload_percent
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -273,19 +272,20 @@ internal fun AutoHideChrome(style: VideoControlsStyle?, isPlaying: Boolean, show
 @Composable
 private fun DismissibleByDrag(enabled: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     if (!enabled) return content()
-    val offset = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    // Set synchronously: a coroutine per delta could land after the spring-back started and stop it.
+    var offsetPx by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val dismissAtPx = constraints.maxHeight / 4f
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { translationY = offset.value }
+                .graphicsLayer { translationY = offsetPx }
                 .draggable(
                     orientation = Orientation.Vertical,
-                    state = rememberDraggableState { delta -> scope.launch { offset.snapTo((offset.value + delta).coerceAtLeast(0f)) } },
+                    state = rememberDraggableState { delta -> offsetPx = (offsetPx + delta).coerceAtLeast(0f) },
                     onDragStopped = { velocity ->
-                        if (offset.value > dismissAtPx || velocity > 1_000f) onDismiss() else offset.animateTo(0f)
+                        if (offsetPx > dismissAtPx || velocity > 1_000f) onDismiss()
+                        else animate(offsetPx, 0f) { value, _ -> offsetPx = value }
                     },
                 ),
         ) { content() }
@@ -492,7 +492,7 @@ private fun PosterTrimmedClip(
                     .align(Alignment.Center)
                     .testTag("fullScreenVideoPlay")
                     .clickable { isPlaying = true },
-                tint = LocalContentColor.current.copy(alpha = 0.85f),
+                tint = Color.White.copy(alpha = 0.85f),
             )
         }
     }

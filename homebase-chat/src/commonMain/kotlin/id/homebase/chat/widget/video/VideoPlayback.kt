@@ -88,11 +88,12 @@ class VideoPlayback {
     }
 
     fun seekTo(positionMs: Long) {
+        val d = driver ?: return
         val target = positionMs.coerceIn(0L, durationMs)
         this.positionMs = target
         seekTargetMs = target
         stalePublishes = 0
-        driver?.seekTo(target)
+        d.seekTo(target)
     }
 
     fun skipBy(deltaMs: Long) = seekTo(positionMs + deltaMs)

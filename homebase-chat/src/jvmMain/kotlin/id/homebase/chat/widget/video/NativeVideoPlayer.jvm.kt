@@ -146,6 +146,7 @@ internal fun NativeAvPlayer(
     var firstFrame by remember(videoPath) { mutableStateOf(false) }
     var isPlaying by remember(videoPath) { mutableStateOf(true) }
     var playbackWanted by remember(videoPath) { mutableStateOf(true) }
+    var pullingFrame by remember(videoPath) { mutableStateOf(false) }
     var position by remember(videoPath) { mutableFloatStateOf(0f) }
     var duration by remember(videoPath) { mutableFloatStateOf(0f) }
     var isSeeking by remember(videoPath) { mutableStateOf(false) }
@@ -172,11 +173,13 @@ internal fun NativeAvPlayer(
         if (thenPause) {
             // 0.10.0 does not repaint after a paused seek; a brief muted play pulls the new frame in.
             state.volume = 0f
+            pullingFrame = true
             try {
                 state.play()
                 delay(150)
                 if (!playbackWanted) state.pause()
             } finally {
+                pullingFrame = false
                 applyVolume()
             }
         }
@@ -209,7 +212,8 @@ internal fun NativeAvPlayer(
                 }
             } else {
                 val tMs = (state.currentTime * 1000).toLong()
-                if (clipEndMs != null && clipEndMs > 0 && tMs >= clipEndMs) {
+                // A paused seek to the clip's end plays 150 ms past it to pull the frame; that isn't the clip ending.
+                if (clipEndMs != null && clipEndMs > 0 && tMs >= clipEndMs && !pullingFrame) {
                     seekMs(clipStartMs ?: 0L, thenPause = false)
                 } else if (ended.getAndSet(false)) {
                     if (clipStartMs != null) {
@@ -273,6 +277,8 @@ internal fun NativeAvPlayer(
                     // A cancelled seek leaves the volume at 0.
                     applyVolume()
                     playbackWanted = true
+                    // An end the poll hasn't read yet would otherwise stop the restarted video.
+                    ended.set(false)
                     if (duration > 0f && position >= duration - 250f) state.restart() else state.play()
                     isPlaying = true
                 }

@@ -73,6 +73,13 @@ class VideoPlaybackTest {
     }
 
     @Test
+    fun aSeekWithNoPlayerAttachedIsDropped() {
+        val playback = playback(isPlaying = false)
+        playback.seekTo(30_000)
+        assertEquals(10_000, playback.positionMs)
+    }
+
+    @Test
     fun aStalePublishDoesNotMoveTheThumbWhileScrubbing() {
         val playback = playback(isPlaying = true).apply { attach(FakeDriver()) }
         val session = ScrubSession(playback)
