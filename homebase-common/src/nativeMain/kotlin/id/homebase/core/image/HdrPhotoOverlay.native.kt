@@ -115,9 +115,11 @@ internal actual fun HdrPhotoOverlay(
     displayedRect: () -> Rect,
     modifier: Modifier,
 ) {
-    val screenHasHeadroom = hasHdrHeadroom(UIScreen.mainScreen.potentialEDRHeadroom.toFloat())
-    if (active && !screenHasHeadroom) LaunchedEffect(Unit) { Logger.d(tag = TAG) { "HDR decode skipped: screen has no headroom" } }
-    if (!active || !screenHasHeadroom) return
+    if (!active) return
+    if (!hasHdrHeadroom(UIScreen.mainScreen.potentialEDRHeadroom.toFloat())) {
+        LaunchedEffect(Unit) { Logger.d(tag = TAG) { "HDR decode skipped: screen has no headroom" } }
+        return
+    }
     val window = LocalWindowInfo.current.containerSize
     val maxLongEdge = max(window.width, window.height)
     val photo by produceState<HdrPhoto?>(null, encoded, path, maxLongEdge) {
@@ -130,8 +132,11 @@ internal actual fun HdrPhotoOverlay(
                     val bytes = encoded() ?: return@withContext null
                     gatedHdrDecode { decodeHdrPhoto(bytes, maxLongEdge) }
                 }
-                decoded?.takeIf { hasHdrHeadroom(it.headroom) }.also {
-                    if (decoded != null && it == null) Logger.d(tag = TAG) { "HDR decode skipped: image has no headroom" }
+                if (decoded != null && !hasHdrHeadroom(decoded.headroom)) {
+                    Logger.d(tag = TAG) { "HDR decode skipped: image has no headroom" }
+                    null
+                } else {
+                    decoded
                 }
             } catch (e: CancellationException) {
                 throw e
