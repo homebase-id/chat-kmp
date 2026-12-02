@@ -22,6 +22,7 @@ internal object FFmpegVideoCompressor : VideoCompressor {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int?,
     ): String =
         FFmpegUtils.compressVideo(
             inputPath = inputPath,
@@ -30,6 +31,7 @@ internal object FFmpegVideoCompressor : VideoCompressor {
             trimEndMs = trimEndMs,
             quality = quality,
             keepMetadata = keepMetadata,
+            sourceVideoBitrateBps = sourceVideoBitrateBps,
         ).also { onProgress?.invoke(1f) }
 
     override suspend fun segmentAndEncrypt(

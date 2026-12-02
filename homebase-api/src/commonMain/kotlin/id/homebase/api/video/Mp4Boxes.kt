@@ -1,9 +1,11 @@
 package id.homebase.api.video
 
+import co.touchlab.kermit.Logger
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.image.fourCc
 import id.homebase.api.image.readU32
 import id.homebase.api.image.readU64
+import kotlinx.coroutines.CancellationException
 
 /** An MP4 box: its type and where its body lies in the bytes it was read from. */
 internal class Mp4Box(val type: String, val start: Int, val end: Int)
@@ -25,6 +27,12 @@ internal fun mp4Boxes(b: ByteArray, from: Int, until: Int): List<Mp4Box> {
     }
     return boxes
 }
+
+/** Null under 1 bps: an encoder asked for 0 takes it as no target. */
+internal fun bitsPerSecond(bytes: Long, seconds: Double): Int? =
+    (bytes * 8 / seconds).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt().takeIf { it > 0 }
+
+internal fun child(b: ByteArray, parent: Mp4Box, type: String): Mp4Box? = mp4Boxes(b, parent.start, parent.end).firstOrNull { it.type == type }
 
 /** A long recording's sample tables run to a few MB; past this the file isn't one a camera or encoder wrote. */
 internal const val MAX_MOOV_BYTES = 64L * 1024 * 1024
@@ -69,3 +77,13 @@ internal suspend fun readMoov(fileOps: FileOperationsProvider, path: String): By
 
 // Holds a camera's moov whole: about 90 KB for five minutes of 1080p.
 private const val MOOV_READ_WINDOW = 256 * 1024
+
+/** [readMoov], with a file that can't be read or opened logged and taken as having no moov. */
+internal suspend fun readMoovOrNull(fileOps: FileOperationsProvider, path: String): ByteArray? = try {
+    readMoov(fileOps, path)
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Logger.w(tag = "VideoProcessing", throwable = e) { "moov of $path unreadable" }
+    null
+}

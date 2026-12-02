@@ -46,6 +46,7 @@ expect object FFmpegUtils {
         trimEndMs: Long? = null,
         quality: VideoQuality = VideoQuality.STANDARD,
         keepMetadata: Boolean = false,
+        sourceVideoBitrateBps: Int? = null,
     ): String
 
     /** Duration in milliseconds, or 0 when it cannot be determined, including a missing file. */

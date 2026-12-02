@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -269,7 +270,7 @@ fun ZoomableSubSamplingImage(
             },
         )
         // A native view can't follow the Compose fade or the shared-element flight, so it waits for both to end.
-        val settled = sharpAlpha.value == 1f && animatedVisibilityScope?.transition?.isRunning != true
+        val settled by rememberFadeSettled(sharpAlpha, animatedVisibilityScope)
         HdrPhotoOverlay(
             active = showsHdr && imageLoaded && settled,
             encoded = encodedPhoto,
@@ -372,6 +373,14 @@ fun Modifier.fullScreenImageSharedBounds(
             resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
         )
     }
+}
+
+@Composable
+internal fun rememberFadeSettled(
+    alpha: State<Float>,
+    animatedVisibilityScope: AnimatedVisibilityScope?,
+): State<Boolean> = remember(alpha, animatedVisibilityScope) {
+    derivedStateOf { alpha.value == 1f && animatedVisibilityScope?.transition?.isRunning != true }
 }
 
 /**

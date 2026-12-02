@@ -206,6 +206,21 @@ class FfmpegCompressPlannerTest {
     }
 
     @Test
+    fun plan_aSmallFrameGetsItsShareAndNeverMoreThanItsSource() {
+        fun videoBitrate(w: Int, h: Int, source: Int?) = FfmpegCompressPlanner.plan(
+            inputPath = "/in.mp4", outputPath = "/out.mp4",
+            quality = VideoQuality.STANDARD,
+            trimStartMs = null, trimEndMs = null,
+            probedWidthPx = w, probedHeightPx = h,
+            sourceVideoBitrateBps = source,
+        ).args.let { it[it.indexOf("-b:v") + 1] }
+        assertEquals("156250", videoBitrate(320, 180, 702_000))
+        assertEquals("1000000", videoBitrate(1280, 720, 1_000_000))
+        assertEquals("2500000", videoBitrate(1920, 1080, 20_000_000))
+        assertEquals("600", videoBitrate(1920, 1080, 600))
+    }
+
+    @Test
     fun plan_bitrateAndAudioMatchTargets() {
         val plan = FfmpegCompressPlanner.plan(
             inputPath = "/in.mp4", outputPath = "/out.mp4",
@@ -215,7 +230,7 @@ class FfmpegCompressPlannerTest {
         )
         val bvIdx = plan.args.indexOf("-b:v")
         val baIdx = plan.args.indexOf("-b:a")
-        assertEquals("5000k", plan.args[bvIdx + 1])
+        assertEquals("5000000", plan.args[bvIdx + 1])
         assertEquals("192k", plan.args[baIdx + 1])
     }
 
