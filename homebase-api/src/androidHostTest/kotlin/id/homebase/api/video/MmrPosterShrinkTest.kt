@@ -14,7 +14,7 @@ import org.robolectric.annotation.Config
 class MmrPosterShrinkTest {
 
     @Test
-    fun anEightKFrameIsCappedAt4096WhateverTheMode() {
+    fun anEightKFrameIsCappedAt4096() {
         val frame = Bitmap.createBitmap(7680, 4320, Bitmap.Config.ARGB_8888)
         var outSize: Pair<Int, Int>? = null
         val poster = frame.shrunkForPoster { _, out -> outSize = out.width to out.height }
