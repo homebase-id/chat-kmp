@@ -45,6 +45,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
@@ -193,12 +195,8 @@ fun PhotoInfoSheet(
     val scrimColor = if (item.payload.isVideo()) BottomSheetDefaults.ScrimColor else Color.Transparent
     AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, scrimColor = scrimColor, edge = edge) {
         Column {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-                Text(
-                    stringResource(MR.string.photobase_info_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
-                )
+            val title = stringResource(MR.string.photobase_info_title)
+            Column(Modifier.weight(1f, fill = false).semantics { paneTitle = title }.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 if (uiState?.saving == true) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp))
                 if (uiState?.saveFailed == true) {
                     Text(
