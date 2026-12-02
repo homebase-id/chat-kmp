@@ -111,6 +111,16 @@ class GifTest {
     }
 
     @Test
+    fun manyTinyFramesShareTheGlobalColourTable() {
+        val writer = GifWriter(2, 2, intArrayOf(red, green, blue, white), loopCount = 0, anyTransparency = false)
+        repeat(500) { n -> writer.add(writer.indices(frame(2, 2) { x, y -> if ((x + y + n) % 2 == 0) red else blue }), 5) }
+        val decoder = assertNotNull(GifDecoder.open(writer.finish()))
+        assertEquals(500, decoder.frameCount)
+        val first = decoder.colourTableOf(0)
+        for (i in 1 until decoder.frameCount) assertTrue(first === decoder.colourTableOf(i), "frame $i has its own table")
+    }
+
+    @Test
     fun aLongAnimationRoundTripsPastTheLzwTableLimit() {
         // Noise fills the 4096-entry table, so the encoder clears it mid-frame and the decoder must follow.
         val w = 200

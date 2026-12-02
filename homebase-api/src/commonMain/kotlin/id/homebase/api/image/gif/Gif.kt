@@ -114,13 +114,15 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
     /** NETSCAPE2.0 loop count (0 = forever), or null when the GIF plays once. */
     var loopCount: Int? = null
         private set
-    private var globalColors: IntArray? = null
+    private var globalLut: IntArray? = null
     private var firstBlock = 0
     private val images = mutableListOf<Image>()
 
     val frameCount get() = images.size
 
     fun delaysCs(): IntArray = IntArray(images.size) { images[it].delayCs }
+
+    internal fun colourTableOf(frame: Int): IntArray = images[frame].lut
 
     /** The frames in order; [Frames.next] returns the same canvas each time, so copy what must be kept. */
     fun frames() = Frames()
@@ -147,11 +149,9 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
 
     private inner class Image(
         val left: Int, val top: Int, val w: Int, val h: Int,
-        val colors: IntArray, val transparent: Int, val disposal: Int, val delayCs: Int,
+        val lut: IntArray, val transparent: Int, val disposal: Int, val delayCs: Int,
         val interlaced: Boolean, val dataStart: Int,
     ) {
-        private val lut = IntArray(256) { if (it < colors.size) colors[it] else 0 }
-
         fun draw(canvas: IntArray, pixels: ByteArray) {
             // A short frame leaves the rest of its rectangle as it was, as browsers and ffmpeg do.
             val decoded = lzwDecode(b, dataStart, w * h, pixels)
@@ -211,9 +211,9 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
                     var at = i + 10
                     val colors = if (packed and 0x80 != 0) {
                         val n = 2 shl (packed and 7)
-                        readColors(at, n).also { at += n * 3 }
+                        readLut(at, n).also { at += n * 3 }
                     } else {
-                        globalColors ?: IntArray(0)
+                        globalLut ?: EMPTY_LUT
                     }
                     // A frame bigger than the screen is malformed, and would size the decode buffer from its own header.
                     if (at >= b.size || u16(i + 5).toLong() * u16(i + 7) > width.toLong() * height) return
@@ -233,13 +233,14 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
 
     private fun skipSubBlocks(from: Int) = skipGifSubBlocks(b, from)
 
-    private fun readColors(at: Int, n: Int): IntArray = IntArray(n) { k ->
+    private fun readLut(at: Int, n: Int): IntArray = IntArray(256) { k ->
         val p = at + k * 3
-        if (p + 2 >= b.size) 0
+        if (k >= n || p + 2 >= b.size) 0
         else (0xFF shl 24) or ((b[p].toInt() and 0xFF) shl 16) or ((b[p + 1].toInt() and 0xFF) shl 8) or (b[p + 2].toInt() and 0xFF)
     }
 
     companion object {
+        private val EMPTY_LUT = IntArray(256)
         private val NO_INTERLACE = listOf(0 to 1)
         private val INTERLACE = listOf(0 to 8, 4 to 8, 2 to 4, 1 to 2)
 
@@ -253,7 +254,7 @@ internal class GifDecoder private constructor(private val b: ByteArray) {
             d.firstBlock = 13
             if (packed and 0x80 != 0) {
                 val n = 2 shl (packed and 7)
-                d.globalColors = d.readColors(13, n)
+                d.globalLut = d.readLut(13, n)
                 d.firstBlock += n * 3
             }
             d.walk { d.images += it }
