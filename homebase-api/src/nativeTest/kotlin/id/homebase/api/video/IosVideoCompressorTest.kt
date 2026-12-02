@@ -2,6 +2,14 @@
 
 package id.homebase.api.video
 
+import platform.Foundation.CFBridgingRelease
+import platform.CoreMedia.kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
+import platform.CoreMedia.kCMFormatDescriptionExtension_TransferFunction
+import platform.CoreMedia.CMFormatDescriptionGetExtension
+import platform.CoreFoundation.CFRetain
+import platform.AVFoundation.tracksWithMediaType
+import platform.AVFoundation.AVAssetTrack
+import id.homebase.api.image.ns
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.file.scratchDir
@@ -92,6 +100,17 @@ class IosVideoCompressorTest {
     private suspend fun movie(path: String) = readMoov(fileOps, path)?.let(Mp4Movie::parse)
 
     private suspend fun taggedHdr(path: String) = assertNotNull(readMoov(fileOps, path)).let(Mp4Movie::videoTaggedHdr)
+
+    // videoTaggedHdr reads only H.264, so the HEVC fixture's transfer comes from AVFoundation.
+    private fun transferFunction(path: String): String? {
+        val track = AVURLAsset.URLAssetWithURL(fileUrl(path), null).tracksWithMediaType(AVMediaTypeVideo).firstOrNull() as? AVAssetTrack ?: return null
+        val desc = track.retainedFormat() ?: return null
+        try {
+            return CMFormatDescriptionGetExtension(desc, kCMFormatDescriptionExtension_TransferFunction)?.let { CFBridgingRelease(CFRetain(it)) } as? String
+        } finally {
+            CFRelease(desc)
+        }
+    }
 
     private fun captureTime(path: String) =
         AVURLAsset.URLAssetWithURL(fileUrl(path), null).creationDate?.dateValue?.timeIntervalSince1970?.toLong()
@@ -295,8 +314,10 @@ class IosVideoCompressorTest {
 
     @Test
     fun hdrComesOutAsEightBitSdr() = runBlocking<Unit> {
+        assertEquals(kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ.ns, transferFunction(clip("hdr10_720p_short.mp4")), "the fixture is HDR10")
         compressed("hdr10_720p_short.mp4") { out ->
             val info = assertNotNull(IosVideoProber.probeVideo(out))
+            assertEquals("h264", info.codec)
             assertFalse(taggedHdr(out))
             assertNotEquals(10, info.bitDepth)
         }
