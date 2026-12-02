@@ -95,6 +95,7 @@ internal fun DesktopVideoPlayer(
     onEnded: () -> Unit = {},
     replayToken: Int = 0,
     onBackendChosen: (DesktopVideoBackend) -> Unit = {},
+    playback: VideoPlayback? = null,
 ) {
     val nativeOk by produceState<Boolean?>(null) { value = withContext(Dispatchers.IO) { nativeBackendAvailable() } }
     var useVlc by remember(videoPath) { mutableStateOf(false) }
@@ -109,12 +110,13 @@ internal fun DesktopVideoPlayer(
         null -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         DesktopVideoBackend.VLC -> VlcjPlayer(
             videoPath, modifier, onFirstFrameRendered, showControls, clipStartMs, clipEndMs,
-            externalIsPlaying, seekRequestMs, onPositionMs, muted, onEnded, replayToken,
+            externalIsPlaying, seekRequestMs, onPositionMs, muted, onEnded, replayToken, playback,
         )
         DesktopVideoBackend.NATIVE -> NativeAvPlayer(
             videoPath, aspectRatio, modifier, onFirstFrameRendered, showControls, clipStartMs, clipEndMs,
             externalIsPlaying, seekRequestMs, onPositionMs, muted, onEnded, replayToken,
             onUnplayable = { useVlc = true },
+            playback = playback,
         )
     }
 }
@@ -136,6 +138,7 @@ internal fun NativeAvPlayer(
     replayToken: Int = 0,
     onUnplayable: () -> Unit,
     watchdogMs: Long = NATIVE_FIRST_FRAME_WATCHDOG_MS,
+    playback: VideoPlayback? = null,
 ) {
     val state = remember(videoPath) { DefaultVideoPlayerState() }
     val ended = remember(videoPath) { AtomicBoolean(false) }
@@ -213,6 +216,7 @@ internal fun NativeAvPlayer(
                 }
                 if (!ended.get()) isPlaying = state.isPlaying
                 onPosition.value?.invoke(tMs)
+                playback?.publish(position.toLong(), duration.toLong(), isPlaying, isBuffering = false)
             }
             delay(33)
         }
@@ -240,6 +244,31 @@ internal fun NativeAvPlayer(
         }
     }
 
+    if (playback != null && firstFrame) {
+        DisposableEffect(playback) {
+            val driver = object : VideoPlaybackDriver {
+                override fun play() {
+                    if (duration > 0f && position >= duration - 250f) state.restart() else state.play()
+                    isPlaying = true
+                }
+
+                override fun pause() {
+                    state.pause()
+                    isPlaying = false
+                }
+
+                override fun seekTo(positionMs: Long) {
+                    position = positionMs.toFloat()
+                    scope.launch { seekMs(positionMs, thenPause = !state.isPlaying) }
+                }
+
+                override fun setRate(rate: Float) = if (rate == 0f) pause() else play()
+            }
+            playback.attach(driver)
+            onDispose { playback.detach(driver) }
+        }
+    }
+
     Box(modifier, contentAlignment = Alignment.Center) {
         ComposeMediaPlayerSurface(
             playerState = state,
@@ -247,7 +276,7 @@ internal fun NativeAvPlayer(
             contentScale = if (aspectRatio != null) ContentScale.FillBounds else ContentScale.Fit,
         )
         if (!firstFrame) CircularProgressIndicator()
-        if (showControls && firstFrame) TransportBar(
+        if (showControls && playback == null && firstFrame) TransportBar(
             isPlaying = isPlaying,
             position = position,
             duration = duration,

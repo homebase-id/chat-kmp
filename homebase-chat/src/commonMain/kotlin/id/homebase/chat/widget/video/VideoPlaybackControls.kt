@@ -1,0 +1,318 @@
+package id.homebase.chat.widget.video
+
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import id.homebase.resources.MR
+import id.homebase.resources.cd_pause_video
+import id.homebase.resources.cd_play_video
+import id.homebase.resources.cd_video_position
+import id.homebase.resources.cd_video_skip_back
+import id.homebase.resources.cd_video_skip_forward
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+
+private val SignalAndroidEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+
+/**
+ * Signal's transport under a video: elapsed and remaining time around the scrubber, then [leading] (Share),
+ * the play/pause and ±15 s buttons centred, and [trailing] (Forward). With [compactHeight] and a style that
+ * allows it (iOS), the transport sits beside the scrubber and [leading]/[trailing] are left out, as Signal iOS does.
+ */
+@Composable
+fun VideoPlaybackControls(
+    playback: VideoPlayback,
+    style: VideoControlsStyle,
+    modifier: Modifier = Modifier,
+    compactHeight: Boolean = false,
+    leading: @Composable () -> Unit = {},
+    trailing: @Composable () -> Unit = {},
+) {
+    // A timeline runs left to right in every language, as in both Signal apps.
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Ltr,
+        LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+    ) {
+        if (compactHeight && style.transportBesideScrubberWhenShort) {
+            Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Transport(playback, style)
+                Spacer(Modifier.width(16.dp))
+                ScrubberRow(playback, style, Modifier.weight(1f))
+            }
+        } else {
+            Column(modifier.fillMaxWidth()) {
+                ScrubberRow(playback, style, Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { leading() }
+                    Transport(playback, style)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { trailing() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScrubberRow(playback: VideoPlayback, style: VideoControlsStyle, modifier: Modifier) {
+    val textStyle = MaterialTheme.typography.bodyMedium.let { if (style.tabularTimeLabels) it.copy(fontFeatureSettings = "tnum") else it }
+    val color = MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier.padding(horizontal = style.timeInset),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (style.scrubberThumbRadius == null) 12.dp else 4.dp),
+    ) {
+        Text(formatPlaybackTime(playback.positionMs, style), style = textStyle, color = color, modifier = Modifier.testTag("videoElapsed"))
+        Scrubber(playback, style, Modifier.weight(1f))
+        Text(
+            formatRemainingTime(playback.positionMs, playback.durationMs, style),
+            style = textStyle,
+            color = color,
+            modifier = Modifier.testTag("videoRemaining"),
+        )
+    }
+}
+
+@Composable
+private fun Scrubber(playback: VideoPlayback, style: VideoControlsStyle, modifier: Modifier) {
+    val session = remember(playback) { ScrubSession(playback) }
+    var dragging by remember { mutableStateOf(false) }
+    val played = MaterialTheme.colorScheme.onSurface
+    val unplayed = MaterialTheme.colorScheme.onSurface.copy(alpha = if (style.scrubberThumbRadius == null) 0.18f else 0.2f)
+    val description = stringResource(MR.string.cd_video_position)
+    val duration = playback.durationMs
+    val fraction = if (duration > 0) playback.positionMs.toFloat() / duration else 0f
+    Canvas(
+        modifier
+            .height(style.scrubberRowHeight)
+            .testTag("videoScrubber")
+            .semantics {
+                contentDescription = description
+                progressBarRangeInfo = ProgressBarRangeInfo(playback.positionMs.toFloat(), 0f..duration.toFloat().coerceAtLeast(1f))
+                setProgress { target ->
+                    playback.seekTo(target.toLong())
+                    true
+                }
+            }
+            .pointerInput(playback, duration) {
+                if (duration <= 0) return@pointerInput
+                fun at(x: Float) = ((x / size.width).coerceIn(0f, 1f) * duration).toLong()
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    dragging = true
+                    session.start(at(down.position.x))
+                    var lastX = down.position.x
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: break
+                        change.consume()
+                        lastX = change.position.x
+                        if (!change.pressed) break
+                        session.move(at(lastX))
+                    }
+                    dragging = false
+                    session.stop(at(lastX))
+                }
+            },
+    ) {
+        val track = style.scrubberTrackHeight.toPx()
+        val y = (size.height - track) / 2f
+        val radius = CornerRadius(track / 2f)
+        drawRoundRect(unplayed, topLeft = Offset(0f, y), size = Size(size.width, track), cornerRadius = radius)
+        drawRoundRect(played, topLeft = Offset(0f, y), size = Size(size.width * fraction, track), cornerRadius = radius)
+        val thumb = (if (dragging) style.scrubberThumbDraggedRadius else style.scrubberThumbRadius)?.toPx()
+        if (thumb != null) drawCircle(played, radius = thumb, center = Offset(size.width * fraction, size.height / 2f))
+    }
+}
+
+@Composable
+private fun Transport(playback: VideoPlayback, style: VideoControlsStyle) {
+    val skips = showsSkipButtons(playback.durationMs)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(style.transportSpacing)) {
+        if (skips) SkipButton(playback, style, forward = false)
+        PlayPauseButton(playback, style)
+        if (skips) SkipButton(playback, style, forward = true)
+    }
+}
+
+@Composable
+private fun PlayPauseButton(playback: VideoPlayback, style: VideoControlsStyle) {
+    val playing = playback.isPlaying
+    val description = stringResource(if (playing) MR.string.cd_pause_video else MR.string.cd_play_video)
+    IconButton(
+        onClick = { if (playing) playback.pause() else playback.play() },
+        modifier = Modifier.size(48.dp).testTag("videoPlayPause").semantics { contentDescription = description },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            SwappingIcon(shown = !playing, hiddenRotation = 90f, style = style) { Icon(Icons.Default.PlayArrow, null) }
+            SwappingIcon(shown = playing, hiddenRotation = -90f, style = style) { Icon(Icons.Default.Pause, null) }
+        }
+    }
+}
+
+@Composable
+private fun SwappingIcon(shown: Boolean, hiddenRotation: Float, style: VideoControlsStyle, icon: @Composable () -> Unit) {
+    val spec = when (style.playPauseSwap) {
+        VideoControlsStyle.PlayPauseSwap.Rotate -> tween<Float>(150, easing = SignalAndroidEasing)
+        // Signal iOS: UIViewPropertyAnimator(duration: 0.3, springDamping: 0.7, springResponse: 0.3).
+        VideoControlsStyle.PlayPauseSwap.Crossfade -> spring(dampingRatio = 0.7f, stiffness = 438f)
+    }
+    val t by animateFloatAsState(if (shown) 1f else 0f, spec, label = "playPause")
+    val rotates = style.playPauseSwap == VideoControlsStyle.PlayPauseSwap.Rotate
+    Box(
+        Modifier.graphicsLayer {
+            alpha = t.coerceIn(0f, 1f)
+            if (rotates) {
+                rotationZ = (1f - t) * hiddenRotation
+                val scale = 0.5f + 0.5f * t
+                scaleX = scale
+                scaleY = scale
+            }
+        },
+    ) { icon() }
+}
+
+@Composable
+private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forward: Boolean) {
+    val seconds = (SKIP_INTERVAL_MS / 1000).toInt()
+    val description = stringResource(if (forward) MR.string.cd_video_skip_forward else MR.string.cd_video_skip_back, seconds)
+    val delta = if (forward) SKIP_INTERVAL_MS else -SKIP_INTERVAL_MS
+    val interaction = remember { MutableInteractionSource() }
+    val scope = rememberCoroutineScope()
+    var scanning by remember { mutableStateOf(false) }
+    val turn by animateFloatAsState(
+        if (scanning) (if (forward) 90f else -90f) else 0f,
+        spring(dampingRatio = 0.7f, stiffness = 438f),
+        label = "scanTurn",
+    )
+    Box(
+        Modifier
+            .size(style.skipButtonSize)
+            .clip(CircleShape)
+            .indication(interaction, ripple())
+            .testTag(if (forward) "videoSkipForward" else "videoSkipBack")
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+                onClick {
+                    playback.skipBy(delta)
+                    true
+                }
+            }
+            .pointerInput(playback, style) {
+                detectTapGestures(onPress = { offset ->
+                    val press = PressInteraction.Press(offset)
+                    interaction.emit(press)
+                    var wasPlaying = false
+                    var hold: Job? = null
+                    if (style.holdToScan) {
+                        hold = scope.launch {
+                            delay(style.holdThresholdMs)
+                            wasPlaying = playback.isPlaying
+                            scanning = true
+                            playback.setRate(if (forward) style.scanRate else -style.scanRate)
+                        }
+                    }
+                    val released = tryAwaitRelease()
+                    hold?.cancel()
+                    interaction.emit(PressInteraction.Release(press))
+                    when {
+                        scanning -> {
+                            scanning = false
+                            playback.setRate(if (wasPlaying) 1f else 0f)
+                        }
+                        released -> playback.skipBy(delta)
+                    }
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Default.Replay,
+            contentDescription = null,
+            modifier = Modifier.size(style.skipButtonSize * 0.66f).graphicsLayer {
+                rotationZ = turn
+                if (forward) scaleX = -1f
+            },
+        )
+        Text(
+            seconds.toString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+/** What every video surface draws when playback fails, in the caller's [LocalContentColor]. */
+@Composable
+fun VideoErrorMessage(message: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.padding(24.dp).testTag("videoError"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Default.ErrorOutline, contentDescription = null, modifier = Modifier.size(48.dp))
+        Text(message, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    }
+}

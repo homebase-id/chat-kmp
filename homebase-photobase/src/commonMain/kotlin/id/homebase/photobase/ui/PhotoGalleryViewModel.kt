@@ -583,6 +583,7 @@ private fun PhotoGalleryItem.player(video: PayloadDescriptor) = FullScreenOverla
     payloadKey = video.key,
     keyHeader = video.keyHeaderIn(keyHeader),
     payload = video,
+    userDate = Instant.fromEpochMilliseconds(capturedAtMs),
 )
 
 // The day's index, or where it would be: the days are newest first.

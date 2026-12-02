@@ -1,0 +1,113 @@
+package id.homebase.chat.widget.video
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** What [VideoPlayback]'s commands reach: the player of the surface it is attached to. */
+interface VideoPlaybackDriver {
+    fun play()
+    fun pause()
+    fun seekTo(positionMs: Long)
+
+    /** 1 plays, 0 pauses; any other rate (2, -2) is asked for only where [VideoControlsStyle.holdToScan] is on. */
+    fun setRate(rate: Float)
+}
+
+/**
+ * The playing video's state and commands, for controls the app draws instead of the platform's player.
+ *
+ * A surface given one ([VideoPlayerSurface], [LocalVideoPlayerSurface]) must, on Android, iOS and desktop alike:
+ * - draw no playback controls of its own and leave every touch to the caller;
+ * - [attach] a driver once it has a player and [detach] it when it leaves composition;
+ * - [publish] at least every 100 ms while attached: [positionMs] in `0..durationMs`, [durationMs] 0 until known,
+ *   [isPlaying] true while playback is wanted (buffering included, false once paused or ended), [isBuffering]
+ *   true while it waits for data;
+ * - restart from 0 when [play] is called at the end.
+ *
+ * Commands with no driver attached are dropped. Web has none of this: its `<video>` keeps the browser's own
+ * controls ([platformVideoControlsStyle] is null there) and its surfaces ignore the playback they are given.
+ * Main thread only.
+ */
+@Stable
+class VideoPlayback {
+    var positionMs by mutableLongStateOf(0L)
+        private set
+    var durationMs by mutableLongStateOf(0L)
+        private set
+    var isPlaying by mutableStateOf(false)
+        private set
+    var isBuffering by mutableStateOf(false)
+        private set
+    var isAttached by mutableStateOf(false)
+        private set
+
+    private var driver: VideoPlaybackDriver? = null
+
+    fun attach(driver: VideoPlaybackDriver) {
+        this.driver = driver
+        isAttached = true
+    }
+
+    fun detach(driver: VideoPlaybackDriver) {
+        if (this.driver !== driver) return
+        this.driver = null
+        isAttached = false
+    }
+
+    fun publish(positionMs: Long, durationMs: Long, isPlaying: Boolean, isBuffering: Boolean) {
+        this.durationMs = durationMs.coerceAtLeast(0L)
+        this.positionMs = positionMs.coerceIn(0L, this.durationMs)
+        this.isPlaying = isPlaying
+        this.isBuffering = isBuffering
+    }
+
+    fun play() {
+        driver?.play()
+    }
+
+    fun pause() {
+        driver?.pause()
+    }
+
+    fun seekTo(positionMs: Long) {
+        val target = positionMs.coerceIn(0L, durationMs)
+        this.positionMs = target
+        driver?.seekTo(target)
+    }
+
+    fun skipBy(deltaMs: Long) = seekTo(positionMs + deltaMs)
+
+    fun setRate(rate: Float) {
+        driver?.setRate(rate)
+    }
+}
+
+/**
+ * Signal's dragging rule (both apps): playback pauses while the scrubber is held and resumes on release only
+ * if it was playing when the drag began.
+ */
+class ScrubSession(private val playback: VideoPlayback) {
+    private var wasPlaying = false
+
+    fun start(positionMs: Long) {
+        wasPlaying = playback.isPlaying
+        playback.pause()
+        playback.seekTo(positionMs)
+    }
+
+    fun move(positionMs: Long) = playback.seekTo(positionMs)
+
+    fun stop(positionMs: Long) {
+        playback.seekTo(positionMs)
+        if (wasPlaying) playback.play()
+    }
+}
+
+/** Both Signal apps show ±15 s only for clips longer than 30 s. */
+const val SKIP_INTERVAL_MS = 15_000L
+private const val MIN_DURATION_FOR_SKIP_MS = 30_000L
+
+fun showsSkipButtons(durationMs: Long): Boolean = durationMs > MIN_DURATION_FOR_SKIP_MS

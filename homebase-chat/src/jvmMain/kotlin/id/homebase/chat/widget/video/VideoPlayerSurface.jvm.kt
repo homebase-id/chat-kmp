@@ -113,6 +113,7 @@ actual fun VideoPlayerSurface(
     // flag is accepted to satisfy the expect signature but not wired here.
     @Suppress("UNUSED_PARAMETER") paused: Boolean,
     onError: (String) -> Unit,
+    playback: VideoPlayback?,
 ) {
     // ponytail: no keep-screen-awake on Desktop. There is no portable JDK API to
     // inhibit display sleep — it needs per-OS native calls (Windows
@@ -222,8 +223,9 @@ actual fun VideoPlayerSurface(
     Box(modifier) {
         when (val s = state) {
             VpsState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            is VpsState.Error -> Text(text = s.message, modifier = Modifier.align(Alignment.Center))
+            is VpsState.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
             is VpsState.Playing -> DesktopVideoPlayer(
+                playback = playback,
                 videoPath = s.videoPath,
                 aspectRatio = s.aspectRatio,
                 modifier = Modifier.fillMaxSize(),
@@ -313,6 +315,7 @@ internal fun VlcjPlayer(
     muted: Boolean = false,
     onEnded: () -> Unit = {},
     replayToken: Int = 0,
+    playback: VideoPlayback? = null,
 ) {
     val vlcFound by produceState<Boolean?>(null) {
         value = withContext(Dispatchers.IO) { vlcNativesAvailable }
@@ -392,6 +395,7 @@ internal fun VlcjPlayer(
                 isPlaying = mediaPlayer.status().isPlaying
             }
             onPositionMs?.invoke(atomicPositionMs.get())
+            playback?.publish(position.toLong(), duration.toLong(), isPlaying, isBuffering = false)
             delay(33)
         }
     }
@@ -420,6 +424,31 @@ internal fun VlcjPlayer(
             mediaPlayer.controls().setTime(0)
             mediaPlayer.controls().play()
             isPlaying = true
+        }
+    }
+
+    if (playback != null) {
+        DisposableEffect(playback, mediaPlayer) {
+            val driver = object : VideoPlaybackDriver {
+                override fun play() {
+                    mediaPlayer.controls().play()
+                    isPlaying = true
+                }
+
+                override fun pause() {
+                    mediaPlayer.controls().setPause(true)
+                    isPlaying = false
+                }
+
+                override fun seekTo(positionMs: Long) {
+                    position = positionMs.toFloat()
+                    mediaPlayer.controls().setTime(positionMs)
+                }
+
+                override fun setRate(rate: Float) = if (rate == 0f) pause() else play()
+            }
+            playback.attach(driver)
+            onDispose { playback.detach(driver) }
         }
     }
 
@@ -531,7 +560,7 @@ internal fun VlcjPlayer(
             CircularProgressIndicator()
         }
 
-        if (showControls) TransportBar(
+        if (showControls && playback == null) TransportBar(
             isPlaying = isPlaying,
             position = position,
             duration = duration,
@@ -662,6 +691,6 @@ private fun formatMs(ms: Long): String {
     return "%d:%02d".format(minutes, seconds)
 }
 
-actual val nativeVideoControlsOwnTopCorners: Boolean = false
+actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Android
 
 actual val playsMotionClips: Boolean = false

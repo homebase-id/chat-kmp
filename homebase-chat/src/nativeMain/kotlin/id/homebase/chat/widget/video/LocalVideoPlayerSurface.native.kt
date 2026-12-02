@@ -39,6 +39,7 @@ actual fun LocalVideoPlayerSurface(
     filePath: String,
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
+    playback: VideoPlayback?,
 ) {
     val player = remember(filePath) {
         AudioSession.ensurePlaybackCapable()
@@ -49,6 +50,7 @@ actual fun LocalVideoPlayerSurface(
         }
         AVPlayer(uRL = url)
     }
+    BindAvPlayback(player, playback)
 
     val controller = remember { mutableStateOf<AVPlayerViewController?>(null) }
     if (onFirstFrameRendered != null) AwaitReadyForDisplay(controller.value, filePath, onFirstFrameRendered)
@@ -83,10 +85,12 @@ actual fun LocalVideoPlayerSurface(
         factory = {
             AVPlayerViewController().apply {
                 this.player = player
+                showsPlaybackControls = playback == null
                 player.play()
             }.also { controller.value = it }
         },
         modifier = modifier,
+        properties = if (playback != null) UIKitInteropProperties(interactionMode = null) else UIKitInteropProperties(),
     )
 }
 
