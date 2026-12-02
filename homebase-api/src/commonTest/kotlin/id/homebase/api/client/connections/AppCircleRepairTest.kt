@@ -58,4 +58,11 @@ class AppCircleRepairTest {
         val update = assertNotNull(circle(other to "read").widenedTo(declared))
         assertEquals(listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment), update.permissionsOn(drive))
     }
+
+    // The update rewrites every grant, so one it can't read in full would be dropped or cut.
+    @Test
+    fun aGrantItCantReadLeavesTheCircleAlone() {
+        assertNull(circle(drive to "read", other to "read,someFutureFlag").widenedTo(declared))
+        assertNull(circle(drive to "read", "not-a-uuid" to "read").widenedTo(declared))
+    }
 }

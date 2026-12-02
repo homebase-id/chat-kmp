@@ -300,9 +300,16 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (sharing.offered?.isEmpty() == true) {
-            Text(stringResource(MR.string.filesync_share_needs_permission), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) { Text(stringResource(MR.string.filesync_share_grant)) }
+        when {
+            sharing.offered == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            sharing.offered.isEmpty() -> {
+                Text(stringResource(MR.string.filesync_share_needs_permission), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                // Clickable again while waiting, as turning on is: back from the owner's page, it carries on.
+                TextButton(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) {
+                    if (sharing.turningOn) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(MR.string.filesync_share_grant))
+                }
+            }
         }
         offered.forEach { option ->
             Row(

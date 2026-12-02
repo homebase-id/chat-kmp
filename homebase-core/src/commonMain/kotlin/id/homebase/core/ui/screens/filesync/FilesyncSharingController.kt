@@ -459,7 +459,14 @@ internal class FilesyncSharingController(
 
     private fun loadOffered() {
         offeredJob?.cancel()
-        offeredJob = scope.launch { guarded { sharing.offeredAccess() }?.let { offered -> update { it.copy(offered = offered) } } }
+        offeredJob = scope.launch {
+            // Offering nothing asks for the owner's page, so only when that is what's missing; anything else failed.
+            val offered = guarded { sharing.offeredAccess() }
+                ?: if (guarded { setup.missingPermissionsUrl() } != null) emptyList() else null
+            if (offered != null) return@launch update { it.copy(offered = offered) }
+            update { it.copy(shareWith = null) }
+            send(FilesyncUiEvent.Error(FilesyncError.SharingFailed))
+        }
     }
 
     private fun loadSharedWith(nodeId: Uuid) {

@@ -221,7 +221,8 @@ class FilesyncSharing(
     suspend fun offeredAccess(): List<FilesyncAccess> {
         val circle = connections.getCirclesWithMembers()
             .firstOrNull { it.circle.slug == FilesyncProtocol.CircleSlug && it.circle.appId == filesyncAppId }?.circle
-        val granted = circle?.let { recipientsGrant(it) }.orEmpty() + DrivePermission.Write
+        // No circle yet: share() makes it at the declaration.
+        val granted = (circle?.let { recipientsGrant(it) } ?: declaredGrant()) + DrivePermission.Write
         return FilesyncAccess.entries.filter { granted.containsAll(it.permissions) }
     }
 
@@ -828,21 +829,16 @@ class FilesyncSharing(
 
     // Widened in place to the declaration first; the server refuses while Filesync's own drive grant is narrower.
     private suspend fun recipientsGrant(circle: RedactedCircleDefinition): List<DrivePermission> {
-        val current = circle.driveGrants.orEmpty()
+        val update = circle.widenedTo(recipientsDeclared) ?: return circle.driveGrants.orEmpty()
             .mapNotNull { it.permissionedDrive }
             .filter { compareStringUuId(it.drive?.alias.orEmpty(), FilesyncProtocol.DriveAlias.toString()) }
             .flatMap { DrivePermission.fromNames(it.permission.orEmpty()) }
-        val update = circle.widenedTo(recipientsDeclared) ?: return current
-        return try {
-            asFilesync.updateCircle(update)
-            update.driveGrants.map { it.permissionedDrive }.filter { it.drive.alias == FilesyncProtocol.DriveAlias }.flatMap { it.permission.values }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(e, TAG) { "the recipients circle couldn't be widened to its declaration" }
-            current
-        }
+        asFilesync.updateCircle(update)
+        return update.driveGrants.map { it.permissionedDrive }.filter { it.drive.alias == FilesyncProtocol.DriveAlias }.flatMap { it.permission.values }
     }
+
+    private fun declaredGrant() =
+        recipientsDeclared.drives.filter { compareStringUuId(it.alias, FilesyncProtocol.DriveAlias.toString()) }.flatMap { it.permissions }
 
     private suspend fun recipientsCircle(): Uuid = asFilesync.createCircle(
         CreateAppCircleRequest(
