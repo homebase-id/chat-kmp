@@ -1,0 +1,62 @@
+package id.homebase.api.client.connections
+
+import id.homebase.api.youauth.AppCircleDeclaration
+import id.homebase.api.youauth.DrivePermission
+import id.homebase.api.youauth.TargetDriveAccessRequest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class AppCircleRepairTest {
+    private val drive = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+    private val type = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+    private val other = "11112222333344445555666677778888"
+
+    private val declared = AppCircleDeclaration(
+        slug = "filesync",
+        name = "Filesync",
+        description = "",
+        emoji = "",
+        drives = listOf(TargetDriveAccessRequest(drive, type, "Filesync", "", listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment))),
+    )
+
+    private fun circle(vararg grants: Pair<String, String>) = RedactedCircleDefinition(
+        id = "00112233445566778899aabbccddeeff",
+        name = "Filesync",
+        slug = "filesync",
+        permissions = RedactedPermissionSet(listOf(10)),
+        driveGrants = grants.map { (alias, permission) -> RedactedCircleDriveGrant(RedactedPermissionedDrive(RedactedTargetDrive(alias, type), permission)) },
+    )
+
+    private fun CircleDefinitionUpdate.permissionsOn(alias: String) =
+        driveGrants.single { it.permissionedDrive.drive.alias.toHexString() == alias }.permissionedDrive.permission.values
+
+    // Older Filesync installs made the circle Read-only; the declaration now asks for React and Comment too.
+    @Test
+    fun aReadOnlyCircleIsWidenedInPlace() {
+        val update = assertNotNull(circle(drive to "read").widenedTo(declared))
+        assertEquals(listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment), update.permissionsOn(drive))
+        assertEquals("00112233445566778899aabbccddeeff", update.id)
+        assertEquals("filesync", update.slug)
+        assertEquals(listOf(10), update.permissions.keys)
+    }
+
+    @Test
+    fun aCircleAtItsDeclarationIsLeftAlone() {
+        assertNull(circle(drive to "read,react,comment").widenedTo(declared))
+    }
+
+    @Test
+    fun nothingIsNarrowedAndOtherDrivesStay() {
+        val update = assertNotNull(circle(drive to "read,write", other to "read").widenedTo(declared))
+        assertEquals(DrivePermission.entries, update.permissionsOn(drive))
+        assertEquals(listOf(DrivePermission.Read), update.permissionsOn(other))
+    }
+
+    @Test
+    fun aDeclaredDriveTheCircleLacksIsAdded() {
+        val update = assertNotNull(circle(other to "read").widenedTo(declared))
+        assertEquals(listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment), update.permissionsOn(drive))
+    }
+}

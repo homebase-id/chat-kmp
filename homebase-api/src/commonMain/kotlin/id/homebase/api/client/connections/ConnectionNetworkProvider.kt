@@ -259,6 +259,11 @@ class ConnectionNetworkProvider(
     suspend fun createCircle(request: CreateAppCircleRequest): Uuid =
         postAndDeserialize("/connections/circles/create", request)
 
+    /** An app may update only a circle it owns, and grant only what it holds itself. Members keep their membership. */
+    suspend fun updateCircle(update: CircleDefinitionUpdate) {
+        post("/connections/circles/definitions/update", update)
+    }
+
     /** Refused with CannotDeleteCircleWithMembers unless [removeMembers] is true. */
     suspend fun deleteCircle(circleId: Uuid, removeMembers: Boolean) {
         post(deleteCirclePath(removeMembers), circleId)

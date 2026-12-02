@@ -155,6 +155,8 @@ data class FilesyncSharingState(
     /** Asks whom to share these files with. */
     val shareWith: List<FilesyncNode>? = null,
     val offered: List<FilesyncAccess> = emptyList(),
+    /** True once what can be offered was read: then an empty [offered] needs the owner's permission. */
+    val offerRead: Boolean = false,
     val sending: Boolean = false,
     /** Who the file the info pane shows is shared with; null until loaded. */
     val sharedWith: FilesyncSharedWith? = null,
@@ -195,7 +197,7 @@ data class FilesyncSharingState(
 data class FilesyncOutgoingShare(val node: FilesyncNode, val access: FilesyncAccess, val expiresAt: Long?)
 
 @Immutable
-data class FilesyncSharedWith(val nodeId: Uuid, val recipients: List<FilesyncShareRecipient>? = null)
+data class FilesyncSharedWith(val nodeId: Uuid, val recipients: List<FilesyncShareRecipient>? = null, val failed: Boolean = false)
 
 /** A downloaded file shown in the app: [path] is its copy in the cache, thrown away when the preview closes. */
 data class FilesyncPreviewFile(val path: String, val name: String, val kind: FilePreviewKind)

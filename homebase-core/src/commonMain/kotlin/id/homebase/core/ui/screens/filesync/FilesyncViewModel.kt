@@ -129,6 +129,7 @@ class FilesyncViewModel(
                     if (installed == true && !wasInstalled) {
                         _uiState.update { it.copy(setupInitiated = false) }
                         loadCurrentFolder()
+                        sharing.retry()
                         launch { editor.purgeOnce() }
                     }
                 }

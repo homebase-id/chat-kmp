@@ -40,7 +40,8 @@ class FilesyncSharingSetup(
         val config = PermissionExtensionConfig(
             appId = filesyncAppRegistration.appId,
             appName = filesyncAppRegistration.name,
-            drives = emptyList(),
+            // Older installs hold the drive at Read+Write only, too little for the recipients circle to grant on it.
+            drives = filesyncAppRegistration.drives,
             permissions = FilesyncSession.sharingPermissions,
             returnUrl = returnUrl,
             requester = "filesync",
@@ -121,6 +122,16 @@ internal class FilesyncSharingController(
             awaitingSignIn = true
             send(FilesyncUiEvent.OpenSignIn(url))
         }
+    }
+
+    /** Reads again what sharing shows, once a missing permission is granted: a read refused for want of it failed. */
+    fun retry() {
+        loadSharers()
+        if (!state().on) return
+        loadOffered()
+        loadRecipients()
+        loadSharedIn()
+        state().sharedWith?.nodeId?.let { loadSharedWith(it) }
     }
 
     /** Back from the owner's page: the permission may be granted now; if not, the user turns it on again. */
@@ -441,15 +452,18 @@ internal class FilesyncSharingController(
     }
 
     private fun loadOffered() {
-        scope.launch { guarded { sharing.offeredAccess() }?.let { offered -> update { it.copy(offered = offered) } } }
+        scope.launch { guarded { sharing.offeredAccess() }?.let { offered -> update { it.copy(offered = offered, offerRead = true) } } }
     }
 
     private fun loadSharedWith(nodeId: Uuid) {
         val fileId = handles()[nodeId]?.fileId ?: return
         sharedWithJob?.cancel()
         sharedWithJob = scope.launch {
-            val recipients = guarded { sharing.sharedWith(fileId) } ?: return@launch
-            update { s -> s.sharedWith?.takeIf { it.nodeId == nodeId }?.let { s.copy(sharedWith = it.copy(recipients = recipients)) } ?: s }
+            val recipients = guarded { sharing.sharedWith(fileId) }
+            update { s ->
+                // A read that failed ends its spinner; it's read again when [retry] runs.
+                s.sharedWith?.takeIf { it.nodeId == nodeId }?.let { s.copy(sharedWith = it.copy(recipients = recipients, failed = recipients == null)) } ?: s
+            }
         }
     }
 

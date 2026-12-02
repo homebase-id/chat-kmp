@@ -125,6 +125,9 @@ import id.homebase.resources.filesync_shared_with
 import id.homebase.resources.filesync_shared_with_me
 import id.homebase.resources.filesync_sync_sharer
 import id.homebase.resources.filesync_sync_sharer_hint
+import id.homebase.resources.filesync_share_grant
+import id.homebase.resources.filesync_share_needs_permission
+import id.homebase.resources.filesync_shared_with_failed
 import id.homebase.resources.filesync_shared_with_none
 import id.homebase.resources.filesync_sharing_body
 import id.homebase.resources.filesync_sharing_title
@@ -181,6 +184,7 @@ private fun expiryText(expiresAt: Long?): String {
 
 internal const val FILESYNC_SHARE_SEND_TAG = "filesyncShareSend"
 internal const val FILESYNC_GROUP_SAVE_TAG = "filesyncGroupSave"
+internal const val FILESYNC_SHARED_WITH_FAILED_TAG = "filesyncSharedWithFailed"
 
 /** Whom to share the files with, and how; first asks to turn sharing on when it's off. */
 @Composable
@@ -295,6 +299,11 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        if (sharing.offerRead && sharing.offered.isEmpty()) {
+            // Older installs granted Filesync too little to share with; the owner's page widens it.
+            Text(stringResource(MR.string.filesync_share_needs_permission), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) { Text(stringResource(MR.string.filesync_share_grant)) }
+        }
         sharing.offered.forEach { option ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -346,6 +355,12 @@ internal fun FilesyncSharedWithSection(node: FilesyncNode, sharing: FilesyncShar
         Text(stringResource(MR.string.filesync_shared_with), style = MaterialTheme.typography.titleSmall)
         when {
             !sharing.on -> Unit
+            sharing.sharedWith?.takeIf { it.nodeId == node.nodeId }?.failed == true -> Text(
+                stringResource(MR.string.filesync_shared_with_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag(FILESYNC_SHARED_WITH_FAILED_TAG),
+            )
             recipients == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
             recipients.isEmpty() -> Text(
                 stringResource(MR.string.filesync_shared_with_none),

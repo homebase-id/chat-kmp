@@ -11,6 +11,7 @@ import id.homebase.api.client.RetryConfig
 import id.homebase.api.client.RetryResult
 import id.homebase.api.client.ServerException
 import id.homebase.api.client.UnauthorizedException
+import id.homebase.api.client.connections.widenedTo
 import id.homebase.api.client.errorCodeEnum
 import id.homebase.api.client.isExistingFileWithUniqueId
 import id.homebase.api.client.auth.CredentialsManager
@@ -217,6 +218,7 @@ class FilesyncSharing(
 
     /** What sharing may offer: whatever the circle every recipient joins grants on the drive, and Write from the editors circle. */
     suspend fun offeredAccess(): List<FilesyncAccess> {
+        repairRecipientsCircle()
         val granted = recipientsCircleGrant() + DrivePermission.Write
         return FilesyncAccess.entries.filter { granted.containsAll(it.permissions) }
     }
@@ -820,6 +822,23 @@ class FilesyncSharing(
         val sealed = circleShareKeys.getMySealedKey(owner, circleId) ?: throw FilesyncSharingException.NotSealedYet(owner)
         val writeOnlyKey = ZkKeyStore.writeOnlyPrivateKey(FilesyncProtocol.DriveAlias) ?: error("no write-only key for the Filesync drive")
         ShareKeys.unsealCircleKey(sealed, writeOnlyKey, circleId, self).also { memberKeys[owner to circleId] = it }
+    }
+
+    /**
+     * Older installs made the recipients circle Read-only; it's widened in place to what Filesync declares now, keeping
+     * its id and members (#2899). Refused while Filesync's own drive grant is narrower: the owner widens that first.
+     */
+    private suspend fun repairRecipientsCircle() {
+        val circle = connections.getCirclesWithMembers()
+            .firstOrNull { it.circle.slug == FilesyncProtocol.CircleSlug && it.circle.appId == filesyncAppId }?.circle ?: return
+        val update = circle.widenedTo(recipientsDeclared) ?: return
+        try {
+            asFilesync.updateCircle(update)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e, TAG) { "the recipients circle couldn't be widened to its declaration" }
+        }
     }
 
     private suspend fun recipientsCircle(): Uuid = asFilesync.createCircle(
