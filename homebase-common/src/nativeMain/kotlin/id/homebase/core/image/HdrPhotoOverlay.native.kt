@@ -92,7 +92,7 @@ private const val HEADER_BYTES = 256L * 1024
 
 internal fun hasHdrHeadroom(headroom: Float): Boolean = headroom > 1f
 
-/** Runs [run]s one at a time; an ImageIO decode can't be cancelled, so a page that has gone never starts one. */
+// An ImageIO decode can't be cancelled, so a page that has gone must never start one.
 internal class OneAtATime {
     private val permit = Semaphore(1)
 
@@ -119,10 +119,13 @@ internal actual fun HdrPhotoOverlay(
         if (maxLongEdge <= 0) return@produceState
         value = withContext(Dispatchers.Default) {
             try {
-                val bytes = if (path == null) encoded() ?: return@withContext null else null
-                hdrDecodes.run {
-                    if (path != null) decodeHdrPhoto(path, maxLongEdge) else decodeHdrPhoto(bytes!!, maxLongEdge)
-                }?.takeIf { hasHdrHeadroom(it.headroom) }
+                val decoded = if (path != null) {
+                    hdrDecodes.run { decodeHdrPhoto(path, maxLongEdge) }
+                } else {
+                    val bytes = encoded() ?: return@withContext null
+                    hdrDecodes.run { decodeHdrPhoto(bytes, maxLongEdge) }
+                }
+                decoded?.takeIf { hasHdrHeadroom(it.headroom) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
