@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import co.touchlab.kermit.Logger
 import id.homebase.core.widget.PageArrow
 import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.photobase.info.PhotoInfoPanel
@@ -54,6 +55,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -520,7 +522,7 @@ internal fun GalleryViewer(
                 close()
                 return@LaunchedEffect
             }
-            if (at != pagerState.settledPage) pagerState.scrollToPage(at)
+            if (at != pagerState.settledPage) repin(pagerState, at, "awaited day")
         } else {
             // Photos arriving above the open one would otherwise leave the pager on a different photo.
             // Against the settled page, not the current one: mid-swipe, current is already the neighbour.
@@ -529,9 +531,10 @@ internal fun GalleryViewer(
                 close()
                 return@LaunchedEffect
             }
-            if (at != pagerState.settledPage) pagerState.scrollToPage(at)
+            if (at != pagerState.settledPage) repin(pagerState, at, "open photo")
         }
         snapshotFlow { pagerState.settledPage }.collect { page ->
+            Logger.i(tag = VIEWER_LOG) { "settled on page $page" }
             val place = layout.locate(page)
             onAction(PhotoGalleryUiAction.Showing(place.first, place.first))
             val item = layout.photoAt(page, loaded)
@@ -547,6 +550,8 @@ internal fun GalleryViewer(
     val barInsets = TopAppBarDefaults.windowInsets
     val barsHeight: Density.() -> Float = { barInsets.getTop(this) + if (showUI.value) TopAppBarDefaults.TopAppBarExpandedHeight.toPx() else 0f }
     var zoomed by remember { mutableStateOf(false) }
+    // One instance for the pager and the swipe-up, so a drag handed over snaps with the pager's settings.
+    val pageFling = PagerDefaults.flingBehavior(state = pagerState)
     val panelOpen = infoPanel != null && infoShown()
     // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
     ScreenBackHandler(enabled = panelOpen, onBack = onCloseInfo)
@@ -586,6 +591,7 @@ internal fun GalleryViewer(
         ) {
             HorizontalPager(
                 state = pagerState,
+                flingBehavior = pageFling,
                 key = { page -> layout.photoAt(page, loaded)?.fileId?.toString() ?: "slot-$page" },
                 beyondViewportPageCount = 1,
                 pageSpacing = 24.dp,
@@ -602,6 +608,8 @@ internal fun GalleryViewer(
                 }.focusRequester(keys).focusable()
                     .swipeUpForInfo(
                         aboveSheet.lift,
+                        pagerState,
+                        pageFling,
                         canStart = {
                             shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
                         },
@@ -681,6 +689,15 @@ private fun PageArrows(pagerState: PagerState, visible: () -> Boolean) {
     }
 }
 
+private suspend fun repin(pagerState: PagerState, page: Int, why: String) {
+    Logger.i(tag = VIEWER_LOG) {
+        "re-pinned to page $page for the $why: settled ${pagerState.settledPage}, current ${pagerState.currentPage}, " +
+            "scrolling ${pagerState.isScrollInProgress}"
+    }
+    pagerState.scrollToPage(page)
+}
+
+internal const val VIEWER_LOG = "PhotoViewer"
 private val INFO_PANEL_WIDTH = 360.dp
 private const val ARROWS_IDLE_MS = 2_000L
 internal const val VIEWER_PHOTOS_TAG = "gallery-viewer-photos"
