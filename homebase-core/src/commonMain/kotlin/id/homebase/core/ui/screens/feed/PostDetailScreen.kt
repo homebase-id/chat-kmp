@@ -61,6 +61,7 @@ import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.isAuthoredBy
+import id.homebase.core.feed.services.shareAction
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.feed.widget.CommentComposer
@@ -78,6 +79,7 @@ import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
 import id.homebase.core.ui.screens.feed.widget.PostCard
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
 import id.homebase.core.ui.screens.feed.widget.PostReactionsSheet
+import id.homebase.core.ui.screens.feed.widget.rememberShareLink
 import id.homebase.core.widget.SnackbarAboveInput
 import id.homebase.core.widget.keepSnackbarsAbove
 import id.homebase.resources.MR
@@ -250,6 +252,7 @@ fun PostDetailScreen(
                     composerFocus = composerFocus,
                     draft = viewModel.commentDraft,
                     actions = remember(viewModel) { viewModel.actions() },
+                    shareLink = rememberShareLink(snackbarHostState),
                     onMediaClick = { mediaPost, index, title ->
                         feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it; overlayPost = mediaPost }
                     },
@@ -295,6 +298,7 @@ internal fun PostDetailBody(
     // Opened from the comment button: start at the thread once, then report it done.
     openAtThread: Boolean = false,
     onOpenedAtThread: () -> Unit = {},
+    shareLink: ((String) -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -391,6 +395,7 @@ internal fun PostDetailBody(
                                     ?.takeIf { OdinId.isValid(it) }
                                     ?.let { displayNameFor(OdinId(it)) },
                                 selfOdinId = uiState.selfOdinId,
+                                onShare = shareLink?.let { post.shareAction(it) },
                                 showCommentPreview = false,
                                 textInset = textInset,
                             )

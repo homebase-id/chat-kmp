@@ -64,6 +64,7 @@ import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
+import id.homebase.core.feed.services.shareAction
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.isExpandedLayout
@@ -79,6 +80,7 @@ import id.homebase.core.ui.screens.feed.widget.PostCard
 import id.homebase.core.ui.screens.feed.widget.PostReactionsSheet
 import id.homebase.core.ui.screens.feed.widget.PostSkeleton
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
+import id.homebase.core.ui.screens.feed.widget.rememberShareLink
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_action_failed
 import id.homebase.resources.feed_open_link_failed
@@ -118,6 +120,7 @@ fun FeedTimelineScreen(
     val channels by viewModel.channels.collectAsStateWithLifecycle()
     val displayNames by viewModel.displayNames.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val shareLink = rememberShareLink(snackbarHostState)
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(
         state = rememberTopAppBarState(),
     )
@@ -316,6 +319,7 @@ fun FeedTimelineScreen(
                         onShowReactors = viewModel::showReactors,
                         onToggleReaction = viewModel::onToggleReaction,
                         onRepost = onRepost,
+                        shareLink = shareLink,
                         onAuthorClick = onAuthorClick,
                         onDeletePost = viewModel::deletePost,
                         onReportPost = { post ->
@@ -426,6 +430,7 @@ internal fun FeedTimelineList(
     onShowReactors: (FeedPostItem) -> Unit,
     onToggleReaction: (post: FeedPostItem, emoji: String) -> Unit,
     onRepost: (FeedPostItem) -> Unit,
+    shareLink: ((String) -> Unit)? = null,
     onAuthorClick: (OdinId) -> Unit,
     onDeletePost: (FeedPostItem) -> Unit,
     onReportPost: (FeedPostItem) -> Unit,
@@ -478,6 +483,7 @@ internal fun FeedTimelineList(
                     isPublic = isPublicChannel(post.channelId),
                     onToggleReaction = { emoji -> onToggleReaction(post, emoji) },
                     onRepost = if (!post.isEncrypted) ({ onRepost(post) }) else null,
+                    onShare = shareLink?.let { post.shareAction(it) },
                     onOpenComments = { onOpenComments(post.id, true) },
                     onShowReactors = { if (isArticle) onPostClick(post.id) else onShowReactors(post) },
                     onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id, false) },

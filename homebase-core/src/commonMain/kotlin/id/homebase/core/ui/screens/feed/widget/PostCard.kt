@@ -104,6 +104,7 @@ fun PostCard(
     onShowReactors: () -> Unit,
     modifier: Modifier = Modifier,
     onRepost: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
     onExpandFetchFullText: (suspend () -> String?)? = null,
     embeddedAuthorName: String? = null,
     displayNames: Map<OdinId, String> = emptyMap(),
@@ -206,6 +207,7 @@ fun PostCard(
             onOpenComments = onOpenComments,
             onShowReactors = onShowReactors,
             onRepost = onRepost,
+            onShare = onShare,
             permission = permission,
             // The icon buttons' own 8dp puts their glyphs on the text line.
             modifier = Modifier.padding(horizontal = textInset - 8.dp, vertical = 2.dp),
