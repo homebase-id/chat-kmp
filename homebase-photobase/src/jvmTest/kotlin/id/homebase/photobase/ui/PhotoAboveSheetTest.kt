@@ -4,6 +4,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -151,6 +152,7 @@ class PhotoAboveSheetTest {
                 Box(
                     Modifier.fillMaxSize().testTag(VIEWER).swipeUpForInfo(
                         above.lift,
+                        rememberPagerState { 1 },
                         canStart = { !open },
                         onSwipeUp = {
                             open = opens

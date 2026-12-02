@@ -478,6 +478,7 @@ internal fun GalleryViewer(
         ).pagerArrowKeys(pagerState).onFocusChanged { hasKeys.value = it.hasFocus }.focusRequester(keys).focusable()
             .swipeUpForInfo(
                 aboveSheet.lift,
+                pagerState,
                 canStart = {
                     shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
                 },
