@@ -46,6 +46,15 @@ internal fun filePath(path: String): String = if (path.startsWith("file://")) NS
 
 internal fun fileUrl(path: String): NSURL = NSURL.fileURLWithPath(filePath(path))
 
+private inline fun <T> inSecurityScope(path: String, read: () -> T): T {
+    val closeScope = accessSecurityScope(path)
+    try {
+        return read()
+    } finally {
+        closeScope()
+    }
+}
+
 internal fun isPhotoLibraryPath(path: String) = path.startsWith("ph://") || path.contains("/L0/")
 
 /** Opens [path]'s security scope, so a Files-app pick outside the sandbox stays readable; call the result to close it. */
@@ -59,6 +68,8 @@ internal fun accessSecurityScope(path: String): () -> Unit {
 class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, "") {
 
     override fun pathOf(path: String): Path = filePath(path).toPath()
+
+    override fun getFileSize(path: String): Long = inSecurityScope(path) { super.getFileSize(path) }
 
     override suspend fun openRanges(path: String): FileRanges {
         val closeScope = accessSecurityScope(path)
@@ -107,7 +118,8 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
                 Buffer().apply { write(bytes) }
             }
         }
-        return super.openFileInput(path)
+        // The size is read now; the body opens its own scope when read.
+        return inSecurityScope(path) { super.openFileInput(path) }
     }
 
     override suspend fun readFileBytes(path: String): ByteArray =
@@ -130,7 +142,7 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
             val fetchResult = PHAsset.fetchAssetsWithLocalIdentifiers(listOf(assetId), options = null)
             return fetchResult.count.toInt() > 0
         }
-        return super.sourceExists(path)
+        return inSecurityScope(path) { super.sourceExists(path) }
     }
 
     @OptIn(ExperimentalForeignApi::class)

@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.flowOf
  * - iOS: every read, a `file://` URL; the whole-file reads ([readFileBytes], [readFileHeaderBytes], [readFileAsFlow],
  *   [openFileInput], [sourceExists]), a Photos asset (`ph://` or its local identifier).
  * - Web: [openRanges], [readFileRange] and [getFileSize], a picked file's `blob:` URL.
- * Writes, moves and deletes take only plain paths.
+ * Writes, moves and deletes take plain paths; Android's [writeStream] and [overwrite] also take a `content://` URI.
  */
 interface FileOperationsProvider {
     fun openFileInput(path: String): InputProvider

@@ -1,5 +1,6 @@
 package id.homebase.api.file
 
+import kotlin.coroutines.CoroutineContext
 import io.ktor.client.request.forms.InputProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.CoroutineDispatcher
@@ -61,15 +62,7 @@ open class OkioFileOperationsProvider(
         openRanges(path).use { it.read(offset, length) }
 
     override suspend fun openRanges(path: String): FileRanges {
-        // Kept outside withContext: a caller cancelled as the open returns gets no result, so the handle is closed here.
-        var opened: FileHandle? = null
-        try {
-            withContext(io) { opened = fileSystem.openReadOnly(pathOf(path)) }
-        } catch (t: Throwable) {
-            opened?.close()
-            throw t
-        }
-        val handle = checkNotNull(opened)
+        val handle = openClosingOnCancel(io, FileHandle::close) { fileSystem.openReadOnly(pathOf(path)) }
         return object : FileRanges {
             override suspend fun read(offset: Long, length: Int) = withContext(io) { handle.readUpTo(offset, length) }
             override suspend fun size() = withContext(io) { handle.size() }
@@ -248,4 +241,19 @@ private class OkioBackedRawSource(
     }
 
     override fun close() = source.close()
+}
+
+/**
+ * [open] run in [context], its result closed with [close] when the caller is cancelled as it returns: withContext hands
+ * a result back to a cancelled caller in a cancellable way, dropping it.
+ */
+internal suspend fun <T : Any> openClosingOnCancel(context: CoroutineContext, close: (T) -> Unit, open: () -> T): T {
+    var opened: T? = null
+    try {
+        withContext(context) { opened = open() }
+    } catch (t: Throwable) {
+        opened?.let { runCatching { close(it) } }
+        throw t
+    }
+    return checkNotNull(opened)
 }
