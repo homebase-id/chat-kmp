@@ -728,6 +728,8 @@
     <string name="share_picker_send">Send</string>
     <string name="share_picker_new_webdrop">Nyt WebDrop</string>
     <string name="share_picker_new_webdrop_subtitle">Del som et selvdestruerende link</string>
+    <string name="share_picker_add_to_vault">Føj til Vault</string>
+    <string name="share_picker_add_to_vault_subtitle">Gem filerne i en Vault-sektion</string>
     <string name="share_picker_new_moment">Nyt øjeblik</string>
     <string name="share_picker_new_moment_subtitle">Del til dine Moments</string>
     <string name="chat_message_emoji_options">Emoji menu</string>
@@ -1058,6 +1060,8 @@
 
     <!-- Vault -->
     <string name="vault_label">Vault</string>
+    <string name="vault_share_pick_section">Føj til hvilken sektion?</string>
+    <string name="vault_share_no_section">Opret først en sektion i Vault, og del derefter igen.</string>
     <string name="vault_home_subtitle">Dit sikre dokumentarkiv</string>
     <string name="vault_onboarding_title">Din personlige dokumentboks</string>
     <string name="vault_onboarding_body_1">Her kan du sikkert opbevare billeder af dine pas, kørekort, certifikater, kreditkort og andre vigtige dokumenter.</string>

@@ -90,8 +90,11 @@ class VaultViewModel(
     private val cropResultBus: CropResultBus,
     private val drawResultBus: DrawResultBus,
     private val webDropShareFlowState: WebDropShareFlowState,
+    private val vaultShareFlowState: VaultShareFlowState,
     private val privateDriveOptIn: PrivateDriveOptIn,
 ) : ViewModel() {
+
+    val pendingShare: StateFlow<VaultShareDraft?> = vaultShareFlowState.pending
 
     private val _overlayState = MutableStateFlow<VaultOverlay?>(null)
     private val _syncingState = MutableStateFlow(false)
@@ -360,6 +363,8 @@ class VaultViewModel(
             is VaultUiAction.AddScannedPages -> handleAddScannedPages(action)
             is VaultUiAction.AppendPages -> handleAppendPages(action)
             is VaultUiAction.OpenAddEditor -> handleOpenAddEditor(action)
+            is VaultUiAction.AddSharedFiles -> handleAddSharedFiles(action)
+            VaultUiAction.DismissShare -> vaultShareFlowState.clear()
             is VaultUiAction.AddToEditor -> handleAddToEditor(action)
             is VaultUiAction.RemoveFromEditor -> handleRemoveFromEditor(action)
             is VaultUiAction.SetEditorName -> _pendingEditor.update { it?.copy(name = action.name) }
@@ -774,6 +779,12 @@ class VaultViewModel(
                 isScan = action.isScan,
             )
         }
+    }
+
+    private fun handleAddSharedFiles(action: VaultUiAction.AddSharedFiles) {
+        val draft = vaultShareFlowState.consume() ?: return
+        if (draft.documents.isNotEmpty()) onAction(VaultUiAction.AddEntryToSection(action.sectionId, draft.documents))
+        if (draft.images.isNotEmpty()) onAction(VaultUiAction.OpenAddEditor(draft.images, action.sectionId, appendTo = null))
     }
 
     private fun handleAddToEditor(action: VaultUiAction.AddToEditor) {

@@ -53,6 +53,9 @@ sealed class NotificationNavigationEvent {
      */
     data object OpenWebDropCompose : NotificationNavigationEvent()
 
+    /** Open Vault's add flow after the share flow seeded `VaultShareFlowState` with the shared files. */
+    data object OpenVaultAdd : NotificationNavigationEvent()
+
     /** Ask which app a share goes to, when the share names none or its app cannot take it yet. */
     data object OpenSharePicker : NotificationNavigationEvent()
 
