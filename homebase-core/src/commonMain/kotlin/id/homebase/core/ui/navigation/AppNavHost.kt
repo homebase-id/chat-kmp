@@ -908,7 +908,6 @@ fun AppNavHost(
 
                 is NotificationNavigationEvent.OpenFilesyncShare -> {
                     Logger.i(tag = "AppNavHost") { "OpenFilesyncShare received" }
-                    // FilesyncShareFlowState is seeded; the Filesync screen asks for the folder once it is installed.
                     navController.awaitChatList()
                     openFilesync()
                 }
