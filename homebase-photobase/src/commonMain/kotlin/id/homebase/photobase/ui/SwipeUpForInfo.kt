@@ -6,7 +6,6 @@ import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -40,7 +39,7 @@ import kotlinx.coroutines.launch
 internal fun Modifier.swipeUpForInfo(
     lift: Animatable<Float, AnimationVector1D>,
     pager: PagerState,
-    fling: FlingBehavior = PagerDefaults.flingBehavior(state = pager),
+    fling: FlingBehavior,
     canStart: () -> Boolean,
     onSwipeUp: () -> Unit,
 ): Modifier {
@@ -83,20 +82,25 @@ internal fun Modifier.swipeUpForInfo(
                 }
                 val start = lift.value
                 var released = false
+                // Mouse drags never page: the pager's own drag ignores the mouse too.
+                var judged = down.type == PointerType.Mouse
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (event.changes.count { it.pressed } > 1) break
                     // A cancelled gesture's last event comes already consumed; a real release doesn't.
                     released = !change.pressed && !change.isConsumed
-                    change.consume()
                     velocity.addPointerInputChange(change)
                     if (!change.pressed) break
+                    change.consume()
                     moved = change.position - down.position
-                    if (moved.getDistance() > HAND_OVER_SLOPS * viewConfiguration.touchSlop && abs(moved.x) > abs(moved.y)) {
-                        launch { lift.animateTo(0f, currentSettle) }
-                        dragPager(this@coroutineScope, down.id, moved.x, velocity, forward, pager, currentFling)
-                        return@awaitEachGesture
+                    if (!judged && moved.getDistance() > HAND_OVER_SLOPS * viewConfiguration.touchSlop) {
+                        judged = true
+                        if (abs(moved.x) > abs(moved.y)) {
+                            launch { lift.animateTo(0f, currentSettle) }
+                            dragPager(this@coroutineScope, down.id, moved.x, velocity, forward, pager, currentFling)
+                            return@awaitEachGesture
+                        }
                     }
                     launch { lift.snapTo((start + moved.y).coerceAtMost(0f)) }
                 }
@@ -136,15 +140,13 @@ private suspend fun AwaitPointerEventScope.dragPager(
         val event = awaitPointerEvent(PointerEventPass.Initial)
         val change = event.changes.firstOrNull { it.id == pointer } ?: break
         if (event.changes.count { it.pressed } > 1) break
-        val released = !change.pressed && !change.isConsumed
-        val step = (change.position.x - change.previousPosition.x) * forward
-        change.consume()
         velocity.addPointerInputChange(change)
         if (!change.pressed) {
-            if (released) releaseVelocity = velocity.calculateVelocity().x * forward
+            if (!change.isConsumed) releaseVelocity = velocity.calculateVelocity().x * forward
             break
         }
-        deltas.trySend(step)
+        deltas.trySend((change.position.x - change.previousPosition.x) * forward)
+        change.consume()
     }
     deltas.close()
 }

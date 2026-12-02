@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -149,10 +150,12 @@ class PhotoAboveSheetTest {
                 val above = remember { PhotoAboveSheet(edge).also(onAbove) }
                 val scope = rememberCoroutineScope()
                 var open by remember { mutableStateOf(false) }
+                val pager = rememberPagerState { 1 }
                 Box(
                     Modifier.fillMaxSize().testTag(VIEWER).swipeUpForInfo(
                         above.lift,
-                        rememberPagerState { 1 },
+                        pager,
+                        PagerDefaults.flingBehavior(state = pager),
                         canStart = { !open },
                         onSwipeUp = {
                             open = opens
