@@ -1,0 +1,62 @@
+package id.homebase.core.ui.screens.filesync
+
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import id.homebase.api.client.ForbiddenException
+import id.homebase.api.client.ProblemDetails
+import id.homebase.api.client.ServerAnswer
+import kotlinx.coroutines.flow.flowOf
+import java.net.UnknownHostException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+class FilesyncErrorMessageTest {
+
+    @Test
+    fun aLostConnectionIsToldAsOneWithNoAnswer() {
+        val event = FilesyncError.MoveFailed.dueTo(IllegalStateException("move", UnknownHostException("frodo.me")))
+        assertTrue(event.unreachable)
+        assertNull(event.answer)
+    }
+
+    @Test
+    fun aServersRefusalCarriesItsAnswer() {
+        val event = FilesyncError.MoveFailed.dueTo(ForbiddenException(ProblemDetails(rawCorrelationId = "c-42")))
+        assertFalse(event.unreachable)
+        assertEquals(ServerAnswer(403, null, "c-42"), event.answer)
+    }
+
+    @Test
+    fun detailsShowsWhatTheServerAnswered() = runDesktopComposeUiTest {
+        val event = FilesyncUiEvent.Error(FilesyncError.MoveFailed, answer = ServerAnswer(403, "driveNotGranted", "c-42"))
+        setContent {
+            val snackbar = remember { SnackbarHostState() }
+            FilesyncEventsEffect(flowOf(event), snackbar, onPreviewGone = {})
+            SnackbarHost(snackbar)
+        }
+        onNodeWithText("Couldn't move it.").assertIsDisplayed()
+        onNodeWithText("Details").performClick()
+        onNodeWithText("Status: 403", substring = true).assertIsDisplayed()
+        onNodeWithText("Correlation ID: c-42", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun noConnectionSaysSo() = runDesktopComposeUiTest {
+        setContent {
+            val snackbar = remember { SnackbarHostState() }
+            FilesyncEventsEffect(flowOf(FilesyncUiEvent.Error(FilesyncError.MoveFailed, unreachable = true)), snackbar, onPreviewGone = {})
+            SnackbarHost(snackbar)
+        }
+        onNodeWithText("Couldn't move it. Couldn't reach your Homebase. Check your connection and try again.").assertIsDisplayed()
+    }
+}

@@ -1,5 +1,6 @@
 package id.homebase.api.client
 
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -35,5 +36,17 @@ class ServerReasonTest {
     fun noWordsNoReason() {
         assertNull(refused("  ").serverReason())
         assertNull(RuntimeException("connection reset").serverReason())
+    }
+
+    @Test
+    fun theServersAnswerCarriesItsStatusCodeAndCorrelationId() {
+        val forbidden = ForbiddenException(ProblemDetails(rawErrorCode = JsonPrimitive("driveNotGranted"), rawCorrelationId = "c-42"))
+        assertEquals(ServerAnswer(403, "driveNotGranted", "c-42"), IllegalStateException("share step", forbidden).serverAnswer())
+        assertEquals(ServerAnswer(500, null, "c-7"), ServerException(500, "c-7", null).serverAnswer())
+    }
+
+    @Test
+    fun noAnswerWithoutAServer() {
+        assertNull(RuntimeException("connection reset").serverAnswer())
     }
 }

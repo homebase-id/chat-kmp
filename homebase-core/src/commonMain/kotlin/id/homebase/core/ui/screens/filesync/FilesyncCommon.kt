@@ -7,6 +7,17 @@ import id.homebase.resources.filesync_expiry_failed
 import id.homebase.resources.filesync_group_failed
 import id.homebase.resources.filesync_permission_still_missing
 import id.homebase.resources.filesync_error_with_reason
+import id.homebase.resources.filesync_error_unreachable
+import id.homebase.resources.details
+import id.homebase.api.client.ServerAnswer
+import id.homebase.core.clipboard.rememberCopyToClipboard
+import id.homebase.core.widget.ServerAnswerDialog
+import id.homebase.core.widget.HomebaseVerticalScrollbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import id.homebase.api.common.OdinId
@@ -199,6 +210,16 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.PermissionStillMissing -> MR.string.filesync_permission_still_missing
 }
 
+/** A lazy list with a scroll bar on desktop, sized by [modifier]: the bar never makes a short list taller. */
+@Composable
+internal fun FilesyncScrollingList(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
+    val state = rememberLazyListState()
+    Box(modifier) {
+        LazyColumn(Modifier.fillMaxWidth(), state, content = content)
+        Box(Modifier.matchParentSize()) { HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), state) }
+    }
+}
+
 internal val FilesyncRowInset = 8.dp
 internal val FilesyncTileSize = 40.dp
 
@@ -220,10 +241,25 @@ internal fun FilesyncEventsEffect(
 ) {
     val fileSystemHandler = getUriHandler()
     val scope = rememberCoroutineScope()
-    fun show(message: StringResource, reason: String? = null) {
+    fun show(message: StringResource) {
+        scope.launch { snackbarHostState.showSnackbar(getString(message)) }
+    }
+    var answerShown by remember { mutableStateOf<ServerAnswer?>(null) }
+    answerShown?.let { ServerAnswerDialog(it, onCopy = rememberCopyToClipboard(snackbarHostState), onDismiss = { answerShown = null }) }
+    fun showError(event: FilesyncUiEvent.Error) {
         scope.launch {
-            val text = getString(message)
-            snackbarHostState.showSnackbar(reason?.let { getString(MR.string.filesync_error_with_reason, text, it) } ?: text)
+            val text = getString(event.error.message())
+            val told = when {
+                event.reason != null -> getString(MR.string.filesync_error_with_reason, text, event.reason)
+                event.unreachable -> getString(MR.string.filesync_error_unreachable, text)
+                else -> text
+            }
+            val answer = event.answer
+            if (answer == null) {
+                snackbarHostState.showSnackbar(told)
+            } else if (snackbarHostState.showSnackbar(told, getString(MR.string.details), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                answerShown = answer
+            }
         }
     }
     fun showAbout(message: StringResource, people: List<OdinId>) {
@@ -254,7 +290,7 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.SendToChat -> onSendToChat(event.path, event.name)
                 is FilesyncUiEvent.OpenSignIn -> onOpenSignIn(event.url)
                 is FilesyncUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
-                is FilesyncUiEvent.Error -> show(event.error.message(), event.reason)
+                is FilesyncUiEvent.Error -> showError(event)
                 is FilesyncUiEvent.Notice -> show(
                     when (event.notice) {
                         FilesyncNotice.Restored -> MR.string.filesync_restored

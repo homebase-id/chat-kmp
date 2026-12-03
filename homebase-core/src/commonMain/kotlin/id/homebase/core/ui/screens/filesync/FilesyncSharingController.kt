@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.filesync
 
-import id.homebase.api.client.serverReason
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
@@ -483,7 +482,7 @@ internal class FilesyncSharingController(
             throw e
         } catch (e: Exception) {
             Logger.e(e, TAG) { "checking Filesync's permissions failed" }
-            return failed(FilesyncError.SharingFailed, e.serverReason())
+            return failed(FilesyncError.SharingFailed.dueTo(e))
         }
         if (permissionsUrl != null) {
             // The owner answered, yet the grant is still missing: trying again opens the same page.
@@ -527,10 +526,12 @@ internal class FilesyncSharingController(
         }
     }
 
-    private suspend fun failed(error: FilesyncError, reason: String? = null) {
+    private suspend fun failed(error: FilesyncError) = failed(FilesyncUiEvent.Error(error))
+
+    private suspend fun failed(error: FilesyncUiEvent.Error) {
         awaitingOwner = false
         update { it.copy(turningOn = false) }
-        send(FilesyncUiEvent.Error(error, reason))
+        send(error)
     }
 
     // Null when [block] failed: logged as [what], and the user hears [error], or who isn't ready.
@@ -545,7 +546,7 @@ internal class FilesyncSharingController(
             send(
                 when (e) {
                     is FilesyncSharingException.RecipientNotAdded -> FilesyncUiEvent.NotAdded(e.recipients)
-                    else -> FilesyncUiEvent.Error(error, e.serverReason())
+                    else -> error.dueTo(e)
                 }
             )
             null

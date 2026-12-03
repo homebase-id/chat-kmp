@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -55,7 +54,7 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
                     emptyMessage = MR.string.filesync_no_folders,
                     onRetry = { onAction(FilesyncUiAction.MovePickerToCrumb(picker.path.lastIndex)) },
                 ) {
-                    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                    FilesyncScrollingList(Modifier.fillMaxWidth()) {
                         items(picker.folders, key = { it.nodeId.toString() }) { folder ->
                             val moving = picker.isMoving(folder.nodeId)
                             ListItem(

@@ -63,3 +63,12 @@ fun Throwable.serverReason(): String? = causes().firstNotNullOfOrNull { e ->
     (e as? ClientException)?.takeIf { it.errorCode !in FailureKind.remoteServerDown }?.problem?.title
         ?.takeIf { it.isNotBlank() && !it.startsWith(VALIDATION_MESSAGE_PREFIX) }
 }
+
+/** What the server answered to a failed request, for the user to send on from a "Details" action (UI_BEHAVIORS.md §3). */
+data class ServerAnswer(val status: Int, val errorCode: String?, val correlationId: String?)
+
+/** The server's answer to [this] failure, or null when none came (no connection, a timeout, the app's own failure). */
+fun Throwable.serverAnswer(): ServerAnswer? = causes().firstNotNullOfOrNull { e ->
+    (e as? OdinApiException)?.takeIf { it.status > 0 }
+        ?.let { ServerAnswer(it.status, it.problem?.errorCode(), it.correlationId ?: it.problem?.correlationId()) }
+}
