@@ -48,11 +48,12 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         }
         // Not persistable, so every run and process start re-arms it. Replacing a pending one would forget what it has seen.
         if (jobScheduler.getPendingJob(LIBRARY_WATCH_JOB_ID) == null) watchLibrary()
-        // Every run re-arms, the user's own included: only a changed network rule reschedules it, which restarts it.
+        // Rescheduling restarts a pending user job, so only a changed Wi-Fi rule does.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val waiting = jobScheduler.getPendingJob(USER_INITIATED_JOB_ID)
-            val waitsForWifi = waiting?.requiredNetwork?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-            if (waiting != null && waitsForWifi != settings.wifiOnly) jobScheduler.schedule(userInitiatedJob(settings))
+            jobScheduler.getPendingJob(USER_INITIATED_JOB_ID)?.let { waiting ->
+                val waitsForWifi = waiting.requiredNetwork?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+                if (waitsForWifi != settings.wifiOnly) jobScheduler.schedule(userInitiatedJob(settings))
+            }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             Logger.i(tag = TAG) { "library watch pending reasons=${jobScheduler.getPendingJobReasons(LIBRARY_WATCH_JOB_ID).toList()}" }

@@ -313,11 +313,8 @@ class PhotoBackupRun(
     private suspend fun awaitNetworkChange(interactive: Boolean): BackupPauseReason? {
         val videosWereAllowed = networkAllowsVideos(settings(), probe.state())
         while (true) {
-            delay(NETWORK_RECHECK)
-            val current = settings()
-            val state = probe.state()
+            val (current, state, reason) = conditionsAfterRecheck()
             if (!current.enabled) return BackupPauseReason.BackupOff
-            val reason = backupPauseReason(current, state, interactive = true)
             if (reason in PAUSES_MID_RUN) return reason
             if (videosWereAllowed && !networkAllowsVideos(current, state)) return null
             if (!videosWereAllowed && backupVideosAllowed(current, state, interactive)) return null
@@ -328,9 +325,15 @@ class PhotoBackupRun(
     suspend fun awaitPauseOver(): Boolean {
         if (_status.value.pauseReason !in PAUSES_THAT_END_BY_THEMSELVES) return false
         while (true) {
-            delay(NETWORK_RECHECK)
-            if (backupPauseReason(settings(), probe.state(), interactive = true) == null) return true
+            if (conditionsAfterRecheck().third == null) return true
         }
+    }
+
+    private suspend fun conditionsAfterRecheck(): Triple<BackupSettings, DeviceState, BackupPauseReason?> {
+        delay(NETWORK_RECHECK)
+        val current = settings()
+        val state = probe.state()
+        return Triple(current, state, backupPauseReason(current, state, interactive = true))
     }
 
     private suspend fun runLocked(request: BackupRunRequest): BackupRunOutcome = coroutineScope {
