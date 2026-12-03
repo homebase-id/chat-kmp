@@ -251,7 +251,8 @@ class BackupLedger(
     /** Counts no attempt: an unreachable server says nothing about the photos. */
     suspend fun deferForOutage(rows: List<DeviceBackupAsset>, reason: String) {
         val retryAt = nowMs() + OUTAGE_RETRY.inWholeMilliseconds
-        Logger.i(tag = TAG) { "held ${rows.joinToString { it.deviceAssetId }}: $reason, until $retryAt" }
+        Logger.i(tag = TAG) { "held ${rows.size}: $reason, until $retryAt" }
+        Logger.d(tag = TAG) { "held for the outage: ${rows.joinToString { it.deviceAssetId }}" }
         for (row in rows) store.setState(row.deviceAssetId, row.state, reason, row.attempts, retryAt)
         changed()
     }

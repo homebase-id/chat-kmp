@@ -445,7 +445,7 @@ class PhotoBackupRun(
         for (uniqueId in handedOff.values - sending) ledger.onOutboxDropped(uniqueId, "no send under way", countsAttempt = false)
     }
 
-    /** The photos whose clips gave way to this run's own video work; none when the pass stopped early. */
+    /** The photos whose clips gave way to this run's own video work; none when the pass stopped early or the server is out. */
     @OptIn(ExperimentalAtomicApi::class)
     private suspend fun pipeline(
         request: BackupRunRequest,
@@ -459,13 +459,13 @@ class PhotoBackupRun(
         val stoppedEarly = AtomicBoolean(false)
         launch {
             try {
-                dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)
+                if (!dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)) stoppedEarly.store(true)
             } finally {
                 toPrepare.close()
             }
         }
         val preparers = List(PREPARE_PARALLELISM) {
-            // On the worker, not withContext around the hand-off: that would throw away a result if cancelled on the way out.
+            // Launched, not withContext: a cancel on the way out of withContext would drop prepare's gave-way answer.
             launch(BackgroundVideoWork) {
                 for ((row, uniqueId) in toPrepare) {
                     if (!mayPrepare(row, request)) {
@@ -540,7 +540,7 @@ class PhotoBackupRun(
         newestFirst: Boolean,
         hashing: Job,
         toPrepare: Channel<Pair<DeviceBackupAsset, Uuid>>,
-    ) {
+    ): Boolean {
         val checked = mutableSetOf<String>()
         while (!request.budget.isExpired) {
             // Read before the query: a hash landing just after it must not look like the last word.
@@ -548,7 +548,7 @@ class PhotoBackupRun(
             val seen = ledger.changes.value
             val due = ledger.dueExcept(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, checked)
             if (due.isEmpty()) {
-                if (hashingDone) return
+                if (hashingDone) return true
                 coroutineScope {
                     val waiter = launch { ledger.changes.first { it != seen } }
                     select { waiter.onJoin {}; hashing.onJoin {} }
@@ -570,7 +570,7 @@ class PhotoBackupRun(
                 val reason = e.message ?: "dedupe check failed"
                 if (e.isOutage()) {
                     ledger.deferForOutage(batch, reason)
-                    return
+                    return false
                 }
                 batch.forEach { ledger.recordFailure(it, reason) }
                 continue
@@ -588,6 +588,7 @@ class PhotoBackupRun(
                 hasher.forget(row.deviceAssetId)
             }
         }
+        return false
     }
 
     /** True when the photo's clip gave way to this run's own video work, which ends within the run. */
