@@ -66,6 +66,9 @@ fun Throwable.serverReason(): String? = causes().firstNotNullOfOrNull { e ->
 
 data class ServerAnswer(val status: Int, val errorCode: String?, val correlationId: String?)
 
+/** Whether [this] failed because the server couldn't be reached, not on the device: a lost connection or a stalled upload. */
+fun Throwable.reachedNoServer(): Boolean = causes().any { it is NetworkException || it is UploadStalledException }
+
 /** Null when no HTTP answer came: an exception's status is 0 then. */
 fun Throwable.serverAnswer(): ServerAnswer? = causes().firstNotNullOfOrNull { e ->
     (e as? OdinApiException)?.takeIf { it.status > 0 }

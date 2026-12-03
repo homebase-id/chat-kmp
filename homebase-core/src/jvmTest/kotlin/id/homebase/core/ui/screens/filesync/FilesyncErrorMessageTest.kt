@@ -12,6 +12,8 @@ import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.ProblemDetails
 import id.homebase.api.client.ServerAnswer
 import kotlinx.coroutines.flow.flowOf
+import id.homebase.api.client.NetworkException
+import java.io.FileNotFoundException
 import java.net.UnknownHostException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,9 +26,14 @@ class FilesyncErrorMessageTest {
 
     @Test
     fun aLostConnectionIsToldAsOneWithNoAnswer() {
-        val event = FilesyncError.MoveFailed.dueTo(IllegalStateException("move", UnknownHostException("frodo.me")))
+        val event = FilesyncError.MoveFailed.dueTo(IllegalStateException("move", NetworkException(UnknownHostException("frodo.me"))))
         assertTrue(event.unreachable)
         assertNull(event.answer)
+    }
+
+    @Test
+    fun aFileGoneOnTheDeviceIsNotALostConnection() {
+        assertFalse(FilesyncError.UploadFailed.dueTo(FileNotFoundException("picked.pdf")).unreachable)
     }
 
     @Test

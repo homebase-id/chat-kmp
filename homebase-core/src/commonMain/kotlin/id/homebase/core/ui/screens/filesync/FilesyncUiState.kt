@@ -3,7 +3,7 @@ package id.homebase.core.ui.screens.filesync
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.filePreviewKind
 import androidx.compose.runtime.Immutable
-import id.homebase.api.client.FailureKind
+import id.homebase.api.client.reachedNoServer
 import id.homebase.api.client.ServerAnswer
 import id.homebase.api.client.serverAnswer
 import id.homebase.api.client.serverReason
@@ -324,7 +324,7 @@ enum class FilesyncError {
 enum class FilesyncNotice { Restored, RestoredToRecovered, RestoredIntoRecovered, DeletedForever, ChangedElsewhere, TryAgainSoon, Shared }
 
 internal fun FilesyncError.dueTo(e: Throwable) =
-    FilesyncUiEvent.Error(this, e.serverReason(), e.serverAnswer(), unreachable = FailureKind.of(e) == FailureKind.Network)
+    FilesyncUiEvent.Error(this, e.serverReason(), e.serverAnswer(), unreachable = e.reachedNoServer())
 
 sealed interface FilesyncUiEvent {
     data class OpenFile(val path: String) : FilesyncUiEvent

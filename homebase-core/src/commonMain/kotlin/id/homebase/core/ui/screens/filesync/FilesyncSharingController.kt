@@ -131,12 +131,18 @@ internal class FilesyncSharingController(
                 finishTurningOn()
                 return@launch
             }
-            val url = guarded {
+            val url = try {
                 setup.signInUrl { ok ->
                     awaitingSignIn = false
                     if (ok) finishTurningOn() else failed(FilesyncError.SharingFailed)
                 }
-            } ?: return@launch failed(FilesyncError.SharingFailed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(e, TAG) { "sharing step failed" }
+                forgetIfRevoked(e)
+                return@launch failed(FilesyncError.SharingFailed, e)
+            }
             awaitingSignIn = true
             send(FilesyncUiEvent.OpenSignIn(url))
         }

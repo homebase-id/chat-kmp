@@ -230,7 +230,9 @@ internal fun FilesyncEventsEffect(
         scope.launch { snackbarHostState.showSnackbar(getString(message)) }
     }
     var answerShown by remember { mutableStateOf<ServerAnswer?>(null) }
-    answerShown?.let { ServerAnswerDialog(it, onCopy = rememberCopyToClipboard(snackbarHostState), onDismiss = { answerShown = null }) }
+    // Outside the dialog: closing it on Copy must not cancel the copy's confirmation.
+    val copy = rememberCopyToClipboard(snackbarHostState)
+    answerShown?.let { ServerAnswerDialog(it, onCopy = copy, onDismiss = { answerShown = null }) }
     fun showError(event: FilesyncUiEvent.Error) {
         scope.launch {
             val text = getString(event.error.message())
@@ -240,7 +242,7 @@ internal fun FilesyncEventsEffect(
                 else -> text
             }
             val details = event.answer?.let { getString(MR.string.details) }
-            val result = snackbarHostState.showSnackbar(told, details, duration = if (details != null) SnackbarDuration.Long else SnackbarDuration.Short)
+            val result = snackbarHostState.showSnackbar(told, details, duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) answerShown = event.answer
         }
     }
