@@ -16,6 +16,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
@@ -285,6 +286,90 @@ class PhotoBackupControllerTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun backUpNowInTheAppWaitsOutAPauseForWifi() = runTest {
+        probe.state = probe.state.copy(isUnmetered = false)
+        triggers.takesUserRuns = false
+        val controller = controller()
+        openApp(controller)
+        controller.backUpNow()
+        advanceTimeBy(1.seconds)
+        runCurrent()
+        assertEquals(BackupPauseReason.WaitingForWifi, controller.status!!.value.pauseReason)
+        val before = scans
+
+        probe.state = probe.state.copy(isUnmetered = true)
+        advanceTimeBy(6.seconds)
+        runCurrent()
+
+        assertTrue(scans > before, "the user's run goes on once Wi-Fi is back")
+    }
+
+    @Test
+    fun aPlatformTaskForBackUpNowEndsOnAPauseAndTheOpenAppWaitsItOut() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            probe.state = probe.state.copy(isUnmetered = false)
+            val controller = controller()
+            openApp(controller)
+            controller.backUpNow()
+            val task = async { triggers.runInApp!!() }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertTrue(task.isCompleted, "the task must not be held while the pause lasts")
+            val before = scans
+
+            probe.state = probe.state.copy(isUnmetered = true)
+            advanceTimeBy(6.seconds)
+            runCurrent()
+
+            assertTrue(scans > before, "the open app's run waits the pause out instead")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aSettingThatLoosensStartsARunAtOnceAndOneThatTightensDoesNot() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            probe.state = probe.state.copy(isUnmetered = false)
+            val controller = controller()
+            openApp(controller)
+            val paused = scans
+
+            controller.update { it.copy(wifiOnly = false) }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertTrue(scans > paused, "loosening replaces the wait with a run at once")
+
+            advanceTimeBy(10.seconds)
+            runCurrent()
+            val finished = scans
+            controller.update { it.copy(wifiOnly = true) }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertEquals(finished, scans, "tightening starts nothing")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun theDriveKeyArrivingDuringAWaitRunsAtOnce() = runTest {
+        probe.state = probe.state.copy(isUnmetered = false)
+        val controller = controller()
+        openApp(controller)
+        val before = scans
+
+        probe.state = probe.state.copy(isUnmetered = true)
+        controller.onDriveKeyArrived()
+        advanceTimeBy(1.seconds)
+        runCurrent()
+
+        assertTrue(scans > before, "a wait isn't a run going: the key starts one now, not after the wait")
     }
 
     @Test

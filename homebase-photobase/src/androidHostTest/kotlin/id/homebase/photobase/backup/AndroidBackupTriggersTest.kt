@@ -116,6 +116,20 @@ class AndroidBackupTriggersTest {
     }
 
     @Test
+    fun aRunningBackUpNowIsLeftAloneWhenWifiOnlyChanges() {
+        triggers.startUserRequestedRun(settings, emptyFlow()) {}
+        val running = jobs.getPendingJob(AndroidBackupTriggers.USER_INITIATED_JOB_ID)
+        PhotoBackupJobService.isRunning = true
+        try {
+            triggers.rearm(settings.copy(wifiOnly = false))
+        } finally {
+            PhotoBackupJobService.isRunning = false
+        }
+
+        assertSame("rescheduling would stop it", running, jobs.getPendingJob(AndroidBackupTriggers.USER_INITIATED_JOB_ID))
+    }
+
+    @Test
     fun periodicWorkCancelledBehindItsBackIsEnqueuedAgain() {
         triggers.rearm(settings)
         WorkManager.getInstance(context).cancelUniqueWork("photobase-periodic").result.get()

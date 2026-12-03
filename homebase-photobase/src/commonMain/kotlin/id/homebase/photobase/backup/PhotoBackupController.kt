@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -32,6 +33,9 @@ class PhotoBackupController(
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     private var foregroundJob: Job? = null
+    // The foreground job while it only waits out a pause: anything that would start a run replaces it.
+    @Volatile private var waitingJob: Job? = null
+    private val runGoingInApp: Job? get() = foregroundJob?.takeIf { it.isActive && it !== waitingJob }
     // Set when the app first opens: every foreground run, whoever starts it, waits out what is left.
     private var runNotBefore: TimeMark? = null
     @Volatile private var runStarted = false
@@ -58,22 +62,30 @@ class PhotoBackupController(
         inForeground = true
         if (runNotBefore == null && runAfter > Duration.ZERO) runNotBefore = timeSource.markNow() + runAfter
         val run = run ?: return
-        if (foregroundJob?.isActive == true) return
+        if (runGoingInApp != null) return
         val settings = settingsStore.settings.value
         if (!settings.enabled) {
             scope.launch { run.refreshStatus() }
             return
         }
         runStarted = false
-        foregroundJob = scope.launch {
+        runInApp(run) {
             runNotBefore?.let { delay(-it.elapsedNow()) }
             runStarted = true
             launch { pushSchedule.ensure(adoptSharedInterval()) }
-            var fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
-            do {
-                val outcome = run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
-                fullScan = false
-            } while (outcome == BackupRunOutcome.Paused && run.awaitPauseOver())
+            val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
+            BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan)
+        }
+    }
+
+    /** Replaces a job only waiting out a pause; leaving the app cancels it, as every foreground job. */
+    private fun runInApp(run: PhotoBackupRun, first: suspend CoroutineScope.() -> BackupRunRequest) {
+        if (foregroundJob === waitingJob) foregroundJob?.cancel()
+        foregroundJob = scope.launch {
+            val job = coroutineContext.job
+            run.runWaitingOutPauses(first(), BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null))) { waiting ->
+                if (waiting) waitingJob = job else if (waitingJob === job) waitingJob = null
+            }
         }
     }
 
@@ -87,7 +99,7 @@ class PhotoBackupController(
         }
         // A run under way may have checked the key before it came: one more run once that one ends. One still
         // waiting to start checks it when it does.
-        val running = foregroundJob?.takeIf { it.isActive }
+        val running = runGoingInApp
         if (running == null) return onAppForeground()
         if (!runStarted) return
         afterKeyJob?.cancel()
@@ -135,20 +147,19 @@ class PhotoBackupController(
         if (settingsStore.settings.value.enabled && request.trigger.restoresPushSchedule) {
             scope.launch { pushSchedule.ensure(adoptSharedInterval()) }
         }
-        run?.run(request)
+        val outcome = run?.run(request)
+        if (outcome == BackupRunOutcome.Paused && request.trigger == BackupTrigger.UserRequested) rerunIfForeground()
     }
 
     fun backUpNow() {
         val run = run ?: return
+        val request = BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null))
+        // iOS holds a continued-processing task for this; a foreground run, gone with the app, waits out a pause instead.
         val inApp: suspend () -> Unit = {
-            run.run(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)))
+            if (run.run(request) == BackupRunOutcome.Paused) rerunIfForeground()
         }
         val progress = run.status.map { it.progress }.distinctUntilChanged()
-        if (triggers?.startUserRequestedRun(settingsStore.settings.value, progress, inApp) != true) {
-            // A foreground run waiting out a pause would otherwise outlive leaving the app.
-            foregroundJob?.cancel()
-            foregroundJob = scope.launch { inApp() }
-        }
+        if (triggers?.startUserRequestedRun(settingsStore.settings.value, progress, inApp) != true) runInApp(run) { request }
     }
 
     /** One call from a push: enqueues on Android, runs in what's left of the wake on iOS. */
@@ -206,7 +217,7 @@ class PhotoBackupController(
                     backUpNow()
                 }
                 after.enabled && (before.albumIds != after.albumIds || before.onlyNewFromMs != after.onlyNewFromMs) -> backUpNow()
-                after.enabled && (before.wifiOnly != after.wifiOnly || before.videosOnCellular != after.videosOnCellular) ->
+                after.enabled && ((before.wifiOnly && !after.wifiOnly) || (!before.videosOnCellular && after.videosOnCellular)) ->
                     rerunIfForeground()
             }
         }

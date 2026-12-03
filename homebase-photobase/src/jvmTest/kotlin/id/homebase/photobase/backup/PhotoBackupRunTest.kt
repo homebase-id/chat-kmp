@@ -815,11 +815,34 @@ class PhotoBackupRunTest {
         val outcome = async { run.run(request(trigger = BackupTrigger.Foreground)) }
         advanceTimeBy(1.seconds)
         probe.state = probe.state.copy(isUnmetered = true)
-        advanceTimeBy(6.seconds)
+        advanceTimeBy(11.seconds)
         hashGates.getValue("photo").complete(Unit)
 
         outcome.await()
         assertEquals(setOf("photo", "clip"), uploader.handedOff.toSet())
+    }
+
+    @Test
+    fun aGainThatLastsOneCheckOrComesToABackgroundRunDoesNotStartItOver() = runTest {
+        settings = settings.copy(wifiOnly = false, videosOnCellular = false)
+        for (trigger in listOf(BackupTrigger.Foreground, BackupTrigger.Periodic)) {
+            probe.state = probe.state.copy(isUnmetered = false)
+            hashGates["photo-$trigger"] = CompletableDeferred()
+            source.next = fullListing(asset("photo-$trigger"), asset("clip-$trigger", mediaType = BackupMediaType.Video))
+            val uploader = uploader()
+            val (run, _) = newRun(uploader)
+
+            val outcome = async { run.run(request(trigger = trigger)) }
+            advanceTimeBy(1.seconds)
+            probe.state = probe.state.copy(isUnmetered = true)
+            advanceTimeBy(5.seconds)
+            if (trigger == BackupTrigger.Foreground) probe.state = probe.state.copy(isUnmetered = false)
+            advanceTimeBy(12.seconds)
+            hashGates.getValue("photo-$trigger").complete(Unit)
+
+            outcome.await()
+            assertEquals(listOf("photo-$trigger"), uploader.handedOff, "$trigger")
+        }
     }
 
     @Test

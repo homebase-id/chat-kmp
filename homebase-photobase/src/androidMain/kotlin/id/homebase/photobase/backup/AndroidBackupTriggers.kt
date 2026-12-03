@@ -48,13 +48,7 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         }
         // Not persistable, so every run and process start re-arms it. Replacing a pending one would forget what it has seen.
         if (jobScheduler.getPendingJob(LIBRARY_WATCH_JOB_ID) == null) watchLibrary()
-        // Rescheduling restarts a pending user job, so only a changed Wi-Fi rule does.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            jobScheduler.getPendingJob(USER_INITIATED_JOB_ID)?.let { waiting ->
-                val waitsForWifi = waiting.requiredNetwork?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
-                if (waitsForWifi != settings.wifiOnly) jobScheduler.schedule(userInitiatedJob(settings))
-            }
-        }
+        followNewRulesWhileWaiting(settings)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             Logger.i(tag = TAG) { "library watch pending reasons=${jobScheduler.getPendingJobReasons(LIBRARY_WATCH_JOB_ID).toList()}" }
         }
@@ -118,11 +112,7 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
     }
 
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val scheduled = jobScheduler.schedule(userInitiatedJob(settings))
-            if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
-            return scheduled == JobScheduler.RESULT_SUCCESS
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return scheduleUserInitiatedJob(settings)
         val request = OneTimeWorkRequestBuilder<PhotoBackupWorker>()
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setConstraints(constraints(settings))
@@ -131,6 +121,26 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         workManager.enqueueUniqueWork(USER_REQUESTED_WORK, ExistingWorkPolicy.KEEP, request)
         return true
     }
+
+    /**
+     * A "Back up now" job still waiting for its network follows a changed Wi-Fi only. One already running is left
+     * alone: rescheduling would stop it, and its own run follows the new rule.
+     */
+    private fun followNewRulesWhileWaiting(settings: BackupSettings) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || PhotoBackupJobService.isRunning) return
+        val waiting = jobScheduler.getPendingJob(USER_INITIATED_JOB_ID) ?: return
+        val waitsForWifi = waiting.requiredNetwork?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+        if (waitsForWifi != settings.wifiOnly) scheduleUserInitiatedJob(settings)
+    }
+
+    // From the background the system refuses a user-initiated job, so the result is checked on every path.
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun scheduleUserInitiatedJob(settings: BackupSettings): Boolean {
+        val scheduled = jobScheduler.schedule(userInitiatedJob(settings))
+        if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
+        return scheduled == JobScheduler.RESULT_SUCCESS
+    }
+
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun userInitiatedJob(settings: BackupSettings): JobInfo =

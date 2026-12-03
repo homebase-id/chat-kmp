@@ -191,10 +191,32 @@ class PhotoBackupRun(
         refreshStatus()
     }
 
-    suspend fun run(request: BackupRunRequest): BackupRunOutcome {
+    suspend fun run(request: BackupRunRequest): BackupRunOutcome = runFor(request).first
+
+    /**
+     * [first], and while a run pauses for the network, space or heat, waits that out and runs [next]. [onWaiting] is
+     * true only while it waits, so a caller can start a run at once instead.
+     */
+    suspend fun runWaitingOutPauses(first: BackupRunRequest, next: BackupRunRequest, onWaiting: (Boolean) -> Unit) {
+        var request = first
+        while (true) {
+            val (outcome, reason) = runFor(request)
+            if (outcome != BackupRunOutcome.Paused || reason !in PAUSES_THAT_END_BY_THEMSELVES) return
+            onWaiting(true)
+            try {
+                while (conditionsAfterRecheck().third != null) continue
+            } finally {
+                onWaiting(false)
+            }
+            request = next
+        }
+    }
+
+    /** The outcome, and the reason a paused run gave, read before another run can write its own. */
+    private suspend fun runFor(request: BackupRunRequest): Pair<BackupRunOutcome, BackupPauseReason?> {
         if (!admit(request.trigger)) {
             Logger.d(tag = TAG) { "${request.trigger}: a run is already going" }
-            return BackupRunOutcome.AlreadyRunning
+            return BackupRunOutcome.AlreadyRunning to null
         }
         val job = currentCoroutineContext()[Job]
         // Holding the run's lock now: a cancel here must not leave it held.
@@ -202,7 +224,7 @@ class PhotoBackupRun(
         if (givesWay) {
             mutex.unlock()
             Logger.d(tag = TAG) { "${request.trigger}: backup is stopping" }
-            return BackupRunOutcome.AlreadyRunning
+            return BackupRunOutcome.AlreadyRunning to null
         }
         _status.update { it.copy(isRunning = true, userRunGoing = request.trigger == BackupTrigger.UserRequested) }
         val timings = BackupTimings()
@@ -226,7 +248,7 @@ class PhotoBackupRun(
                 BackupRunOutcome.Superseded
             }
             if (outcome != BackupRunOutcome.Superseded) noteForStuckAlert(request, outcome)
-            outcome
+            outcome to _status.value.pauseReason.takeIf { outcome == BackupRunOutcome.Paused }
         } finally {
             withContext(NonCancellable) {
                 admission.withLock {
@@ -281,8 +303,8 @@ class PhotoBackupRun(
 
     /**
      * The network settings, free space and heat hold for the whole run, not just its start. Turning backup off, losing
-     * Wi-Fi under Wi-Fi only, running low on space or getting too hot pauses it. Losing or gaining what videos need starts
-     * it over, which leaves videos out or takes them in. A send already under way isn't recalled.
+     * Wi-Fi under Wi-Fi only, running low on space or getting too hot pauses it. Losing what videos need starts it over,
+     * which leaves videos out; gaining it, with the app open, starts it over with them. A send already under way isn't recalled.
      */
     private suspend fun followingTheNetwork(interactive: Boolean, run: suspend () -> BackupRunOutcome): BackupRunOutcome {
         while (true) {
@@ -309,23 +331,21 @@ class PhotoBackupRun(
         }
     }
 
-    /** The reason to pause, or null when what videos need was lost, or gained by a run that may start one. */
+    /**
+     * The reason to pause, or null when what videos need was lost, or gained by a run with the app open. A gain must
+     * hold over two checks: at the edge of Wi-Fi, restarting on every flip would throw away the photos being prepared.
+     */
     private suspend fun awaitNetworkChange(interactive: Boolean): BackupPauseReason? {
         val videosWereAllowed = networkAllowsVideos(settings(), probe.state())
+        var gainedChecks = 0
         while (true) {
             val (current, state, reason) = conditionsAfterRecheck()
             if (!current.enabled) return BackupPauseReason.BackupOff
             if (reason in PAUSES_MID_RUN) return reason
-            if (videosWereAllowed && !networkAllowsVideos(current, state)) return null
-            if (!videosWereAllowed && backupVideosAllowed(current, state, interactive)) return null
-        }
-    }
-
-    /** True once a pause for the network, space or heat is over; false at once for a pause only the user ends. */
-    suspend fun awaitPauseOver(): Boolean {
-        if (_status.value.pauseReason !in PAUSES_THAT_END_BY_THEMSELVES) return false
-        while (true) {
-            if (conditionsAfterRecheck().third == null) return true
+            val videosAllowed = networkAllowsVideos(current, state)
+            if (videosWereAllowed && !videosAllowed) return null
+            gainedChecks = if (interactive && !videosWereAllowed && videosAllowed) gainedChecks + 1 else 0
+            if (gainedChecks == 2) return null
         }
     }
 
