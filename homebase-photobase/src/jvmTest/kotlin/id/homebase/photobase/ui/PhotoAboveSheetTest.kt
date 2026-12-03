@@ -72,10 +72,15 @@ class PhotoAboveSheetTest {
     }
 
     @Test
-    fun aSwipeUpCarriesThePhotoOntoTheSheetWithoutDroppingBack() = runSkikoComposeUiTest(size = page) {
+    fun aSwipeUpCarriesThePhotoOntoTheSheetWithoutDroppingBack() = carriesThePhotoOntoTheSheet(sheetHeight = 500.dp)
+
+    @Test
+    fun aSwipeUpCarriesThePhotoOntoAShortSheetWithoutDroppingBack() = carriesThePhotoOntoTheSheet(sheetHeight = 200.dp)
+
+    private fun carriesThePhotoOntoTheSheet(sheetHeight: Dp) = runSkikoComposeUiTest(size = page) {
         val edge = AdaptiveSheetEdge()
         lateinit var above: PhotoAboveSheet
-        showViewer(edge) { above = it }
+        showViewer(edge, sheetHeight = sheetHeight) { above = it }
         val full = photoBottom()
 
         dragUp(release = false)
@@ -106,12 +111,15 @@ class PhotoAboveSheetTest {
 
     @Test
     fun theReleasedPhotoKeepsRisingWhileTheSheetOpens() = runSkikoComposeUiTest(size = page) {
-        showViewer(AdaptiveSheetEdge()) {}
+        val edge = AdaptiveSheetEdge()
+        showViewer(edge) {}
         dragUp(release = false)
         waitForIdle()
 
         mainClock.autoAdvance = false
         onNodeWithTag(VIEWER).performTouchInput { up() }
+        repeat(10) { if (edge.restTop == null) mainClock.advanceTimeByFrame() }
+        assertTrue(edge.top!! > with(density) { photoBottom().toPx() }, "the sheet is still below the photo")
         // An animation's first frame only sets its start time.
         mainClock.advanceTimeByFrame()
         var last = photoBottom()
@@ -121,20 +129,6 @@ class PhotoAboveSheetTest {
             assertTrue(now < last, "frame $it: the photo stopped at $now")
             last = now
         }
-    }
-
-    @Test
-    fun aShortSheetRestingBelowTheRiseSettlesThePhotoDownOntoIt() = runSkikoComposeUiTest(size = page) {
-        val edge = AdaptiveSheetEdge()
-        lateinit var above: PhotoAboveSheet
-        showViewer(edge, sheetHeight = 200.dp) { above = it }
-        dragUp()
-        waitForIdle()
-
-        assertEquals(0f, above.lift.value)
-        val sheetTop = with(density) { edge.top!!.toDp() }
-        val photo = onNodeWithTag(PHOTO).getBoundsInRoot()
-        assertTrue(abs((photo.top + photo.bottom).value / 2 - sheetTop.value / 2) < 1f, "the photo is centred in the room above the sheet")
     }
 
     @Test
