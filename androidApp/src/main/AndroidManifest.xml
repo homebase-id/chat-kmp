@@ -197,8 +197,7 @@
              windowSoftInputMode is load-bearing: the activity is edge-to-edge and its Compose
              content pads for WindowInsets.ime itself, so leaving it unspecified lets the system
              apply its own legacy IME adjustment too and the caption row is lifted twice.
-             taskAffinity is empty so a NEW_TASK share never roots the app's task: Android would
-             treat the next SEND with that task's intent filter as "bring task to front" and drop it. -->
+             Empty taskAffinity: a NEW_TASK share must not root the app's task, or the next SEND is dropped. -->
         <activity
             android:name=".share.ShareReceiverActivity"
             android:exported="true"

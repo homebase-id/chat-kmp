@@ -18,8 +18,6 @@ class ShareReceiverTaskAffinityTest {
     private fun affinityOf(cls: Class<*>): String? =
         context.packageManager.getActivityInfo(ComponentName(context, cls), 0).taskAffinity
 
-    // A NEW_TASK share would root the app's task at ShareReceiverActivity; Android then treats the
-    // next SEND with the same filter as "bring that task to front" and the share is dropped.
     @Test
     fun `the share receiver never roots the app task`() {
         assertNotEquals(affinityOf(MainActivity::class.java), affinityOf(ShareReceiverActivity::class.java))
