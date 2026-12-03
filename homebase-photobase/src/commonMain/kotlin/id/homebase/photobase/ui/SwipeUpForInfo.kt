@@ -55,7 +55,7 @@ internal fun Modifier.swipeUpForInfo(
     val pagerScope = rememberCoroutineScope()
     return pointerInput(lift, pager, forward) {
         val distance = SWIPE_UP_DISTANCE.toPx()
-        val flingVelocity = SWIPE_UP_FLING_VELOCITY.toPx()
+        val flingVelocity = PAGER_FLING_VELOCITY.toPx()
         coroutineScope {
             var lastTapUp: Long? = null
             awaitEachGesture {
@@ -174,7 +174,7 @@ private fun VelocityTracker.cappedVelocity(max: Float): Velocity = calculateVelo
 private val SWIPE_UP_DISTANCE = 64.dp
 
 // The pager's own fling threshold.
-private val SWIPE_UP_FLING_VELOCITY = 400.dp
+internal val PAGER_FLING_VELOCITY = 400.dp
 
 // tan 30°: a start this flat goes to the pager at once.
 private const val CLEARLY_SIDEWAYS = 0.58f
