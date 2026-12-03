@@ -31,7 +31,7 @@ The base app (chat-kmp) signs in to each of these apps and holds each one's key 
 
 | App | Own key | Drives it owns, with full access |
 |---|---|---|
-| Chat | yes | Chat, Stickers |
+| Chat | yes | Chat, Stickers (every app that uses stickers has Read and Write on it) |
 | Drive (Filesync) | yes | Filesync |
 | Photos (Photobase) | yes | Photos |
 | Vault | yes | Vault |
@@ -46,9 +46,10 @@ Moments is being retired, so it gets no key, and the chat app's access to the Mo
 **Share, don't grant.** Within the base app, each app reaches only its own drives. Data that crosses apps goes through the base app, which holds every key:
 - **A Drive file sent to a chat:** the Drive app shares the file, with its own key and its own sharing circles, and the chat app sends a message that links it (the FileShare kind). Chat gets no access to Drive (Michael: safer).
 - **A photo from the library sent to a chat:** the base app reads it with the Photos key and sends a copy with the chat key.
-- **Stickers in another app's comments, and people in a picker:** read with the chat key or the Contacts key, used in the other app.
+- **People in a picker:** read with the Contacts key, used in the other app.
+- **Stickers are the exception: easy, not sensitive** (Michael, 2026-12-03). Every app that uses stickers declares Read and Write on the Stickers drive and uses it directly with its own key.
 
-So no app holds an app permission on another app's drive, and the catch-up trip removes the cross-app access the chat app has today: Contacts, Profile, Vault, Email, Feed, Posts, Location, WebDrop, Filesync and Photos.
+So, apart from Stickers, no app holds an app permission on another app's drive, and the catch-up trip removes the cross-app access the chat app has today: Contacts, Profile, Vault, Email, Feed, Posts, Location, WebDrop, Filesync and Photos.
 
 *Open point 5:* other clients of the same app id, such as a web Feed app that lists people, may still declare Read on Contacts for themselves.
 
