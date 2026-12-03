@@ -25,6 +25,24 @@ The goal: **one browser trip, one consent page, a key for each app.**
 
 This proposal changes neither. Each app keeps its own app permissions, and expanding them still takes a browser trip.
 
+### Which apps sign in with their own key
+
+An app gets its own key when it must manage its own data itself: drive permissions on its drives, its zero-knowledge app key, or data it reads and writes as itself.
+
+| App | Drives it owns | Own key |
+|---|---|---|
+| Chat | Chat, Stickers | yes (the main app) |
+| Drive (Filesync) | Filesync | yes |
+| Photos (Photobase) | Photos | yes |
+| Vault | Vault | yes. The chat app's app permissions on the Vault drive are removed. |
+| Email | Email | yes. The chat app's app permissions on the Email drive are removed. |
+| Contacts | Contacts, Profile | yes |
+| Feed, Moments, Location, WebDrop | their own drives | *open point 4* |
+
+- **Vault and Email aren't part of chat** (Michael, 2026-12-03). Only their own apps reach their drives, so a leaked chat token no longer opens the vault or the mailbox.
+- **Stickers stays a Chat drive.** Every app that needs stickers gets Read and Write on it as an app permission.
+- **Other apps read the Contacts drive** through app permissions, as they need to.
+
 ## 2. Rules any design must keep
 
 1. **The consent page names every app it hands a key to.**
@@ -74,12 +92,13 @@ additional_apps = base64url(JSON [
 1. **[045] What needs updating.** For each app, the primary one included, the server compares the request with the registration:
    - not registered: to be **installed** with its declaration;
    - registered, but with app permissions narrower than its declaration: to be **updated**;
+   - registered with app permissions its declaration no longer asks for, such as the chat app's access to Vault and Email: to be **narrowed** to its declaration;
    - otherwise nothing to change.
 
    A revoked app is left out; only the owner can bring it back.
 2. **[050] Consent.** One page lists every app that will get a key:
    - each by its name;
-   - under each, what will be installed or granted, if anything;
+   - under each, what will be installed, granted or removed, if anything;
    - the device (`client_info`);
    - one Allow and one Deny.
 
@@ -119,7 +138,8 @@ additional_apps = base64url(JSON [
 
 1. **Photos is Photobase.** Its app id is `704334ed…` and its drive `e3e5d4ed…`. odin-core's PhotoAppId (`32f0bdbf…`) and PhotoLibraryDrive belong to the old photo app, which is being retired; #2136 removes their definitions. Settled.
 2. **The cap on extra apps** and the redirect length: three apps fit comfortably.
-3. **Which app permissions the chat app keeps.** The built-in apps' system drives (Contacts, Feed, Vault and so on) stay reached with the chat key. Only Filesync and Photos move to their own keys.
+3. **Which app permissions the chat app keeps.** Vault and Email move to their own keys, and the chat app loses its access to their drives. Filesync and Photos move to their own keys too.
+4. **Feed, Moments, Location and WebDrop:** their own keys as well, or reached with the chat key through app permissions? With their own keys, each heals its own drive permissions (audience circles, anonymous reads) silently. With the chat key, those changes need the owner page.
 
 ## 7. Work, in order
 
@@ -137,4 +157,5 @@ additional_apps = base64url(JSON [
    - the main login and "Sign in again" ask for every companion app;
    - one catch-up check at start in place of the per-feature permission trips;
    - a fallback for old servers;
-   - then Filesync's traffic on its own key, and removing the chat app's appupdate for the Filesync drive.
+   - then each app's traffic on its own key: Filesync, Photos, Vault, Email and Contacts;
+   - the chat app's declaration drops Vault, Email, Filesync and Photos, so the catch-up trip narrows it.
