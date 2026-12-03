@@ -4,10 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.lifecycle.ViewModel
-import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.Koin
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
@@ -19,7 +19,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -60,8 +59,15 @@ class IdentityViewModelStoreTest {
     private fun ProbeHost() {
         if (shown.value) {
             val scope by session.currentScope.collectAsState()
-            probe = rememberIdentityViewModelStoreOwner(scope)?.let { koinViewModel<IdentityProbe>(viewModelStoreOwner = it) }
+            probe = rememberIdentityViewModelStoreOwner(scope).identityViewModel<IdentityProbe>()
         }
+    }
+
+    private fun ComposeUiTest.signedInProbe(): IdentityProbe {
+        session.open("frodo.dotyou.cloud")
+        setContent { ProbeHost() }
+        waitForIdle()
+        return assertNotNull(probe)
     }
 
     @Test
@@ -79,10 +85,7 @@ class IdentityViewModelStoreTest {
 
     @Test
     fun `signing out clears the identity's view models`() = runComposeUiTest {
-        session.open("frodo.dotyou.cloud")
-        setContent { ProbeHost() }
-        waitForIdle()
-        val first = assertNotNull(probe)
+        val first = signedInProbe()
 
         session.close()
         waitForIdle()
@@ -92,25 +95,18 @@ class IdentityViewModelStoreTest {
 
     @Test
     fun `an identity switch builds a fresh view model and clears the old one`() = runComposeUiTest {
-        session.open("frodo.dotyou.cloud")
-        setContent { ProbeHost() }
-        waitForIdle()
-        val frodo = assertNotNull(probe)
+        val frodo = signedInProbe()
 
         session.open("sam.dotyou.cloud")
         waitForIdle()
         val sam = assertNotNull(probe)
-        assertNotSame(frodo, sam)
         assertTrue(frodo.cleared)
         assertEquals("sam.dotyou.cloud", sam.identityAtInit)
     }
 
     @Test
     fun `leaving the composition keeps the view model, as an Android configuration change does`() = runComposeUiTest {
-        session.open("frodo.dotyou.cloud")
-        setContent { ProbeHost() }
-        waitForIdle()
-        val first = assertNotNull(probe)
+        val first = signedInProbe()
 
         shown.value = false
         waitForIdle()

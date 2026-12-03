@@ -331,7 +331,6 @@ import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.navigation.toRoute
@@ -358,6 +357,9 @@ import id.homebase.resources.pending_upgrade_message
 import id.homebase.resources.pending_upgrade_confirm
 import id.homebase.resources.upgrade_running_message
 import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.sync.OptionalDriveActivation
+import id.homebase.core.config.momentsLabeledDrive
+import id.homebase.core.session.identityViewModel
 import id.homebase.core.session.rememberIdentityViewModelStoreOwner
 
 // Set on the current destination when its already-selected bottom-nav / rail item is re-tapped.
@@ -390,7 +392,7 @@ fun AppNavHost(
     // Gated on the identity scope being open as well as the auth state, because the two are
     // observed independently: AuthConnectionCoordinator collects the same authState flow, so
     // this composition can see Authenticated a frame before the scope exists, and every
-    // authenticated route in this graph is gated on this one flag.
+    // authenticated route in this graph is gated on this flag or on the view models it yields.
     // `closed`, not `!= null`: the emitted reference outlives the scope it names, so the
     // teardown direction reads open for as long as this collector lags. It is only a gate —
     // what keeps the resolutions above it alive across a teardown is IdentityScope (#1373).
@@ -417,27 +419,27 @@ fun AppNavHost(
     val momentsUnseenCount by momentsFeedService.unseenCount.collectAsStateWithLifecycle()
     // Shared by the bar and the tabs, so held above the routes: one set per signed-in identity, none signed out.
     val identityViewModels = rememberIdentityViewModelStoreOwner(identityScope.takeIf { isAuthenticated })
-    val momentsViewModel = identityViewModels?.let { koinViewModel<MomentsViewModel>(viewModelStoreOwner = it) }
+    val momentsViewModel = identityViewModels.identityViewModel<MomentsViewModel>()
     val vaultPreferences = koinInject<VaultPreferences>()
     val vaultIconVisible by vaultPreferences.iconVisible.collectAsStateWithLifecycle()
-    val vaultViewModel = identityViewModels?.let { koinViewModel<VaultViewModel>(viewModelStoreOwner = it) }
+    val vaultViewModel = identityViewModels.identityViewModel<VaultViewModel>()
     val filesyncIconVisible by koinInject<FilesyncPreferences>().iconVisible.collectAsStateWithLifecycle()
     val feedIconVisible by koinInject<FeedPreferences>().iconVisible.collectAsStateWithLifecycle()
     val photobaseIconVisible by koinInject<PhotobasePreferences>().iconVisible.collectAsStateWithLifecycle()
     val locationPreferences = koinInject<LocationPreferences>()
     val locationIconVisible by locationPreferences.iconVisible.collectAsStateWithLifecycle()
-    val locationViewModel = identityViewModels?.let { koinViewModel<LocationViewModel>(viewModelStoreOwner = it) }
+    val locationViewModel = identityViewModels.identityViewModel<LocationViewModel>()
     val locationAttention by koinInject<EmergencyContactService>().hasStale.collectAsStateWithLifecycle()
     val contactBookPreferences = koinInject<ContactBookPreferences>()
     val contactBookIconVisible by contactBookPreferences.iconVisible.collectAsStateWithLifecycle()
     val contactBookOnboardingComplete by contactBookPreferences.onboardingComplete.collectAsStateWithLifecycle()
-    val contactBookViewModel = identityViewModels?.let { koinViewModel<ContactBookViewModel>(viewModelStoreOwner = it) }
+    val contactBookViewModel = identityViewModels.identityViewModel<ContactBookViewModel>()
     val emailPreferences = koinInject<EmailPreferences>()
     val emailIconVisible by emailPreferences.iconVisible.collectAsStateWithLifecycle()
     // Null until this host has answered once: no icon rather than one that leads to "no email
     // here". Hosts that do run mail cache a yes and get the icon on the first frame after that.
     val serverSupportsMail by emailPreferences.serverSupportsMail.collectAsStateWithLifecycle()
-    val emailViewModel = identityViewModels?.let { koinViewModel<EmailViewModel>(viewModelStoreOwner = it) }
+    val emailViewModel = identityViewModels.identityViewModel<EmailViewModel>()
     val emailUiState = emailViewModel?.uiState?.collectAsStateWithLifecycle()?.value
     val emailMailboxMode = emailUiState?.serverStatus?.takeIf { it.mailboxProvisioned }?.mode
     val profileCardEnabled by koinInject<DeveloperPreferences>().profileCardEnabled.collectAsStateWithLifecycle()
@@ -573,7 +575,7 @@ fun AppNavHost(
     val vaultUiState = vaultViewModel?.uiState?.collectAsStateWithLifecycle()?.value
     // The full-screen image editor (newly-picked images) is a state-driven overlay, not a nav
     // destination, so it folds into the same gate the gallery uses.
-    val isVaultOverlayOpen = vaultUiState != null && (vaultUiState.fullScreenOverlay != null || vaultUiState.pendingEditor != null)
+    val isVaultOverlayOpen = vaultUiState?.fullScreenOverlay != null || vaultUiState?.pendingEditor != null
     val chromeOwnedByScreen =
         chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen)
     val isOnTopLevelScreen = isAuthenticated && isTopLevelRoute && !chromeOwnedByScreen
@@ -726,7 +728,6 @@ fun AppNavHost(
         }
     }
 
-    val isVaultActivated = vaultViewModel?.isActivated?.collectAsStateWithLifecycle()?.value
 
     val openVault: () -> Unit = { navController.openApp(Route.Vault, tabRoutes) }
     val openWebDrop: () -> Unit = { navController.openApp(Route.WebDrop, tabRoutes) }
@@ -788,9 +789,7 @@ fun AppNavHost(
         }
     }
 
-    // A tap that lands before sign-in waits for the identity's view model.
-    val currentMomentsViewModel by rememberUpdatedState(momentsViewModel)
-    suspend fun awaitMomentsViewModel() = snapshotFlow { currentMomentsViewModel }.filterNotNull().first()
+    val optionalDriveActivation = koinInject<OptionalDriveActivation>()
 
     // Handle notification tap navigation (needs navController, stays in composable)
     LaunchedEffect(Unit) {
@@ -853,25 +852,24 @@ fun AppNavHost(
 
                 is NotificationNavigationEvent.OpenMoment -> {
                     val momentId = Uuid.parseOrNull(event.momentId)
-                    val moments = awaitMomentsViewModel()
+                    // Cold-start safety: a tap can arrive while the NavHost is
+                    // still on Route.AppLoading (startDestination). AppLoadingScreen
+                    // finishes by navigating to ChatList with
+                    // popUpTo(AppLoading, inclusive = true) — so anything we push
+                    // *during* loading (Moments/MomentDetail) gets popped off with
+                    // AppLoading and the user lands on ChatList. Gate on ChatList
+                    // being present (returns immediately when warm; on cold start
+                    // resolves the instant AppLoading→ChatList completes, by which
+                    // point AppLoading is already gone) before pushing. Mirrors the
+                    // OpenConversation gate above. Activation is per identity, so it's read after.
+                    navController.awaitChatList()
+                    val activated = optionalDriveActivation.isActivated(momentsLabeledDrive)
                     Logger.i(tag = "AppNavHost") {
-                        "OpenMoment received: id=$momentId openComments=${event.openComments} " +
-                                "activated=${moments.isActivated.value}"
+                        "OpenMoment received: id=$momentId openComments=${event.openComments} activated=$activated"
                     }
                     // Only route when Moments is activated (receiving a moment push
                     // implies the moments drive is subscribed, so this normally holds).
-                    if (momentId != null && moments.isActivated.value) {
-                        // Cold-start safety: a tap can arrive while the NavHost is
-                        // still on Route.AppLoading (startDestination). AppLoadingScreen
-                        // finishes by navigating to ChatList with
-                        // popUpTo(AppLoading, inclusive = true) — so anything we push
-                        // *during* loading (Moments/MomentDetail) gets popped off with
-                        // AppLoading and the user lands on ChatList. Gate on ChatList
-                        // being present (returns immediately when warm; on cold start
-                        // resolves the instant AppLoading→ChatList completes, by which
-                        // point AppLoading is already gone) before pushing. Mirrors the
-                        // OpenConversation gate above.
-                        navController.awaitChatList()
+                    if (momentId != null && activated) {
                         // Push Moments first so back-press from the reels detail lands
                         // on the feed, then open the detail pager on the tapped moment.
                         // The pager resolves the moment from MomentsFeedService's live
@@ -887,18 +885,16 @@ fun AppNavHost(
                 }
 
                 is NotificationNavigationEvent.OpenMomentCompose -> {
-                    val moments = awaitMomentsViewModel()
-                    Logger.i(tag = "AppNavHost") {
-                        "OpenMomentCompose received: activated=${moments.isActivated.value}"
-                    }
+                    navController.awaitChatList()
+                    val activated = optionalDriveActivation.isActivated(momentsLabeledDrive)
+                    Logger.i(tag = "AppNavHost") { "OpenMomentCompose received: activated=$activated" }
                     // The share flow seeded MomentCreateFlowState before launching
                     // us; MomentComposeViewModel reads that draft on init. Gate on
                     // Moments being activated (the share picker only offers "New
                     // Moment" when it is) and mirror the OpenMoment back-stack
                     // handling: push Moments first so back-press from the composer
                     // lands on the feed, then open the composer.
-                    if (moments.isActivated.value) {
-                        navController.awaitChatList()
+                    if (activated) {
                         openMoments()
                         navController.navigate(Route.MomentCompose)
                     }
@@ -1989,28 +1985,30 @@ fun AppNavHost(
                             }
 
                             tab<Route.Moments>(tabRoot) {
-                                val momentsActivated = momentsViewModel?.isActivated?.collectAsStateWithLifecycle()?.value
-                                if (momentsViewModel != null && momentsActivated == false) {
-                                    MomentsOnboardingScreen(
-                                        viewModel = momentsViewModel,
-                                        onNavigateBack = { navController.popBackStack() },
-                                    )
-                                } else if (momentsViewModel != null) {
-                                    MomentsScreen(
-                                        viewModel = koinViewModel(),
-                                        extendPermissionViewModel = momentsViewModel.momentsExtendPermissionViewModel,
-                                        onCreateMoment = {
-                                            navController.navigate(Route.MomentCompose)
-                                        },
-                                        onProfileClick = {
-                                            navController.navigate(Route.Settings)
-                                        },
-                                        onOpenMoment = { id, payloadKey ->
-                                            navController.navigate(
-                                                Route.MomentDetail(id, payloadKey)
-                                            )
-                                        },
-                                    )
+                                if (momentsViewModel != null) {
+                                    val momentsActivated by momentsViewModel.isActivated.collectAsStateWithLifecycle()
+                                    if (!momentsActivated) {
+                                        MomentsOnboardingScreen(
+                                            viewModel = momentsViewModel,
+                                            onNavigateBack = { navController.popBackStack() },
+                                        )
+                                    } else {
+                                        MomentsScreen(
+                                            viewModel = koinViewModel(),
+                                            extendPermissionViewModel = momentsViewModel.momentsExtendPermissionViewModel,
+                                            onCreateMoment = {
+                                                navController.navigate(Route.MomentCompose)
+                                            },
+                                            onProfileClick = {
+                                                navController.navigate(Route.Settings)
+                                            },
+                                            onOpenMoment = { id, payloadKey ->
+                                                navController.navigate(
+                                                    Route.MomentDetail(id, payloadKey)
+                                                )
+                                            },
+                                        )
+                                    }
                                 }
                             }
 
@@ -2085,22 +2083,24 @@ fun AppNavHost(
                             }
 
                             tab<Route.Location>(tabRoot) {
-                                val locationActivated = locationViewModel?.isActivated?.collectAsStateWithLifecycle()?.value
-                                if (locationViewModel != null && locationActivated == false) {
-                                    LocationOnboardingScreen(
-                                        viewModel = locationViewModel,
-                                        onNavigateBack = { navController.popBackStack() },
-                                    )
-                                } else if (locationViewModel != null) {
-                                    LocationScreen(
-                                        viewModel = locationViewModel,
-                                        onOpenEmergency = { navController.navigate(Route.LocationEmergency) },
-                                        onOpenHistoryOverview = {
-                                            navController.navigate(Route.LocationHistoryOverview)
-                                        },
-                                        onOpenLiveSharing = { navController.navigate(Route.LocationLiveSharing) },
-                                        onOpenSettings = { navController.navigate(Route.LocationSettings) },
-                                    )
+                                if (locationViewModel != null) {
+                                    val locationActivated by locationViewModel.isActivated.collectAsStateWithLifecycle()
+                                    if (!locationActivated) {
+                                        LocationOnboardingScreen(
+                                            viewModel = locationViewModel,
+                                            onNavigateBack = { navController.popBackStack() },
+                                        )
+                                    } else {
+                                        LocationScreen(
+                                            viewModel = locationViewModel,
+                                            onOpenEmergency = { navController.navigate(Route.LocationEmergency) },
+                                            onOpenHistoryOverview = {
+                                                navController.navigate(Route.LocationHistoryOverview)
+                                            },
+                                            onOpenLiveSharing = { navController.navigate(Route.LocationLiveSharing) },
+                                            onOpenSettings = { navController.navigate(Route.LocationSettings) },
+                                        )
+                                    }
                                 }
                             }
 
@@ -2287,6 +2287,7 @@ fun AppNavHost(
 
                             tab<Route.Vault>(tabRoot) { entry ->
                                 if (vaultViewModel != null) {
+                                    val isVaultActivated by vaultViewModel.isActivated.collectAsStateWithLifecycle()
                                     val scrollVaultToTop by entry.savedStateHandle
                                         .getStateFlow(SCROLL_TO_TOP_KEY, false)
                                         .collectAsStateWithLifecycle()
