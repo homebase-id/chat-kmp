@@ -8,7 +8,9 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.common.SecureByteArray
 import id.homebase.core.ui.screens.vault.model.VaultEntry
+import id.homebase.core.ui.screens.vault.model.cardThumbnailData
 import id.homebase.core.ui.screens.vault.model.imageDataFor
+import id.homebase.api.client.drives.files.ThumbnailDescriptor
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,18 +38,21 @@ class VaultEntryImageDataTest {
         driveId: Uuid = Uuid.random(),
         fileId: Uuid = Uuid.random(),
         isEncrypted: Boolean = true,
+        contentType: String = "image/jpeg",
+        payloadDescriptors: List<PayloadDescriptor> = emptyList(),
     ): VaultEntry = VaultEntry(
         fileId = fileId,
         uniqueId = fileId,
         driveId = driveId,
         fileName = "photo.jpg",
-        contentType = "image/jpeg",
+        contentType = contentType,
         sizeBytes = 1024L,
         createdAt = 1_700_000_000_000L,
         previewThumbnail = null,
         keyHeader = KeyHeader(iv = ByteArray(16), aesKey = aesKey),
         isEncrypted = isEncrypted,
         versionTag = null,
+        payloadDescriptors = payloadDescriptors,
     )
 
     @Test
@@ -127,5 +132,39 @@ class VaultEntryImageDataTest {
         assertEquals("image/gif", data.payloadContentType)
         // effectiveContentType prefers the payload type over the (absent) preview.
         assertEquals("image/gif", data.effectiveContentType)
+    }
+
+    private fun descriptor(type: String) = PayloadDescriptor(
+        key = "vlt_pg_00",
+        contentType = type,
+        iv = Base64Bytes(ByteArray(16)),
+        thumbnails = listOf(ThumbnailDescriptor(pixelWidth = 320, pixelHeight = 180, contentType = "image/webp")),
+    )
+
+    @Test
+    fun `a video entry with thumbnails builds the card thumbnail data`() {
+        val entry = vaultEntry(contentType = "video/mp4", payloadDescriptors = listOf(descriptor("video/mp4")))
+
+        val data = assertNotNull(entry.cardThumbnailData())
+
+        assertFalse(data.loadFullPayload)
+        assertEquals(1, data.availableThumbSizes.size)
+    }
+
+    @Test
+    fun `an image and a pdf build card thumbnail data too`() {
+        assertNotNull(vaultEntry(contentType = "image/jpeg", payloadDescriptors = listOf(descriptor("image/jpeg"))).cardThumbnailData())
+        assertNotNull(vaultEntry(contentType = "application/pdf", payloadDescriptors = listOf(descriptor("application/pdf"))).cardThumbnailData())
+    }
+
+    @Test
+    fun `a video entry without thumbnails falls back to the file icon`() {
+        val bare = descriptor("video/mp4").copy(thumbnails = null)
+        assertNull(vaultEntry(contentType = "video/mp4", payloadDescriptors = listOf(bare)).cardThumbnailData())
+    }
+
+    @Test
+    fun `a text entry has no card thumbnail data`() {
+        assertNull(vaultEntry(contentType = "text/plain", payloadDescriptors = listOf(descriptor("text/plain"))).cardThumbnailData())
     }
 }
