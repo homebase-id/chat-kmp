@@ -205,6 +205,35 @@ Not tried:
   so it needs triggers and a backfill. Totals can drift, and only a recount repairs them. An index-only scan of
   40,000 entries is a few milliseconds.
 
+### 2026-12-02, Recently added (PhotoAddedSinceBench, JVM, in-memory SQLite 3.51.2), synthetic 40K photos
+
+Recently added is the library's photos with `created` (when the file reached the Homebase) in the past day, on the
+local days they were added and newest added first, so a drop of old photos sits above the morning's backup.
+`PhotoDaysWrapperTest` pins the plans on JVM and iOS: counts, a day and a page all search `Idx0DriveMainIndex
+(identityId, driveId, fileSystemType, created>?)`, and a page comes in `created` order off the index, with no sort.
+`+fileState` and `+archivalStatus` keep them off `IdxPhotoShelf`, which has no `created`. No new index.
+2,700-character headers; medians of 15; `DB_BENCH=1`.
+
+| Query | 500 added | 10,000 added |
+|---|---|---|
+| Library day counts (for scale) | 15.6 ms | 15.8 ms |
+| Day counts, shipped (Idx0's created range) | 0.37 ms | 7.7 ms |
+| Day counts through IdxPhotoShelf | 23.4 ms | 40.9 ms |
+| One added day's count (Idx0) | 0.29 ms | 3.7 ms |
+| One added day's headers, newest added first (Idx0) | 0.56 ms | 9.3 ms |
+| The library's headers for a day, for scale | 0.33 ms | 4.6 ms |
+
+- **Everything by `created`:** the gallery is only the past day's arrivals, so Idx0's range reads exactly its own
+  photos; the shelf index would read every library row for `created`.
+- **The cost grows with the gallery:** the gallery spans about two local days, so a day's count or page reads every
+  photo added since the cutoff, not only that day's: 3.7 ms for a day's count at 10,000 added on the JVM. During a
+  big first backup the day index counts a day every 2 s; at about 20 µs a row on a phone that is near 400 ms per count
+  at 20,000 added (extrapolated, not measured). Not built: a covering photo index on `created`
+  (`identityId, driveId, archivalStatus, fileState, created`), which would read index entries only; measure on a phone
+  during a large backup before adding one.
+- **Recounts:** the cutoff moves to the start of each minute; while the gallery or the Albums screen is watched, its
+  day index counts again once a minute (one count above) and re-reads days only if the counts changed.
+
 ### Tried for albums, and why not
 
 | Idea | Result |

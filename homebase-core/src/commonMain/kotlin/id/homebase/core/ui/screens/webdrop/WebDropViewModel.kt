@@ -48,7 +48,7 @@ class WebDropViewModel(
     suspend fun receiveSharedFiles() {
         webDropShareFlowState.pending.filterNotNull().collect {
             val shared = webDropShareFlowState.consume() ?: return@collect
-            _uiState.update { it.copy(composeOpen = true, pickedFiles = shared) }
+            _uiState.update { it.copy(composeOpen = true, pickedFiles = shared, createdUrl = null, error = null) }
         }
     }
 

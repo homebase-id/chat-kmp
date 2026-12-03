@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.core.ui.screens.vault.components.fileTypeIcon
 import id.homebase.core.ui.screens.vault.model.VaultEntry
+import id.homebase.core.ui.screens.vault.model.cardThumbnailData
 import id.homebase.core.ui.screens.vault.model.imageDataFor
 import id.homebase.core.image.HomebaseImage
 import id.homebase.resources.vault_pdf_badge
@@ -274,8 +276,6 @@ private fun VaultCardThumbnail(
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
 ) {
-    val descriptor = file.payloadDescriptors.firstOrNull()
-
     // 1. Local file available (pending upload or cached thumbnail).
     // The cropped square tile carries the sharedBounds directly; the snap-free
     // uncrop is handled entirely at the destination ([VaultZoomableImage] passes
@@ -292,17 +292,9 @@ private fun VaultCardThumbnail(
         return
     }
 
-    // 2. Encrypted server thumbnail (image or PDF — same HomebaseImage path)
-    val thumbnailData = remember(descriptor, file.previewThumbnail) {
-        descriptor?.let {
-            file.imageDataFor(
-                it,
-                loadFullPayload = false,
-                previewThumbnail = file.previewThumbnail,
-            )
-        }
-    }
-    if ((file.isImage || file.isPdf) && thumbnailData != null) {
+    // 2. Encrypted server thumbnail (image, PDF or video — same HomebaseImage path)
+    val thumbnailData = remember(file.payloadDescriptors, file.previewThumbnail) { file.cardThumbnailData() }
+    if (thumbnailData != null) {
         HomebaseImage(
             imageData = thumbnailData,
             modifier = Modifier
@@ -311,6 +303,14 @@ private fun VaultCardThumbnail(
             contentScale = ContentScale.Crop,
             contentDescription = description,
         )
+        if (file.isVideo) {
+            Icon(
+                imageVector = Icons.Default.PlayCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.inverseOnSurface,
+                modifier = Modifier.size(32.dp),
+            )
+        }
         return
     }
 
@@ -347,7 +347,7 @@ private fun VaultCardThumbnail(
     // 5. Fallback icon
     Icon(
         imageVector = fileTypeIcon(file.contentType, file.fileName),
-        contentDescription = null,
+        contentDescription = description,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.size(32.dp),
     )

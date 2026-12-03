@@ -5,6 +5,7 @@ package id.homebase.api.image
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.accessSecurityScope
 import id.homebase.api.file.isPhotoLibraryPath
+import id.homebase.api.file.plainFilePath
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlin.math.ceil
 import kotlin.math.max
@@ -69,9 +70,9 @@ internal actual fun openImageFile(path: String, fileOps: FileOperationsProvider)
         closeScope()
         return null
     }
-    val readWhole = { SkiaImageSource(FileSystem.SYSTEM.read(path.toPath()) { readByteArray() }) }
+    val readWhole = { SkiaImageSource(FileSystem.SYSTEM.read(plainFilePath(path).toPath()) { readByteArray() }) }
     val header = {
-        FileSystem.SYSTEM.read(path.toPath()) {
+        FileSystem.SYSTEM.read(plainFilePath(path).toPath()) {
             request(HEADER_BYTES)
             readByteArray(minOf(buffer.size, HEADER_BYTES))
         }

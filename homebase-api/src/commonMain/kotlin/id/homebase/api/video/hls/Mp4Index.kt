@@ -22,7 +22,7 @@ internal class SampleTable {
         check(video.isNotEmpty()) { "no H.264 frames" }
         // Tracks line up by when their first sample shows, not when it decodes.
         val base = minOf(video.first().pts, audio.firstOrNull()?.pts ?: Long.MAX_VALUE)
-        val sps = readSps(avc.sps.first()) ?: error("unreadable SPS")
+        val sps = avc.firstSps ?: error("unreadable SPS")
         val videoOffsets = LongArray(video.size)
         val audioOffsets = LongArray(audio.size)
         var at = DATA_AT

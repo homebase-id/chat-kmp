@@ -21,6 +21,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -77,6 +78,14 @@ class ShareRouterTest {
     fun chatWithoutConversationsOpensThePicker() = runBlocking<Unit> {
         router.route(ShareDestination.Chat)
         assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
+    }
+
+    @Test
+    fun everyRoutedAppOpensItsOwnFlow() = runBlocking<Unit> {
+        routedShareDestinations.forEach { destination ->
+            router.route(destination)
+            assertNotEquals(NotificationNavigationEvent.OpenSharePicker, next(), "$destination")
+        }
     }
 
     @Test

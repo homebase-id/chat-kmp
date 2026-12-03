@@ -344,8 +344,8 @@ Keep these in mind if the log still doesn't pin the cause:
 
 1. **`AVAudioSession` misconfiguration.** Could prevent video playback in some
    background-audio scenarios. App-wide state, not logged here.
-2. **Codec actually being HEVC.** `VideoPayloadProcessor.kt:detectVideoCodec`
-   hardcodes `"h264"`. If the upload was HEVC-in-TS, AVPlayer's TS demuxer may
+2. **Codec actually being HEVC.** `VideoPayloadProcessor` writes `"h264"` as the
+   codec, as every compressor's contract says. If the upload was HEVC-in-TS, AVPlayer's TS demuxer may
    reject it, producing the exact silent-black-screen mode. The asset-track
    `description` log will show `mediaType=vide` either way; only `ffprobe` on
    the sidecar `index.ts` (or the on-disk encrypted file post-decrypt) confirms

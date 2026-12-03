@@ -608,6 +608,9 @@ fun MomentDetailPane(
                         viewModel.onAction(MomentDetailUiAction.CloseFullScreenOverlay)
                     },
                     uploadStatus = null,
+                    onShare = { viewModel.onAction(MomentDetailUiAction.ShareMedia(overlay.payloadKey)) },
+                    sharedTransitionScope = this@SharedTransitionLayout,
+                    animatedVisibilityScope = this@AnimatedContent,
                 )
 
                 is FullScreenOverlay.AttachmentData -> {
