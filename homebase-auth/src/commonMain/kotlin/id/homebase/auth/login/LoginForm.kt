@@ -55,7 +55,7 @@ import id.homebase.core.clipboard.clipEntryOf
 import id.homebase.core.widget.HomebaseIdField
 import id.homebase.resources.MR
 import id.homebase.resources.copied
-import id.homebase.resources.login_error_details_copy
+import id.homebase.resources.copy_details
 import id.homebase.resources.login_error_details_hide
 import id.homebase.resources.login_error_details_show
 import id.homebase.resources.login_id_label
@@ -346,7 +346,7 @@ private fun ErrorDetails(details: String) {
                         )
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     }
-                    Text(stringResource(if (copied) MR.string.copied else MR.string.login_error_details_copy))
+                    Text(stringResource(if (copied) MR.string.copied else MR.string.copy_details))
                 }
             }
         }

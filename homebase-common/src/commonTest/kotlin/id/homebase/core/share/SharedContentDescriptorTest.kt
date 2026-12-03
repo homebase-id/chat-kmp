@@ -122,4 +122,63 @@ class SharedContentDescriptorTest {
         )
         assertEquals(listOf("b", "a", "c"), parsed.allTargetConversationIds())
     }
+
+    @Test
+    fun old_descriptor_without_a_destination_defaults_to_chat() {
+        val old = """{"contentType":"IMAGE","fileNames":["a.jpg"],"mimeTypes":["image/jpeg"],"targetConversationId":"c0ffee"}"""
+        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(old)
+        assertEquals(ShareDestination.Chat, parsed.destination)
+    }
+
+    @Test
+    fun destination_round_trips() {
+        val json = Json { ignoreUnknownKeys = true }
+        ShareDestination.entries.forEach { destination ->
+            val original = descriptor(text = "x", url = null).copy(destination = destination)
+            val parsed = json.decodeFromString<SharedContentDescriptor>(
+                json.encodeToString(SharedContentDescriptor.serializer(), original),
+            )
+            assertEquals(destination, parsed.destination)
+        }
+    }
+
+    @Test
+    fun swift_extension_descriptor_with_destination_parses() {
+        val fromSwift = """{"contentType":"FILE","fileNames":["a.pdf"],"mimeTypes":["application/pdf"],"targetConversationId":"__moment__","targetConversationIds":[],"destination":"Filesync"}"""
+        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(fromSwift)
+        assertEquals(ShareDestination.Filesync, parsed.destination)
+    }
+
+    @Test
+    fun cache_written_before_destinations_decodes_with_none_activated() {
+        val old = """{"conversations":[],"updatedAt":1,"userDomain":"a.b","momentsActivated":true}"""
+        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<ShareConversationCacheData>(old)
+        assertEquals(emptyList(), parsed.activatedDestinations)
+    }
+
+    @Test
+    fun cache_round_trips_activated_destinations() {
+        val json = Json { ignoreUnknownKeys = true }
+        val original = ShareConversationCacheData(
+            conversations = emptyList(),
+            updatedAt = 1,
+            userDomain = "a.b",
+            activatedDestinations = listOf(ShareDestination.Vault, ShareDestination.WebDrop),
+        )
+        val parsed = json.decodeFromString<ShareConversationCacheData>(json.encodeToString(original))
+        assertEquals(listOf(ShareDestination.Vault, ShareDestination.WebDrop), parsed.activatedDestinations)
+    }
+
+    @Test
+    fun only_activated_apps_with_a_share_flow_are_offered() {
+        assertEquals(emptyList(), activatedShareDestinations(vault = false, filesync = false, feed = false, webDrop = false))
+        assertEquals(
+            listOf(ShareDestination.WebDrop),
+            activatedShareDestinations(vault = true, filesync = true, feed = true, webDrop = true),
+        )
+        assertEquals(
+            emptyList(),
+            activatedShareDestinations(vault = true, filesync = true, feed = true, webDrop = false),
+        )
+    }
 }

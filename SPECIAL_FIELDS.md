@@ -65,6 +65,8 @@ what a picked file becomes.
   for images, with `ZoomableSubSamplingImage` (homebase-common `core/media/subsample/`) for
   zooming into large ones; `FullScreenVideoPlayer` (homebase-chat `chat/widget/`) for video. Add
   buttons to the viewer's top bar through its `extraActions`.
+- **Paging through media:** `MediaPager` (homebase-common `core/media/MediaPager.kt`), which
+  keeps a fast flick made while the last page is still settling.
 - **Playing video inline:** `VideoPlayerSurface` (homebase-chat `chat/widget/video/`), the
   platform's own player on all four platforms; trimming uses `VideoTrimScrubber` beside it.
 - **Taking a photo or video:** `CameraCaptureDialog` (homebase-common `core/camera/`), in its own

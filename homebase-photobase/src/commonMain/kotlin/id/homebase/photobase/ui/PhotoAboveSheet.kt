@@ -2,6 +2,9 @@ package id.homebase.photobase.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -15,7 +18,12 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Density
 import id.homebase.core.widget.AdaptiveSheetEdge
 import kotlin.math.min
+import kotlin.math.sqrt
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @Stable
 internal class PhotoAboveSheet(private val edge: AdaptiveSheetEdge) {
@@ -41,18 +49,31 @@ internal class PhotoAboveSheet(private val edge: AdaptiveSheetEdge) {
         }
 
     /**
-     * After a swipe, [lift] holds until the sheet's edge passes it, so the photo never drops back first. It settles instead
-     * when [infoShown] turns false, the sheet is a dialog, or the sheet comes to rest below a long drag.
+     * After a swipe released at [upward] px/s, [lift] carries on up to where the sheet will rest once it's measured, so
+     * the photo doesn't wait while the sheet climbs, and holds there until the sheet's edge passes it. It settles instead
+     * when [infoShown] turns false, the sheet is a dialog, or the sheet comes to rest below it.
      */
-    suspend fun handOver(settle: AnimationSpec<Float>, infoShown: () -> Boolean) {
+    suspend fun handOver(settle: AnimationSpec<Float>, upward: Float, infoShown: () -> Boolean) = coroutineScope {
+        // Critically damped at the theme's stiffness, so it can stop at the rest without passing it.
+        val stiffness = (settle as? SpringSpec<Float>)?.stiffness ?: Spring.StiffnessMediumLow
+        var speed = upward
+        val rising = launch {
+            snapshotFlow { edge.restTop?.minus(windowTop + height) }.filterNotNull().collectLatest { rest ->
+                val distance = lift.value - rest
+                if (distance <= 0f) return@collectLatest
+                lift.animateTo(rest, spring(stiffness = stiffness), -speed.coerceIn(0f, sqrt(stiffness) * distance)) { speed = -velocity }
+            }
+        }
         val passed = snapshotFlow {
             val top = sheetTop()
             when {
-                top != null && top <= height + lift.value -> true
+                // Within half a pixel: a photo that rose to the rest first meets it there, give or take rounding.
+                top != null && top <= height + lift.value + 0.5f -> true
                 !infoShown() || edge.isDialog || edge.isSettledOpen -> false
                 else -> null
             }
         }.first { it != null }
+        rising.cancel()
         if (passed == true) lift.snapTo(0f) else lift.animateTo(0f, settle)
     }
 }

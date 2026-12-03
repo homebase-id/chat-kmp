@@ -110,6 +110,13 @@ sealed interface FilesyncAudience {
     data class Group(val circleId: Uuid, val name: String, override val members: List<OdinId>) : FilesyncAudience
 }
 
+/** Who this is, whatever its members: a group's members can change while it's shown. */
+val FilesyncAudience.id: String
+    get() = when (this) {
+        is FilesyncAudience.Person -> odinId.domainName
+        is FilesyncAudience.Group -> circleId.toString()
+    }
+
 val FilesyncAudience.label: String
     get() = when (this) {
         is FilesyncAudience.Person -> odinId.domainName

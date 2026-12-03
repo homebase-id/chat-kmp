@@ -16,7 +16,6 @@ import id.homebase.api.video.VideoPayloadProcessor
 import id.homebase.api.video.VideoProber
 import id.homebase.api.video.VideoProgressListener
 import id.homebase.api.video.VideoQuality
-import id.homebase.api.video.VideoTrackInfo
 import id.homebase.api.video.hls.HlsSegments
 import id.homebase.api.video.hls.readHls
 import id.homebase.api.video.videoAccess
@@ -560,7 +559,6 @@ class ChatMessageSenderServiceForwardTest {
 
         override suspend fun getDurationMs(inputPath: String) = 24_000L
         override suspend fun getFfmpegVersion(): String? = null
-        override suspend fun probeVideo(inputPath: String): VideoTrackInfo? = null
         override fun canRead(contentType: String) = true
     }
 

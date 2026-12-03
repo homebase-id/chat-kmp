@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync.onboarding
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -68,6 +70,8 @@ fun FilesyncOnboardingScreen(
                 .consumeWindowInsets(innerPadding)
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
+                .wrapContentWidth()
+                .widthIn(max = 640.dp)
                 .padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top,

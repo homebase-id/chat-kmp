@@ -40,7 +40,7 @@ class DefaultOpenedFileGateway(
         .map { it is YouAuthState.Authenticated }
         .stateIn(supervisedScope("opened-file"), SharingStarted.Eagerly, youAuth.authState.value is YouAuthState.Authenticated)
 
-    override val errors: Flow<FilesyncError> get() = queue.errors
+    override val errors: Flow<FilesyncError> get() = queue.errors.map { it.error }
 
     // The check Filesync itself runs: installed on the drive, and this token holds the drive grant.
     override suspend fun filesyncReady(): Boolean {

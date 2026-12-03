@@ -113,6 +113,10 @@ object MediaBenchmarks {
         for (setting in MediaQuality.entries) {
             pipeline("$name $setting") { createMediaImages(path, fileOps, "bench", setting, hdr = true) }
         }
+        // A JPEG's gain map is read through its MPF index, not ImageIO's auxiliary image.
+        if (path.substringAfterLast('.').lowercase() !in setOf("heic", "heif")) return
+        val bytes = fileOps.readFileBytes(path)
+        repeat(runs) { gainmapStages(bytes)?.let { record("$name gain map at HD: $it; ${thermal()}") } ?: return }
     }
 
     // The absolute peak, not growth: once earlier steps leave the allocator's pages behind, growth reads low.

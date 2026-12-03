@@ -123,7 +123,7 @@ internal class FilesyncTransfers(
                     // Shared through FilesyncSharing, never downloaded
                     FilesyncShareTarget.Person -> Unit
                     FilesyncShareTarget.WebDrop -> {
-                        // Seeded before navigating: WebDropViewModel takes the draft when it's created.
+                        // Seeded before navigating: WebDropViewModel takes the draft once its screen starts.
                         webDropShareFlowState.setDraft(listOf(PickedDropFile(path, source.name, detectContentTypeFromExtensionOrHint(source.name), repository.sizeOf(path))))
                         send(FilesyncUiEvent.OpenWebDrop)
                     }
@@ -141,7 +141,7 @@ internal class FilesyncTransfers(
                         is FilesyncArchiveDamaged -> FilesyncUiEvent.ArchiveDamaged(e.name)
                         is PayloadDamagedException -> FilesyncUiEvent.Error(FilesyncError.Damaged)
                         is FileTooLargeForMemoryException -> FilesyncUiEvent.Error(FilesyncError.TooLargeHere)
-                        else -> FilesyncUiEvent.Error(FilesyncError.DownloadFailed)
+                        else -> FilesyncError.DownloadFailed.dueTo(e)
                     }
                 )
             } finally {
