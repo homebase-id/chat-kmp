@@ -1,6 +1,7 @@
 package id.homebase.core.util
 
 import id.homebase.api.file.nsFileUrl
+import id.homebase.api.file.plainFilePath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import id.homebase.api.file.IOSFileOperationsProvider
@@ -78,7 +79,7 @@ actual fun getUriHandler(): FileSystemHandler {
         override fun shareFile(file: Path, text: String?, onError: (Throwable) -> Unit) {
             try {
                 val filePath = file.toString()
-                if (!NSFileManager.defaultManager.fileExistsAtPath(filePath)) {
+                if (!NSFileManager.defaultManager.fileExistsAtPath(plainFilePath(filePath))) {
                     onError(Exception("Share file not found at $filePath"))
                     return
                 }

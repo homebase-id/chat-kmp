@@ -23,5 +23,13 @@ class FileUrlPathTest {
     }
 
     @Test
-    fun localhostIsThisDevice() = assertEquals("/var/mobile/a.mov", plainFilePath("file://localhost/var/mobile/a.mov"))
+    fun escapesThatArentUtf8AreTakenAsWritten() =
+        assertEquals("/var/mobile/caf%E9.mov", plainFilePath("file:///var/mobile/caf%E9.mov"))
+
+    @Test
+    fun theHostIsNotPartOfThePath() {
+        assertEquals("/var/mobile/a.mov", plainFilePath("file://localhost/var/mobile/a.mov"))
+        assertEquals("/var/mobile/a.mov", plainFilePath("file://somehost/var/mobile/a.mov"))
+        assertEquals("/var/mobile/a b.mov", plainFilePath("file:/var/mobile/a%20b.mov"))
+    }
 }
