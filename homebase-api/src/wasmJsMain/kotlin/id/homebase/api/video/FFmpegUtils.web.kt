@@ -59,13 +59,6 @@ actual object FFmpegUtils {
     private suspend fun videoDurationMsFromUrl(url: String): Long =
         videoDurationMsFromUrlJs(url).await<JsNumber>().toDouble().toLong()
 
-    actual suspend fun probeVideo(inputPath: String): VideoTrackInfo? {
-        val bytes = readOkioBytes(inputPath) ?: return null
-        val p = FFmpegBridge.probe(bytes) ?: return null
-        // mp4box gives no bit depth: null is "unknown", not 8-bit.
-        return VideoTrackInfo(p.codec, p.widthPx, p.heightPx, null)
-    }
-
     /**
      * Compress (+ optional trim) via ffmpeg.wasm, mirroring the native actuals: probe the input,
      * hand it to [FfmpegCompressPlanner], run ffmpeg, and return the okio path of the

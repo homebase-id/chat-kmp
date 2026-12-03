@@ -32,7 +32,13 @@ internal sealed class Mp4Track {
         val colrHdr: Boolean = false,
         /** An mdcv or clli box: HDR mastering metadata, whatever the colour tags say. */
         val hdrMetadata: Boolean = false,
-    ) : Mp4Track()
+    ) : Mp4Track() {
+        /** The first SPS, read once; null when it can't be read. */
+        val firstSps: Sps? by lazy { sps.firstOrNull()?.let(::readSps) }
+
+        /** Whether its colour tags (SPS VUI or colr) name HDR. */
+        val taggedHdr: Boolean get() = firstSps?.vuiHdr == true || colrHdr
+    }
 
     /** AAC: the fields of an ADTS header. */
     class Aac(val profile: Int, val sampleRateIndex: Int, val channels: Int) : Mp4Track() {
@@ -61,8 +67,7 @@ internal class Mp4Movie(
     val end90k: Long,
     val trimmedByEdits: Boolean = false,
 ) {
-    /** The first SPS, read once; null when it can't be read. */
-    val sps: Sps? by lazy { video.sps.firstOrNull()?.let(::readSps) }
+    val sps: Sps? get() = video.firstSps
 
     /** HDR by the video's own tags (THUMBNAILS.md, "Video"). Colour that can't be read can't be told from HDR. */
     val mayBeHdr: Boolean
@@ -143,13 +148,12 @@ internal class Mp4Movie(
             if (timescale <= 0 || duration <= 0) null else duration.toDouble() / timescale
         }
 
-        /** Whether the H.264 video's colour tags (SPS VUI or colr) name HDR; any other codec reads as untagged. */
-        fun videoTaggedHdr(moov: ByteArray): Boolean = readOrNull {
+        /** The first video track's sample entry when it's H.264; null for any other codec, or a moov that can't be read. */
+        fun h264Video(moov: ByteArray): Mp4Track.Avc? = readOrNull {
             val stsd = videoTraks(moov).firstOrNull()?.let { child(moov, it, "mdia") }?.let { child(moov, it, "minf") }
                 ?.let { child(moov, it, "stbl") }?.let { child(moov, it, "stsd") } ?: return@readOrNull null
-            val avc = sampleEntry(moov, stsd) as? Mp4Track.Avc ?: return@readOrNull null
-            avc.sps.firstOrNull()?.let(::readSps)?.vuiHdr == true || avc.colrHdr
-        } == true
+            sampleEntry(moov, stsd) as? Mp4Track.Avc
+        }
 
         // A field cut short by the moov's end reads as unknown.
         private inline fun <T> readOrNull(read: () -> T?): T? = try { read() } catch (_: IndexOutOfBoundsException) { null }

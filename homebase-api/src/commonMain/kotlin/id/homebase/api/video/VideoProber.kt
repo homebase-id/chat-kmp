@@ -26,28 +26,9 @@ interface VideoProber {
     suspend fun getFfmpegVersion(): String?
 
     /**
-     * Probe the first video track of [inputPath] for real codec/resolution/bit-depth,
-     * or null if it can't be probed. Cheap (metadata only), so [VideoCompressionService]
-     * leaves it outside the heavy-op lock.
-     */
-    suspend fun probeVideo(inputPath: String): VideoTrackInfo?
-
-    /**
      * Whether [contentType] is a video this platform can compress, decided from the type alone so a failed read can't
      * change the answer. False for anything not `video/`, and for videos the platform can't open (MKV and WebM on
      * iOS), which are sent as plain files (UPLOADS.md 3.1).
      */
     fun canRead(contentType: String): Boolean
 }
-
-/**
- * The first video track of a file, as [VideoProber.probeVideo] reads it. Null fields and 0 dimensions mean the
- * probe couldn't tell.
- */
-data class VideoTrackInfo(
-    val codec: String?,
-    val widthPx: Int,
-    val heightPx: Int,
-    /** Luma bit depth; null when the probe couldn't tell. */
-    val bitDepth: Int?,
-)

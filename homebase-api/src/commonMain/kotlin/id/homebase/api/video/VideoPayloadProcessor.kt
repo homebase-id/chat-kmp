@@ -344,15 +344,11 @@ class VideoPayloadProcessor(
         /* ---------- PHASE 5: METADATA ---------- */
 
         val durationMs = probe.getDurationMs(compressedPath)
-        // Probe the compressed (pre-encryption) output for real codec info so the
-        // descriptor carries truthful metadata for the inline debug overlay. The
-        // encrypted/segmented final file can't be probed, so this runs on the
-        // plaintext compressedPath before it's reaped below. Routed through the
-        // VideoProber seam (not FFmpegUtils directly) to honour @LowLevelFfmpegApi.
-        val outProbe = probe.probeVideo(compressedPath)
+        // The plaintext output, before it's encrypted or segmented: an H.264 MP4 whichever way it was made.
+        val video = readMoovOrNull(fileOperationsProvider, compressedPath)?.let(Mp4Movie::h264Video)
+        val sps = video?.firstSps
         val videoBitrateBps =
             if (durationMs > 0L) compressedSize * 8L * 1000L / durationMs else 0L
-        val codec = outProbe?.codec ?: detectVideoCodec(finalVideoPath)
 
         // (The compressed_*.mp4 scratch is reaped by the caller's finally — its bytes
         // have already been re-encoded into the HLS segment or encrypted payload, and
@@ -372,13 +368,13 @@ class VideoPayloadProcessor(
                 isSegmented = isSegmented,
                 fileSize = fileOperationsProvider.getFileSize(finalVideoPath),
                 duration = durationMs.toFloat(),
-                codec = codec,
+                codec = "h264",
                 hlsPlaylist = playlistContent,
                 key = payload.key, // point directly to the payload
-                widthPx = outProbe?.widthPx ?: 0,
-                heightPx = outProbe?.heightPx ?: 0,
-                bitDepth = outProbe?.bitDepth ?: 0,
-                isHdr = readMoovOrNull(fileOperationsProvider, compressedPath)?.let(Mp4Movie::videoTaggedHdr) ?: false,
+                widthPx = sps?.width ?: 0,
+                heightPx = sps?.height ?: 0,
+                bitDepth = sps?.bitDepthLuma ?: 0,
+                isHdr = video?.taggedHdr == true,
                 videoBitrateBps = videoBitrateBps,
             )
 
@@ -407,8 +403,7 @@ class VideoPayloadProcessor(
 
         val current = payload.descriptorContent?.let(DescriptorContentV1::parseOrNull)
         val payloads = if (current != null) {
-            val untouched = compressedPath == payload.filePath && !isSegmented
-            val descriptor = current.withVideo(metadata, untouched, playlistContent?.let { playlistPayloadKey })
+            val descriptor = current.withVideo(metadata, playlistContent?.let { playlistPayloadKey })
             listOfNotNull(
                 videoPayload(descriptor.encode()),
                 playlistContent?.let { sidePayload(playlistPayloadKey, it, HLS_PLAYLIST_CONTENT_TYPE, ".m3u8") },
@@ -484,12 +479,6 @@ class VideoPayloadProcessor(
         val outputPath =
             fileOperationsProvider.createOutboxStagingPath("video-encrypted-", ".bin")
         return outputPath to fileOperationsProvider.encryptWithPayloadHash(inputPath, outputPath, keyHeader, PayloadHashAlgorithm.Blake3)
-    }
-
-    private suspend fun detectVideoCodec(filePath: String): String {
-        // TODO: ffprobe later
-
-        return "h264"
     }
 }
 
