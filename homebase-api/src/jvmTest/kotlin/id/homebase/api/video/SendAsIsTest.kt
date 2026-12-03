@@ -33,6 +33,9 @@ class SendAsIsTest {
         )
         assertEquals(0, compressor.calls, "a video that meets the setting isn't transcoded")
         assertEquals("video/mp4", result.videoMetadata.mimeType)
+        with(result.videoMetadata) {
+            assertEquals(listOf("h264", 320, 180, 8, false), listOf(codec, widthPx, heightPx, bitDepth, isHdr), "read from the sent file's moov")
+        }
     }
 
     @Test
@@ -83,7 +86,6 @@ class SendAsIsTest {
     private object FixedProbe : VideoProber {
         override suspend fun getDurationMs(inputPath: String): Long = 14_000
         override suspend fun getFfmpegVersion(): String? = null
-        override suspend fun probeVideo(inputPath: String) = VideoTrackInfo("h264", 320, 180, 8)
         override fun canRead(contentType: String): Boolean = true
     }
 }
