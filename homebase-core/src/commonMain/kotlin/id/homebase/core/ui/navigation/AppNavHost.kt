@@ -250,6 +250,7 @@ import id.homebase.core.ui.screens.filesync.FilesyncCheckingScreen
 import id.homebase.core.ui.screens.filesync.FilesyncPlaces
 import id.homebase.core.ui.screens.filesync.FilesyncRecentScreen
 import id.homebase.core.ui.screens.filesync.FilesyncScreen
+import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.openedfile.OpenedFileInbox
 import id.homebase.core.ui.screens.openedfile.OpenedFileRequest
 import id.homebase.core.ui.screens.openedfile.OpenedFileScreen
@@ -307,6 +308,7 @@ import id.homebase.resources.feed_open_link_failed
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.share.SharePickerDialog
 import id.homebase.core.share.ShareRouter
+import id.homebase.core.share.ShareContentProcessor
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
 import id.homebase.core.ui.ViewerPresence
@@ -532,9 +534,10 @@ fun AppNavHost(
 
     var sharePickerOpen by remember { mutableStateOf(false) }
     val shareRouter = koinInject<ShareRouter>()
+    val shareContent = koinInject<ShareContentProcessor>()
     if (sharePickerOpen) {
         SharePickerDialog(
-            filesyncAvailable = filesyncIconVisible,
+            filesyncAvailable = filesyncIconVisible && remember { shareContent.readPendingContent()?.fileNames.orEmpty().isNotEmpty() },
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
         )
@@ -2387,7 +2390,9 @@ fun AppNavHost(
 
                             tab<Route.Filesync>(tabRoot) {
                                 if (isAuthenticated) {
-                                    FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel ->
+                                    val filesyncShare = koinInject<FilesyncShareFlowState>()
+                                    // A share left at setup mustn't open the picker once setup is done another day.
+                                    FilesyncSetupGate(onDismiss = { filesyncShare.clear(); navController.popBackStack() }) { filesyncViewModel ->
                                         LaunchedEffect(filesyncToDo) {
                                             filesyncToDo?.let(filesyncViewModel::onAction)
                                             filesyncToDo = null
