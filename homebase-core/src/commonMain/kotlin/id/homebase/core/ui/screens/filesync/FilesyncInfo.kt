@@ -125,7 +125,7 @@ internal fun FilesyncInfoContent(
     onAction: (FilesyncUiAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val names = rememberPeopleNames()
+    val names = LocalPeopleNames.current
     val discussed = !node.isFolder && node.removedMs == null
     if (discussed) LaunchedEffect(node.nodeId) { onAction(FilesyncUiAction.ShowDiscussion(node.nodeId)) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -192,11 +192,11 @@ internal fun FilesyncInfoContent(
 
         if (node.removedMs == null) {
             HorizontalDivider()
-            FilesyncSharedWithSection(node, sharing, names, onAction)
+            FilesyncSharedWithSection(node, sharing, onAction)
         }
         if (discussed) {
             HorizontalDivider()
-            FilesyncDiscussionContent(node, discussion, commentDraft, names, onAction)
+            FilesyncDiscussionContent(node, discussion, commentDraft, onAction)
         }
     }
 }

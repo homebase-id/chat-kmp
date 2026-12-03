@@ -227,6 +227,7 @@ internal fun FilesyncEventsEffect(
 ) {
     val fileSystemHandler = getUriHandler()
     val scope = rememberCoroutineScope()
+    val names = LocalPeopleNames.current
     fun show(message: StringResource) {
         scope.launch { snackbarHostState.showSnackbar(getString(message)) }
     }
@@ -251,7 +252,7 @@ internal fun FilesyncEventsEffect(
         }
     }
     fun showAbout(message: StringResource, people: List<OdinId>) {
-        scope.launch { snackbarHostState.showSnackbar(getString(message, people.joinToString { it.domainName })) }
+        scope.launch { snackbarHostState.showSnackbar(getString(message, names.of(people))) }
     }
     var preview by remember { mutableStateOf<FilesyncPreviewFile?>(null) }
     preview?.let { file -> FilePreviewDialog(file.path, file.name, file.kind, onClose = { preview = null }, onGone = onPreviewGone) }
@@ -305,7 +306,7 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.Waiting -> showAbout(MR.string.filesync_share_waiting, event.recipients)
                 is FilesyncUiEvent.NotReviewedBy -> showAbout(MR.string.filesync_not_reviewed_by, listOf(event.owner))
                 is FilesyncUiEvent.NotTold -> showAbout(MR.string.filesync_share_not_told, event.recipients)
-                is FilesyncUiEvent.PeerSent -> scope.launch { snackbarHostState.showSnackbar(event.outcomes.message()) }
+                is FilesyncUiEvent.PeerSent -> scope.launch { snackbarHostState.showSnackbar(event.outcomes.message(names)) }
             }
         }
     }
@@ -336,9 +337,9 @@ internal val FilesyncPeerOutcome.message: FilesyncPeerMessage
         is FilesyncPeerOutcome.NotConfirmed -> FilesyncPeerMessage.NotConfirmed
     }
 
-private suspend fun List<FilesyncPeerOutcome>.message(): String {
+private suspend fun List<FilesyncPeerOutcome>.message(names: PeopleNames): String {
     val first = first()
-    val owner = first.send.owner.domainName
+    val owner = names[first.send.owner]
     return if (size == 1) getString(first.message.one, first.send.name, owner) else getPluralString(first.message.many, size, size, owner)
 }
 
@@ -408,7 +409,7 @@ internal fun NodeName(
         node.addedBy?.let { by ->
             Icon(
                 Icons.Outlined.MoveToInbox,
-                contentDescription = stringResource(MR.string.filesync_added_by, by.domainName),
+                contentDescription = stringResource(MR.string.filesync_added_by, LocalPeopleNames.current[by]),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),
             )

@@ -246,6 +246,7 @@ import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.ui.BackupIndicatorButton
 import id.homebase.photobase.ui.BackupStatusScreen
 import id.homebase.photobase.ui.KeepOpenBackupScreen
+import id.homebase.core.ui.screens.filesync.ProvidePeopleNames
 import id.homebase.core.ui.screens.filesync.FilesyncCheckingScreen
 import id.homebase.core.ui.screens.filesync.FilesyncPlaces
 import id.homebase.core.ui.screens.filesync.FilesyncRecentScreen
@@ -2396,14 +2397,16 @@ fun AppNavHost(
                                             filesyncToDo?.let(filesyncViewModel::onAction)
                                             filesyncToDo = null
                                         }
-                                        FilesyncScreen(
-                                            viewModel = filesyncViewModel,
-                                            places = filesyncPlaces,
-                                            onOpenWebDrop = openWebDrop,
-                                            onSendToChat = { path, name ->
-                                                if (navController.sendFileOnChatList(path, name)) openChats()
-                                            },
-                                        )
+                                        ProvidePeopleNames {
+                                            FilesyncScreen(
+                                                viewModel = filesyncViewModel,
+                                                places = filesyncPlaces,
+                                                onOpenWebDrop = openWebDrop,
+                                                onSendToChat = { path, name ->
+                                                    if (navController.sendFileOnChatList(path, name)) openChats()
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2433,19 +2436,23 @@ fun AppNavHost(
 
                             scoped<Route.FilesyncTrash> {
                                 if (isAuthenticated) {
-                                    FilesyncTrashScreen(viewModel = koinViewModel(), places = filesyncPlaces, onBack = { navController.popBackStack() })
+                                    ProvidePeopleNames {
+                                        FilesyncTrashScreen(viewModel = koinViewModel(), places = filesyncPlaces, onBack = { navController.popBackStack() })
+                                    }
                                 }
                             }
 
                             scoped<Route.FilesyncRecent> {
                                 if (isAuthenticated) {
-                                    FilesyncRecentScreen(
-                                        viewModel = koinViewModel(),
-                                        places = filesyncPlaces,
-                                        onBack = { navController.popBackStack() },
-                                        onOpenWebDrop = openWebDrop,
-                                        onSendToChat = { path, name -> if (navController.sendFileOnChatList(path, name)) openChats() },
-                                    )
+                                    ProvidePeopleNames {
+                                        FilesyncRecentScreen(
+                                            viewModel = koinViewModel(),
+                                            places = filesyncPlaces,
+                                            onBack = { navController.popBackStack() },
+                                            onOpenWebDrop = openWebDrop,
+                                            onSendToChat = { path, name -> if (navController.sendFileOnChatList(path, name)) openChats() },
+                                        )
+                                    }
                                 }
                             }
 

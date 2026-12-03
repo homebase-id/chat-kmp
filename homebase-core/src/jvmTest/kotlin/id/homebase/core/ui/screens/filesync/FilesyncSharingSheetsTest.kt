@@ -63,9 +63,9 @@ private const val NOTE_LABEL = "Message (optional)"
 @OptIn(ExperimentalTestApi::class)
 class FilesyncSharingSheetsTest {
     private val scope = CoroutineScope(SupervisorJob())
-    // Connections fail, so none are listed; any other call is a contact save, which needs an ID back.
+    // Only a contact save answers, with the ID it needs; everything else fails, so no connections are listed.
     private val http = HttpClient(MockEngine { request ->
-        if (request.url.encodedPath.contains("/connections")) {
+        if (!request.url.encodedPath.endsWith("/contacts")) {
             respondError(HttpStatusCode.InternalServerError)
         } else {
             respond(
@@ -80,7 +80,7 @@ class FilesyncSharingSheetsTest {
     private lateinit var contacts: ContactRepository
     private lateinit var contactService: ContactService
 
-    // rememberPeople injects the ConnectionService, rememberPeopleNames the ContactService; a person's row its avatar's resolver and image loader.
+    // rememberPeople injects the ConnectionService, ProvidePeopleNames the ContactService; a person's row its avatar's resolver and image loader.
     @BeforeTest
     fun koin() {
         runBlocking {
@@ -201,7 +201,7 @@ class FilesyncSharingSheetsTest {
         }
         contactService.start()
         val group = FilesyncAudience.Group(Uuid.random(), "Two", listOf(OdinId("aaa.example.com"), OdinId("zzz.example.com")))
-        setContent { MaterialTheme { GroupMembersSheet(group, onDismiss = {}, onSave = {}) } }
+        setContent { MaterialTheme { ProvidePeopleNames { GroupMembersSheet(group, onDismiss = {}, onSave = {}) } } }
         waitUntil(timeoutMillis = 5_000) { listOf("Alice", "Zoe").all { onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } }
 
         val top = { text: String -> onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top }
@@ -211,5 +211,22 @@ class FilesyncSharingSheetsTest {
         onNode(hasSetTextAction()).performTextInput("Ali")
         onNodeWithText("Alice").assertIsDisplayed()
         onNodeWithText("Zoe").assertDoesNotExist()
+    }
+
+    @Test
+    fun aGroupIsFoundByAMembersContactName() = runDesktopComposeUiTest(1024, 800) {
+        runBlocking { assertNotNull(contacts.save(ContactContent(odinId = "zzz.example.com", name = ContactName(displayName = "Alice")))) }
+        contactService.start()
+        val sharing = FilesyncSharingState(
+            on = true,
+            offered = FilesyncAccess.entries,
+            recipients = listOf(FilesyncAudience.Group(Uuid.random(), "Team", listOf(OdinId("zzz.example.com"))), FilesyncAudience.Group(Uuid.random(), "Other", listOf(OdinId("b.example.com")))),
+        )
+        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareWithSheet(sharing) {} } } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Alice").fetchSemanticsNodes().isNotEmpty() }
+
+        onAllNodes(hasSetTextAction()).onFirst().performTextInput("Ali")
+        onNodeWithText("Team").assertIsDisplayed()
+        onNodeWithText("Other").assertDoesNotExist()
     }
 }

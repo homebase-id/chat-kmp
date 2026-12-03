@@ -61,10 +61,10 @@ internal fun FilesyncDiscussionContent(
     node: FilesyncNode,
     discussion: FilesyncDiscussion?,
     commentDraft: TextFieldState,
-    names: PeopleNames,
     onAction: (FilesyncUiAction) -> Unit,
 ) {
     val shown = discussion?.takeIf { it.nodeId == node.nodeId }
+    val names = LocalPeopleNames.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when {
             shown == null || shown.loading -> CircularProgressIndicator(modifier = Modifier.size(24.dp))

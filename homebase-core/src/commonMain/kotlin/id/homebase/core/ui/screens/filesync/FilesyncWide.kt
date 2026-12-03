@@ -286,7 +286,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
     val viewing = uiState.sharing.viewing
     val sharer = uiState.sharing.sharer
     val sharerPath = uiState.sharing.sharerPath
-    val names = rememberPeopleNames()
+    val names = LocalPeopleNames.current
     val sharerName = sharer?.let { names[it] }
     val crumbs = if (sharerName != null) uiState.path.take(1) + FilesyncCrumb(SharerCrumbId, sharerName) + sharerPath else uiState.path
     val onCrumb: (Int) -> Unit = { index ->
@@ -345,7 +345,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
             )
         },
         sidebarExtra = {
-            FilesyncRecipientsSidebar(uiState.sharing, names, scope.onAction)
+            FilesyncRecipientsSidebar(uiState.sharing, scope.onAction)
             if (!viewing) TagFilters(uiState, scope.onAction)
         },
         // In the browser, always there and empty until a row is selected: a pane that opened on the first
@@ -372,7 +372,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                 Breadcrumbs(crumbs, onCrumb = onCrumb, heading = true)
             }
             if (viewing) {
-                FilesyncShareView(uiState.sharing, uiState.transfer, scope.sharedUploads, names, scope.onAction)
+                FilesyncShareView(uiState.sharing, uiState.transfer, scope.sharedUploads, scope.onAction)
                 return@Column
             }
             BoxWithConstraints(
