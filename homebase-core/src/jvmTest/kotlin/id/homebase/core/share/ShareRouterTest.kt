@@ -23,6 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ShareRouterTest {
 
@@ -126,6 +127,59 @@ class ShareRouterTest {
         assertEquals(listOf("report.pdf"), seeded?.map { it.name })
         assertEquals(processor.resolveFilePath("s1/0/report.pdf"), seeded?.single()?.path)
         assertEquals(NotificationNavigationEvent.OpenWebDropCompose, next())
+    }
+
+    private fun stage(shareId: String, name: String, destination: ShareDestination, targets: List<String> = emptyList()) =
+        "$shareId/0/$name".let { relative ->
+            java.io.File(processor.resolveFilePath(relative)).apply { parentFile.mkdirs() }.writeText("x")
+            processor.writeContent(
+                SharedContentDescriptor(
+                    contentType = SharedContentType.FILE,
+                    fileNames = listOf(relative),
+                    mimeTypes = listOf("application/pdf"),
+                    targetConversationIds = targets,
+                    destination = destination,
+                )
+            )
+        }
+
+    private suspend fun sendToChat() = processor.cleanup(assertNotNull(processor.claimPendingContent()))
+
+    @Test
+    fun aLaterChatShareLeavesTheOpenWebDropDraftsFiles() = runBlocking<Unit> {
+        stage("a", "report.pdf", ShareDestination.WebDrop)
+        router.route(ShareDestination.WebDrop)
+        val draft = assertNotNull(webDropFlow.consume()).single().path
+
+        processor.sweepOrphanedShares()
+        stage("b", "photo.jpg", ShareDestination.Chat, listOf("c1"))
+        sendToChat()
+
+        assertTrue(java.io.File(draft).exists())
+    }
+
+    @Test
+    fun aLaterChatShareLeavesTheOpenWebDropDraftsFlatFiles() = runBlocking<Unit> {
+        listOf("share_1.pdf", "share_2.jpg").forEach { java.io.File(processor.resolveFilePath(it)).writeText("x") }
+        processor.writeContent(SharedContentDescriptor(SharedContentType.FILE, fileNames = listOf("share_1.pdf"), mimeTypes = listOf("application/pdf"), destination = ShareDestination.WebDrop))
+        router.route(ShareDestination.WebDrop)
+        val draft = assertNotNull(webDropFlow.consume()).single().path
+
+        processor.writeContent(SharedContentDescriptor(SharedContentType.IMAGE, fileNames = listOf("share_2.jpg"), mimeTypes = listOf("image/jpeg"), targetConversationIds = listOf("c1")))
+        sendToChat()
+
+        assertTrue(java.io.File(draft).exists())
+    }
+
+    @Test
+    fun aSecondWebDropLinkDoesNotBringBackAnEarlierShare() = runBlocking<Unit> {
+        stage("a", "report.pdf", ShareDestination.WebDrop)
+        router.route(ShareDestination.WebDrop)
+        assertNotNull(webDropFlow.consume())
+
+        router.route(ShareDestination.WebDrop)
+
+        assertNull(webDropFlow.consume())
     }
 
     @Test
