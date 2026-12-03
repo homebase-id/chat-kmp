@@ -151,7 +151,6 @@ class ShareRouterTest {
         router.route(ShareDestination.WebDrop)
         val draft = assertNotNull(webDropFlow.consume()).single().path
 
-        processor.sweepOrphanedShares()
         stage("b", "photo.jpg", ShareDestination.Chat, listOf("c1"))
         sendToChat()
 

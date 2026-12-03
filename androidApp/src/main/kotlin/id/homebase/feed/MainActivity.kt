@@ -128,7 +128,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIntent(intent: Intent) {
         val data = intent.data
-        if (data != null && data.scheme == "homebase-fchat") {
+        if (data != null && (data.scheme == "homebase-fchat" || data.scheme == "homebase-share")) {
             val fromShareShortcut = intent.getBooleanExtra(
                 ShareShortcutPublisher.EXTRA_FROM_SHARE_SHORTCUT, false
             )

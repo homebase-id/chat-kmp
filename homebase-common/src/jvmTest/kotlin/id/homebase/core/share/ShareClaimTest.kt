@@ -60,30 +60,20 @@ class ShareClaimTest {
     private fun exists(share: SharedContentDescriptor) = File(processor.resolveFilePath(share.fileNames.single())).exists()
 
     @Test
-    fun sweepRemovesAbandonedSharesButKeepsTheClaimedOne() = runBlocking<Unit> {
+    fun aClaimSweepsUnclaimedSharesButKeepsClaimedOnes() = runBlocking<Unit> {
         val abandoned = stage("a", "report.pdf")
-        val inFlight = stage("b", "report.pdf")
+        val held = stage("b", "report.pdf")
         val claimed = processor.claimPendingContent()!!
-        val replaced = stage("c", "report.pdf")
+        val next = stage("c", "report.pdf")
 
-        processor.sweepOrphanedShares()
+        processor.claimPendingContent()
 
         assertTrue(!exists(abandoned))
-        assertTrue(!exists(replaced))
-        assertTrue(exists(inFlight))
+        assertTrue(exists(held))
+        assertTrue(exists(next))
         processor.cleanup(claimed)
-        assertTrue(!exists(inFlight))
-    }
-
-    @Test
-    fun sweepCanKeepThePendingShare() = runBlocking<Unit> {
-        stage("a", "report.pdf")
-        val pending = stage("b", "report.pdf")
-
-        processor.sweepOrphanedShares(keepPending = true)
-
-        assertTrue(exists(pending))
-        assertTrue(processor.readPendingContent() != null)
+        assertTrue(!exists(held))
+        assertTrue(exists(next))
     }
 
     @Test

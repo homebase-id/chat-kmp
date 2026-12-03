@@ -22,21 +22,24 @@ class ShareContentProcessor(
     private val claimLock = Mutex()
     private val inFlight = MutableStateFlow<Set<String>>(emptySet())
 
-    private fun shareDirsOf(descriptor: SharedContentDescriptor): Set<String> =
-        descriptor.fileNames.mapNotNull { it.substringBefore('/', "").ifEmpty { null } }.toSet()
+    // A share owns the top-level entries its names start with: its `<shareId>/` directory, or a flat file.
+    private fun entriesOf(descriptor: SharedContentDescriptor): Set<String> =
+        descriptor.fileNames.map { it.substringBefore('/') }.filter { it.isNotEmpty() }.toSet()
 
     /**
      * Read the pending descriptor and remove it in one step, so a second trigger for the
      * same share finds nothing. A descriptor [accept] refuses is left in place. The staged
-     * files stay until [cleanup].
+     * files belong to the claimant until it calls [cleanup]; every other share nobody has
+     * claimed is deleted here, since its descriptor was replaced or its process is gone.
      */
     suspend fun claimPendingContent(
         accept: (SharedContentDescriptor) -> Boolean = { true },
     ): SharedContentDescriptor? = claimLock.withLock {
         val descriptor = readPendingContent() ?: return@withLock null
         if (!accept(descriptor)) return@withLock null
-        inFlight.update { it + shareDirsOf(descriptor) }
+        inFlight.update { it + entriesOf(descriptor) }
         cacheStorage.clearSharedContentDescriptor()
+        sweepUnclaimedShares()
         descriptor
     }
 
@@ -61,43 +64,28 @@ class ShareContentProcessor(
         return "${cacheStorage.getSharedFilesDirectory()}/$fileName"
     }
 
-    /**
-     * Delete the files of a claimed share. Names of the form `<shareId>/...` live in their
-     * own directory, so only that directory goes; flat names (iOS extension) clear the lot.
-     */
+    /** Delete the files of a claimed share, and nothing of any other share. */
     fun cleanup(descriptor: SharedContentDescriptor) {
-        if (descriptor.fileNames.isEmpty()) return
-        val shareDirs = shareDirsOf(descriptor)
-        inFlight.update { it - shareDirs }
-        if (shareDirs.isEmpty()) {
-            cacheStorage.clearSharedContent()
-        } else {
-            val root = cacheStorage.getSharedFilesDirectory()
-            shareDirs.forEach { safeDeleteRecursively(root, it) }
-        }
+        val entries = entriesOf(descriptor)
+        inFlight.update { it - entries }
+        val root = cacheStorage.getSharedFilesDirectory()
+        entries.forEach { safeDeleteRecursively(root, it) }
     }
 
     fun discardShare(shareId: String) {
         safeDeleteRecursively(cacheStorage.getSharedFilesDirectory(), shareId)
     }
 
-    /**
-     * Delete per-share directories nothing owns: left by a process that died mid-send, a
-     * descriptor overwritten by a newer share, or a failed staging. Call before staging a
-     * new share, whose predecessor's pending descriptor is about to be replaced. Claimed
-     * in-flight shares and, when [keepPending], the pending descriptor's directory survive.
-     */
-    fun sweepOrphanedShares(keepPending: Boolean = false) {
-        val keep = inFlight.value + if (keepPending) readPendingContent()?.let(::shareDirsOf).orEmpty() else emptySet()
+    private fun sweepUnclaimedShares() {
         val root = cacheStorage.getSharedFilesDirectory()
-        val dirs = try {
+        val entries = try {
             systemFileSystem.listOrNull(root.toPath()).orEmpty()
-                .filter { systemFileSystem.metadataOrNull(it)?.isDirectory == true }
         } catch (e: Exception) {
             Logger.e(tag = "ShareContentProcessor") { "Failed to list shared files: ${e.message}" }
             return
         }
-        dirs.map { it.name }.filter { it !in keep }.forEach { safeDeleteRecursively(root, it) }
+        val claimed = inFlight.value
+        entries.map { it.name }.filter { it !in claimed }.forEach { safeDeleteRecursively(root, it) }
     }
 
     /**

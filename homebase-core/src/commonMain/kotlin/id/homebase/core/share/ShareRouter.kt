@@ -5,7 +5,6 @@ import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
-import id.homebase.core.session.getOrNull
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import kotlinx.coroutines.CoroutineScope
@@ -13,7 +12,10 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** Sends a share to its app. Each destination owns one branch; those without a handler open the picker. */
+/**
+ * Sends a share to its app. Each destination owns one branch; those without a handler open the picker.
+ * A branch that takes the staged files claims the share, so it holds them for as long as its app needs them.
+ */
 class ShareRouter(
     private val navigator: AppNavigator,
     private val shareContentProcessor: ShareContentProcessor,
@@ -26,8 +28,8 @@ class ShareRouter(
         when (destination) {
             null -> navigator.navigateToSharePicker()
             ShareDestination.Chat -> chat(conversationIds)
-            ShareDestination.Moments -> moments()
-            ShareDestination.WebDrop -> webDrop()
+            ShareDestination.Moments -> scope.launch { moments() }
+            ShareDestination.WebDrop -> scope.launch { webDrop() }
             ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed -> navigator.navigateToSharePicker()
         }
     }
@@ -37,10 +39,10 @@ class ShareRouter(
         navigator.navigateToConversation(first, Source.ShareIntent)
     }
 
-    // No cleanup(): that deletes the staged files, which the composer still needs.
-    private fun moments() {
-        val descriptor = shareContentProcessor.readPendingContent()
-        if (descriptor == null || descriptor.fileNames.isEmpty()) {
+    // No cleanup(): the post uploads after the composer closes, so the claim lasts for the process.
+    private suspend fun moments() {
+        val descriptor = shareContentProcessor.claimPendingContent { it.fileNames.isNotEmpty() }
+        if (descriptor == null) {
             Logger.w(tag = TAG) { "Moment share: no pending media to compose" }
             return
         }
@@ -48,22 +50,15 @@ class ShareRouter(
             sharedMediaAttachment(shareContentProcessor.resolveFilePath(name), mime)
         }
         val draft = MomentCreateFlowState.Draft(attachments = attachments, description = descriptor.text ?: "")
-        val open = identitySession.getOrNull<MomentCreateFlowState>()
-        if (open != null) {
-            open.setDraft(draft)
-            navigator.navigateToMomentCompose()
-            return
-        }
-        // Cold start: the session is not open yet. The draft is identity-scoped, so wait for the scope.
-        scope.launch {
-            val session = identitySession.currentScope.filterNotNull().first()
-            session.get<MomentCreateFlowState>().setDraft(draft)
-            navigator.navigateToMomentCompose()
-        }
+        // The draft is identity-scoped; on a cold start the session is not open yet.
+        val session = identitySession.currentScope.filterNotNull().first()
+        session.get<MomentCreateFlowState>().setDraft(draft)
+        navigator.navigateToMomentCompose()
     }
 
-    private fun webDrop() {
-        val descriptor = shareContentProcessor.readPendingContent()
+    // No cleanup() either: the draft can stay open, and creating the drop reads the files.
+    private suspend fun webDrop() {
+        val descriptor = shareContentProcessor.claimPendingContent()
         if (descriptor != null) {
             webDropShareFlowState.setDraft(
                 descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
