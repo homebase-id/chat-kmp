@@ -294,6 +294,7 @@ import id.homebase.core.feed.services.PostReactionService
 import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.ui.screens.feed.ArticleWebViewModel
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
+import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.feed.PostComposeViewModel
 import id.homebase.core.ui.screens.feed.PostDetailViewModel
 import id.homebase.core.ui.screens.feed.following.FollowGraph
@@ -920,6 +921,7 @@ val appModule = module {
                 get<VaultStream>().apply { reset(); start() }
                 get<WebDropStream>().apply { reset(); start() }
                 get<WebDropShareFlowState>().clear()
+                get<PostComposeShareFlowState>().clear()
                 get<FilesyncPreferences>().reset()
                 get<FeedPreferences>().reset()
                 get<DeveloperPreferences>().reload()
@@ -1125,7 +1127,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(
@@ -1202,6 +1204,7 @@ val appModule = module {
     single { FilesyncEditor(get(), get(), get(), get()) }
     single { WebDropService(get(), get(), get()) }
     single { WebDropShareFlowState() }
+    single { PostComposeShareFlowState() }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it

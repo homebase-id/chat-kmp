@@ -12,6 +12,8 @@ import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.share_picker_new_moment
 import id.homebase.resources.share_picker_new_moment_subtitle
+import id.homebase.resources.share_picker_new_post
+import id.homebase.resources.share_picker_new_post_subtitle
 import id.homebase.resources.share_picker_new_webdrop
 import id.homebase.resources.share_picker_new_webdrop_subtitle
 import id.homebase.resources.share_picker_title
@@ -22,17 +24,18 @@ private class PickerRow(val destination: ShareDestination, val title: StringReso
 
 private val pickerRows = listOf(
     PickerRow(ShareDestination.Moments, MR.string.share_picker_new_moment, MR.string.share_picker_new_moment_subtitle),
+    PickerRow(ShareDestination.Feed, MR.string.share_picker_new_post, MR.string.share_picker_new_post_subtitle),
     PickerRow(ShareDestination.WebDrop, MR.string.share_picker_new_webdrop, MR.string.share_picker_new_webdrop_subtitle),
 )
 
 @Composable
-fun SharePickerDialog(onPick: (ShareDestination) -> Unit, onDismiss: () -> Unit) {
+fun SharePickerDialog(feedEnabled: Boolean, onPick: (ShareDestination) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(MR.string.share_picker_title)) },
         text = {
             Column {
-                pickerRows.forEach { row ->
+                pickerRows.filter { feedEnabled || it.destination != ShareDestination.Feed }.forEach { row ->
                     ListItem(
                         headlineContent = { Text(stringResource(row.title)) },
                         supportingContent = { Text(stringResource(row.subtitle)) },
