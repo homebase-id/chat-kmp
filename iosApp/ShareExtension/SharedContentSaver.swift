@@ -10,10 +10,8 @@ struct SharedContentSaver {
     static let sharedContentFile = "shared_content.json"
     static let sharedFilesDir = "shared_files"
 
-    /// Sentinel `targetConversationId` for a "New Moment" share. The main app's
-    /// moment hand-off ignores the target (the `homebase-share://moment` URL is
-    /// what disambiguates), but the descriptor field is non-optional, so we
-    /// stamp this rather than a real conversation id.
+    /// Placeholder `targetConversationId` for every share without a chat target (Moments, the app
+    /// destinations): the field is non-optional, and `destination` says where the share goes.
     static let momentTargetId = "__moment__"
 
     /// Synchronously reports whether the share carries at least one image or
@@ -25,9 +23,11 @@ struct SharedContentSaver {
     /// Synchronously reports whether the share carries a file, not just text or a link.
     /// Gates the destinations that store files (Filesync, Vault, WebDrop).
     static func hasFiles(in extensionContext: NSExtensionContext) -> Bool {
+        // Same branch order as save(), so a row shows exactly when save() would stage a file.
         anyAttachment(in: extensionContext) {
-            $0.conforms(to: .image) || $0.conforms(to: .movie) || $0.conforms(to: .fileURL) ||
-                ($0.conforms(to: .data) && !$0.conforms(to: .text) && !$0.conforms(to: .url))
+            if $0.conforms(to: .url) { return $0.conforms(to: .fileURL) }
+            if $0.conforms(to: .plainText) { return false }
+            return $0.conforms(to: .image) || $0.conforms(to: .movie) || $0.conforms(to: .data)
         }
     }
 

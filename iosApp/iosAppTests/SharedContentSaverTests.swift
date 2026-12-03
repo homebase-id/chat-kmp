@@ -229,6 +229,18 @@ final class SharedContentSaverTests: XCTestCase {
         XCTAssertEqual(ShareDestinationRow.offered(activated: [], hasFiles: true).count, 0)
     }
 
+    func testAVCardCountsAsAFileForTheFileApps() {
+        let item = NSExtensionItem()
+        item.attachments = [dataProvider(vcardBytes, .vCard)]
+        XCTAssertTrue(SharedContentSaver.hasFiles(in: StubExtensionContext([item])))
+    }
+
+    func testPlainTextIsNotAFile() {
+        let item = NSExtensionItem()
+        item.attachments = [NSItemProvider(item: "hi" as NSString, typeIdentifier: UTType.plainText.identifier)]
+        XCTAssertFalse(SharedContentSaver.hasFiles(in: StubExtensionContext([item])))
+    }
+
     func testFileOnlyAppsAreHiddenWhenTheShareHasNoFile() {
         let rows = ShareDestinationRow.offered(
             activated: ["Filesync", "Vault", "Feed", "WebDrop"], hasFiles: false
