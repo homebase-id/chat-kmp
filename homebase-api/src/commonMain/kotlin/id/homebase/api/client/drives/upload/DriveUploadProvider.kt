@@ -30,6 +30,7 @@ import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.client.UploadProgress
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.isPhotoLibraryPath
 import id.homebase.api.serialization.OdinSystemSerializer
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.MultiPartFormDataContent
@@ -157,7 +158,7 @@ class DriveUploadProvider(
                 return@forEach
             }
             val isUriSource =
-                path.startsWith("content:") || path.startsWith("ph://") || path.contains("/L0/")
+                path.startsWith("content:") || isPhotoLibraryPath(path)
             Logger.w(tag = "HealAudit") {
                 "$TAG.$context: payload key=${p.key} size=$size at drain " +
                     "(path=$path preEncrypted=${p.isPreEncrypted}) — " +
