@@ -42,9 +42,7 @@ import platform.posix.memcpy
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-internal fun filePath(path: String): String = if (path.startsWith("file://")) NSURL.URLWithString(path)?.path ?: path else path
-
-internal fun fileUrl(path: String): NSURL = NSURL.fileURLWithPath(filePath(path))
+fun nsFileUrl(path: String): NSURL = NSURL.fileURLWithPath(plainFilePath(path))
 
 private inline fun <T> inSecurityScope(path: String, read: () -> T): T {
     val closeScope = accessSecurityScope(path)
@@ -55,19 +53,17 @@ private inline fun <T> inSecurityScope(path: String, read: () -> T): T {
     }
 }
 
-internal fun isPhotoLibraryPath(path: String) = path.startsWith("ph://") || path.contains("/L0/")
-
 /** Opens [path]'s security scope, so a Files-app pick outside the sandbox stays readable; call the result to close it. */
 @OptIn(ExperimentalForeignApi::class)
 internal fun accessSecurityScope(path: String): () -> Unit {
-    val url = fileUrl(path)
+    val url = nsFileUrl(path)
     val accessed = url.startAccessingSecurityScopedResource()
     return { if (accessed) url.stopAccessingSecurityScopedResource() }
 }
 
 class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, "") {
 
-    override fun pathOf(path: String): Path = filePath(path).toPath()
+    override fun pathOf(path: String): Path = plainFilePath(path).toPath()
 
     override fun getFileSize(path: String): Long = inSecurityScope(path) { super.getFileSize(path) }
 
@@ -137,11 +133,7 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
     // directly: the fetch returns nothing once the asset is deleted or the grant is revoked.
     @OptIn(ExperimentalForeignApi::class)
     override suspend fun sourceExists(path: String): Boolean {
-        if (isPhotoLibraryPath(path)) {
-            val assetId = if (path.startsWith("ph://")) path.removePrefix("ph://") else path
-            val fetchResult = PHAsset.fetchAssetsWithLocalIdentifiers(listOf(assetId), options = null)
-            return fetchResult.count.toInt() > 0
-        }
+        if (isPhotoLibraryPath(path)) return phAssetOrNull(path) != null
         return inSecurityScope(path) { super.sourceExists(path) }
     }
 
@@ -219,14 +211,9 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
         }
     }
 
-    /** The [PHAsset] for a Photos-library path (`ph://<id>` or a raw `<uuid>/L0/nnn` identifier), else null. */
     @OptIn(ExperimentalForeignApi::class)
     private fun phAssetOrNull(path: String): PHAsset? {
-        val assetId = when {
-            path.startsWith("ph://") -> path.removePrefix("ph://")
-            path.contains("/L0/") -> path
-            else -> return null
-        }
+        val assetId = photoLibraryAssetId(path) ?: return null
         val fetchResult = PHAsset.fetchAssetsWithLocalIdentifiers(listOf(assetId), options = null)
         if (fetchResult.count.toInt() == 0) return null
         return fetchResult.objectAtIndex(0u) as PHAsset
@@ -266,15 +253,10 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
 
     @OptIn(ExperimentalForeignApi::class)
     private suspend fun readPhotoLibraryAsset(phUri: String): ByteArray = suspendCancellableCoroutine { continuation ->
-            val assetId = phUri.removePrefix("ph://")
-            val fetchResult = PHAsset.fetchAssetsWithLocalIdentifiers(listOf(assetId), options = null)
-
-            if (fetchResult.count.toInt() == 0) {
+            val asset = phAssetOrNull(phUri) ?: run {
                 continuation.resumeWithException(IllegalArgumentException("Asset not found: $phUri"))
                 return@suspendCancellableCoroutine
             }
-
-            val asset = fetchResult.objectAtIndex(0u) as PHAsset
             val options = PHImageRequestOptions().apply {
                 setSynchronous(false)
                 setDeliveryMode(PHImageRequestOptionsDeliveryModeHighQualityFormat)

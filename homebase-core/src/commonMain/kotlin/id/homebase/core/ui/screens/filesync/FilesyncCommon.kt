@@ -7,6 +7,12 @@ import id.homebase.resources.filesync_expiry_failed
 import id.homebase.resources.filesync_group_failed
 import id.homebase.resources.filesync_permission_still_missing
 import id.homebase.resources.filesync_error_with_reason
+import id.homebase.resources.filesync_error_unreachable
+import id.homebase.resources.details
+import id.homebase.api.client.ServerAnswer
+import id.homebase.core.clipboard.rememberCopyToClipboard
+import id.homebase.core.widget.ServerAnswerDialog
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import id.homebase.api.common.OdinId
@@ -159,6 +165,7 @@ import id.homebase.resources.time_yesterday
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -220,10 +227,27 @@ internal fun FilesyncEventsEffect(
 ) {
     val fileSystemHandler = getUriHandler()
     val scope = rememberCoroutineScope()
-    fun show(message: StringResource, reason: String? = null) {
-        scope.launch {
-            val text = getString(message)
-            snackbarHostState.showSnackbar(reason?.let { getString(MR.string.filesync_error_with_reason, text, it) } ?: text)
+    fun show(message: StringResource) {
+        scope.launch { snackbarHostState.showSnackbar(getString(message)) }
+    }
+    var answerShown by remember { mutableStateOf<ServerAnswer?>(null) }
+    // Outside the dialog: closing it on Copy must not cancel the copy's confirmation.
+    val copy = rememberCopyToClipboard(snackbarHostState)
+    answerShown?.let { ServerAnswerDialog(it, onCopy = copy, onDismiss = { answerShown = null }) }
+    // The newest failure replaces the last, shown or waiting; other snackbars (an Undo) are left alone.
+    val lastError = remember { arrayOfNulls<Job>(1) }
+    fun showError(event: FilesyncUiEvent.Error) {
+        lastError[0]?.cancel()
+        lastError[0] = scope.launch {
+            val text = getString(event.error.message())
+            val told = when {
+                event.reason != null -> getString(MR.string.filesync_error_with_reason, text, event.reason)
+                event.unreachable -> getString(MR.string.filesync_error_unreachable, text)
+                else -> text
+            }
+            val details = event.answer?.let { getString(MR.string.details) }
+            val result = snackbarHostState.showSnackbar(told, details, duration = if (details != null) SnackbarDuration.Long else SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) answerShown = event.answer
         }
     }
     fun showAbout(message: StringResource, people: List<OdinId>) {
@@ -254,7 +278,7 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.SendToChat -> onSendToChat(event.path, event.name)
                 is FilesyncUiEvent.OpenSignIn -> onOpenSignIn(event.url)
                 is FilesyncUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
-                is FilesyncUiEvent.Error -> show(event.error.message(), event.reason)
+                is FilesyncUiEvent.Error -> showError(event)
                 is FilesyncUiEvent.Notice -> show(
                     when (event.notice) {
                         FilesyncNotice.Restored -> MR.string.filesync_restored

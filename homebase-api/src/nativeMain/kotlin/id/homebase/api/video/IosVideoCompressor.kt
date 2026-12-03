@@ -1,7 +1,7 @@
 package id.homebase.api.video
 
-import id.homebase.api.file.filePath
-import id.homebase.api.file.fileUrl
+import id.homebase.api.file.plainFilePath
+import id.homebase.api.file.nsFileUrl
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.AppCacheDirs
@@ -118,7 +118,7 @@ internal object IosVideoCompressor : VideoCompressor {
         keepMetadata: Boolean,
         sourceVideoBitrateBps: Int?,
     ): String {
-        val input = filePath(inputPath)
+        val input = plainFilePath(inputPath)
         val output = withContext(Dispatchers.IO) {
             if (!NSFileManager.defaultManager.fileExistsAtPath(input)) throw VideoCompressionFailedException(inputPath, "input file not found")
             "${fileOps.scratchDir(AppCacheDirs.MEDIA_WORK)}/compressed_${Uuid.random()}.mp4"
@@ -151,12 +151,12 @@ internal object IosVideoCompressor : VideoCompressor {
         private val keepMetadata: Boolean,
         private val sourceVideoBitrateBps: Int?,
     ) {
-        private val asset = AVURLAsset.URLAssetWithURL(fileUrl(input), null)
+        private val asset = AVURLAsset.URLAssetWithURL(nsFileUrl(input), null)
 
         suspend fun run(onProgress: VideoProgressListener?) = withContext(Dispatchers.IO) {
             val video = asset.firstVideoTrack() ?: fail("no video track")
             val reader = errorOut { AVAssetReader(asset, it) } ?: fail("can't read")
-            val writer = errorOut { AVAssetWriter(fileUrl(output), AVFileTypeMPEG4, it) } ?: fail("can't write")
+            val writer = errorOut { AVAssetWriter(nsFileUrl(output), AVFileTypeMPEG4, it) } ?: fail("can't write")
             writer.shouldOptimizeForNetworkUse = false
             val start = CMTimeMake(trim?.first ?: 0L, 1000)
             trim?.let { (from, to) -> reader.timeRange = CMTimeRangeMake(start, CMTimeMake(to - from, 1000)) }

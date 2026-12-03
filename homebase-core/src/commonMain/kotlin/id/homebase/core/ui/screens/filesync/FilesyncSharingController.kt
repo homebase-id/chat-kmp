@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.filesync
 
-import id.homebase.api.client.serverReason
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
@@ -132,12 +131,12 @@ internal class FilesyncSharingController(
                 finishTurningOn()
                 return@launch
             }
-            val url = guarded {
+            val url = guarded(onFailure = { failed(FilesyncError.SharingFailed, it) }) {
                 setup.signInUrl { ok ->
                     awaitingSignIn = false
                     if (ok) finishTurningOn() else failed(FilesyncError.SharingFailed)
                 }
-            } ?: return@launch failed(FilesyncError.SharingFailed)
+            } ?: return@launch
             awaitingSignIn = true
             send(FilesyncUiEvent.OpenSignIn(url))
         }
@@ -483,7 +482,7 @@ internal class FilesyncSharingController(
             throw e
         } catch (e: Exception) {
             Logger.e(e, TAG) { "checking Filesync's permissions failed" }
-            return failed(FilesyncError.SharingFailed, e.serverReason())
+            return failed(FilesyncError.SharingFailed, e)
         }
         if (permissionsUrl != null) {
             // The owner answered, yet the grant is still missing: trying again opens the same page.
@@ -527,10 +526,10 @@ internal class FilesyncSharingController(
         }
     }
 
-    private suspend fun failed(error: FilesyncError, reason: String? = null) {
+    private suspend fun failed(error: FilesyncError, cause: Throwable? = null) {
         awaitingOwner = false
         update { it.copy(turningOn = false) }
-        send(FilesyncUiEvent.Error(error, reason))
+        send(cause?.let(error::dueTo) ?: FilesyncUiEvent.Error(error))
     }
 
     // Null when [block] failed: logged as [what], and the user hears [error], or who isn't ready.
@@ -545,14 +544,14 @@ internal class FilesyncSharingController(
             send(
                 when (e) {
                     is FilesyncSharingException.RecipientNotAdded -> FilesyncUiEvent.NotAdded(e.recipients)
-                    else -> FilesyncUiEvent.Error(error, e.serverReason())
+                    else -> error.dueTo(e)
                 }
             )
             null
         }
 
-    // Null when [block] failed, which is logged.
-    private suspend fun <T> guarded(block: suspend () -> T): T? =
+    // Null when [block] failed, which is logged and handed to [onFailure].
+    private suspend fun <T> guarded(onFailure: suspend (Exception) -> Unit = {}, block: suspend () -> T): T? =
         try {
             block()
         } catch (e: CancellationException) {
@@ -560,6 +559,7 @@ internal class FilesyncSharingController(
         } catch (e: Exception) {
             Logger.e(e, TAG) { "sharing step failed" }
             forgetIfRevoked(e)
+            onFailure(e)
             null
         }
 

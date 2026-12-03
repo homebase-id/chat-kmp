@@ -1,12 +1,12 @@
 package id.homebase.core.notifications
 
+import id.homebase.api.file.nsFileUrl
 import co.touchlab.kermit.Logger
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import platform.Foundation.NSData
 import platform.Foundation.NSTemporaryDirectory
-import platform.Foundation.NSURL
 import platform.Foundation.NSUUID
 import platform.Foundation.create
 import platform.Foundation.writeToFile
@@ -169,7 +169,7 @@ actual class RichNotificationDisplayer actual constructor() {
                 }
                 nsData.writeToFile(filePath, atomically = true)
 
-                val fileUrl = NSURL.fileURLWithPath(filePath)
+                val fileUrl = nsFileUrl(filePath)
                 val attachment = UNNotificationAttachment.attachmentWithIdentifier(
                     identifier = "message_image",
                     URL = fileUrl,

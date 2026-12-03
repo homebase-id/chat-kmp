@@ -2,7 +2,7 @@
 
 package id.homebase.api.video
 
-import id.homebase.api.file.fileUrl
+import id.homebase.api.file.nsFileUrl
 import id.homebase.api.foundation.toByteArray
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -51,7 +51,7 @@ internal inline fun withAnamorphicVideo(block: (path: String) -> Unit) {
 
 internal fun writeAnamorphicVideo(path: String, storedWidth: Int, storedHeight: Int, parHorizontal: Int, parVertical: Int) = memScoped {
     val error = alloc<ObjCObjectVar<NSError?>>()
-    val writer = checkNotNull(AVAssetWriter(fileUrl(path), AVFileTypeMPEG4, error.ptr)) { "writer: ${error.value}" }
+    val writer = checkNotNull(AVAssetWriter(nsFileUrl(path), AVFileTypeMPEG4, error.ptr)) { "writer: ${error.value}" }
     val input = AVAssetWriterInput(
         AVMediaTypeVideo,
         mapOf<Any?, Any?>(
