@@ -87,8 +87,7 @@ fun BackupSettingsSection(
 
     val rowColor = MaterialTheme.colorScheme.surfaceContainer
     val onPermissionChanged = { onAction(BackupSettingsUiAction.PermissionChanged) }
-    val requestPhotoLocations = rememberPhotoLocationAccess(onPermissionChanged)
-    val currentRequestPhotoLocations by rememberUpdatedState(requestPhotoLocations)
+    val currentRequestPhotoLocations by rememberUpdatedState(rememberPhotoLocationAccess(onPermissionChanged))
     LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
     val locationsIncluded = stringResource(MR.string.photobase_location_included)
     LaunchedEffect(viewModel, snackbar) { viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(locationsIncluded) } }
