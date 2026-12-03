@@ -1,6 +1,9 @@
 package id.homebase.api.client.drives.files
 
+import id.homebase.api.client.ClientException
 import id.homebase.api.client.NetworkException
+import id.homebase.api.client.ServerAnswer
+import id.homebase.api.client.serverAnswer
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
@@ -19,8 +22,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.uuid.Uuid
 
-// A download's failure says whose it was: the connection's is a NetworkException, as every other request's; the
-// consumer's own, a local write's included, comes through as it was thrown.
 class StreamedDownloadFailureTest {
 
     private suspend fun provider(engine: MockEngine): DriveFileHttpProvider {
@@ -57,5 +58,13 @@ class StreamedDownloadFailureTest {
         }.channel
         val provider = provider(MockEngine { respond(cut, HttpStatusCode.OK) })
         assertFailsWith<NetworkException> { provider.download { body -> body.bytes.collect() } }
+    }
+
+    @Test
+    fun aRefusedDownloadKeepsTheServersAnswer() = runTest {
+        val problem = """{"title":"Bad key","errorCode":"invalidPayloadKey","correlationId":"c-1"}"""
+        val provider = provider(MockEngine { respond(problem, HttpStatusCode.BadRequest) })
+        val answer = assertFailsWith<ClientException> { provider.download { } }.serverAnswer()
+        assertEquals(ServerAnswer(400, "invalidPayloadKey", "c-1"), answer)
     }
 }

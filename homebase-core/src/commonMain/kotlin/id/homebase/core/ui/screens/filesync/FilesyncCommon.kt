@@ -234,8 +234,7 @@ internal fun FilesyncEventsEffect(
     // Outside the dialog: closing it on Copy must not cancel the copy's confirmation.
     val copy = rememberCopyToClipboard(snackbarHostState)
     answerShown?.let { ServerAnswerDialog(it, onCopy = copy, onDismiss = { answerShown = null }) }
-    // The newest failure replaces the last one, shown or still waiting, so a burst of failed uploads doesn't queue one
-    // each; cancelling it leaves every other snackbar (an Undo, a notice) alone.
+    // The newest failure replaces the last, shown or waiting; other snackbars (an Undo) are left alone.
     var lastError by remember { mutableStateOf<Job?>(null) }
     fun showError(event: FilesyncUiEvent.Error) {
         lastError?.cancel()

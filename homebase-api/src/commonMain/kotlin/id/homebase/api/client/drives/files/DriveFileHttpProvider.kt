@@ -33,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
 import io.ktor.utils.io.availableForRead
@@ -45,6 +47,7 @@ import kotlinx.io.IOException
 
 // The web engine has no socket timeout, and a download has no request timeout: only these end a stalled download.
 private val DOWNLOAD_STALL = 5.minutes
+private const val MAX_ERROR_BODY = 16_384L
 
 // Timed on Dispatchers.Default so it counts real time, not the caller's (a test's virtual time skips ahead).
 private fun ByteReadChannel.asFlow(chunkSize: Int = 64 * 1024, stallMillis: Long = DOWNLOAD_STALL.inWholeMilliseconds): Flow<ByteArray> = flow {
@@ -59,15 +62,19 @@ private fun ByteReadChannel.asFlow(chunkSize: Int = 64 * 1024, stallMillis: Long
             readAvailable(buffer)
         } catch (e: IOException) {
             throw NetworkException(e)
+        } catch (e: CancellationException) {
+            throw e.unlessTheEngines()
         }
         if (read > 0) emit(buffer.copyOf(read))
     }
-    // A body cut off by an error also ends closed for read: without this it would pass for the whole file.
-    // A read cancelled with its caller closes the channel too: that ends as a cancellation, not a lost connection.
-    closedCause?.let {
-        currentCoroutineContext().ensureActive()
-        throw if (it is CancellationException) it else NetworkException(it)
-    }
+    // A body cut off by an error also ends closed for read, and would pass for the whole file.
+    closedCause?.let { throw it.unlessTheEngines() }
+}
+
+// Only the caller's own cancellation ends as one; the engine cancelling the body lost the connection.
+private suspend fun Throwable.unlessTheEngines(): Throwable {
+    currentCoroutineContext().ensureActive()
+    return NetworkException(this)
 }
 
 @OptIn(ExperimentalEncodingApi::class)
@@ -142,7 +149,8 @@ public class DriveFileHttpProvider(
                             ByteApiResponse(
                                 status = response.status.value,
                                 headers = response.headers,
-                                bytes = ByteArray(0),
+                                // The ProblemDetails, for the reason and the Details action.
+                                bytes = response.bodyAsChannel().readRemaining(MAX_ERROR_BODY).readByteArray(),
                                 contentType = "application/octet-stream"
                             )
                         )
