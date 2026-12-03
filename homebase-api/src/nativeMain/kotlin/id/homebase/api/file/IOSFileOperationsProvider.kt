@@ -42,12 +42,7 @@ import platform.posix.memcpy
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** The file [path] names: itself, or a `file://` URL's path, percent-decoded when the URL is encoded and taken as written when it isn't. */
-fun filePath(path: String): String =
-    if (path.startsWith("file://")) NSURL.URLWithString(path)?.path ?: path.removePrefix("file://") else path
-
-/** [filePath] as a file URL, for the APIs that take one. */
-fun fileUrl(path: String): NSURL = NSURL.fileURLWithPath(filePath(path))
+fun nsFileUrl(path: String): NSURL = NSURL.fileURLWithPath(plainFilePath(path))
 
 private inline fun <T> inSecurityScope(path: String, read: () -> T): T {
     val closeScope = accessSecurityScope(path)
@@ -61,14 +56,14 @@ private inline fun <T> inSecurityScope(path: String, read: () -> T): T {
 /** Opens [path]'s security scope, so a Files-app pick outside the sandbox stays readable; call the result to close it. */
 @OptIn(ExperimentalForeignApi::class)
 internal fun accessSecurityScope(path: String): () -> Unit {
-    val url = fileUrl(path)
+    val url = nsFileUrl(path)
     val accessed = url.startAccessingSecurityScopedResource()
     return { if (accessed) url.stopAccessingSecurityScopedResource() }
 }
 
 class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, "") {
 
-    override fun pathOf(path: String): Path = filePath(path).toPath()
+    override fun pathOf(path: String): Path = plainFilePath(path).toPath()
 
     override fun getFileSize(path: String): Long = inSecurityScope(path) { super.getFileSize(path) }
 

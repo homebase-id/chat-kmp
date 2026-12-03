@@ -1,5 +1,6 @@
 package id.homebase.core.audio
 
+import id.homebase.api.file.nsFileUrl
 import co.touchlab.kermit.Logger
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
@@ -18,7 +19,6 @@ import platform.AVFAudio.AVAudioPlayer
 import platform.AVFAudio.AVAudioPlayerDelegateProtocol
 import platform.Foundation.NSError
 import platform.Foundation.NSFileManager
-import platform.Foundation.NSURL
 import platform.darwin.NSObject
 
 class IOSAudioPlayer : AudioPlayer {
@@ -40,7 +40,7 @@ class IOSAudioPlayer : AudioPlayer {
         // Create and start player — AVAudioPlayer's ObjC init returns nil for
         // unplayable files, and K/N's interop bridge throws NPE for nil failable
         // inits, so we must catch at the call site.
-        val url = NSURL.fileURLWithPath(filePath)
+        val url = nsFileUrl(filePath)
         val newPlayer: AVAudioPlayer? = memScoped {
             val error = alloc<ObjCObjectVar<NSError?>>()
             try {

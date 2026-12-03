@@ -1,5 +1,6 @@
 package id.homebase.core.util
 
+import id.homebase.api.file.nsFileUrl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import id.homebase.api.file.IOSFileOperationsProvider
@@ -44,7 +45,7 @@ actual fun getUriHandler(): FileSystemHandler {
         @OptIn(ExperimentalForeignApi::class)
         override fun openFile(file: Path, showChooser: Boolean, onError: (Throwable) -> Unit) {
             try {
-                val fileUrl = NSURL.fileURLWithPath(file.toString())
+                val fileUrl = nsFileUrl(file.toString())
                 val interactionController = UIDocumentInteractionController.interactionControllerWithURL(fileUrl)
                 // UIKit holds the controller weakly: released mid-menu, the menu goes with it. The next open replaces it.
                 shownInteractionController = interactionController
@@ -81,7 +82,7 @@ actual fun getUriHandler(): FileSystemHandler {
                     onError(Exception("Share file not found at $filePath"))
                     return
                 }
-                val fileUrl = NSURL.fileURLWithPath(filePath)
+                val fileUrl = nsFileUrl(filePath)
                 // The caption rides as a second activity item; each share target
                 // decides whether to use it. Photos/Messages combine file + text
                 // cleanly; others may ignore the string.

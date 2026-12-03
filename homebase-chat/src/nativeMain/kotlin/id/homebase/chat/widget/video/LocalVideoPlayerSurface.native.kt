@@ -30,7 +30,7 @@ import platform.AVKit.AVPlayerViewController
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMake
 import platform.Foundation.NSNotificationCenter
-import id.homebase.api.file.fileUrl
+import id.homebase.api.file.nsFileUrl
 import id.homebase.core.audio.AudioSession
 import id.homebase.core.util.KeepScreenOn
 
@@ -43,7 +43,7 @@ actual fun LocalVideoPlayerSurface(
 ) {
     val player = remember(filePath) {
         AudioSession.ensurePlaybackCapable()
-        AVPlayer(uRL = fileUrl(filePath))
+        AVPlayer(uRL = nsFileUrl(filePath))
     }
     BindAvPlayback(player, playback)
 
@@ -105,7 +105,7 @@ actual fun TrimmableVideoPlayerSurface(
 
     val player = remember(filePath) {
         AudioSession.ensurePlaybackCapable()
-        val asset = AVURLAsset.URLAssetWithURL(fileUrl(filePath), null)
+        val asset = AVURLAsset.URLAssetWithURL(nsFileUrl(filePath), null)
         val item = AVPlayerItem(asset)
         AVPlayer(playerItem = item)
     }

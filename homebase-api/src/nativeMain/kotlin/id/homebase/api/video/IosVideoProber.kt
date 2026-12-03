@@ -1,7 +1,7 @@
 package id.homebase.api.video
 
-import id.homebase.api.file.filePath
-import id.homebase.api.file.fileUrl
+import id.homebase.api.file.plainFilePath
+import id.homebase.api.file.nsFileUrl
 import co.touchlab.kermit.Logger
 import kotlin.math.roundToLong
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -38,7 +38,7 @@ internal object IosVideoProber : VideoProber {
     private const val TAG = "IosVideoProber"
 
     override suspend fun getDurationMs(inputPath: String): Long = withContext(Dispatchers.IO) {
-        val seconds = CMTimeGetSeconds(AVURLAsset.URLAssetWithURL(fileUrl(inputPath), null).duration)
+        val seconds = CMTimeGetSeconds(AVURLAsset.URLAssetWithURL(nsFileUrl(inputPath), null).duration)
         if (seconds.isNaN() || seconds <= 0) 0L else (seconds * 1000.0).roundToLong()
     }
 
@@ -46,8 +46,8 @@ internal object IosVideoProber : VideoProber {
 
     // Bit depth stays null when the track doesn't say: that is "unknown", not 8-bit.
     override suspend fun probeVideo(inputPath: String): VideoTrackInfo? = withContext(Dispatchers.IO) {
-        if (!NSFileManager.defaultManager.fileExistsAtPath(filePath(inputPath))) return@withContext null
-        val track = AVURLAsset.URLAssetWithURL(fileUrl(inputPath), null)
+        if (!NSFileManager.defaultManager.fileExistsAtPath(plainFilePath(inputPath))) return@withContext null
+        val track = AVURLAsset.URLAssetWithURL(nsFileUrl(inputPath), null)
             .tracksWithMediaType(AVMediaTypeVideo).firstOrNull() as? AVAssetTrack ?: return@withContext null
         val (width, height) = track.naturalSize.useContents { width.toInt() to height.toInt() }
         if (width <= 0 || height <= 0) return@withContext null

@@ -1,7 +1,7 @@
 package id.homebase.api.video
 
-import id.homebase.api.file.filePath
-import id.homebase.api.file.fileUrl
+import id.homebase.api.file.plainFilePath
+import id.homebase.api.file.nsFileUrl
 import co.touchlab.kermit.Logger
 import id.homebase.api.foundation.toByteArray
 import kotlinx.cinterop.CValue
@@ -33,7 +33,7 @@ import kotlin.math.roundToLong
 internal class AvFoundationVideoDecoder : VideoDecoder {
 
     override suspend fun extractPosterFrame(videoPath: String, fullSize: Boolean): ByteArray? {
-        if (!NSFileManager.defaultManager.fileExistsAtPath(filePath(videoPath))) return null
+        if (!NSFileManager.defaultManager.fileExistsAtPath(plainFilePath(videoPath))) return null
 
         val (generator, shown) = withContext(Dispatchers.IO) { sdrGenerator(videoPath) } ?: return null
         val maxPx = if (fullSize) fullPosterLongEdge(generator.asset) else POSTER_MAX_PX
@@ -67,7 +67,7 @@ internal class AvFoundationVideoDecoder : VideoDecoder {
         skipMask: BooleanArray?,
     ): Flow<IndexedFrame> = channelFlow {
         if (frameCount <= 0 || durationMs <= 0L) return@channelFlow
-        if (!NSFileManager.defaultManager.fileExistsAtPath(filePath(videoPath))) return@channelFlow
+        if (!NSFileManager.defaultManager.fileExistsAtPath(plainFilePath(videoPath))) return@channelFlow
 
         val (generator, shown) = withContext(Dispatchers.IO) { sdrGenerator(videoPath) } ?: return@channelFlow
         generator.setMaximumSize(CGSizeMake(0.0, targetHeightPx.toDouble()))
@@ -116,7 +116,7 @@ internal class AvFoundationVideoDecoder : VideoDecoder {
 // Blocks while AVFoundation loads the track, so call it off the main thread.
 @OptIn(ExperimentalForeignApi::class)
 internal fun sdrGenerator(videoPath: String): Pair<AVAssetImageGenerator, List<LongRange>>? {
-    val asset = AVURLAsset.URLAssetWithURL(fileUrl(videoPath), null)
+    val asset = AVURLAsset.URLAssetWithURL(nsFileUrl(videoPath), null)
     val track = asset.firstVideoTrack() ?: return null
     val (width, height) = track.uprightSize()
     if (width <= 0 || height <= 0) return null

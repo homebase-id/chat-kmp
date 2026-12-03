@@ -2,6 +2,7 @@
 
 package id.homebase.core.pdf
 
+import id.homebase.api.file.nsFileUrl
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.useContents
@@ -29,13 +30,12 @@ import platform.CoreGraphics.CGPDFDocumentRelease
 import platform.CoreGraphics.CGPDFPageGetBoxRect
 import platform.CoreGraphics.kCGPDFMediaBox
 import platform.Foundation.NSData
-import platform.Foundation.NSURL
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 
 actual suspend fun generatePdfThumbnailFromFile(filePath: String, maxWidth: Int): PdfThumbnailResult? {
     return try {
-        val nsUrl = NSURL.fileURLWithPath(filePath)
+        val nsUrl = nsFileUrl(filePath)
         val accessed = nsUrl.startAccessingSecurityScopedResource()
         try {
             val cfUrl = platform.Foundation.CFBridgingRetain(nsUrl)

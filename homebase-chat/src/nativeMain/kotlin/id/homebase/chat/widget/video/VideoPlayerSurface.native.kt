@@ -2,6 +2,7 @@
 
 package id.homebase.chat.widget.video
 
+import id.homebase.api.file.nsFileUrl
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -343,7 +344,7 @@ actual fun VideoPlayerSurface(
                         // resolver (#845) — no whole-payload RAM buffer, no second
                         // temp-file write. Deleted on dispose (see tempFilePath).
                         tempFilePath = content.filePath
-                        val mp4Url = NSURL.fileURLWithPath(content.filePath)
+                        val mp4Url = nsFileUrl(content.filePath)
                         onProgress(0.8f)
                         val player = if (useInlineOptimizations) {
                             val item = AVPlayerItem(uRL = mp4Url)
