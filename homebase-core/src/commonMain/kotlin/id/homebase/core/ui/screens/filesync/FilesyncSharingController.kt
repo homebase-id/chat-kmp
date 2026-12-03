@@ -131,18 +131,12 @@ internal class FilesyncSharingController(
                 finishTurningOn()
                 return@launch
             }
-            val url = try {
+            val url = guarded(onFailure = { failed(FilesyncError.SharingFailed, it) }) {
                 setup.signInUrl { ok ->
                     awaitingSignIn = false
                     if (ok) finishTurningOn() else failed(FilesyncError.SharingFailed)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.e(e, TAG) { "sharing step failed" }
-                forgetIfRevoked(e)
-                return@launch failed(FilesyncError.SharingFailed, e)
-            }
+            } ?: return@launch
             awaitingSignIn = true
             send(FilesyncUiEvent.OpenSignIn(url))
         }
@@ -556,8 +550,8 @@ internal class FilesyncSharingController(
             null
         }
 
-    // Null when [block] failed, which is logged.
-    private suspend fun <T> guarded(block: suspend () -> T): T? =
+    // Null when [block] failed, which is logged and handed to [onFailure].
+    private suspend fun <T> guarded(onFailure: suspend (Exception) -> Unit = {}, block: suspend () -> T): T? =
         try {
             block()
         } catch (e: CancellationException) {
@@ -565,6 +559,7 @@ internal class FilesyncSharingController(
         } catch (e: Exception) {
             Logger.e(e, TAG) { "sharing step failed" }
             forgetIfRevoked(e)
+            onFailure(e)
             null
         }
 

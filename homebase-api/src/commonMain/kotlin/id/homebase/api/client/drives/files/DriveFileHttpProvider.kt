@@ -24,7 +24,10 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.uuid.Uuid
 import kotlin.time.Duration.Companion.minutes
+import id.homebase.api.client.NetworkException
+import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.client.withIdleTimeout
+import kotlin.coroutines.cancellation.CancellationException
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -46,10 +49,15 @@ private fun ByteReadChannel.asFlow(chunkSize: Int = 64 * 1024, stallMillis: Long
     val buffer = ByteArray(chunkSize)
 
     while (!isClosedForRead) {
-        if (availableForRead == 0 && withContext(Dispatchers.Default) { withTimeoutOrNull(stallMillis) { awaitContent() } } == null) {
-            throw IOException("no data for $stallMillis ms")
+        // Only the reads are the network's: what the collector throws from emit is its own, a local write's included.
+        val read = try {
+            if (availableForRead == 0 && withContext(Dispatchers.Default) { withTimeoutOrNull(stallMillis) { awaitContent() } } == null) {
+                throw IOException("no data for $stallMillis ms")
+            }
+            readAvailable(buffer)
+        } catch (e: IOException) {
+            throw NetworkException(e)
         }
-        val read = readAvailable(buffer)
         if (read > 0) emit(buffer.copyOf(read))
     }
 }
@@ -105,50 +113,59 @@ public class DriveFileHttpProvider(
         val url = apiUrl(creds.domain, path)
 
         // Streamed, not buffered: get() would read the whole body into memory, and a large file outlasts any request timeout.
-        val noResponse = { IOException("no response for $DOWNLOAD_STALL") }
+        val noResponse = { NetworkException(IOException("no response for $DOWNLOAD_STALL")) }
+        var answered = false
         return withIdleTimeout(DOWNLOAD_STALL, noResponse) { progress ->
             progress(false)
-            httpClient.prepareGet(url) {
-                bearerAuth(creds.accessToken)
-                timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
-            }.execute { response ->
-                progress(true)
-                if (response.status.value == 404) {
-                    Logger.w(tag = TAG) { "streamDecrypted 404 url=$url" }
-                    return@execute false
-                }
-
-                if (response.status.value !in 200..299) {
-                    throwForFailure(
-                        ByteApiResponse(
-                            status = response.status.value,
-                            headers = response.headers,
-                            bytes = ByteArray(0),
-                            contentType = "application/octet-stream"
-                        )
-                    )
-                }
-
-                val totalBytes = response.contentLength()
-                var readSoFar = 0L
-                val body =
-                    response.bodyAsChannel().asFlow().let { upstream ->
-                        if (onProgress == null || totalBytes == null || totalBytes <= 0L) upstream
-                        else flow {
-                            upstream.collect { chunk ->
-                                readSoFar += chunk.size
-                                onProgress((readSoFar.toFloat() / totalBytes.toFloat()).coerceAtMost(1f))
-                                emit(chunk)
-                            }
-                        }
+            try {
+                httpClient.prepareGet(url) {
+                    bearerAuth(creds.accessToken)
+                    timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
+                }.execute { response ->
+                    answered = true
+                    progress(true)
+                    if (response.status.value == 404) {
+                        Logger.w(tag = TAG) { "streamDecrypted 404 url=$url" }
+                        return@execute false
                     }
 
-                // A public post's payload is plaintext with an empty keyHeader, and the server says so.
-                val plaintext = response.headers["payloadencrypted"]?.equals("false", ignoreCase = true) == true
-                consume(StreamedBody(payloadContentType(response.headers), totalBytes, !plaintext, body))
-                onProgress?.invoke(1f)
+                    if (response.status.value !in 200..299) {
+                        throwForFailure(
+                            ByteApiResponse(
+                                status = response.status.value,
+                                headers = response.headers,
+                                bytes = ByteArray(0),
+                                contentType = "application/octet-stream"
+                            )
+                        )
+                    }
 
-                true
+                    val totalBytes = response.contentLength()
+                    var readSoFar = 0L
+                    val body =
+                        response.bodyAsChannel().asFlow().let { upstream ->
+                            if (onProgress == null || totalBytes == null || totalBytes <= 0L) upstream
+                            else flow {
+                                upstream.collect { chunk ->
+                                    readSoFar += chunk.size
+                                    onProgress((readSoFar.toFloat() / totalBytes.toFloat()).coerceAtMost(1f))
+                                    emit(chunk)
+                                }
+                            }
+                        }
+
+                    // A public post's payload is plaintext with an empty keyHeader, and the server says so.
+                    val plaintext = response.headers["payloadencrypted"]?.equals("false", ignoreCase = true) == true
+                    consume(StreamedBody(payloadContentType(response.headers), totalBytes, !plaintext, body))
+                    onProgress?.invoke(1f)
+
+                    true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Before an answer, a failure is the connection's, as request() maps it; after, the body's reads are.
+                throw if (!answered && e.isTransientNetworkFailure()) NetworkException(e) else e
             }
         }
     }

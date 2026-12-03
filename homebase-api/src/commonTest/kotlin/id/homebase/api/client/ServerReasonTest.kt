@@ -48,10 +48,10 @@ class ServerReasonTest {
     }
 
     @Test
-    fun onlyATransportFailureReachedNoServer() {
-        assertTrue(IllegalStateException("step", NetworkException(RuntimeException("timeout"))).reachedNoServer())
-        assertFalse(kotlinx.io.IOException("No space left on device").reachedNoServer())
-        assertFalse(ForbiddenException(null).reachedNoServer())
+    fun onlyATransportFailureIsALostConnection() {
+        assertTrue(IllegalStateException("step", NetworkException(RuntimeException("timeout"))).lostConnection())
+        assertFalse(kotlinx.io.IOException("No space left on device").lostConnection())
+        assertFalse(ForbiddenException(null).lostConnection())
     }
 
     @Test
