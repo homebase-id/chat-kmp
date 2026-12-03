@@ -1,8 +1,11 @@
 package id.homebase.api.client
 
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ServerReasonTest {
     private fun problem(title: String?) = ProblemDetails(title = title)
@@ -35,5 +38,25 @@ class ServerReasonTest {
     fun noWordsNoReason() {
         assertNull(refused("  ").serverReason())
         assertNull(RuntimeException("connection reset").serverReason())
+    }
+
+    @Test
+    fun theServersAnswerCarriesItsStatusCodeAndCorrelationId() {
+        val forbidden = ForbiddenException(ProblemDetails(rawErrorCode = JsonPrimitive("driveNotGranted"), rawCorrelationId = "c-42"))
+        assertEquals(ServerAnswer(403, "driveNotGranted", "c-42"), IllegalStateException("share step", forbidden).serverAnswer())
+        assertEquals(ServerAnswer(500, null, "c-7"), ServerException(500, "c-7", null).serverAnswer())
+    }
+
+    @Test
+    fun onlyATransportFailureIsALostConnection() {
+        assertTrue(IllegalStateException("step", NetworkException(RuntimeException("timeout"))).lostConnection())
+        assertFalse(kotlinx.io.IOException("No space left on device").lostConnection())
+        assertFalse(ForbiddenException(null).lostConnection())
+    }
+
+    @Test
+    fun noAnswerWithoutAServer() {
+        assertNull(RuntimeException("connection reset").serverAnswer())
+        assertNull(refused("Upload validation failed: thumbnail too big").serverAnswer())
     }
 }

@@ -63,3 +63,14 @@ fun Throwable.serverReason(): String? = causes().firstNotNullOfOrNull { e ->
     (e as? ClientException)?.takeIf { it.errorCode !in FailureKind.remoteServerDown }?.problem?.title
         ?.takeIf { it.isNotBlank() && !it.startsWith(VALIDATION_MESSAGE_PREFIX) }
 }
+
+data class ServerAnswer(val status: Int, val errorCode: String?, val correlationId: String?)
+
+/** Whether [this] failed on the connection, at any point of the exchange, not on the device. */
+fun Throwable.lostConnection(): Boolean = causes().any { it is NetworkException || it is UploadStalledException }
+
+/** Null when no HTTP answer came (status 0), or the app refused the upload itself before sending it. */
+fun Throwable.serverAnswer(): ServerAnswer? = causes().firstNotNullOfOrNull { e ->
+    (e as? OdinApiException)?.takeIf { it.status > 0 && it.problem?.title?.startsWith(VALIDATION_MESSAGE_PREFIX) != true }
+        ?.let { ServerAnswer(it.status, it.problem?.errorCode(), it.correlationId ?: it.problem?.correlationId()) }
+}

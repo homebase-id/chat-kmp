@@ -2,7 +2,6 @@ package id.homebase.core.ui.screens.filesync
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import id.homebase.api.client.serverReason
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.KeyHeader
@@ -477,7 +476,7 @@ internal suspend fun reportWrite(
         throw e
     } catch (e: Exception) {
         Logger.e(e, TAG) { "$done failed" }
-        send(FilesyncUiEvent.Error(failed, e.serverReason()))
+        send(failed.dueTo(e))
         return false
     }
     // Nothing lists those until a computer syncs, so saying where comes first; a retry won't plan them, so it's said now.

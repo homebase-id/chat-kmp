@@ -217,7 +217,7 @@
     <string name="login_error_tls">Kunne ikke oprette en sikker forbindelse til %1$s. En VPN, adblocker eller antivirus kan opsnappe HTTPS — prøv at slå det fra, og prøv igen. Tryk på "Vis fejldetaljer" for den præcise fejl.</string>
     <string name="login_error_details_show">Vis fejldetaljer</string>
     <string name="login_error_details_hide">Skjul fejldetaljer</string>
-    <string name="login_error_details_copy">Kopiér</string>
+    <string name="copy_details">Kopiér</string>
     <string name="login_error_generic">Login mislykkedes</string>
     <string name="login_popup_blocked">Din browser blokerede loginvinduet.</string>
     <string name="login_continue_button">Fortsæt til login</string>
@@ -3366,6 +3366,10 @@
     <string name="filesync_group_failed">Kunne ikke ændre gruppen.</string>
     <string name="filesync_permission_still_missing">Drive har stadig ikke den tilladelse, den skal bruge for at dele. Giv den på Drives side i din Homebases indstillinger.</string>
     <string name="filesync_error_with_reason">%1$s Årsag: %2$s</string>
+    <string name="filesync_error_unreachable">%1$s Kunne ikke nå din Homebase. Tjek din forbindelse og prøv igen.</string>
+    <string name="server_answer_status">Status: %1$d</string>
+    <string name="server_answer_error_code">Fejlkode: %1$s</string>
+    <string name="server_answer_correlation_id">Korrelations-ID: %1$s</string>
     <string name="filesync_not_reviewed_by">%1$s har ikke gennemgået din forbindelse endnu, så de filer, de har delt, kan ikke åbnes, før de gør det.</string>
     <string name="filesync_share_not_told">Delt, men chatbeskeden til %1$s blev ikke sendt, så de finder ikke filerne endnu.</string>
     <string name="filesync_share_note">Besked (valgfri)</string>
