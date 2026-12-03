@@ -29,6 +29,10 @@ class ContactService(
     private val contactByOdinId =
         MutableStateFlow<Map<OdinId, ContactUiModel>>(emptyMap())
 
+    private val _names = MutableStateFlow<Map<OdinId, String>>(emptyMap())
+    /** Each saved contact's and connection's name; a connection with no contact reads as its Homebase ID. */
+    val names: StateFlow<Map<OdinId, String>> = _names.asStateFlow()
+
     private var started = false
 
     fun start() {
@@ -52,6 +56,8 @@ class ContactService(
                 _savedContactIdentities.value = savedIds
                 // Publish lookups before the list so an observer of contacts never resolves against a stale map.
                 contactByOdinId.value = merged.associateBy { it.odinId }
+                // Equal maps don't re-emit, so connection-status churn leaves names' readers alone.
+                _names.value = merged.associate { it.odinId to it.name }
                 _contacts.value = merged
             }
         }

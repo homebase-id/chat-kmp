@@ -345,7 +345,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
             )
         },
         sidebarExtra = {
-            FilesyncRecipientsSidebar(uiState.sharing, scope.onAction)
+            FilesyncRecipientsSidebar(uiState.sharing, names, scope.onAction)
             if (!viewing) TagFilters(uiState, scope.onAction)
         },
         // In the browser, always there and empty until a row is selected: a pane that opened on the first
@@ -372,7 +372,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                 Breadcrumbs(crumbs, onCrumb = onCrumb, heading = true)
             }
             if (viewing) {
-                FilesyncShareView(uiState.sharing, uiState.transfer, scope.sharedUploads, scope.onAction)
+                FilesyncShareView(uiState.sharing, uiState.transfer, scope.sharedUploads, names, scope.onAction)
                 return@Column
             }
             BoxWithConstraints(

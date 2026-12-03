@@ -63,6 +63,13 @@ class ContactServiceTest {
         assertEquals(setOf(saved), service.savedContactIdentities.value)
     }
 
+    @Test
+    fun namesGiveASavedContactsNameAndAConnectionsHomebaseId() = withService { service ->
+        awaitMerged(service)
+
+        assertEquals(mapOf(saved to "Sam", unsaved to "agnes.dominion.id"), service.names.value)
+    }
+
     // Saved row enriched as Connected means the repository and the connection map have both landed.
     private suspend fun awaitMerged(service: ContactService): List<ContactUiModel> =
         withTimeout(10_000) {

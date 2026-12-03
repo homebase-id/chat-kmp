@@ -63,7 +63,7 @@ private const val NOTE_LABEL = "Message (optional)"
 @OptIn(ExperimentalTestApi::class)
 class FilesyncSharingSheetsTest {
     private val scope = CoroutineScope(SupervisorJob())
-    // Connections fail, so the cache stays what the test put there; a contact save gets the answer it needs.
+    // Connections fail, so none are listed; any other call is a contact save, which needs an ID back.
     private val http = HttpClient(MockEngine { request ->
         if (request.url.encodedPath.contains("/connections")) {
             respondError(HttpStatusCode.InternalServerError)
@@ -80,7 +80,7 @@ class FilesyncSharingSheetsTest {
     private lateinit var contacts: ContactRepository
     private lateinit var contactService: ContactService
 
-    // rememberPeople injects the ConnectionService; a person's row its avatar's resolver and image loader.
+    // rememberPeople injects the ConnectionService, rememberPeopleNames the ContactService; a person's row its avatar's resolver and image loader.
     @BeforeTest
     fun koin() {
         runBlocking {

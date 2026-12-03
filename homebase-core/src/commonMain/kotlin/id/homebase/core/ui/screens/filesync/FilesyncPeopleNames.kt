@@ -9,10 +9,9 @@ import id.homebase.api.common.OdinId
 import id.homebase.chat.services.convo.contact.ContactService
 import org.koin.compose.koinInject
 
-/** People's names from the contacts drive, through [ContactService]; anyone who isn't a contact reads as their Homebase ID. */
 @Immutable
-internal class PeopleNames(private val byId: Map<OdinId, String>) {
-    operator fun get(odinId: OdinId): String = byId[odinId]?.takeIf { it.isNotBlank() } ?: odinId.domainName
+internal data class PeopleNames(private val byId: Map<OdinId, String>) {
+    operator fun get(odinId: OdinId): String = byId[odinId] ?: odinId.domainName
 
     operator fun get(audience: FilesyncAudience): String = when (audience) {
         is FilesyncAudience.Person -> get(audience.odinId)
@@ -23,8 +22,9 @@ internal class PeopleNames(private val byId: Map<OdinId, String>) {
         query.isEmpty() || get(odinId).contains(query, ignoreCase = true) || odinId.domainName.contains(query, ignoreCase = true)
 }
 
+/** Collect once per screen and pass it down. */
 @Composable
 internal fun rememberPeopleNames(): PeopleNames {
-    val contacts by koinInject<ContactService>().contacts.collectAsStateWithLifecycle()
-    return remember(contacts) { PeopleNames(contacts.associate { it.odinId to it.name }) }
+    val byId by koinInject<ContactService>().names.collectAsStateWithLifecycle()
+    return remember(byId) { PeopleNames(byId) }
 }

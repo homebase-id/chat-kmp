@@ -18,7 +18,7 @@ class FilesyncSharedWithFailureTest {
     @Test
     fun aFailedReadSaysSoInsteadOfSpinning() = runComposeUiTest {
         setContent {
-            FilesyncSharedWithSection(node, FilesyncSharingState(on = true, sharedWith = FilesyncSharedWith(node.nodeId, failed = true)), onAction = {})
+            FilesyncSharedWithSection(node, FilesyncSharingState(on = true, sharedWith = FilesyncSharedWith(node.nodeId, failed = true)), PeopleNames(emptyMap()), onAction = {})
         }
         onNodeWithTag(FILESYNC_SHARED_WITH_FAILED_TAG).assertIsDisplayed()
         onAllNodes(spinners).assertCountEquals(0)
@@ -27,7 +27,7 @@ class FilesyncSharedWithFailureTest {
     @Test
     fun aReadStillUnderwaySpins() = runComposeUiTest {
         setContent {
-            FilesyncSharedWithSection(node, FilesyncSharingState(on = true, sharedWith = FilesyncSharedWith(node.nodeId)), onAction = {})
+            FilesyncSharedWithSection(node, FilesyncSharingState(on = true, sharedWith = FilesyncSharedWith(node.nodeId)), PeopleNames(emptyMap()), onAction = {})
         }
         onAllNodes(spinners).assertCountEquals(1)
     }
