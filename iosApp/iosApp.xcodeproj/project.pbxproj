@@ -24,6 +24,7 @@
 		F1207A520000000000007D01 /* DisplayDecodeCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1207A520000000000007C01 /* DisplayDecodeCheckTests.swift */; };
 		F1207A520000000000007F01 /* MediaBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1207A520000000000007E01 /* MediaBenchmarkTests.swift */; };
 		F1207A520000000000006D01 /* SharedContentSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1207A520000000000006C01 /* SharedContentSaver.swift */; };
+		F1207A520000000000008D01 /* ShareDestinationRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1207A520000000000008C01 /* ShareDestinationRow.swift */; };
 		EEDEB518C1A6676F6AD39843 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 035D6D85BD3FD3872BA0F427 /* FirebaseCrashlytics */; };
 		F28C3A9E05D09659D5830897 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = E7288D3F3D76A244F58F16DF /* FirebaseCrashlytics */; };
 /* End PBXBuildFile section */
@@ -74,6 +75,7 @@
 		F1207A520000000000007C01 /* DisplayDecodeCheckTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DisplayDecodeCheckTests.swift; sourceTree = "<group>"; };
 		F1207A520000000000007E01 /* MediaBenchmarkTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MediaBenchmarkTests.swift; sourceTree = "<group>"; };
 		F1207A520000000000006C01 /* SharedContentSaver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SharedContentSaver.swift; path = ShareExtension/SharedContentSaver.swift; sourceTree = SOURCE_ROOT; };
+		F1207A520000000000008C01 /* ShareDestinationRow.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShareDestinationRow.swift; path = ShareExtension/ShareDestinationRow.swift; sourceTree = SOURCE_ROOT; };
 		4332A0A32F3B73DF00F895B5 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		43958A6D2FB46E1C00D226CE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		43958A6E2FB46E1C00D226CE /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
@@ -249,6 +251,7 @@
 				F1207A520000000000007C01 /* DisplayDecodeCheckTests.swift */,
 				F1207A520000000000007E01 /* MediaBenchmarkTests.swift */,
 				F1207A520000000000006C01 /* SharedContentSaver.swift */,
+				F1207A520000000000008C01 /* ShareDestinationRow.swift */,
 			);
 			name = iosAppTests;
 			path = iosAppTests;
@@ -569,6 +572,7 @@
 				F1207A520000000000007D01 /* DisplayDecodeCheckTests.swift in Sources */,
 				F1207A520000000000007F01 /* MediaBenchmarkTests.swift in Sources */,
 				F1207A520000000000006D01 /* SharedContentSaver.swift in Sources */,
+				F1207A520000000000008D01 /* ShareDestinationRow.swift in Sources */,
 				5B0F1A0C0000000000000A02 /* SampleBufferVideoViewTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

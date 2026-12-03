@@ -20,6 +20,8 @@ struct ShareConversationCacheSwift: Codable {
     let momentsActivated: Bool?
     /// Owner's display name for self-search (#984). Optional for older caches.
     let ownerDisplayName: String?
+    /// Apps the user has activated, as KMP ShareDestination names. Optional for older caches.
+    let activatedDestinations: [String]?
 }
 
 /// Reads the conversation cache from the App Group container.
@@ -34,26 +36,28 @@ struct ShareConversationCacheReader {
         updatedAt: Date?,
         momentsActivated: Bool,
         ownerDomain: String,
-        ownerDisplayName: String?
+        ownerDisplayName: String?,
+        activatedDestinations: [String]
     ) {
         guard let containerURL = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: appGroupId)
         else {
-            return ([], nil, false, "", nil)
+            return ([], nil, false, "", nil, [])
         }
 
         let cacheURL = containerURL.appendingPathComponent(cacheFileName)
 
         guard let data = try? Data(contentsOf: cacheURL) else {
-            return ([], nil, false, "", nil)
+            return ([], nil, false, "", nil, [])
         }
 
         guard let cache = try? JSONDecoder().decode(ShareConversationCacheSwift.self, from: data)
         else {
-            return ([], nil, false, "", nil)
+            return ([], nil, false, "", nil, [])
         }
 
         let date = Date(timeIntervalSince1970: TimeInterval(cache.updatedAt) / 1000.0)
-        return (cache.conversations, date, cache.momentsActivated ?? false, cache.userDomain, cache.ownerDisplayName)
+        return (cache.conversations, date, cache.momentsActivated ?? false, cache.userDomain, cache.ownerDisplayName,
+                cache.activatedDestinations ?? [])
     }
 }
