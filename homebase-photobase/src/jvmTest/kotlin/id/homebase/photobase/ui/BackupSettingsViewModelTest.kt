@@ -3,11 +3,15 @@ package id.homebase.photobase.ui
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
 import id.homebase.photobase.backup.BackupSettings
+import id.homebase.photobase.backup.FakeProbe
+import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.backup.RecordingTriggers
+import id.homebase.photobase.backup.backupControllerWithProbe
 import id.homebase.photobase.backup.backupControllerWithoutRun
 import id.homebase.photobase.backup.testDatabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -18,6 +22,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -42,6 +47,63 @@ class BackupSettingsViewModelTest {
     private fun TestScope.act(viewModel: BackupSettingsViewModel, action: BackupSettingsUiAction) {
         viewModel.onAction(action)
         runCurrent()
+    }
+
+    private class LocationGrant(val viewModel: BackupSettingsViewModel, val probe: FakeProbe, val included: List<Unit>)
+
+    private fun TestScope.locationGrant(): LocationGrant {
+        val probe = FakeProbe(locationsWithheld = true)
+        val viewModel = BackupSettingsViewModel(backupControllerWithProbe(db, triggers, backgroundScope, probe))
+        val included = mutableListOf<Unit>()
+        backgroundScope.launch { viewModel.photoLocationsIncluded.collect { included += it } }
+        runCurrent()
+        assertTrue(viewModel.uiState.value.status.photoLocationsWithheld)
+        return LocationGrant(viewModel, probe, included)
+    }
+
+    @Test
+    fun grantingLocationsFromTheRowSaysSoOnce() = runTest {
+        val grant = locationGrant()
+
+        act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+        grant.probe.locationsWithheld = false
+        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+
+        assertFalse(grant.viewModel.uiState.value.status.photoLocationsWithheld)
+        assertEquals(1, grant.included.size)
+    }
+
+    @Test
+    fun aDenialSaysNothing() = runTest {
+        val grant = locationGrant()
+
+        act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+
+        assertTrue(grant.viewModel.uiState.value.status.photoLocationsWithheld)
+        assertTrue(grant.included.isEmpty())
+    }
+
+    @Test
+    fun losingLibraryAccessIsNotAGrant() = runTest {
+        val grant = locationGrant()
+
+        act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+        grant.probe.access = LibraryAccess.None
+        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+
+        assertTrue(grant.included.isEmpty())
+    }
+
+    @Test
+    fun aGrantNobodyAskedForFromTheRowSaysNothing() = runTest {
+        val grant = locationGrant()
+
+        grant.probe.locationsWithheld = false
+        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+
+        assertTrue(grant.included.isEmpty())
     }
 
     @Test

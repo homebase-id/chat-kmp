@@ -187,7 +187,14 @@ internal object OfflineUploader : OutboxUploader {
 }
 
 /** As on desktop, where backup doesn't run: what a settings change does shows in [triggers]. */
-internal fun backupControllerWithoutRun(db: DatabaseManager, triggers: BackupTriggers, scope: CoroutineScope): PhotoBackupController {
+internal fun backupControllerWithoutRun(db: DatabaseManager, triggers: BackupTriggers, scope: CoroutineScope): PhotoBackupController =
+    backupController(db, triggers, scope, probe = null)
+
+/** With a run that only reports status, so what [probe] says reaches [PhotoBackupController.status]. */
+internal fun backupControllerWithProbe(db: DatabaseManager, triggers: BackupTriggers, scope: CoroutineScope, probe: BackupDeviceProbe) =
+    backupController(db, triggers, scope, probe)
+
+private fun backupController(db: DatabaseManager, triggers: BackupTriggers, scope: CoroutineScope, probe: BackupDeviceProbe?): PhotoBackupController {
     val eventBus = EventBus()
     val push = BackupPushSchedule(
         ScheduledPushNotificationProvider(HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }), CredentialsManager()),
@@ -201,6 +208,35 @@ internal fun backupControllerWithoutRun(db: DatabaseManager, triggers: BackupTri
             softDelete = { _, _ -> error("nothing to delete") },
         ),
     )
-    val results = BackupOutboxResults(BackupLedger(db.deviceBackup) { 1_000 }, eventBus, PhotobaseProtocol.DriveAlias, scope)
-    return PhotoBackupController(null, BackupSettingsStore(db), push, configFile, results, triggers, scope)
+    val ledger = BackupLedger(db.deviceBackup) { 1_000 }
+    val results = BackupOutboxResults(ledger, eventBus, PhotobaseProtocol.DriveAlias, scope)
+    val store = BackupSettingsStore(db)
+    val run = probe?.let {
+        val source = FakeSource()
+        PhotoBackupRun(
+            settings = { store.settings.value },
+            ledger = ledger,
+            source = source,
+            hasher = AssetHasher(HashedExports(source, NoFileOps), NoFileOps),
+            dedupe = { OnServer(emptySet()) },
+            uploader = FakeUploader(eventBus, scope),
+            results = results,
+            probe = it,
+            auth = { true },
+            scheduler = triggers,
+            isStorageFull = { false },
+        )
+    }
+    return PhotoBackupController(run, store, push, configFile, results, triggers, scope)
+}
+
+internal object NoFileOps : id.homebase.api.file.FileOperationsProvider {
+    override fun openFileInput(path: String) = error("not used")
+    override suspend fun readFileBytes(path: String): ByteArray = error("not used")
+    override fun deleteTempFile(path: String) = true
+    override fun getCacheDirectory() = error("not used")
+    override fun getFileSize(path: String) = error("not used")
+    override suspend fun writeBytesToTempFile(bytes: ByteArray, prefix: String, suffix: String): String = error("not used")
+    override suspend fun writeBytesToShareOutboundFile(bytes: ByteArray, suffix: String): String = error("not used")
+    override suspend fun writeStream(path: String, data: Flow<ByteArray>) = error("not used")
 }

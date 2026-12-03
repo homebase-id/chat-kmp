@@ -28,6 +28,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,6 +68,7 @@ import id.homebase.resources.photobase_library_allow_all
 import id.homebase.resources.photobase_library_limited
 import id.homebase.resources.photobase_library_none
 import id.homebase.resources.photobase_location_allow
+import id.homebase.resources.photobase_location_included
 import id.homebase.resources.photobase_location_withheld
 import org.jetbrains.compose.resources.stringResource
 
@@ -77,6 +79,7 @@ fun BackupSettingsSection(
     viewModel: BackupSettingsViewModel,
     onOpenStatus: () -> Unit,
     onOpenKeepOpen: () -> Unit,
+    snackbar: SnackbarHostState,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
@@ -87,6 +90,8 @@ fun BackupSettingsSection(
     val requestPhotoLocations = rememberPhotoLocationAccess(onPermissionChanged)
     val currentRequestPhotoLocations by rememberUpdatedState(requestPhotoLocations)
     LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
+    val locationsIncluded = stringResource(MR.string.photobase_location_included)
+    LaunchedEffect(viewModel, snackbar) { viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(locationsIncluded) } }
     uiState.confirmQuality?.let { quality ->
         ConfirmQualityDialog(
             quality = quality,
@@ -96,7 +101,7 @@ fun BackupSettingsSection(
         )
     }
     LibraryAccessRow(uiState.status.libraryAccess, onPermissionChanged)
-    if (settings.enabled && uiState.status.photoLocationsWithheld) PhotoLocationRow(requestPhotoLocations)
+    if (settings.enabled && uiState.status.photoLocationsWithheld) PhotoLocationRow { onAction(BackupSettingsUiAction.IncludeLocations) }
     RowGroup {
         SettingsRow(
             icon = Icons.Outlined.CloudUpload,

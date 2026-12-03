@@ -436,14 +436,3 @@ class PhotoBackupControllerTest {
         assertTrue(triggers.armed.isEmpty())
     }
 }
-
-private object NoFileOps : id.homebase.api.file.FileOperationsProvider {
-    override fun openFileInput(path: String) = error("not used")
-    override suspend fun readFileBytes(path: String): ByteArray = error("not used")
-    override fun deleteTempFile(path: String) = true
-    override fun getCacheDirectory() = error("not used")
-    override fun getFileSize(path: String) = error("not used")
-    override suspend fun writeBytesToTempFile(bytes: ByteArray, prefix: String, suffix: String): String = error("not used")
-    override suspend fun writeBytesToShareOutboundFile(bytes: ByteArray, suffix: String): String = error("not used")
-    override suspend fun writeStream(path: String, data: kotlinx.coroutines.flow.Flow<ByteArray>) = error("not used")
-}

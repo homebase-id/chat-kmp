@@ -8,6 +8,7 @@ import id.homebase.photobase.backup.BackupSettings
 import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BatteryGuidance
 import id.homebase.photobase.backup.DeviceAlbum
+import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.photobase.backup.PhotoBackupController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.channels.Channel
@@ -46,6 +47,7 @@ sealed interface BackupSettingsUiAction {
     data object RecheckDriveAndBackUp : BackupSettingsUiAction
     data object RetryFailures : BackupSettingsUiAction
     data object PermissionChanged : BackupSettingsUiAction
+    data object IncludeLocations : BackupSettingsUiAction
 }
 
 class BackupSettingsViewModel(
@@ -60,13 +62,24 @@ class BackupSettingsViewModel(
     private val _photoLocationRequests = Channel<Unit>(Channel.CONFLATED)
     val photoLocationRequests: Flow<Unit> = _photoLocationRequests.receiveAsFlow()
 
+    private val _photoLocationsIncluded = Channel<Unit>(Channel.CONFLATED)
+    val photoLocationsIncluded: Flow<Unit> = _photoLocationsIncluded.receiveAsFlow()
+    private var awaitingLocationGrant = false
+
     init {
         viewModelScope.launch {
             controller.settings.collect { settings -> _uiState.update { it.copy(settings = settings) } }
         }
         controller.status?.let { status ->
             viewModelScope.launch {
-                status.collect { value -> _uiState.update { it.copy(status = value) } }
+                status.collect { value ->
+                    _uiState.update { it.copy(status = value) }
+                    // Losing library access also clears the flag, and that isn't a grant.
+                    if (awaitingLocationGrant && !value.photoLocationsWithheld && value.libraryAccess != LibraryAccess.None) {
+                        awaitingLocationGrant = false
+                        _photoLocationsIncluded.trySend(Unit)
+                    }
+                }
             }
         }
         controller.refreshStatus()
@@ -108,6 +121,10 @@ class BackupSettingsViewModel(
             BackupSettingsUiAction.RecheckDriveAndBackUp -> controller.recheckDriveAndBackUp()
             BackupSettingsUiAction.RetryFailures -> controller.retryFailures()
             BackupSettingsUiAction.PermissionChanged -> controller.onPermissionChanged()
+            BackupSettingsUiAction.IncludeLocations -> {
+                awaitingLocationGrant = true
+                _photoLocationRequests.trySend(Unit)
+            }
         }
     }
 
