@@ -28,21 +28,7 @@ fun ContactName(
     maxLines: Int = 1,
     overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
-    val needsFetch = knownName == null || knownName == odinId.domainName
-
-    var displayName by remember(odinId, knownName) {
-        mutableStateOf(knownName ?: odinId.domainName)
-    }
-
-    if (needsFetch) {
-        val contactInfo = koinInject<ContactInfoGateway>()
-        LaunchedEffect(odinId) {
-            runCatching { contactInfo.displayName(odinId) }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { displayName = it }
-        }
-    }
+    val displayName = rememberContactName(odinId, knownName)
 
     Text(
         text = displayName,
@@ -53,4 +39,22 @@ fun ContactName(
         maxLines = maxLines,
         overflow = overflow,
     )
+}
+
+/** [knownName], or the name we can find for [odinId], falling back to [odinId] itself. */
+@Composable
+fun rememberContactName(odinId: OdinId, knownName: String? = null): String {
+    var displayName by remember(odinId, knownName) {
+        mutableStateOf(knownName ?: odinId.domainName)
+    }
+    if (knownName == null || knownName == odinId.domainName) {
+        val contactInfo = koinInject<ContactInfoGateway>()
+        LaunchedEffect(odinId) {
+            runCatching { contactInfo.displayName(odinId) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { displayName = it }
+        }
+    }
+    return displayName
 }

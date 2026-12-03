@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.rememberContactName
+import id.homebase.core.widget.ContactName
 import id.homebase.core.widget.ScrollbarLazyColumn
 import id.homebase.resources.filesync_sharing_turning_on
 import id.homebase.core.widget.BusyIcon
@@ -439,7 +441,7 @@ internal fun LazyListScope.sharerRows(sharers: List<OdinId>, onAction: (Filesync
                 .padding(horizontal = 16.dp),
         ) {
             IdentityAvatar(sharer, AvatarOptions(size = FilesyncTileSize))
-            Text(sharer.domainName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            ContactName(sharer, knownName = null, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -449,7 +451,7 @@ private fun SharerSyncSwitch(sharer: OdinId, synced: Boolean, onAction: (Filesyn
     SettingsRow(
         icon = Icons.Outlined.Computer,
         title = stringResource(MR.string.filesync_sync_sharer),
-        supportingText = stringResource(MR.string.filesync_sync_sharer_hint, sharer.domainName),
+        supportingText = stringResource(MR.string.filesync_sync_sharer_hint, rememberContactName(sharer)),
         action = SettingsRowAction.Toggle(synced) { onAction(FilesyncUiAction.SetSharerSync(sharer, it)) },
         containerColor = Color.Transparent,
         modifier = modifier,
@@ -769,7 +771,7 @@ internal fun FilesyncSharedFilesSheet(
                     }
                 }
                 IdentityAvatar(sharer, AvatarOptions(size = 36.dp))
-                Text(path.lastOrNull()?.name ?: sharer.domainName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(path.lastOrNull()?.name ?: rememberContactName(sharer), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (sharing.canAddHere) FilesyncUploadButton(writes.pickToAdd)
             }
             sharing.syncSwitchFor?.let { SharerSyncSwitch(it, it in sharing.syncedSharers, onAction, modifier = Modifier.padding(horizontal = 8.dp)) }
