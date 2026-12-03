@@ -113,6 +113,8 @@ object MediaBenchmarks {
         for (setting in MediaQuality.entries) {
             pipeline("$name $setting") { createMediaImages(path, fileOps, "bench", setting, hdr = true) }
         }
+        val bytes = fileOps.readFileBytes(path)
+        repeat(runs) { gainmapStages(bytes)?.let { record("$name gain map at HD: $it; ${thermal()}") } ?: return }
     }
 
     // The absolute peak, not growth: once earlier steps leave the allocator's pages behind, growth reads low.

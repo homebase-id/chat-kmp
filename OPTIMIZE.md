@@ -185,9 +185,15 @@ for f in ~/media-bench/*; do
   xcrun devicectl device copy to --device <device id> --domain-type appDataContainer \
     --domain-identifier id.homebase.feed.dev --source "$f" --destination "Documents/bench/$(basename "$f")"
 done
-TEST_RUNNER_MEDIA_BENCH=1 xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug \
-  -destination 'id=<device UDID>' -only-testing:iosAppTests/MediaBenchmarkTests | grep 'measured:'
+TEST_RUNNER_MEDIA_BENCH=1 xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Dev \
+  -destination 'id=<device UDID>' ENABLE_TESTABILITY=YES -only-testing:iosAppTests/MediaBenchmarkTests | tee bench.log | grep 'measured:'
+grep -o 'link[A-Za-z]*FrameworkIosArm64' bench.log | sort -u   # must say linkReleaseFrameworkIosArm64
 ```
+
+`-configuration Debug` links the debug framework: the HDR photo rows of 2026-11-20 came out about 4× too slow that way.
+`ENABLE_TESTABILITY=YES` is needed because the tests `@testable import` the app. The release link needs CI's settings
+in `gradle.properties` for the run (`kotlin.native.disableCompilerDaemon=true`,
+`homebase.native.disableDevirtualization=true`; IOS_RELEASE_LINK_OOM.md), or it can run out of memory.
 
 The inputs are MEDIA_BENCHMARKS.md's (its "Inputs" table has the ffmpeg commands), `homebase-api/src/nativeTest/test_videos`, and
 the iPhone's own camera videos, GIFs and photos. Plug in, keep the screen on and let the phone cool between runs: each
