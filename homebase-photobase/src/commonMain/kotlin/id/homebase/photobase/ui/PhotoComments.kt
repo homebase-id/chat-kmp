@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -67,6 +68,8 @@ import id.homebase.resources.you
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -246,10 +249,12 @@ internal fun PhotoCommentField(photoId: Uuid, draft: PhotoCommentDraft, onAction
     val editing = draft.editing != null
     val focus = remember { FocusRequester() }
     // The field is below the fold of a half-open sheet: an edit started from the thread brings it up and into it.
-    LaunchedEffect(draft.editing) {
-        if (draft.editing == null) return@LaunchedEffect
-        focus.requestFocus()
-        expandSheet()
+    // Only when one starts: a docked panel paging back to a photo mid-edit leaves the arrow keys with the photo.
+    LaunchedEffect(draft) {
+        snapshotFlow { draft.editing }.drop(1).filterNotNull().collect {
+            focus.requestFocus()
+            expandSheet()
+        }
     }
     val send = {
         val body = draft.text.trim()

@@ -107,6 +107,7 @@ import id.homebase.core.widget.SnackbarAboveInput
 import id.homebase.resources.MR
 import id.homebase.resources.action_cannot_be_undone
 import id.homebase.resources.cancel
+import id.homebase.resources.copied_to_clipboard
 import id.homebase.resources.chat_delete
 import id.homebase.resources.chat_delete_conversation_title
 import id.homebase.resources.chat_message_delete_dialog_title
@@ -308,7 +309,14 @@ fun ConversationListScreen(
                     event.message.fileId,
                 )
 
-                is ConversationListUiEvent.ShareText -> fileSystemHandler.shareText(event.text)
+                is ConversationListUiEvent.ShareText -> fileSystemHandler.shareText(
+                    event.text,
+                    onCopied = {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(TranslationUtil.getString(MR.string.copied_to_clipboard))
+                        }
+                    },
+                )
 
                 is ConversationListUiEvent.ShareFile -> fileSystemHandler.shareFile(
                     file = Path(event.filePath),

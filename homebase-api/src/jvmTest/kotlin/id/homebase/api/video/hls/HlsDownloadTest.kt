@@ -125,7 +125,7 @@ class HlsDownloadTest {
     }
 
     private fun currentDescriptor() = DescriptorContentV1(kind = DescriptorContentV1.Kind.VIDEO)
-        .withVideo(VideoMetadata(mimeType = "video/mp2t", isSegmented = true), original = false, playlistKey = PLAYLIST_KEY).encode()
+        .withVideo(VideoMetadata(mimeType = "video/mp2t", isSegmented = true), playlistKey = PLAYLIST_KEY).encode()
 
     /** [stored] re-cut so every segment after the first starts with video: its PAT and PMT dropped, re-encrypted alone. */
     private suspend fun withoutLaterTables(stored: ByteArray, playlist: String): Pair<ByteArray, String> {
