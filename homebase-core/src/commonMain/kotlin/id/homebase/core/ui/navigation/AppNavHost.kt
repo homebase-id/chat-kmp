@@ -418,7 +418,7 @@ fun AppNavHost(
     val momentsFeedService = koinInject<MomentsFeedService>()
     val momentsUnseenCount by momentsFeedService.unseenCount.collectAsStateWithLifecycle()
     // Shared by the bar and the tabs, so held above the routes: one set per signed-in identity, none signed out.
-    val identityViewModels = rememberIdentityViewModelStoreOwner(identityScope.takeIf { isAuthenticated })
+    val identityViewModels = rememberIdentityViewModelStoreOwner()?.takeIf { isAuthenticated }
     val momentsViewModel = identityViewModels.identityViewModel<MomentsViewModel>()
     val vaultPreferences = koinInject<VaultPreferences>()
     val vaultIconVisible by vaultPreferences.iconVisible.collectAsStateWithLifecycle()
@@ -852,17 +852,6 @@ fun AppNavHost(
 
                 is NotificationNavigationEvent.OpenMoment -> {
                     val momentId = Uuid.parseOrNull(event.momentId)
-                    // Cold-start safety: a tap can arrive while the NavHost is
-                    // still on Route.AppLoading (startDestination). AppLoadingScreen
-                    // finishes by navigating to ChatList with
-                    // popUpTo(AppLoading, inclusive = true) — so anything we push
-                    // *during* loading (Moments/MomentDetail) gets popped off with
-                    // AppLoading and the user lands on ChatList. Gate on ChatList
-                    // being present (returns immediately when warm; on cold start
-                    // resolves the instant AppLoading→ChatList completes, by which
-                    // point AppLoading is already gone) before pushing. Mirrors the
-                    // OpenConversation gate above. Activation is per identity, so it's read after.
-                    navController.awaitChatList()
                     val activated = optionalDriveActivation.isActivated(momentsLabeledDrive)
                     Logger.i(tag = "AppNavHost") {
                         "OpenMoment received: id=$momentId openComments=${event.openComments} activated=$activated"
@@ -870,6 +859,17 @@ fun AppNavHost(
                     // Only route when Moments is activated (receiving a moment push
                     // implies the moments drive is subscribed, so this normally holds).
                     if (momentId != null && activated) {
+                        // Cold-start safety: a tap can arrive while the NavHost is
+                        // still on Route.AppLoading (startDestination). AppLoadingScreen
+                        // finishes by navigating to ChatList with
+                        // popUpTo(AppLoading, inclusive = true) — so anything we push
+                        // *during* loading (Moments/MomentDetail) gets popped off with
+                        // AppLoading and the user lands on ChatList. Gate on ChatList
+                        // being present (returns immediately when warm; on cold start
+                        // resolves the instant AppLoading→ChatList completes, by which
+                        // point AppLoading is already gone) before pushing. Mirrors the
+                        // OpenConversation gate above.
+                        navController.awaitChatList()
                         // Push Moments first so back-press from the reels detail lands
                         // on the feed, then open the detail pager on the tapped moment.
                         // The pager resolves the moment from MomentsFeedService's live
@@ -885,7 +885,6 @@ fun AppNavHost(
                 }
 
                 is NotificationNavigationEvent.OpenMomentCompose -> {
-                    navController.awaitChatList()
                     val activated = optionalDriveActivation.isActivated(momentsLabeledDrive)
                     Logger.i(tag = "AppNavHost") { "OpenMomentCompose received: activated=$activated" }
                     // The share flow seeded MomentCreateFlowState before launching
@@ -895,6 +894,7 @@ fun AppNavHost(
                     // handling: push Moments first so back-press from the composer
                     // lands on the feed, then open the composer.
                     if (activated) {
+                        navController.awaitChatList()
                         openMoments()
                         navController.navigate(Route.MomentCompose)
                     }
@@ -2484,13 +2484,13 @@ fun AppNavHost(
                             }
 
                             composable<Route.EmailModeSwitch> {
-                                if (isAuthenticated) {
+                                if (emailViewModel != null) {
                                     EmailModeSwitchScreen(
                                         viewModel = koinViewModel(),
                                         status = emailUiState?.serverStatus,
                                         onBackClick = { navController.popBackStack() },
                                         onSwitched = {
-                                            emailViewModel?.onAction(EmailUiAction.RefreshStatusClicked)
+                                            emailViewModel.onAction(EmailUiAction.RefreshStatusClicked)
                                             navController.popBackStack()
                                         },
                                     )

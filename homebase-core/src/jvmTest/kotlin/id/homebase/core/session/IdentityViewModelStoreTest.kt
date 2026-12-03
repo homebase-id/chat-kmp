@@ -1,14 +1,21 @@
 package id.homebase.core.session
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.lifecycle.ViewModel
-import org.koin.core.Koin
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.core.module.dsl.viewModel
@@ -30,36 +37,33 @@ private class IdentityProbe(session: IdentitySessionScope) : ViewModel() {
     override fun onCleared() { cleared = true }
 }
 
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 class IdentityViewModelStoreTest {
 
-    private lateinit var koin: Koin
     private lateinit var session: IdentitySessionScope
     private var built = 0
+    private val window = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+    private val shown = mutableStateOf(true)
+    private var probe: IdentityProbe? = null
 
     @BeforeTest
     fun setUp() {
-        koin = startKoin {
-            modules(module {
-                viewModel { IdentityProbe(get()).also { built++ } }
-                scope(IdentitySessionQualifier) { identityViewModelStore() }
-            })
-        }.koin
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val koin = startKoin { modules(module { viewModel { IdentityProbe(get()).also { built++ } } }) }.koin
         session = IdentitySessionScope(koin)
         koin.loadModules(listOf(module { single { session } }))
     }
 
     @AfterTest
-    fun tearDown() = stopKoin()
-
-    private val shown = mutableStateOf(true)
-    private var probe: IdentityProbe? = null
+    fun tearDown() {
+        stopKoin()
+        Dispatchers.resetMain()
+    }
 
     @Composable
     private fun ProbeHost() {
-        if (shown.value) {
-            val scope by session.currentScope.collectAsState()
-            probe = rememberIdentityViewModelStoreOwner(scope).identityViewModel<IdentityProbe>()
+        CompositionLocalProvider(LocalViewModelStoreOwner provides window) {
+            if (shown.value) probe = rememberIdentityViewModelStoreOwner().identityViewModel<IdentityProbe>()
         }
     }
 
@@ -84,10 +88,10 @@ class IdentityViewModelStoreTest {
     }
 
     @Test
-    fun `signing out clears the identity's view models`() = runComposeUiTest {
+    fun `signing out off the main thread clears the identity's view models`() = runComposeUiTest {
         val first = signedInProbe()
 
-        session.close()
+        runBlocking(Dispatchers.Default) { session.close() }
         waitForIdle()
         assertTrue(first.cleared)
         assertNull(probe)
@@ -99,9 +103,8 @@ class IdentityViewModelStoreTest {
 
         session.open("sam.dotyou.cloud")
         waitForIdle()
-        val sam = assertNotNull(probe)
         assertTrue(frodo.cleared)
-        assertEquals("sam.dotyou.cloud", sam.identityAtInit)
+        assertEquals("sam.dotyou.cloud", assertNotNull(probe).identityAtInit)
     }
 
     @Test
@@ -115,5 +118,15 @@ class IdentityViewModelStoreTest {
         assertSame(first, probe)
         assertFalse(first.cleared)
         assertEquals(1, built)
+    }
+
+    @Test
+    fun `clearing the window's store clears them, as a finished Android activity does`() = runComposeUiTest {
+        val first = signedInProbe()
+
+        shown.value = false
+        waitForIdle()
+        window.viewModelStore.clear()
+        assertTrue(first.cleared)
     }
 }
