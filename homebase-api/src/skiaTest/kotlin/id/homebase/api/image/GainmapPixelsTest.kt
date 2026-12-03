@@ -28,13 +28,12 @@ class GainmapPixelsTest {
         }
         val lut = AppleHdrGainmap.isoValues(3.0)
         for (orientation in 1..8) {
-            for ((label, pixels) in listOf("grey" to GainmapPixels(grey, width, height, rowBytes, 1), "BGRA" to GainmapPixels(bgra, width, height, width * 4, 4))) {
-                val table = if (pixels.channels == 1) lut else null
+            for ((label, pixels) in listOf("grey" to GainmapPixels(grey, width, height, rowBytes, 1), "BGRA" to GainmapPixels(bgra, width, height, width * 4, 4))) for (table in listOf(null, lut)) {
                 val now = rgbaOf(assertNotNull(pixels.toGainmap(metadata, orientation, table)))
                 val before = rgbaOf(jpegRoundTrip(pixels, orientation, table))
-                assertEquals(before.width to before.height, now.width to now.height, "$label orientation $orientation")
+                assertEquals(before.width to before.height, now.width to now.height, "$label orientation $orientation table ${table != null}")
                 val diffs = (0 until now.width * now.height * 4).filter { it % 4 != 3 }.map { abs((now.bytes[it].toInt() and 0xFF) - (before.bytes[it].toInt() and 0xFF)) }
-                assertTrue(diffs.max() <= 4 && diffs.average() < 1.0, "$label orientation $orientation: max ${diffs.max()}, mean ${diffs.average()}")
+                assertTrue(diffs.max() <= 4 && diffs.average() < 1.0, "$label orientation $orientation table ${table != null}: max ${diffs.max()}, mean ${diffs.average()}")
             }
         }
     }

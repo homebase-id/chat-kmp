@@ -45,7 +45,6 @@ internal class GainmapPixels(val bytes: ByteArray, val width: Int, val height: I
         }
     }
 
-    // Skia's table colour filter in the draw was over twice as slow on an iPhone.
     private fun throughTable(lut: ByteArray): ByteArray {
         val out = bytes.copyOf()
         if (channels == 1) {
