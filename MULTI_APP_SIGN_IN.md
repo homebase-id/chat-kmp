@@ -24,7 +24,7 @@ The plan:
 - **Drive permissions** are who may use a drive an app owns: the circles granted on it, and its settings such as anonymous reads. The owning app changes these with its own key, with no popup.
 - **A drive grant** is a grant on an actual drive. Never use the term for an app's own access; that is an app permission.
 - **System apps** are part of Homebase itself. odin-core defines them in code, and an identity always has them.
-- **Pre-installed apps** are installed when an identity is created, from the hosting provider's Odin configuration. They are the provider's choice, like the apps a phone maker ships, and they're ordinary apps otherwise: the owner may remove them. *(Michael, 2026-12-03; preferably in Odin config.)*
+- **Pre-installed apps** are installed when an identity is created, from the hosting provider's Odin configuration. They are the provider's choice, more like the hosting provider's bloatware than part of Homebase, and they're ordinary apps otherwise: the owner may remove them. *(Michael, 2026-12-03; preferably in Odin config.)*
 - **The base app** is chat-kmp: one client that holds every app's key.
 
 ## 3. The apps and their declarations
