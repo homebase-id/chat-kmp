@@ -398,6 +398,7 @@ import id.homebase.core.ui.screens.location.history.LocationHistoryViewModel
 import id.homebase.core.ui.screens.location.livelocation.LiveLocationViewModel
 import id.homebase.core.ui.screens.location.share.ShareLocationViewModel
 import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.session.identityViewModelStore
 import id.homebase.core.share.IncomingLinks
 import id.homebase.core.share.ShareRouter
 import id.homebase.core.session.IdentitySessionQualifier
@@ -780,6 +781,7 @@ val appModule = module {
         // flow and logging out used to leave it in memory for the next identity, whose composer
         // reads it on construction. See MomentDraftSurvivesLogoutTest.
         scoped { MomentCreateFlowState() }
+        identityViewModelStore()
         viewModelOf(::MomentComposeViewModel)
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
