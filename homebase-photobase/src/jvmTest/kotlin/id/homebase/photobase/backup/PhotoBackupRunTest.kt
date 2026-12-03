@@ -313,6 +313,33 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aBackgroundRunThatListsNothingDoesNotPutOffTheDailyCheck() = runTest {
+        val (run, _) = newRun(uploader())
+        run.run(request(trigger = BackupTrigger.Foreground))
+
+        now += 23.hours.inWholeMilliseconds
+        source.next = fullListing().copy(currentIds = null)
+        run.run(request(trigger = BackupTrigger.Periodic))
+        now += 2.hours.inWholeMilliseconds
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, false, true), source.listingsAsked)
+    }
+
+    @Test
+    fun aCheckSavedUnderAClockThatWasSetBackIsDue() = runTest {
+        val (run, _) = newRun(uploader())
+        run.run(request(trigger = BackupTrigger.Foreground))
+
+        now -= 1.hours.inWholeMilliseconds
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, true), source.listingsAsked)
+    }
+
+    @Test
     fun checkForMissingBackupsListsEveryIdWhateverTheLastCheck() = runTest {
         val (run, _) = newRun(uploader())
         run.run(request(trigger = BackupTrigger.Foreground))

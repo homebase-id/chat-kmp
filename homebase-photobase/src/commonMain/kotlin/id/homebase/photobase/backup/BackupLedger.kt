@@ -124,7 +124,9 @@ class BackupLedger(
 
     suspend fun deletionCheckDue(): Boolean {
         val last = store.checkpoints()[LAST_DELETION_CHECK_KEY]?.toLongOrNull() ?: return true
-        return nowMs() - last >= DELETION_CHECK_INTERVAL.inWholeMilliseconds
+        val elapsed = nowMs() - last
+        // A check saved under a clock that was later set back would otherwise hold off the next one.
+        return elapsed < 0 || elapsed >= DELETION_CHECK_INTERVAL.inWholeMilliseconds
     }
 
     suspend fun markDeletionsChecked() = store.saveCheckpoints(mapOf(LAST_DELETION_CHECK_KEY to nowMs().toString()))
