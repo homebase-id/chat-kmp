@@ -1056,9 +1056,3 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         data class ContactSent(val conversationIds: Set<Uuid>) : ShareScreenState()
     }
 }
-
-/** A SEND routed to the task whose root is the finished ShareReceiverActivity lands in MainActivity.onNewIntent; hand it back to the picker. */
-internal fun forwardShareToReceiver(intent: Intent, context: android.content.Context): Intent? {
-    if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return null
-    return Intent(intent).setComponent(android.content.ComponentName(context, ShareReceiverActivity::class.java))
-}
