@@ -1,6 +1,7 @@
 package id.homebase.api.client
 
 import id.homebase.api.client.drives.isMissingDriveKey
+import id.homebase.api.client.drives.upload.VALIDATION_MESSAGE_PREFIX
 
 /** What a failure is, by who can fix it: the one place a cause is read from an exception. */
 enum class FailureKind {
@@ -23,7 +24,7 @@ enum class FailureKind {
     val clearsUpByItself: Boolean get() = this == Network || this == Server
 
     companion object {
-        private val remoteServerDown = setOf(
+        internal val remoteServerDown = setOf(
             OdinClientErrorCode.RemoteServerReturnedInternalServerError,
             OdinClientErrorCode.RemoteServerReturnedUnavailable,
             OdinClientErrorCode.RemoteServerOfflineOrUnavailable,
@@ -51,4 +52,14 @@ fun Throwable.causes(): Sequence<Throwable> = sequence {
         yield(cur)
         cur = cur.cause
     }
+}
+
+/**
+ * The server's own words for [this] failure (UI_BEHAVIORS.md §3), if it gave any: a client error's title. Not a 5xx's
+ * ("Internal Server Error", or an exception's text), nor a peer's down server passed on as a 400; not a 403's, which
+ * names grants and keys (§2); not a lost connection's or the app's own (an upload's validation).
+ */
+fun Throwable.serverReason(): String? = causes().firstNotNullOfOrNull { e ->
+    (e as? ClientException)?.takeIf { it.errorCode !in FailureKind.remoteServerDown }?.problem?.title
+        ?.takeIf { it.isNotBlank() && !it.startsWith(VALIDATION_MESSAGE_PREFIX) }
 }

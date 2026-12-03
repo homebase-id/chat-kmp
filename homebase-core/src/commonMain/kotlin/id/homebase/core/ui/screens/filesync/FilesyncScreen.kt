@@ -1,5 +1,13 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.LazyListState
+import id.homebase.core.widget.BusyLabel
+import id.homebase.resources.filesync_restoring
+import id.homebase.core.util.onSecondaryPress
+import id.homebase.core.widget.HomebaseVerticalScrollbar
+import androidx.compose.foundation.layout.fillMaxHeight
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.NameDialog
 import id.homebase.core.widget.SelectionTopBar
@@ -246,7 +254,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
             onDismiss = { viewModel.onAction(FilesyncUiAction.DismissDelete) },
         )
     }
-    uiState.movePicker?.let { FilesyncMoveDialog(it, viewModel::onAction) }
+    uiState.movePicker?.let { FilesyncMoveSheet(it, viewModel::onAction) }
     uiState.sharing.losingAccess?.let { people ->
         ConfirmDialog(
             title = stringResource(MR.string.filesync_move_losing_title),
@@ -330,6 +338,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 discussion = uiState.discussion,
                 commentDraft = scope.commentDraft,
                 sharing = uiState.sharing,
+                restoring = node.nodeId in uiState.restoring,
                 onAction = {
                     if (it !is FilesyncDiscussionAction) dismiss()
                     scope.onAction(it)
@@ -442,9 +451,11 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                     onRefresh = { scope.onAction(FilesyncUiAction.Refresh) },
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    // Each folder opens at its top, as the wide browser's does.
+                    val compactList = rememberSaveable(uiState.path.last().nodeId, saver = LazyListState.Saver) { LazyListState() }
                     BrowserListBody(scope) {
                         // Bottom padding keeps the last row's buttons clear of the upload button.
-                        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                        LazyColumn(state = compactList, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                             if (scope.uploads.isNotEmpty()) {
                                 item(key = "uploads") {
                                     UploadStrip(scope.uploads, scope.onAction, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -461,6 +472,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                             sharerRows(uiState.rootSharers, scope.onAction)
                         }
                     }
+                    HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), compactList)
                 }
             }
         }
@@ -472,10 +484,16 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
 @Composable
 private fun CompactRow(node: FilesyncNode, checked: Boolean?, progress: Float?, shared: Boolean, actions: FilesyncBrowserActions, onInfo: (FilesyncNode) -> Unit) {
     val toggle = { actions.onAction(FilesyncUiAction.Select(node.nodeId, FilesyncSelectMode.Toggle)) }
+    var expanded by remember { mutableStateOf(false) }
+    // Left for selection or a transfer, the menu doesn't come back by itself.
+    val menuHidden = checked != null || progress != null
+    SideEffect { if (menuHidden) expanded = false }
     FilesyncNodeRow(
         node = node,
         details = nodeDetails(node),
-        modifier = Modifier.combinedClickable(onLongClick = toggle, onClick = { if (checked != null) toggle() else actions.click(node) }),
+        modifier = Modifier
+            .combinedClickable(onLongClick = toggle, onClick = { if (checked != null) toggle() else actions.click(node) })
+            .onSecondaryPress { if (checked == null && progress == null) expanded = true },
         selected = checked == true,
         checked = checked,
         shared = shared,
@@ -485,7 +503,6 @@ private fun CompactRow(node: FilesyncNode, checked: Boolean?, progress: Float?, 
             } else if (progress != null) {
                 CancelTransferButton(progress) { actions.onAction(FilesyncUiAction.CancelTransfer) }
             } else {
-                var expanded by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { expanded = true }) {
                         Icon(Icons.Default.MoreVert, contentDescription = stringResource(MR.string.filesync_more))
@@ -536,8 +553,10 @@ internal fun FilesyncPrivateDriveBanners(state: PrivateDriveState, signIn: SignI
 internal fun DeletedFolderBanner(scope: FilesyncBrowserScope) {
     ListItem(
         trailingContent = {
-            TextButton(onClick = { scope.onAction(FilesyncUiAction.Restore(setOf(scope.uiState.path.last().nodeId))) }) {
-                Text(stringResource(MR.string.filesync_restore))
+            val folder = scope.uiState.path.last().nodeId
+            val busy = folder in scope.uiState.restoring
+            TextButton(onClick = { scope.onAction(FilesyncUiAction.Restore(setOf(folder))) }, enabled = !busy) {
+                BusyLabel(busy, MR.string.filesync_restore, MR.string.filesync_restoring)
             }
         },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant),

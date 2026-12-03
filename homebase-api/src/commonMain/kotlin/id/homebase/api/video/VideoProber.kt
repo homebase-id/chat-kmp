@@ -26,7 +26,7 @@ interface VideoProber {
     suspend fun getFfmpegVersion(): String?
 
     /**
-     * Probe the first video track of [inputPath] for real codec/resolution/bit-depth/HDR,
+     * Probe the first video track of [inputPath] for real codec/resolution/bit-depth,
      * or null if it can't be probed. Cheap (metadata only), so [VideoCompressionService]
      * leaves it outside the heavy-op lock.
      */
@@ -50,5 +50,4 @@ data class VideoTrackInfo(
     val heightPx: Int,
     /** Luma bit depth; null when the probe couldn't tell. */
     val bitDepth: Int?,
-    val isHdr: Boolean?,
 )
