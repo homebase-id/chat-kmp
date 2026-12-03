@@ -513,6 +513,7 @@ internal fun FilesyncShareView(
 ) {
     val shown = sharing.sharer?.let { FilesyncAudience.Person(it) } ?: sharing.recipient ?: return
     val incoming = sharing.sharer != null
+    val shownName = sharing.sharer?.let { rememberContactName(it) } ?: shown.label
     val writes = rememberSharedWrites(onAction)
     var editingMembers by rememberSaveable { mutableStateOf(false) }
     if (editingMembers && shown is FilesyncAudience.Group) {
@@ -527,7 +528,7 @@ internal fun FilesyncShareView(
                 AudienceAvatar(shown, 40.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        stringResource(if (incoming) MR.string.filesync_view_from_title else MR.string.filesync_view_to_title, shown.label),
+                        stringResource(if (incoming) MR.string.filesync_view_from_title else MR.string.filesync_view_to_title, shownName),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
@@ -760,6 +761,7 @@ internal fun FilesyncSharedFilesSheet(
     onAction: (FilesyncUiAction) -> Unit,
 ) {
     val sharer = sharing.sharer ?: return
+    val sharerName = rememberContactName(sharer)
     val writes = rememberSharedWrites(onAction)
     AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.CloseShareView) }, maxWidth = 520.dp) {
         Column(modifier = Modifier.padding(bottom = 16.dp)) {
@@ -771,7 +773,7 @@ internal fun FilesyncSharedFilesSheet(
                     }
                 }
                 IdentityAvatar(sharer, AvatarOptions(size = 36.dp))
-                Text(path.lastOrNull()?.name ?: rememberContactName(sharer), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(path.lastOrNull()?.name ?: sharerName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (sharing.canAddHere) FilesyncUploadButton(writes.pickToAdd)
             }
             sharing.syncSwitchFor?.let { SharerSyncSwitch(it, it in sharing.syncedSharers, onAction, modifier = Modifier.padding(horizontal = 8.dp)) }

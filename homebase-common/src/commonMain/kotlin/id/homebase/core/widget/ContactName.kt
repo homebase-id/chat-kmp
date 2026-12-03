@@ -41,7 +41,7 @@ fun ContactName(
     )
 }
 
-/** [knownName], or the name we can find for [odinId], falling back to [odinId] itself. */
+/** A [knownName] that is only the Homebase ID still gets looked up. */
 @Composable
 fun rememberContactName(odinId: OdinId, knownName: String? = null): String {
     var displayName by remember(odinId, knownName) {
