@@ -390,7 +390,7 @@ internal fun FilesyncSharedWithSection(node: FilesyncNode, sharing: FilesyncShar
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            else -> recipients.forEach { recipient ->
+            else -> recipients.sortedWith(compareBy(names.audienceOrder) { it.audience }).forEach { recipient ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     AudienceAvatar(recipient.audience, 32.dp)
                     Column(modifier = Modifier.weight(1f)) {
@@ -429,7 +429,7 @@ internal fun LazyListScope.sharerRows(sharers: List<OdinId>, names: PeopleNames,
             )
         }
     }
-    items(sharers, key = { "sharer:${it.domainName}" }) { sharer ->
+    items(sharers.sortedBy { names[it].lowercase() }, key = { "sharer:${it.domainName}" }) { sharer ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -2419,7 +2419,7 @@ fun AppNavHost(
 
                             scoped<Route.OpenedFile> { entry ->
                                 val route = entry.toRoute<Route.OpenedFile>()
-                                OpenedFileScreen(
+                                ProvidePeopleNames { OpenedFileScreen(
                                     viewModel = koinViewModel(
                                         key = route.path,
                                         parameters = { parametersOf(OpenedFileRequest(route.path, route.name, route.mimeType, route.sizeBytes)) },
@@ -2431,7 +2431,7 @@ fun AppNavHost(
                                         filesyncToDo = FilesyncUiAction.OpenFolder(path)
                                         openFilesync()
                                     },
-                                )
+                                ) }
                             }
 
                             scoped<Route.FilesyncTrash> {

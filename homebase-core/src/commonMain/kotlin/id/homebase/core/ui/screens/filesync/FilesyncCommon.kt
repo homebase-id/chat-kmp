@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.runtime.rememberUpdatedState
 import id.homebase.core.widget.BusyIcon
 import id.homebase.resources.filesync_restoring
 import id.homebase.resources.filesync_unshare_failed
@@ -227,7 +228,8 @@ internal fun FilesyncEventsEffect(
 ) {
     val fileSystemHandler = getUriHandler()
     val scope = rememberCoroutineScope()
-    val names = LocalPeopleNames.current
+    // The event collector below outlives a composition; it reads the names current when an event lands.
+    val names by rememberUpdatedState(LocalPeopleNames.current)
     fun show(message: StringResource) {
         scope.launch { snackbarHostState.showSnackbar(getString(message)) }
     }
