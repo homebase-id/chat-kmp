@@ -390,7 +390,7 @@ internal fun FilesyncSharedWithSection(node: FilesyncNode, sharing: FilesyncShar
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            else -> recipients.sortedWith(compareBy(names.audienceOrder) { it.audience }).forEach { recipient ->
+            else -> remember(recipients, names) { recipients.sortedWith(compareBy(names.audienceOrder) { it.audience }) }.forEach { recipient ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     AudienceAvatar(recipient.audience, 32.dp)
                     Column(modifier = Modifier.weight(1f)) {
@@ -429,7 +429,7 @@ internal fun LazyListScope.sharerRows(sharers: List<OdinId>, names: PeopleNames,
             )
         }
     }
-    items(sharers.sortedBy { names[it].lowercase() }, key = { "sharer:${it.domainName}" }) { sharer ->
+    items(sharers, key = { "sharer:${it.domainName}" }) { sharer ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -451,7 +451,8 @@ private fun SharerSyncSwitch(sharer: OdinId, name: String, synced: Boolean, onAc
     SettingsRow(
         icon = Icons.Outlined.Computer,
         title = stringResource(MR.string.filesync_sync_sharer),
-        supportingText = stringResource(MR.string.filesync_sync_sharer_hint, name),
+        // The folder on computers is named after the Homebase ID, not the contact name.
+        supportingText = stringResource(MR.string.filesync_sync_sharer_hint, name, sharer.domainName),
         action = SettingsRowAction.Toggle(synced) { onAction(FilesyncUiAction.SetSharerSync(sharer, it)) },
         containerColor = Color.Transparent,
         modifier = modifier,
@@ -581,7 +582,7 @@ private fun rememberPeople(query: String, names: PeopleNames, first: Set<String>
     return remember(connections, query, names, first, extra) {
         (connections.map.values.filter { it.status == ConnectionStatus.Connected }.map { it.odinId } + extra).distinct()
             .filter { names.matches(it, query) }
-            .sortedWith(compareBy<OdinId> { it.domainName !in first }.thenBy { names[it].lowercase() })
+            .sortedWith(compareBy<OdinId> { it.domainName !in first }.then(names.personOrder))
     }
 }
 

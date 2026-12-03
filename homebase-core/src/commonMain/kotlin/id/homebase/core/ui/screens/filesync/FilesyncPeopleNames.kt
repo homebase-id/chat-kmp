@@ -24,11 +24,19 @@ internal data class PeopleNames(private val byId: Map<OdinId, String>) {
         query.isEmpty() || get(odinId).contains(query, ignoreCase = true) || odinId.domainName.contains(query, ignoreCase = true)
 
 
+    /** By name; the Homebase ID keeps two of the same name in one place. */
+    val personOrder: Comparator<OdinId> = compareBy<OdinId> { get(it).lowercase() }.thenBy { it.domainName }
+
     /** [people] as their names, in name order. */
-    fun of(people: List<OdinId>): String = people.map(::get).sortedBy { it.lowercase() }.joinToString()
+    fun of(people: List<OdinId>): String = people.sortedWith(personOrder).joinToString(transform = ::get)
 
     /** Groups first, then people, each by name. */
-    val audienceOrder: Comparator<FilesyncAudience> = compareBy<FilesyncAudience> { it is FilesyncAudience.Person }.thenBy { get(it).lowercase() }
+    val audienceOrder: Comparator<FilesyncAudience> = compareBy<FilesyncAudience> { it is FilesyncAudience.Person }
+        .thenBy { get(it).lowercase() }
+        .thenBy { (it as? FilesyncAudience.Person)?.odinId?.domainName }
+
+    /** [sharers] by name. */
+    fun sorted(sharers: List<OdinId>): List<OdinId> = sharers.sortedWith(personOrder)
 }
 
 /** The names a Drive screen shows; [ProvidePeopleNames] collects them once at its root. */

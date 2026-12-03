@@ -64,10 +64,10 @@ class ContactServiceTest {
     }
 
     @Test
-    fun namesGiveASavedContactsNameAndAConnectionsHomebaseId() = withService { service ->
+    fun namesHoldSavedContactsOnly() = withService { service ->
         awaitMerged(service)
 
-        assertEquals(mapOf(saved to "Sam", unsaved to "agnes.dominion.id"), service.names.value)
+        assertEquals(mapOf(saved to "Sam"), service.names.value)
     }
 
     // Saved row enriched as Connected means the repository and the connection map have both landed.

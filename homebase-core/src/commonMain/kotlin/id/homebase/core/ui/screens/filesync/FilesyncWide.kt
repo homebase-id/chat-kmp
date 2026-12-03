@@ -288,6 +288,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
     val sharerPath = uiState.sharing.sharerPath
     val names = LocalPeopleNames.current
     val sharerName = sharer?.let { names[it] }
+    val sharers = remember(uiState.rootSharers, names) { names.sorted(uiState.rootSharers) }
     val crumbs = if (sharerName != null) uiState.path.take(1) + FilesyncCrumb(SharerCrumbId, sharerName) + sharerPath else uiState.path
     val onCrumb: (Int) -> Unit = { index ->
         if (sharer != null && index > 0) {
@@ -438,7 +439,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                                             },
                                         )
                                     }
-                                    sharerRows(uiState.rootSharers, names, scope.onAction)
+                                    sharerRows(sharers, names, scope.onAction)
                                 }
                             }
                             HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), listState)
