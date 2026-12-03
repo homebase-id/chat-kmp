@@ -13,7 +13,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.koin.core.context.startKoin
@@ -40,6 +40,7 @@ private class IdentityProbe(session: IdentitySessionScope) : ViewModel() {
 @OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 class IdentityViewModelStoreTest {
 
+    private val main = StandardTestDispatcher()
     private lateinit var session: IdentitySessionScope
     private var built = 0
     private val window = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
@@ -48,7 +49,7 @@ class IdentityViewModelStoreTest {
 
     @BeforeTest
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(main)
         val koin = startKoin { modules(module { viewModel { IdentityProbe(get()).also { built++ } } }) }.koin
         session = IdentitySessionScope(koin)
         koin.loadModules(listOf(module { single { session } }))
@@ -56,6 +57,7 @@ class IdentityViewModelStoreTest {
 
     @AfterTest
     fun tearDown() {
+        window.viewModelStore.clear()
         stopKoin()
         Dispatchers.resetMain()
     }
@@ -67,22 +69,27 @@ class IdentityViewModelStoreTest {
         }
     }
 
+    private fun ComposeUiTest.settle() {
+        main.scheduler.runCurrent()
+        waitForIdle()
+    }
+
     private fun ComposeUiTest.signedInProbe(): IdentityProbe {
         session.open("frodo.dotyou.cloud")
         setContent { ProbeHost() }
-        waitForIdle()
+        settle()
         return assertNotNull(probe)
     }
 
     @Test
     fun `nothing is built while signed out, and the first one sees the signed-in identity`() = runComposeUiTest {
         setContent { ProbeHost() }
-        waitForIdle()
+        settle()
         assertNull(probe)
         assertEquals(0, built, "a view model built while signed out loads with no credentials")
 
         session.open("frodo.dotyou.cloud")
-        waitForIdle()
+        settle()
         assertEquals("frodo.dotyou.cloud", assertNotNull(probe).identityAtInit)
         assertEquals(1, built)
     }
@@ -92,7 +99,8 @@ class IdentityViewModelStoreTest {
         val first = signedInProbe()
 
         runBlocking(Dispatchers.Default) { session.close() }
-        waitForIdle()
+        assertFalse(first.cleared, "cleared on the closing thread, not the main one")
+        settle()
         assertTrue(first.cleared)
         assertNull(probe)
     }
@@ -102,7 +110,7 @@ class IdentityViewModelStoreTest {
         val frodo = signedInProbe()
 
         session.open("sam.dotyou.cloud")
-        waitForIdle()
+        settle()
         assertTrue(frodo.cleared)
         assertEquals("sam.dotyou.cloud", assertNotNull(probe).identityAtInit)
     }
@@ -112,9 +120,9 @@ class IdentityViewModelStoreTest {
         val first = signedInProbe()
 
         shown.value = false
-        waitForIdle()
+        settle()
         shown.value = true
-        waitForIdle()
+        settle()
         assertSame(first, probe)
         assertFalse(first.cleared)
         assertEquals(1, built)
@@ -125,7 +133,7 @@ class IdentityViewModelStoreTest {
         val first = signedInProbe()
 
         shown.value = false
-        waitForIdle()
+        settle()
         window.viewModelStore.clear()
         assertTrue(first.cleared)
     }
