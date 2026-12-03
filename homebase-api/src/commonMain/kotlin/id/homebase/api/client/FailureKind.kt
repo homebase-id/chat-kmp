@@ -66,7 +66,7 @@ fun Throwable.serverReason(): String? = causes().firstNotNullOfOrNull { e ->
 
 data class ServerAnswer(val status: Int, val errorCode: String?, val correlationId: String?)
 
-/** Whether [this] failed on the connection, not on the device: it failed or stalled before the server answered. */
+/** Whether [this] failed on the connection, at any point of the exchange, not on the device. */
 fun Throwable.lostConnection(): Boolean = causes().any { it is NetworkException || it is UploadStalledException }
 
 /** Null when no HTTP answer came: an exception's status is 0 then. */

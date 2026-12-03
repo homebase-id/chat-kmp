@@ -60,6 +60,8 @@ private fun ByteReadChannel.asFlow(chunkSize: Int = 64 * 1024, stallMillis: Long
         }
         if (read > 0) emit(buffer.copyOf(read))
     }
+    // A body cut off by an error also ends closed for read: without this it would pass for the whole file.
+    closedCause?.let { throw NetworkException(it) }
 }
 
 @OptIn(ExperimentalEncodingApi::class)

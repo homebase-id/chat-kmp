@@ -242,7 +242,9 @@ internal fun FilesyncEventsEffect(
                 else -> text
             }
             val details = event.answer?.let { getString(MR.string.details) }
-            val result = snackbarHostState.showSnackbar(told, details, duration = SnackbarDuration.Short)
+            // The newest failure replaces the one shown, so a burst of failed uploads doesn't queue one each.
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(told, details, duration = if (details != null) SnackbarDuration.Long else SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) answerShown = event.answer
         }
     }

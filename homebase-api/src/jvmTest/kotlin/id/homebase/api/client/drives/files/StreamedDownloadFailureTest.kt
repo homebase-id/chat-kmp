@@ -11,9 +11,14 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writer
 import kotlinx.io.IOException
 import java.net.UnknownHostException
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.uuid.Uuid
@@ -45,6 +50,16 @@ class StreamedDownloadFailureTest {
         val thrown = assertFailsWith<IOException> {
             provider.download { body -> body.bytes.collect { throw IOException("No space left on device") } }
         }
-        assertIs<IOException>(thrown)
+        assertEquals("No space left on device", thrown.message)
+    }
+
+    @Test
+    fun aBodyCutOffPartWayIsANetworkException() = runTest {
+        val cut = CoroutineScope(Dispatchers.IO).writer {
+            channel.writeFully(ByteArray(10))
+            throw IOException("connection reset")
+        }.channel
+        val provider = provider(MockEngine { respond(cut, HttpStatusCode.OK) })
+        assertFailsWith<NetworkException> { provider.download { body -> body.bytes.collect() } }
     }
 }
