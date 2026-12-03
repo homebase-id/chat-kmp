@@ -455,6 +455,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                     val compactList = rememberSaveable(uiState.path.last().nodeId, saver = LazyListState.Saver) { LazyListState() }
                     BrowserListBody(scope) {
                         // Bottom padding keeps the last row's buttons clear of the upload button.
+                        val peopleNames = rememberPeopleNames()
                         LazyColumn(state = compactList, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                             if (scope.uploads.isNotEmpty()) {
                                 item(key = "uploads") {
@@ -469,7 +470,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                             items(folders, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
                             if (files.isNotEmpty()) item(key = "files") { SectionHeader(MR.string.filesync_files) }
                             items(files, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
-                            sharerRows(uiState.rootSharers, scope.onAction)
+                            sharerRows(uiState.rootSharers, peopleNames, scope.onAction)
                         }
                     }
                     HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), compactList)

@@ -1,5 +1,19 @@
 package id.homebase.core.ui.screens.filesync
 
+import kotlin.test.assertNotNull
+import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.api.client.contacts.ContactsProvider
+import id.homebase.api.client.contacts.ContactRepository
+import id.homebase.api.client.contacts.ContactName
+import id.homebase.api.client.contacts.ContactContent
+import id.homebase.api.common.SecureByteArray
+import id.homebase.api.client.auth.ApiCredentials
+import io.ktor.http.headersOf
+import io.ktor.http.ContentType
+import io.ktor.client.engine.mock.respond
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ComposeUiTest
@@ -49,26 +63,52 @@ private const val NOTE_LABEL = "Message (optional)"
 @OptIn(ExperimentalTestApi::class)
 class FilesyncSharingSheetsTest {
     private val scope = CoroutineScope(SupervisorJob())
-    private val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
+    // Connections fail, so the cache stays what the test put there; a contact save gets the answer it needs.
+    private val http = HttpClient(MockEngine { request ->
+        if (request.url.encodedPath.contains("/connections")) {
+            respondError(HttpStatusCode.InternalServerError)
+        } else {
+            respond(
+                """{"uniqueId":"${Uuid.random()}","versionTag":"${Uuid.random()}"}""",
+                HttpStatusCode.OK,
+                headersOf("Content-Type", ContentType.Application.Json.toString()),
+            )
+        }
+    })
     private val database = DatabaseManager({ newInMemoryJdbcDriver() })
+    private val credentials = CredentialsManager()
+    private lateinit var contacts: ContactRepository
+    private lateinit var contactService: ContactService
 
     // rememberPeople injects the ConnectionService; a person's row its avatar's resolver and image loader.
     @BeforeTest
     fun koin() {
-        val credentials = CredentialsManager()
+        runBlocking {
+            credentials.setActiveCredentials(ApiCredentials.create(OdinId("self.example.com"), "token", SecureByteArray(ByteArray(16))))
+        }
+        val eventBus = EventBus()
+        val connections = ConnectionService(
+            provider = ConnectionNetworkProvider(http, credentials),
+            eventBus = eventBus,
+            scope = scope,
+            cache = ConnectionCacheRepository(database, credentials),
+        )
+        contacts = ContactRepository(
+            contactsProvider = ContactsProvider(http, credentials) { _, _ -> null },
+            contactPayloadReader = { _, _, _ -> null },
+            databaseManager = database,
+            credentialsManager = credentials,
+            eventBus = eventBus,
+            scope = scope,
+        )
+        contactService = ContactService(contacts, connections, scope)
         stopKoin()
         startKoin {
             modules(module {
+                single { contactService }
                 single { AvatarResolver(MutableStateFlow(emptyList())) }
                 single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
-                single {
-                    ConnectionService(
-                        provider = ConnectionNetworkProvider(http, credentials),
-                        eventBus = EventBus(),
-                        scope = scope,
-                        cache = ConnectionCacheRepository(database, credentials),
-                    )
-                }
+                single { connections }
             })
         }
     }
@@ -151,5 +191,25 @@ class FilesyncSharingSheetsTest {
         bigGroupMembersSheet()
         assertTheGroupSaveButtonIsWholeAndShown()
         assertTheFirstAndLastMembersCanBeReached()
+    }
+
+    @Test
+    fun peopleShowByTheirContactNameAndAreFoundAndSortedByIt() = runDesktopComposeUiTest(1024, 800) {
+        runBlocking {
+            assertNotNull(contacts.save(ContactContent(odinId = "aaa.example.com", name = ContactName(displayName = "Zoe"))))
+            assertNotNull(contacts.save(ContactContent(odinId = "zzz.example.com", name = ContactName(displayName = "Alice"))))
+        }
+        contactService.start()
+        val group = FilesyncAudience.Group(Uuid.random(), "Two", listOf(OdinId("aaa.example.com"), OdinId("zzz.example.com")))
+        setContent { MaterialTheme { GroupMembersSheet(group, onDismiss = {}, onSave = {}) } }
+        waitUntil(timeoutMillis = 5_000) { listOf("Alice", "Zoe").all { onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } }
+
+        val top = { text: String -> onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top }
+        assertTrue(top("Alice") < top("Zoe"), "sorted by the name shown, not the Homebase ID")
+        onNodeWithText("aaa.example.com").assertExists("the ID stays under the name")
+
+        onNode(hasSetTextAction()).performTextInput("Ali")
+        onNodeWithText("Alice").assertIsDisplayed()
+        onNodeWithText("Zoe").assertDoesNotExist()
     }
 }

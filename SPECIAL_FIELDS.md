@@ -44,8 +44,16 @@ uses its control and stores the canonical form.
 - **Choosing people:** `RecipientPicker` (homebase-chat `chat/widget/ConversationContent.kt`) for a
   "send to" sheet; `CircleMemberPickerScreen` and `ShareContactPickerScreen` (homebase-core
   `core/ui/screens/contactbook/`) for circles and for sharing a contact.
-- **A person's name:** `ContactName` (homebase-common `core/widget/ContactName.kt`), from their
-  `OdinId` and the name we know, if any.
+- **A person's name:** from the contacts drive, through `ContactService` (homebase-chat
+  `chat/services/convo/contact/ContactService.kt`). It holds your saved contacts and your connections.
+  - **For a list, or a name that should update:** collect its `contacts` flow. Drive's `rememberPeopleNames`
+    does this for its screens.
+  - **For one person, now:** `resolveByOdinId`.
+  - **Not a contact:** anyone else reads as their Homebase ID.
+  - **No network:** never fetch a name from another identity's server (`/pub/profile`), and never look a
+    name up per row. The data is already on the device.
+  - **Not `ContactName` yet:** `ContactName` (homebase-common) and `ContactInfoGateway.displayName` still
+    fall back to the public profile, so don't use them for new code until that fallback goes.
 - **Avatars** (homebase-common `core/avatars/`): `OwnerAvatar` for the signed-in identity, with
   its connection and sync badge; `ConversationAvatar` and `GroupAvatar` for conversations;
   `FallbackAvatar` for initials. Chat's name-and-avatar header is `AvatarNameDisplay` (homebase-chat

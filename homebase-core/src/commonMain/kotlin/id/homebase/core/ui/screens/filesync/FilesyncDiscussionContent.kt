@@ -147,7 +147,7 @@ private fun CommentRow(comment: FilesyncComment) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = if (comment.mine) stringResource(MR.string.you) else comment.author?.domainName.orEmpty(),
+                text = if (comment.mine) stringResource(MR.string.you) else comment.author?.let { rememberPeopleNames()[it] }.orEmpty(),
                 style = MaterialTheme.typography.labelLarge,
             )
             Text(
