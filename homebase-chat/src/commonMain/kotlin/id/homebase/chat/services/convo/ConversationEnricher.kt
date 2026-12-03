@@ -9,7 +9,8 @@ import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.client.connections.RedactedIdentityConnectionRegistration
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.*
-import id.homebase.chat.services.convo.contact.ContactConnectionState
+import id.homebase.core.contacts.ContactUiModel
+import id.homebase.core.contacts.ContactConnectionState
 import id.homebase.core.avatars.ConversationAvatarModel
 
 class ConversationEnricher {

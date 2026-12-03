@@ -11,12 +11,12 @@ import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.identity.PublicIdentityRepository
 import id.homebase.api.client.identity.displayNameOrDomain
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.IncomingConnectionRequestUiModel
-import id.homebase.chat.data.OutgoingConnectionRequestUiModel
+import id.homebase.core.contacts.IncomingConnectionRequestUiModel
+import id.homebase.core.contacts.OutgoingConnectionRequestUiModel
 import id.homebase.chat.services.convo.ConversationService
-import id.homebase.chat.services.convo.contact.CircleMembershipState
-import id.homebase.chat.services.convo.contact.ConnectionService
-import id.homebase.chat.services.convo.contact.ConnectionState
+import id.homebase.core.contacts.CircleMembershipState
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ConnectionState
 import id.homebase.chat.services.requests.ConnectionRequestService
 import id.homebase.core.connections.RecipientResolution
 import id.homebase.core.ui.screens.contactbook.ConnectionRequestFailure

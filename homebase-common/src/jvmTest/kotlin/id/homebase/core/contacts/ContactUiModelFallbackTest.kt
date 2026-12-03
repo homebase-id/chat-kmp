@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalUuidApi::class)
 
-package id.homebase.chat.data
+package id.homebase.core.contacts
 
 import id.homebase.api.client.contacts.Contact
 import id.homebase.api.client.contacts.ContactContent

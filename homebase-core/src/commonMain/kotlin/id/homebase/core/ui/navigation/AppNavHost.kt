@@ -1,5 +1,6 @@
 package id.homebase.core.ui.navigation
 
+import id.homebase.core.contacts.ProvidePeopleNames
 import id.homebase.core.ui.screens.email.thunderbird.EmailThunderbirdSetupScreen
 import id.homebase.core.ui.screens.email.secrets.EmailSecretsScreen
 import id.homebase.resources.email_label
@@ -246,7 +247,6 @@ import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.ui.BackupIndicatorButton
 import id.homebase.photobase.ui.BackupStatusScreen
 import id.homebase.photobase.ui.KeepOpenBackupScreen
-import id.homebase.core.ui.screens.filesync.ProvidePeopleNames
 import id.homebase.core.ui.screens.filesync.FilesyncCheckingScreen
 import id.homebase.core.ui.screens.filesync.FilesyncPlaces
 import id.homebase.core.ui.screens.filesync.FilesyncRecentScreen

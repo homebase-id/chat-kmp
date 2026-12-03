@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.LocalPeopleNames
+import id.homebase.core.contacts.PeopleNames
 import id.homebase.core.widget.ScrollbarLazyColumn
 import id.homebase.resources.filesync_sharing_turning_on
 import id.homebase.core.widget.BusyIcon
@@ -84,7 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.common.OdinId
-import id.homebase.chat.services.convo.contact.ConnectionService
+import id.homebase.core.contacts.ConnectionService
 import id.homebase.common.util.formatBytes
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.IdentityAvatar

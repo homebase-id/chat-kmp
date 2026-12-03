@@ -130,9 +130,9 @@ import id.homebase.chat.services.convo.LocalLastReadUpdater
 import id.homebase.chat.services.convo.StatusMessageSender
 import id.homebase.chat.services.MessageLookup
 import id.homebase.chat.services.convo.PostCreateIntroductionPreflightBus
-import id.homebase.chat.services.convo.contact.ConnectionCacheRepository
-import id.homebase.chat.services.convo.contact.ConnectionService
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ConnectionCacheRepository
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.chat.services.requests.ConnectionRequestService
 import id.homebase.core.ChatNotificationActions

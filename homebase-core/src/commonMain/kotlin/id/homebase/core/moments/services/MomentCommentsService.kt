@@ -16,7 +16,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.QueryBatch
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.core.config.momentsLabeledDrive
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized

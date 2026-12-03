@@ -4,7 +4,7 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.CommentPreview
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType

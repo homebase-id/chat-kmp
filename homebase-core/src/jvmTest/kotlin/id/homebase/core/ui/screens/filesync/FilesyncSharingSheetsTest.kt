@@ -1,7 +1,8 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.ProvidePeopleNames
 import kotlin.test.assertNotNull
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.api.client.contacts.ContactsProvider
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactName
@@ -35,8 +36,8 @@ import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.chat.services.convo.contact.ConnectionCacheRepository
-import id.homebase.chat.services.convo.contact.ConnectionService
+import id.homebase.core.contacts.ConnectionCacheRepository
+import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.feed.newInMemoryJdbcDriver
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine

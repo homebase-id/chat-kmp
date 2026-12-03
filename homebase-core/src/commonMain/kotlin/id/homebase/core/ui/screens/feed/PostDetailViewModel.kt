@@ -9,7 +9,7 @@ import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.common.OdinId
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.chat.services.builder.AttachmentInput
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.sticker.StickerStream
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedPostSenderService

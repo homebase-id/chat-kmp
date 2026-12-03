@@ -7,7 +7,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.config.publicChannelLabeledDrive
 import id.homebase.core.feed.services.ChannelDefinitionService

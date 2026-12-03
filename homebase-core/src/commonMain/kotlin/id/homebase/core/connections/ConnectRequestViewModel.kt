@@ -15,7 +15,7 @@ import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
 import id.homebase.chat.services.convo.ConversationService
-import id.homebase.chat.services.convo.contact.ConnectionService
+import id.homebase.core.contacts.ConnectionService
 import id.homebase.chat.services.requests.CirclesRefusedException
 import id.homebase.chat.services.requests.ConnectionRequestService
 import id.homebase.chat.services.requests.RefusedCircles

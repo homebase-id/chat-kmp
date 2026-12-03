@@ -2,7 +2,7 @@ package id.homebase.core.ui.screens.feed
 
 import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostCommentItem
 import id.homebase.core.feed.services.authorOdinId

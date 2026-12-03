@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.PeopleNames
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.ForbiddenException
@@ -116,6 +117,17 @@ val FilesyncAudience.id: String
         is FilesyncAudience.Person -> odinId.domainName
         is FilesyncAudience.Group -> circleId.toString()
     }
+
+internal operator fun PeopleNames.get(audience: FilesyncAudience): String = when (audience) {
+    is FilesyncAudience.Person -> get(audience.odinId)
+    is FilesyncAudience.Group -> audience.name
+}
+
+/** Groups first, then people, each by name. */
+internal val PeopleNames.audienceOrder: Comparator<FilesyncAudience>
+    get() = compareBy<FilesyncAudience> { it is FilesyncAudience.Person }
+        .thenBy { this[it].lowercase() }
+        .thenBy { (it as? FilesyncAudience.Person)?.odinId?.domainName }
 
 data class FilesyncShareRecipient(val audience: FilesyncAudience, val access: FilesyncAccess, val expiresAt: Long?)
 

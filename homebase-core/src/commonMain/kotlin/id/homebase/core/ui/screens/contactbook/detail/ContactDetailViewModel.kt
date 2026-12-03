@@ -33,11 +33,11 @@ import id.homebase.chat.conversationsettings.collectConversationOverview
 import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
-import id.homebase.chat.services.convo.contact.ConnectionService
-import id.homebase.chat.services.convo.contact.UnreviewBlockedException
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.UnreviewBlockedException
 import id.homebase.chat.services.requests.ConnectionRequestService
-import id.homebase.chat.data.IncomingConnectionRequestUiModel
-import id.homebase.chat.data.OutgoingConnectionRequestUiModel
+import id.homebase.core.contacts.IncomingConnectionRequestUiModel
+import id.homebase.core.contacts.OutgoingConnectionRequestUiModel
 import id.homebase.api.client.contacts.Contact
 import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.client.contacts.ContactRepository
@@ -139,7 +139,7 @@ class ContactDetailViewModel(
     /** Latest circle-membership snapshot + contact list, cached from the init collector so
      *  [onCircleClicked] can build the circle-detail dialog without
      *  re-subscribing to the flows themselves. */
-    private var latestCirc: id.homebase.chat.services.convo.contact.CircleMembershipState? = null
+    private var latestCirc: id.homebase.core.contacts.CircleMembershipState? = null
     private var latestContacts: List<ContactBookEntry> = emptyList()
 
     /**
@@ -185,8 +185,8 @@ class ContactDetailViewModel(
 
     private data class DetailBundle(
         val contacts: List<ContactBookEntry>,
-        val conn: id.homebase.chat.services.convo.contact.ConnectionState,
-        val circ: id.homebase.chat.services.convo.contact.CircleMembershipState,
+        val conn: id.homebase.core.contacts.ConnectionState,
+        val circ: id.homebase.core.contacts.CircleMembershipState,
         val incoming: List<IncomingConnectionRequestUiModel>,
         val outgoing: List<OutgoingConnectionRequestUiModel>,
     )

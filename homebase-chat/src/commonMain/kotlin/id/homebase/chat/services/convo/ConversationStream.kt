@@ -19,7 +19,7 @@ import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.config.chatLabeledDrive
@@ -1555,7 +1555,7 @@ class ConversationStream(
 
     private suspend fun updateShareCache(
         conversations: List<ConversationUiModel>,
-        contacts: List<id.homebase.chat.data.ContactUiModel>,
+        contacts: List<id.homebase.core.contacts.ContactUiModel>,
     ) {
         try {
             val activeDomain = credentialsManager.getActiveDomain() ?: return

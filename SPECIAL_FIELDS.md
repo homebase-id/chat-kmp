@@ -44,10 +44,10 @@ uses its control and stores the canonical form.
 - **Choosing people:** `RecipientPicker` (homebase-chat `chat/widget/ConversationContent.kt`) for a
   "send to" sheet; `CircleMemberPickerScreen` and `ShareContactPickerScreen` (homebase-core
   `core/ui/screens/contactbook/`) for circles and for sharing a contact.
-- **A person's name:** from `ContactService` (homebase-chat `chat/services/convo/contact/ContactService.kt`),
-  which holds your saved contacts and connections; anyone else shows as their Homebase ID. For a list, or
-  a name that should update, collect its `names` flow once per screen (Drive: `ProvidePeopleNames` at the
-  screen's root, `LocalPeopleNames` where a name is shown); for one name now, `resolveByOdinId`. Never fetch a name from another identity's server (`/pub/profile`), so not `ContactName`
+- **A person's name:** from `ContactService` (homebase-common `core/contacts/`), which holds your saved
+  contacts and connections; anyone else shows as their Homebase ID. On a screen, wrap its root in
+  `ProvidePeopleNames` and read `LocalPeopleNames` where a name is shown; in a view model, collect
+  `ContactService.names`; for one name now, `resolveByOdinId`. Never fetch a name from another identity's server (`/pub/profile`), so not `ContactName`
   (homebase-common) or `ContactInfoGateway.displayName` until they drop that fallback.
 - **Avatars** (homebase-common `core/avatars/`): `OwnerAvatar` for the signed-in identity, with
   its connection and sync badge; `ConversationAvatar` and `GroupAvatar` for conversations;

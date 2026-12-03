@@ -1,4 +1,4 @@
-package id.homebase.chat.services.convo.contact
+package id.homebase.core.contacts
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
@@ -9,8 +9,8 @@ import id.homebase.api.client.connections.RedactedIdentityConnectionRegistration
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.chat.data.IncomingConnectionRequestUiModel
-import id.homebase.chat.data.OutgoingConnectionRequestUiModel
+import id.homebase.core.contacts.IncomingConnectionRequestUiModel
+import id.homebase.core.contacts.OutgoingConnectionRequestUiModel
 import kotlin.time.Clock
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer

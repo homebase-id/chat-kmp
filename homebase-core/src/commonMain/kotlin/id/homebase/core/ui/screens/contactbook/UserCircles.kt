@@ -8,7 +8,7 @@ import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileRepository
-import id.homebase.chat.services.convo.contact.ConnectionService
+import id.homebase.core.contacts.ConnectionService
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.api.youauth.DrivePermission
