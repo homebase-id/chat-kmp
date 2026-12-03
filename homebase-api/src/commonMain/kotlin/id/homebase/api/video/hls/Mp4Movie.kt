@@ -67,12 +67,10 @@ internal class Mp4Movie(
     val end90k: Long,
     val trimmedByEdits: Boolean = false,
 ) {
-    val sps: Sps? get() = video.firstSps
-
     /** HDR by the video's own tags (THUMBNAILS.md, "Video"). Colour that can't be read can't be told from HDR. */
     val mayBeHdr: Boolean
         get() {
-            val sps = sps ?: return true
+            val sps = video.firstSps ?: return true
             return sps.vuiHdr != false || video.colrHdr || video.hdrMetadata
         }
 
