@@ -349,7 +349,7 @@ class PhotoBackupRun(
         // Limited access can grow without the change counters saying so, and a new album scope brings in old assets.
         val fullScan = request.forceFullScan || probe.libraryAccess() == LibraryAccess.Limited
         timed(BackupStage.Scan) {
-            // A background run never asks for every id; a full scan still lists them and counts as the day's check.
+            // A full scan lists every id anyway, so it counts as the day's check.
             val findDeletions = interactive && ledger.deletionCheckDue()
             val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, findDeletions || fullScan)
             ledger.apply(changes, current.onlyNewFromMs)
