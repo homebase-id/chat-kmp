@@ -15,9 +15,9 @@ internal class GainmapPixels(val bytes: ByteArray, val width: Int, val height: I
      * [orientation] (the map is stored as the sensor saw it). Null when the sizes don't add up.
      */
     fun toGainmap(metadata: GainmapMetadata, orientation: Int, lut: ByteArray?): HdrGainmap? {
-        if (width <= 0 || height <= 0 || channels !in setOf(1, 4) || rowBytes < width * channels || bytes.size < rowBytes.toLong() * height) return null
+        if (width <= 0 || height <= 0 || (channels != 1 && channels != 4) || rowBytes < width * channels || bytes.size < rowBytes.toLong() * height) return null
         val origin = EncodedOrigin.entries.getOrNull(orientation)?.takeIf { it != EncodedOrigin.UNUSED } ?: EncodedOrigin.TOP_LEFT
-        // Untagged throughout, so the values go across as data. A one-channel map stays one channel until the render.
+        // Untagged, so the values go across as data, never colour-converted.
         val type = if (channels == 1) ColorType.GRAY_8 else ColorType.RGBA_8888
         val stored = Image.makeRaster(
             ImageInfo(width, height, if (channels == 1) ColorType.GRAY_8 else ColorType.BGRA_8888, ColorAlphaType.OPAQUE, null),
@@ -28,7 +28,6 @@ internal class GainmapPixels(val bytes: ByteArray, val width: Int, val height: I
         try {
             val (uprightWidth, uprightHeight) = if (origin.swapsWidthHeight()) height to width else width to height
             check(upright.allocPixels(ImageInfo(uprightWidth, uprightHeight, type, ColorAlphaType.OPAQUE, null))) { "Couldn't allocate the gain map" }
-            // A quarter turn or flip lands on whole pixels, so this is a copy.
             val canvas = Canvas(upright)
             try {
                 canvas.concat(origin.toMatrix(uprightWidth, uprightHeight))
@@ -46,11 +45,13 @@ internal class GainmapPixels(val bytes: ByteArray, val width: Int, val height: I
         }
     }
 
-    // A loop rather than Skia's table filter, which took 50 ms more on an iPhone 15 for a 12 MP map.
+    // Skia's table colour filter in the draw was over twice as slow on an iPhone.
     private fun throughTable(lut: ByteArray): ByteArray {
         val out = bytes.copyOf()
-        for (i in out.indices) {
-            if (channels == 1 || i % 4 != 3) out[i] = lut[out[i].toInt() and 0xFF]
+        if (channels == 1) {
+            for (i in out.indices) out[i] = lut[out[i].toInt() and 0xFF]
+        } else {
+            for (i in out.indices) if (i % 4 != 3) out[i] = lut[out[i].toInt() and 0xFF]
         }
         return out
     }

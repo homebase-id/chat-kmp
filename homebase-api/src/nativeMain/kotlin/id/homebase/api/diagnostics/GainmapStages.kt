@@ -30,8 +30,9 @@ internal suspend fun gainmapStages(bytes: ByteArray): String? {
         val gainmap = times.stage("read") { source.auxiliaryGainmap { bytes } } ?: return null
         try {
             val map = gainmap.image.displayedSize
-            val width = max(1, map.pixelWidth * final.width / size.pixelWidth)
-            val height = max(1, map.pixelHeight * final.height / size.pixelHeight)
+            // As ImagePipeline's renderedGainmap sizes it.
+            val width = max(1, (map.pixelWidth * (final.width * 1.0 / size.pixelWidth)).toInt())
+            val height = max(1, (map.pixelHeight * (final.height * 1.0 / size.pixelHeight)).toInt())
             val decoded = times.stage("decode") { gainmap.image.decode(max(width, height)) }
             val scaled = try {
                 times.stage("scale") { scaleDown(decoded, width, height) }
