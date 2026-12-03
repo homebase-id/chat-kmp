@@ -3431,6 +3431,8 @@
     <string name="filesync_deleted_forever">Slettet permanent</string>
     <string name="filesync_delete_failed">Kunne ikke slette den.</string>
     <string name="filesync_empty_trash">Tøm papirkurven</string>
+    <string name="filesync_deleting_progress">Sletter %1$d af %2$d</string>
+    <string name="filesync_deleting">Sletter…</string>
     <string name="filesync_empty_trash_confirm">Alt i papirkurven bliver slettet permanent fra alle dine enheder.</string>
     <string name="filesync_empty_trash_confirm_count">%1$s (%2$s) i papirkurven bliver slettet permanent fra alle dine enheder.</string>
     <string name="filesync_drop_title">Slip for at uploade</string>
