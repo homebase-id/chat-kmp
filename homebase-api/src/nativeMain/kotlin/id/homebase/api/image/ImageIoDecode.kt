@@ -2,6 +2,7 @@
 
 package id.homebase.api.image
 
+import id.homebase.api.file.nsFileUrl
 import co.touchlab.kermit.Logger
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -60,7 +61,6 @@ import platform.Foundation.NSData
 import platform.Foundation.NSDictionary
 import platform.Foundation.NSNumber
 import platform.Foundation.NSString
-import platform.Foundation.NSURL
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
 import platform.Foundation.dataWithBytes
@@ -105,7 +105,7 @@ object ImageIoDecode {
     }
 
     fun open(path: String): CGImageSourceRef? {
-        val cfUrl: CFURLRef = CFBridgingRetain(NSURL.fileURLWithPath(path))?.reinterpret() ?: return null
+        val cfUrl: CFURLRef = CFBridgingRetain(nsFileUrl(path))?.reinterpret() ?: return null
         return try {
             CGImageSourceCreateWithURL(cfUrl, null)
         } finally {

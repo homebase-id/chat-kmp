@@ -2,6 +2,7 @@
 
 package id.homebase.core.pdf
 
+import id.homebase.api.file.nsFileUrl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -10,7 +11,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.ExperimentalForeignApi
-import platform.Foundation.NSURL
 import platform.PDFKit.PDFDocument
 import platform.PDFKit.PDFView
 import platform.UIKit.UITapGestureRecognizer
@@ -34,7 +34,7 @@ actual fun PdfPageViewer(
     modifier: Modifier,
 ) {
     val document = remember(filePath) {
-        runCatching { PDFDocument(NSURL.fileURLWithPath(filePath)) }.getOrNull()?.takeIf { !it.isLocked() && it.pageCount() > 0uL }
+        runCatching { PDFDocument(nsFileUrl(filePath)) }.getOrNull()?.takeIf { !it.isLocked() && it.pageCount() > 0uL }
     }
     if (document == null) {
         val currentOnFailed by rememberUpdatedState(onFailed)

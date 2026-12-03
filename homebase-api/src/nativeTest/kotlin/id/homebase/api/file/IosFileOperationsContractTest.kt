@@ -26,12 +26,19 @@ class IosFileOperationsContractTest : FileOperationsContractTest() {
 
     @Test
     fun aFileUrlIsReadLikeItsPath() = runTest {
-        val path = "$dir/reads"
+        val path = "$dir/two #reads"
         val bytes = ByteArray(1000) { it.toByte() }
         FileSystem.SYSTEM.createDirectories(dir.toPath())
         FileSystem.SYSTEM.write(path.toPath()) { write(bytes) }
         val provider = IOSFileOperationsProvider()
-        val url = "file://$path"
+        for (url in listOf("file://${path.replace(" ", "%20").replace("#", "%23")}", "file://$path")) {
+            assertEquals(path, plainFilePath(url), url)
+            assertEquals(path, nsFileUrl(url).path, url)
+            assertReadsAsTheFile(provider, url, bytes)
+        }
+    }
+
+    private suspend fun assertReadsAsTheFile(provider: FileOperationsProvider, url: String, bytes: ByteArray) {
         provider.openRanges(url).use { assertContentEquals(bytes.copyOfRange(100, 300), it.read(100, 200)) }
         assertContentEquals(bytes.copyOfRange(5, 15), provider.readFileRange(url, 5, 10))
         assertEquals(1000L, provider.getFileSize(url))
