@@ -3,17 +3,12 @@ package id.homebase.api.video
 import id.homebase.api.file.fileUrl
 import kotlin.math.roundToLong
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.reinterpret
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
-import platform.AVFoundation.AVAssetTrack
 import platform.AVFoundation.AVURLAsset
 import platform.AVFoundation.duration
-import platform.AVFoundation.formatDescriptions
-import platform.CoreMedia.CMFormatDescriptionRef
 import platform.CoreMedia.CMTimeGetSeconds
-import platform.Foundation.CFBridgingRetain
 
 internal actual fun platformVideoProber(): VideoProber = IosVideoProber
 
@@ -31,7 +26,3 @@ internal object IosVideoProber : VideoProber {
     override fun canRead(contentType: String): Boolean =
         contentType.startsWith("video/") && AVURLAsset.isPlayableExtendedMIMEType(contentType)
 }
-
-/** The track's first format description, retained: release it with CFRelease. */
-@OptIn(ExperimentalForeignApi::class)
-internal fun AVAssetTrack.retainedFormat(): CMFormatDescriptionRef? = formatDescriptions.firstOrNull()?.let { CFBridgingRetain(it) }?.reinterpret()

@@ -186,8 +186,7 @@ class VideoPayloadProcessor(
         // segmentation/encryption failure that throws before the success-path read.
         // Otherwise a repeatedly-failing send (the exact case users retry into) piles up
         // full-size compressed_*.mp4 files in the cache until the next startup sweep.
-        // Skipped when compressVideo fell back to the input path (compressedPath IS
-        // payload.filePath, owned by the caller).
+        // The caller's own file is never deleted, should a compressor ever break its contract and return it.
         return try {
             finishProcessing(
                 payload = payload,
@@ -255,7 +254,7 @@ class VideoPayloadProcessor(
 
         Logger.i(tag = "VideoProcessing") {
             "compression finished in $compressElapsed: input=${inputSize}B → compressed=${compressedSize}B " +
-                "quality=$videoQuality trim=$trimStartMs..$trimEndMs skipped=${compressedPath == payload.filePath}"
+                "quality=$videoQuality trim=$trimStartMs..$trimEndMs"
         }
         Logger.i(tag = "VideoProcessing") {
             "HLS decision: compressed=${compressedSize}B threshold=${HLS_MIN_BYTES}B → " +
@@ -347,6 +346,7 @@ class VideoPayloadProcessor(
         // The plaintext output, before it's encrypted or segmented: an H.264 MP4 whichever way it was made.
         val video = readMoovOrNull(fileOperationsProvider, compressedPath)?.let(Mp4Movie::h264Video)
         val sps = video?.firstSps
+        if (sps == null) Logger.w(tag = "VideoProcessing") { "output isn't a readable H.264 MP4: no size or bit depth in its descriptor" }
         val videoBitrateBps =
             if (durationMs > 0L) compressedSize * 8L * 1000L / durationMs else 0L
 
