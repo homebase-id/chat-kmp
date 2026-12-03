@@ -84,6 +84,7 @@ class ShareRouterTest {
 
     @Test
     fun everyRoutedAppOpensItsOwnFlow() = runBlocking<Unit> {
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.FILE, fileNames = listOf("s1/0/a.pdf")))
         routedShareDestinations.forEach { destination ->
             router.route(destination)
             assertNotEquals(NotificationNavigationEvent.OpenSharePicker, next(), "$destination")
