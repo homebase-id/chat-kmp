@@ -787,7 +787,7 @@
     <string name="share_picker_filesync_subtitle">Upload to a folder in your Filesync</string>
     <string name="share_picker_vault">Save to Vault</string>
     <string name="share_picker_vault_subtitle">Keep it in your private Vault</string>
-    <string name="share_picker_feed">New post</string>
+    <string name="share_picker_feed">New Feed post</string>
     <string name="share_picker_feed_subtitle">Share to your Feed</string>
     <string name="chat_message_emoji_options">Emoji options</string>
     <string name="chat_message_edited">Edited</string>

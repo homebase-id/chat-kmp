@@ -64,4 +64,8 @@
         <item quantity="one">%1$d billede eller video fejler gentagne gange</item>
         <item quantity="other">%1$d billeder eller videoer fejler gentagne gange</item>
     </plurals>
+    <plurals name="share_picker_files">
+        <item quantity="one">%1$d fil</item>
+        <item quantity="other">%1$d filer</item>
+    </plurals>
 </resources>

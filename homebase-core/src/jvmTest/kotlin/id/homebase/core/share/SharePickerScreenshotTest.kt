@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.BottomSheetDefaults
@@ -31,7 +33,8 @@ import kotlin.test.Test
 class SharePickerScreenshotTest {
     private val outDir = File("../build/polish-shots").apply { mkdirs() }
 
-    private val appRows = listOf(ShareDestination.WebDrop, ShareDestination.Moments, ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed)
+    private val inApp = listOf(ShareDestination.Moments, ShareDestination.WebDrop)
+    private val android = listOf(ShareDestination.Feed, ShareDestination.Vault, ShareDestination.WebDrop, ShareDestination.Filesync, ShareDestination.Moments)
 
     private fun shot(name: String, width: Int, height: Int, content: @Composable () -> Unit) {
         for (dark in listOf(false, true)) {
@@ -48,13 +51,11 @@ class SharePickerScreenshotTest {
         }
     }
 
-    // The Android picker's app rows, above its conversation list.
+    // The Android picker's destinations, between its shared-content preview and its conversation list; given out of order on purpose.
     @Composable
-    private fun AppRows() = Column {
-        appRows.forEach {
-            ShareDestinationRow(it, onClick = {}, modifier = Modifier.padding(horizontal = 12.dp))
-            HorizontalDivider()
-        }
+    private fun AndroidPicker() = Column {
+        HorizontalDivider()
+        ShareDestinationGroup(android, onPick = {}, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     }
 
     // The sheet's and dialog's own windows aren't in the captured scene, so their surfaces are drawn here.
@@ -63,7 +64,9 @@ class SharePickerScreenshotTest {
         Surface(color = BottomSheetDefaults.ContainerColor, shape = BottomSheetDefaults.ExpandedShape, modifier = Modifier.fillMaxWidth()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 BottomSheetDefaults.DragHandle()
-                SharePickerContent(onPick = {})
+                SharePickerContent(inApp, fileCount = 3, onDialog = false, onPick = {})
+                // The gesture bar the real sheet insets its content above.
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -71,19 +74,18 @@ class SharePickerScreenshotTest {
     @Composable
     private fun WideDialog() = Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
         Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp, modifier = Modifier.padding(24.dp).widthIn(max = 520.dp)) {
-            Box(Modifier.padding(top = 24.dp)) { SharePickerContent(onPick = {}) }
+            Box(Modifier.padding(top = 24.dp)) { SharePickerContent(inApp, fileCount = 1, onDialog = true, onPick = {}) }
         }
     }
 
     @Test
     fun phone() {
-        shot("phone-app-rows", 412, 600) { AppRows() }
+        shot("phone-android-picker", 412, 600) { AndroidPicker() }
         shot("phone-picker-sheet", 412, 900) { PhoneSheet() }
     }
 
     @Test
     fun wide() {
-        shot("wide-app-rows", 1100, 600) { AppRows() }
         shot("wide-picker-dialog", 1100, 760) { WideDialog() }
     }
 }

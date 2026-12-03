@@ -734,7 +734,7 @@
     <string name="share_picker_filesync_subtitle">Upload til en mappe i dit Filesync</string>
     <string name="share_picker_vault">Gem i Vault</string>
     <string name="share_picker_vault_subtitle">Opbevar det i din private Vault</string>
-    <string name="share_picker_feed">Nyt opslag</string>
+    <string name="share_picker_feed">Nyt Feed-opslag</string>
     <string name="share_picker_feed_subtitle">Del til dit Feed</string>
     <string name="chat_message_emoji_options">Emoji menu</string>
     <string name="chat_message_edited">Redigeret</string>

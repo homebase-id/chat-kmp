@@ -89,7 +89,7 @@ import id.homebase.resources.number_of_members
 import id.homebase.resources.recents
 import id.homebase.resources.sending_to_conversations
 import id.homebase.core.share.ShareDestination
-import id.homebase.core.share.ShareDestinationRow
+import id.homebase.core.share.ShareDestinationGroup
 import id.homebase.resources.share_picker_next
 import id.homebase.resources.share_picker_send
 import id.homebase.resources.share_to
@@ -275,44 +275,30 @@ fun SharePickerScreen(
 
             HorizontalDivider()
 
-            // "New WebDrop" and "New Moment" destinations sit above the
-            // conversation list (each only when files are present and its
-            // feature is activated). They are actions, not selectable checkbox
-            // rows, so they dispatch immediately rather than joining the
-            // multi-select set. WebDrop first: it is the newer, outward-facing
-            // share (files leave the identity as a link).
+            val destinations = buildList {
+                if (showNewMomentOption) add(ShareDestination.Moments)
+                if (showNewWebDropOption) add(ShareDestination.WebDrop)
+                addAll(appTargets)
+            }
             AnimatedVisibility(
-                visible = showNewWebDropOption && !isSending && conversationsData.dataReady,
+                visible = destinations.isNotEmpty() && !isSending && conversationsData.dataReady,
                 enter = optionRowEnter,
                 exit = optionRowExit,
             ) {
-                Column {
-                    ShareDestinationRow(ShareDestination.WebDrop, onClick = { onTargetSelected(ShareTarget.NewWebDrop) }, modifier = Modifier.padding(horizontal = 12.dp))
-                    HorizontalDivider()
-                }
-            }
-            AnimatedVisibility(
-                visible = showNewMomentOption && !isSending && conversationsData.dataReady,
-                enter = optionRowEnter,
-                exit = optionRowExit,
-            ) {
-                Column {
-                    ShareDestinationRow(ShareDestination.Moments, onClick = { onTargetSelected(ShareTarget.NewMoment) }, modifier = Modifier.padding(horizontal = 12.dp))
-                    HorizontalDivider()
-                }
-            }
-
-            appTargets.forEach { destination ->
-                AnimatedVisibility(
-                    visible = !isSending && conversationsData.dataReady,
-                    enter = optionRowEnter,
-                    exit = optionRowExit,
-                ) {
-                    Column {
-                        ShareDestinationRow(destination, onClick = { onTargetSelected(ShareTarget.App(destination)) }, modifier = Modifier.padding(horizontal = 12.dp))
-                        HorizontalDivider()
-                    }
-                }
+                ShareDestinationGroup(
+                    destinations = destinations,
+                    onPick = { destination ->
+                        onTargetSelected(
+                            when (destination) {
+                                ShareDestination.Moments -> ShareTarget.NewMoment
+                                ShareDestination.WebDrop -> ShareTarget.NewWebDrop
+                                else -> ShareTarget.App(destination)
+                            }
+                        )
+                    },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
 
             val mode = when {
