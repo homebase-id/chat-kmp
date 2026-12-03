@@ -2,7 +2,6 @@ package id.homebase.photobase.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -56,8 +55,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerDefaults
-import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -144,6 +141,7 @@ import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.media.isPlainKeyDown
 import id.homebase.core.media.pagerArrowKeys
+import id.homebase.core.media.rememberQueuedPageFling
 import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 import id.homebase.core.util.formatMomentDate
 import id.homebase.api.client.drives.files.uprightAspect
@@ -193,9 +191,6 @@ import id.homebase.resources.photobase_selection_day_clear
 import id.homebase.resources.photobase_selection_select
 import id.homebase.resources.save
 import id.homebase.resources.settings
-import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -690,44 +685,6 @@ private fun PageArrows(pagerState: PagerState, visible: () -> Boolean) {
                 PageArrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(MR.string.media_carousel_next), unfocused.align(Alignment.CenterEnd)) { turn(1) }
             }
         }
-    }
-}
-
-// Shared with the swipe-up so a handed-over drag snaps the same; a fling that cuts off another turns one page past where that one was going.
-@Composable
-internal fun rememberQueuedPageFling(pager: PagerState): TargetedFlingBehavior {
-    val flingVelocity = with(LocalDensity.current) { PAGER_FLING_VELOCITY.toPx() }
-    val pages = remember(pager, flingVelocity) { QueuedPages(pager, flingVelocity) }
-    LaunchedEffect(pages) {
-        snapshotFlow { Pair(pager.currentPage + pager.currentPageOffsetFraction, !pager.isScrollInProgress && pager.currentPageOffsetFraction == 0f) }
-            .collect { (at, resting) -> pages.follow(at, resting) }
-    }
-    return PagerDefaults.flingBehavior(state = pager, pagerSnapDistance = pages)
-}
-
-internal class QueuedPages(private val pager: PagerState, private val flingVelocity: Float) : PagerSnapDistance {
-    private var cutOffTarget: Int? = null
-    private var flungFrom = 0f
-
-    // Resting on a page however it got there (arriving, the arrow keys, a re-pin), or dragged back past where the fling started.
-    fun follow(at: Float, resting: Boolean) {
-        val target = cutOffTarget ?: return
-        if (resting || (at - flungFrom) * (target - flungFrom) < 0f) cutOffTarget = null
-    }
-
-    override fun calculateTargetPage(startPage: Int, suggestedTargetPage: Int, velocity: Float, pageSize: Int, pageSpacing: Int): Int {
-        if (pager.pageCount == 0) return startPage
-        // A hold or a slow drag snaps as the stock pager does.
-        if (abs(velocity) < flingVelocity) {
-            cutOffTarget = null
-            return suggestedTargetPage.coerceIn(startPage - 1, startPage + 1)
-        }
-        val at = pager.currentPage + pager.currentPageOffsetFraction
-        val step = if (velocity > 0) 1 else -1
-        val next = (if (step > 0) floor(at) else ceil(at)).toInt() + step
-        val target = cutOffTarget?.takeIf { (it - next) * step >= 0 }?.plus(step) ?: next
-        flungFrom = at
-        return target.coerceIn(0, pager.pageCount - 1).also { cutOffTarget = it }
     }
 }
 
