@@ -31,10 +31,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
 
-class AndroidBackupTriggers(
-    private val context: Context,
-    private val sdkInt: Int = Build.VERSION.SDK_INT,
-) : BackupTriggers {
+class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
     private val workManager get() = WorkManager.getInstance(context)
     private val jobScheduler get() = context.getSystemService(JobScheduler::class.java)
     private val prefs get() = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -113,7 +110,7 @@ class AndroidBackupTriggers(
     }
 
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
-        if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val network = NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
@@ -126,16 +123,17 @@ class AndroidBackupTriggers(
             if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
             return scheduled == JobScheduler.RESULT_SUCCESS
         }
-        // Expedited work takes only network and storage rules. The user's run ignores charging and battery whenever
-        // it starts, even hours later in the background, as the Android 14+ job does.
-        val request = OneTimeWorkRequestBuilder<PhotoBackupWorker>()
-            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
-            .setInputData(triggerData(BackupTrigger.UserRequested))
-            .build()
-        workManager.enqueueUniqueWork(USER_REQUESTED_WORK, ExistingWorkPolicy.KEEP, request)
+        workManager.enqueueUniqueWork(USER_REQUESTED_WORK, ExistingWorkPolicy.KEEP, userRequestedWork(settings))
         return true
     }
+
+    // Expedited work takes only network and storage rules. The user's run ignores charging and battery whenever
+    // it starts, even hours later in the background, as the Android 14+ job does.
+    internal fun userRequestedWork(settings: BackupSettings) = OneTimeWorkRequestBuilder<PhotoBackupWorker>()
+        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
+        .setInputData(triggerData(BackupTrigger.UserRequested))
+        .build()
 
     override fun batteryGuidance(): BatteryGuidance? {
         val power = context.getSystemService(PowerManager::class.java)
