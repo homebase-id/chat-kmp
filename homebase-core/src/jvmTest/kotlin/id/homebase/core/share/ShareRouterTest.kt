@@ -82,6 +82,7 @@ class ShareRouterTest {
 
     @Test
     fun everyRoutedAppOpensItsOwnFlow() = runBlocking<Unit> {
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "x"))
         routedShareDestinations.forEach { destination ->
             router.route(destination)
             assertNotEquals(NotificationNavigationEvent.OpenSharePicker, next(), "$destination")
