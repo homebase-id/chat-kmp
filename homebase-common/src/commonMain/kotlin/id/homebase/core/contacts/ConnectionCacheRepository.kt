@@ -9,8 +9,6 @@ import id.homebase.api.client.connections.RedactedIdentityConnectionRegistration
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.core.contacts.IncomingConnectionRequestUiModel
-import id.homebase.core.contacts.OutgoingConnectionRequestUiModel
 import kotlin.time.Clock
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer

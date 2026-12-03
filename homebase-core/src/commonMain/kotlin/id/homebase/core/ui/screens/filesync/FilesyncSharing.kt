@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.filesync
 
-import id.homebase.core.contacts.PeopleNames
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.ForbiddenException
@@ -62,6 +61,7 @@ import id.homebase.api.youauth.DrivePermissionSet
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.config.filesyncAppRegistration
 import id.homebase.core.config.filesyncLabeledDrive
+import id.homebase.core.contacts.PeopleNames
 import id.homebase.core.filesync.FilesyncProtocol
 import io.ktor.client.HttpClient
 import kotlin.coroutines.cancellation.CancellationException

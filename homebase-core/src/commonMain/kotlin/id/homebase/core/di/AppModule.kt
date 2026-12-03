@@ -134,7 +134,7 @@ import id.homebase.core.contacts.ConnectionCacheRepository
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
-import id.homebase.chat.services.requests.ConnectionRequestService
+import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.core.ChatNotificationActions
 import id.homebase.core.NotificationActionBridge
 import id.homebase.core.NotificationActions

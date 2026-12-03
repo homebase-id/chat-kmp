@@ -11,8 +11,4 @@ data class OutgoingConnectionRequestUiModel(
     val receivedTimestampMilliseconds: UnixTimeUtc,
     val recipientOdinId: OdinId,
     val recipientName: String,
-//    val senderOdinId: OdinId,
-//    val circleIds: List<Uuid>? = null,
-//    val connectionRequestOrigin: String,
-//    val contactData: String? = null,
-    )
+)

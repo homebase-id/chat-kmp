@@ -17,7 +17,7 @@ import id.homebase.chat.services.convo.ConversationService
 import id.homebase.core.contacts.CircleMembershipState
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ConnectionState
-import id.homebase.chat.services.requests.ConnectionRequestService
+import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.core.connections.RecipientResolution
 import id.homebase.core.ui.screens.contactbook.ConnectionRequestFailure
 import id.homebase.core.ui.screens.contactbook.ContactDraft
@@ -25,8 +25,8 @@ import id.homebase.core.ui.screens.contactbook.ContactSaveResult
 import id.homebase.core.ui.screens.contactbook.ReviewCircleGroups
 import id.homebase.core.ui.screens.contactbook.connectionRequestFailure
 import id.homebase.core.ui.screens.contactbook.isTerminal
-import id.homebase.chat.services.requests.RequestDirection
-import id.homebase.chat.services.requests.pendingRequestDirection
+import id.homebase.core.contacts.RequestDirection
+import id.homebase.core.contacts.pendingRequestDirection
 import id.homebase.core.ui.screens.contactbook.components.IncomingRequestSummary
 import id.homebase.core.ui.screens.contactbook.detail.ReviewSheetState
 import id.homebase.core.ui.screens.contactbook.reviewCircleGroups

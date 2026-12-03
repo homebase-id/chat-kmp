@@ -13,7 +13,7 @@ import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
-import id.homebase.chat.services.requests.ConnectionRequestService
+import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.resources.MR
 import id.homebase.resources.action_undo
 import id.homebase.resources.chat_conversation_restored_confirmation

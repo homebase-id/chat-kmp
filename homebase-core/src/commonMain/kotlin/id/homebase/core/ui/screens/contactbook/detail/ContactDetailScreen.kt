@@ -5,7 +5,7 @@ package id.homebase.core.ui.screens.contactbook.detail
 import id.homebase.core.util.formatMediumDate
 import id.homebase.resources.contactbook_detail_following_since
 import id.homebase.resources.contactbook_detail_followed_by_since
-import id.homebase.chat.services.requests.RequestDirection
+import id.homebase.core.contacts.RequestDirection
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope

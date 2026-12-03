@@ -1,7 +1,7 @@
 package id.homebase.chat.services.convo
 
-import id.homebase.chat.services.requests.RequestDirection
-import id.homebase.chat.services.requests.pendingRequestDirection
+import id.homebase.core.contacts.RequestDirection
+import id.homebase.core.contacts.pendingRequestDirection
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.auth.initials

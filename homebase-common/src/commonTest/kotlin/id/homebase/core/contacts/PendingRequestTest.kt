@@ -1,4 +1,4 @@
-package id.homebase.chat.services.requests
+package id.homebase.core.contacts
 
 import id.homebase.api.client.connections.ConnectionStatus
 import kotlin.test.Test

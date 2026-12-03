@@ -16,9 +16,9 @@ import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.core.contacts.ConnectionService
-import id.homebase.chat.services.requests.CirclesRefusedException
-import id.homebase.chat.services.requests.ConnectionRequestService
-import id.homebase.chat.services.requests.RefusedCircles
+import id.homebase.core.contacts.CirclesRefusedException
+import id.homebase.core.contacts.ConnectionRequestService
+import id.homebase.core.contacts.RefusedCircles
 import id.homebase.core.config.dataUpgradeReturnUrl
 import id.homebase.core.ui.screens.contactbook.ReviewCircleGroups
 import id.homebase.core.ui.screens.contactbook.reviewCircleGroups

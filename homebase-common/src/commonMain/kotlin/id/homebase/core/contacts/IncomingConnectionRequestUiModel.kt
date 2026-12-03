@@ -14,6 +14,5 @@ data class IncomingConnectionRequestUiModel(
     val message: String? = null,
     val introducerOdinId: OdinId? = null,
     val receivedTimestampMilliseconds: UnixTimeUtc,
-//    val connectionRequestOrigin: String,
 )
 

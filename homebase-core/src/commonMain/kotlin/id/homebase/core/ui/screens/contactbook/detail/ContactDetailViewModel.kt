@@ -3,7 +3,7 @@
 package id.homebase.core.ui.screens.contactbook.detail
 
 import kotlin.time.Clock
-import id.homebase.chat.services.requests.RequestDirection
+import id.homebase.core.contacts.RequestDirection
 import id.homebase.core.ui.screens.contactbook.launchCircleToggle
 import id.homebase.core.ui.screens.contactbook.resolveCircleMemberEntries
 import id.homebase.core.ui.screens.contactbook.toggleBlockedReason
@@ -35,7 +35,7 @@ import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.UnreviewBlockedException
-import id.homebase.chat.services.requests.ConnectionRequestService
+import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.core.contacts.IncomingConnectionRequestUiModel
 import id.homebase.core.contacts.OutgoingConnectionRequestUiModel
 import id.homebase.api.client.contacts.Contact
@@ -58,7 +58,7 @@ import id.homebase.core.ui.screens.contactbook.personalCirclesFor
 import id.homebase.core.ui.screens.contactbook.reviewCircleGroups
 import id.homebase.core.ui.screens.contactbook.components.IncomingRequestSummary
 import id.homebase.core.ui.screens.contactbook.isAccessRevoked
-import id.homebase.chat.services.requests.pendingRequestDirection
+import id.homebase.core.contacts.pendingRequestDirection
 import id.homebase.core.ui.screens.contactbook.isPersonalKind
 import id.homebase.core.ui.screens.contactbook.CircleMembersUi
 import id.homebase.core.ui.screens.contactbook.model.ContactBookEntry

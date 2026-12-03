@@ -8,7 +8,6 @@ import id.homebase.api.client.contacts.Contact
 import id.homebase.api.client.contacts.initials
 import id.homebase.api.client.contacts.resolveDisplayName
 import id.homebase.api.common.OdinId
-import id.homebase.core.contacts.ContactConnectionState
 import id.homebase.core.util.initials
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -37,12 +36,7 @@ data class ContactUiModel(
     }
 }
 
-/**
- * Projects the server-shaped [Contact] domain model (from `ContactRepository`) into the
- * connection-oriented UI model every app shows people with. Identity-keyed: a contact with no odinId (e.g. a manual
- * phone-only entry) can't be a [ContactUiModel] and is skipped (null). Connection state is layered
- * on later by `ContactService`.
- */
+/** Null for a contact with no Homebase ID (e.g. phone-only); ContactService adds the connection state. */
 fun Contact.toContactUiModel(): ContactUiModel? {
     val odinIdStr = content.odinId?.takeIf { it.isNotBlank() } ?: return null
     val odin = OdinId(odinIdStr)
