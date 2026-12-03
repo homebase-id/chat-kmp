@@ -174,12 +174,8 @@ internal class RecordingTriggers : BackupTriggers {
         wakes += remaining
     }
 
-    /** What a platform task would run: iOS runs it under a continued-processing task. */
-    var runInApp: (suspend () -> Unit)? = null
-
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
         userRuns++
-        this.runInApp = runInApp
         return takesUserRuns
     }
 

@@ -112,7 +112,10 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
     }
 
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return scheduleUserInitiatedJob(settings)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Scheduling again would stop the one running and start it over.
+            return PhotoBackupJobService.isRunning || scheduleUserInitiatedJob(settings)
+        }
         val request = OneTimeWorkRequestBuilder<PhotoBackupWorker>()
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setConstraints(constraints(settings))
@@ -140,7 +143,6 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
         return scheduled == JobScheduler.RESULT_SUCCESS
     }
-
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun userInitiatedJob(settings: BackupSettings): JobInfo =

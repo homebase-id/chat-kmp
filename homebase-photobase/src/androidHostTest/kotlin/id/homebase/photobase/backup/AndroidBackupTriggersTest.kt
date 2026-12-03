@@ -116,12 +116,13 @@ class AndroidBackupTriggersTest {
     }
 
     @Test
-    fun aRunningBackUpNowIsLeftAloneWhenWifiOnlyChanges() {
+    fun aRunningBackUpNowIsNeitherRescheduledByANewWifiOnlyNorByAnotherTap() {
         triggers.startUserRequestedRun(settings, emptyFlow()) {}
         val running = jobs.getPendingJob(AndroidBackupTriggers.USER_INITIATED_JOB_ID)
         PhotoBackupJobService.isRunning = true
         try {
             triggers.rearm(settings.copy(wifiOnly = false))
+            assertTrue(triggers.startUserRequestedRun(settings.copy(wifiOnly = false), emptyFlow()) {})
         } finally {
             PhotoBackupJobService.isRunning = false
         }
