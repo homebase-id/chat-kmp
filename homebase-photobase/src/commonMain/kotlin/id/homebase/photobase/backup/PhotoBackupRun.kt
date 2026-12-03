@@ -187,8 +187,11 @@ class PhotoBackupRun(
     }
 
     suspend fun recheckDrive() {
-        ledger.recheckDone()
-        ledger.requestDeletionCheck()
+        // Under the lock: a run listing as the button is pressed would otherwise mark the request as done.
+        exclusively {
+            ledger.recheckDone()
+            ledger.requestDeletionCheck()
+        }
         refreshStatus()
     }
 
