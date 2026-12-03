@@ -296,13 +296,6 @@ class PhotoBackupControllerTest {
     }
 
     @Test
-    fun openingTheAppDoesNotListTheWholeLibrary() {
-        assertFalse(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)).findDeletions)
-        assertTrue(BackupRunRequest(BackupTrigger.Periodic, BackupBudget(null)).findDeletions)
-        assertTrue(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)).findDeletions)
-    }
-
-    @Test
     fun aChangedIntervalIsSavedForEveryDeviceWithoutCreatingASchedule() = runTest {
         val controller = controller()
 

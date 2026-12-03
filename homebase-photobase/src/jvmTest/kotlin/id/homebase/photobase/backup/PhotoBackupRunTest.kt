@@ -33,6 +33,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -284,6 +285,43 @@ class PhotoBackupRunTest {
         assertEquals(BackupPauseReason.SignedOut, run.status.value.pauseReason)
         assertTrue(dedupeCalls.isEmpty())
         assertTrue(uploader.handedOff.isEmpty())
+    }
+
+    @Test
+    fun aBackgroundRunNeverListsEveryId() = runTest {
+        val (run, _) = newRun(uploader())
+
+        for (trigger in listOf(BackupTrigger.Periodic, BackupTrigger.Overnight, BackupTrigger.BackgroundProcessing)) {
+            run.run(request(trigger = trigger))
+            advanceUntilIdle()
+        }
+
+        assertEquals(listOf(false, false, false), source.listingsAsked)
+    }
+
+    @Test
+    fun theAppListsEveryIdAtMostOnceADay() = runTest {
+        val (run, _) = newRun(uploader())
+
+        run.run(request(trigger = BackupTrigger.Foreground))
+        run.run(request(trigger = BackupTrigger.UserRequested))
+        now += 24.hours.inWholeMilliseconds
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, false, true), source.listingsAsked)
+    }
+
+    @Test
+    fun checkForMissingBackupsListsEveryIdWhateverTheLastCheck() = runTest {
+        val (run, _) = newRun(uploader())
+        run.run(request(trigger = BackupTrigger.Foreground))
+
+        run.recheckDrive()
+        run.run(request(trigger = BackupTrigger.UserRequested))
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, true), source.listingsAsked)
     }
 
     @Test

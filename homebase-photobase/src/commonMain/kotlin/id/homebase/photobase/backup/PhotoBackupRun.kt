@@ -188,6 +188,7 @@ class PhotoBackupRun(
 
     suspend fun recheckDrive() {
         ledger.recheckDone()
+        ledger.requestDeletionCheck()
         refreshStatus()
     }
 
@@ -348,9 +349,12 @@ class PhotoBackupRun(
         // Limited access can grow without the change counters saying so, and a new album scope brings in old assets.
         val fullScan = request.forceFullScan || probe.libraryAccess() == LibraryAccess.Limited
         timed(BackupStage.Scan) {
-            val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, request.findDeletions || fullScan)
+            // Listing every id finds deletions; nothing on screen reads them, so never in the background.
+            val findDeletions = interactive && ledger.deletionCheckDue()
+            val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, findDeletions || fullScan)
             ledger.apply(changes, current.onlyNewFromMs)
             ledger.saveDeviceCheckpoint(changes.newCheckpoint, current.albumIds)
+            if (changes.currentIds != null) ledger.markDeletionsChecked()
         }
         if (interactive) ledger.requeueFailed()
         if (request.mayDownloadFromCloud) ledger.clearNotOnDeviceDeferrals()

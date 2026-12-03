@@ -268,7 +268,8 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   (Android docs; Immich does exactly this: `android/.../sync/MessagesImpl30.kt:44-100`.)
 - Android ≤10: always full enumeration (cheap compared with uploading).
 - Deletions aren't in the generation delta: diff the ledger's asset ids against a full id list
-  of selected albums; do this on foreground and in long runs, not in ≈25 s ones.
+  of selected albums; at most once a day with the app open, and whenever "Check for missing backups"
+  is pressed, never in a background run.
 - Permissions: `READ_MEDIA_IMAGES` + `READ_MEDIA_VIDEO` (13+), `ACCESS_MEDIA_LOCATION` plus
   `MediaStore.setRequireOriginal()` or GPS EXIF is redacted; handle partial access
   (`READ_MEDIA_VISUAL_USER_SELECTED`, 14+) by backing up only what's granted and saying so.
