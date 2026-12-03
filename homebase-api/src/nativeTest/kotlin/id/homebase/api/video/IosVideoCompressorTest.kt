@@ -315,7 +315,7 @@ class IosVideoCompressorTest {
 
     @Test
     fun hdrComesOutAsEightBitSdr() = runBlocking<Unit> {
-        assertEquals(kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ.ns, transferFunction(clip("hdr10_720p_short.mp4")), "the fixture is HDR10")
+        assertTrue(transferFunction(clip("hdr10_720p_short.mp4")) == kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ.ns, "the fixture is HDR10")
         compressed("hdr10_720p_short.mp4") { out ->
             val info = assertNotNull(IosVideoProber.probeVideo(out))
             assertEquals("h264", info.codec)
