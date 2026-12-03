@@ -1,6 +1,8 @@
 package id.homebase.core.widget
 
 import androidx.compose.material3.MaterialTheme
+import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,11 +51,16 @@ fun rememberContactName(odinId: OdinId, knownName: String? = null): String {
     }
     if (knownName == null || knownName == odinId.domainName) {
         val contactInfo = koinInject<ContactInfoGateway>()
-        LaunchedEffect(odinId) {
-            runCatching { contactInfo.displayName(odinId) }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { displayName = it }
+        LaunchedEffect(odinId, knownName) {
+            val found = try {
+                contactInfo.displayName(odinId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e, "ContactName") { "no name for $odinId" }
+                null
+            }
+            found?.takeIf { it.isNotBlank() }?.let { displayName = it }
         }
     }
     return displayName
