@@ -53,6 +53,8 @@ data class FilesyncMovePicker(
     val folders: List<FilesyncNode> = emptyList(),
     val loading: Boolean = true,
     val loadFailed: Boolean = false,
+    /** Files shared from another app, uploaded into the folder picked instead of [nodes] being moved. */
+    val incoming: List<PlatformFile> = emptyList(),
 ) {
     private val movingIds = nodes.mapTo(HashSet()) { it.nodeId }
 
@@ -61,7 +63,8 @@ data class FilesyncMovePicker(
 
     // Moved into a folder computers leave out, an item is deleted on every computer that synced it.
     val canMoveHere: Boolean
-        get() = !loading && !loadFailed && path.none { isMoving(it.nodeId) || it.notOnComputers } && nodes.any { it.parentId != path.last().nodeId }
+        get() = !loading && !loadFailed && path.none { isMoving(it.nodeId) || it.notOnComputers } &&
+            (incoming.isNotEmpty() || nodes.any { it.parentId != path.last().nodeId })
 }
 
 @Immutable
@@ -255,6 +258,7 @@ sealed interface FilesyncUiAction {
     data class PreviewGone(val path: String) : FilesyncUiAction
     data class FilesPicked(val files: List<PlatformFile>) : FilesyncUiAction
     data class CreateFolder(val name: String) : FilesyncUiAction
+    data class CreateFolderInPicker(val name: String) : FilesyncUiAction
     data class RetryUpload(val id: Uuid) : FilesyncUiAction
     data class DismissUpload(val id: Uuid) : FilesyncUiAction
     data object ToggleShowDeleted : FilesyncUiAction
