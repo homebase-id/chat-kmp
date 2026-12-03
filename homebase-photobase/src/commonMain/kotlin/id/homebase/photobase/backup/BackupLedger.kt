@@ -395,8 +395,8 @@ class BackupLedger(
         const val CRASHED_PREPARING = "the app stopped while preparing it"
         private val NOT_ON_DEVICE_RETRY = 6.hours
         private const val VIDEO_YIELD = "gave way to a video someone sent"
-        // Only keeps later passes of the same run off it: every run clears it at its start.
-        private val VIDEO_YIELD_RETRY = 1.minutes
+        // Keeps the rest of the run off it, however long that is: every run clears it at its start.
+        private val VIDEO_YIELD_RETRY = 6.hours
         private val OUTAGE_RETRY = 5.minutes
         private const val OUTBOX_RETRYING = "waiting for the Outbox to retry"
         private const val OWN_KEY_PREFIX = "photobase."

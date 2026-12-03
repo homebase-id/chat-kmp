@@ -837,7 +837,7 @@ class PhotoBackupRunTest {
     }
 
     @Test
-    fun aPassWhoseVideoGaveWayToAChatSendIsNotRunAgain() = runTest {
+    fun aPhotoThatGaveWayToAVideoThatGaveWayToAChatSendIsSentInTheSameRun() = runTest {
         source.next = fullListing(asset("video", mediaType = BackupMediaType.Video), asset("live", mediaType = BackupMediaType.LivePhoto))
         val uploader = uploader()
         uploader.transcodes = true
@@ -856,14 +856,13 @@ class PhotoBackupRunTest {
         video.complete(Unit)
         first.join()
 
-        assertEquals(2, uploader.handedOff.size, "nothing moved, so no second pass")
+        assertEquals(BackupState.Done.code, state("live"), "the video is held, so the second pass has nothing to give way to")
         assertTrue(ledger.row("video")!!.nextAttemptAt > now)
 
         uploader.duringTranscode = {}
         run.run(request(trigger = BackupTrigger.Foreground))
         advanceUntilIdle()
-        assertEquals(BackupState.Done.code, state("video"))
-        assertEquals(BackupState.Done.code, state("live"))
+        assertEquals(BackupState.Done.code, state("video"), "the next run clears the hold")
     }
 
     @Test
