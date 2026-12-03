@@ -35,4 +35,6 @@ data class ShareConversationCacheData(
     // Owner's display name, so the iOS share extension can surface Note to Self
     // when the user searches their own name (#984). Nullable for older caches.
     val ownerDisplayName: String? = null,
+    // Activated apps the iOS share extension may offer as destinations besides chat and Moments.
+    val activatedDestinations: List<ShareDestination> = emptyList(),
 )

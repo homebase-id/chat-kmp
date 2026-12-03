@@ -10,26 +10,33 @@ struct SharedContentSaver {
     static let sharedContentFile = "shared_content.json"
     static let sharedFilesDir = "shared_files"
 
-    /// Sentinel `targetConversationId` for a "New Moment" share. The main app's
-    /// moment hand-off ignores the target (the `homebase-share://moment` URL is
-    /// what disambiguates), but the descriptor field is non-optional, so we
-    /// stamp this rather than a real conversation id.
+    /// Placeholder `targetConversationId` for every share without a chat target (Moments, the app
+    /// destinations): the field is non-optional, and `destination` says where the share goes.
     static let momentTargetId = "__moment__"
 
     /// Synchronously reports whether the share carries at least one image or
     /// video. Used to gate the "New Moment" option, which requires media.
     static func hasMedia(in extensionContext: NSExtensionContext) -> Bool {
-        guard let inputItems = extensionContext.inputItems as? [NSExtensionItem] else { return false }
-        for item in inputItems {
-            guard let attachments = item.attachments else { continue }
-            for provider in attachments {
-                if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) ||
-                   provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
-                    return true
-                }
-            }
+        anyAttachment(in: extensionContext) { $0.conforms(to: .image) || $0.conforms(to: .movie) }
+    }
+
+    /// Synchronously reports whether the share carries a file, not just text or a link.
+    /// Gates the destinations that store files (Filesync, Vault, WebDrop).
+    static func hasFiles(in extensionContext: NSExtensionContext) -> Bool {
+        // Same branch order as save(), so a row shows exactly when save() would stage a file.
+        anyAttachment(in: extensionContext) {
+            if $0.conforms(to: .url) { return $0.conforms(to: .fileURL) }
+            if $0.conforms(to: .plainText) { return false }
+            return $0.conforms(to: .image) || $0.conforms(to: .movie) || $0.conforms(to: .data)
         }
-        return false
+    }
+
+    private static func anyAttachment(
+        in extensionContext: NSExtensionContext,
+        where matches: (NSItemProvider) -> Bool
+    ) -> Bool {
+        let items = extensionContext.inputItems as? [NSExtensionItem] ?? []
+        return items.contains { ($0.attachments ?? []).contains(where: matches) }
     }
 
     /// Content descriptor mirroring KMP SharedContentDescriptor.
@@ -41,12 +48,14 @@ struct SharedContentSaver {
         let mimeTypes: [String]
         let targetConversationId: String
         let targetConversationIds: [String]
+        let destination: String
     }
 
     /// Tests pass `containerURL` to redirect the writes into a directory they can make unwritable.
     static func save(
         extensionContext: NSExtensionContext,
         conversationIds: [String],
+        destination: String = "Chat",
         containerURL: URL? = nil,
         completion: @escaping (Bool) -> Void
     ) {
@@ -222,7 +231,8 @@ struct SharedContentSaver {
                 fileNames: fileNames,
                 mimeTypes: mimeTypes,
                 targetConversationId: conversationIds.first ?? momentTargetId,
-                targetConversationIds: conversationIds
+                targetConversationIds: conversationIds,
+                destination: destination
             )
 
             let descriptorURL = containerURL.appendingPathComponent(sharedContentFile)
@@ -324,5 +334,11 @@ struct SharedContentSaver {
         if match([0x52, 0x49, 0x46, 0x46]) && match([0x57, 0x45, 0x42, 0x50], at: 8) { return "webp" } // RIFF…WEBP
         if match([0x66, 0x74, 0x79, 0x70], at: 4) { return "heic" }               // ftyp (HEIF/HEIC family)
         return "jpg"                                                              // FFD8 JPEG / default
+    }
+}
+
+private extension NSItemProvider {
+    func conforms(to type: UTType) -> Bool {
+        hasItemConformingToTypeIdentifier(type.identifier)
     }
 }
