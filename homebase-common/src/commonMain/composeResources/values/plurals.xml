@@ -92,6 +92,18 @@
         <item quantity="one">%1$d album</item>
         <item quantity="other">%1$d albums</item>
     </plurals>
+    <plurals name="photobase_backup_albums_left_out">
+        <item quantity="one">%1$d folder with %2$s isn't backed up</item>
+        <item quantity="other">%1$d folders with %2$s aren't backed up</item>
+    </plurals>
+    <plurals name="photobase_backup_albums_left_out_only_new">
+        <item quantity="one">%1$d folder isn't backed up</item>
+        <item quantity="other">%1$d folders aren't backed up</item>
+    </plurals>
+    <plurals name="photobase_backup_album_items">
+        <item quantity="one">%1$d photo or video</item>
+        <item quantity="other">%1$d photos and videos</item>
+    </plurals>
     <plurals name="photobase_backup_interval_minutes">
         <item quantity="one">%1$d minute</item>
         <item quantity="other">%1$d minutes</item>
