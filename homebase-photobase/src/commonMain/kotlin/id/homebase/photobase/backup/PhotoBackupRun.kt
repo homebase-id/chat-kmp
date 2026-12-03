@@ -356,6 +356,7 @@ class PhotoBackupRun(
         }
         if (interactive) ledger.requeueFailed()
         if (request.mayDownloadFromCloud) ledger.clearNotOnDeviceDeferrals()
+        ledger.clearChatVideoWorkDeferrals()
         ledger.requeueMissingKey()
         val before = ledger.counts()
 
@@ -391,7 +392,10 @@ class PhotoBackupRun(
 
         val finished = try {
             withTimeoutOrNull(request.budget.remaining) {
-                while (pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing)) {
+                while (true) {
+                    val pendingBefore = ledger.counts().pending
+                    // Again only when something moved: the video the photos gave way to can itself fail and stay due.
+                    if (!pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing) || ledger.counts().pending >= pendingBefore) break
                     Logger.i(tag = TAG) { "again for the photos that gave way to this run's video" }
                 }
                 true
@@ -581,7 +585,7 @@ class PhotoBackupRun(
         results.onPreparing(uniqueId, isVideo)
         var gaveWayToOwnVideo = false
         try {
-            guarded(row) {
+            guarded(row, { gaveWayToOwnVideo }) {
                 if (isVideo) {
                     crashGuarded(row, uniqueId) { handOff(row, uniqueId, Unguarded) } ?: ledger.markCrashedPreparing(row.deviceAssetId)
                 } else {
@@ -652,7 +656,7 @@ class PhotoBackupRun(
         if (handedOff == HandOffResult.Queued) uploader.kick()
     }
 
-    private suspend inline fun guarded(row: DeviceBackupAsset, block: () -> Unit) {
+    private suspend inline fun guarded(row: DeviceBackupAsset, gaveWayToOwnVideo: () -> Boolean = { false }, block: () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
@@ -662,8 +666,9 @@ class PhotoBackupRun(
         } catch (e: AssetNotOnDeviceException) {
             ledger.deferUntilOnDevice(row)
         } catch (e: VideoWorkYieldedException) {
-            // Not held: whichever pass or run comes next sends it.
-            Logger.i(tag = TAG) { "asset ${row.deviceAssetId} gave way to other video work" }
+            // Not held: this run's own video frees up within the run, and the next pass sends the photo.
+            if (gaveWayToOwnVideo()) Logger.i(tag = TAG) { "asset ${row.deviceAssetId} gave way to this run's video" }
+            else ledger.deferForChatVideoWork(row)
         } catch (e: Exception) {
             // Every other photo would fail the same way: the run stops, and the photo isn't charged.
             if (e.isMissingDriveKey()) throw DriveKeyLost()

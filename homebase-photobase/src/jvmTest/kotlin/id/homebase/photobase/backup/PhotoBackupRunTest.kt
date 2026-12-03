@@ -826,12 +826,44 @@ class PhotoBackupRunTest {
         run.run(request())
 
         assertTrue(uploader.markedBackground, "chat sends can only go first if backup's work is marked")
-        assertEquals(0L, ledger.row("clip")!!.attempts)
+        val clip = ledger.row("clip")!!
+        assertEquals(0L, clip.attempts)
+        assertTrue(clip.nextAttemptAt > now, "held for the rest of this run")
 
         uploader.result = { HandOffResult.Queued }
         run.run(request(trigger = BackupTrigger.Foreground))
         advanceUntilIdle()
-        assertEquals(BackupState.Done.code, state("clip"), "no time hold: the very next run sends it")
+        assertEquals(BackupState.Done.code, state("clip"), "the very next run sends it, inside the minute")
+    }
+
+    @Test
+    fun aPassWhoseVideoGaveWayToAChatSendIsNotRunAgain() = runTest {
+        source.next = fullListing(asset("video", mediaType = BackupMediaType.Video), asset("live", mediaType = BackupMediaType.LivePhoto))
+        val uploader = uploader()
+        uploader.transcodes = true
+        val video = CompletableDeferred<Unit>()
+        uploader.beforeTranscode = { if (it.deviceAssetId == "live") delay(1.seconds) }
+        uploader.duringTranscode = {
+            if (it.deviceAssetId == "video") {
+                video.await()
+                throw id.homebase.api.video.VideoWorkYieldedException()
+            }
+        }
+        val (run, _) = newRun(uploader)
+
+        val first = backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
+        advanceTimeBy(2.seconds)
+        video.complete(Unit)
+        first.join()
+
+        assertEquals(2, uploader.handedOff.size, "nothing moved, so no second pass")
+        assertTrue(ledger.row("video")!!.nextAttemptAt > now)
+
+        uploader.duringTranscode = {}
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+        assertEquals(BackupState.Done.code, state("video"))
+        assertEquals(BackupState.Done.code, state("live"))
     }
 
     @Test

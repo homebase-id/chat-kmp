@@ -243,8 +243,15 @@ class BackupLedger(
     /** Counts no attempt. Backed off so these photos can't use up every short window ahead of ones on the phone. */
     suspend fun deferUntilOnDevice(row: DeviceBackupAsset) {
         val retryAt = nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds
-        Logger.i(tag = TAG) { "held ${row.deviceAssetId}: $NOT_ON_DEVICE, until $retryAt" }
+        Logger.d(tag = TAG) { "held ${row.deviceAssetId}: $NOT_ON_DEVICE, until $retryAt" }
         store.setState(row.deviceAssetId, row.state, NOT_ON_DEVICE, row.attempts, retryAt)
+        changed()
+    }
+
+    /** Counts no attempt: the video was fine, and something a person sent went first. Held until the next run starts. */
+    suspend fun deferForChatVideoWork(row: DeviceBackupAsset) {
+        Logger.i(tag = TAG) { "held ${row.deviceAssetId}: $VIDEO_YIELD, until the next run" }
+        store.setState(row.deviceAssetId, row.state, VIDEO_YIELD, row.attempts, nowMs() + VIDEO_YIELD_RETRY.inWholeMilliseconds)
         changed()
     }
 
@@ -257,6 +264,8 @@ class BackupLedger(
     }
 
     suspend fun clearNotOnDeviceDeferrals() = store.clearBackoffForReason(NOT_ON_DEVICE)
+
+    suspend fun clearChatVideoWorkDeferrals() = store.clearBackoffForReason(VIDEO_YIELD)
 
     suspend fun markSending(uniqueId: Uuid, taskId: Long) = handOffs.withLock {
         store.setUploadTask(uniqueId.toString(), BackupState.Uploading.code, taskId)
@@ -385,6 +394,9 @@ class BackupLedger(
         private const val NOT_ON_DEVICE = "not on this device"
         const val CRASHED_PREPARING = "the app stopped while preparing it"
         private val NOT_ON_DEVICE_RETRY = 6.hours
+        private const val VIDEO_YIELD = "gave way to a video someone sent"
+        // Only keeps later passes of the same run off it: every run clears it at its start.
+        private val VIDEO_YIELD_RETRY = 1.minutes
         private val OUTAGE_RETRY = 5.minutes
         private const val OUTBOX_RETRYING = "waiting for the Outbox to retry"
         private const val OWN_KEY_PREFIX = "photobase."
