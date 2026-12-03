@@ -78,10 +78,7 @@ class PhotoAboveSheetTest {
         showViewer(edge) { above = it }
         val full = photoBottom()
 
-        onNodeWithTag(VIEWER).performTouchInput {
-            down(center)
-            repeat(8) { moveBy(Offset(0f, -20.dp.toPx())) }
-        }
+        dragUp(release = false)
         waitForIdle()
         val lifted = photoBottom()
         assertTrue(lifted < full, "the photo follows the finger up")
@@ -110,10 +107,7 @@ class PhotoAboveSheetTest {
     @Test
     fun theReleasedPhotoKeepsRisingWhileTheSheetOpens() = runSkikoComposeUiTest(size = page) {
         showViewer(AdaptiveSheetEdge()) {}
-        onNodeWithTag(VIEWER).performTouchInput {
-            down(center)
-            repeat(8) { moveBy(Offset(0f, -20.dp.toPx())) }
-        }
+        dragUp(release = false)
         waitForIdle()
 
         mainClock.autoAdvance = false
@@ -127,7 +121,6 @@ class PhotoAboveSheetTest {
             assertTrue(now < last, "frame $it: the photo stopped at $now")
             last = now
         }
-        mainClock.autoAdvance = true
     }
 
     @Test
@@ -135,11 +128,7 @@ class PhotoAboveSheetTest {
         val edge = AdaptiveSheetEdge()
         lateinit var above: PhotoAboveSheet
         showViewer(edge, sheetHeight = 200.dp) { above = it }
-        onNodeWithTag(VIEWER).performTouchInput {
-            down(center)
-            repeat(8) { moveBy(Offset(0f, -20.dp.toPx())) }
-            up()
-        }
+        dragUp()
         waitForIdle()
 
         assertEquals(0f, above.lift.value)
@@ -172,15 +161,17 @@ class PhotoAboveSheetTest {
         lateinit var above: PhotoAboveSheet
         showViewer(AdaptiveSheetEdge(), opens = false) { above = it }
         val full = photoBottom()
-        onNodeWithTag(VIEWER).performTouchInput {
-            down(center)
-            repeat(8) { moveBy(Offset(0f, -20.dp.toPx())) }
-            up()
-        }
+        dragUp()
         waitForIdle()
 
         assertEquals(0f, above.lift.value)
         assertEquals(full, photoBottom())
+    }
+
+    private fun SkikoComposeUiTest.dragUp(release: Boolean = true) = onNodeWithTag(VIEWER).performTouchInput {
+        down(center)
+        repeat(8) { moveBy(Offset(0f, -20.dp.toPx())) }
+        if (release) up()
     }
 
     private fun SkikoComposeUiTest.photoBottom(): Dp = onNodeWithTag(PHOTO).getBoundsInRoot().bottom

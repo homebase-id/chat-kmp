@@ -29,7 +29,7 @@ internal class PhotoAboveSheet(private val edge: AdaptiveSheetEdge) {
     val lift = Animatable(0f)
     private var windowTop by mutableFloatStateOf(0f)
     private var height by mutableFloatStateOf(0f)
-    private var windowHeight by mutableFloatStateOf(0f)
+    private var windowHeight = 0f
 
     private fun sheetTop(): Float? = edge.top?.minus(windowTop)
 
