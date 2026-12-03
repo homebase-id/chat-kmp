@@ -173,6 +173,18 @@ class ShareRouterTest {
     }
 
     @Test
+    fun feedKeepsTheLinkOfAPageShare() = runBlocking<Unit> {
+        processor.writeContent(
+            SharedContentDescriptor(contentType = SharedContentType.URL, text = "Example Domain", url = "https://example.org/")
+        )
+
+        router.route(ShareDestination.Feed)
+
+        assertEquals("Example Domain\nhttps://example.org/", postFlow.consume()?.text)
+        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+    }
+
+    @Test
     fun feedWithAnEmptyShareOpensNothing() = runBlocking<Unit> {
         processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = " "))
 

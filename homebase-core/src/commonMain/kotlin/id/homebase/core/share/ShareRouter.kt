@@ -64,12 +64,13 @@ class ShareRouter(
 
     private fun feed() {
         val descriptor = shareContentProcessor.readPendingContent()
-        val text = descriptor?.text.orEmpty()
-        if (descriptor == null || (descriptor.fileNames.isEmpty() && text.isBlank())) {
+        if (descriptor == null || !descriptor.hasSendableContent()) {
             Logger.w(tag = TAG) { "Feed share: no pending content to compose" }
             return
         }
-        postComposeShareFlowState.setDraft(PostComposeShareFlowState.Draft(sharedAttachments(descriptor), text))
+        postComposeShareFlowState.setDraft(
+            PostComposeShareFlowState.Draft(sharedAttachments(descriptor), descriptor.resolveMessageBody())
+        )
         navigator.navigateToPostCompose()
     }
 
