@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -95,7 +96,20 @@ class AdaptiveSheetEdge {
 
     /** The compact sheet's top, in window pixels. */
     val top: Float? get() = sheetState?.takeIf { it.hasExpandedState }?.requireOffset()
+
+    internal var measured: SheetMeasure? by mutableStateOf(null)
+
+    /** Where the compact sheet comes to rest open, in window pixels, once it has been measured; it moves as the sheet's content grows. */
+    val restTop: Float?
+        get() {
+            val sheet = measured?.takeIf { sheetState != null && it.sheetHeight > 0 } ?: return null
+            val open = (sheet.fullHeight - sheet.sheetHeight).coerceAtLeast(0).toFloat()
+            return if (sheet.opensFully) open else maxOf(sheet.fullHeight / 2f, open)
+        }
 }
+
+/** What Material computes a sheet's anchors from: it rests half open, lower if it's shorter, all the way if it [opensFully]. */
+internal data class SheetMeasure(val fullHeight: Int, val sheetHeight: Int, val opensFully: Boolean)
 
 /**
  * Presents transient content adaptively: a bottom sheet on compact (phone) widths,
@@ -203,12 +217,21 @@ fun AdaptiveSheet(
         if (edge != null) {
             DisposableEffect(edge, sheetState) {
                 edge.sheetState = sheetState
-                onDispose { edge.sheetState = null }
+                onDispose {
+                    edge.sheetState = null
+                    edge.measured = null
+                }
             }
         }
         val screenIme = WindowInsets.ime
         ModalBottomSheet(
             onDismissRequest = onDismiss,
+            // Outermost on the sheet's surface: the height constraint and size its anchors are computed from.
+            modifier = if (edge == null) Modifier else Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                edge.measured = SheetMeasure(constraints.maxHeight, placeable.height, opensFully = expandFully)
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            },
             sheetState = sheetState,
             scrimColor = scrimColor,
             sheetGesturesEnabled = dismissible,

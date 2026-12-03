@@ -36,7 +36,8 @@ import kotlinx.coroutines.launch
 /**
  * Decides at the touch slop in the Initial pass, before [pager] could take the drag for its sideways part. Only a clearly
  * sideways start is left to [pager]; any other is held, and handed to it with [fling] if it turns sideways later.
- * [lift] follows the finger, and is left where the finger let go when [onSwipeUp] opens the sheet: the caller hands it over.
+ * [lift] follows the finger, and is left where the finger let go when [onSwipeUp] opens the sheet with the release's upward
+ * px/s: the caller hands it over.
  */
 @Composable
 internal fun Modifier.swipeUpForInfo(
@@ -44,7 +45,7 @@ internal fun Modifier.swipeUpForInfo(
     pager: PagerState,
     fling: FlingBehavior,
     canStart: () -> Boolean,
-    onSwipeUp: () -> Unit,
+    onSwipeUp: (upward: Float) -> Unit,
 ): Modifier {
     val currentSettle by rememberUpdatedState(MaterialTheme.motionScheme.defaultSpatialSpec<Float>())
     val currentCanStart by rememberUpdatedState(canStart)
@@ -118,7 +119,7 @@ internal fun Modifier.swipeUpForInfo(
                 val upward = -velocity.cappedVelocity(viewConfiguration.maximumFlingVelocity).y
                 val flung = upward > flingVelocity && risen > distance / 4
                 if (released && risen > abs(moved.x) && (flung || (risen > distance && upward > -flingVelocity))) {
-                    currentOnSwipeUp()
+                    currentOnSwipeUp(upward)
                 } else {
                     Logger.i(tag = VIEWER_LOG) { "swipe-up held a drag and let it go: moved $moved, upward $upward, released $released" }
                     launch { lift.animateTo(0f, currentSettle) }
