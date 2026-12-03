@@ -22,31 +22,27 @@ class PhotoBackupJobService : JobService(), KoinComponent {
     override fun onStartJob(params: JobParameters): Boolean {
         isRunning = true
         job = scope.launch {
+            // Only ever scheduled on API 34+; the check is for the manifest, which lint reads alone.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                setNotification(params, BACKUP_NOTIFICATION_ID, backupNotification(this@PhotoBackupJobService), JOB_END_NOTIFICATION_POLICY_REMOVE)
+            }
+            val controller = get<PhotoBackupController>()
+            val reporter = launch { reportProgress(params, controller) }
             var failed = false
             try {
-                // Only ever scheduled on API 34+; the check is for the manifest, which lint reads alone.
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    setNotification(params, BACKUP_NOTIFICATION_ID, backupNotification(this@PhotoBackupJobService), JOB_END_NOTIFICATION_POLICY_REMOVE)
-                }
-                val controller = get<PhotoBackupController>()
-                val reporter = launch { reportProgress(params, controller) }
-                try {
-                    controller.runFromBackground(
-                        BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)),
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(tag = TAG, throwable = e) { "user-initiated backup failed" }
-                    failed = true
-                } finally {
-                    reporter.cancel()
-                }
+                controller.runFromBackground(
+                    BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(tag = TAG, throwable = e) { "user-initiated backup failed" }
+                failed = true
             } finally {
-                isRunning = false
+                reporter.cancel()
             }
             jobFinished(params, failed)
-        }
+        }.also { it.invokeOnCompletion { isRunning = false } }
         return true
     }
 

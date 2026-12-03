@@ -106,10 +106,12 @@ class PhotoBackupController(
 
     /** A run paused for a permission goes on once it's granted. Any thread: iOS answers on the photo library's queue. */
     fun onPermissionChanged() {
-        scope.launch(Dispatchers.Main) {
-            if (inForeground) onAppForeground()
-            refreshStatus()
-        }
+        rerunIfForeground()
+        refreshStatus()
+    }
+
+    private fun rerunIfForeground() {
+        scope.launch(Dispatchers.Main) { if (inForeground) onAppForeground() }
     }
 
     /** Off screen a foreground run has no time budget at all, so it stops and a background run takes over. */
@@ -200,7 +202,7 @@ class PhotoBackupController(
                 }
                 after.enabled && (before.albumIds != after.albumIds || before.onlyNewFromMs != after.onlyNewFromMs) -> backUpNow()
                 after.enabled && ((before.wifiOnly && !after.wifiOnly) || (!before.videosOnCellular && after.videosOnCellular)) ->
-                    scope.launch(Dispatchers.Main) { if (inForeground) onAppForeground() }
+                    rerunIfForeground()
             }
         }
 
