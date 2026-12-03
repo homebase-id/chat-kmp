@@ -158,6 +158,12 @@ class VaultEntryImageDataTest {
     }
 
     @Test
+    fun `a video entry without thumbnails falls back to the file icon`() {
+        val bare = descriptor("video/mp4").copy(thumbnails = null)
+        assertNull(vaultEntry(contentType = "video/mp4", payloadDescriptors = listOf(bare)).cardThumbnailData())
+    }
+
+    @Test
     fun `a text entry has no card thumbnail data`() {
         assertNull(vaultEntry(contentType = "text/plain", payloadDescriptors = listOf(descriptor("text/plain"))).cardThumbnailData())
     }

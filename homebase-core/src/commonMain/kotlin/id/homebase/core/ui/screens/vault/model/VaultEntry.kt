@@ -154,5 +154,7 @@ fun VaultEntry.imageDataFor(
 fun VaultEntry.cardThumbnailData(): HomebaseImageData? {
     if (!(isImage || isPdf || isVideo)) return null
     val descriptor = payloadDescriptors.firstOrNull() ?: return null
+    // A video without thumbnails has nothing to fetch; /thumb would only fail and show the error icon.
+    if (isVideo && descriptor.thumbnails.isNullOrEmpty() && previewThumbnail == null) return null
     return imageDataFor(descriptor, loadFullPayload = false, previewThumbnail = previewThumbnail)
 }
