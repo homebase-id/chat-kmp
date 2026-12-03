@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.fail
 
 @OptIn(ExperimentalTestApi::class)
 class QueuedPageFlingTest {
@@ -60,13 +61,17 @@ class QueuedPageFlingTest {
 
     private fun ComposeUiTest.flickDuringTheSettle(pager: PagerState) {
         flickForward()
-        while (pager.currentPage + pager.currentPageOffsetFraction < 0.55f) mainClock.advanceTimeByFrame()
+        flingTo(pager, 0.55f)
         assertEquals(0, pager.layoutInfo.visiblePagesInfo.first().index)
         flickForward()
     }
 
     private fun ComposeUiTest.flingTo(pager: PagerState, at: Float) {
-        while (pager.currentPage + pager.currentPageOffsetFraction < at) mainClock.advanceTimeByFrame()
+        repeat(120) {
+            if (pager.currentPage + pager.currentPageOffsetFraction >= at) return
+            mainClock.advanceTimeByFrame()
+        }
+        fail("the fling stopped short of $at")
     }
 
     @Test
@@ -149,5 +154,27 @@ class QueuedPageFlingTest {
         mainClock.autoAdvance = true
         waitForIdle()
         assertEquals(0, pager.currentPage)
+    }
+
+    @Test
+    fun eightQuickFlicksTurnEightPages() = runComposeUiTest {
+        val pager = showPager { rememberQueuedPageFling(it) }
+        repeat(8) {
+            flickForward()
+            mainClock.advanceTimeBy(16)
+        }
+        assertEquals(8, settle(pager))
+    }
+
+    @Test
+    fun theTargetPageDuringAQueuedFlingIsWhereItIsGoing() = runComposeUiTest {
+        val pager = showPager { rememberQueuedPageFling(it) }
+        repeat(3) {
+            flickForward()
+            mainClock.advanceTimeBy(48)
+        }
+        mainClock.advanceTimeByFrame()
+        assertEquals(3, pager.targetPage)
+        settle(pager)
     }
 }
