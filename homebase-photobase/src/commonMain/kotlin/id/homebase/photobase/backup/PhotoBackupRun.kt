@@ -644,6 +644,8 @@ class PhotoBackupRun(
             ledger.markSkipped(row.deviceAssetId, e.reason)
         } catch (e: AssetNotOnDeviceException) {
             ledger.deferUntilOnDevice(row)
+        } catch (e: StorageOutException) {
+            ledger.deferUntilStorageBack(row)
         } catch (e: VideoWorkYieldedException) {
             ledger.deferForOtherVideoWork(row)
         } catch (e: Exception) {

@@ -70,9 +70,20 @@ class BackupLedger(
      * a crash between the two redoes the delta, and re-applying it changes nothing.
      */
     suspend fun apply(changes: DeviceChanges, onlyNewFromMs: Long?) {
-        val gone = changes.deletedIds.toSet() + changes.currentIds?.let {
-            store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).toSet() - it
-        }.orEmpty()
+        var gone = changes.deletedIds.toSet()
+        var forgotten = emptySet<String>()
+        var storageBack = emptyList<String>()
+        changes.listing?.let { listing ->
+            listing.onDevice?.let { onDevice ->
+                gone += store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).filter { listing.checked(it) && it !in onDevice }
+            }
+            val unsent = store.selectIdsInStates(NOT_HANDED_OFF).filter { listing.checked(it.deviceAssetId) }
+            // Outside the album choice: kept if sent, forgotten if not, so a wider choice lists it as new again.
+            // One that crashed the app stays failed, or a wider choice would crash it again.
+            forgotten = unsent.filter { it.deviceAssetId !in listing.inChoice && it.lastError != CRASHED_PREPARING }
+                .mapTo(mutableSetOf()) { it.deviceAssetId } - gone
+            storageBack = unsent.filter { it.lastError == STORAGE_OUT }.map { it.deviceAssetId }
+        }
         val listedAssets = changes.assets
         // A full listing can be a whole library, so one read beats a read per asset.
         val existing = if (listedAssets.size > SINGLE_READ_LIMIT) {
@@ -103,6 +114,8 @@ class BackupLedger(
             for (id in gone - listedAssets.map { it.id }.toSet()) {
                 setState(BackupState.DeletedOnDevice.code, null, 0, 0, id)
             }
+            for (id in forgotten) deleteInStates(id, NOT_HANDED_OFF)
+            for (id in storageBack) clearBackoffOf(id, STORAGE_OUT)
         }
         if (restarts > 0) Logger.i(tag = TAG) { "restarted $restarts of ${listedAssets.size} listed" }
         changed()
@@ -246,6 +259,12 @@ class BackupLedger(
         changed()
     }
 
+    /** Counts no attempt. Unlike [deferUntilOnDevice], a run that may download doesn't clear it: no download brings a card back. */
+    suspend fun deferUntilStorageBack(row: DeviceBackupAsset) {
+        store.setState(row.deviceAssetId, row.state, STORAGE_OUT, row.attempts, nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds)
+        changed()
+    }
+
     /** Counts no attempt: the video was fine, and something a person sent went first. */
     suspend fun deferForOtherVideoWork(row: DeviceBackupAsset) {
         store.setState(row.deviceAssetId, row.state, row.lastError, row.attempts, nowMs() + VIDEO_YIELD_RETRY.inWholeMilliseconds)
@@ -386,6 +405,7 @@ class BackupLedger(
         private const val SINGLE_READ_LIMIT = 500
         const val MAX_ATTEMPTS = 10
         private const val NOT_ON_DEVICE = "not on this device"
+        private const val STORAGE_OUT = "its storage isn't there"
         const val CRASHED_PREPARING = "the app stopped while preparing it"
         private val NOT_ON_DEVICE_RETRY = 6.hours
         private val VIDEO_YIELD_RETRY = 1.minutes
@@ -406,6 +426,7 @@ class BackupLedger(
         private const val MAX_EARLY_VERDICTS = 64
         private val EARLY_VERDICT_LIFETIME = 1.minutes
         private val IN_OUTBOX = listOf(BackupState.Queued.code, BackupState.Uploading.code)
+        private val NOT_HANDED_OFF = listOf(BackupState.New.code, BackupState.Hashed.code, BackupState.Failed.code)
 
         fun backoff(attempts: Long): Duration {
             val doublings = (attempts - 1).coerceIn(0, 20).toInt()

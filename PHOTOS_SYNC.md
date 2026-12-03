@@ -268,7 +268,15 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   (Android docs; Immich does exactly this: `android/.../sync/MessagesImpl30.kt:44-100`.)
 - Android ≤10: always full enumeration (cheap compared with uploading).
 - Deletions aren't in the generation delta: diff the ledger's asset ids against a full id list
-  of selected albums; do this on foreground and in long runs, not in ≈25 s ones.
+  of the whole device, whatever the album choice, in long runs and whenever a volume is scanned in
+  full (Android 10 and below always are), not in other ≈25 s ones. A volume that
+  isn't mounted (an SD card that is out) isn't checked: its rows keep their state, and exporting
+  one waits for the card. Android 9 has one volume name for all storage, so it can't tell a card
+  that is out from deleted photos.
+- A photo outside the album choice isn't deleted: a backed-up one stays done, and one in the Outbox
+  is still sent. One not yet handed to the Outbox (new, hashed or failed) is forgotten, and comes
+  back as new when the choice includes it again; one that crashed the app while preparing stays
+  failed.
 - Permissions: `READ_MEDIA_IMAGES` + `READ_MEDIA_VIDEO` (13+), `ACCESS_MEDIA_LOCATION` plus
   `MediaStore.setRequireOriginal()` or GPS EXIF is redacted; handle partial access
   (`READ_MEDIA_VISUAL_USER_SELECTED`, 14+) by backing up only what's granted and saying so.
@@ -432,7 +440,8 @@ and for "N items keep failing".
   gone, too large) → `SKIPPED` with reason, not retried.
 - Storage full on the Homebase drive → pause all uploads, surface it, retry on foreground.
 - Auth lost → pause; never call logout from backup code.
-- Asset deleted on device: mark `DELETED_ON_DEVICE`; **never delete from Homebase automatically**
+- Asset deleted on device (absent from a whole-device listing, on storage that was read, not just
+  outside the album choice): mark `DELETED_ON_DEVICE`; **never delete from Homebase automatically**
   (backup, not mirror). Proposed later option: "remove from Homebase when deleted on phone", off.
 - Foreground and background runs share one mutex; the iOS URLSession is the only thing allowed
   to keep uploading while the app is suspended, and the ledger's `UPLOADING` state records the

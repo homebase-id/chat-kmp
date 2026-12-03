@@ -40,11 +40,20 @@ SELECT * FROM DeviceBackupAsset WHERE deviceAssetId = ?;
 selectAllIdsExcept:
 SELECT deviceAssetId FROM DeviceBackupAsset WHERE state != ?;
 
+selectIdsInStates:
+SELECT deviceAssetId, lastError FROM DeviceBackupAsset WHERE state IN ?;
+
 restart:
 UPDATE DeviceBackupAsset
 SET albumIds = :albumIds, mediaType = :mediaType, createdAt = :createdAt, modifiedAt = :modifiedAt, size = :size,
     state = :state, uniqueId = NULL, attempts = 0, lastError = NULL, nextAttemptAt = 0, uploadTaskId = NULL
 WHERE deviceAssetId = :deviceAssetId;
+
+deleteInStates:
+DELETE FROM DeviceBackupAsset WHERE deviceAssetId = ? AND state IN ?;
+
+clearBackoffOf:
+UPDATE DeviceBackupAsset SET lastError = NULL, nextAttemptAt = 0 WHERE deviceAssetId = ? AND lastError = ?;
 
 updateAlbums:
 UPDATE DeviceBackupAsset SET albumIds = ? WHERE deviceAssetId = ?;

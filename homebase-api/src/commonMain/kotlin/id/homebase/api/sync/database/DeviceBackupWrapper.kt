@@ -24,6 +24,9 @@ class DeviceBackupWrapper(
     suspend fun selectAllIdsExcept(state: Long): List<String> =
         databaseManager.readValue("deviceBackup.selectAllIds") { assets.selectAllIdsExcept(state).executeAsList() }
 
+    suspend fun selectIdsInStates(states: Collection<Long>): List<SelectIdsInStates> =
+        databaseManager.readValue("deviceBackup.selectIdsInStates") { assets.selectIdsInStates(states).executeAsList() }
+
     suspend fun selectDue(state: Long, now: Long, maxVideoBytes: Long?, limit: Long, newestFirst: Boolean): List<DeviceBackupAsset> =
         databaseManager.readValue("deviceBackup.selectDue") {
             val videos = maxVideoBytes.orNoVideos()

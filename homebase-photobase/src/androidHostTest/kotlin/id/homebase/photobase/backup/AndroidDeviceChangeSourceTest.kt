@@ -71,14 +71,81 @@ class AndroidDeviceChangeSourceTest {
         }
     }
 
-    // One volume, two kinds: albums, the scan and the deletion listing make six queries.
+    // Rows 1 and 2 of each kind, only row 1 in the camera roll; the scan itself finds nothing.
+    class Ids : FakeMediaStore() {
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor =
+            MatrixCursor(projection).apply {
+                if (projection?.toList() == listOf(MediaStore.MediaColumns._ID)) {
+                    addRow(arrayOf(1L))
+                    if (!selection.orEmpty().contains(MediaStore.MediaColumns.RELATIVE_PATH)) addRow(arrayOf(2L))
+                }
+            }
+    }
+
+    @Test
+    fun theListingIsTheWholeDeviceAndReadsOnlyMountedVolumes() = runTest {
+        Robolectric.setupContentProvider(Ids::class.java, MediaStore.AUTHORITY)
+        addPrimaryVolume()
+        val volume = MediaStore.getExternalVolumeNames(context).single()
+
+        val listing = AndroidDeviceChangeSource(context).changes(emptyMap(), emptySet(), wantListing = true).listing!!
+
+        assertEquals(setOf("$volume/images/1", "$volume/images/2", "$volume/video/1", "$volume/video/2"), listing.onDevice)
+        assertEquals(setOf("$volume/images/1", "$volume/video/1"), listing.inChoice)
+        assertTrue(listing.checked("$volume/images/9"))
+        assertFalse("a card that is out", listing.checked("1234-abcd/images/1"))
+    }
+
+    // Answers the scan but not the id listings, as a volume ejected mid-listing does: with null, or by throwing.
+    class NoIds : FakeMediaStore() {
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor? {
+            if (projection?.toList() != listOf(MediaStore.MediaColumns._ID)) return MatrixCursor(projection)
+            if (throws) throw IllegalArgumentException("Volume not found")
+            return null
+        }
+
+        companion object {
+            var throws = false
+        }
+    }
+
+    @Test
+    fun aVolumeThatDidNotAnswerTheListingIsNotChecked() = runTest {
+        Robolectric.setupContentProvider(NoIds::class.java, MediaStore.AUTHORITY)
+        addPrimaryVolume()
+        val volume = MediaStore.getExternalVolumeNames(context).single()
+        NoIds.throws = false
+
+        val listing = AndroidDeviceChangeSource(context).changes(emptyMap(), emptySet(), wantListing = true).listing!!
+
+        assertFalse(listing.checked("$volume/images/1"))
+    }
+
+    @Test
+    fun aThrowFromAVolumeStillMountedIsARealError() = runTest {
+        Robolectric.setupContentProvider(NoIds::class.java, MediaStore.AUTHORITY)
+        addPrimaryVolume()
+        NoIds.throws = true
+
+        assertTrue(runCatching { AndroidDeviceChangeSource(context).changes(emptyMap(), emptySet(), wantListing = true) }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun aPhotoOnACardThatIsOutWaitsForIt() = runTest {
+        addPrimaryVolume()
+
+        assertTrue(runCatching { AndroidDeviceChangeSource(context).export("1234-abcd/images/5", BackupMediaType.Image) }.exceptionOrNull() is StorageOutException)
+        assertTrue(runCatching { AndroidDeviceChangeSource(context).export("garbage", BackupMediaType.Image) }.exceptionOrNull() is AssetPermanentlyUnavailableException)
+    }
+
+    // One volume, two kinds: albums, the scan, and the device and album-choice listings make eight queries.
     private suspend fun selections(): List<String> {
         Selections.seen.clear()
         Robolectric.setupContentProvider(Selections::class.java, MediaStore.AUTHORITY)
         val source = AndroidDeviceChangeSource(context)
         source.albums()
-        source.changes(emptyMap(), emptySet(), wantCurrentIds = true)
-        assertEquals(6, Selections.seen.size)
+        source.changes(emptyMap(), emptySet(), wantListing = true)
+        assertEquals(8, Selections.seen.size)
         return Selections.seen.toList()
     }
 
@@ -111,11 +178,15 @@ class AndroidDeviceChangeSourceTest {
         selectionsAt(Build.VERSION_CODES.P).forEach { assertFalse(it, it.contains(MediaStore.MediaColumns.IS_PENDING)) }
     }
 
-    @Test
-    fun android10AndUpQueriesLeaveOutPendingRows() = runTest {
+    private fun addPrimaryVolume() {
         val primary = StorageVolumeBuilder("primary", File("/sdcard"), "Internal", Process.myUserHandle(), Environment.MEDIA_MOUNTED)
             .setIsPrimary(true).build()
         shadowOf(context.getSystemService(StorageManager::class.java)).addStorageVolume(primary)
+    }
+
+    @Test
+    fun android10AndUpQueriesLeaveOutPendingRows() = runTest {
+        addPrimaryVolume()
         (selectionsAt(Build.VERSION_CODES.Q) + selections()).forEach {
             assertTrue(it, it.contains("${MediaStore.MediaColumns.IS_PENDING} = 0"))
         }
