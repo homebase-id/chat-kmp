@@ -19,39 +19,24 @@ struct SharedContentSaver {
     /// Synchronously reports whether the share carries at least one image or
     /// video. Used to gate the "New Moment" option, which requires media.
     static func hasMedia(in extensionContext: NSExtensionContext) -> Bool {
-        guard let inputItems = extensionContext.inputItems as? [NSExtensionItem] else { return false }
-        for item in inputItems {
-            guard let attachments = item.attachments else { continue }
-            for provider in attachments {
-                if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) ||
-                   provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
-                    return true
-                }
-            }
-        }
-        return false
+        anyAttachment(in: extensionContext) { $0.conforms(to: .image) || $0.conforms(to: .movie) }
     }
 
     /// Synchronously reports whether the share carries a file, not just text or a link.
     /// Gates the destinations that store files (Filesync, Vault, WebDrop).
     static func hasFiles(in extensionContext: NSExtensionContext) -> Bool {
-        guard let inputItems = extensionContext.inputItems as? [NSExtensionItem] else { return false }
-        for item in inputItems {
-            guard let attachments = item.attachments else { continue }
-            for provider in attachments {
-                if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) ||
-                   provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) ||
-                   provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                    return true
-                }
-                if provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) &&
-                   !provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) &&
-                   !provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                    return true
-                }
-            }
+        anyAttachment(in: extensionContext) {
+            $0.conforms(to: .image) || $0.conforms(to: .movie) || $0.conforms(to: .fileURL) ||
+                ($0.conforms(to: .data) && !$0.conforms(to: .text) && !$0.conforms(to: .url))
         }
-        return false
+    }
+
+    private static func anyAttachment(
+        in extensionContext: NSExtensionContext,
+        where matches: (NSItemProvider) -> Bool
+    ) -> Bool {
+        let items = extensionContext.inputItems as? [NSExtensionItem] ?? []
+        return items.contains { ($0.attachments ?? []).contains(where: matches) }
     }
 
     /// Content descriptor mirroring KMP SharedContentDescriptor.
@@ -349,5 +334,11 @@ struct SharedContentSaver {
         if match([0x52, 0x49, 0x46, 0x46]) && match([0x57, 0x45, 0x42, 0x50], at: 8) { return "webp" } // RIFF…WEBP
         if match([0x66, 0x74, 0x79, 0x70], at: 4) { return "heic" }               // ftyp (HEIF/HEIC family)
         return "jpg"                                                              // FFD8 JPEG / default
+    }
+}
+
+private extension NSItemProvider {
+    func conforms(to type: UTType) -> Bool {
+        hasItemConformingToTypeIdentifier(type.identifier)
     }
 }

@@ -118,7 +118,7 @@ struct SharePickerView: View {
                     Divider()
                 }
                 ForEach(destinations) { row in
-                    destinationButton(row)
+                    destinationButton(row) { onSelectDestination(row.id) }
                     Divider()
                 }
 
@@ -146,8 +146,8 @@ struct SharePickerView: View {
         }
     }
 
-    private func destinationButton(_ row: ShareDestinationRow) -> some View {
-        Button(action: { onSelectDestination(row.id) }) {
+    private func destinationButton(_ row: ShareDestinationRow, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 12) {
                 ZStack {
                     Circle().fill(Color.accentColor.opacity(0.15))
@@ -182,36 +182,10 @@ struct SharePickerView: View {
     /// "New Moment" destination row, shown above the conversation list when the
     /// share carries media and Moments is activated. Mirrors the Android picker.
     private var newMomentButton: some View {
-        Button(action: onSelectMoment) {
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle().fill(Color.accentColor.opacity(0.15))
-                    Image(systemName: "sparkles")
-                        .foregroundColor(.accentColor)
-                        .imageScale(.large)
-                }
-                .frame(width: 40, height: 40)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("New Moment")
-                        .font(.body)
-                        .fontWeight(.medium)
-                    Text("Share to your Moments")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .foregroundColor(Color(UIColor.tertiaryLabel))
-                    .imageScale(.small)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        destinationButton(
+            ShareDestinationRow(id: "Moments", title: "New Moment", subtitle: "Share to your Moments", symbol: "sparkles"),
+            action: onSelectMoment
+        )
     }
 
     @ViewBuilder
