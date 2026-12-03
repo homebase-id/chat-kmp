@@ -17,7 +17,7 @@ import kotlin.math.floor
 /** The stock pager's fling threshold. */
 val PAGER_FLING_VELOCITY = 400.dp
 
-// Give it to any drag handed to the pager, so it snaps the same. A fling that cuts off another turns one page past where that one was going.
+// A fling that cuts off another turns one page past where that one was going.
 @Composable
 fun rememberQueuedPageFling(pager: PagerState): TargetedFlingBehavior {
     val flingVelocity = with(LocalDensity.current) { PAGER_FLING_VELOCITY.toPx() }
@@ -29,7 +29,7 @@ fun rememberQueuedPageFling(pager: PagerState): TargetedFlingBehavior {
     return PagerDefaults.flingBehavior(state = pager, pagerSnapDistance = pages)
 }
 
-internal class QueuedPages(private val pager: PagerState, private val flingVelocity: Float) : PagerSnapDistance {
+private class QueuedPages(private val pager: PagerState, private val flingVelocity: Float) : PagerSnapDistance {
     private var cutOffTarget: Int? = null
     private var flungFrom = 0f
 

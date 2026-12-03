@@ -30,20 +30,21 @@ class QueuedPageFlingTest {
 
     private lateinit var scope: CoroutineScope
 
-    private fun ComposeUiTest.showPager(pages: Int = 10, fling: @Composable (PagerState) -> TargetedFlingBehavior): PagerState {
-        lateinit var pager: PagerState
+    private fun ComposeUiTest.showPager(pages: Int = 10, fling: @Composable (PagerState) -> TargetedFlingBehavior) =
+        showPagerOf(pages) { state, modifier ->
+            HorizontalPager(state, modifier, flingBehavior = fling(state), pageSpacing = 24.dp) { Box(Modifier.fillMaxSize()) }
+        }
+
+    private fun ComposeUiTest.showPagerOf(pages: Int, pager: @Composable (PagerState, Modifier) -> Unit): PagerState {
+        lateinit var shown: PagerState
         mainClock.autoAdvance = false
         setContent {
             scope = rememberCoroutineScope()
-            val state = rememberPagerState { pages }.also { pager = it }
-            Box(Modifier.size(400.dp, 800.dp)) {
-                HorizontalPager(state, Modifier.fillMaxSize().testTag("pager"), flingBehavior = fling(state), pageSpacing = 24.dp) {
-                    Box(Modifier.fillMaxSize())
-                }
-            }
+            val state = rememberPagerState { pages }.also { shown = it }
+            Box(Modifier.size(400.dp, 800.dp)) { pager(state, Modifier.fillMaxSize().testTag("pager")) }
         }
         mainClock.advanceTimeByFrame()
-        return pager
+        return shown
     }
 
     private fun ComposeUiTest.flickForward() = onNodeWithTag("pager").performTouchInput {
@@ -180,13 +181,7 @@ class QueuedPageFlingTest {
 
     @Test
     fun aMediaPagerQueuesFlicksByDefault() = runComposeUiTest {
-        lateinit var pager: PagerState
-        mainClock.autoAdvance = false
-        setContent {
-            val state = rememberPagerState { 10 }.also { pager = it }
-            Box(Modifier.size(400.dp, 800.dp)) { MediaPager(10, Modifier.testTag("pager"), state) { Box(Modifier.fillMaxSize()) } }
-        }
-        mainClock.advanceTimeByFrame()
+        val pager = showPagerOf(10) { state, modifier -> MediaPager(10, modifier, state) { Box(Modifier.fillMaxSize()) } }
         flickDuringTheSettle(pager)
         assertEquals(2, settle(pager))
     }
