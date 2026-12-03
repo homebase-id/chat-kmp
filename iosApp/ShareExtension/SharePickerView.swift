@@ -6,6 +6,28 @@ private let recentsCount = 5
 /// Mirrors ChatProtocol.ConversationWithYourselfId in KMP.
 private let selfConversationId = "e4ef2382-ab3c-405d-a8b5-ad3e09e980dd"
 
+/// One app destination row; `id` is the KMP ShareDestination name, which is also the URL host.
+struct ShareDestinationRow: Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let symbol: String
+
+    /// Display order, and what each app may take: files-only apps need a file in the share.
+    private static let known: [(row: ShareDestinationRow, needsFiles: Bool)] = [
+        (ShareDestinationRow(id: "Filesync", title: "Filesync", subtitle: "Save to your files", symbol: "folder"), true),
+        (ShareDestinationRow(id: "Vault", title: "Vault", subtitle: "Save to your vault", symbol: "lock"), true),
+        (ShareDestinationRow(id: "Feed", title: "Feed", subtitle: "Post to your feed", symbol: "newspaper"), false),
+        (ShareDestinationRow(id: "WebDrop", title: "New WebDrop", subtitle: "Share as a self-destructing link", symbol: "link"), true),
+    ]
+
+    static func offered(activated: [String], hasFiles: Bool) -> [ShareDestinationRow] {
+        known
+            .filter { activated.contains($0.row.id) && (hasFiles || !$0.needsFiles) }
+            .map { $0.row }
+    }
+}
+
 /// Conversation picker UI for the share extension.
 /// Displays conversations in categorized sections: Recents, Contacts, Groups.
 /// Supports multi-select — user taps conversations to toggle selection, then taps Send.
@@ -18,6 +40,9 @@ struct SharePickerView: View {
     var ownerDomain: String = ""
     let onSelect: ([String]) -> Void
     var onSelectMoment: () -> Void = {}
+    /// Activated apps to offer as destination rows, in display order.
+    var destinations: [ShareDestinationRow] = []
+    var onSelectDestination: (String) -> Void = { _ in }
     let onCancel: () -> Void
 
     @State private var searchText = ""
@@ -92,6 +117,10 @@ struct SharePickerView: View {
                     newMomentButton
                     Divider()
                 }
+                ForEach(destinations) { row in
+                    destinationButton(row)
+                    Divider()
+                }
 
                 conversationContent
             }
@@ -115,6 +144,39 @@ struct SharePickerView: View {
             }
             .searchable(text: $searchText, prompt: "Search conversations...")
         }
+    }
+
+    private func destinationButton(_ row: ShareDestinationRow) -> some View {
+        Button(action: { onSelectDestination(row.id) }) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().fill(Color.accentColor.opacity(0.15))
+                    Image(systemName: row.symbol)
+                        .foregroundColor(.accentColor)
+                        .imageScale(.large)
+                }
+                .frame(width: 40, height: 40)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title)
+                        .font(.body)
+                        .fontWeight(.medium)
+                    Text(row.subtitle)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .foregroundColor(Color(UIColor.tertiaryLabel))
+                    .imageScale(.small)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// "New Moment" destination row, shown above the conversation list when the

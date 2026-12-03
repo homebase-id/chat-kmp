@@ -213,6 +213,29 @@ final class SharedContentSaverTests: XCTestCase {
         XCTAssertEqual(descriptor.targetConversationId, "a")
     }
 
+    func testDestinationIsWrittenForTheApp() throws {
+        let descriptor = try save([dataProvider(vcardBytes, .vCard)], conversationIds: [], destination: "Vault")
+
+        XCTAssertEqual(descriptor.destination, "Vault")
+    }
+
+    func testDestinationDefaultsToChat() throws {
+        XCTAssertEqual(try save([], text: "hi").destination, "Chat")
+    }
+
+    func testRowsAreOnlyThoseActivated() {
+        let rows = ShareDestinationRow.offered(activated: ["Vault", "Feed"], hasFiles: true)
+        XCTAssertEqual(rows.map { $0.id }, ["Vault", "Feed"])
+        XCTAssertEqual(ShareDestinationRow.offered(activated: [], hasFiles: true).count, 0)
+    }
+
+    func testFileOnlyAppsAreHiddenWhenTheShareHasNoFile() {
+        let rows = ShareDestinationRow.offered(
+            activated: ["Filesync", "Vault", "Feed", "WebDrop"], hasFiles: false
+        )
+        XCTAssertEqual(rows.map { $0.id }, ["Feed"])
+    }
+
     // MARK: - Write failures (#1309)
 
     func testStagedShareLandsInTheInjectedContainer() throws {
@@ -264,6 +287,7 @@ final class SharedContentSaverTests: XCTestCase {
         _ providers: [NSItemProvider],
         text: String? = nil,
         conversationIds: [String] = ["conversation-under-test"],
+        destination: String = "Chat",
         file: StaticString = #filePath,
         line: UInt = #line
     ) throws -> SharedContentSaver.ContentDescriptor {
@@ -277,7 +301,8 @@ final class SharedContentSaverTests: XCTestCase {
         let finished = expectation(description: "SharedContentSaver.save")
         SharedContentSaver.save(
             extensionContext: StubExtensionContext([item]),
-            conversationIds: conversationIds
+            conversationIds: conversationIds,
+            destination: destination
         ) { success in
             saved = success
             finished.fulfill()

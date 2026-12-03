@@ -34,12 +34,14 @@ class ShareViewController: UIViewController {
         }
 
         // 3. Load conversation cache from App Group
-        let (conversations, _, momentsActivated, ownerDomain, ownerDisplayName) =
+        let (conversations, _, momentsActivated, ownerDomain, ownerDisplayName, activatedDestinations) =
             ShareConversationCacheReader.load()
 
         // "New Moment" needs media and an activated Moments feature — mirror the
         // Android picker's gating.
         let hasMedia = extensionContext.map { SharedContentSaver.hasMedia(in: $0) } ?? false
+
+        let hasFiles = extensionContext.map { SharedContentSaver.hasFiles(in: $0) } ?? false
 
         // 4. Present SwiftUI picker
         let pickerView = SharePickerView(
@@ -52,6 +54,10 @@ class ShareViewController: UIViewController {
             },
             onSelectMoment: { [weak self] in
                 self?.handleMomentSelection()
+            },
+            destinations: ShareDestinationRow.offered(activated: activatedDestinations, hasFiles: hasFiles),
+            onSelectDestination: { [weak self] destination in
+                self?.handleDestinationSelection(destination)
             },
             onCancel: { [weak self] in
                 self?.cancelExtension()
@@ -119,10 +125,35 @@ class ShareViewController: UIViewController {
 
         SharedContentSaver.save(
             extensionContext: extensionContext,
-            conversationIds: []
+            conversationIds: [],
+            destination: "Moments"
         ) { [weak self] success in
             if success {
                 self?.openMainAppForMoment()
+            } else {
+                self?.showError(
+                    title: "Error",
+                    message: "Failed to prepare shared content."
+                )
+            }
+        }
+    }
+
+    /// Stage the files for an app destination and hand off; the app picks its own folder or audience.
+    private func handleDestinationSelection(_ destination: String) {
+        guard let extensionContext = extensionContext else {
+            cancelExtension()
+            return
+        }
+
+        SharedContentSaver.save(
+            extensionContext: extensionContext,
+            conversationIds: [],
+            destination: destination
+        ) { [weak self] success in
+            if success, let url = URL(string: "\(self?.shareUrlScheme ?? "homebase-share")://\(destination.lowercased())") {
+                self?.openURL(url)
+                self?.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
             } else {
                 self?.showError(
                     title: "Error",

@@ -32,6 +32,28 @@ struct SharedContentSaver {
         return false
     }
 
+    /// Synchronously reports whether the share carries a file, not just text or a link.
+    /// Gates the destinations that store files (Filesync, Vault, WebDrop).
+    static func hasFiles(in extensionContext: NSExtensionContext) -> Bool {
+        guard let inputItems = extensionContext.inputItems as? [NSExtensionItem] else { return false }
+        for item in inputItems {
+            guard let attachments = item.attachments else { continue }
+            for provider in attachments {
+                if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) ||
+                   provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) ||
+                   provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    return true
+                }
+                if provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) &&
+                   !provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) &&
+                   !provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     /// Content descriptor mirroring KMP SharedContentDescriptor.
     struct ContentDescriptor: Codable {
         let contentType: String
@@ -41,12 +63,14 @@ struct SharedContentSaver {
         let mimeTypes: [String]
         let targetConversationId: String
         let targetConversationIds: [String]
+        let destination: String
     }
 
     /// Tests pass `containerURL` to redirect the writes into a directory they can make unwritable.
     static func save(
         extensionContext: NSExtensionContext,
         conversationIds: [String],
+        destination: String = "Chat",
         containerURL: URL? = nil,
         completion: @escaping (Bool) -> Void
     ) {
@@ -222,7 +246,8 @@ struct SharedContentSaver {
                 fileNames: fileNames,
                 mimeTypes: mimeTypes,
                 targetConversationId: conversationIds.first ?? momentTargetId,
-                targetConversationIds: conversationIds
+                targetConversationIds: conversationIds,
+                destination: destination
             )
 
             let descriptorURL = containerURL.appendingPathComponent(sharedContentFile)

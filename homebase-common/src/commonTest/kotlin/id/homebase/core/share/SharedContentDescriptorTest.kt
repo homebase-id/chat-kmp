@@ -1,5 +1,6 @@
 package id.homebase.core.share
 
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -140,5 +141,45 @@ class SharedContentDescriptorTest {
             )
             assertEquals(destination, parsed.destination)
         }
+    }
+
+    @Test
+    fun swift_extension_descriptor_with_destination_parses() {
+        val fromSwift = """{"contentType":"FILE","fileNames":["a.pdf"],"mimeTypes":["application/pdf"],"targetConversationId":"__moment__","targetConversationIds":[],"destination":"Filesync"}"""
+        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(fromSwift)
+        assertEquals(ShareDestination.Filesync, parsed.destination)
+    }
+
+    @Test
+    fun cache_written_before_destinations_decodes_with_none_activated() {
+        val old = """{"conversations":[],"updatedAt":1,"userDomain":"a.b","momentsActivated":true}"""
+        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<ShareConversationCacheData>(old)
+        assertEquals(emptyList(), parsed.activatedDestinations)
+    }
+
+    @Test
+    fun cache_round_trips_activated_destinations() {
+        val json = Json { ignoreUnknownKeys = true }
+        val original = ShareConversationCacheData(
+            conversations = emptyList(),
+            updatedAt = 1,
+            userDomain = "a.b",
+            activatedDestinations = listOf(ShareDestination.Vault, ShareDestination.WebDrop),
+        )
+        val parsed = json.decodeFromString<ShareConversationCacheData>(json.encodeToString(original))
+        assertEquals(listOf(ShareDestination.Vault, ShareDestination.WebDrop), parsed.activatedDestinations)
+    }
+
+    @Test
+    fun only_activated_apps_are_offered() {
+        assertEquals(emptyList(), activatedShareDestinations(vault = false, filesync = false, feed = false, webDrop = false))
+        assertEquals(
+            listOf(ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed, ShareDestination.WebDrop),
+            activatedShareDestinations(vault = true, filesync = true, feed = true, webDrop = true),
+        )
+        assertEquals(
+            listOf(ShareDestination.Feed),
+            activatedShareDestinations(vault = false, filesync = false, feed = true, webDrop = false),
+        )
     }
 }
