@@ -1,42 +1,20 @@
 package id.homebase.api.video
 
-import id.homebase.api.file.plainFilePath
 import id.homebase.api.file.nsFileUrl
-import co.touchlab.kermit.Logger
 import kotlin.math.roundToLong
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.reinterpret
-import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
-import platform.AVFoundation.AVAssetTrack
-import platform.AVFoundation.AVMediaTypeVideo
 import platform.AVFoundation.AVURLAsset
 import platform.AVFoundation.duration
-import platform.AVFoundation.formatDescriptions
-import platform.AVFoundation.naturalSize
-import platform.AVFoundation.tracksWithMediaType
-import platform.CoreFoundation.CFRelease
-import platform.CoreFoundation.CFRetain
-import platform.CoreFoundation.CFStringRef
-import platform.CoreMedia.CMFormatDescriptionGetExtension
-import platform.CoreMedia.CMFormatDescriptionGetMediaSubType
-import platform.CoreMedia.CMFormatDescriptionRef
 import platform.CoreMedia.CMTimeGetSeconds
-import platform.CoreMedia.kCMFormatDescriptionExtension_BitsPerComponent
-import platform.Foundation.CFBridgingRelease
-import platform.Foundation.CFBridgingRetain
-import platform.Foundation.NSFileManager
-import platform.Foundation.NSNumber
 
 internal actual fun platformVideoProber(): VideoProber = IosVideoProber
 
 /** AVFoundation's headers only: no pass over the media. */
 @OptIn(ExperimentalForeignApi::class)
 internal object IosVideoProber : VideoProber {
-    private const val TAG = "IosVideoProber"
-
     override suspend fun getDurationMs(inputPath: String): Long = withContext(Dispatchers.IO) {
         val seconds = CMTimeGetSeconds(AVURLAsset.URLAssetWithURL(nsFileUrl(inputPath), null).duration)
         if (seconds.isNaN() || seconds <= 0) 0L else (seconds * 1000.0).roundToLong()
@@ -44,43 +22,7 @@ internal object IosVideoProber : VideoProber {
 
     override suspend fun getFfmpegVersion(): String? = null
 
-    // Bit depth stays null when the track doesn't say: that is "unknown", not 8-bit.
-    override suspend fun probeVideo(inputPath: String): VideoTrackInfo? = withContext(Dispatchers.IO) {
-        if (!NSFileManager.defaultManager.fileExistsAtPath(plainFilePath(inputPath))) return@withContext null
-        val track = AVURLAsset.URLAssetWithURL(nsFileUrl(inputPath), null)
-            .tracksWithMediaType(AVMediaTypeVideo).firstOrNull() as? AVAssetTrack ?: return@withContext null
-        val (width, height) = track.naturalSize.useContents { width.toInt() to height.toInt() }
-        if (width <= 0 || height <= 0) return@withContext null
-        track.retainedFormat()?.let { desc ->
-            try {
-                VideoTrackInfo(codecName(CMFormatDescriptionGetMediaSubType(desc)), width, height, bitDepth(desc))
-            } finally {
-                CFRelease(desc)
-            }
-        } ?: VideoTrackInfo(null, width, height, null).also { Logger.w(tag = TAG) { "no format description for $inputPath" } }
-    }
-
     // AVFoundation opens MP4, MOV, M4V, 3GP and AVI; MKV and WebM it refuses.
     override fun canRead(contentType: String): Boolean =
         contentType.startsWith("video/") && AVURLAsset.isPlayableExtendedMIMEType(contentType)
-
-    private fun codecName(fourCc: UInt): String? = when (fourCc.toFourCc()) {
-        "avc1", "avc3" -> "h264"
-        "hvc1", "hev1" -> "hevc"
-        "av01" -> "av1"
-        else -> null
-    }
-
-    private fun bitDepth(desc: CMFormatDescriptionRef): Int? =
-        (extension(desc, kCMFormatDescriptionExtension_BitsPerComponent) as? NSNumber)?.intValue
-
-    private fun extension(desc: CMFormatDescriptionRef, key: CFStringRef?): Any? =
-        CMFormatDescriptionGetExtension(desc, key)?.let { CFBridgingRelease(CFRetain(it)) }
-
-    private fun UInt.toFourCc(): String =
-        charArrayOf((this shr 24).toInt().toChar(), (this shr 16 and 0xFFu).toInt().toChar(), (this shr 8 and 0xFFu).toInt().toChar(), (this and 0xFFu).toInt().toChar()).concatToString()
 }
-
-/** The track's first format description, retained: release it with CFRelease. */
-@OptIn(ExperimentalForeignApi::class)
-internal fun AVAssetTrack.retainedFormat(): CMFormatDescriptionRef? = formatDescriptions.firstOrNull()?.let { CFBridgingRetain(it) }?.reinterpret()

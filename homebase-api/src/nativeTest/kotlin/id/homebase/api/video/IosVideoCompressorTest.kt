@@ -100,9 +100,13 @@ class IosVideoCompressorTest {
 
     private suspend fun movie(path: String) = readMoov(fileOps, path)?.let(Mp4Movie::parse)
 
-    private suspend fun taggedHdr(path: String) = assertNotNull(readMoov(fileOps, path)).let(Mp4Movie::videoTaggedHdr)
+    // The output's H.264 video, as the upload descriptor reads it.
+    private suspend fun h264(path: String, message: String? = null) =
+        assertNotNull(readMoov(fileOps, path)?.let(Mp4Movie::h264Video), message ?: "H.264 out")
 
-    // videoTaggedHdr reads only H.264, so the HEVC fixture's transfer comes from AVFoundation.
+    private suspend fun outputSps(path: String, message: String? = null) = assertNotNull(h264(path, message).firstSps, message)
+
+    // h264Video reads only H.264, so the HEVC fixture's transfer comes from AVFoundation.
     private fun transferFunction(path: String): String? {
         val track = AVURLAsset.URLAssetWithURL(nsFileUrl(path), null).tracksWithMediaType(AVMediaTypeVideo).firstOrNull() as? AVAssetTrack ?: return null
         val desc = track.retainedFormat() ?: return null
@@ -119,9 +123,8 @@ class IosVideoCompressorTest {
     @Test
     fun aLandscape1080pVideoComesOutAt720pH264WithoutItsLocation() = runBlocking<Unit> {
         compressed("landscape_1080p_gps.mp4") { out ->
-            val info = assertNotNull(IosVideoProber.probeVideo(out))
-            assertEquals("h264", info.codec)
-            assertEquals(1280 to 720, info.widthPx to info.heightPx)
+            val sps = outputSps(out)
+            assertEquals(1280 to 720, sps.width to sps.height)
             assertTrue(abs(IosVideoProber.getDurationMs(out) - 3_000) < 200, "duration ${IosVideoProber.getDurationMs(out)}")
             assertNull(MediaMetadataReader(fileOps).videoLocation(out), "a stripped video must not carry its location")
             assertNotEquals(CAPTURED_AT, captureTime(out), "a stripped video must not carry its capture time")
@@ -133,10 +136,10 @@ class IosVideoCompressorTest {
         withAnamorphicVideo { source ->
             val out = IosVideoCompressor.compress(source, null, null, null, VideoQuality.STANDARD, false)
             try {
-                val info = assertNotNull(IosVideoProber.probeVideo(out))
-                assertEquals(0, info.widthPx % 2)
-                assertEquals(0, info.heightPx % 2)
-                assertEquals(16.0 / 9, info.widthPx.toDouble() / info.heightPx, 0.02, "${info.widthPx}x${info.heightPx}")
+                val sps = outputSps(out)
+                assertEquals(0, sps.width % 2)
+                assertEquals(0, sps.height % 2)
+                assertEquals(16.0 / 9, sps.width.toDouble() / sps.height, 0.02, "${sps.width}x${sps.height}")
             } finally {
                 fileOps.deleteTempFile(out)
             }
@@ -146,8 +149,8 @@ class IosVideoCompressorTest {
     @Test
     fun aPortraitVideoComesOutUprightWithItsPictureAndSegments() = runBlocking<Unit> {
         compressed("portrait_1080p.mp4") { out ->
-            val info = assertNotNull(IosVideoProber.probeVideo(out))
-            assertEquals(720 to 1280, info.widthPx to info.heightPx)
+            val sps = outputSps(out)
+            assertEquals(720 to 1280, sps.width to sps.height)
             assertNotNull(movie(out), "an MP4 our segmenter takes: H.264, AAC, no rotation flag")
             // A frame drawn off the canvas encodes to a few kB; the picture is hundreds.
             assertTrue(fileOps.getFileSize(out) > 200_000, "portrait output ${fileOps.getFileSize(out)} B looks blank")
@@ -263,10 +266,9 @@ class IosVideoCompressorTest {
     fun iphoneCapturesComeOutAsUprightH264WithAac() = runBlocking<Unit> {
         for (name in listOf("iphone_hevc.mov", "iphone_spatial.mov")) {
             compressed(name) { out ->
-                val info = assertNotNull(IosVideoProber.probeVideo(out), name)
-                assertEquals("h264", info.codec, name)
-                assertEquals(720 to 1280, info.widthPx to info.heightPx, name)
-                assertFalse(taggedHdr(out), name)
+                val sps = outputSps(out, name)
+                assertEquals(720 to 1280, sps.width to sps.height, name)
+                assertFalse(h264(out, name).taggedHdr, name)
                 assertNotNull(movie(out)?.audio, "$name: AAC audio in an MP4 our segmenter takes")
             }
         }
@@ -287,8 +289,8 @@ class IosVideoCompressorTest {
         val expected = mapOf(VideoQuality.STANDARD to (1280 to 720), VideoQuality.HIGH to (1920 to 1080), VideoQuality.LOW to (854 to 480))
         for ((quality, size) in expected) {
             compressed("landscape_1440p.mp4", quality) { out ->
-                val info = assertNotNull(IosVideoProber.probeVideo(out))
-                assertEquals(size, info.widthPx to info.heightPx, "$quality")
+                val sps = outputSps(out)
+                assertEquals(size, sps.width to sps.height, "$quality")
                 val targetBytes = quality.targets().videoBitrateBps.toLong() * IosVideoProber.getDurationMs(out) / 8000
                 val bytes = fileOps.getFileSize(out)
                 assertTrue(bytes < targetBytes * 3 / 2, "$quality: $bytes B against a target of $targetBytes B")
@@ -317,10 +319,9 @@ class IosVideoCompressorTest {
     fun hdrComesOutAsEightBitSdr() = runBlocking<Unit> {
         assertTrue(transferFunction(clip("hdr10_720p_short.mp4")) == kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ.ns, "the fixture is HDR10")
         compressed("hdr10_720p_short.mp4") { out ->
-            val info = assertNotNull(IosVideoProber.probeVideo(out))
-            assertEquals("h264", info.codec)
-            assertFalse(taggedHdr(out))
-            assertNotEquals(10, info.bitDepth)
+            val sps = outputSps(out)
+            assertFalse(h264(out).taggedHdr)
+            assertEquals(8, sps.bitDepthLuma)
         }
     }
 

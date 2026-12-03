@@ -39,7 +39,6 @@ import id.homebase.api.video.VideoCompressionFailedException
 import id.homebase.api.video.VideoCompressor
 import id.homebase.api.video.VideoProber
 import id.homebase.api.video.VideoProgressListener
-import id.homebase.api.video.VideoTrackInfo
 import id.homebase.api.video.VideoPayloadProcessor
 import id.homebase.api.video.VideoQuality
 import id.homebase.core.photobase.PhotobaseProtocol
@@ -1017,7 +1016,6 @@ private object CopyingCompressor : VideoCompressor {
 private object NoProbe : VideoProber {
     override suspend fun getDurationMs(inputPath: String) = 0L
     override suspend fun getFfmpegVersion(): String? = null
-    override suspend fun probeVideo(inputPath: String): VideoTrackInfo? = null
     override fun canRead(contentType: String) = true
 }
 

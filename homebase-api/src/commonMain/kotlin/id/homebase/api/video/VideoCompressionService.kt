@@ -151,10 +151,6 @@ object VideoCompressionService : VideoCompressor, VideoProber {
     override suspend fun getFfmpegVersion(): String? =
         probe.getFfmpegVersion()
 
-    /** Cheap metadata probe — unguarded (no heavy-op lock), mirrors [getDurationMs]. */
-    override suspend fun probeVideo(inputPath: String): VideoTrackInfo? =
-        probe.probeVideo(inputPath)
-
     override fun canRead(contentType: String): Boolean = probe.canRead(contentType)
 }
 
