@@ -13,10 +13,12 @@ import kotlin.uuid.Uuid
  *   `Route.MomentCompose`, reusing the same media-upload pipeline downstream.
  * - [NewWebDrop] seeds the WebDrop share draft and hands off to `Route.WebDrop`,
  *   where the compose sheet opens with the shared files already picked.
+ * - [AddToVault] seeds the Vault share draft and hands off to Vault's add flow.
  */
 @OptIn(ExperimentalUuidApi::class)
 sealed interface ShareTarget {
     data class Conversations(val ids: Set<Uuid>) : ShareTarget
     data object NewMoment : ShareTarget
     data object NewWebDrop : ShareTarget
+    data object AddToVault : ShareTarget
 }

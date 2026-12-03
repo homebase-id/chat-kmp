@@ -159,8 +159,10 @@ class IncomingLinksTest {
     fun composeLinksQueueTheirEvents() = runBlocking<Unit> {
         links.handle("homebase-fchat://moment-compose")
         links.handle("homebase-fchat://web-drop-compose")
+        links.handle("homebase-fchat://vault-add")
         assertEquals(NotificationNavigationEvent.OpenMomentCompose, next())
         assertEquals(NotificationNavigationEvent.OpenWebDropCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
     }
 
     @Test
