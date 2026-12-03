@@ -2,6 +2,7 @@ package id.homebase.photobase.backup
 
 import android.app.job.JobScheduler
 import android.content.Context
+import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.NetworkType
@@ -9,11 +10,13 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -95,6 +98,21 @@ class AndroidBackupTriggersTest {
 
         assertEquals(1, periodic().generation)
         assertEquals(NetworkType.CONNECTED, periodic().constraints.requiredNetworkType)
+    }
+
+    @Test
+    fun aWaitingBackUpNowFollowsANewWifiOnlyAndIsOtherwiseLeftAlone() {
+        fun userJob() = jobs.getPendingJob(AndroidBackupTriggers.USER_INITIATED_JOB_ID)!!
+        fun waitsForWifi() = userJob().requiredNetwork!!.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        triggers.startUserRequestedRun(settings, emptyFlow()) {}
+        val first = userJob()
+        assertTrue(waitsForWifi())
+
+        triggers.rearm(settings)
+        assertSame(first, userJob())
+
+        triggers.rearm(settings.copy(wifiOnly = false))
+        assertFalse(waitsForWifi())
     }
 
     @Test

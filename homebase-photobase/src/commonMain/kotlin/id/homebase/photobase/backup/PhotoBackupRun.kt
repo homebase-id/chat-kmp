@@ -211,7 +211,7 @@ class PhotoBackupRun(
             val context = if (request.mayDownloadFromCloud) timings else timings + NoCloudDownloads
             val outcome = try {
                 coroutineScope {
-                    val work = async(context) { followingTheNetwork { runLocked(request) } }
+                    val work = async(context) { followingTheNetwork(request.isInteractive) { runLocked(request) } }
                     admission.withLock {
                         activeTrigger = request.trigger
                         activeWork = work
@@ -281,19 +281,19 @@ class PhotoBackupRun(
 
     /**
      * The network settings, free space and heat hold for the whole run, not just its start. Turning backup off, losing
-     * Wi-Fi under Wi-Fi only, running low on space or getting too hot pauses it. Losing what videos need starts it over, which
-     * leaves videos out and carries on with photos. A send already under way isn't recalled.
+     * Wi-Fi under Wi-Fi only, running low on space or getting too hot pauses it. Losing or gaining what videos need starts
+     * it over, which leaves videos out or takes them in. A send already under way isn't recalled.
      */
-    private suspend fun followingTheNetwork(run: suspend () -> BackupRunOutcome): BackupRunOutcome {
+    private suspend fun followingTheNetwork(interactive: Boolean, run: suspend () -> BackupRunOutcome): BackupRunOutcome {
         while (true) {
-            runUntilNetworkChange(run)?.let { return it }
+            runUntilNetworkChange(interactive, run)?.let { return it }
         }
     }
 
     /** Null: run it again. */
-    private suspend fun runUntilNetworkChange(run: suspend () -> BackupRunOutcome): BackupRunOutcome? = coroutineScope {
+    private suspend fun runUntilNetworkChange(interactive: Boolean, run: suspend () -> BackupRunOutcome): BackupRunOutcome? = coroutineScope {
         val running = async { run() }
-        val change = async { awaitNetworkChange() }
+        val change = async { awaitNetworkChange(interactive) }
         select {
             running.onAwait { outcome ->
                 change.cancel()
@@ -309,8 +309,8 @@ class PhotoBackupRun(
         }
     }
 
-    /** The reason to pause, or null when only what videos need was lost. */
-    private suspend fun awaitNetworkChange(): BackupPauseReason? {
+    /** The reason to pause, or null when what videos need was lost, or gained by a run that may start one. */
+    private suspend fun awaitNetworkChange(interactive: Boolean): BackupPauseReason? {
         val videosWereAllowed = networkAllowsVideos(settings(), probe.state())
         while (true) {
             delay(NETWORK_RECHECK)
@@ -320,6 +320,21 @@ class PhotoBackupRun(
             val reason = backupPauseReason(current, state, interactive = true)
             if (reason in PAUSES_MID_RUN) return reason
             if (videosWereAllowed && !networkAllowsVideos(current, state)) return null
+            if (!videosWereAllowed && backupVideosAllowed(current, state, interactive)) return null
+        }
+    }
+
+    /**
+     * After a run paused for the network, space or heat: true once that's over, checked as the watch over a run going
+     * checks it. False at once for a pause only the user or a background trigger ends, and when backup is turned off.
+     */
+    suspend fun awaitPauseOver(): Boolean {
+        if (_status.value.pauseReason !in PAUSES_THAT_END_BY_THEMSELVES) return false
+        while (true) {
+            delay(NETWORK_RECHECK)
+            val current = settings()
+            if (!current.enabled) return false
+            if (backupPauseReason(current, probe.state(), interactive = true) == null) return true
         }
     }
 
@@ -703,6 +718,7 @@ class PhotoBackupRun(
         private val NETWORK_RECHECK: Duration = 5.seconds
         private val DEVICE_PAUSES = setOf(BackupPauseReason.PhoneStorageLow, BackupPauseReason.TooHot)
         private val PAUSES_MID_RUN = DEVICE_PAUSES + BackupPauseReason.WaitingForWifi
+        private val PAUSES_THAT_END_BY_THEMSELVES = PAUSES_MID_RUN + BackupPauseReason.NoNetwork
 
         val WORKER_BUDGET: Duration = 9.minutes
     }

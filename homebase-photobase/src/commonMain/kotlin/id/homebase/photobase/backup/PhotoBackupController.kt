@@ -69,8 +69,11 @@ class PhotoBackupController(
             runNotBefore?.let { delay(-it.elapsedNow()) }
             runStarted = true
             launch { pushSchedule.ensure(adoptSharedInterval()) }
-            val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
-            run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
+            var fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
+            do {
+                val outcome = run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
+                fullScan = false
+            } while (outcome == BackupRunOutcome.Paused && run.awaitPauseOver())
         }
     }
 
@@ -140,6 +143,8 @@ class PhotoBackupController(
         }
         val progress = run.status.map { it.progress }.distinctUntilChanged()
         if (triggers?.startUserRequestedRun(settingsStore.settings.value, progress, inApp) != true) {
+            // A foreground run waiting out a pause would otherwise outlive leaving the app.
+            foregroundJob?.cancel()
             foregroundJob = scope.launch { inApp() }
         }
     }
@@ -199,6 +204,8 @@ class PhotoBackupController(
                     backUpNow()
                 }
                 after.enabled && (before.albumIds != after.albumIds || before.onlyNewFromMs != after.onlyNewFromMs) -> backUpNow()
+                after.enabled && (before.wifiOnly != after.wifiOnly || before.videosOnCellular != after.videosOnCellular) ->
+                    scope.launch(Dispatchers.Main) { if (inForeground) onAppForeground() }
             }
         }
 

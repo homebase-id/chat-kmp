@@ -43,6 +43,7 @@ class PhotoBackupControllerTest {
     private val db = testDatabase()
     private val source = FakeSource()
     private val triggers = RecordingTriggers()
+    private val probe = FakeProbe()
 
     @AfterTest
     fun close() = db.close()
@@ -68,7 +69,7 @@ class PhotoBackupControllerTest {
             dedupe = { OnServer(emptySet()) },
             uploader = uploader,
             results = results,
-            probe = FakeProbe(),
+            probe = probe,
             auth = { true },
             scheduler = triggers,
             isStorageFull = { false },
@@ -194,6 +195,96 @@ class PhotoBackupControllerTest {
         controller.onAppForeground(runAfter = 10.seconds)
         runCurrent()
         assertTrue(scans() > afterFirst, "coming back later doesn't wait")
+    }
+
+    // Foreground, backup on, the app's first wait over: the run has scanned or paused.
+    private suspend fun TestScope.openApp(controller: PhotoBackupController) {
+        enable(controller)
+        controller.onAppForeground()
+        advanceTimeBy(1.seconds)
+        runCurrent()
+    }
+
+    private val scans get() = source.checkpointsSeen.size
+
+    @Test
+    fun turningWifiOnlyOffResumesABackupPausedForWifiWhileTheAppIsOpen() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            probe.state = probe.state.copy(isUnmetered = false)
+            val controller = controller()
+            openApp(controller)
+            assertEquals(BackupPauseReason.WaitingForWifi, controller.status!!.value.pauseReason)
+            val before = scans
+
+            controller.update { it.copy(wifiOnly = false) }
+            advanceTimeBy(6.seconds)
+            runCurrent()
+
+            assertTrue(scans > before, "a run starts on mobile data without leaving the app")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aBackupPausedForWifiOrTheNetworkResumesWhenItComesBack() = runTest {
+        for (lost in listOf(probe.state.copy(isUnmetered = false), probe.state.copy(hasNetwork = false, isUnmetered = false))) {
+            probe.state = lost
+            val controller = controller()
+            openApp(controller)
+            val before = scans
+
+            probe.state = probe.state.copy(hasNetwork = true, isUnmetered = true)
+            advanceTimeBy(6.seconds)
+            runCurrent()
+
+            assertTrue(scans > before, "$lost: the run starts again once it's back")
+            controller.onAppBackground()
+        }
+    }
+
+    @Test
+    fun afterLeavingTheAppNeitherTheNetworkNorTheSettingStartAnInAppRun() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            probe.state = probe.state.copy(isUnmetered = false)
+            val controller = controller()
+            openApp(controller)
+            controller.onAppBackground()
+            val before = scans
+
+            controller.update { it.copy(wifiOnly = false) }
+            probe.state = probe.state.copy(isUnmetered = true)
+            advanceTimeBy(20.seconds)
+            runCurrent()
+
+            assertEquals(before, scans)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun turningVideosOnCellularOnStartsABackupForTheVideosLeftOut() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            probe.state = probe.state.copy(isUnmetered = false)
+            val controller = controller()
+            settingsStore.update { it.copy(wifiOnly = false, videosOnCellular = false) }
+            openApp(controller)
+            advanceTimeBy(10.seconds)
+            runCurrent()
+            val before = scans
+
+            controller.update { it.copy(videosOnCellular = true) }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+
+            assertTrue(scans > before)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

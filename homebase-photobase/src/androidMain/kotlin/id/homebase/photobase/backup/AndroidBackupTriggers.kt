@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import androidx.annotation.RequiresApi
 import android.os.Build
 import android.os.PowerManager
 import android.provider.MediaStore
@@ -47,6 +48,12 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         }
         // Not persistable, so every run and process start re-arms it. Replacing a pending one would forget what it has seen.
         if (jobScheduler.getPendingJob(LIBRARY_WATCH_JOB_ID) == null) watchLibrary()
+        // Every run re-arms, the user's own included: only a changed network rule reschedules it, which restarts it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val waiting = jobScheduler.getPendingJob(USER_INITIATED_JOB_ID)
+            val waitsForWifi = waiting?.requiredNetwork?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            if (waiting != null && waitsForWifi != settings.wifiOnly) jobScheduler.schedule(userInitiatedJob(settings))
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             Logger.i(tag = TAG) { "library watch pending reasons=${jobScheduler.getPendingJobReasons(LIBRARY_WATCH_JOB_ID).toList()}" }
         }
@@ -111,15 +118,7 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
 
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val network = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
-                .build()
-            val job = JobInfo.Builder(USER_INITIATED_JOB_ID, ComponentName(context, PhotoBackupJobService::class.java))
-                .setUserInitiated(true)
-                .setRequiredNetwork(network)
-                .build()
-            val scheduled = jobScheduler.schedule(job)
+            val scheduled = jobScheduler.schedule(userInitiatedJob(settings))
             if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
             return scheduled == JobScheduler.RESULT_SUCCESS
         }
@@ -131,6 +130,18 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         workManager.enqueueUniqueWork(USER_REQUESTED_WORK, ExistingWorkPolicy.KEEP, request)
         return true
     }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun userInitiatedJob(settings: BackupSettings): JobInfo =
+        JobInfo.Builder(USER_INITIATED_JOB_ID, ComponentName(context, PhotoBackupJobService::class.java))
+            .setUserInitiated(true)
+            .setRequiredNetwork(
+                NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
+                    .build(),
+            )
+            .build()
 
     override fun batteryGuidance(): BatteryGuidance? {
         val power = context.getSystemService(PowerManager::class.java)
