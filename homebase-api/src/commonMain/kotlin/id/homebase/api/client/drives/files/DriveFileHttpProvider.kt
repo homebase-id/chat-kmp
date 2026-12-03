@@ -37,6 +37,8 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
 import io.ktor.utils.io.availableForRead
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
@@ -61,7 +63,11 @@ private fun ByteReadChannel.asFlow(chunkSize: Int = 64 * 1024, stallMillis: Long
         if (read > 0) emit(buffer.copyOf(read))
     }
     // A body cut off by an error also ends closed for read: without this it would pass for the whole file.
-    closedCause?.let { throw NetworkException(it) }
+    // A read cancelled with its caller closes the channel too: that ends as a cancellation, not a lost connection.
+    closedCause?.let {
+        currentCoroutineContext().ensureActive()
+        throw if (it is CancellationException) it else NetworkException(it)
+    }
 }
 
 @OptIn(ExperimentalEncodingApi::class)

@@ -165,6 +165,7 @@ import id.homebase.resources.time_yesterday
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -233,8 +234,12 @@ internal fun FilesyncEventsEffect(
     // Outside the dialog: closing it on Copy must not cancel the copy's confirmation.
     val copy = rememberCopyToClipboard(snackbarHostState)
     answerShown?.let { ServerAnswerDialog(it, onCopy = copy, onDismiss = { answerShown = null }) }
+    // The newest failure replaces the last one, shown or still waiting, so a burst of failed uploads doesn't queue one
+    // each; cancelling it leaves every other snackbar (an Undo, a notice) alone.
+    var lastError by remember { mutableStateOf<Job?>(null) }
     fun showError(event: FilesyncUiEvent.Error) {
-        scope.launch {
+        lastError?.cancel()
+        lastError = scope.launch {
             val text = getString(event.error.message())
             val told = when {
                 event.reason != null -> getString(MR.string.filesync_error_with_reason, text, event.reason)
@@ -242,8 +247,6 @@ internal fun FilesyncEventsEffect(
                 else -> text
             }
             val details = event.answer?.let { getString(MR.string.details) }
-            // The newest failure replaces the one shown, so a burst of failed uploads doesn't queue one each.
-            snackbarHostState.currentSnackbarData?.dismiss()
             val result = snackbarHostState.showSnackbar(told, details, duration = if (details != null) SnackbarDuration.Long else SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) answerShown = event.answer
         }

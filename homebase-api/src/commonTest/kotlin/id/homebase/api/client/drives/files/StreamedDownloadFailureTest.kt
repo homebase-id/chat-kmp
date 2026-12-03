@@ -11,16 +11,12 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import io.ktor.utils.io.writeFully
 import io.ktor.utils.io.writer
 import kotlinx.io.IOException
-import java.net.UnknownHostException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.uuid.Uuid
 
 // A download's failure says whose it was: the connection's is a NetworkException, as every other request's; the
@@ -30,7 +26,6 @@ class StreamedDownloadFailureTest {
     private suspend fun provider(engine: MockEngine): DriveFileHttpProvider {
         val cm = CredentialsManager()
         val creds = ApiCredentials.create(OdinId("me.example.com"), "test-token", SecureByteArray(ByteArray(16) { 1 }))
-        cm.storeCredentials(creds)
         cm.setActiveCredentials(creds)
         return DriveFileHttpProvider(HttpClient(engine), cm)
     }
@@ -40,8 +35,9 @@ class StreamedDownloadFailureTest {
 
     @Test
     fun noConnectionIsANetworkException() = runTest {
-        val provider = provider(MockEngine { throw UnknownHostException("me.example.com") })
-        assertIs<UnknownHostException>(assertFailsWith<NetworkException> { provider.download { } }.cause)
+        val offline = IOException("unreachable host")
+        val provider = provider(MockEngine { throw offline })
+        assertEquals(offline.message, assertFailsWith<NetworkException> { provider.download { } }.cause.message)
     }
 
     @Test
@@ -55,7 +51,7 @@ class StreamedDownloadFailureTest {
 
     @Test
     fun aBodyCutOffPartWayIsANetworkException() = runTest {
-        val cut = CoroutineScope(Dispatchers.IO).writer {
+        val cut = backgroundScope.writer {
             channel.writeFully(ByteArray(10))
             throw IOException("connection reset")
         }.channel

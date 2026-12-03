@@ -58,6 +58,16 @@ class FilesyncErrorMessageTest {
     }
 
     @Test
+    fun anErrorLeavesAnUndoAlone() = runDesktopComposeUiTest {
+        setContent {
+            val snackbar = remember { SnackbarHostState() }
+            FilesyncEventsEffect(flowOf(FilesyncUiEvent.Removed(emptySet()), FilesyncUiEvent.Error(FilesyncError.UploadFailed)), snackbar, onPreviewGone = {})
+            SnackbarHost(snackbar)
+        }
+        onNodeWithText("Undo").assertIsDisplayed()
+    }
+
+    @Test
     fun noConnectionSaysSo() = runDesktopComposeUiTest {
         setContent {
             val snackbar = remember { SnackbarHostState() }
