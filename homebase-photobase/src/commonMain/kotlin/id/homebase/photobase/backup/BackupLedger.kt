@@ -129,10 +129,15 @@ class BackupLedger(
         return elapsed < 0 || elapsed >= DELETION_CHECK_INTERVAL.inWholeMilliseconds
     }
 
-    suspend fun markDeletionsChecked() = store.saveCheckpoints(mapOf(LAST_DELETION_CHECK_KEY to nowMs().toString()))
+    suspend fun deletionCheckRequested(): Boolean = store.checkpoints()[DELETION_CHECK_REQUESTED_KEY] == "1"
+
+    /** Clears the request only when [answeredRequest]: the listing read it before it started. */
+    suspend fun markDeletionsChecked(answeredRequest: Boolean) = store.saveCheckpoints(
+        mapOf(LAST_DELETION_CHECK_KEY to nowMs().toString()) + if (answeredRequest) mapOf(DELETION_CHECK_REQUESTED_KEY to "0") else emptyMap(),
+    )
 
     /** The next interactive run lists every id, whenever the last check was. */
-    suspend fun requestDeletionCheck() = store.saveCheckpoints(mapOf(LAST_DELETION_CHECK_KEY to ""))
+    suspend fun requestDeletionCheck() = store.saveCheckpoints(mapOf(DELETION_CHECK_REQUESTED_KEY to "1"))
 
     suspend fun isInitialBackupDone(): Boolean = store.checkpoints()[INITIAL_DONE_KEY] != null
 
@@ -412,6 +417,7 @@ class BackupLedger(
         private const val LAST_OTHER_PUSH_WAKE_KEY = "${OWN_KEY_PREFIX}lastOtherPushWakeMs"
         private const val LAST_STUCK_ALERT_KEY = "${OWN_KEY_PREFIX}lastStuckAlertMs"
         private const val LAST_DELETION_CHECK_KEY = "${OWN_KEY_PREFIX}lastDeletionCheckMs"
+        private const val DELETION_CHECK_REQUESTED_KEY = "${OWN_KEY_PREFIX}deletionCheckRequested"
         private const val WOKEN_IN_BACKGROUND_KEY = "${OWN_KEY_PREFIX}wokenInBackground"
         private const val TAG = "BackupLedger"
         val STUCK_AFTER: Duration = 24.hours

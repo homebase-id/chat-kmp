@@ -77,8 +77,8 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   tell, `modifiedAtMs` stays put for changes that leave the exported bytes alone (favourite, album, analysis):
  *   a new value makes the ledger read the asset again.
  * - When [wantCurrentIds] is true, `currentIds` is the complete id set in scope, so deletions can
- *   be found even where the OS's own delta doesn't report them. It can be expensive; short budgets
- *   don't ask for it.
+ *   be found even where the OS's own delta doesn't report them. It can be expensive: only a run the user
+ *   started or the open app asks, at most once a day or after "Check for missing backups".
  * - `newCheckpoint` covers everything returned, and is safe to store only after the result has
  *   been committed to the ledger. Interrupted callers redo the work rather than skip it.
  * - [albumIds] is read with [AlbumScope.of]: the camera roll, every album, and albums by id, in any mix; empty is

@@ -187,11 +187,8 @@ class PhotoBackupRun(
     }
 
     suspend fun recheckDrive() {
-        // Under the lock: a run listing as the button is pressed would otherwise mark the request as done.
-        exclusively {
-            ledger.recheckDone()
-            ledger.requestDeletionCheck()
-        }
+        ledger.recheckDone()
+        ledger.requestDeletionCheck()
         refreshStatus()
     }
 
@@ -352,12 +349,15 @@ class PhotoBackupRun(
         // Limited access can grow without the change counters saying so, and a new album scope brings in old assets.
         val fullScan = request.forceFullScan || probe.libraryAccess() == LibraryAccess.Limited
         timed(BackupStage.Scan) {
-            // A full scan lists every id anyway, so it counts as the day's check.
-            val findDeletions = interactive && ledger.deletionCheckDue()
+            // Read once, before listing: a press during the listing stays for the next run.
+            val requested = ledger.deletionCheckRequested()
+            // Only a run the user started or the open app asks for every id.
+            val findDeletions = interactive && (requested || ledger.deletionCheckDue())
             val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, findDeletions || fullScan)
             ledger.apply(changes, current.onlyNewFromMs)
             ledger.saveDeviceCheckpoint(changes.newCheckpoint, current.albumIds)
-            if (changes.currentIds != null) ledger.markDeletionsChecked()
+            // A full scan lists every id anyway, so it counts as the day's check.
+            if (changes.currentIds != null) ledger.markDeletionsChecked(answeredRequest = requested)
         }
         if (interactive) ledger.requeueFailed()
         if (request.mayDownloadFromCloud) ledger.clearNotOnDeviceDeferrals()

@@ -318,7 +318,6 @@ class PhotoBackupRunTest {
         run.run(request(trigger = BackupTrigger.Foreground))
 
         now += 23.hours.inWholeMilliseconds
-        source.next = fullListing().copy(currentIds = null)
         run.run(request(trigger = BackupTrigger.Periodic))
         now += 2.hours.inWholeMilliseconds
         run.run(request(trigger = BackupTrigger.Foreground))
@@ -337,6 +336,33 @@ class PhotoBackupRunTest {
         advanceUntilIdle()
 
         assertEquals(listOf(true, true), source.listingsAsked)
+    }
+
+    @Test
+    fun aBackgroundFullScanCountsAsTheDaysCheck() = runTest {
+        val (run, _) = newRun(uploader())
+
+        run.run(request(trigger = BackupTrigger.Periodic))
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        assertTrue(source.checkpointsSeen.first().isEmpty(), "the first run is a full scan")
+        assertEquals(listOf(false, false), source.listingsAsked)
+    }
+
+    @Test
+    fun checkForMissingBackupsPressedDuringAListingStaysForTheNextRun() = runTest {
+        val (run, _) = newRun(uploader())
+        run.run(request(trigger = BackupTrigger.Foreground))
+
+        now += 24.hours.inWholeMilliseconds
+        source.duringChanges = { run.recheckDrive() }
+        run.run(request(trigger = BackupTrigger.Foreground))
+        source.duringChanges = {}
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, true, true), source.listingsAsked)
     }
 
     @Test

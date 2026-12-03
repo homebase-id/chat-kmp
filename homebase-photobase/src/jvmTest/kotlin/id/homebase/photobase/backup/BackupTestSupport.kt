@@ -58,6 +58,7 @@ internal fun fullListing(vararg assets: DeviceAsset, checkpoint: Map<String, Str
 internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChangeSource {
     val checkpointsSeen = mutableListOf<Map<String, String>>()
     val listingsAsked = mutableListOf<Boolean>()
+    var duringChanges: suspend () -> Unit = {}
     var failure: Exception? = null
     val onlyInCloud = mutableSetOf<String>()
 
@@ -65,7 +66,9 @@ internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChang
         checkpointsSeen += checkpoint
         listingsAsked += wantCurrentIds
         failure?.let { throw it }
-        return next
+        duringChanges()
+        // Like the platforms: a delta from a stored checkpoint lists every id only when asked.
+        return if (wantCurrentIds || checkpoint.isEmpty()) next else next.copy(currentIds = null)
     }
 
     override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset {
