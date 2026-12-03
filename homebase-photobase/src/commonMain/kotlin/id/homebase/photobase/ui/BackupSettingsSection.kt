@@ -93,7 +93,7 @@ fun BackupSettingsSection(
         rememberPhotoLocationAccess { granted -> onAction(BackupSettingsUiAction.LocationAnswered(granted)) },
     )
     LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
-    // A grant made in system settings sends no answer; the status is only fresh again on return.
+    // A grant made in system settings sends no answer.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onAction(BackupSettingsUiAction.Resumed) }
     val locationsIncluded by rememberUpdatedState(stringResource(MR.string.photobase_location_included))
     LaunchedEffect(viewModel, snackbar) { viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(locationsIncluded) } }

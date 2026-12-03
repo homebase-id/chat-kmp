@@ -68,8 +68,10 @@ class BackupSettingsViewModelTest {
         act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
         grant.probe.locationsWithheld = false
         act(grant.viewModel, BackupSettingsUiAction.LocationAnswered(granted = true))
+        grant.probe.access = LibraryAccess.Limited
         act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
 
+        assertEquals(LibraryAccess.Limited, grant.viewModel.uiState.value.status.libraryAccess, "a second status arrived")
         assertFalse(grant.viewModel.uiState.value.status.photoLocationsWithheld)
         assertEquals(1, grant.included.size)
     }
@@ -97,6 +99,18 @@ class BackupSettingsViewModelTest {
         act(grant.viewModel, BackupSettingsUiAction.Resumed)
 
         assertEquals(1, grant.included.size)
+    }
+
+    @Test
+    fun turningBackupOffForgetsTheRowsRequest() = runTest {
+        val grant = locationGrant()
+        act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+
+        act(grant.viewModel, BackupSettingsUiAction.SetEnabled(false))
+        grant.probe.locationsWithheld = false
+        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+
+        assertTrue(grant.included.isEmpty())
     }
 
     @Test

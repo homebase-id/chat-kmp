@@ -92,7 +92,10 @@ class BackupSettingsViewModel(
             is BackupSettingsUiAction.SetEnabled -> {
                 val settings = controller.settings.value
                 when {
-                    !action.enabled -> controller.update(reason = "the backup switch") { it.copy(enabled = false) }
+                    !action.enabled -> {
+                        awaitingLocationGrant = false
+                        controller.update(reason = "the backup switch") { it.copy(enabled = false) }
+                    }
                     else -> _uiState.update { it.copy(confirmQuality = SendQuality(settings.photoQuality, settings.videoQuality)) }
                 }
             }
@@ -127,7 +130,7 @@ class BackupSettingsViewModel(
                 if (!action.granted) awaitingLocationGrant = false
                 controller.onPermissionChanged()
             }
-            BackupSettingsUiAction.Resumed -> controller.refreshStatus()
+            BackupSettingsUiAction.Resumed -> if (awaitingLocationGrant) controller.refreshStatus()
             BackupSettingsUiAction.IncludeLocations -> {
                 awaitingLocationGrant = true
                 _photoLocationRequests.trySend(Unit)
