@@ -74,10 +74,12 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
             onDismiss = { showNewFolder = false },
         )
     }
+    val uploading = picker.incoming.isNotEmpty()
+    val rowColor = PickerRowColor
     AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissMove) }, expandFully = true) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                if (picker.incoming.isNotEmpty()) {
+                if (uploading) {
                     pluralStringResource(MR.plurals.filesync_upload_to_title, picker.incoming.size, picker.incoming.size)
                 } else if (picker.nodes.size == 1) {
                     stringResource(MR.string.filesync_move_title, picker.nodes.single().name)
@@ -96,10 +98,10 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
                     )
                 }
             }
-            val newFolderRows = if (picker.incoming.isNotEmpty()) 1 else 0
+            val newFolderRows = if (uploading) 1 else 0
             val segments = newFolderRows + picker.folders.size
             Column(modifier = Modifier.weight(1f, fill = false)) {
-                if (newFolderRows == 1) {
+                if (uploading) {
                     val canCreate = !picker.loading && !picker.loadFailed
                     ListItem(
                         headlineContent = { Text(stringResource(MR.string.filesync_new_folder)) },
@@ -107,7 +109,7 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
                             RowIcon(Icons.Outlined.CreateNewFolder, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
                         },
                         colors = ListItemDefaults.colors(
-                            containerColor = PickerRowColor,
+                            containerColor = rowColor,
                             headlineColor = MaterialTheme.colorScheme.primary,
                         ),
                         modifier = Modifier
@@ -132,13 +134,13 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
                                 val moving = picker.isMoving(folder.nodeId)
                                 ListItem(
                                     leadingContent = { FileTypeTile(folder, size = RowIconSize) },
-                                    colors = ListItemDefaults.colors(containerColor = PickerRowColor),
+                                    colors = ListItemDefaults.colors(containerColor = rowColor),
                                     modifier = Modifier
                                         .padding(top = if (index > 0) SegmentGap else 0.dp)
                                         .clip(segmentedShape(newFolderRows + index, segments))
                                         .alpha(if (moving) 0.38f else 1f)
                                         .clickable(enabled = !moving) { onAction(FilesyncUiAction.MovePickerOpen(folder)) },
-                                ) { NodeName(folder, ringColor = PickerRowColor) }
+                                ) { NodeName(folder, ringColor = rowColor) }
                             }
                         }
                     }
@@ -147,7 +149,7 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = { dismiss { onAction(FilesyncUiAction.DismissMove) } }) { Text(stringResource(MR.string.cancel)) }
                 TextButton(onClick = { dismiss { onAction(FilesyncUiAction.ConfirmMove) } }, enabled = picker.canMoveHere) {
-                    Text(stringResource(if (picker.incoming.isNotEmpty()) MR.string.filesync_upload_here else MR.string.filesync_move_here))
+                    Text(stringResource(if (uploading) MR.string.filesync_upload_here else MR.string.filesync_move_here))
                 }
             }
         }
