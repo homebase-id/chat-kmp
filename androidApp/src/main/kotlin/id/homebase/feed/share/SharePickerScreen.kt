@@ -39,6 +39,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.DynamicFeed
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,6 +93,13 @@ import id.homebase.resources.groups
 import id.homebase.resources.number_of_members
 import id.homebase.resources.recents
 import id.homebase.resources.sending_to_conversations
+import id.homebase.core.share.ShareDestination
+import id.homebase.resources.share_picker_feed
+import id.homebase.resources.share_picker_feed_subtitle
+import id.homebase.resources.share_picker_filesync
+import id.homebase.resources.share_picker_filesync_subtitle
+import id.homebase.resources.share_picker_vault
+import id.homebase.resources.share_picker_vault_subtitle
 import id.homebase.resources.share_picker_new_moment
 import id.homebase.resources.share_picker_new_moment_subtitle
 import id.homebase.resources.share_picker_new_webdrop
@@ -117,6 +127,7 @@ fun SharePickerScreen(
     isSending: Boolean,
     showNewMomentOption: Boolean,
     showNewWebDropOption: Boolean,
+    appTargets: List<ShareDestination>,
     onTargetSelected: (ShareTarget) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -302,6 +313,19 @@ fun SharePickerScreen(
                 Column {
                     NewMomentRow(onClick = { onTargetSelected(ShareTarget.NewMoment) })
                     HorizontalDivider()
+                }
+            }
+
+            appTargets.forEach { destination ->
+                AnimatedVisibility(
+                    visible = !isSending && conversationsData.dataReady,
+                    enter = optionRowEnter,
+                    exit = optionRowExit,
+                ) {
+                    Column {
+                        ShareAppRow(destination, onClick = { onTargetSelected(ShareTarget.App(destination)) })
+                        HorizontalDivider()
+                    }
                 }
             }
 
@@ -494,6 +518,51 @@ private fun NewWebDropRow(onClick: () -> Unit) {
             )
             Text(
                 text = stringResource(MR.string.share_picker_new_webdrop_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShareAppRow(destination: ShareDestination, onClick: () -> Unit) {
+    val (icon, title, subtitle) = when (destination) {
+        ShareDestination.Filesync -> Triple(Icons.Outlined.FolderOpen, MR.string.share_picker_filesync, MR.string.share_picker_filesync_subtitle)
+        ShareDestination.Vault -> Triple(Icons.Outlined.Lock, MR.string.share_picker_vault, MR.string.share_picker_vault_subtitle)
+        else -> Triple(Icons.Outlined.DynamicFeed, MR.string.share_picker_feed, MR.string.share_picker_feed_subtitle)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 28.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(title),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = stringResource(subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
