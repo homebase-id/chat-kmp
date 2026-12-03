@@ -324,17 +324,12 @@ class PhotoBackupRun(
         }
     }
 
-    /**
-     * After a run paused for the network, space or heat: true once that's over, checked as the watch over a run going
-     * checks it. False at once for a pause only the user or a background trigger ends, and when backup is turned off.
-     */
+    /** True once a pause for the network, space or heat is over; false at once for a pause only the user ends. */
     suspend fun awaitPauseOver(): Boolean {
         if (_status.value.pauseReason !in PAUSES_THAT_END_BY_THEMSELVES) return false
         while (true) {
             delay(NETWORK_RECHECK)
-            val current = settings()
-            if (!current.enabled) return false
-            if (backupPauseReason(current, probe.state(), interactive = true) == null) return true
+            if (backupPauseReason(settings(), probe.state(), interactive = true) == null) return true
         }
     }
 

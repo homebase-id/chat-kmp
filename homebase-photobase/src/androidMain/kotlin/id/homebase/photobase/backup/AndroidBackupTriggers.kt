@@ -7,11 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import androidx.annotation.RequiresApi
 import android.os.Build
 import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.annotation.RequiresApi
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
