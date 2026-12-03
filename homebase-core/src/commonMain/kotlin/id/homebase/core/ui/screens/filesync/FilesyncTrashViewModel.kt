@@ -67,19 +67,19 @@ class FilesyncTrashViewModel(
             is FilesyncTrashAction.Restore -> write(FilesyncNotice.Restored, FilesyncError.RestoreFailed) {
                 editor.restore(action.nodeIds)
             }
-            is FilesyncTrashAction.DeleteForever -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed) {
+            is FilesyncTrashAction.DeleteForever -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed, deleting = true) {
                 editor.deleteForGood(action.nodeIds, shown.all.handles, ::showDeleting)
             }
-            FilesyncTrashAction.EmptyTrash -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed) {
+            FilesyncTrashAction.EmptyTrash -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed, deleting = true) {
                 editor.deleteForGood(shown.itemOf.values.toSet(), shown.all.handles, ::showDeleting)
             }
         }
     }
 
-    private fun write(done: FilesyncNotice, failed: FilesyncError, block: suspend () -> FilesyncWriteResult) {
+    private fun write(done: FilesyncNotice, failed: FilesyncError, deleting: Boolean = false, block: suspend () -> FilesyncWriteResult) {
         if (_uiState.value.busy) return
         _uiState.update { it.copy(selection = FilesyncSelection()) }
-        viewModelScope.launchBusy({ on -> _uiState.update { it.copy(busy = on, deleting = null) } }) { reportWrite(FilesyncUiEvent.Notice(done), failed, _events::send, block) }
+        viewModelScope.launchBusy({ on -> _uiState.update { it.copy(busy = on, deleting = FilesyncProgress(0, 0).takeIf { on && deleting }) } }) { reportWrite(FilesyncUiEvent.Notice(done), failed, _events::send, block) }
     }
 
     private fun showDeleting(progress: FilesyncProgress) = _uiState.update { it.copy(deleting = progress) }

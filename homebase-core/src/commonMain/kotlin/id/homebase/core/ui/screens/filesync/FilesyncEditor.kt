@@ -283,7 +283,7 @@ class FilesyncEditor(
     ): FilesyncWriteResult = writeLock.withLock {
         val (trash, listing) = measureTimedValue { FilesyncTrash(repository.listDeleted()) }
         Logger.i(tag = TAG) { "delete for good: listed the trash in ${listing.inWholeMilliseconds} ms" }
-        deleteListed(trash, items, trash.deletes(items), seen, progress = progress)
+        deleteListed(trash, items, trash.deletes(items), seen, progress = progress, batch = DELETE_BATCH)
     }
 
     private var purged = false
@@ -343,6 +343,7 @@ class FilesyncEditor(
         seen: Map<Uuid, FilesyncHandle>?,
         hard: Boolean = false,
         progress: (FilesyncProgress) -> Unit = {},
+        batch: Int = DriveFileHttpProvider.FILE_BATCH,
     ): FilesyncWriteResult {
         val unchanged = group.filterTo(mutableSetOf()) { id ->
             val handle = now.all.handles.getValue(id)
@@ -350,7 +351,9 @@ class FilesyncEditor(
         }
         val doomed = now.doomed(unchanged)
         var total = 0
-        fun drop(id: Uuid) = doomed.remove(id)?.also { if (now.all.handles.getValue(id).fileVersionTag != null) total-- }
+        val asked = mutableSetOf<Uuid>()
+        // Only a node not yet asked about leaves the count: a loop's folders go in one call, and one refused keeps the rest.
+        fun drop(id: Uuid) = doomed.remove(id)?.also { if (id !in asked && now.all.handles.getValue(id).fileVersionTag != null) total-- }
         // Whatever stays, live or not, keeps the folders it is in.
         fun keep(node: FilesyncNode) = now.ancestorsOf(node).forEach { drop(it.nodeId) }
         val changed = items.count { it !in doomed }
@@ -367,6 +370,7 @@ class FilesyncEditor(
         total = going.size
         var answered = 0
         var calls = 0
+        var checks = 0
         var serverTime = Duration.ZERO
         var holdingTime = Duration.ZERO
         progress(FilesyncProgress(answered, total))
@@ -376,12 +380,14 @@ class FilesyncEditor(
                 if (folders.isNotEmpty()) {
                     val (holding, took) = measureTimedValue { repository.holding(folders, except = going) }
                     holdingTime += took
+                    checks++
                     holding.forEach { id -> drop(id)?.let(::stays) }
                 }
                 val handles = pass.filter { it.nodeId in doomed }.associateWith { now.all.handles.getValue(it.nodeId) }
                 val versioned = handles.values.mapNotNull { it.fileVersionTag }
                 sent = sent || versioned.isNotEmpty()
-                val gone = delete(versioned, hard, refused) { n, took ->
+                asked += handles.keys.map { it.nodeId }
+                val gone = delete(versioned, hard, refused, batch) { n, took ->
                     answered += n
                     calls++
                     serverTime += took
@@ -397,7 +403,7 @@ class FilesyncEditor(
             // A failed request may still have deleted some of its files.
             if (sent) _changed.tryEmit(Unit)
             Logger.i(tag = TAG) {
-                "delete (hard=$hard): $deleted deleted, $kept kept; $calls calls took ${serverTime.inWholeMilliseconds} ms, folder checks ${holdingTime.inWholeMilliseconds} ms"
+                "delete (hard=$hard): $deleted deleted, $kept kept; $calls calls took ${serverTime.inWholeMilliseconds} ms, $checks folder checks ${holdingTime.inWholeMilliseconds} ms"
             }
         }
         return FilesyncWriteResult(deleted, changed + kept)
@@ -408,9 +414,10 @@ class FilesyncEditor(
         files: List<FileVersionTag>,
         hard: Boolean,
         refused: MutableSet<OdinClientErrorCode>,
+        batch: Int = DriveFileHttpProvider.FILE_BATCH,
         answered: (Int, Duration) -> Unit = { _, _ -> },
     ): Set<Uuid> =
-        files.chunked(DELETE_BATCH).flatMapTo(mutableSetOf()) { chunk ->
+        files.chunked(batch).flatMapTo(mutableSetOf()) { chunk ->
             val (answers, took) = measureTimedValue {
                 if (hard) {
                     driveFileProvider.hardDeleteFiles(FilesyncProtocol.DriveAlias, chunk)

@@ -239,6 +239,18 @@ class FilesyncRestoreTest {
     }
 
     @Test
+    fun aRefusedFolderInALoopNeverCountsPastTheTotal() = runTest {
+        val (a, _) = loop()
+        refuseDelete += a.fileId
+        val trash = FilesyncTrash(repository.listDeleted())
+        val seen = mutableListOf<FilesyncProgress>()
+
+        editor.deleteForGood(trash.itemOf.values.toSet(), trash.all.handles) { seen += it }
+
+        assertTrue(seen.all { it.answered <= it.total }, "$seen")
+    }
+
+    @Test
     fun theItemOfALoopComesBackIntoRecoveredFilesMadeFirstAndTheRestIntoIt() = runTest {
         val (a, b) = loop()
         val file = add("plan.txt", b.nodeId, folder = false, removedAt = 100)

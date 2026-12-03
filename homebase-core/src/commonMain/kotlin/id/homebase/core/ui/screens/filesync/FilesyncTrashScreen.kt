@@ -51,6 +51,7 @@ import id.homebase.resources.filesync_delete_forever_confirm
 import id.homebase.resources.filesync_delete_forever_confirm_many
 import id.homebase.resources.filesync_empty_trash
 import id.homebase.resources.filesync_deleting_progress
+import id.homebase.resources.filesync_deleting
 import id.homebase.resources.filesync_empty_trash_confirm
 import id.homebase.resources.filesync_empty_trash_confirm_count
 import id.homebase.resources.filesync_file_count
@@ -149,10 +150,11 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxSize()) {
             val deleting = uiState.deleting
-            if (deleting != null && deleting.total > 0) {
+            if (deleting != null) {
+                val counted = deleting.total > 0
                 FilesyncProgressBar(
-                    label = stringResource(MR.string.filesync_deleting_progress, deleting.answered, deleting.total),
-                    fraction = deleting.answered / deleting.total.toFloat(),
+                    label = if (counted) stringResource(MR.string.filesync_deleting_progress, deleting.answered, deleting.total) else stringResource(MR.string.filesync_deleting),
+                    fraction = (deleting.answered / deleting.total.toFloat()).takeIf { counted },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             } else if (uiState.busy) {
