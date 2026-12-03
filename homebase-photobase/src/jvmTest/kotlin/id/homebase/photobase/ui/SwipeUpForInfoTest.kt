@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +14,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -32,6 +36,7 @@ import com.github.panpf.zoomimage.compose.zoom.zoom
 import kotlinx.coroutines.flow.first
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -39,7 +44,7 @@ import kotlin.test.assertTrue
 class SwipeUpForInfoTest {
     private class Viewer(val pager: PagerState, val lift: Animatable<Float, *>, val zoomable: ZoomableState, val opened: () -> Int)
 
-    private fun ComposeUiTest.showPager(zoomedTo: Float? = null, page: Modifier = Modifier): Viewer {
+    private fun ComposeUiTest.showPager(zoomedTo: Float? = null, page: Modifier = Modifier, direction: LayoutDirection = LayoutDirection.Ltr): Viewer {
         lateinit var viewer: Viewer
         var opened = 0
         setContent {
@@ -53,11 +58,13 @@ class SwipeUpForInfoTest {
                 }
             }
             viewer = Viewer(pager, lift, zoomState.zoomable) { opened }
-            Box(Modifier.size(400.dp, 800.dp)) {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) { Box(Modifier.size(400.dp, 800.dp)) {
                 HorizontalPager(
                     pager,
                     Modifier.fillMaxSize().testTag("viewer").swipeUpForInfo(
                         lift,
+                        pager,
+                        PagerDefaults.flingBehavior(state = pager),
                         canStart = { zoomState.zoomable.userTransform.scaleX <= 1.01f && !pager.isScrollInProgress },
                         onSwipeUp = { opened++ },
                     ),
@@ -65,7 +72,7 @@ class SwipeUpForInfoTest {
                 ) { index ->
                     Box(if (index == 0) Modifier.fillMaxSize().zoom(zoomState.zoomable).then(page) else Modifier.fillMaxSize())
                 }
-            }
+            } }
         }
         waitForIdle()
         return viewer
@@ -169,7 +176,7 @@ class SwipeUpForInfoTest {
     }
 
     @Test
-    fun aDragThatCurvesOffSidewaysLeavesInfo() = runComposeUiTest {
+    fun aDragThatCurvesOffSidewaysTurnsThePage() = runComposeUiTest {
         val viewer = showPager()
         onNodeWithTag("viewer").performTouchInput {
             down(center)
@@ -179,6 +186,178 @@ class SwipeUpForInfoTest {
         }
         waitForIdle()
         assertEquals(0, viewer.opened())
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(1, viewer.pager.settledPage)
+    }
+
+    @Test
+    fun aFlickThatStartsWithAnUpwardArcTurnsThePage() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(Offset(width * 0.75f, height * 0.5f))
+            repeat(2) { moveBy(Offset(-6.dp.toPx(), -10.dp.toPx()), delayMillis = 8) }
+            repeat(4) { moveBy(Offset(-35.dp.toPx(), -2.dp.toPx()), delayMillis = 16) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+        assertEquals(1, viewer.pager.settledPage)
+    }
+
+    @Test
+    fun aSwipeUpThatStartsALittleSidewaysOpensInfo() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            repeat(2) { moveBy(Offset(8.dp.toPx(), -6.dp.toPx()), delayMillis = 8) }
+            repeat(8) { moveBy(Offset(1.dp.toPx(), -20.dp.toPx()), delayMillis = 16) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(1, viewer.opened())
+        assertEquals(0, viewer.pager.settledPage)
+    }
+
+    @Test
+    fun aQuickDiagonalFlickReleasedBeforeTheHandOverTurnsThePage() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(Offset(width * 0.75f, height * 0.5f))
+            // Past the swipe-up's slop, short of the pager's sideways one; the rest of the flick comes with the release.
+            moveBy(Offset(-15.dp.toPx(), -12.dp.toPx()), delayMillis = 16)
+            advanceEventTime(16)
+            updatePointerBy(0, Offset(-40.dp.toPx(), -4.dp.toPx()))
+            up()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(1, viewer.pager.settledPage)
+    }
+
+    @Test
+    fun inRightToLeftAFlickRightThatStartsWithAnUpwardArcTurnsThePage() = runComposeUiTest {
+        val viewer = showPager(direction = LayoutDirection.Rtl)
+        onNodeWithTag("viewer").performTouchInput {
+            down(Offset(width * 0.25f, height * 0.5f))
+            repeat(2) { moveBy(Offset(6.dp.toPx(), -10.dp.toPx()), delayMillis = 8) }
+            repeat(4) { moveBy(Offset(35.dp.toPx(), -2.dp.toPx()), delayMillis = 16) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+        assertEquals(1, viewer.pager.settledPage)
+    }
+
+    @Test
+    fun aCancelledHeldDragLeavesThePagerAlone() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            repeat(2) { moveBy(Offset(-6.dp.toPx(), -10.dp.toPx())) }
+            cancel()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(0, viewer.pager.settledPage)
+        assertFalse(viewer.pager.isScrollInProgress)
+    }
+
+    @Test
+    fun aSteepSwipeUpWhoseFirstMoveIsASlopSidewaysOpensInfo() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            // The pager would take this move for its sideways part alone.
+            moveBy(Offset(-20.dp.toPx(), -36.dp.toPx()), delayMillis = 16)
+            repeat(6) { moveBy(Offset(-4.dp.toPx(), -25.dp.toPx()), delayMillis = 16) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(1, viewer.opened())
+        assertEquals(0, viewer.pager.settledPage)
+        assertEquals(0f, viewer.pager.currentPageOffsetFraction)
+    }
+
+    @Test
+    fun aClearlySidewaysFlickIsThePagersFromTheStart() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(Offset(width * 0.75f, height * 0.5f))
+            repeat(4) { moveBy(Offset(-35.dp.toPx(), -10.dp.toPx()), delayMillis = 16) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+        assertEquals(1, viewer.pager.settledPage)
+    }
+
+    @Test
+    fun aSlowHandedOverDragShortOfHalfAPageSpringsBack() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            repeat(2) { moveBy(Offset(-6.dp.toPx(), -10.dp.toPx()), delayMillis = 100) }
+            repeat(4) { moveBy(Offset(-15.dp.toPx(), 0f), delayMillis = 100) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+        assertEquals(0, viewer.pager.settledPage)
+        assertEquals(0f, viewer.pager.currentPageOffsetFraction)
+    }
+
+    @Test
+    fun theReleaseStillReachesThePager() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(Offset(width * 0.75f, height * 0.5f))
+            repeat(2) { moveBy(Offset(-6.dp.toPx(), -10.dp.toPx())) }
+            repeat(6) { moveBy(Offset(-40.dp.toPx(), 0f)) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(1, viewer.pager.settledPage)
+        assertFalse(viewer.pager.gestureInProgress())
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -20.dp.toPx())) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(1, viewer.opened())
+        assertFalse(viewer.pager.gestureInProgress())
+    }
+
+    @Test
+    fun aSwipeUpThatSweepsSidewaysLateSpringsBackWithoutTurningThePage() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -15.dp.toPx())) }
+            repeat(10) { moveBy(Offset(-16.dp.toPx(), 0f)) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+        assertEquals(0f, viewer.lift.value)
+        assertEquals(0, viewer.pager.settledPage)
+    }
+
+    @Test
+    fun aMouseDragIsNeverHandedToThePager() = runComposeUiTest {
+        val viewer = showPager()
+        onNodeWithTag("viewer").performMouseInput {
+            moveTo(center)
+            press()
+            repeat(2) { moveBy(Offset(-6.dp.toPx(), -10.dp.toPx())) }
+            repeat(6) { moveBy(Offset(-40.dp.toPx(), 0f)) }
+            release()
+        }
+        waitForIdle()
+        assertEquals(0, viewer.opened())
+        assertEquals(0, viewer.pager.settledPage)
     }
 
     @Test
@@ -196,4 +375,9 @@ class SwipeUpForInfoTest {
         assertEquals(0f, viewer.lift.value)
         assertEquals(0, viewer.opened())
     }
+
+    // Internal to foundation: the pager only learns a drag ended from the release, which it reads in the Initial pass too.
+    private fun PagerState.gestureInProgress(): Boolean =
+        javaClass.methods.firstOrNull { it.name.startsWith("isGestureInProgress") }
+            ?.invoke(this) as? Boolean ?: error("Compose's PagerState no longer has isGestureInProgress: find what replaced it")
 }

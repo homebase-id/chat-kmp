@@ -2,6 +2,7 @@
 
 package id.homebase.api.video
 
+import id.homebase.api.file.fileUrl
 import id.homebase.api.foundation.toByteArray
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned

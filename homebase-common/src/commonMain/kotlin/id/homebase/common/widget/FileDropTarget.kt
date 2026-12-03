@@ -48,7 +48,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @Immutable
 sealed interface FileDropPreview {
-    /** Over the target, but this platform only surrenders the payload on release (X11 does this). */
+    /** Over the target, but its files can't be counted until the drop: X11 surrenders them only then, and a folder isn't walked before. */
     data object Unreadable : FileDropPreview
 
     data class Attachable(val total: Int, val images: Int) : FileDropPreview
@@ -60,14 +60,17 @@ sealed interface FileDropPreview {
 /**
  * Makes the node accept files dragged in from outside the app while [enabled]. [onDragPreviewChanged] gets a preview
  * while a drag hovers and null when it leaves or ends, or when the target is disabled or disposed mid-hover;
- * [onFilesDropped] gets the dropped files once, folders excluded.
+ * [onFilesDropped] gets the dropped files once, folders excluded unless [acceptFolders], when a dropped folder comes
+ * as it is, for the caller to walk, and its hover shows the wording's hint rather than a count.
  * Desktop and web only; Android and iOS have no external file-drag source and return the modifier unchanged.
+ * A browser hands over no folder as a file, so web leaves folders out whatever [acceptFolders] says.
  */
 @Composable
 expect fun Modifier.fileDropTarget(
     enabled: Boolean,
     onDragPreviewChanged: (FileDropPreview?) -> Unit,
     onFilesDropped: (List<PlatformFile>) -> Unit,
+    acceptFolders: Boolean = false,
 ): Modifier
 
 internal data class DropItem(val kind: String, val mimeType: String, val isDirectory: Boolean)
@@ -83,7 +86,12 @@ internal fun dropPreviewOf(items: List<DropItem>): FileDropPreview {
 
 /** What an app's drop overlay says: [hint] stands in for the file count while the drag can't be read yet. */
 @Immutable
-data class FileDropWording(val title: StringResource, val hint: StringResource, val rejectedTitle: StringResource)
+data class FileDropWording(
+    val title: StringResource,
+    val hint: StringResource,
+    val rejectedTitle: StringResource,
+    val rejectedHint: StringResource = MR.string.drop_folders_subtitle,
+)
 
 @Composable
 fun FileDropZone(
@@ -91,10 +99,11 @@ fun FileDropZone(
     wording: FileDropWording,
     onFilesDropped: (List<PlatformFile>) -> Unit,
     modifier: Modifier = Modifier,
+    acceptFolders: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var preview by remember { mutableStateOf<FileDropPreview?>(null) }
-    Box(modifier.fileDropTarget(enabled, onDragPreviewChanged = { preview = it }, onFilesDropped = onFilesDropped)) {
+    Box(modifier.fileDropTarget(enabled, onDragPreviewChanged = { preview = it }, onFilesDropped = onFilesDropped, acceptFolders = acceptFolders)) {
         content()
         FileDropOverlay(preview, wording, Modifier.matchParentSize())
     }
@@ -143,7 +152,7 @@ fun FileDropOverlay(preview: FileDropPreview?, wording: FileDropWording, modifie
                     FileDropCard(
                         preview = shown,
                         heading = heading,
-                        hint = wording.hint,
+                        wording = wording,
                         accent = accent,
                         modifier = Modifier.padding(24.dp)
                             .animateEnterExit(enter = scaleIn(scale, initialScale = 0.92f), exit = scaleOut(scale, targetScale = 0.92f)),
@@ -159,7 +168,7 @@ private val CARD_NEEDS_HEIGHT = 320.dp
 private val CARD_NEEDS_WIDTH = 440.dp
 
 @Composable
-private fun FileDropCard(preview: FileDropPreview, heading: String, hint: StringResource, accent: Color, modifier: Modifier = Modifier) {
+private fun FileDropCard(preview: FileDropPreview, heading: String, wording: FileDropWording, accent: Color, modifier: Modifier = Modifier) {
     val onAccent = if (preview is FileDropPreview.Rejected) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
     Surface(
         modifier = modifier,
@@ -192,7 +201,7 @@ private fun FileDropCard(preview: FileDropPreview, heading: String, hint: String
                 modifier = Modifier.padding(top = 12.dp),
             )
             Text(
-                text = preview.supportingText(hint),
+                text = preview.supportingText(wording),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -208,11 +217,11 @@ private fun FileDropPreview.icon(): ImageVector = when {
 }
 
 @Composable
-private fun FileDropPreview.supportingText(hint: StringResource): String = when {
-    this is FileDropPreview.Rejected -> stringResource(MR.string.drop_folders_subtitle)
+private fun FileDropPreview.supportingText(wording: FileDropWording): String = when {
+    this is FileDropPreview.Rejected -> stringResource(wording.rejectedHint)
     this is FileDropPreview.Attachable && images == total ->
         pluralStringResource(MR.plurals.drop_images_count, total, total)
     this is FileDropPreview.Attachable ->
         pluralStringResource(MR.plurals.drop_files_count, total, total)
-    else -> stringResource(hint)
+    else -> stringResource(wording.hint)
 }

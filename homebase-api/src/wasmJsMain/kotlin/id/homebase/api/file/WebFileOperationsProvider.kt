@@ -17,14 +17,11 @@ import kotlinx.coroutines.await
  */
 class WebFileOperationsProvider : OkioFileOperationsProvider(systemFileSystem, "/tmp/homebase", downloadLimitBytes = WEB_DOWNLOAD_LIMIT_BYTES) {
     // A picked file stays a File in JS, behind its blob: URL: sized and read a slice at a time (openRanges,
-    // readFileRange, getFileSize), never whole. Its other reads (a remux's samples) go through ffmpeg in JS.
+    // and readFileRange through it, getFileSize), never whole. Its other reads (a remux's samples) go through ffmpeg in JS.
     override suspend fun openRanges(path: String): FileRanges =
         pickedFile(path)?.let(::FileSlices) ?: super.openRanges(path)
 
     override fun getFileSize(path: String): Long = pickedFile(path)?.let { size(it).toLong() } ?: super.getFileSize(path)
-
-    override suspend fun readFileRange(path: String, offset: Long, length: Int): ByteArray =
-        pickedFile(path)?.let { FileSlices(it).read(offset, length) } ?: super.readFileRange(path, offset, length)
 }
 
 private class FileSlices(private val file: JsAny) : FileRanges {

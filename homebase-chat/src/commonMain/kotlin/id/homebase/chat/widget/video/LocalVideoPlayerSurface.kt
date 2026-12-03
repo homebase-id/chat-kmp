@@ -6,12 +6,14 @@ import androidx.compose.ui.Modifier
 /**
  * Plays the local video at [filePath] inline with the platform's controls, looping until it leaves composition.
  * [onFirstFrameRendered] fires once, on the main thread, when the first frame is painted. An unreadable file draws nothing.
+ * A non-null [playback] replaces the platform's controls with the caller's; see [VideoPlayback].
  */
 @Composable
 expect fun LocalVideoPlayerSurface(
     filePath: String,
     modifier: Modifier = Modifier,
     onFirstFrameRendered: (() -> Unit)? = null,
+    playback: VideoPlayback? = null,
 )
 
 /**

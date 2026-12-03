@@ -1,6 +1,40 @@
 package id.homebase.photobase.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventInput
+import kotlin.test.assertTrue
+import kotlin.test.assertNotNull
+import kotlin.test.assertFalse
+import id.homebase.photobase.info.PhotoInfoSource
+import id.homebase.photobase.info.PhotoInfoPanel
+import id.homebase.photobase.info.PhotoInfoComments
+import id.homebase.photobase.info.PhotoEdit
+import id.homebase.common.util.formatBytes
+import id.homebase.api.image.ImageMetadata
+import id.homebase.api.client.location.LocationPreview
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.ViewModelStore
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.runtime.Composable
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Box
@@ -69,7 +103,8 @@ import org.koin.dsl.onClose
 @OptIn(ExperimentalTestApi::class, ExperimentalSharedTransitionApi::class)
 class GalleryViewerArrowKeysTest {
     private val day = 20_000
-    private val photos = List(3) { galleryItem() }
+    // Sizes apart, so Info shows which photo it's about.
+    private val photos = List(3) { galleryItem().copy(payload = PayloadDescriptor(key = "photo_main", contentType = "image/jpeg", bytesWritten = (it + 1) * 1_000_000L)) }
 
     private val scope = CoroutineScope(SupervisorJob())
     private val cacheDir = createTempDirectory("gallery-viewer-test")
@@ -104,26 +139,49 @@ class GalleryViewerArrowKeysTest {
         layout: GalleryLayout = GalleryLayout(LibraryDays(intArrayOf(day), intArrayOf(loaded.getValue(day).size)), newestFirst = true),
         asking: State<Boolean> = mutableStateOf(false),
         onInfo: ((PhotoGalleryItem) -> Unit)? = null,
+        wide: Boolean = false,
+        docked: Docked? = null,
     ): () -> Int? {
         val opened = mutableStateOf(loaded.getValue(layout.locate(0).first)[0].fileId)
         val unread = mutableStateOf<Pair<Int, Int>?>(null)
+        val wideWindow = wide || docked != null
+        val viewModels = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore()
+        }
+        val backs = object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher = NavigationEventDispatcher()
+        }
+        val escape = EscapeIsBack().also { backs.navigationEventDispatcher.addInput(it) }
         setContent {
             KoinIsolatedContext(koin) {
-                CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    SharedTransitionLayout {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides direction,
+                    LocalViewModelStoreOwner provides viewModels,
+                    LocalNavigationEventDispatcherOwner provides backs,
+                ) {
+                    SharedTransitionLayout(Modifier.onKeyEvent { escape.onKeyEvent(it) }) {
                         AnimatedVisibility(visible = true) {
-                            Box(Modifier.size(400.dp, 800.dp)) {
+                            Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
                                 GalleryViewer(
                                     openedFileId = opened.value,
                                     layout = layout,
                                     loaded = loaded,
-                                    onAction = { if (it is PhotoGalleryUiAction.Open) opened.value = it.item.fileId },
+                                    onAction = {
+                                        when (it) {
+                                            is PhotoGalleryUiAction.Open -> opened.value = it.item.fileId
+                                            PhotoGalleryUiAction.CloseViewer -> docked?.viewerClosed = true
+                                            else -> Unit
+                                        }
+                                    },
                                     onMoveToBin = null,
                                     photoActions = null,
                                     onAddToAlbum = {},
-                                    onInfo = onInfo,
+                                    onInfo = docked?.let { d -> { item: PhotoGalleryItem -> d.info.value = item } } ?: onInfo,
                                     infoEdge = remember { AdaptiveSheetEdge() },
-                                    infoShown = { false },
+                                    infoShown = { docked?.info?.value != null },
+                                    wide = wideWindow,
+                                    infoPanel = docked?.let { d -> { item -> d.Panel(item) } },
+                                    onCloseInfo = { docked?.info?.value = null },
                                     motionReplay = 0,
                                     onReplay = {},
                                     onUnreadPage = { unread.value = it },
@@ -139,6 +197,52 @@ class GalleryViewerArrowKeysTest {
         }
         waitForIdle()
         return { unread.value?.let { layout.photoOf(it.first, it.second) } ?: layout.photoOf(opened.value, loaded) }
+    }
+
+    /** What a desktop window does with an Esc nothing took. */
+    private class EscapeIsBack : NavigationEventInput() {
+        fun onKeyEvent(event: KeyEvent): Boolean {
+            if (event.type != KeyEventType.KeyDown || event.key != Key.Escape) return false
+            dispatchOnBackCompleted()
+            return true
+        }
+    }
+
+    /** Info as the screen docks it on a wide window, with a comment field. */
+    class Docked {
+        val info = mutableStateOf<PhotoGalleryItem?>(null)
+        var viewerClosed = false
+
+        @Composable
+        fun Panel(item: PhotoGalleryItem) {
+            val draft = remember { PhotoCommentDraft() }
+            PhotoInfoPanel(
+                item = item,
+                source = NoInfo,
+                albums = emptyList(),
+                backedUp = false,
+                editable = false,
+                onClose = { info.value = null },
+                comments = PhotoInfoComments(thread = { TextButton(onClick = {}) { Text("React") } }, field = { expand -> PhotoCommentField(item.fileId, draft, {}, expand) }),
+            )
+        }
+    }
+
+    private object NoInfo : PhotoInfoSource {
+        override val mapsOnline = false
+        override suspend fun camera(item: PhotoGalleryItem): ImageMetadata? = null
+        override suspend fun preview(latitude: Double, longitude: Double): LocationPreview = error("offline")
+        override suspend fun address(latitude: Double, longitude: Double): String? = null
+        override suspend fun tile(zoom: Int, x: Int, y: Int): ByteArray? = null
+        override suspend fun save(item: PhotoGalleryItem, edit: PhotoEdit) = Unit
+    }
+
+    private fun ComposeUiTest.infoShows(photo: Int) =
+        onNodeWithText(formatBytes(photos[photo].payload.bytesWritten!!), substring = true).assertExists()
+
+    private fun ComposeUiTest.showArrows() {
+        onNodeWithTag(VIEWER_PHOTOS_TAG).performMouseInput { moveTo(center) }
+        waitForIdle()
     }
 
     private fun ComposeUiTest.press(key: Key) {
@@ -283,6 +387,9 @@ class GalleryViewerArrowKeysTest {
                                 onInfo = null,
                                 infoEdge = remember { AdaptiveSheetEdge() },
                                 infoShown = { false },
+                                wide = false,
+                                infoPanel = null,
+                                onCloseInfo = {},
                                 motionReplay = 0,
                                 onReplay = {},
                                 onUnreadPage = {},
@@ -313,5 +420,188 @@ class GalleryViewerArrowKeysTest {
             days(30 to photos.take(1), 10 to listOf(photos[2], photos[1])),
         ))
         assertEquals(moved, open())
+    }
+
+    @Test
+    fun theIKeyDocksInfoBesideThePhotoWhichShrinksToMakeRoom() = runComposeUiTest {
+        val docked = Docked()
+        showViewer(docked = docked)
+        onNodeWithTag(VIEWER_PHOTOS_TAG).assertWidthIsEqualTo(1000.dp)
+
+        press(Key.I)
+        assertEquals(photos[0].fileId, docked.info.value?.fileId)
+        infoShows(0)
+        onNodeWithTag(VIEWER_PHOTOS_TAG).assertWidthIsEqualTo(640.dp)
+
+        press(Key.I)
+        assertNull(docked.info.value)
+        onNodeWithTag(VIEWER_PHOTOS_TAG).assertWidthIsEqualTo(1000.dp)
+    }
+
+    @Test
+    fun arrowKeysTurnWithInfoDockedAndInfoFollows() = runComposeUiTest {
+        val docked = Docked()
+        val shown = showViewer(docked = docked)
+        press(Key.I)
+        press(Key.DirectionRight)
+        assertEquals(1, shown())
+        infoShows(1)
+        press(Key.DirectionRight)
+        assertEquals(2, shown())
+        infoShows(2)
+        press(Key.DirectionLeft)
+        assertEquals(1, shown())
+        infoShows(1)
+        assertNotNull(docked.info.value)
+    }
+
+    @Test
+    fun theSideArrowsTurnWithInfoDockedAndTheKeysStillDo() = runComposeUiTest {
+        val docked = Docked()
+        val shown = showViewer(docked = docked)
+        press(Key.I)
+        showArrows()
+        onNodeWithContentDescription("Previous item").assertDoesNotExist()
+        onNodeWithContentDescription("Next item").performClick()
+        waitForIdle()
+        assertEquals(1, shown())
+        infoShows(1)
+
+        showArrows()
+        onNodeWithContentDescription("Next item").performClick()
+        waitForIdle()
+        assertEquals(2, shown())
+        onNodeWithContentDescription("Next item").assertDoesNotExist()
+        onNodeWithContentDescription("Previous item").performClick()
+        waitForIdle()
+        assertEquals(1, shown())
+
+        press(Key.DirectionLeft)
+        assertEquals(0, shown())
+        infoShows(0)
+        assertNotNull(docked.info.value)
+    }
+
+    @Test
+    fun theSideArrowsFadeAfterTheMouseRests() = runComposeUiTest {
+        showViewer(wide = true)
+        onNodeWithContentDescription("Next item").assertDoesNotExist()
+        mainClock.autoAdvance = false
+        showArrows()
+        mainClock.advanceTimeBy(500)
+        onNodeWithContentDescription("Next item").assertExists()
+        mainClock.advanceTimeBy(3_000)
+        onNodeWithContentDescription("Next item").assertDoesNotExist()
+    }
+
+    @Test
+    fun keysTypedInTheCommentFieldStayInIt() = runComposeUiTest {
+        val docked = Docked()
+        val shown = showViewer(docked = docked)
+        press(Key.I)
+        val field = onNode(hasSetTextAction())
+        field.performClick()
+        field.performTextInput("hi")
+        field.performKeyInput {
+            pressKey(Key.DirectionLeft)
+            pressKey(Key.DirectionRight)
+            pressKey(Key.I)
+        }
+        waitForIdle()
+        assertEquals(0, shown())
+        assertNotNull(docked.info.value)
+
+        onNodeWithTag(VIEWER_PHOTOS_TAG).performMouseInput { click(center) }
+        waitForIdle()
+        press(Key.DirectionRight)
+        assertEquals(1, shown())
+    }
+
+    @Test
+    fun escClosesDockedInfoBeforeTheViewer() = runComposeUiTest {
+        val docked = Docked()
+        showViewer(docked = docked)
+        press(Key.I)
+        press(Key.Escape)
+        assertNull(docked.info.value)
+        assertFalse(docked.viewerClosed)
+        press(Key.Escape)
+        assertTrue(docked.viewerClosed)
+    }
+
+    @Test
+    fun aNarrowWindowHasNoSideArrowsAndKeepsTheSwipeUp() = runComposeUiTest {
+        var info: PhotoGalleryItem? = null
+        showViewer(onInfo = { info = it })
+        showArrows()
+        onNodeWithContentDescription("Next item").assertDoesNotExist()
+        onRoot().performTouchInput { swipeUp() }
+        waitForIdle()
+        assertEquals(photos[0].fileId, info?.fileId)
+    }
+
+    @Test
+    fun aButtonClickedInThePanelLeavesTheKeysWithThePhoto() = runComposeUiTest {
+        val docked = Docked()
+        val shown = showViewer(docked = docked)
+        press(Key.I)
+        onNodeWithText("React").performMouseInput { click(center) }
+        waitForIdle()
+        press(Key.DirectionRight)
+        assertEquals(1, shown())
+        press(Key.I)
+        assertNull(docked.info.value)
+    }
+
+    @Test
+    fun dockedInfoStaysOnThePhotoBeforeWhileADayIsRead() = runComposeUiTest {
+        val docked = Docked()
+        val days = intArrayOf(40, 30)
+        val shown = showViewer(
+            loaded = mapOf(40 to photos.take(1)),
+            layout = GalleryLayout(LibraryDays(days, IntArray(days.size) { 1 }), newestFirst = true),
+            docked = docked,
+        )
+        press(Key.I)
+        press(Key.DirectionRight)
+        assertEquals(1, shown())
+        infoShows(0)
+        onNodeWithTag(VIEWER_PHOTOS_TAG).assertWidthIsEqualTo(640.dp)
+    }
+
+    @Test
+    fun aSwipeUpDocksInfoOnAWideWindow() = runComposeUiTest {
+        val docked = Docked()
+        showViewer(docked = docked)
+        onNodeWithTag(VIEWER_PHOTOS_TAG).performTouchInput { swipeUp() }
+        waitForIdle()
+        assertEquals(photos[0].fileId, docked.info.value?.fileId)
+        infoShows(0)
+    }
+
+    @Test
+    fun theIKeyWorksAgainAfterInfoClosesFromItsCommentField() = runComposeUiTest {
+        val docked = Docked()
+        showViewer(docked = docked)
+        press(Key.I)
+        onNode(hasSetTextAction()).performClick()
+        waitForIdle()
+        press(Key.Escape)
+        assertNull(docked.info.value)
+        press(Key.I)
+        assertNotNull(docked.info.value)
+    }
+
+    @Test
+    fun clickingAnArrowKeepsItShownUnderTheRestingMouse() = runComposeUiTest {
+        showViewer(wide = true)
+        mainClock.autoAdvance = false
+        showArrows()
+        mainClock.advanceTimeBy(500)
+        onNodeWithContentDescription("Next item").performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(1_500)
+        onNodeWithContentDescription("Next item").performMouseInput { click(center) }
+        mainClock.advanceTimeBy(1_500)
+        onNodeWithContentDescription("Next item").assertExists()
     }
 }

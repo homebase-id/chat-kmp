@@ -116,15 +116,9 @@ expect fun VideoPlayerSurface(
      * successive errors; the latest message wins.
      */
     onError: (String) -> Unit = {},
+    /** Non-null: the caller draws the controls; see [VideoPlayback] for what the surface owes it. Overrides [useNativeControls]. */
+    playback: VideoPlayback? = null,
 )
-
-/**
- * True when the native playback controls of [VideoPlayerSurface] and [LocalVideoPlayerSurface]
- * occupy the surface's top corners, so a caller must lay its own top bar out above the surface
- * instead of overlaying it. iOS's AVPlayerViewController puts its pills there; ExoPlayer, VLC and
- * the web `<video>` keep theirs centred and at the bottom.
- */
-expect val nativeVideoControlsOwnTopCorners: Boolean
 
 /** Whether a Live or motion photo's clip plays under the photo: web's `<video>` sits above the page and desktop's player always shows its play bar. */
 expect val playsMotionClips: Boolean

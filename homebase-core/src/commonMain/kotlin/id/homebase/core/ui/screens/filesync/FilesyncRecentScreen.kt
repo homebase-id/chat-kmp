@@ -1,5 +1,11 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import id.homebase.core.util.usesPointerUx
+import id.homebase.core.widget.HomebaseVerticalScrollbar
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +31,6 @@ import id.homebase.core.widget.SettingsTopBar
 import id.homebase.core.widget.TouchPullToRefreshBox
 import id.homebase.core.util.formatMomentDate
 import id.homebase.core.util.formatTime
-import id.homebase.core.util.isExpandedLayout
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Share
 import id.homebase.resources.MR
@@ -85,6 +90,10 @@ fun FilesyncRecentScreen(viewModel: FilesyncRecentViewModel, places: FilesyncPla
             }
             val deletedTab = uiState.tab == FilesyncRecentTab.Deleted
             val files = if (deletedTab) uiState.deleted else uiState.added
+            // One per tab, so each keeps its place.
+            val addedList = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+            val deletedList = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+            val recentList = if (deletedTab) deletedList else addedList
             TouchPullToRefreshBox(
                 isRefreshing = uiState.isLoading && files.isNotEmpty(),
                 onRefresh = { viewModel.onAction(FilesyncRecentAction.Refresh) },
@@ -98,8 +107,9 @@ fun FilesyncRecentScreen(viewModel: FilesyncRecentViewModel, places: FilesyncPla
                     emptyMessage = if (deletedTab) MR.string.filesync_recent_deleted_empty else MR.string.filesync_recent_added_empty,
                     onRetry = { viewModel.onAction(FilesyncRecentAction.Refresh) },
                 ) {
-                    RecentList(files, deletedTab, uiState, viewModel::onAction)
+                    RecentList(files, deletedTab, uiState, recentList, viewModel::onAction)
                 }
+                HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), recentList)
             }
         }
     }
@@ -118,18 +128,19 @@ private fun RecentList(
     files: List<FilesyncNode>,
     deletedTab: Boolean,
     uiState: FilesyncRecentUiState,
+    listState: LazyListState,
     onAction: (FilesyncRecentAction) -> Unit,
 ) {
     // A removal at an unknown time sorts as the newest, so it goes with today.
     val now = remember(files) { Clock.System.now().toEpochMilliseconds() }
     val timeOf = { node: FilesyncNode -> if (node.removed) node.shownRemovedMs ?: now else node.addedMs }
     // Waiting out a double-click would hold up every tap on a phone.
-    val mouse = isExpandedLayout()
+    val mouse = usesPointerUx()
     val days = remember(files) {
         val zone = TimeZone.currentSystemDefault()
         files.groupBy { Instant.fromEpochMilliseconds(timeOf(it)).toLocalDateTime(zone).date }.values.toList()
     }
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         days.forEach { day ->
             item(key = "day-${timeOf(day.first())}") {
                 Text(
@@ -150,7 +161,7 @@ private fun RecentList(
                         details = stringResource(MR.string.filesync_from_folder, folder) + " · " +
                             if (node.shownRemovedMs == null) stringResource(MR.string.filesync_deleted) else deletedAt(time),
                         dimDeleted = false,
-                        trailing = { RestoreButton { onAction(FilesyncRecentAction.Restore(node.nodeId)) } },
+                        trailing = { RestoreButton(busy = node.nodeId in uiState.restoring) { onAction(FilesyncRecentAction.Restore(node.nodeId)) } },
                     )
                 } else {
                     FilesyncNodeRow(

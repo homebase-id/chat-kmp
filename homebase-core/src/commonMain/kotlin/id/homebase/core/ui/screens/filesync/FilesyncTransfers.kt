@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.serverReason
 import id.homebase.chat.widget.preview.filePreviewKind
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.files.PayloadDamagedException
@@ -141,7 +142,7 @@ internal class FilesyncTransfers(
                         is FilesyncArchiveDamaged -> FilesyncUiEvent.ArchiveDamaged(e.name)
                         is PayloadDamagedException -> FilesyncUiEvent.Error(FilesyncError.Damaged)
                         is FileTooLargeForMemoryException -> FilesyncUiEvent.Error(FilesyncError.TooLargeHere)
-                        else -> FilesyncUiEvent.Error(FilesyncError.DownloadFailed)
+                        else -> FilesyncUiEvent.Error(FilesyncError.DownloadFailed, e.serverReason())
                     }
                 )
             } finally {

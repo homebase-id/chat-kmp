@@ -3,10 +3,17 @@ package id.homebase.photobase.info
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -18,6 +25,7 @@ import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Camera
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -50,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.paneTitle
@@ -123,6 +132,7 @@ import id.homebase.resources.photobase_info_flash_off
 import id.homebase.resources.photobase_info_focal_length
 import id.homebase.resources.photobase_info_iso
 import id.homebase.resources.photobase_info_joined
+import id.homebase.resources.close
 import id.homebase.resources.collapse
 import id.homebase.resources.expand
 import id.homebase.resources.photobase_info_lens
@@ -191,6 +201,49 @@ fun PhotoInfoSheet(
     edge: AdaptiveSheetEdge,
     comments: PhotoInfoComments? = null,
 ) {
+    // No scrim over a photo, which stays in view above the sheet; a video stays full screen under it.
+    val scrimColor = if (item.payload.isVideo()) BottomSheetDefaults.ScrimColor else Color.Transparent
+    PhotoInfo(item, source, albums, backedUp, editable, comments) { body ->
+        AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, scrimColor = scrimColor, edge = edge) {
+            body(Modifier) { expand() }
+        }
+    }
+}
+
+/** [PhotoInfoSheet]'s content docked beside the photo on a wide window, its comment field at the panel's foot. */
+@Composable
+fun PhotoInfoPanel(
+    item: PhotoGalleryItem,
+    source: PhotoInfoSource,
+    albums: List<String>,
+    backedUp: Boolean,
+    editable: Boolean,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    comments: PhotoInfoComments? = null,
+) {
+    PhotoInfo(item, source, albums, backedUp, editable, comments) { body ->
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxHeight()) {
+            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))) {
+                IconButton(onClick = onClose, modifier = Modifier.align(Alignment.End).padding(4.dp)) {
+                    Icon(Icons.Outlined.Close, contentDescription = stringResource(MR.string.close))
+                }
+                body(Modifier.weight(1f)) {}
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoInfo(
+    item: PhotoGalleryItem,
+    source: PhotoInfoSource,
+    albums: List<String>,
+    backedUp: Boolean,
+    editable: Boolean,
+    comments: PhotoInfoComments?,
+    frame: @Composable (body: @Composable (modifier: Modifier, expand: suspend () -> Unit) -> Unit) -> Unit,
+) {
     // One per screen: the photo before's reads are dropped when another opens, and all of them when the sheet closes.
     val viewModel = viewModel(key = "photo-info") { PhotoInfoViewModel(source) }
     LaunchedEffect(viewModel, item.fileId) { viewModel.show(item) }
@@ -204,12 +257,11 @@ fun PhotoInfoSheet(
     val canEdit = editable && uiState != null && !uiState.saving
     // Only once the EXIF is read: its zone is the clock the time is picked on, and a failed read would lose it.
     val canEditTime = canEdit && uiState?.camera is InfoPart.Read
-    // No scrim over a photo, which stays in view above the sheet; a video stays full screen under it.
-    val scrimColor = if (item.payload.isVideo()) BottomSheetDefaults.ScrimColor else Color.Transparent
-    AdaptiveSheet(onDismiss = onDismiss, maxWidth = 480.dp, scrimColor = scrimColor, edge = edge) {
-        Column {
+    frame { modifier, expand ->
+        // Spaced apart so a panel taller than its details keeps the comment field at its foot.
+        Column(modifier, verticalArrangement = Arrangement.SpaceBetween) {
             val title = stringResource(MR.string.photobase_info_title)
-            Column(Modifier.weight(1f, fill = false).semantics { paneTitle = title }.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            Column(Modifier.weight(1f, fill = false).semantics { paneTitle = title }.verticalScroll(rememberSaveable(item.fileId, saver = ScrollState.Saver) { ScrollState(0) }).padding(bottom = 16.dp)) {
                 if (uiState?.saving == true) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp))
                 if (uiState?.saveFailed == true) {
                     Text(
@@ -240,7 +292,7 @@ fun PhotoInfoSheet(
                 exif?.let { ExifDetailsSection(item.fileId, it, showGpsFix = location != null && !header.placeByHand) }
             }
             // Below the fold of a half-open sheet: pulling it up, or starting an edit, brings it into view.
-            comments?.field?.invoke { expand() }
+            comments?.field?.invoke(expand)
         }
     }
     when (val opened = editing) {

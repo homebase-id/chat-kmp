@@ -13,8 +13,10 @@ import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.core.config.chatTargetDrive
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
 /**
@@ -48,9 +50,9 @@ class ChatServerHistory(
      * upsert them into the local index. Overlap at a tied userDate boundary is expected
      * and harmless — the modified-timestamp guard in the upsert rejects rows we already
      * have. Network failures propagate; the caller resets its loading state and the
-     * button stays pressable.
+     * button stays pressable. Runs on Default: the chat screen calls it on Main, and decoding a page would hold Main.
      */
-    suspend fun fetchOlderPage(conversationId: Uuid, oldestLocalSqlUserDateMs: Long?): OlderPage {
+    suspend fun fetchOlderPage(conversationId: Uuid, oldestLocalSqlUserDateMs: Long?): OlderPage = withContext(Dispatchers.Default) {
         val creds = credentialsManager.requireActiveCredentials()
         val request = QueryBatchRequest(
             queryParams = FileQueryParams(
@@ -86,11 +88,11 @@ class ChatServerHistory(
             "fetchOlderPage($conversationId) anchor=$oldestLocalSqlUserDateMs " +
                 "fetched=${response.searchResults.size} upserted=$upserted serverHasMore=${response.hasMoreRows}"
         }
-        return OlderPage(upsertedCount = upserted, serverHasMore = response.hasMoreRows)
+        OlderPage(upsertedCount = upserted, serverHasMore = response.hasMoreRows)
     }
 
-    fun reset() {
-        completedConversations.clear()
+    suspend fun reset() {
+        mutex.withLock { completedConversations.clear() }
     }
 
     companion object {
