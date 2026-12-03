@@ -12,6 +12,7 @@ import id.homebase.core.share.ShareDestination
 import id.homebase.core.sync.OptionalDriveActivation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private const val ALIAS_PACKAGE = "id.homebase.feed.share"
@@ -52,7 +53,7 @@ internal class ShareAliasSync(private val context: Context) {
             val activation = activation()
             combine(gated.map { entry -> activation.isActivatedFlow(entry.drive!!) }) { flags ->
                 gated.filterIndexed { i, _ -> flags[i] }.toSet()
-            }.collect(::apply)
+            }.distinctUntilChanged().collect(::apply)
         }
     }
 }

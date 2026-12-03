@@ -674,6 +674,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                     getString(R.string.share_send_failed, e.message ?: ""),
                     Toast.LENGTH_LONG,
                 ).show()
+                // An alias share has no picker behind it to retry from.
+                if (ShareEntry.of(intent.component) != ShareEntry.Homebase) finish()
             }
         }
     }
