@@ -143,7 +143,7 @@ internal class Mp4Movie(
             if (timescale <= 0 || duration <= 0) null else duration.toDouble() / timescale
         }
 
-        /** Whether the video's colour tags name HDR, read from its sample entry alone: what a file says of itself. */
+        /** Whether the H.264 video's colour tags (SPS VUI or colr) name HDR; any other codec reads as untagged. */
         fun videoTaggedHdr(moov: ByteArray): Boolean = readOrNull {
             val stsd = videoTraks(moov).firstOrNull()?.let { child(moov, it, "mdia") }?.let { child(moov, it, "minf") }
                 ?.let { child(moov, it, "stbl") }?.let { child(moov, it, "stsd") } ?: return@readOrNull null

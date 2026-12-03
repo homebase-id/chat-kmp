@@ -23,7 +23,7 @@ class SendAsIsTest {
     @Test
     fun aSendThatStripsMetadataRemuxesAVideoThatMeetsTheSettingWithoutTheCompressor() = runTest {
         val compressor = RecordingCompressor(source.absolutePath)
-        val result = VideoPayloadProcessor(fileOps, compressor, SdrProbe).process(
+        val result = VideoPayloadProcessor(fileOps, compressor, FixedProbe).process(
             payload = PayloadFile(key = "vid", filePath = source.absolutePath),
             keyHeader = KeyHeader.newRandom16(),
             onProgress = null,
@@ -42,7 +42,7 @@ class SendAsIsTest {
             PayloadFile(key = "vid", filePath = source.absolutePath) to (1_000L to 4_000L),
         )) {
             val compressor = RecordingCompressor(File(cache, "compressed.mp4").apply { writeBytes(source.readBytes()) }.absolutePath)
-            VideoPayloadProcessor(fileOps, compressor, SdrProbe).process(
+            VideoPayloadProcessor(fileOps, compressor, FixedProbe).process(
                 payload = payload,
                 keyHeader = KeyHeader.newRandom16(),
                 onProgress = null,
@@ -80,10 +80,10 @@ class SendAsIsTest {
         override suspend fun segmentAndEncrypt(inputPath: String, keyHeader: KeyHeader?, onProgress: VideoProgressListener?): SegmentedVideo? = null
     }
 
-    private object SdrProbe : VideoProber {
+    private object FixedProbe : VideoProber {
         override suspend fun getDurationMs(inputPath: String): Long = 14_000
         override suspend fun getFfmpegVersion(): String? = null
-        override suspend fun probeVideo(inputPath: String) = VideoTrackInfo("h264", 320, 180, 8, isHdr = false)
+        override suspend fun probeVideo(inputPath: String) = VideoTrackInfo("h264", 320, 180, 8)
         override fun canRead(contentType: String): Boolean = true
     }
 }
