@@ -350,14 +350,13 @@ class PhotoBackupRun(
         val fullScan = request.forceFullScan || probe.libraryAccess() == LibraryAccess.Limited
         timed(BackupStage.Scan) {
             // Read once, before listing: a press during the listing stays for the next run.
-            val requested = ledger.deletionCheckRequested()
-            // Only a run the user started or the open app asks for every id.
-            val findDeletions = interactive && (requested || ledger.deletionCheckDue())
+            val pendingRequest = ledger.deletionCheckRequest()
+            val findDeletions = interactive && (pendingRequest != null || ledger.deletionCheckDue())
             val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, findDeletions || fullScan)
             ledger.apply(changes, current.onlyNewFromMs)
             ledger.saveDeviceCheckpoint(changes.newCheckpoint, current.albumIds)
             // A full scan lists every id anyway, so it counts as the day's check.
-            if (changes.currentIds != null) ledger.markDeletionsChecked(answeredRequest = requested)
+            if (changes.currentIds != null) ledger.markDeletionsChecked(answered = pendingRequest)
         }
         if (interactive) ledger.requeueFailed()
         if (request.mayDownloadFromCloud) ledger.clearNotOnDeviceDeferrals()

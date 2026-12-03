@@ -129,15 +129,19 @@ class BackupLedger(
         return elapsed < 0 || elapsed >= DELETION_CHECK_INTERVAL.inWholeMilliseconds
     }
 
-    suspend fun deletionCheckRequested(): Boolean = store.checkpoints()[DELETION_CHECK_REQUESTED_KEY] == "1"
+    /** The pending request's token, or null. */
+    suspend fun deletionCheckRequest(): String? = store.checkpoints()[DELETION_CHECK_REQUESTED_KEY]?.takeIf { it != NO_REQUEST }
 
-    /** Clears the request only when [answeredRequest]: the listing read it before it started. */
-    suspend fun markDeletionsChecked(answeredRequest: Boolean) = store.saveCheckpoints(
-        mapOf(LAST_DELETION_CHECK_KEY to nowMs().toString()) + if (answeredRequest) mapOf(DELETION_CHECK_REQUESTED_KEY to "0") else emptyMap(),
-    )
+    /** Clears only the request [answered] read before listing: one pressed during the listing stays. */
+    suspend fun markDeletionsChecked(answered: String?) {
+        val stillPending = answered != null && store.checkpoints()[DELETION_CHECK_REQUESTED_KEY] == answered
+        store.saveCheckpoints(
+            mapOf(LAST_DELETION_CHECK_KEY to nowMs().toString()) + if (stillPending) mapOf(DELETION_CHECK_REQUESTED_KEY to NO_REQUEST) else emptyMap(),
+        )
+    }
 
     /** The next interactive run lists every id, whenever the last check was. */
-    suspend fun requestDeletionCheck() = store.saveCheckpoints(mapOf(DELETION_CHECK_REQUESTED_KEY to "1"))
+    suspend fun requestDeletionCheck() = store.saveCheckpoints(mapOf(DELETION_CHECK_REQUESTED_KEY to Uuid.random().toString()))
 
     suspend fun isInitialBackupDone(): Boolean = store.checkpoints()[INITIAL_DONE_KEY] != null
 
@@ -418,6 +422,7 @@ class BackupLedger(
         private const val LAST_STUCK_ALERT_KEY = "${OWN_KEY_PREFIX}lastStuckAlertMs"
         private const val LAST_DELETION_CHECK_KEY = "${OWN_KEY_PREFIX}lastDeletionCheckMs"
         private const val DELETION_CHECK_REQUESTED_KEY = "${OWN_KEY_PREFIX}deletionCheckRequested"
+        private const val NO_REQUEST = "0"
         private const val WOKEN_IN_BACKGROUND_KEY = "${OWN_KEY_PREFIX}wokenInBackground"
         private const val TAG = "BackupLedger"
         val STUCK_AFTER: Duration = 24.hours

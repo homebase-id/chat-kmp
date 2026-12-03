@@ -290,13 +290,16 @@ class PhotoBackupRunTest {
     @Test
     fun aBackgroundRunNeverListsEveryId() = runTest {
         val (run, _) = newRun(uploader())
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
 
         for (trigger in listOf(BackupTrigger.Periodic, BackupTrigger.Overnight, BackupTrigger.BackgroundProcessing)) {
+            now += 25.hours.inWholeMilliseconds
             run.run(request(trigger = trigger))
             advanceUntilIdle()
         }
 
-        assertEquals(listOf(false, false, false), source.listingsAsked)
+        assertEquals(listOf(true, false, false, false), source.listingsAsked)
     }
 
     @Test
