@@ -596,7 +596,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
      * Terminal dispatch for the [ShareTarget.NewWebDrop] branch. The shared
      * files are already materialized to real paths, which is exactly what
      * [PickedDropFile] wants - seed [WebDropShareFlowState] (a process-wide
-     * Koin singleton the WebDrop view model consumes on init) and hand off to
+     * Koin singleton the WebDrop screen takes once started) and hand off to
      * `Route.WebDrop`; the compose sheet opens there with the files picked, and
      * TTL / recipient / terms / theme all live in that sheet.
      */
