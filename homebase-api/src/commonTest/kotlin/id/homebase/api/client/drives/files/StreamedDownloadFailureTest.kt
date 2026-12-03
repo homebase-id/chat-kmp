@@ -3,6 +3,7 @@ package id.homebase.api.client.drives.files
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.NetworkException
 import id.homebase.api.client.ServerAnswer
+import id.homebase.api.client.ServerException
 import id.homebase.api.client.serverAnswer
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
@@ -66,5 +67,12 @@ class StreamedDownloadFailureTest {
         val provider = provider(MockEngine { respond(problem, HttpStatusCode.BadRequest) })
         val answer = assertFailsWith<ClientException> { provider.download { } }.serverAnswer()
         assertEquals(ServerAnswer(400, "invalidPayloadKey", "c-1"), answer)
+    }
+
+    @Test
+    fun aRefusalWhoseBodyBreaksStillGivesItsStatus() = runTest {
+        val broken = backgroundScope.writer { throw IOException("connection reset") }.channel
+        val provider = provider(MockEngine { respond(broken, HttpStatusCode.InternalServerError) })
+        assertEquals(500, assertFailsWith<ServerException> { provider.download { } }.status)
     }
 }

@@ -235,10 +235,10 @@ internal fun FilesyncEventsEffect(
     val copy = rememberCopyToClipboard(snackbarHostState)
     answerShown?.let { ServerAnswerDialog(it, onCopy = copy, onDismiss = { answerShown = null }) }
     // The newest failure replaces the last, shown or waiting; other snackbars (an Undo) are left alone.
-    var lastError by remember { mutableStateOf<Job?>(null) }
+    val lastError = remember { arrayOfNulls<Job>(1) }
     fun showError(event: FilesyncUiEvent.Error) {
-        lastError?.cancel()
-        lastError = scope.launch {
+        lastError[0]?.cancel()
+        lastError[0] = scope.launch {
             val text = getString(event.error.message())
             val told = when {
                 event.reason != null -> getString(MR.string.filesync_error_with_reason, text, event.reason)

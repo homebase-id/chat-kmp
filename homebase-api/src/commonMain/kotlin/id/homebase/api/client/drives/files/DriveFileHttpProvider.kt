@@ -33,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import io.ktor.utils.io.ByteReadChannel
+import kotlin.time.Duration.Companion.seconds
+import io.ktor.client.statement.HttpResponse
 import io.ktor.utils.io.readRemaining
 import kotlinx.io.readByteArray
 import io.ktor.client.statement.bodyAsChannel
@@ -48,6 +50,7 @@ import kotlinx.io.IOException
 // The web engine has no socket timeout, and a download has no request timeout: only these end a stalled download.
 private val DOWNLOAD_STALL = 5.minutes
 private const val MAX_ERROR_BODY = 16_384L
+private val ERROR_BODY_WAIT = 30.seconds
 
 // Timed on Dispatchers.Default so it counts real time, not the caller's (a test's virtual time skips ahead).
 private fun ByteReadChannel.asFlow(chunkSize: Int = 64 * 1024, stallMillis: Long = DOWNLOAD_STALL.inWholeMilliseconds): Flow<ByteArray> = flow {
@@ -70,6 +73,13 @@ private fun ByteReadChannel.asFlow(chunkSize: Int = 64 * 1024, stallMillis: Long
     // A body cut off by an error also ends closed for read, and would pass for the whole file.
     closedCause?.let { throw it.unlessTheEngines() }
 }
+
+// The refusal's ProblemDetails, for its reason and Details; without it the status still says what happened.
+private suspend fun HttpResponse.errorBody(): ByteArray = try {
+    withContext(Dispatchers.Default) { withTimeoutOrNull(ERROR_BODY_WAIT) { bodyAsChannel().readRemaining(MAX_ERROR_BODY).readByteArray() } }
+} catch (e: IOException) {
+    null
+} ?: ByteArray(0)
 
 // Only the caller's own cancellation ends as one; the engine cancelling the body lost the connection.
 private suspend fun Throwable.unlessTheEngines(): Throwable {
@@ -149,8 +159,7 @@ public class DriveFileHttpProvider(
                             ByteApiResponse(
                                 status = response.status.value,
                                 headers = response.headers,
-                                // The ProblemDetails, for the reason and the Details action.
-                                bytes = response.bodyAsChannel().readRemaining(MAX_ERROR_BODY).readByteArray(),
+                                bytes = response.errorBody(),
                                 contentType = "application/octet-stream"
                             )
                         )

@@ -57,5 +57,6 @@ class ServerReasonTest {
     @Test
     fun noAnswerWithoutAServer() {
         assertNull(RuntimeException("connection reset").serverAnswer())
+        assertNull(refused("Upload validation failed: thumbnail too big").serverAnswer())
     }
 }
