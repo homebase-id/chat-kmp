@@ -30,6 +30,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -91,6 +93,8 @@ fun BackupSettingsSection(
         rememberPhotoLocationAccess { granted -> onAction(BackupSettingsUiAction.LocationAnswered(granted)) },
     )
     LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
+    // A grant made in system settings sends no answer; the status is only fresh again on return.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onAction(BackupSettingsUiAction.Resumed) }
     val locationsIncluded by rememberUpdatedState(stringResource(MR.string.photobase_location_included))
     LaunchedEffect(viewModel, snackbar) { viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(locationsIncluded) } }
     uiState.confirmQuality?.let { quality ->

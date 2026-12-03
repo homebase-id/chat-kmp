@@ -89,14 +89,27 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun aGrantInSystemSettingsAfterTheRowSentThereSaysSo() = runTest {
+    fun aGrantInSystemSettingsAfterTheRowSentThereSaysSoOnReturn() = runTest {
         val grant = locationGrant()
 
         act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
         grant.probe.locationsWithheld = false
-        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+        act(grant.viewModel, BackupSettingsUiAction.Resumed)
 
         assertEquals(1, grant.included.size)
+    }
+
+    @Test
+    fun theTurnOnPromptIsNotTheRows() = runTest {
+        val grant = locationGrant()
+        act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+
+        act(grant.viewModel, BackupSettingsUiAction.SetEnabled(true))
+        act(grant.viewModel, BackupSettingsUiAction.ConfirmQuality(MediaQuality.STANDARD, MediaQuality.STANDARD))
+        grant.probe.locationsWithheld = false
+        act(grant.viewModel, BackupSettingsUiAction.LocationAnswered(granted = true))
+
+        assertTrue(grant.included.isEmpty())
     }
 
     @Test

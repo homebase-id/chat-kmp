@@ -27,7 +27,7 @@ fun rememberBackupLibraryAccess(onChanged: () -> Unit): () -> Unit {
     }
 }
 
-/** Asks for Android's original-location grant; a permanent "no" opens system settings. [onAnswered] gets whether it was granted. */
+/** Asks for Android's original-location grant; a permanent "no" opens system settings. */
 @Composable
 fun rememberPhotoLocationAccess(onAnswered: (Boolean) -> Unit): () -> Unit {
     var denied by remember { mutableStateOf(false) }
