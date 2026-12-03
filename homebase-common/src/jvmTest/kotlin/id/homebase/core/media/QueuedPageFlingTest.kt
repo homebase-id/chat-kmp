@@ -149,6 +149,20 @@ class QueuedPageFlingTest {
     }
 
     @Test
+    fun aFlickAfterCatchingAFlingAndEasingBackALittleStillQueues() = runComposeUiTest {
+        val pager = showPager { rememberQueuedPageFling(it) }
+        flickForward()
+        flingTo(pager, 0.55f)
+        onNodeWithTag("pager").performTouchInput {
+            down(center)
+            moveBy(Offset(10.dp.toPx(), 0f), delayMillis = 50)
+            repeat(4) { moveBy(Offset(-40.dp.toPx(), 0f), delayMillis = 16) }
+            up()
+        }
+        assertEquals(2, settle(pager))
+    }
+
+    @Test
     fun aFlickOnAnEmptyPagerDoesNothing() = runComposeUiTest {
         val pager = showPager(pages = 0) { rememberQueuedPageFling(it) }
         flickForward()
