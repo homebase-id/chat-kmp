@@ -295,12 +295,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         Logger.d(tag = COLD_TAG) { "initShareFlow: reached setContent (picker path)" }
         setContent {
             val prefState by userPreferences.preferenceState.collectAsStateWithLifecycle()
-            val momentsActivatedFlow = remember { optionalDriveActivation.isActivatedFlow(momentsLabeledDrive) }
-            val momentsActivated by momentsActivatedFlow
-                .collectAsStateWithLifecycle(optionalDriveActivation.isActivated(momentsLabeledDrive))
-            val webDropActivatedFlow = remember { optionalDriveActivation.isActivatedFlow(webDropLabeledDrive) }
-            val webDropActivated by webDropActivatedFlow
-                .collectAsStateWithLifecycle(optionalDriveActivation.isActivated(webDropLabeledDrive))
+            val momentsActivated by rememberActivated(momentsLabeledDrive)
+            val webDropActivated by rememberActivated(webDropLabeledDrive)
             val filesyncActivated by rememberActivated(filesyncLabeledDrive)
             val vaultActivated by rememberActivated(vaultLabeledDrive)
             val feedActivated by rememberActivated(feedLabeledDrive)
@@ -680,25 +676,12 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         }
     }
 
-    private fun stageForApp(destination: ShareDestination, content: SharedContent): SharedContentDescriptor {
-        val shareId = Uuid.random()
-        val names = try {
-            content.files.mapIndexed { index, file ->
-                val name = "$shareId/$index/${safeFileName(file.displayName)}"
-                val target = java.io.File(shareContentProcessor.resolveFilePath(name))
-                target.parentFile?.mkdirs()
-                java.io.File(file.path).copyTo(target, overwrite = true)
-                name
-            }
-        } catch (e: Exception) {
-            shareContentProcessor.discardShare(shareId.toString())
-            throw e
-        }
+    private suspend fun stageForApp(destination: ShareDestination, content: SharedContent): SharedContentDescriptor {
         val mimes = content.files.map { it.mimeType }
         return SharedContentDescriptor(
             contentType = if (mimes.isEmpty()) SharedContentType.TEXT else contentTypeOf(mimes),
             text = content.text,
-            fileNames = names,
+            fileNames = stageFiles(content.files.map { it.displayName to it.path }),
             mimeTypes = mimes,
             destination = destination,
         )
@@ -1009,22 +992,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         caption: String,
         attachments: List<AttachmentInput>,
     ): SharedContentDescriptor {
-        val shareId = Uuid.random()
-        val names = try {
-            attachments.mapIndexed { index, attachment ->
-                val originalName = safeFileName(attachment.displayName ?: attachment.filePath)
-                val name = "$shareId/$index/$originalName"
-                val target = java.io.File(shareContentProcessor.resolveFilePath(name))
-                target.parentFile?.mkdirs()
-                fileOperationsProvider.withResolvedFile(attachment.filePath) { source ->
-                    java.io.File(source).copyTo(target, overwrite = true)
-                }
-                name
-            }
-        } catch (e: Exception) {
-            shareContentProcessor.discardShare(shareId.toString())
-            throw e
-        }
+        val names = stageFiles(attachments.map { (it.displayName ?: it.filePath) to it.filePath })
         val mimes = attachments.map { it.contentType }
         val type = contentTypeOf(mimes)
         val targets = conversationIds.map { it.toString() }
@@ -1036,6 +1004,25 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             targetConversationId = targets.first(),
             targetConversationIds = targets,
         )
+    }
+
+    /** Copies each (display name, path) into a fresh share folder and returns the staged names. */
+    private suspend fun stageFiles(files: List<Pair<String, String>>): List<String> {
+        val shareId = Uuid.random()
+        return try {
+            files.mapIndexed { index, (displayName, path) ->
+                val name = "$shareId/$index/${safeFileName(displayName)}"
+                val target = java.io.File(shareContentProcessor.resolveFilePath(name))
+                target.parentFile?.mkdirs()
+                fileOperationsProvider.withResolvedFile(path) { source ->
+                    java.io.File(source).copyTo(target, overwrite = true)
+                }
+                name
+            }
+        } catch (e: Exception) {
+            shareContentProcessor.discardShare(shareId.toString())
+            throw e
+        }
     }
 
     private fun sendEditedFiles(
