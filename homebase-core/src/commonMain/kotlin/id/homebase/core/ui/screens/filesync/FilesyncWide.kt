@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -350,7 +351,8 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
         pane = if (viewing) null else { ->
             val selected = uiState.selected
             if (selected.size == 1) {
-                FilesyncInfoContent(selected.single(), crumbNames(uiState.path), uiState.discussion, scope.commentDraft, uiState.sharing, scope.onAction)
+                val node = selected.single()
+                FilesyncInfoContent(node, crumbNames(uiState.path), uiState.discussion, scope.commentDraft, uiState.sharing, node.nodeId in uiState.restoring, scope.onAction)
             } else if (selected.isNotEmpty()) {
                 FilesyncSelectionContent(uiState, scope.onAction)
             } else {
@@ -437,6 +439,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                                     sharerRows(uiState.rootSharers, scope.onAction)
                                 }
                             }
+                            HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), listState)
                         }
                         HorizontalDivider()
                         Footer(uiState)

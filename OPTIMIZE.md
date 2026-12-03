@@ -81,6 +81,19 @@ HASHER_BENCH=1 ./gradlew :homebase-api:wasmJsBrowserTest --tests '*HasherThrough
 - CI's debug builds, 2026-11-10: JVM BLAKE3 81 MB/s, SHA-256 75 MB/s; web BLAKE3 5 MB/s, SHA-256
   16 MB/s.
 
+### Server history page decode (desktop JVM, headless)
+
+```bash
+QUERY_BATCH_BENCH=1 ./gradlew :homebase-api:jvmTest --tests '*QueryBatchDecodeBench*' --rerun
+```
+
+- `QueryBatchDecodeBench` builds a query-batch response of 335 encrypted message headers (the page the
+  iPhone fetched scrolling to the top of a windowed-synced chat) and times the envelope decrypt, the header
+  decode (`mapQueryBatchResponse`) and the DB upsert. It also measures the CPU a single "main" thread spends
+  when `queryBatch` runs on it versus inside `withContext(Dispatchers.Default)`.
+- Results go to the test's stdout (`homebase-api/build/test-results/jvmTest/TEST-*QueryBatchDecodeBench.xml`).
+  Skipped unless `QUERY_BATCH_BENCH=1`.
+
 ### On a device
 
 `homebase.log` already carries:
@@ -586,3 +599,4 @@ decode comes on top. So decodes in which Lanczos reads more than 24 MP run one a
 | 2026-11-25 | Display shrink with Skia's linear with mipmaps | Smooth by eye on a photo shrunk about 4×, at half Lanczos' cost. Square 1-pixel stripes: 71 at 1.25×, 73 at 1.97×, 63 at 2.5×, 127 at 3×, 73 at 4.1×, 0 only from 6× | No |
 | 2026-11-25 | Mipmaps only above 24 MP, to bound memory | The photos it catches are shrunk less than 4×, where mipmaps alias; one large decode at a time bounds the memory and keeps Lanczos | No |
 | 2026-11-26 | OkHttp per-host limit (#2676): Ktor's OkHttp engine builds a default `Dispatcher` with `maxRequestsPerHost = 5`, so on Android, and on desktop since #2671, at most 5 requests per host ran at once while `DriveFileProviderCached.thumbnailSemaphore` allows 30 thumbnail fetches. Both `createPlatformHttpClient` actuals now set `maxRequests` and `maxRequestsPerHost` to `MAX_REQUESTS_PER_HOST` (64) | Compiled only; not measured on a device or in a media-heavy chat | Yes |
+| 2026-12-03 | Chat's server history page (`ChatServerHistory.fetchOlderPage`) runs on `Dispatchers.Default`. The chat screen calls it from `viewModelScope`, and `queryBatch` decrypts and decodes the response on the caller's dispatcher, so it all ran on Main (iPhone 15: a 230 ms frame gap before `loadOlderFromServer fetched=335`) | `QueryBatchDecodeBench` (above), 335 headers, Apple silicon: calling-thread CPU 9.4 → 0.2 ms; envelope decrypt 2.8 ms, header decode 7.0 ms. iPhone not remeasured yet. No change on web, where `Default` is the one JS thread | Yes |

@@ -158,7 +158,7 @@ actual object FFmpegUtils {
         val outputPath =
             "${scratchDirPath}/compressed_${inputFile.name}"
         val sourceDurationMs = getDurationMs(inputPath)
-        val probe = probeVideoTrackViaFfprobe(inputPath)
+        val (probedWidthPx, probedHeightPx) = probeDimensions(inputPath)
         // ffprobe reports raw container dims; rotation rides on the side-data
         // displaymatrix. Planner needs both so portrait phone captures don't
         // get a landscape scale filter and end up squished.
@@ -177,8 +177,8 @@ actual object FFmpegUtils {
             keepMetadata = keepMetadata,
             trimStartMs = effectiveTrimStart,
             trimEndMs = effectiveTrimEnd,
-            probedWidthPx = probe.widthPx,
-            probedHeightPx = probe.heightPx,
+            probedWidthPx = probedWidthPx,
+            probedHeightPx = probedHeightPx,
             rotationDegrees = rotation,
             sourceVideoBitrateBps = sourceVideoBitrateBps,
         )
@@ -208,51 +208,18 @@ actual object FFmpegUtils {
         }
     }
 
-    /**
-     * Probes (codec, width, height) of the first video track via `ffprobe`.
-     * Returns null codec / zero dims on any probe failure — caller falls back
-     * to "no -vf scale" and the already-optimal predicate fails through to a
-     * real transcode.
-     */
-    private data class FfprobeResult(
-        val codec: String?,
-        val widthPx: Int,
-        val heightPx: Int,
-        val bitDepth: Int? = null,
-        val isHdr: Boolean? = null,
-    )
-
-    actual suspend fun probeVideo(inputPath: String): VideoTrackInfo? = withContext(Dispatchers.IO) {
-        if (!FFmpegBinaryManager.isAvailable()) return@withContext null
-        if (!File(inputPath).exists()) return@withContext null
-        val p = probeVideoTrackViaFfprobe(inputPath)
-        if (p.codec == null && p.widthPx == 0 && p.heightPx == 0) return@withContext null
-        VideoTrackInfo(p.codec, p.widthPx, p.heightPx, p.bitDepth, p.isHdr)
-    }
-
-    private suspend fun probeVideoTrackViaFfprobe(inputPath: String): FfprobeResult {
+    /** The first video stream's coded width and height; 0 for what ffprobe doesn't give. */
+    private suspend fun probeDimensions(inputPath: String): Pair<Int, Int> {
         val probeCommand = listOf(
             FFmpegBinaryManager.ffprobePath(),
             "-v", "quiet",
             "-select_streams", "v:0",
-            // Field order here == column order in the csv output below.
-            "-show_entries", "stream=codec_name,width,height,pix_fmt,color_transfer,color_primaries",
+            "-show_entries", "stream=width,height",
             "-of", "csv=p=0",
             inputPath,
         )
-        val output = runProcessWithOutput(probeCommand).trim()
-        val parts = output.split(",")
-        if (parts.size < 3) return FfprobeResult(null, 0, 0)
-        val pixFmt = parts.getOrNull(3)?.trim()?.lowercase().orEmpty()
-        val colorTransfer = parts.getOrNull(4)?.trim()?.lowercase().orEmpty()
-        val colorPrimaries = parts.getOrNull(5)?.trim()?.lowercase().orEmpty()
-        return FfprobeResult(
-            codec = parts[0].lowercase().ifBlank { null },
-            widthPx = parts[1].toIntOrNull() ?: 0,
-            heightPx = parts[2].toIntOrNull() ?: 0,
-            bitDepth = bitDepthFromPixFmt(pixFmt),
-            isHdr = isHdrFromColorTags(colorTransfer, colorPrimaries),
-        )
+        val parts = runProcessWithOutput(probeCommand).trim().split(",")
+        return (parts[0].toIntOrNull() ?: 0) to (parts.getOrNull(1)?.toIntOrNull() ?: 0)
     }
 
     private fun formatSeconds(ms: Long): String {

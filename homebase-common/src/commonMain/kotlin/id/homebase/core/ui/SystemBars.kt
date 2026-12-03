@@ -28,6 +28,7 @@ class SystemBarsRegistry {
 
 val SystemBars = SystemBarsRegistry()
 
+/** This platform's part of [HideSystemBars]: hides its bars while [hidden] and restores them after, per the rules listed there. */
 @Composable
 internal expect fun PlatformHideSystemBars(hidden: Boolean)
 

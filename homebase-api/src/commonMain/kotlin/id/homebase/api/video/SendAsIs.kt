@@ -8,7 +8,7 @@ import id.homebase.api.video.hls.Mp4Movie
  */
 internal fun meetsWithoutTranscode(movie: Mp4Movie, videoBitrateBps: Int?, quality: VideoQuality): Boolean {
     if (movie.trimmedByEdits || movie.video.nalLengthSize != 4) return false
-    val sps = movie.sps ?: return false
+    val sps = movie.video.firstSps ?: return false
     if (sps.bitDepthLuma != 8 || sps.bitDepthChroma != 8 || sps.chromaFormat != 1) return false
     if (movie.mayBeHdr) return false
     val audio = movie.audio

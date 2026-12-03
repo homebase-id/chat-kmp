@@ -30,6 +30,10 @@ import platform.CoreGraphics.CGRectApplyAffineTransform
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
 import platform.Foundation.CFBridgingRelease
+import platform.Foundation.CFBridgingRetain
+import kotlinx.cinterop.reinterpret
+import platform.AVFoundation.formatDescriptions
+import platform.CoreMedia.CMFormatDescriptionRef
 import platform.CoreFoundation.CFRelease
 import platform.CoreFoundation.CFRetain
 import platform.CoreMedia.CMFormatDescriptionGetExtension
@@ -54,6 +58,10 @@ internal fun List<LongRange>.snapToShown(ms: Long): Long =
     map { ms.coerceIn(it) }.minBy { abs(it - ms) }
 
 private fun CMTime.ms() = value * 1000 / timescale
+
+/** The track's first format description, retained: release it with CFRelease. */
+@OptIn(ExperimentalForeignApi::class)
+internal fun AVAssetTrack.retainedFormat(): CMFormatDescriptionRef? = formatDescriptions.firstOrNull()?.let { CFBridgingRetain(it) }?.reinterpret()
 
 /** Horizontal stretch from stored to shown pixels: the `pasp` pixel aspect ratio, which naturalSize leaves out. */
 @OptIn(ExperimentalForeignApi::class)
