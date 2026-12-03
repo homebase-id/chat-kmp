@@ -27,6 +27,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -2390,9 +2391,7 @@ fun AppNavHost(
 
                             tab<Route.Filesync>(tabRoot) {
                                 if (isAuthenticated) {
-                                    val filesyncShare = koinInject<FilesyncShareFlowState>()
-                                    // A share left at setup mustn't open the picker once setup is done another day.
-                                    FilesyncSetupGate(onDismiss = { filesyncShare.clear(); navController.popBackStack() }) { filesyncViewModel ->
+                                    FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel ->
                                         LaunchedEffect(filesyncToDo) {
                                             filesyncToDo?.let(filesyncViewModel::onAction)
                                             filesyncToDo = null
@@ -2803,6 +2802,10 @@ private fun entryShowsViewOnceViewer(entry: NavBackStackEntry): Boolean {
 private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (FilesyncViewModel) -> Unit) {
     val filesyncViewModel: FilesyncViewModel = koinViewModel()
     val filesyncUiState by filesyncViewModel.uiState.collectAsStateWithLifecycle()
+    val filesyncShare = koinInject<FilesyncShareFlowState>()
+    val installed by rememberUpdatedState(filesyncUiState.installed)
+    // A share left at setup mustn't open the picker once setup is done another day.
+    DisposableEffect(Unit) { onDispose { if (installed != true) filesyncShare.clear() } }
     Crossfade(
         targetState = filesyncUiState.installed,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),

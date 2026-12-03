@@ -174,9 +174,10 @@ class FilesyncViewModel(
 
         viewModelScope.launch {
             // A folder made from the picker, or a file landing in the one shown: relisted in place, so a confirm isn't lost.
-            uploadQueue.changedFolders.collect { changed ->
-                _uiState.value.movePicker?.takeIf { it.path.last().nodeId == changed }?.let { showMoveFolder(it, relist = true) }
-            }
+            uploadQueue.changedFolders
+                .filter { it == _uiState.value.movePicker?.path?.last()?.nodeId }
+                .debounce(FOLDER_REFRESH_DEBOUNCE)
+                .collect { _uiState.value.movePicker?.let { showMoveFolder(it, relist = true) } }
         }
 
         viewModelScope.launch {
@@ -438,7 +439,7 @@ class FilesyncViewModel(
             val shown = try {
                 val listed = repository.listFolder(picker.path.last().nodeId)
                 val folders = listed.nodes.values.filter { it.takesMoves(listed.handles[it.nodeId]?.writable == true) }
-                picker.copy(folders = folders.sortedBy { it.nameKey }, loading = false)
+                picker.copy(folders = folders.sortedBy { it.nameKey }, loading = false, loadFailed = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
