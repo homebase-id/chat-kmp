@@ -216,7 +216,7 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
         }
     }
 
-    /** The [PHAsset] for a Photos-library path (`ph://<id>` or a raw `<uuid>/L0/nnn` identifier), else null. */
+    /** The [PHAsset] [path] names ([photoLibraryAssetId]), else null. */
     @OptIn(ExperimentalForeignApi::class)
     private fun phAssetOrNull(path: String): PHAsset? {
         val assetId = photoLibraryAssetId(path) ?: return null

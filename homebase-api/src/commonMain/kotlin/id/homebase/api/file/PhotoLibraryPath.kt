@@ -10,4 +10,4 @@ fun photoLibraryAssetId(path: String): String? = when {
     else -> null
 }
 
-fun isPhotoLibraryPath(path: String): Boolean = photoLibraryAssetId(path) != null
+internal fun isPhotoLibraryPath(path: String): Boolean = photoLibraryAssetId(path) != null
