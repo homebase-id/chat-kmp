@@ -348,16 +348,7 @@ class PhotoBackupRun(
 
         // Limited access can grow without the change counters saying so, and a new album scope brings in old assets.
         val fullScan = request.forceFullScan || probe.libraryAccess() == LibraryAccess.Limited
-        timed(BackupStage.Scan) {
-            // Read once, before listing: a press during the listing stays for the next run.
-            val pendingRequest = ledger.deletionCheckRequest()
-            val findDeletions = interactive && (pendingRequest != null || ledger.deletionCheckDue())
-            val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, findDeletions || fullScan)
-            ledger.apply(changes, current.onlyNewFromMs)
-            ledger.saveDeviceCheckpoint(changes.newCheckpoint, current.albumIds)
-            // A full scan lists every id anyway, so it counts as the day's check.
-            if (changes.currentIds != null) ledger.markDeletionsChecked(answered = pendingRequest)
-        }
+        timed(BackupStage.Scan) { scan(current, fullScan, interactive) }
         if (interactive) ledger.requeueFailed()
         if (request.mayDownloadFromCloud) ledger.clearNotOnDeviceDeferrals()
         ledger.requeueMissingKey()
@@ -404,6 +395,9 @@ class PhotoBackupRun(
         uploader.kick()
         val settled = timed(BackupStage.Settle) { awaitUploadsSettled(request) }
 
+        // Android below 14 keeps a running Back up now worker and drops the one a press during it enqueues.
+        if (interactive && ledger.deletionCheckRequest() != null) timed(BackupStage.Scan) { scan(current, fullScan, interactive) }
+
         val counts = ledger.counts()
         if (finished && settled && counts.pending == 0L && counts.inOutbox + counts.uploading == 0L) {
             ledger.markSucceeded()
@@ -425,6 +419,17 @@ class PhotoBackupRun(
             scheduler.continueSoon(settings())
         }
         outcome
+    }
+
+    private suspend fun scan(current: BackupSettings, fullScan: Boolean, interactive: Boolean) {
+        // Read once, before listing: a press during the listing stays for the next run.
+        val pendingRequest = ledger.deletionCheckRequest()
+        val findDeletions = interactive && (pendingRequest != null || ledger.deletionCheckDue())
+        val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, findDeletions || fullScan)
+        ledger.apply(changes, current.onlyNewFromMs)
+        ledger.saveDeviceCheckpoint(changes.newCheckpoint, current.albumIds)
+        // A full scan lists every id anyway, so it counts as the day's check.
+        if (changes.currentIds != null) ledger.markDeletionsChecked(answered = pendingRequest)
     }
 
     private suspend fun notReady(hashing: Job, reason: BackupPauseReason): BackupRunOutcome {

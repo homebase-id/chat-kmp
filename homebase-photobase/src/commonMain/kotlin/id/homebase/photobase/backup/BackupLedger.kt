@@ -129,15 +129,12 @@ class BackupLedger(
         return elapsed < 0 || elapsed >= DELETION_CHECK_INTERVAL.inWholeMilliseconds
     }
 
-    /** The pending request's token, or null. */
     suspend fun deletionCheckRequest(): String? = store.checkpoints()[DELETION_CHECK_REQUESTED_KEY]?.takeIf { it != NO_REQUEST }
 
     /** Clears only the request [answered] read before listing: one pressed during the listing stays. */
     suspend fun markDeletionsChecked(answered: String?) {
-        val stillPending = answered != null && store.checkpoints()[DELETION_CHECK_REQUESTED_KEY] == answered
-        store.saveCheckpoints(
-            mapOf(LAST_DELETION_CHECK_KEY to nowMs().toString()) + if (stillPending) mapOf(DELETION_CHECK_REQUESTED_KEY to NO_REQUEST) else emptyMap(),
-        )
+        store.saveCheckpoints(mapOf(LAST_DELETION_CHECK_KEY to nowMs().toString()))
+        if (answered != null) store.replaceCheckpointIfEqual(DELETION_CHECK_REQUESTED_KEY, answered, NO_REQUEST)
     }
 
     /** The next interactive run lists every id, whenever the last check was. */

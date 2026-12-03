@@ -354,18 +354,20 @@ class PhotoBackupRunTest {
     }
 
     @Test
-    fun checkForMissingBackupsPressedDuringAListingStaysForTheNextRun() = runTest {
+    fun aPressBeforeTheRunAndAnotherDuringItsListingAreBothAnsweredBeforeItEnds() = runTest {
         val (run, _) = newRun(uploader())
         run.run(request(trigger = BackupTrigger.Foreground))
 
-        now += 24.hours.inWholeMilliseconds
-        source.duringChanges = { run.recheckDrive() }
-        run.run(request(trigger = BackupTrigger.Foreground))
-        source.duringChanges = {}
+        run.recheckDrive()
+        source.duringChanges = {
+            source.duringChanges = {}
+            run.recheckDrive()
+        }
+        run.run(request(trigger = BackupTrigger.UserRequested))
         run.run(request(trigger = BackupTrigger.Foreground))
         advanceUntilIdle()
 
-        assertEquals(listOf(true, true, true), source.listingsAsked)
+        assertEquals(listOf(true, true, true, false), source.listingsAsked)
     }
 
     @Test
