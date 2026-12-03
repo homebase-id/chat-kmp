@@ -123,14 +123,16 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
             if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
             return scheduled == JobScheduler.RESULT_SUCCESS
         }
-        val request = OneTimeWorkRequestBuilder<PhotoBackupWorker>()
-            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .setConstraints(constraints(settings))
-            .setInputData(triggerData(BackupTrigger.UserRequested))
-            .build()
-        workManager.enqueueUniqueWork(USER_REQUESTED_WORK, ExistingWorkPolicy.KEEP, request)
+        workManager.enqueueUniqueWork(USER_REQUESTED_WORK, ExistingWorkPolicy.KEEP, userRequestedWork(settings))
         return true
     }
+
+    // Expedited work takes only network and storage rules; the user's run ignores charging and battery anyway.
+    internal fun userRequestedWork(settings: BackupSettings) = OneTimeWorkRequestBuilder<PhotoBackupWorker>()
+        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
+        .setInputData(triggerData(BackupTrigger.UserRequested))
+        .build()
 
     override fun batteryGuidance(): BatteryGuidance? {
         val power = context.getSystemService(PowerManager::class.java)

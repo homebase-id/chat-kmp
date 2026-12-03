@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -106,6 +107,15 @@ class AndroidBackupTriggersTest {
 
         val periodic = WorkManager.getInstance(context).getWorkInfosForUniqueWork("photobase-periodic").get()
         assertTrue(periodic.any { !it.state.isFinished })
+    }
+
+    @Test
+    fun backUpNowBelowAndroid14BuildsExpeditedWorkUnderTheNetworkRule() {
+        val work = triggers.userRequestedWork(settings.copy(wifiOnly = true, chargingOnly = true))
+
+        assertTrue(work.workSpec.expedited)
+        assertEquals(NetworkType.UNMETERED, work.workSpec.constraints.requiredNetworkType)
+        assertFalse(work.workSpec.constraints.requiresCharging())
     }
 
     @Test
