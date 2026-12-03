@@ -58,7 +58,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
-/** Restores against a drive held in memory, for the loops two writers' moves leave (filesync's restore.rs, loop_exit). */
+/** Restores, and empties the trash, against a drive held in memory; for the loops two writers' moves leave (filesync's restore.rs, loop_exit). */
 class FilesyncRestoreTest {
 
     private class Row(val nodeId: Uuid, var parent: Uuid, val folder: Boolean, var name: String, var archival: Int, var updated: Long) {
@@ -76,6 +76,7 @@ class FilesyncRestoreTest {
     private lateinit var editor: FilesyncEditor
     private lateinit var repository: FilesyncRepository
     private val deleteBatches = mutableListOf<Int>()
+    private val refuseDelete = mutableSetOf<Uuid>()
 
     @BeforeTest
     fun setup() = runBlocking {
@@ -127,6 +128,7 @@ class FilesyncRestoreTest {
                 val batch = OdinSystemSerializer.deserialize<FileVersionTagBatch>(CryptoHelper.decryptContentAsString(body.decodeToString(), secret))
                 deleteBatches += batch.files.size
                 val results = batch.files.map { file ->
+                    if (file.fileId in refuseDelete) return@map PerFileResult(file.fileId, OdinClientErrorCode.VersionTagMismatch)
                     val row = rows.values.single { it.fileId == file.fileId }
                     rows.remove(row.nodeId)
                     PerFileResult(file.fileId)
@@ -216,9 +218,24 @@ class FilesyncRestoreTest {
         val result = editor.deleteForGood(trash.itemOf.values.toSet(), trash.all.handles) { seen += it }
 
         assertEquals(listOf(100, 100, 50), deleteBatches)
-        assertEquals(listOf(0, 100, 200, 250).map { FilesyncProgress(it, 250) }, seen)
+        assertEquals(listOf(0, 100, 200, 250).map { FilesyncProgress(it, 250) }, seen.distinct())
         assertEquals(250, result.done)
         assertTrue(rows.isEmpty())
+    }
+
+    @Test
+    fun aFolderKeptForAFileThatStaysLeavesTheCountAndTheProgressEndsAtItsTotal() = runTest {
+        val folder = add("kept", FilesyncProtocol.RootNodeId, removedAt = 100)
+        val changed = add("changed.txt", folder.nodeId, folder = false, removedAt = 100)
+        add("gone.txt", folder.nodeId, folder = false, removedAt = 100)
+        refuseDelete += changed.fileId
+        val trash = FilesyncTrash(repository.listDeleted())
+        val seen = mutableListOf<FilesyncProgress>()
+
+        editor.deleteForGood(trash.itemOf.values.toSet(), trash.all.handles) { seen += it }
+
+        assertEquals(FilesyncProgress(2, 2), seen.last(), "the folder stays with its changed file, so it isn't counted")
+        assertTrue(folder.nodeId in rows && changed.nodeId in rows)
     }
 
     @Test

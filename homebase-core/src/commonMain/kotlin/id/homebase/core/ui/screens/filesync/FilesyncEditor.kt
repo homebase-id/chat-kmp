@@ -29,15 +29,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import kotlin.time.measureTimedValue
 import kotlin.uuid.Uuid
 
 private const val TAG = "FilesyncEditor"
+// The server works file by file whatever the batch, so a smaller one costs little and shows progress.
 private const val DELETE_BATCH = 100
 
 // What another device's newer word looks like in a per-file answer: the node is left as it is.
@@ -276,14 +279,11 @@ class FilesyncEditor(
     internal suspend fun deleteForGood(
         items: Set<Uuid>,
         seen: Map<Uuid, FilesyncHandle>,
-        progress: (FilesyncProgress) -> Unit = {},
+        progress: (FilesyncProgress) -> Unit,
     ): FilesyncWriteResult = writeLock.withLock {
-        val started = TimeSource.Monotonic.markNow()
-        val trash = FilesyncTrash(repository.listDeleted())
-        Logger.i(tag = TAG) { "delete for good: listed the trash in ${started.elapsedNow().inWholeMilliseconds} ms" }
-        deleteListed(trash, items, trash.deletes(items), seen, progress = progress).also {
-            Logger.i(tag = TAG) { "delete for good: ${it.done} deleted, ${it.skipped} kept, ${started.elapsedNow().inWholeMilliseconds} ms in all" }
-        }
+        val (trash, listing) = measureTimedValue { FilesyncTrash(repository.listDeleted()) }
+        Logger.i(tag = TAG) { "delete for good: listed the trash in ${listing.inWholeMilliseconds} ms" }
+        deleteListed(trash, items, trash.deletes(items), seen, progress = progress)
     }
 
     private var purged = false
@@ -349,8 +349,10 @@ class FilesyncEditor(
             handle.writable && (seen == null || seen[id]?.let { it.versionTag == handle.versionTag } == true)
         }
         val doomed = now.doomed(unchanged)
+        var total = 0
+        fun drop(id: Uuid) = doomed.remove(id)?.also { if (now.all.handles.getValue(id).fileVersionTag != null) total-- }
         // Whatever stays, live or not, keeps the folders it is in.
-        fun keep(node: FilesyncNode) = now.ancestorsOf(node).forEach { doomed.remove(it.nodeId) }
+        fun keep(node: FilesyncNode) = now.ancestorsOf(node).forEach { drop(it.nodeId) }
         val changed = items.count { it !in doomed }
         var deleted = 0
         var kept = 0
@@ -362,37 +364,41 @@ class FilesyncEditor(
         }
         // Rows going in this delete don't hold their folders, else a cycle of removed folders, all in one pass, never goes.
         val going = doomed.keys.mapNotNull { now.all.handles.getValue(it).fileVersionTag }.toSet()
-        var total = going.size
+        total = going.size
         var answered = 0
+        var calls = 0
+        var serverTime = Duration.ZERO
+        var holdingTime = Duration.ZERO
         progress(FilesyncProgress(answered, total))
         try {
             for (pass in now.deleteOrder(doomed.values)) {
                 val folders = pass.filter { it.isFolder && it.nodeId in doomed }.map { it.nodeId }
                 if (folders.isNotEmpty()) {
-                    val asked = TimeSource.Monotonic.markNow()
-                    repository.holding(folders, except = going).forEach { id ->
-                        doomed.remove(id)?.let { node ->
-                            if (now.all.handles.getValue(id).fileVersionTag != null) total--
-                            stays(node)
-                        }
-                    }
-                    Logger.i(tag = TAG) { "delete: checked ${folders.size} folders for what they hold in ${asked.elapsedNow().inWholeMilliseconds} ms" }
+                    val (holding, took) = measureTimedValue { repository.holding(folders, except = going) }
+                    holdingTime += took
+                    holding.forEach { id -> drop(id)?.let(::stays) }
                 }
                 val handles = pass.filter { it.nodeId in doomed }.associateWith { now.all.handles.getValue(it.nodeId) }
                 val versioned = handles.values.mapNotNull { it.fileVersionTag }
                 sent = sent || versioned.isNotEmpty()
-                val gone = delete(versioned, hard, refused) { n ->
+                val gone = delete(versioned, hard, refused) { n, took ->
                     answered += n
+                    calls++
+                    serverTime += took
                     progress(FilesyncProgress(answered, total))
                 }
                 for ((node, handle) in handles) {
                     if (handle.fileId in gone) deleted++ else stays(node)
                 }
+                progress(FilesyncProgress(answered, total))
             }
             check(refused.isEmpty()) { "delete refused: $refused" }
         } finally {
             // A failed request may still have deleted some of its files.
             if (sent) _changed.tryEmit(Unit)
+            Logger.i(tag = TAG) {
+                "delete (hard=$hard): $deleted deleted, $kept kept; $calls calls took ${serverTime.inWholeMilliseconds} ms, folder checks ${holdingTime.inWholeMilliseconds} ms"
+            }
         }
         return FilesyncWriteResult(deleted, changed + kept)
     }
@@ -402,18 +408,18 @@ class FilesyncEditor(
         files: List<FileVersionTag>,
         hard: Boolean,
         refused: MutableSet<OdinClientErrorCode>,
-        answered: (Int) -> Unit = {},
+        answered: (Int, Duration) -> Unit = { _, _ -> },
     ): Set<Uuid> =
-        // The server works file by file whatever the batch, so a smaller one costs little and shows progress.
         files.chunked(DELETE_BATCH).flatMapTo(mutableSetOf()) { chunk ->
-            val asked = TimeSource.Monotonic.markNow()
-            val answers = if (hard) {
-                driveFileProvider.hardDeleteFiles(FilesyncProtocol.DriveAlias, chunk)
-            } else {
-                driveFileProvider.softDeleteFiles(FilesyncProtocol.DriveAlias, chunk)
+            val (answers, took) = measureTimedValue {
+                if (hard) {
+                    driveFileProvider.hardDeleteFiles(FilesyncProtocol.DriveAlias, chunk)
+                } else {
+                    driveFileProvider.softDeleteFiles(FilesyncProtocol.DriveAlias, chunk)
+                }
             }
-            Logger.i(tag = TAG) { "delete: ${chunk.size} files (hard=$hard) answered in ${asked.elapsedNow().inWholeMilliseconds} ms" }
-            answered(chunk.size)
+            Logger.d(tag = TAG) { "delete: ${chunk.size} files (hard=$hard) answered in ${took.inWholeMilliseconds} ms" }
+            answered(chunk.size, took)
             val byCode = answers.results.groupBy({ it.errorCode }, { it.fileId })
             refused += byCode.keys.filterNotNull() - setOf(OdinClientErrorCode.VersionTagMismatch, OdinClientErrorCode.FileNotFound)
             byCode[null].orEmpty() + repository.notThere(byCode[OdinClientErrorCode.FileNotFound].orEmpty()).keys

@@ -25,7 +25,6 @@ data class FilesyncTrashUiState(
     val folderNames: Map<Uuid, String> = emptyMap(),
     val selection: FilesyncSelection = FilesyncSelection(),
     val busy: Boolean = false,
-    /** While Delete forever or Empty trash runs: how far it has got. */
     val deleting: FilesyncProgress? = null,
 )
 

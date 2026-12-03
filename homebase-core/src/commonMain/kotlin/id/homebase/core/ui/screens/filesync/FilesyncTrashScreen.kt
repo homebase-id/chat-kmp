@@ -150,12 +150,10 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
         Column(modifier = Modifier.fillMaxSize()) {
             val deleting = uiState.deleting
             if (deleting != null && deleting.total > 0) {
-                LinearProgressIndicator(progress = { deleting.answered / deleting.total.toFloat() }, modifier = Modifier.fillMaxWidth())
-                Text(
-                    stringResource(MR.string.filesync_deleting_progress, deleting.answered, deleting.total),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                FilesyncProgressBar(
+                    label = stringResource(MR.string.filesync_deleting_progress, deleting.answered, deleting.total),
+                    fraction = deleting.answered / deleting.total.toFloat(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             } else if (uiState.busy) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
