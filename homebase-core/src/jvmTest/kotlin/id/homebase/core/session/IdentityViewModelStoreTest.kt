@@ -2,6 +2,8 @@ package id.homebase.core.session
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -16,9 +18,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import org.koin.core.Koin
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.core.module.dsl.viewModel
+import org.koin.core.scope.Scope
 import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -46,11 +50,14 @@ class IdentityViewModelStoreTest {
     private val window = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
     private val shown = mutableStateOf(true)
     private var probe: IdentityProbe? = null
+    // Stands in for a collector that has moved on to another session before the store's has.
+    private val laggingCollector = mutableStateOf<Scope?>(null)
+    private lateinit var koin: Koin
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(main)
-        val koin = startKoin { modules(module { viewModel { IdentityProbe(get()).also { built++ } } }) }.koin
+        koin = startKoin { modules(module { viewModel { IdentityProbe(get()).also { built++ } } }) }.koin
         session = IdentitySessionScope(koin)
         koin.loadModules(listOf(module { single { session } }))
     }
@@ -65,7 +72,10 @@ class IdentityViewModelStoreTest {
     @Composable
     private fun ProbeHost() {
         CompositionLocalProvider(LocalViewModelStoreOwner provides window) {
-            if (shown.value) probe = rememberIdentityViewModelStoreOwner().identityViewModel<IdentityProbe>()
+            if (shown.value) {
+                val scope by session.currentScope.collectAsState()
+                probe = rememberIdentityViewModelStoreOwner(laggingCollector.value ?: scope).identityViewModel<IdentityProbe>()
+            }
         }
     }
 
@@ -113,6 +123,15 @@ class IdentityViewModelStoreTest {
         settle()
         assertTrue(frodo.cleared)
         assertEquals("sam.dotyou.cloud", assertNotNull(probe).identityAtInit)
+    }
+
+    @Test
+    fun `a store made for one session is never handed out for another`() = runComposeUiTest {
+        signedInProbe()
+
+        laggingCollector.value = koin.createScope("identity:sam.dotyou.cloud#9", IdentitySessionQualifier)
+        waitForIdle()
+        assertNull(probe)
     }
 
     @Test

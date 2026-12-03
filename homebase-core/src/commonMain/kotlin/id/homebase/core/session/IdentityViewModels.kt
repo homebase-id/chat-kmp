@@ -12,40 +12,43 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.scope.Scope
 
 /**
  * Held in the window's store, so it goes with the window; clears at sign-out and on an identity switch.
  * The session closes off the main thread, so the clear is collected on viewModelScope's main dispatcher.
  */
 internal class IdentityViewModelStores(session: IdentitySessionScope) : ViewModel() {
-    private var store: ViewModelStore? = null
-
     // Snapshot state, not a flow: composition must stop seeing a store in the same step that clears it.
-    var owner by mutableStateOf<ViewModelStoreOwner?>(null)
+    var owner by mutableStateOf<IdentityViewModelStoreOwner?>(null)
         private set
 
     init {
         viewModelScope.launch {
             session.currentScope.collect { scope ->
-                store?.clear()
-                store = scope?.let { ViewModelStore() }
-                owner = store?.let { IdentityViewModelStoreOwner(it) }
+                val old = owner
+                owner = scope?.let { IdentityViewModelStoreOwner(it, ViewModelStore()) }
+                old?.viewModelStore?.clear()
             }
         }
     }
 
     override fun onCleared() {
-        store?.clear()
+        owner?.viewModelStore?.clear()
     }
 }
 
-private class IdentityViewModelStoreOwner(override val viewModelStore: ViewModelStore) : ViewModelStoreOwner
+internal class IdentityViewModelStoreOwner(val scope: Scope, override val viewModelStore: ViewModelStore) : ViewModelStoreOwner
 
-/** The signed-in identity's store in this window, or null while signed out. */
+/**
+ * [session]'s store in this window, or null while signed out. Its collectors and this one's can be a frame
+ * apart, so a store made for another session is never returned.
+ */
 @Composable
-fun rememberIdentityViewModelStoreOwner(): ViewModelStoreOwner? {
-    val session = koinInject<IdentitySessionScope>()
-    return viewModel { IdentityViewModelStores(session) }.owner
+fun rememberIdentityViewModelStoreOwner(session: Scope?): ViewModelStoreOwner? {
+    val sessions = koinInject<IdentitySessionScope>()
+    val owner = viewModel { IdentityViewModelStores(sessions) }.owner
+    return owner?.takeIf { session != null && it.scope === session && !session.closed }
 }
 
 @Composable

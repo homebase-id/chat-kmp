@@ -418,7 +418,7 @@ fun AppNavHost(
     val momentsFeedService = koinInject<MomentsFeedService>()
     val momentsUnseenCount by momentsFeedService.unseenCount.collectAsStateWithLifecycle()
     // Shared by the bar and the tabs, so held above the routes: one set per signed-in identity, none signed out.
-    val identityViewModels = rememberIdentityViewModelStoreOwner()?.takeIf { isAuthenticated }
+    val identityViewModels = rememberIdentityViewModelStoreOwner(identityScope.takeIf { isAuthenticated })
     val momentsViewModel = identityViewModels.identityViewModel<MomentsViewModel>()
     val vaultPreferences = koinInject<VaultPreferences>()
     val vaultIconVisible by vaultPreferences.iconVisible.collectAsStateWithLifecycle()
