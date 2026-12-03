@@ -1,5 +1,6 @@
 package id.homebase.feed.share
 
+import id.homebase.core.share.ShareDestination
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -13,10 +14,12 @@ import kotlin.uuid.Uuid
  *   `Route.MomentCompose`, reusing the same media-upload pipeline downstream.
  * - [NewWebDrop] seeds the WebDrop share draft and hands off to `Route.WebDrop`,
  *   where the compose sheet opens with the shared files already picked.
+ * - [App] stages the content for [id.homebase.core.share.ShareRouter] and opens that app.
  */
 @OptIn(ExperimentalUuidApi::class)
 sealed interface ShareTarget {
     data class Conversations(val ids: Set<Uuid>) : ShareTarget
     data object NewMoment : ShareTarget
     data object NewWebDrop : ShareTarget
+    data class App(val destination: ShareDestination) : ShareTarget
 }

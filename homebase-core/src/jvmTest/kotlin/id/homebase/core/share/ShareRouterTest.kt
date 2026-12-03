@@ -126,4 +126,16 @@ class ShareRouterTest {
             assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
         }
     }
+
+    @Test
+    fun androidShareToLinkNamesTheAppTheShareWasStagedFor() {
+        ShareDestination.entries.forEach {
+            assertEquals(
+                IncomingLink.ShareTo(it),
+                IncomingLinks.parse("homebase-fchat://share-to/${it.name.lowercase()}"),
+            )
+        }
+        assertNull(IncomingLinks.parse("homebase-fchat://share-to/nowhere"))
+        assertNull(IncomingLinks.parse("homebase-fchat://share-to"))
+    }
 }

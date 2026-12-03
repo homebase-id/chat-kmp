@@ -216,4 +216,8 @@
         <item quantity="one">%1$d photo or video keeps failing to back up</item>
         <item quantity="other">%1$d photos or videos keep failing to back up</item>
     </plurals>
+    <plurals name="share_picker_files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
 </resources>

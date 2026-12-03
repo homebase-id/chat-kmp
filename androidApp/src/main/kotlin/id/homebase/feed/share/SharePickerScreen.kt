@@ -38,8 +38,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -90,10 +88,8 @@ import id.homebase.resources.groups
 import id.homebase.resources.number_of_members
 import id.homebase.resources.recents
 import id.homebase.resources.sending_to_conversations
-import id.homebase.resources.share_picker_new_moment
-import id.homebase.resources.share_picker_new_moment_subtitle
-import id.homebase.resources.share_picker_new_webdrop
-import id.homebase.resources.share_picker_new_webdrop_subtitle
+import id.homebase.core.share.ShareDestination
+import id.homebase.core.share.ShareDestinationGroup
 import id.homebase.resources.share_picker_next
 import id.homebase.resources.share_picker_send
 import id.homebase.resources.share_to
@@ -117,6 +113,7 @@ fun SharePickerScreen(
     isSending: Boolean,
     showNewMomentOption: Boolean,
     showNewWebDropOption: Boolean,
+    appTargets: List<ShareDestination>,
     onTargetSelected: (ShareTarget) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -278,31 +275,30 @@ fun SharePickerScreen(
 
             HorizontalDivider()
 
-            // "New WebDrop" and "New Moment" destinations sit above the
-            // conversation list (each only when files are present and its
-            // feature is activated). They are actions, not selectable checkbox
-            // rows, so they dispatch immediately rather than joining the
-            // multi-select set. WebDrop first: it is the newer, outward-facing
-            // share (files leave the identity as a link).
-            AnimatedVisibility(
-                visible = showNewWebDropOption && !isSending && conversationsData.dataReady,
-                enter = optionRowEnter,
-                exit = optionRowExit,
-            ) {
-                Column {
-                    NewWebDropRow(onClick = { onTargetSelected(ShareTarget.NewWebDrop) })
-                    HorizontalDivider()
-                }
+            val destinations = buildList {
+                if (showNewMomentOption) add(ShareDestination.Moments)
+                if (showNewWebDropOption) add(ShareDestination.WebDrop)
+                addAll(appTargets)
             }
             AnimatedVisibility(
-                visible = showNewMomentOption && !isSending && conversationsData.dataReady,
+                visible = destinations.isNotEmpty() && !isSending && conversationsData.dataReady,
                 enter = optionRowEnter,
                 exit = optionRowExit,
             ) {
-                Column {
-                    NewMomentRow(onClick = { onTargetSelected(ShareTarget.NewMoment) })
-                    HorizontalDivider()
-                }
+                ShareDestinationGroup(
+                    destinations = destinations,
+                    onPick = { destination ->
+                        onTargetSelected(
+                            when (destination) {
+                                ShareDestination.Moments -> ShareTarget.NewMoment
+                                ShareDestination.WebDrop -> ShareTarget.NewWebDrop
+                                else -> ShareTarget.App(destination)
+                            }
+                        )
+                    },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
 
             val mode = when {
@@ -457,86 +453,6 @@ private fun ShareSendBar(
             FilledTonalButton(onClick = onSend) {
                 Text(buttonText)
             }
-        }
-    }
-}
-
-@Composable
-private fun NewWebDropRow(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 28.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Redeem,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(MR.string.share_picker_new_webdrop),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = stringResource(MR.string.share_picker_new_webdrop_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun NewMomentRow(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 28.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(MR.string.share_picker_new_moment),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = stringResource(MR.string.share_picker_new_moment_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

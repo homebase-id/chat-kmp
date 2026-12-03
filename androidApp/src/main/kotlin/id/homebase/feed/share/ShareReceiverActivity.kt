@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import id.homebase.api.util.safeFileName
 import id.homebase.resources.MR
 import id.homebase.resources.cd_send_to
@@ -67,6 +68,7 @@ import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.SharedContentDescriptor
+import id.homebase.core.share.ShareDestination
 import id.homebase.core.share.SharedContentType
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.ConversationStream
@@ -83,7 +85,11 @@ import id.homebase.imageeditor.ui.DrawEditorUiEvent
 import id.homebase.imageeditor.ui.DrawEditorViewModel
 import id.homebase.imageeditor.ui.DrawResultBus
 import id.homebase.imageeditor.ui.DrawScreen
+import id.homebase.core.config.LabeledDrive
+import id.homebase.core.config.feedLabeledDrive
+import id.homebase.core.config.filesyncLabeledDrive
 import id.homebase.core.config.momentsLabeledDrive
+import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.session.IdentitySessionScope
@@ -275,15 +281,26 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             }
         }
 
+        val entry = ShareEntry.of(intent.component)
+        val entryDestination = entry.destination
+        if (entryDestination != null && entryDestination != ShareDestination.Chat && sharedContact == null) {
+            Logger.d(tag = COLD_TAG) { "initShareFlow: entry=$entry skips the picker" }
+            when (entryDestination) {
+                ShareDestination.Moments -> startNewMoment(sharedContent)
+                else -> startApp(entryDestination, sharedContent)
+            }
+            return
+        }
+
         Logger.d(tag = COLD_TAG) { "initShareFlow: reached setContent (picker path)" }
         setContent {
             val prefState by userPreferences.preferenceState.collectAsStateWithLifecycle()
-            val momentsActivatedFlow = remember { optionalDriveActivation.isActivatedFlow(momentsLabeledDrive) }
-            val momentsActivated by momentsActivatedFlow
-                .collectAsStateWithLifecycle(optionalDriveActivation.isActivated(momentsLabeledDrive))
-            val webDropActivatedFlow = remember { optionalDriveActivation.isActivatedFlow(webDropLabeledDrive) }
-            val webDropActivated by webDropActivatedFlow
-                .collectAsStateWithLifecycle(optionalDriveActivation.isActivated(webDropLabeledDrive))
+            val momentsActivated by rememberActivated(momentsLabeledDrive)
+            val webDropActivated by rememberActivated(webDropLabeledDrive)
+            val filesyncActivated by rememberActivated(filesyncLabeledDrive)
+            val vaultActivated by rememberActivated(vaultLabeledDrive)
+            val feedActivated by rememberActivated(feedLabeledDrive)
+            val chatOnly = entry == ShareEntry.Chat
             val isDarkTheme = if (prefState.theme == ThemeState.System) isSystemInDarkTheme()
             else prefState.theme == ThemeState.Dark
 
@@ -326,11 +343,18 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             isSending = isSending,
                             // Moments need media — only offer "New Moment" when the
                             // share carries files and the feature is activated.
-                            showNewMomentOption = sharedContent.hasFiles &&
+                            showNewMomentOption = !chatOnly && sharedContent.hasFiles &&
                                 momentsActivated,
                             // Same rule for WebDrop: a drop IS its files.
-                            showNewWebDropOption = sharedContent.hasFiles &&
+                            showNewWebDropOption = !chatOnly && sharedContent.hasFiles &&
                                 webDropActivated,
+                            appTargets = buildList {
+                                if (!chatOnly && sharedContact == null) {
+                                    if (sharedContent.hasFiles && filesyncActivated) add(ShareDestination.Filesync)
+                                    if (sharedContent.hasFiles && vaultActivated) add(ShareDestination.Vault)
+                                    if (feedActivated) add(ShareDestination.Feed)
+                                }
+                            },
                             onTargetSelected = { target ->
                                 when (target) {
                                     is ShareTarget.Conversations ->
@@ -339,6 +363,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                                         startNewMoment(sharedContent)
                                     ShareTarget.NewWebDrop ->
                                         startNewWebDrop(sharedContent)
+                                    is ShareTarget.App ->
+                                        startApp(target.destination, sharedContent)
                                 }
                             },
                             onCancel = { finish() },
@@ -621,6 +647,46 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         finish()
     }
 
+    /**
+     * Terminal dispatch for [ShareTarget.App]. Stages the content where [ShareRouter] reads it,
+     * then re-opens [MainActivity] on `homebase-fchat://share-to/<app>`, which routes through it.
+     */
+    private fun startApp(destination: ShareDestination, content: SharedContent) {
+        if (isSending) return
+        isSending = true
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    shareContentProcessor.sweepOrphanedShares()
+                    shareContentProcessor.writeContent(stageForApp(destination, content))
+                }
+                startActivity(openShareToIntent(destination))
+                finish()
+            } catch (e: Exception) {
+                Logger.e(tag = "ShareReceiver") { "Failed to hand off share to $destination: ${e.message}" }
+                isSending = false
+                Toast.makeText(
+                    this@ShareReceiverActivity,
+                    getString(R.string.share_send_failed, e.message ?: ""),
+                    Toast.LENGTH_LONG,
+                ).show()
+                // An alias share has no picker behind it to retry from.
+                if (ShareEntry.of(intent.component) != ShareEntry.Homebase) finish()
+            }
+        }
+    }
+
+    private suspend fun stageForApp(destination: ShareDestination, content: SharedContent): SharedContentDescriptor {
+        val mimes = content.files.map { it.mimeType }
+        return SharedContentDescriptor(
+            contentType = if (mimes.isEmpty()) SharedContentType.TEXT else contentTypeOf(mimes),
+            text = content.text,
+            fileNames = stageFiles(content.files.map { it.displayName to it.path }),
+            mimeTypes = mimes,
+            destination = destination,
+        )
+    }
+
     private fun handOffText(conversationIds: Set<Uuid>, content: SharedContent) {
         if (isSending) return
         isSending = true
@@ -793,6 +859,25 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
 
+    internal fun openShareToIntent(destination: ShareDestination): Intent =
+        Intent(this, MainActivity::class.java).apply {
+            data = "homebase-fchat://share-to/${destination.name.lowercase()}".toUri()
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+
+    @Composable
+    private fun rememberActivated(drive: LabeledDrive): State<Boolean> {
+        val flow = remember(drive) { optionalDriveActivation.isActivatedFlow(drive) }
+        return flow.collectAsStateWithLifecycle(optionalDriveActivation.isActivated(drive))
+    }
+
+    private fun contentTypeOf(mimes: List<String>): SharedContentType = when {
+        mimes.all { it.startsWith("image/") } -> SharedContentType.IMAGE
+        mimes.all { it.startsWith("video/") } -> SharedContentType.VIDEO
+        mimes.none { it.startsWith("image/") || it.startsWith("video/") } -> SharedContentType.FILE
+        else -> SharedContentType.MIXED
+    }
+
     private fun extractDirectShareConversationId(): String? {
         // Method 1: Check intent data URI (homebase-fchat://conversation/{uuid})
         intent.data?.let { uri ->
@@ -907,29 +992,9 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         caption: String,
         attachments: List<AttachmentInput>,
     ): SharedContentDescriptor {
-        val shareId = Uuid.random()
-        val names = try {
-            attachments.mapIndexed { index, attachment ->
-                val originalName = safeFileName(attachment.displayName ?: attachment.filePath)
-                val name = "$shareId/$index/$originalName"
-                val target = java.io.File(shareContentProcessor.resolveFilePath(name))
-                target.parentFile?.mkdirs()
-                fileOperationsProvider.withResolvedFile(attachment.filePath) { source ->
-                    java.io.File(source).copyTo(target, overwrite = true)
-                }
-                name
-            }
-        } catch (e: Exception) {
-            shareContentProcessor.discardShare(shareId.toString())
-            throw e
-        }
+        val names = stageFiles(attachments.map { (it.displayName ?: it.filePath) to it.filePath })
         val mimes = attachments.map { it.contentType }
-        val type = when {
-            mimes.all { it.startsWith("image/") } -> SharedContentType.IMAGE
-            mimes.all { it.startsWith("video/") } -> SharedContentType.VIDEO
-            mimes.none { it.startsWith("image/") || it.startsWith("video/") } -> SharedContentType.FILE
-            else -> SharedContentType.MIXED
-        }
+        val type = contentTypeOf(mimes)
         val targets = conversationIds.map { it.toString() }
         return SharedContentDescriptor(
             contentType = type,
@@ -939,6 +1004,25 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             targetConversationId = targets.first(),
             targetConversationIds = targets,
         )
+    }
+
+    /** Copies each (display name, path) into a fresh share folder and returns the staged names. */
+    private suspend fun stageFiles(files: List<Pair<String, String>>): List<String> {
+        val shareId = Uuid.random()
+        return try {
+            files.mapIndexed { index, (displayName, path) ->
+                val name = "$shareId/$index/${safeFileName(displayName)}"
+                val target = java.io.File(shareContentProcessor.resolveFilePath(name))
+                target.parentFile?.mkdirs()
+                fileOperationsProvider.withResolvedFile(path) { source ->
+                    java.io.File(source).copyTo(target, overwrite = true)
+                }
+                name
+            }
+        } catch (e: Exception) {
+            shareContentProcessor.discardShare(shareId.toString())
+            throw e
+        }
     }
 
     private fun sendEditedFiles(
