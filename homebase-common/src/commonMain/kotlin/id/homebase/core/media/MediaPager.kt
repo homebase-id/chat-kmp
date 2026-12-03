@@ -1,5 +1,6 @@
 package id.homebase.core.media
 
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
@@ -32,6 +33,9 @@ fun MediaPager(
     beyondViewportPageCount: Int = 1,
     userScrollEnabled: Boolean = true,
     pageSpacing: Dp = 24.dp,
+    key: ((page: Int) -> Any)? = null,
+    // By default a one-page pager, which never flings, skips the queue's watcher.
+    flingBehavior: TargetedFlingBehavior = if (state.pageCount > 1) rememberQueuedPageFling(state) else PagerDefaults.flingBehavior(state),
     pageContent: @Composable (page: Int) -> Unit,
 ) {
     HorizontalPager(
@@ -41,8 +45,8 @@ fun MediaPager(
         // A one-page pager can't move, yet its snap would swallow the fling of a pager around it.
         userScrollEnabled = userScrollEnabled && state.pageCount > 1,
         pageSpacing = pageSpacing,
-        // A one-page pager never flings, so it skips the queue's watcher.
-        flingBehavior = if (state.pageCount > 1) rememberQueuedPageFling(state) else PagerDefaults.flingBehavior(state),
+        flingBehavior = flingBehavior,
+        key = key,
         pageContent = { page -> pageContent(page) },
     )
 }
