@@ -484,11 +484,11 @@ class PhotoBackupRun(
     }
 
     /** One at a time, after the pass: the video work they gave way to has ended, and none of them can give way again. */
-    private suspend fun prepareOneByOne(request: BackupRunRequest, rows: List<Pair<DeviceBackupAsset, Uuid>>) = coroutineScope {
+    private suspend fun prepareOneByOne(request: BackupRunRequest, rows: List<Pair<DeviceBackupAsset, Uuid>>) {
         Logger.i(tag = TAG) { "again for the ${rows.size} photos that gave way to this run's video work" }
-        launch(BackgroundVideoWork) {
+        withContext(BackgroundVideoWork) {
             for ((row, uniqueId) in rows) {
-                if (!mayPrepare(row, request)) return@launch
+                if (!mayPrepare(row, request)) return@withContext
                 prepare(row, uniqueId)
             }
         }
@@ -678,7 +678,7 @@ class PhotoBackupRun(
             ledger.deferUntilOnDevice(row)
         } catch (e: VideoWorkYieldedException) {
             // Not held: this run has checked it, so it waits for the end of the pass or the next run, no clock.
-            Logger.i(tag = TAG) { "asset ${row.deviceAssetId} gave way to other video work" }
+            Logger.d(tag = TAG) { "asset ${row.deviceAssetId} gave way to other video work" }
         } catch (e: Exception) {
             // Every other photo would fail the same way: the run stops, and the photo isn't charged.
             if (e.isMissingDriveKey()) throw DriveKeyLost()
