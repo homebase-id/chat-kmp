@@ -66,8 +66,9 @@ data class DescriptorContentV1(
 
     fun encode(): String = OdinSystemSerializer.serialize(this)
 
-    fun withVideo(metadata: VideoMetadata, original: Boolean, playlistKey: String?): DescriptorContentV1 = copy(
-        original = if (original) 1 else 0,
+    /** A video we transcoded or remuxed, so never the user's file byte for byte. */
+    fun withVideo(metadata: VideoMetadata, playlistKey: String?): DescriptorContentV1 = copy(
+        original = 0,
         pixelWidth = metadata.widthPx.takeIf { it > 0 },
         pixelHeight = metadata.heightPx.takeIf { it > 0 },
         video = Video(

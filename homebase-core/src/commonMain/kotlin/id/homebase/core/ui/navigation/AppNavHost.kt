@@ -588,7 +588,7 @@ fun AppNavHost(
     val showBottomNavigationBar = isOnTopLevelScreen && !showNavigationRail
     val railVisible = showNavigationRail && isAuthenticated && !chromeOwnedByScreen &&
         (isTopLevelRoute || chromeDestination.isSidebarPlace())
-    val contentInsets = navContentInsets(ScaffoldDefaults.contentWindowInsets, paintsUnderNavigationBar, edgeToEdge = isCallLabOpen)
+    val contentInsets = navContentInsets(ScaffoldDefaults.contentWindowInsets, paintsUnderNavigationBar, edgeToEdge = isCallLabOpen, mediaViewerOpen = isMediaViewerOpen)
     // Tab roots pad for the bar themselves, so a push or pop never re-measures the screen under it.
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -2372,6 +2372,7 @@ fun AppNavHost(
                                             onOpenSettings = { navController.navigate(AppsPage.Photobase.route) },
                                             backupIndicator = { PhotobaseBackupIndicator { navController.navigate(Route.PhotoBackupStatus) } },
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
+                                            drops = koinInject(),
                                         )
                                     }
                                 }
@@ -2745,8 +2746,8 @@ private const val SEND_FILE_NAME_KEY = "sendFileName"
 
 private const val OWNS_WINDOW_KEY = "ownsWindow"
 
-internal fun navContentInsets(base: WindowInsets, paintsUnderNavigationBar: Boolean, edgeToEdge: Boolean): WindowInsets = when {
-    edgeToEdge -> WindowInsets(0)
+internal fun navContentInsets(base: WindowInsets, paintsUnderNavigationBar: Boolean, edgeToEdge: Boolean, mediaViewerOpen: Boolean): WindowInsets = when {
+    edgeToEdge || mediaViewerOpen -> WindowInsets(0)
     paintsUnderNavigationBar -> base.only(WindowInsetsSides.Horizontal)
     else -> base.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
 }
@@ -2876,10 +2877,10 @@ internal fun topLevelRoutesFor(
     // The order of Settings → Apps (AppsPage), then Apps.
     add(TopLevelRoute.Chat)
     if (shown(photobaseVisible)) add(TopLevelRoute.Photobase)
-    if (shown(filesyncVisible)) add(TopLevelRoute.Filesync)
     if (emailAvailable && shown(emailVisible)) add(TopLevelRoute.Email)
     if (shown(feedVisible)) add(TopLevelRoute.Feed)
     if (shown(vaultVisible)) add(TopLevelRoute.Vault)
+    if (shown(filesyncVisible)) add(TopLevelRoute.Filesync)
     if (shown(locationVisible)) add(TopLevelRoute.Location)
     if (shown(momentsVisible)) add(TopLevelRoute.Moments)
     if (shown(contactBookVisible)) add(TopLevelRoute.ContactBook)

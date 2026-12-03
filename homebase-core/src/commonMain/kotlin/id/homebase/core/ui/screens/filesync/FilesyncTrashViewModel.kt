@@ -77,14 +77,8 @@ class FilesyncTrashViewModel(
 
     private fun write(done: FilesyncNotice, failed: FilesyncError, block: suspend () -> FilesyncWriteResult) {
         if (_uiState.value.busy) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(busy = true, selection = FilesyncSelection()) }
-            try {
-                reportWrite(FilesyncUiEvent.Notice(done), failed, _events::send, block)
-            } finally {
-                _uiState.update { it.copy(busy = false) }
-            }
-        }
+        _uiState.update { it.copy(selection = FilesyncSelection()) }
+        viewModelScope.launchBusy({ on -> _uiState.update { it.copy(busy = on) } }) { reportWrite(FilesyncUiEvent.Notice(done), failed, _events::send, block) }
     }
 
     private fun load() {

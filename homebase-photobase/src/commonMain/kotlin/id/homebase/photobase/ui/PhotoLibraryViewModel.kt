@@ -35,10 +35,13 @@ class PhotoLibraryViewModel(
     val counts: StateFlow<Map<PhotoGallery, Int?>> = combine(
         // Something first, or combine waits for the slowest gallery before showing any count.
         galleries.map { (gallery, days) ->
-            days.map<LibraryDays, Int?> { it.photos.also { photos -> held[gallery] = photos } }.onStart { emit(held[gallery]) }
+            // Not one listed only with photos: they may have left since.
+            days.map<LibraryDays, Int?> { it.photos.also { photos -> held[gallery] = photos } }.onStart { emit(held[gallery].takeIf { gallery.listedEmpty }) }
         },
-    ) { counted -> galleries.map { it.first }.zip(counted).toMap() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), galleries.associate { it.first to null })
+    ) { counted -> galleries.map { it.first }.zip(counted).toMap().shown() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), galleries.associate { it.first to null }.shown())
+
+    private fun Map<PhotoGallery, Int?>.shown() = filter { (gallery, count) -> gallery.listedEmpty || (count ?: 0) > 0 }
 
     /** Null until read. */
     val albums: StateFlow<List<PhotoAlbum>?> = albumSource?.albums ?: MutableStateFlow(null)

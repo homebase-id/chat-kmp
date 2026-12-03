@@ -1,5 +1,7 @@
 package id.homebase.api.video
 
+import id.homebase.api.file.filePath
+import id.homebase.api.file.fileUrl
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.AppCacheDirs
@@ -139,7 +141,7 @@ internal object IosVideoCompressor : VideoCompressor {
         inputPath: String,
         keyHeader: KeyHeader?,
         onProgress: VideoProgressListener?,
-    ): SegmentedVideo? = HlsSegmenter.segmentForUpload(fileOps, filePath(inputPath), keyHeader, onProgress)
+    ): SegmentedVideo? = HlsSegmenter.segmentForUpload(fileOps, inputPath, keyHeader, onProgress)
 
     private class Export(
         private val input: String,

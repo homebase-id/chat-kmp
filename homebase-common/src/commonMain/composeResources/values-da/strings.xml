@@ -1250,6 +1250,9 @@
     <!-- Accessibility: content descriptions -->
     <string name="cd_play_video">Afspil video</string>
     <string name="cd_pause_video">Sæt video på pause</string>
+    <string name="cd_video_skip_back">%1$d sekunder tilbage</string>
+    <string name="cd_video_skip_forward">%1$d sekunder frem</string>
+    <string name="cd_video_position">Afspilningsposition</string>
     <string name="cd_file_attachment">Vedhæftet fil</string>
     <string name="cd_image_attachment">Vedhæftet billede</string>
     <string name="cd_video_thumbnail">Videominiature</string>
@@ -2464,6 +2467,7 @@
     <string name="feed_compose_posting">Slår op…</string>
     <string name="feed_compose_post_failed">Dit opslag kunne ikke deles. Prøv igen.</string>
     <string name="feed_compose_add_media">Tilføj billede eller video</string>
+    <string name="feed_compose_add_pdf">Vedhæft PDF</string>
     <string name="feed_compose_camera">Tag billede eller video</string>
     <string name="feed_compose_attachment_image">Vedhæftning</string>
     <string name="feed_compose_attachment_video">Videovedhæftning</string>
@@ -3326,6 +3330,7 @@
     <string name="filesync_in_folder">i %1$s</string>
     <string name="filesync_from_folder">fra %1$s</string>
     <string name="filesync_restore">Gendan</string>
+    <string name="filesync_restoring">Gendanner…</string>
     <string name="filesync_restore_confirm">Gendan %1$s?</string>
     <string name="filesync_restored">Gendannet</string>
     <string name="filesync_restored_into_recovered">Gendannet. Mapper, der lå inden i hinanden, er tilbage i Gendannede filer.</string>
@@ -3337,6 +3342,7 @@
     <string name="filesync_comments">Kommentarer</string>
     <string name="filesync_comments_none">Ingen kommentarer endnu.</string>
     <string name="filesync_comment_hint">Tilføj en kommentar</string>
+    <string name="filesync_comment_posting">Sender…</string>
     <string name="filesync_comment_failed">Kunne ikke sende din kommentar.</string>
     <string name="filesync_discussion_failed">Kunne ikke indlæse reaktioner og kommentarer.</string>
     <string name="filesync_share_person">Del med en forbindelse</string>
@@ -3355,7 +3361,12 @@
     <string name="filesync_share_access_edit">Kan redigere og kommentere</string>
     <string name="filesync_share_send">Del</string>
     <string name="filesync_shared">Delt.</string>
-    <string name="filesync_sharing_failed">Kunne ikke dele. Prøv igen.</string>
+    <string name="filesync_sharing_failed">Kunne ikke dele.</string>
+    <string name="filesync_unshare_failed">Kunne ikke stoppe delingen.</string>
+    <string name="filesync_expiry_failed">Kunne ikke ændre, hvornår delingen slutter.</string>
+    <string name="filesync_group_failed">Kunne ikke ændre gruppen.</string>
+    <string name="filesync_permission_still_missing">Drive har stadig ikke den tilladelse, den skal bruge for at dele. Giv den på Drives side i din Homebases indstillinger.</string>
+    <string name="filesync_error_with_reason">%1$s Årsag: %2$s</string>
     <string name="filesync_not_reviewed_by">%1$s har ikke gennemgået din forbindelse endnu, så de filer, de har delt, kan ikke åbnes, før de gør det.</string>
     <string name="filesync_share_not_told">Delt, men chatbeskeden til %1$s blev ikke sendt, så de finder ikke filerne endnu.</string>
     <string name="filesync_share_note">Besked (valgfri)</string>
@@ -3371,6 +3382,10 @@
     <string name="filesync_share_grant">Giv tilladelse</string>
     <string name="filesync_share_options_failed">Kunne ikke indlæse delingsmulighederne.</string>
     <string name="filesync_share_options_retry">Prøv igen</string>
+    <string name="filesync_sharing_opening">Åbner din Homebase…</string>
+    <string name="filesync_sharing_turning_on">Slår til…</string>
+    <string name="filesync_share_sending">Deler…</string>
+    <string name="filesync_share_changing">Ændrer deling…</string>
     <string name="filesync_shared_with_none">Ikke delt med nogen.</string>
     <string name="filesync_unshare">Stop deling med %1$s</string>
     <string name="filesync_access_view">Kan se og kommentere</string>
@@ -3378,7 +3393,7 @@
     <string name="filesync_shared_with_me">Delt med mig</string>
     <string name="filesync_sync_sharer">Synkroniser til mine computere</string>
     <string name="filesync_sync_sharer_hint">Filer, som %1$s deler, vises i Homebase/Shared/%1$s på dine computere</string>
-    <string name="filesync_sync_sharer_failed">Kunne ikke ændre, om dine computere synkroniserer disse filer. Prøv igen.</string>
+    <string name="filesync_sync_sharer_failed">Kunne ikke ændre, om dine computere synkroniserer disse filer.</string>
     <string name="filesync_shared_badge">Delt</string>
     <string name="filesync_inherit_failed">Uploadet, men den kunne ikke deles som sin mappe. Del den igen fra dens menu.</string>
     <string name="filesync_move_check_failed">Kunne ikke tjekke, hvem der kan se det, du flytter, så intet blev flyttet.</string>
@@ -3542,6 +3557,8 @@
     <string name="photobase_favorites_empty_state">Tryk på hjertet på et billede for at gemme det her.</string>
     <string name="photobase_favorites_add">Føj til favoritter</string>
     <string name="photobase_favorites_remove">Fjern fra favoritter</string>
+    <string name="photobase_recently_added_title">Senest tilføjet</string>
+    <string name="photobase_recently_added_empty_state">Billeder tilføjet inden for de seneste 24 timer vises her.</string>
     <string name="photobase_albums_title">Albummer</string>
     <string name="photobase_album_title">Album</string>
     <string name="photobase_album_new">Nyt album</string>

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.serverReason
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
@@ -248,10 +249,17 @@ internal class FilesyncSharingController(
 
     fun unshare(node: FilesyncNode, recipient: FilesyncAudience) {
         scope.launch {
-            attempt("withdrawing ${node.nodeId} from $recipient") { sharing.withdraw(withDescendants(listOf(node)), recipient) } ?: return@launch
+            working(node.nodeId to recipient.id, "withdrawing ${node.nodeId} from $recipient", FilesyncError.UnshareFailed) {
+                sharing.withdraw(withDescendants(listOf(node)), recipient)
+            } ?: return@launch
             loadSharedWith(node.nodeId)
             loadSharedIn()
         }
+    }
+
+    private suspend fun <T : Any> working(key: Pair<Uuid, String>, what: String, error: FilesyncError, block: suspend () -> T): T? {
+        if (key in state().working) return null
+        return whileBusy({ on -> update { it.copy(working = if (on) it.working + key else it.working - key) } }) { attempt(what, error, block) }
     }
 
     private fun loadSharers() {
@@ -297,7 +305,7 @@ internal class FilesyncSharingController(
 
     fun setGroupMembers(group: FilesyncAudience.Group, members: List<OdinId>) {
         scope.launch {
-            val added = attempt("changing ${group.circleId}'s members") { sharing.setGroupMembers(group, members) }
+            val added = attempt("changing ${group.circleId}'s members", FilesyncError.GroupFailed) { sharing.setGroupMembers(group, members) }
             if (!added.isNullOrEmpty()) tellAboutGroup(group, added)
             // Read back, so a change that only partly went through shows as it is.
             val recipients = guarded { sharing.audiences() } ?: return@launch
@@ -354,7 +362,9 @@ internal class FilesyncSharingController(
         val recipient = state().recipient ?: return
         val node = state().recipientFiles?.firstOrNull { it.node.nodeId == nodeId }?.node ?: return
         scope.launch {
-            val stopped = attempt("withdrawing $nodeId from $recipient") { sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient) } ?: return@launch
+            val stopped = working(nodeId to recipient.id, "withdrawing $nodeId from $recipient", FilesyncError.UnshareFailed) {
+                sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient)
+            } ?: return@launch
             update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
             loadSharedIn()
         }
@@ -369,7 +379,9 @@ internal class FilesyncSharingController(
         val shown = state().recipientFiles?.firstOrNull { it.node.nodeId == nodeId } ?: return
         scope.launch {
             val expiresAt = expiry.expiresAt(Clock.System.now().toEpochMilliseconds())
-            attempt("changing $nodeId's expiry for $recipient") { sharing.renew(handle, recipient, shown.access, expiresAt) } ?: return@launch
+            working(nodeId to recipient.id, "changing $nodeId's expiry for $recipient", FilesyncError.ExpiryFailed) {
+                sharing.renew(handle, recipient, shown.access, expiresAt)
+            } ?: return@launch
             update { s -> s.copy(recipientFiles = s.recipientFiles?.map { if (it.node.nodeId == nodeId) it.copy(expiresAt = expiresAt) else it }) }
         }
     }
@@ -471,10 +483,11 @@ internal class FilesyncSharingController(
             throw e
         } catch (e: Exception) {
             Logger.e(e, TAG) { "checking Filesync's permissions failed" }
-            return failed(FilesyncError.SharingFailed)
+            return failed(FilesyncError.SharingFailed, e.serverReason())
         }
         if (permissionsUrl != null) {
-            if (!openOwnerPage) return failed(FilesyncError.SharingFailed)
+            // The owner answered, yet the grant is still missing: trying again opens the same page.
+            if (!openOwnerPage) return failed(FilesyncError.PermissionStillMissing)
             awaitingOwner = true
             send(FilesyncUiEvent.OpenOwnerConsole(permissionsUrl))
             return
@@ -514,10 +527,10 @@ internal class FilesyncSharingController(
         }
     }
 
-    private suspend fun failed(error: FilesyncError) {
+    private suspend fun failed(error: FilesyncError, reason: String? = null) {
         awaitingOwner = false
         update { it.copy(turningOn = false) }
-        send(FilesyncUiEvent.Error(error))
+        send(FilesyncUiEvent.Error(error, reason))
     }
 
     // Null when [block] failed: logged as [what], and the user hears [error], or who isn't ready.
@@ -532,7 +545,7 @@ internal class FilesyncSharingController(
             send(
                 when (e) {
                     is FilesyncSharingException.RecipientNotAdded -> FilesyncUiEvent.NotAdded(e.recipients)
-                    else -> FilesyncUiEvent.Error(error)
+                    else -> FilesyncUiEvent.Error(error, e.serverReason())
                 }
             )
             null

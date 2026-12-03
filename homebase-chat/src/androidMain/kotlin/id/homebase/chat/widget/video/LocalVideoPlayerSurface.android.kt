@@ -30,6 +30,7 @@ actual fun LocalVideoPlayerSurface(
     filePath: String,
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
+    playback: VideoPlayback?,
 ) {
     val context = LocalContext.current
     val player = remember(filePath) {
@@ -43,6 +44,7 @@ actual fun LocalVideoPlayerSurface(
     // Keep the screen awake only while actually playing (#1025).
     val playing = remember(filePath) { mutableStateOf(false) }
     KeepScreenOn(playing.value)
+    BindExoPlayback(player, playback)
 
     DisposableEffect(filePath) {
         val listener = object : Player.Listener {
@@ -71,7 +73,9 @@ actual fun LocalVideoPlayerSurface(
         factory = { ctx ->
             PlayerView(ctx).apply {
                 this.player = player
-                this.useController = true
+                useController = playback == null
+                isClickable = playback == null
+                isFocusable = playback == null
             }
         },
         modifier = modifier,
