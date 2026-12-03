@@ -114,33 +114,13 @@ class ShareViewController: UIViewController {
         }
     }
 
-    /// Stage the shared media for a new moment, then hand off to the main app's
-    /// moments composer. Unlike the conversation path there's no target to pick —
-    /// the composer (audience, trim, description) lives in the main app.
+    /// The moments composer (audience, trim, description) lives in the main app.
     private func handleMomentSelection() {
-        guard let extensionContext = extensionContext else {
-            cancelExtension()
-            return
-        }
-
-        SharedContentSaver.save(
-            extensionContext: extensionContext,
-            conversationIds: [],
-            destination: "Moments"
-        ) { [weak self] success in
-            if success {
-                self?.openMainAppForMoment()
-            } else {
-                self?.showError(
-                    title: "Error",
-                    message: "Failed to prepare shared content."
-                )
-            }
-        }
+        handleDestinationSelection("Moments", host: "moment")
     }
 
-    /// Stage the files for an app destination and hand off; the app picks its own folder or audience.
-    private func handleDestinationSelection(_ destination: String) {
+    /// Stage the share for an app destination and hand off; the app picks its own folder or audience.
+    private func handleDestinationSelection(_ destination: String, host: String? = nil) {
         guard let extensionContext = extensionContext else {
             cancelExtension()
             return
@@ -151,9 +131,8 @@ class ShareViewController: UIViewController {
             conversationIds: [],
             destination: destination
         ) { [weak self] success in
-            if success, let url = URL(string: "\(self?.shareUrlScheme ?? "homebase-share")://\(destination.lowercased())") {
-                self?.openURL(url)
-                self?.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+            if success {
+                self?.openMainApp(host: host ?? destination.lowercased())
             } else {
                 self?.showError(
                     title: "Error",
@@ -172,9 +151,8 @@ class ShareViewController: UIViewController {
         SharedContentSaver.appGroupId.hasSuffix(".dev") ? "homebase-share-dev" : "homebase-share"
     }
 
-    /// Open the main app's moments composer via URL scheme.
-    private func openMainAppForMoment() {
-        guard let url = URL(string: "\(shareUrlScheme)://moment") else {
+    private func openMainApp(host: String) {
+        guard let url = URL(string: "\(shareUrlScheme)://\(host)") else {
             cancelExtension()
             return
         }
