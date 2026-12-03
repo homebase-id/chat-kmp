@@ -2398,6 +2398,7 @@
     <string name="feed_compose_posting">Posting…</string>
     <string name="feed_compose_post_failed">Couldn't share your post. Please try again.</string>
     <string name="feed_compose_add_media">Add photo or video</string>
+    <string name="feed_compose_add_pdf">Attach PDF</string>
     <string name="feed_compose_camera">Take photo or video</string>
     <string name="feed_compose_attachment_image">Attachment</string>
     <string name="feed_compose_attachment_video">Video attachment</string>
