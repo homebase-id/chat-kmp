@@ -8,13 +8,16 @@ import id.homebase.core.filesync.FilesyncPreferences
 import id.homebase.core.sync.OptionalDriveActivation
 import kotlinx.serialization.json.Json
 
+// Add an app once ShareRouter opens its flow; until then its row would hand off to the generic picker.
+private val routedShareDestinations = setOf(ShareDestination.WebDrop)
+
 fun activatedShareDestinations(vault: Boolean, filesync: Boolean, feed: Boolean, webDrop: Boolean): List<ShareDestination> =
     listOfNotNull(
         ShareDestination.Filesync.takeIf { filesync },
         ShareDestination.Vault.takeIf { vault },
         ShareDestination.Feed.takeIf { feed },
         ShareDestination.WebDrop.takeIf { webDrop },
-    )
+    ).filter { it in routedShareDestinations }
 
 /**
  * Writes conversation metadata to the share cache whenever conversations change.

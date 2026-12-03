@@ -170,15 +170,15 @@ class SharedContentDescriptorTest {
     }
 
     @Test
-    fun only_activated_apps_are_offered() {
+    fun only_activated_apps_with_a_share_flow_are_offered() {
         assertEquals(emptyList(), activatedShareDestinations(vault = false, filesync = false, feed = false, webDrop = false))
         assertEquals(
-            listOf(ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed, ShareDestination.WebDrop),
+            listOf(ShareDestination.WebDrop),
             activatedShareDestinations(vault = true, filesync = true, feed = true, webDrop = true),
         )
         assertEquals(
-            listOf(ShareDestination.Feed),
-            activatedShareDestinations(vault = false, filesync = false, feed = true, webDrop = false),
+            emptyList(),
+            activatedShareDestinations(vault = true, filesync = true, feed = true, webDrop = false),
         )
     }
 }
