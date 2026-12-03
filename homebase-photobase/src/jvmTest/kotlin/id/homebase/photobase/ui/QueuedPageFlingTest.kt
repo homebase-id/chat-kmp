@@ -9,6 +9,7 @@ import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -18,17 +19,22 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class QueuedPageFlingTest {
 
-    private fun ComposeUiTest.showPager(fling: @Composable (PagerState) -> TargetedFlingBehavior): PagerState {
+    private lateinit var scope: CoroutineScope
+
+    private fun ComposeUiTest.showPager(pages: Int = 10, fling: @Composable (PagerState) -> TargetedFlingBehavior): PagerState {
         lateinit var pager: PagerState
         mainClock.autoAdvance = false
         setContent {
-            val state = rememberPagerState { 10 }.also { pager = it }
+            scope = rememberCoroutineScope()
+            val state = rememberPagerState { pages }.also { pager = it }
             Box(Modifier.size(400.dp, 800.dp)) {
                 HorizontalPager(state, Modifier.fillMaxSize().testTag("pager"), flingBehavior = fling(state), pageSpacing = 24.dp) {
                     Box(Modifier.fillMaxSize())
@@ -57,6 +63,10 @@ class QueuedPageFlingTest {
         while (pager.currentPage + pager.currentPageOffsetFraction < 0.55f) mainClock.advanceTimeByFrame()
         assertEquals(0, pager.layoutInfo.visiblePagesInfo.first().index)
         flickForward()
+    }
+
+    private fun ComposeUiTest.flingTo(pager: PagerState, at: Float) {
+        while (pager.currentPage + pager.currentPageOffsetFraction < at) mainClock.advanceTimeByFrame()
     }
 
     @Test
@@ -91,5 +101,53 @@ class QueuedPageFlingTest {
         mainClock.autoAdvance = false
         flickForward()
         assertEquals(2, settle(pager))
+    }
+
+    @Test
+    fun aFlingStoppedByAScrollToAPageLeavesNothingQueued() = runComposeUiTest {
+        val pager = showPager { rememberQueuedPageFling(it) }
+        flickForward()
+        flingTo(pager, 0.55f)
+        scope.launch { pager.scrollToPage(0) }
+        assertEquals(0, settle(pager))
+        mainClock.autoAdvance = false
+        flickForward()
+        assertEquals(1, settle(pager))
+    }
+
+    @Test
+    fun catchingAFlingAndLettingGoSlowlySnapsToTheNearestPage() = runComposeUiTest {
+        val pager = showPager { rememberQueuedPageFling(it) }
+        flickForward()
+        flingTo(pager, 0.55f)
+        onNodeWithTag("pager").performTouchInput {
+            down(center)
+            repeat(4) { moveBy(Offset(-4f, 0f), delayMillis = 40) }
+            up()
+        }
+        assertEquals(1, settle(pager))
+    }
+
+    @Test
+    fun aFlickAfterDraggingBackPastWhereTheFlingStartedTurnsOnePage() = runComposeUiTest {
+        val pager = showPager { rememberQueuedPageFling(it) }
+        flickForward()
+        flingTo(pager, 0.55f)
+        onNodeWithTag("pager").performTouchInput {
+            down(center)
+            repeat(5) { moveBy(Offset(40.dp.toPx(), 0f), delayMillis = 50) }
+            repeat(4) { moveBy(Offset(-40.dp.toPx(), 0f), delayMillis = 16) }
+            up()
+        }
+        assertEquals(1, settle(pager))
+    }
+
+    @Test
+    fun aFlickOnAnEmptyPagerDoesNothing() = runComposeUiTest {
+        val pager = showPager(pages = 0) { rememberQueuedPageFling(it) }
+        flickForward()
+        mainClock.autoAdvance = true
+        waitForIdle()
+        assertEquals(0, pager.currentPage)
     }
 }
