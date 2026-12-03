@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.rememberContactName
+import id.homebase.core.widget.ContactName
 import id.homebase.core.widget.ScrollbarLazyColumn
 import id.homebase.resources.filesync_sharing_turning_on
 import id.homebase.core.widget.BusyIcon
@@ -439,7 +441,7 @@ internal fun LazyListScope.sharerRows(sharers: List<OdinId>, onAction: (Filesync
                 .padding(horizontal = 16.dp),
         ) {
             IdentityAvatar(sharer, AvatarOptions(size = FilesyncTileSize))
-            Text(sharer.domainName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            ContactName(sharer, knownName = null, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -449,7 +451,7 @@ private fun SharerSyncSwitch(sharer: OdinId, synced: Boolean, onAction: (Filesyn
     SettingsRow(
         icon = Icons.Outlined.Computer,
         title = stringResource(MR.string.filesync_sync_sharer),
-        supportingText = stringResource(MR.string.filesync_sync_sharer_hint, sharer.domainName),
+        supportingText = stringResource(MR.string.filesync_sync_sharer_hint, rememberContactName(sharer)),
         action = SettingsRowAction.Toggle(synced) { onAction(FilesyncUiAction.SetSharerSync(sharer, it)) },
         containerColor = Color.Transparent,
         modifier = modifier,
@@ -511,6 +513,7 @@ internal fun FilesyncShareView(
 ) {
     val shown = sharing.sharer?.let { FilesyncAudience.Person(it) } ?: sharing.recipient ?: return
     val incoming = sharing.sharer != null
+    val shownName = sharing.sharer?.let { rememberContactName(it) } ?: shown.label
     val writes = rememberSharedWrites(onAction)
     var editingMembers by rememberSaveable { mutableStateOf(false) }
     if (editingMembers && shown is FilesyncAudience.Group) {
@@ -525,7 +528,7 @@ internal fun FilesyncShareView(
                 AudienceAvatar(shown, 40.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        stringResource(if (incoming) MR.string.filesync_view_from_title else MR.string.filesync_view_to_title, shown.label),
+                        stringResource(if (incoming) MR.string.filesync_view_from_title else MR.string.filesync_view_to_title, shownName),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
@@ -758,6 +761,7 @@ internal fun FilesyncSharedFilesSheet(
     onAction: (FilesyncUiAction) -> Unit,
 ) {
     val sharer = sharing.sharer ?: return
+    val sharerName = rememberContactName(sharer)
     val writes = rememberSharedWrites(onAction)
     AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.CloseShareView) }, maxWidth = 520.dp) {
         Column(modifier = Modifier.padding(bottom = 16.dp)) {
@@ -769,7 +773,7 @@ internal fun FilesyncSharedFilesSheet(
                     }
                 }
                 IdentityAvatar(sharer, AvatarOptions(size = 36.dp))
-                Text(path.lastOrNull()?.name ?: sharer.domainName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(path.lastOrNull()?.name ?: sharerName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (sharing.canAddHere) FilesyncUploadButton(writes.pickToAdd)
             }
             sharing.syncSwitchFor?.let { SharerSyncSwitch(it, it in sharing.syncedSharers, onAction, modifier = Modifier.padding(horizontal = 8.dp)) }
