@@ -305,6 +305,8 @@ import id.homebase.resources.filesync_label
 import id.homebase.resources.openedfile_open_failed
 import id.homebase.resources.feed_open_link_failed
 import org.jetbrains.compose.resources.stringResource
+import id.homebase.core.share.SharePickerDialog
+import id.homebase.core.share.ShareRouter
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
 import id.homebase.core.ui.ViewerPresence
@@ -527,6 +529,15 @@ fun AppNavHost(
     // This Scaffold's SnackbarHost is anchored to the bottom of the window, where the chat
     // composer is: a notice raised here would sit on top of the input field.
     var isChatComposerOpen by remember { mutableStateOf(false) }
+
+    var sharePickerOpen by remember { mutableStateOf(false) }
+    val shareRouter = koinInject<ShareRouter>()
+    if (sharePickerOpen) {
+        SharePickerDialog(
+            onPick = { sharePickerOpen = false; shareRouter.route(it) },
+            onDismiss = { sharePickerOpen = false },
+        )
+    }
 
     val cardSharedMessage = stringResource(MR.string.profile_card_nfc_shared)
     val haptics = rememberHaptics()
@@ -886,12 +897,15 @@ fun AppNavHost(
                 is NotificationNavigationEvent.OpenWebDropCompose -> {
                     Logger.i(tag = "AppNavHost") { "OpenWebDropCompose received" }
                     // The share flow seeded WebDropShareFlowState before launching us;
-                    // WebDropViewModel consumes it on init and opens the compose sheet.
+                    // WebDropViewModel takes it once the screen starts and opens the compose sheet.
                     // The share picker only offers "New WebDrop" when the drive is
                     // activated, so no extra gate here - and if it ever fires without
                     // activation, the WebDrop screen itself shows onboarding.
+                    navController.awaitChatList()
                     openWebDrop()
                 }
+
+                is NotificationNavigationEvent.OpenSharePicker -> sharePickerOpen = true
 
                 is NotificationNavigationEvent.OpenFeedPost -> {
                     Logger.i(tag = "AppNavHost") { "OpenFeedPost received: ${event.postId}" }
@@ -2310,6 +2324,12 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     val webDropViewModel: WebDropViewModel = koinViewModel()
                                     val webDropUiState by webDropViewModel.uiState.collectAsStateWithLifecycle()
+                                    val webDropLifecycle = LocalLifecycleOwner.current
+                                    LaunchedEffect(webDropViewModel, webDropLifecycle) {
+                                        webDropLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                                            webDropViewModel.receiveSharedFiles()
+                                        }
+                                    }
                                     Crossfade(
                                         targetState = webDropUiState.driveActivated,
                                         animationSpec = chromeMotion.defaultEffectsSpec(),

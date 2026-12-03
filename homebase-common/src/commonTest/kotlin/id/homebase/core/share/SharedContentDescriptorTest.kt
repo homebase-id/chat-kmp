@@ -122,4 +122,23 @@ class SharedContentDescriptorTest {
         )
         assertEquals(listOf("b", "a", "c"), parsed.allTargetConversationIds())
     }
+
+    @Test
+    fun old_descriptor_without_a_destination_defaults_to_chat() {
+        val old = """{"contentType":"IMAGE","fileNames":["a.jpg"],"mimeTypes":["image/jpeg"],"targetConversationId":"c0ffee"}"""
+        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(old)
+        assertEquals(ShareDestination.Chat, parsed.destination)
+    }
+
+    @Test
+    fun destination_round_trips() {
+        val json = Json { ignoreUnknownKeys = true }
+        ShareDestination.entries.forEach { destination ->
+            val original = descriptor(text = "x", url = null).copy(destination = destination)
+            val parsed = json.decodeFromString<SharedContentDescriptor>(
+                json.encodeToString(SharedContentDescriptor.serializer(), original),
+            )
+            assertEquals(destination, parsed.destination)
+        }
+    }
 }

@@ -53,6 +53,9 @@ sealed class NotificationNavigationEvent {
      */
     data object OpenWebDropCompose : NotificationNavigationEvent()
 
+    /** Ask which app a share goes to, when the share names none or its app cannot take it yet. */
+    data object OpenSharePicker : NotificationNavigationEvent()
+
     /** Open the native feed's post detail over the Feed tab; [postId] may be a post's id, globalTransitId or fileId. */
     data class OpenFeedPost(val postId: String) : NotificationNavigationEvent()
 
