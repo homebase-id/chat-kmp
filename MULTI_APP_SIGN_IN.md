@@ -34,7 +34,7 @@ Each app has its own app id and key. **Feed is its own app:** anyone could build
 | App | System or pre-installed | Drives (all owned by the app unless noted) | Permission keys |
 |---|---|---|---|
 | **Chat** | *open point 1* | Chat R/W/React; Stickers R/W | UseTransitWrite (sends, calls, live relay), UseTransitRead, SendPushNotifications, SendIntroductions, ReadConnections, ReadConnectionRequests |
-| **Contacts** | system | Contacts R/W; Profile R/W, with Read carrying the storage key | ManageContacts (160), ReadConnections, ReadConnectionRequests, ReadCircleMembers, ManageCircleMembership (51), ManageProfile, UseTransitRead |
+| **Contacts** | system | Contacts R/W; Profile R/W, with Read carrying the storage key | ManageContacts (160), ReadConnections, ReadConnectionRequests, ReadCircleMembers, ManageProfile, UseTransitRead |
 | **Feed** | *open point 1* | Feed R/W/React; Public Posts R/W/React/Comment; every channel drive it creates; Stickers R/W (comments, owned by Chat) | ManageFeed, ReadWhoIFollow, ReadMyFollowers, UseTransitWrite, UseTransitRead, PublishStaticContent, ReadCircleMembers |
 | **Drive** (Filesync) | pre-installed | Filesync R/W/React/Comment | ReadConnections, ReadCircleMembers, UseTransitRead, UseTransitWrite |
 | **Photos** (Photobase) | pre-installed | Photos R/W/React/Comment | UseTransitWrite, UseTransitRead, SendPushNotifications, ReadConnections, ReadCircleMembers |
@@ -62,7 +62,7 @@ Apart from Stickers, no app holds an app permission on another app's drive. Data
 
 1. **Calls and live location stay on the Chat key.** The server delivers live relay only to the recipient's sockets of the same app (`LiveRelayService`, `AppNotificationDispatcher` *(verify on main)*). Moving it would break it with every client that isn't updated. It needs no drive access, only Chat's transit keys.
 2. **Contact data stored under Chat.** The per-contact app-data slot (`/contacts/{id}/app-data`) is keyed by the calling app, and the iCanLocate flag and the contact overrides sit under Chat's id. **Plan:** migrate it once on the client, by reading the old slot and writing it under Contacts. The alternative, Chat keeping ManageContacts and Contacts Read, is a cross-app grant.
-3. **Circles the user made are owned by Chat**, and they grant Profile Read, which belongs to Contacts. Adding a member needs Profile Read with its key; without it the server queues an enrollment that Chat can't complete. **Plan:** odin-core moves user-made circles to Contacts, which declares ManageCircleMembership to manage them. The alternative is for Chat to keep Profile Read with its key.
+3. **Circles the user made are owned by Chat**, and they grant Profile Read, which belongs to Contacts. Adding a member needs Profile Read with its key; without it the server queues an enrollment that Chat can't complete. **Plan:** odin-core moves user-made circles to Contacts. Contacts then changes their members as their owner, as every app does with its own circles, so it needs no ManageCircleMembership (51), the key for changing circles an app does not own. The alternative is for Chat to keep Profile Read with its key.
 
 ## 4. Sign-in: one trip for every key
 
@@ -149,7 +149,7 @@ Apart from Stickers, no app holds an app permission on another app's drive. Data
 2. **Narrowing Chat and Feed and the web apps.** The web Chat and Feed apps use the same app ids. Narrowing a registration narrows every client of that app, so the web apps must work within the same declarations, or narrowing waits until they do.
 3. **Zero-knowledge sealing** on the consent page (section 6).
 4. **Server claims to re-check on main.** Live relay routing, the app-data slot, pending enrollments for an app that can't grant, the socket closing on an unreadable drive, inbox deletion, and whether `contacts/sync` and the temporal location reads need exactly UseTransitRead.
-5. **ManageContacts (160) and ManageCircleMembership (51)** are missing from the client's permission enum. The server calls ReadCircleMembers (50) ReadCircleMembership; this plan uses the client's name.
+5. **ManageContacts (160)** is missing from the client's permission enum. The server calls ReadCircleMembers (50) ReadCircleMembership; this plan uses the client's name.
 
 ## 9. Work, in order
 
@@ -170,4 +170,4 @@ Apart from Stickers, no app holds an app permission on another app's drive. Data
    - each app's traffic, sync, inbox and enrollments on its own key;
    - the contact app-data migration;
    - one push subscription;
-   - ManageContacts and ManageCircleMembership in the enum.
+   - ManageContacts in the enum.
