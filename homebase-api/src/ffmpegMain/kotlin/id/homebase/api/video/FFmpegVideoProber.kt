@@ -14,8 +14,5 @@ internal object FFmpegVideoProber : VideoProber {
     override suspend fun getFfmpegVersion(): String? =
         FFmpegUtils.getFfmpegVersion()
 
-    override suspend fun probeVideo(inputPath: String): VideoTrackInfo? =
-        FFmpegUtils.probeVideo(inputPath)
-
     override fun canRead(contentType: String): Boolean = contentType.startsWith("video/")
 }

@@ -1,11 +1,28 @@
 package id.homebase.chat.services
 
+import id.homebase.api.client.drives.cache.DriveFileProviderCached
+import id.homebase.api.client.drives.files.DriveFileProvider
+import id.homebase.api.client.drives.upload.CreateFileResult
+import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.crypto.AesCbc
+import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.video.SegmentedVideo
+import id.homebase.api.video.VideoCompressor
 import id.homebase.api.video.VideoPayloadProcessor
+import id.homebase.api.video.VideoProber
+import id.homebase.api.video.VideoProgressListener
+import id.homebase.api.video.VideoQuality
 import id.homebase.api.video.hls.HlsSegments
+import id.homebase.api.video.hls.readHls
+import id.homebase.api.video.videoAccess
+import id.homebase.api.video.videoMetadataFrom
+import id.homebase.chat.services.builder.AttachmentInput
+import id.homebase.chat.services.builder.MessageAttachmentBuilder
+import id.homebase.chat.testPayloadReader
 import id.homebase.upload.ContentHashes
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.PayloadSizePolicy
@@ -31,13 +48,18 @@ import id.homebase.upload.EMPTY_BUNDLE
 import id.homebase.upload.PayloadBundle
 import id.homebase.upload.PayloadBundleEncryptionService
 import id.homebase.upload.PayloadBundleEncryptor
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.random.Random
 import kotlin.test.Test
@@ -250,17 +272,7 @@ class ChatMessageSenderServiceForwardTest {
         val plain = listOf(5000, 3000, 4000).map { ByteArray(it).also(Random::nextBytes) }
         val cipher = plain.map { AesCbc.encrypt(it, sourceKey.aesKey, iv) }
         val stored = cipher.reduce(ByteArray::plus)
-        var offset = 0L
-        val playlist = buildString {
-            appendLine("#EXTM3U")
-            appendLine("#EXT-X-KEY:METHOD=AES-128,URI=\"enc.key\",IV=0x${iv.toHexString()}")
-            cipher.forEach {
-                appendLine("#EXTINF:6.0,")
-                appendLine("#EXT-X-BYTERANGE:${it.size}@$offset")
-                appendLine("index.ts")
-                offset += it.size
-            }
-        }
+        val playlist = playlistOf(iv, cipher)
         val fileOps = DiskFileOperationsProvider()
         val recorder = SealingRecorder(fileOps)
         val paths = mutableListOf<String>()
@@ -476,5 +488,165 @@ class ChatMessageSenderServiceForwardTest {
         assertTrue(media.body().contentEquals(media.encryptor.seen.single().getValue("chat_web0")), "the payload goes on as stored")
         assertEquals(emptyList(), media.fileOps.inMemoryWrites.filter { it.contains("fwd_") })
         assertEquals(1, media.thumbGets, "the thumbnail still travels with the forward")
+    }
+
+    // Keeps what an upload POSTs and serves it back as the server does: whole, or by a player's byte range.
+    private class FakeDriveServer {
+        private val stored = mutableMapOf<Uuid, Map<String, ByteArray>>()
+        var rangedReads = 0
+
+        fun payload(file: HomebaseFile, key: String): ByteArray = stored.getValue(file.fileId).getValue(key)
+
+        val handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { request ->
+            val path = request.url.encodedPath
+            if (request.method == HttpMethod.Post) {
+                val fileId = Uuid.random()
+                stored[fileId] = payloadParts(request.body.toByteArray(), assertNotNull(request.body.contentType?.parameter("boundary")))
+                val created = CreateFileResult(fileId, Uuid.parse(path.substringAfter("/drives/").substringBefore('/')), newVersionTag = Uuid.random())
+                respond(OdinSystemSerializer.serialize(created), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            } else {
+                val (fileId, key, start, length) = assertNotNull(PAYLOAD_PATH.find(path), path).destructured
+                val bytes = stored.getValue(Uuid.parse(fileId)).getValue(key)
+                val served = if (start.isEmpty()) bytes else bytes.copyOfRange(start.toInt(), start.toInt() + length.toInt()).also { rangedReads++ }
+                respond(served, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/octet-stream"), "payloadencrypted" to listOf("true")))
+            }
+        }
+
+        private fun payloadParts(body: ByteArray, boundary: String): Map<String, ByteArray> {
+            val parts = mutableMapOf<String, ByteArray>()
+            val delimiter = "\r\n--$boundary".encodeToByteArray()
+            var at = body.indexOf("--$boundary".encodeToByteArray(), 0)
+            while (true) {
+                val next = body.indexOf(delimiter, at + 1).takeIf { it >= 0 } ?: break
+                val headersEnd = body.indexOf("\r\n\r\n".encodeToByteArray(), at)
+                PAYLOAD_PART.find(body.copyOfRange(at, headersEnd).decodeToString())?.let { parts[it.groupValues[1]] = body.copyOfRange(headersEnd + 4, next) }
+                at = next + 2
+            }
+            return parts
+        }
+
+        private fun ByteArray.indexOf(needle: ByteArray, from: Int): Int =
+            (from..size - needle.size).firstOrNull { start -> needle.indices.all { this[start + it] == needle[it] } } ?: -1
+
+        private companion object {
+            val PAYLOAD_PATH = Regex("""/files/([0-9a-f-]{36})/payload/([^/]+)(?:/(\d+)/(\d+))?$""")
+            val PAYLOAD_PART = Regex("""name="payload"; filename="([^"]+)"""")
+        }
+    }
+
+    // Stands in for the platform segmenter (HlsSegmenter, or ffmpeg on desktop): cuts the video where told and encrypts
+    // each segment on its own under the key header the processor hands it, as both do.
+    private class SyntheticSegmenter(private val segments: List<ByteArray>, private val cacheDir: String) : VideoCompressor, VideoProber {
+        override suspend fun compress(
+            inputPath: String,
+            onProgress: VideoProgressListener?,
+            trimStartMs: Long?,
+            trimEndMs: Long?,
+            quality: VideoQuality,
+            keepMetadata: Boolean,
+            sourceVideoBitrateBps: Int?,
+        ): String = File(cacheDir, "compressed_${Uuid.random()}.mp4").also { File(inputPath).copyTo(it) }.path
+
+        override suspend fun segmentAndEncrypt(inputPath: String, keyHeader: KeyHeader?, onProgress: VideoProgressListener?): SegmentedVideo {
+            val key = assertNotNull(keyHeader, "a chat video is encrypted")
+            assertContentEquals(segments.reduce(ByteArray::plus), File(inputPath).readBytes())
+            val dir = File(AppCacheDirs.scratchPath(cacheDir, AppCacheDirs.HLS), "${AppCacheDirs.HLS_DIR_PREFIX}${Uuid.random()}").apply { mkdirs() }
+            val cipher = segments.map { key.encryptDataAes(it) }
+            val ts = File(dir, "index.ts").apply { writeBytes(cipher.reduce(ByteArray::plus)) }
+            val playlist = File(dir, "index.m3u8").apply { writeText(playlistOf(key.iv, cipher)) }
+            return SegmentedVideo(playlistPath = playlist.path, segmentsPath = ts.path)
+        }
+
+        override suspend fun getDurationMs(inputPath: String) = 24_000L
+        override suspend fun getFfmpegVersion(): String? = null
+        override fun canRead(contentType: String) = true
+    }
+
+    @Test
+    fun `an HLS video sent, forwarded and downloaded decrypts to the original, segment by segment and whole`() = runTest {
+        // Over HLS_MIN_BYTES in all, so the send segments it; no segment a whole number of AES blocks.
+        val segments = listOf(1_900_001, 1_700_013, 1_650_007, 333).map { ByteArray(it).also(Random::nextBytes) }
+        val original = segments.reduce(ByteArray::plus)
+        val server = FakeDriveServer()
+        val lookup = DbBackedLookup()
+
+        DiskFileOperationsProvider().use { fileOps ->
+            DiskFileOperationsProvider().use { receiver ->
+                ChatMessageSenderServiceTestFixture().use { fixture ->
+                    val segmenter = SyntheticSegmenter(segments, fileOps.getCacheDirectory())
+                    val service = fixture.build(
+                        encryptorOverride = PayloadBundleEncryptionService(fileOps, VideoPayloadProcessor(fileOps, segmenter, segmenter), EventBus()),
+                        messageLookup = { _: DatabaseManager -> lookup },
+                        engineHandler = server.handler,
+                        fileOps = fileOps,
+                    )
+                    val http = HttpClient(MockEngine { server.handler(this, it) })
+                    val credentials = fixture.credentialsManager
+                    val uploader = DriveUploadProvider(http, credentials, fileOps)
+                    // The outbox's upload of the message's row; the file as the server then holds it.
+                    suspend fun uploadQueued(uniqueId: Uuid): HomebaseFile {
+                        val row = fixture.drainOutboxInDependencyOrder().single()
+                        val created = assertNotNull(uploader.uploadFile(OdinSystemSerializer.deserialize<UploadFileRequest>(row.json.decodeToString())))
+                        val local = fixture.dbm.driveMainIndex.selectHomebaseFileByUnique(fixture.testIdentityId, fixture.chatDriveId, uniqueId)
+                        return assertNotNull(local).copy(fileId = created.fileId)
+                    }
+
+                    val clip = File(fileOps.getCacheDirectory(), "clip.mp4").apply { writeBytes(original) }.path
+                    val messageId = Uuid.random()
+                    service.sendNewMessage(
+                        messageUniqueId = messageId,
+                        conversationId = fixture.seedConversation(others = listOf("bob.test")),
+                        messageText = "",
+                        previousMessageUniqueId = null,
+                        payloadBundle = MessageAttachmentBuilder.buildSingle(AttachmentInput(clip, "video/mp4"), fileOps, "chat_web0"),
+                    )
+                    val source = uploadQueued(messageId)
+                    lookup.fileLookup = { source }
+
+                    val target = fixture.seedConversation(others = listOf("carol.test"))
+                    val forwarded = uploadQueued(service.forwardMessage(messageId, listOf(target)).single().uniqueId)
+
+                    assertContentEquals(server.payload(source, "chat_web0"), server.payload(forwarded, "chat_web0"), "the forward uploads the stored bytes as they are")
+                    assertContentEquals(source.keyHeader.aesKey.unsafeBytes, forwarded.keyHeader.aesKey.unsafeBytes)
+                    assertFalse(source.keyHeader.iv.contentEquals(forwarded.keyHeader.iv), "the forward's header has an IV of its own")
+
+                    // Read back on another device, as its player and its save read a received video.
+                    val cache = DriveFileProviderCached(http, credentials, receiver)
+                    val reader = testPayloadReader(http, credentials, cache, receiver, DriveFileProvider(http, credentials, cache))
+                    val at = PayloadLocation.Own(forwarded.driveId, forwarded.fileId)
+                    val video = forwarded.fileMetadata.payloads.orEmpty().single { it.key == "chat_web0" }
+                    val keyHeader = KeyHeader(assertNotNull(video.iv).bytes, forwarded.keyHeader.aesKey)
+                    val playlist = videoMetadataFrom(assertNotNull(video.descriptorContent), video.key, video.contentType) {
+                        reader.bytes(at, it, keyHeader)?.bytes?.decodeToString()
+                    }?.hlsPlaylist
+                    val hls = HlsSegments(assertNotNull(playlist, "the forward carries the playlist"))
+                    assertEquals(segments.size, hls.all.size)
+
+                    hls.all.forEachIndexed { n, segment ->
+                        val played = reader.videoAccess(at).readHls(hls, at.driveId, at.fileId, video.key, keyHeader, segment.offset, segment.length)
+                        assertContentEquals(segments[n], played, "segment $n as the player reads it")
+                    }
+                    assertEquals(segments.size, server.rangedReads, "the player reads each segment by its byte range")
+
+                    val saved = ByteArrayOutputStream()
+                    assertTrue(reader.stream(at, video.key, keyHeader, cache = false, segments = hls) { flow -> flow.collect { saved.write(it) } })
+                    assertContentEquals(original, saved.toByteArray(), "the whole video as a save decrypts it")
+                }
+            }
+        }
+    }
+}
+
+private fun playlistOf(iv: ByteArray, cipher: List<ByteArray>): String {
+    var offset = 0L
+    return buildString {
+        appendLine("#EXTM3U")
+        appendLine("#EXT-X-KEY:METHOD=AES-128,URI=\"enc.key\",IV=0x${iv.toHexString()}")
+        cipher.forEach {
+            appendLine("#EXTINF:6.0,")
+            appendLine("#EXT-X-BYTERANGE:${it.size}@$offset")
+            appendLine("index.ts")
+            offset += it.size
+        }
     }
 }

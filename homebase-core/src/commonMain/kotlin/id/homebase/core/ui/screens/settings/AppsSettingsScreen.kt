@@ -72,10 +72,10 @@ private class AppsRow(val page: AppsPage, val tag: String, val icon: ImageVector
 private val AppsRows = listOf(
     AppsRow(AppsPage.Chat, "chatSettingsButton", BootstrapChatOutlined, MR.string.nav_chats, MR.string.settings_chat_desc),
     AppsRow(AppsPage.Photobase, "photobaseSettingsButton", HomebaseIcons.PhotosOutlined, MR.string.photobase_label, MR.string.photobase_home_subtitle),
-    AppsRow(AppsPage.Filesync, "filesyncSettingsButton", HomebaseIcons.Filesync, MR.string.filesync_label, MR.string.filesync_home_subtitle),
     AppsRow(AppsPage.Email, "emailSettingsButton", Icons.Outlined.MailOutline, MR.string.email_settings_section, MR.string.settings_email_desc),
     AppsRow(AppsPage.Feed, "feedSettingsButton", HomebaseIcons.RssFeed, MR.string.nav_feed, MR.string.settings_feed_desc),
     AppsRow(AppsPage.Vault, "vaultSettingsButton", Icons.Outlined.Lock, MR.string.vault_settings_section, MR.string.settings_vault_desc),
+    AppsRow(AppsPage.Filesync, "filesyncSettingsButton", HomebaseIcons.Filesync, MR.string.filesync_label, MR.string.filesync_home_subtitle),
     AppsRow(AppsPage.Location, "locationSettingsButton", Icons.Outlined.LocationOn, MR.string.location_settings_section, MR.string.settings_location_desc),
     AppsRow(AppsPage.Moments, "momentsSettingsButton", Icons.Outlined.AutoAwesome, MR.string.moments_settings_section, MR.string.settings_moments_desc),
     AppsRow(AppsPage.Calls, "callsSettingsButton", Icons.Outlined.Call, MR.string.nav_calls, MR.string.calls_home_subtitle),

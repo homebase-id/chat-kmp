@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import co.touchlab.kermit.Logger
 import id.homebase.core.widget.PageArrow
 import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.photobase.info.PhotoInfoPanel
@@ -53,7 +54,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -138,8 +138,10 @@ import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.MediaPager
 import id.homebase.core.media.isPlainKeyDown
 import id.homebase.core.media.pagerArrowKeys
+import id.homebase.core.media.rememberQueuedPageFling
 import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 import id.homebase.core.util.formatMomentDate
 import id.homebase.api.client.drives.files.uprightAspect
@@ -520,7 +522,7 @@ internal fun GalleryViewer(
                 close()
                 return@LaunchedEffect
             }
-            if (at != pagerState.settledPage) pagerState.scrollToPage(at)
+            if (at != pagerState.settledPage) repin(pagerState, at, "awaited day")
         } else {
             // Photos arriving above the open one would otherwise leave the pager on a different photo.
             // Against the settled page, not the current one: mid-swipe, current is already the neighbour.
@@ -529,9 +531,10 @@ internal fun GalleryViewer(
                 close()
                 return@LaunchedEffect
             }
-            if (at != pagerState.settledPage) pagerState.scrollToPage(at)
+            if (at != pagerState.settledPage) repin(pagerState, at, "open photo")
         }
         snapshotFlow { pagerState.settledPage }.collect { page ->
+            Logger.i(tag = VIEWER_LOG) { "settled on page $page" }
             val place = layout.locate(page)
             onAction(PhotoGalleryUiAction.Showing(place.first, place.first))
             val item = layout.photoAt(page, loaded)
@@ -547,6 +550,7 @@ internal fun GalleryViewer(
     val barInsets = TopAppBarDefaults.windowInsets
     val barsHeight: Density.() -> Float = { barInsets.getTop(this) + if (showUI.value) TopAppBarDefaults.TopAppBarExpandedHeight.toPx() else 0f }
     var zoomed by remember { mutableStateOf(false) }
+    val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
     // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
     ScreenBackHandler(enabled = panelOpen, onBack = onCloseInfo)
@@ -584,11 +588,11 @@ internal fun GalleryViewer(
                 }
             }),
         ) {
-            HorizontalPager(
+            MediaPager(
+                pageCount = layout.photoCount,
                 state = pagerState,
+                flingBehavior = pageFling,
                 key = { page -> layout.photoAt(page, loaded)?.fileId?.toString() ?: "slot-$page" },
-                beyondViewportPageCount = 1,
-                pageSpacing = 24.dp,
                 // Around the pager, not inside a page: from inside a page the open animation restarts mid-flight and jumps.
                 modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
                     shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
@@ -602,20 +606,22 @@ internal fun GalleryViewer(
                 }.focusRequester(keys).focusable()
                     .swipeUpForInfo(
                         aboveSheet.lift,
+                        pagerState,
+                        pageFling,
                         canStart = {
                             shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
                         },
-                        onSwipeUp = {
+                        onSwipeUp = { upward ->
                             shown?.let { onInfo?.invoke(it) }
                             // A docked panel has no edge to hand the photo over to.
-                            scope.launch { if (wide) aboveSheet.lift.animateTo(0f, settle) else aboveSheet.handOver(settle, infoShown) }
+                            scope.launch { if (wide) aboveSheet.lift.animateTo(0f, settle) else aboveSheet.handOver(settle, upward, infoShown) }
                         },
                     ),
             ) { page ->
                 val item = layout.photoAt(page, loaded)
                 if (item == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    return@HorizontalPager
+                    return@MediaPager
                 }
                 // And the open photo: when photos change places, the settled page briefly shows another, whose focus would scroll back to it.
                 val settled = page == pagerState.settledPage && item.fileId == openedFileId
@@ -681,6 +687,15 @@ private fun PageArrows(pagerState: PagerState, visible: () -> Boolean) {
     }
 }
 
+private suspend fun repin(pagerState: PagerState, page: Int, why: String) {
+    Logger.i(tag = VIEWER_LOG) {
+        "re-pinned to page $page for the $why: settled ${pagerState.settledPage}, current ${pagerState.currentPage}, " +
+            "scrolling ${pagerState.isScrollInProgress}"
+    }
+    pagerState.scrollToPage(page)
+}
+
+internal const val VIEWER_LOG = "PhotoViewer"
 private val INFO_PANEL_WIDTH = 360.dp
 private const val ARROWS_IDLE_MS = 2_000L
 internal const val VIEWER_PHOTOS_TAG = "gallery-viewer-photos"

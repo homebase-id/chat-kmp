@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +99,7 @@ import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.WithTooltip
 import id.homebase.resources.MR
 import id.homebase.resources.feed_compose_add_media
+import id.homebase.resources.feed_compose_add_pdf
 import id.homebase.resources.feed_compose_article
 import id.homebase.resources.feed_compose_article_journal
 import id.homebase.resources.feed_compose_article_journal_hint
@@ -157,6 +159,13 @@ fun PostComposeScreen(
         if (files.isNullOrEmpty()) return@rememberFilePickerLauncher
         viewModel.addAttachments(files.map { it.toPendingMedia() })
     }
+    val pdfLauncher = rememberFilePickerLauncher(
+        type = FileKitType.File(extensions = listOf("pdf")),
+        mode = FileKitMode.Multiple(),
+    ) { files ->
+        if (files.isNullOrEmpty()) return@rememberFilePickerLauncher
+        viewModel.addAttachments(files.map { it.toPendingMedia() })
+    }
     val cameraLauncher = rememberCameraManager(CameraModes.PhotoAndVideo) { file ->
         file?.let { viewModel.addAttachments(listOf(it.toPendingMedia())) }
     }
@@ -168,6 +177,7 @@ fun PostComposeScreen(
         onPost = viewModel::submit,
         onCaptionChange = viewModel::onCaptionChange,
         onAddMedia = { galleryLauncher.launch() },
+        onAddPdf = { pdfLauncher.launch() },
         onCamera = if (cameraLauncher.supported) cameraLauncher::launch else null,
         onRemoveAttachment = viewModel::removeAttachment,
         onSelectChannel = viewModel::selectChannel,
@@ -184,6 +194,7 @@ internal fun PostComposeContent(
     onPost: () -> Unit,
     onCaptionChange: (String) -> Unit,
     onAddMedia: () -> Unit,
+    onAddPdf: () -> Unit,
     onCamera: (() -> Unit)?,
     onRemoveAttachment: (Uuid) -> Unit,
     onSelectChannel: (Uuid) -> Unit,
@@ -246,7 +257,7 @@ internal fun PostComposeContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                ComposerActions(state, onAddMedia, onCamera, onSelectChannel)
+                ComposerActions(state, onAddMedia, onAddPdf, onCamera, onSelectChannel)
             }
             PostButton(state = state, onPost = onPost)
         }
@@ -291,7 +302,7 @@ internal fun PostComposeContent(
             ) {
                 Box(modifier = Modifier.widthIn(max = ComposerMaxWidth).fillMaxWidth()) {
                     HorizontalFloatingToolbar(expanded = true) {
-                        ComposerActions(state, onAddMedia, onCamera, onSelectChannel)
+                        ComposerActions(state, onAddMedia, onAddPdf, onCamera, onSelectChannel)
                     }
                 }
             }
@@ -433,12 +444,14 @@ private fun CaptionField(
 private fun RowScope.ComposerActions(
     state: PostComposeUiState,
     onAddMedia: () -> Unit,
+    onAddPdf: () -> Unit,
     onCamera: (() -> Unit)?,
     onSelectChannel: (Uuid) -> Unit,
 ) {
     val enabled = !state.isPosting
     if (!state.isRepost) {
         ToolbarAction(Icons.Outlined.AddPhotoAlternate, MR.string.feed_compose_add_media, enabled, onAddMedia)
+        ToolbarAction(Icons.Outlined.PictureAsPdf, MR.string.feed_compose_add_pdf, enabled, onAddPdf)
         if (onCamera != null) {
             ToolbarAction(Icons.Outlined.PhotoCamera, MR.string.feed_compose_camera, enabled, onCamera)
         }
@@ -587,10 +600,21 @@ private fun AttachmentThumbnailRow(
                     modifier = Modifier.align(Alignment.BottomStart).size(120.dp),
                 ) {
                     if (attachment is AttachmentPendingFile.File) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxSize().padding(8.dp),
+                        ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.InsertDriveFile,
-                                contentDescription = attachment.file.name,
+                                imageVector = if (attachment.sourceContentType == "application/pdf") Icons.Outlined.PictureAsPdf
+                                else Icons.AutoMirrored.Outlined.InsertDriveFile,
+                                contentDescription = null,
+                            )
+                            Text(
+                                text = attachment.file.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     } else AsyncImage(
@@ -660,7 +684,7 @@ internal fun PlatformFile.toPendingMedia(
     val type = contentType()
     return when {
         canReadVideo(type) -> AttachmentPendingFile.FileVideo(Uuid.generateV7(), this, sourceContentType = type)
-        type.startsWith("video/") -> AttachmentPendingFile.File(Uuid.generateV7(), this, sourceContentType = type)
+        type == "application/pdf" || type.startsWith("video/") -> AttachmentPendingFile.File(Uuid.generateV7(), this, sourceContentType = type)
         else -> AttachmentPendingFile.FileImage(Uuid.generateV7(), this, sourceContentType = type)
     }
 }

@@ -149,3 +149,12 @@ fun VaultEntry.imageDataFor(
         keyHeader = KeyHeader(iv = ivBytes, aesKey = keyHeader.aesKey),
     )
 }
+
+/** The grid tile's server thumbnail, for the entries whose first payload carries thumbnails: images, PDFs and videos. */
+fun VaultEntry.cardThumbnailData(): HomebaseImageData? {
+    if (!(isImage || isPdf || isVideo)) return null
+    val descriptor = payloadDescriptors.firstOrNull() ?: return null
+    // A video without thumbnails has nothing to fetch; /thumb would only fail and show the error icon.
+    if (isVideo && descriptor.thumbnails.isNullOrEmpty() && previewThumbnail == null) return null
+    return imageDataFor(descriptor, loadFullPayload = false, previewThumbnail = previewThumbnail)
+}

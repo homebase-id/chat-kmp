@@ -1,6 +1,7 @@
 package id.homebase.core.image
 
 import id.homebase.api.file.contentTypeFromBytes
+import id.homebase.api.file.photoLibraryAssetId
 import coil3.ImageLoader
 import coil3.Uri
 import coil3.decode.DataSource
@@ -30,20 +31,18 @@ import kotlin.coroutines.resume
 /**
  * Coil Fetcher for loading iOS PHAsset thumbnails / images.
  *
- * Accepts URIs of the form `ph://localIdentifier`. For images, hands the asset's current
+ * Takes the asset's local identifier ([photoLibraryAssetId]). For images, hands the asset's current
  * (edited) encoded data to the decoder chain. For VIDEO assets, uses requestImageForAsset which
  * extracts a representative frame — `requestImageDataAndOrientationForAsset` returns
  * nothing for videos.
  */
 class PHAssetFetcher(
-    private val data: String,
+    private val localIdentifier: String,
     private val options: Options,
 ) : Fetcher {
 
     @OptIn(ExperimentalForeignApi::class)
     override suspend fun fetch(): FetchResult? {
-        val localIdentifier = data.removePrefix("ph://")
-
         val fetchResult = PHAsset.fetchAssetsWithLocalIdentifiers(
             listOf(localIdentifier),
             options = null,
@@ -132,8 +131,7 @@ class PHAssetFetcher(
                 is String -> data
                 else -> return null
             }
-            if (!uri.startsWith("ph://") && !uri.contains("/L0/")) return null
-            return PHAssetFetcher(uri, options)
+            return PHAssetFetcher(photoLibraryAssetId(uri) ?: return null, options)
         }
     }
 }
