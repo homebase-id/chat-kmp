@@ -1,5 +1,10 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.util.onSecondaryPress
+import id.homebase.core.widget.HomebaseVerticalScrollbar
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.rememberLazyListState
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.SelectionTopBar
 import androidx.compose.foundation.clickable
@@ -146,6 +151,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                 onRefresh = { viewModel.onAction(FilesyncTrashAction.Refresh) },
                 modifier = Modifier.fillMaxSize(),
             ) {
+                val trashList = rememberLazyListState()
                 FilesyncListBody(
                     isEmpty = uiState.items.isEmpty(),
                     isLoading = uiState.isLoading,
@@ -154,7 +160,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                     emptyMessage = MR.string.filesync_trash_empty,
                     onRetry = { viewModel.onAction(FilesyncTrashAction.Refresh) },
                 ) {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(state = trashList, modifier = Modifier.fillMaxSize()) {
                         items(uiState.items, key = { it.node.nodeId.toString() }) { item ->
                             TrashRow(
                                 item = item,
@@ -168,6 +174,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                         }
                     }
                 }
+                HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), trashList)
             }
         }
     }
@@ -212,14 +219,14 @@ private fun TrashRow(
         nodeDetails(item.node),
         item.count.takeIf { it > 0 }?.let { pluralStringResource(MR.plurals.filesync_folder_items, it, it) },
     ).joinToString(" · ")
+    var expanded by remember { mutableStateOf(false) }
     FilesyncNodeRow(
         node = item.node,
         details = details,
-        modifier = Modifier.clickable(enabled = enabled, onClick = onToggle),
+        modifier = Modifier.clickable(enabled = enabled, onClick = onToggle).onSecondaryPress { if (enabled) expanded = true },
         selected = selected,
         dimDeleted = false,
         trailing = {
-            var expanded by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { expanded = true }, enabled = enabled) {
                     Icon(Icons.Default.MoreVert, contentDescription = stringResource(MR.string.filesync_more))

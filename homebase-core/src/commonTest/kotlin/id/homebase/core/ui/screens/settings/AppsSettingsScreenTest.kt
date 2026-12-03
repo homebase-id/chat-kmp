@@ -50,8 +50,8 @@ class AppsSettingsScreenTest {
         apps()
         assertEquals(
             listOf(
-                "chatSettingsButton", "photobaseSettingsButton", "filesyncSettingsButton", "emailSettingsButton",
-                "feedSettingsButton", "vaultSettingsButton", "locationSettingsButton", "momentsSettingsButton",
+                "chatSettingsButton", "photobaseSettingsButton", "emailSettingsButton", "feedSettingsButton",
+                "vaultSettingsButton", "filesyncSettingsButton", "locationSettingsButton", "momentsSettingsButton",
                 "callsSettingsButton", "contactBookSettingsButton", "webDropButton",
             ),
             AppsSettingsRowTags,

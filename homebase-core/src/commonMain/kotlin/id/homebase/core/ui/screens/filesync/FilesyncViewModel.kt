@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.serverReason
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.snapshotFlow
@@ -293,8 +294,11 @@ class FilesyncViewModel(
                 loadCurrentFolder()
             }
 
-            is FilesyncUiAction.Restore -> viewModelScope.launch {
-                reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(action.nodeIds) }
+            is FilesyncUiAction.Restore -> {
+                val ids = action.nodeIds - _uiState.value.restoring
+                if (ids.isNotEmpty()) viewModelScope.launchBusy({ on -> _uiState.update { it.copy(restoring = if (on) it.restoring + ids else it.restoring - ids) } }) {
+                    reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(ids) }
+                }
             }
 
             is FilesyncUiAction.AskDelete -> if (action.nodes.isNotEmpty() && !_uiState.value.inDeletedFolder) _uiState.update { it.copy(confirmDelete = action.nodes) }
@@ -469,7 +473,7 @@ class FilesyncViewModel(
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "${if (adding) "adding" else "removing"} a reaction on ${shown.nodeId} failed" }
                 updateDiscussion(shown.nodeId) { it.toggled(emoji) }
-                _events.send(FilesyncUiEvent.Error(FilesyncError.ReactionFailed))
+                _events.send(FilesyncUiEvent.Error(FilesyncError.ReactionFailed, e.serverReason()))
             }
         }
     }
@@ -485,7 +489,7 @@ class FilesyncViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "commenting on ${shown.nodeId} failed" }
-                _events.send(FilesyncUiEvent.Error(FilesyncError.CommentFailed))
+                _events.send(FilesyncUiEvent.Error(FilesyncError.CommentFailed, e.serverReason()))
                 null
             }
             if (added != null && commentDraft.text.toString().trim() == body) commentDraft.clearText()

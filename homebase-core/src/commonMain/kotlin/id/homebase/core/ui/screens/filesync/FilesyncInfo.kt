@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.BusyLabel
+import id.homebase.resources.filesync_restoring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -119,6 +121,7 @@ internal fun FilesyncInfoContent(
     discussion: FilesyncDiscussion?,
     commentDraft: TextFieldState,
     sharing: FilesyncSharingState,
+    restoring: Boolean,
     onAction: (FilesyncUiAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -146,8 +149,8 @@ internal fun FilesyncInfoContent(
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (node.removedMs != null) {
-                Button(onClick = { onAction(FilesyncUiAction.Restore(setOf(node.nodeId))) }, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(MR.string.filesync_restore))
+                Button(onClick = { onAction(FilesyncUiAction.Restore(setOf(node.nodeId))) }, enabled = !restoring, modifier = Modifier.weight(1f)) {
+                    BusyLabel(restoring, MR.string.filesync_restore, MR.string.filesync_restoring)
                 }
             } else {
                 if (node.isFolder) {

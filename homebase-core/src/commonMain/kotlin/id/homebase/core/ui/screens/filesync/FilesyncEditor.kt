@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.filesync
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import id.homebase.api.client.serverReason
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.KeyHeader
@@ -474,10 +477,7 @@ internal suspend fun reportWrite(
         throw e
     } catch (e: Exception) {
         Logger.e(e, TAG) { "$done failed" }
-        null
-    }
-    if (result == null) {
-        send(FilesyncUiEvent.Error(failed))
+        send(FilesyncUiEvent.Error(failed, e.serverReason()))
         return false
     }
     // Nothing lists those until a computer syncs, so saying where comes first; a retry won't plan them, so it's said now.
@@ -567,3 +567,20 @@ internal fun planMove(
 }
 
 private class FilesyncLoopExit(val folder: Uuid, val make: Boolean)
+
+/** [block] with [mark] on from before it starts until it ends, failed or not (UI_BEHAVIORS.md §1). */
+internal suspend fun <T> whileBusy(mark: (Boolean) -> Unit, block: suspend () -> T): T {
+    mark(true)
+    try {
+        return block()
+    } finally {
+        mark(false)
+    }
+}
+
+/** [whileBusy] in a new coroutine, marked before it's launched: a second tap meanwhile already sees it busy. */
+internal fun CoroutineScope.launchBusy(mark: (Boolean) -> Unit, block: suspend () -> Unit) {
+    mark(true)
+    // On completion, not in a finally: a coroutine cancelled before it starts never runs its body.
+    launch { block() }.invokeOnCompletion { mark(false) }
+}
