@@ -54,7 +54,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -139,6 +138,7 @@ import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.MediaPager
 import id.homebase.core.media.isPlainKeyDown
 import id.homebase.core.media.pagerArrowKeys
 import id.homebase.core.media.rememberQueuedPageFling
@@ -588,12 +588,11 @@ internal fun GalleryViewer(
                 }
             }),
         ) {
-            HorizontalPager(
+            MediaPager(
+                pageCount = layout.photoCount,
                 state = pagerState,
                 flingBehavior = pageFling,
                 key = { page -> layout.photoAt(page, loaded)?.fileId?.toString() ?: "slot-$page" },
-                beyondViewportPageCount = 1,
-                pageSpacing = 24.dp,
                 // Around the pager, not inside a page: from inside a page the open animation restarts mid-flight and jumps.
                 modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
                     shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
@@ -622,7 +621,7 @@ internal fun GalleryViewer(
                 val item = layout.photoAt(page, loaded)
                 if (item == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    return@HorizontalPager
+                    return@MediaPager
                 }
                 // And the open photo: when photos change places, the settled page briefly shows another, whose focus would scroll back to it.
                 val settled = page == pagerState.settledPage && item.fileId == openedFileId
