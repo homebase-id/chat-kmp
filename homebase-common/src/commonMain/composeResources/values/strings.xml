@@ -221,7 +221,7 @@
     <string name="login_error_tls">Couldn't establish a secure connection to %1$s. A VPN, ad blocker, or antivirus may be intercepting HTTPS — try turning it off, then retry. Tap "Show error details" for the exact error.</string>
     <string name="login_error_details_show">Show error details</string>
     <string name="login_error_details_hide">Hide error details</string>
-    <string name="login_error_details_copy">Copy</string>
+    <string name="copy_details">Copy</string>
     <string name="login_error_generic">Login failed</string>
     <string name="login_popup_blocked">Your browser blocked the sign-in window.</string>
     <string name="login_continue_button">Continue to sign in</string>
@@ -3321,7 +3321,6 @@
     <string name="filesync_permission_still_missing">Drive still doesn't have the permission it needs to share. Grant it on Drive's page in your Homebase's settings.</string>
     <string name="filesync_error_with_reason">%1$s Reason: %2$s</string>
     <string name="filesync_error_unreachable">%1$s Couldn't reach your Homebase. Check your connection and try again.</string>
-    <string name="copy_details">Copy</string>
     <string name="server_answer_status">Status: %1$d</string>
     <string name="server_answer_error_code">Error code: %1$s</string>
     <string name="server_answer_correlation_id">Correlation ID: %1$s</string>

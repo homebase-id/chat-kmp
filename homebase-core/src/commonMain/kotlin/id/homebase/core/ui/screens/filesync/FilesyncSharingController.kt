@@ -482,7 +482,7 @@ internal class FilesyncSharingController(
             throw e
         } catch (e: Exception) {
             Logger.e(e, TAG) { "checking Filesync's permissions failed" }
-            return failed(FilesyncError.SharingFailed.dueTo(e))
+            return failed(FilesyncError.SharingFailed, e)
         }
         if (permissionsUrl != null) {
             // The owner answered, yet the grant is still missing: trying again opens the same page.
@@ -526,12 +526,10 @@ internal class FilesyncSharingController(
         }
     }
 
-    private suspend fun failed(error: FilesyncError) = failed(FilesyncUiEvent.Error(error))
-
-    private suspend fun failed(error: FilesyncUiEvent.Error) {
+    private suspend fun failed(error: FilesyncError, cause: Throwable? = null) {
         awaitingOwner = false
         update { it.copy(turningOn = false) }
-        send(error)
+        send(cause?.let(error::dueTo) ?: FilesyncUiEvent.Error(error))
     }
 
     // Null when [block] failed: logged as [what], and the user hears [error], or who isn't ready.

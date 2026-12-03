@@ -12,12 +12,7 @@ import id.homebase.resources.details
 import id.homebase.api.client.ServerAnswer
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.core.widget.ServerAnswerDialog
-import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import id.homebase.api.common.OdinId
@@ -210,16 +205,6 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.PermissionStillMissing -> MR.string.filesync_permission_still_missing
 }
 
-/** A lazy list with a scroll bar on desktop, sized by [modifier]: the bar never makes a short list taller. */
-@Composable
-internal fun FilesyncScrollingList(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
-    val state = rememberLazyListState()
-    Box(modifier) {
-        LazyColumn(Modifier.fillMaxWidth(), state, content = content)
-        Box(Modifier.matchParentSize()) { HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), state) }
-    }
-}
-
 internal val FilesyncRowInset = 8.dp
 internal val FilesyncTileSize = 40.dp
 
@@ -254,12 +239,9 @@ internal fun FilesyncEventsEffect(
                 event.unreachable -> getString(MR.string.filesync_error_unreachable, text)
                 else -> text
             }
-            val answer = event.answer
-            if (answer == null) {
-                snackbarHostState.showSnackbar(told)
-            } else if (snackbarHostState.showSnackbar(told, getString(MR.string.details), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
-                answerShown = answer
-            }
+            val details = event.answer?.let { getString(MR.string.details) }
+            val result = snackbarHostState.showSnackbar(told, details, duration = if (details != null) SnackbarDuration.Long else SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) answerShown = event.answer
         }
     }
     fun showAbout(message: StringResource, people: List<OdinId>) {

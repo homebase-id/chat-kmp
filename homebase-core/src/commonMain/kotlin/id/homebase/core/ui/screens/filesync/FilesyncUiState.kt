@@ -323,7 +323,6 @@ enum class FilesyncError {
 /** What a finished restore or delete tells the user; [ChangedElsewhere] when some items were skipped. */
 enum class FilesyncNotice { Restored, RestoredToRecovered, RestoredIntoRecovered, DeletedForever, ChangedElsewhere, TryAgainSoon, Shared }
 
-/** [this] failure, told the way [e] allows: in the server's words, with its answer, or as a lost connection. */
 internal fun FilesyncError.dueTo(e: Throwable) =
     FilesyncUiEvent.Error(this, e.serverReason(), e.serverAnswer(), unreachable = FailureKind.of(e) == FailureKind.Network)
 
@@ -336,10 +335,7 @@ sealed interface FilesyncUiEvent {
     data object OpenWebDrop : FilesyncUiEvent
     data class OpenSignIn(val url: String) : FilesyncUiEvent
     data class OpenOwnerConsole(val url: String) : FilesyncUiEvent
-    /**
-     * [reason] is the server's own words, when it gave any, and [answer] what it answered, for the Details action
-     * (UI_BEHAVIORS.md §3); [unreachable] when no server answered because the connection failed.
-     */
+    /** [reason] is the server's own words, when it gave any (UI_BEHAVIORS.md §3). */
     data class Error(
         val error: FilesyncError,
         val reason: String? = null,

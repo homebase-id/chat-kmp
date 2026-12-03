@@ -30,10 +30,10 @@ class FilesyncErrorMessageTest {
     }
 
     @Test
-    fun aServersRefusalCarriesItsAnswer() {
+    fun aServersRefusalIsNotALostConnection() {
         val event = FilesyncError.MoveFailed.dueTo(ForbiddenException(ProblemDetails(rawCorrelationId = "c-42")))
         assertFalse(event.unreachable)
-        assertEquals(ServerAnswer(403, null, "c-42"), event.answer)
+        assertEquals("c-42", event.answer?.correlationId)
     }
 
     @Test

@@ -15,7 +15,7 @@ import id.homebase.resources.server_answer_error_code
 import id.homebase.resources.server_answer_status
 import org.jetbrains.compose.resources.stringResource
 
-/** A failed request's "Details": what the server answered, for the user to copy and send on (UI_BEHAVIORS.md §3). */
+/** UI_BEHAVIORS.md §3. */
 @Composable
 fun ServerAnswerDialog(answer: ServerAnswer, onCopy: (String) -> Unit, onDismiss: () -> Unit) {
     val text = listOfNotNull(

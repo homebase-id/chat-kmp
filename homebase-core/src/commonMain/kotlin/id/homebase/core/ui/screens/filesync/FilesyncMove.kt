@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.ScrollbarLazyColumn
 import id.homebase.core.widget.AdaptiveSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -54,7 +55,7 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
                     emptyMessage = MR.string.filesync_no_folders,
                     onRetry = { onAction(FilesyncUiAction.MovePickerToCrumb(picker.path.lastIndex)) },
                 ) {
-                    FilesyncScrollingList(Modifier.fillMaxWidth()) {
+                    ScrollbarLazyColumn(Modifier.fillMaxWidth()) {
                         items(picker.folders, key = { it.nodeId.toString() }) { folder ->
                             val moving = picker.isMoving(folder.nodeId)
                             ListItem(

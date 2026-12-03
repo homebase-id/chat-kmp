@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.widget.ScrollbarLazyColumn
 import id.homebase.resources.filesync_sharing_turning_on
 import id.homebase.core.widget.BusyIcon
 import id.homebase.core.widget.BusyLabel
@@ -263,7 +264,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
         if (groups.isEmpty() && people.isEmpty()) {
             Text(stringResource(MR.string.filesync_share_no_people), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        FilesyncScrollingList(Modifier.heightIn(max = 320.dp)) {
+        ScrollbarLazyColumn(Modifier.heightIn(max = 320.dp)) {
             if (groups.isNotEmpty()) {
                 item(key = "groups") { PickerHeading(MR.string.filesync_share_groups) }
                 items(groups, key = { it.circleId.toString() }) { group ->
@@ -546,7 +547,7 @@ internal fun FilesyncShareView(
         if (incoming) {
             IncomingFiles(sharing, transfer, uploads, writes, onAction, gutter = 16.dp, listModifier = Modifier.fillMaxSize().padding(horizontal = 8.dp))
         } else SharedFilesBody(sharing.recipientFilesFailed, sharing.recipientFiles?.size, MR.string.filesync_view_to_none) {
-            FilesyncScrollingList(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+            ScrollbarLazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 items(sharing.recipientFiles.orEmpty(), key = { it.node.nodeId }) { share ->
                     FilesyncNodeRow(
                         node = share.node,
@@ -617,7 +618,7 @@ internal fun GroupMembersSheet(group: FilesyncAudience.Group, onDismiss: () -> U
                 Text(stringResource(MR.string.filesync_group_members_title, group.name), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(MR.string.filesync_group_members_body, group.name), style = MaterialTheme.typography.bodyMedium)
                 MinimalSearchTextField(textFieldState = search, placeHolderText = stringResource(MR.string.filesync_share_search), modifier = Modifier.fillMaxWidth())
-                FilesyncScrollingList(Modifier.heightIn(max = 320.dp)) {
+                ScrollbarLazyColumn(Modifier.heightIn(max = 320.dp)) {
                     items(people, key = { it.domainName }) { person ->
                         val checked = person.domainName in chosen
                         PersonCheckRow(person, checked) { chosen = if (checked) chosen - person.domainName else chosen + person.domainName }
@@ -687,7 +688,7 @@ private fun IncomingFiles(
     if (uploads.isNotEmpty()) UploadStrip(uploads, onAction, Modifier.padding(horizontal = gutter).padding(bottom = 8.dp))
     if (sharing.sharerPath.any { it.notOnComputers }) NotOnComputersBanner()
     SharedFilesBody(sharing.sharedFilesFailed, sharing.sharedFiles?.size, MR.string.filesync_shared_by_none) {
-        FilesyncScrollingList(listModifier) {
+        ScrollbarLazyColumn(listModifier) {
             items(sharing.sharedFiles.orEmpty(), key = { it.nodeId }) { node ->
                 IncomingRow(node, sharing.sharerPath, transfer, onAction, onReplace = writes.pickToReplace.takeIf { node.nodeId in sharing.editableIds })
             }
