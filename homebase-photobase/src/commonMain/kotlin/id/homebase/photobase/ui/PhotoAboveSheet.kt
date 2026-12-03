@@ -67,7 +67,8 @@ internal class PhotoAboveSheet(private val edge: AdaptiveSheetEdge) {
         val passed = snapshotFlow {
             val top = sheetTop()
             when {
-                top != null && top <= height + lift.value -> true
+                // Within half a pixel: a photo that rose to the rest first meets it there, give or take rounding.
+                top != null && top <= height + lift.value + 0.5f -> true
                 !infoShown() || edge.isDialog || edge.isSettledOpen -> false
                 else -> null
             }

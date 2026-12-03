@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -55,6 +56,27 @@ class AdaptiveSheetEdgeTest {
     fun aSheetThatExpandsFullyRestsOpen() = restsWhereItSaid(height = 600.dp, expandFully = true)
 
     @Test
+    fun aShortSheetThatGrowsPastHalfWhileOpeningRestsHalfOpen() = runSkikoComposeUiTest(size = compactPhone) {
+        val edge = AdaptiveSheetEdge()
+        var height by mutableStateOf(200.dp)
+        mainClock.autoAdvance = false
+        setContent {
+            MaterialTheme {
+                AdaptiveSheet(onDismiss = {}, edge = edge) { Box(Modifier.fillMaxWidth().height(height)) }
+            }
+        }
+        repeat(10) { if (edge.restTop == null) mainClock.advanceTimeByFrame() }
+        height = 600.dp
+        mainClock.advanceTimeByFrame()
+        val said = edge.restTop!!
+        assertTrue(edge.top!! > said, "known while the sheet is still climbing")
+        mainClock.autoAdvance = true
+        waitForIdle()
+
+        assertTrue(abs(edge.top!! - said) < 1f, "said $said, rests at ${edge.top}")
+    }
+
+    @Test
     fun aClosedSheetHasNoRest() = runSkikoComposeUiTest(size = compactPhone) {
         val edge = AdaptiveSheetEdge()
         var shown by mutableStateOf(true)
@@ -64,6 +86,7 @@ class AdaptiveSheetEdgeTest {
             }
         }
         waitForIdle()
+        assertNotNull(edge.restTop)
         shown = false
         waitForIdle()
         assertNull(edge.restTop)

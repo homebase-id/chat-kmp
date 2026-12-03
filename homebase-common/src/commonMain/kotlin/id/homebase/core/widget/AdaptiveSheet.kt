@@ -97,19 +97,19 @@ class AdaptiveSheetEdge {
     /** The compact sheet's top, in window pixels. */
     val top: Float? get() = sheetState?.takeIf { it.hasExpandedState }?.requireOffset()
 
-    internal var opensFully = false
-    internal var measured: Pair<Int, Int>? by mutableStateOf(null)
+    internal var measured: SheetMeasure? by mutableStateOf(null)
 
     /** Where the compact sheet comes to rest open, in window pixels, once it has been measured; it moves as the sheet's content grows. */
     val restTop: Float?
         get() {
-            val (fullHeight, sheetHeight) = measured ?: return null
-            if (sheetState == null || sheetHeight == 0) return null
-            // Material's anchors: half the height, or the sheet's own height if that's less; all of it when it opens fully.
-            val open = (fullHeight - sheetHeight).coerceAtLeast(0).toFloat()
-            return if (opensFully) open else maxOf(fullHeight / 2f, open)
+            val sheet = measured?.takeIf { sheetState != null && it.sheetHeight > 0 } ?: return null
+            val open = (sheet.fullHeight - sheet.sheetHeight).coerceAtLeast(0).toFloat()
+            return if (sheet.opensFully) open else maxOf(sheet.fullHeight / 2f, open)
         }
 }
+
+/** What Material computes a sheet's anchors from: it rests half open, lower if it's shorter, all the way if it [opensFully]. */
+internal data class SheetMeasure(val fullHeight: Int, val sheetHeight: Int, val opensFully: Boolean)
 
 /**
  * Presents transient content adaptively: a bottom sheet on compact (phone) widths,
@@ -217,7 +217,6 @@ fun AdaptiveSheet(
         if (edge != null) {
             DisposableEffect(edge, sheetState) {
                 edge.sheetState = sheetState
-                edge.opensFully = expandFully
                 onDispose {
                     edge.sheetState = null
                     edge.measured = null
@@ -230,7 +229,7 @@ fun AdaptiveSheet(
             // Outermost on the sheet's surface: the height constraint and size its anchors are computed from.
             modifier = if (edge == null) Modifier else Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
-                edge.measured = constraints.maxHeight to placeable.height
+                edge.measured = SheetMeasure(constraints.maxHeight, placeable.height, opensFully = expandFully)
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             },
             sheetState = sheetState,
