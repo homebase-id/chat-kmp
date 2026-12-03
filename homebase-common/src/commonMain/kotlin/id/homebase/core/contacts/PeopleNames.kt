@@ -10,7 +10,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import org.koin.compose.koinInject
 
-/** Saved contacts' names from [ContactService.names]; anyone else is their Homebase ID. */
 @Immutable
 data class PeopleNames(private val byId: Map<OdinId, String>) {
     operator fun get(odinId: OdinId): String = byId[odinId] ?: odinId.domainName

@@ -36,7 +36,6 @@ data class ContactUiModel(
     }
 }
 
-/** Null for a contact with no Homebase ID (e.g. phone-only); ContactService adds the connection state. */
 fun Contact.toContactUiModel(): ContactUiModel? {
     val odinIdStr = content.odinId?.takeIf { it.isNotBlank() } ?: return null
     val odin = OdinId(odinIdStr)
