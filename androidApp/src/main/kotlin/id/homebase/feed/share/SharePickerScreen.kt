@@ -38,11 +38,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.DynamicFeed
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -94,16 +89,7 @@ import id.homebase.resources.number_of_members
 import id.homebase.resources.recents
 import id.homebase.resources.sending_to_conversations
 import id.homebase.core.share.ShareDestination
-import id.homebase.resources.share_picker_feed
-import id.homebase.resources.share_picker_feed_subtitle
-import id.homebase.resources.share_picker_filesync
-import id.homebase.resources.share_picker_filesync_subtitle
-import id.homebase.resources.share_picker_vault
-import id.homebase.resources.share_picker_vault_subtitle
-import id.homebase.resources.share_picker_new_moment
-import id.homebase.resources.share_picker_new_moment_subtitle
-import id.homebase.resources.share_picker_new_webdrop
-import id.homebase.resources.share_picker_new_webdrop_subtitle
+import id.homebase.core.share.ShareDestinationRow
 import id.homebase.resources.share_picker_next
 import id.homebase.resources.share_picker_send
 import id.homebase.resources.share_to
@@ -301,7 +287,7 @@ fun SharePickerScreen(
                 exit = optionRowExit,
             ) {
                 Column {
-                    NewWebDropRow(onClick = { onTargetSelected(ShareTarget.NewWebDrop) })
+                    ShareDestinationRow(ShareDestination.WebDrop, onClick = { onTargetSelected(ShareTarget.NewWebDrop) }, modifier = Modifier.padding(horizontal = 12.dp))
                     HorizontalDivider()
                 }
             }
@@ -311,7 +297,7 @@ fun SharePickerScreen(
                 exit = optionRowExit,
             ) {
                 Column {
-                    NewMomentRow(onClick = { onTargetSelected(ShareTarget.NewMoment) })
+                    ShareDestinationRow(ShareDestination.Moments, onClick = { onTargetSelected(ShareTarget.NewMoment) }, modifier = Modifier.padding(horizontal = 12.dp))
                     HorizontalDivider()
                 }
             }
@@ -323,7 +309,7 @@ fun SharePickerScreen(
                     exit = optionRowExit,
                 ) {
                     Column {
-                        ShareAppRow(destination, onClick = { onTargetSelected(ShareTarget.App(destination)) })
+                        ShareDestinationRow(destination, onClick = { onTargetSelected(ShareTarget.App(destination)) }, modifier = Modifier.padding(horizontal = 12.dp))
                         HorizontalDivider()
                     }
                 }
@@ -481,131 +467,6 @@ private fun ShareSendBar(
             FilledTonalButton(onClick = onSend) {
                 Text(buttonText)
             }
-        }
-    }
-}
-
-@Composable
-private fun NewWebDropRow(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 28.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Redeem,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(MR.string.share_picker_new_webdrop),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = stringResource(MR.string.share_picker_new_webdrop_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ShareAppRow(destination: ShareDestination, onClick: () -> Unit) {
-    val (icon, title, subtitle) = when (destination) {
-        ShareDestination.Filesync -> Triple(Icons.Outlined.FolderOpen, MR.string.share_picker_filesync, MR.string.share_picker_filesync_subtitle)
-        ShareDestination.Vault -> Triple(Icons.Outlined.Lock, MR.string.share_picker_vault, MR.string.share_picker_vault_subtitle)
-        else -> Triple(Icons.Outlined.DynamicFeed, MR.string.share_picker_feed, MR.string.share_picker_feed_subtitle)
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 28.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(title),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = stringResource(subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun NewMomentRow(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 28.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(MR.string.share_picker_new_moment),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = stringResource(MR.string.share_picker_new_moment_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
