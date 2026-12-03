@@ -27,13 +27,13 @@ fun rememberBackupLibraryAccess(onChanged: () -> Unit): () -> Unit {
     }
 }
 
-/** Asks for Android's original-location grant; a permanent "no" opens system settings. */
+/** Asks for Android's original-location grant; a permanent "no" opens system settings. [onAnswered] gets whether it was granted. */
 @Composable
-fun rememberPhotoLocationAccess(onChanged: () -> Unit): () -> Unit {
+fun rememberPhotoLocationAccess(onAnswered: (Boolean) -> Unit): () -> Unit {
     var denied by remember { mutableStateOf(false) }
     val permissions = createPermissionsManager { type, status, permanentlyDenied ->
         if (type == PermissionType.MEDIA_LOCATION) denied = permanentlyDenied && status != PermissionStatus.GRANTED
-        onChanged()
+        onAnswered(status == PermissionStatus.GRANTED)
     }
     return {
         if (denied) permissions.launchSettings() else permissions.askPermission(PermissionType.MEDIA_LOCATION)

@@ -67,7 +67,7 @@ class BackupSettingsViewModelTest {
 
         act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
         grant.probe.locationsWithheld = false
-        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+        act(grant.viewModel, BackupSettingsUiAction.LocationAnswered(granted = true))
         act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
 
         assertFalse(grant.viewModel.uiState.value.status.photoLocationsWithheld)
@@ -75,14 +75,28 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun aDenialSaysNothing() = runTest {
+    fun aDenialSaysNothingThenOrAtALaterGrantFromElsewhere() = runTest {
         val grant = locationGrant()
 
         act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+        act(grant.viewModel, BackupSettingsUiAction.LocationAnswered(granted = false))
+        assertTrue(grant.viewModel.uiState.value.status.photoLocationsWithheld)
+
+        grant.probe.locationsWithheld = false
         act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
 
-        assertTrue(grant.viewModel.uiState.value.status.photoLocationsWithheld)
         assertTrue(grant.included.isEmpty())
+    }
+
+    @Test
+    fun aGrantInSystemSettingsAfterTheRowSentThereSaysSo() = runTest {
+        val grant = locationGrant()
+
+        act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+        grant.probe.locationsWithheld = false
+        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+
+        assertEquals(1, grant.included.size)
     }
 
     @Test

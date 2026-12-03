@@ -48,6 +48,7 @@ sealed interface BackupSettingsUiAction {
     data object RetryFailures : BackupSettingsUiAction
     data object PermissionChanged : BackupSettingsUiAction
     data object IncludeLocations : BackupSettingsUiAction
+    data class LocationAnswered(val granted: Boolean) : BackupSettingsUiAction
 }
 
 class BackupSettingsViewModel(
@@ -121,6 +122,10 @@ class BackupSettingsViewModel(
             BackupSettingsUiAction.RecheckDriveAndBackUp -> controller.recheckDriveAndBackUp()
             BackupSettingsUiAction.RetryFailures -> controller.retryFailures()
             BackupSettingsUiAction.PermissionChanged -> controller.onPermissionChanged()
+            is BackupSettingsUiAction.LocationAnswered -> {
+                if (!action.granted) awaitingLocationGrant = false
+                controller.onPermissionChanged()
+            }
             BackupSettingsUiAction.IncludeLocations -> {
                 awaitingLocationGrant = true
                 _photoLocationRequests.trySend(Unit)
