@@ -900,6 +900,10 @@ class NotificationService(
         emitNavigationEvent(NotificationNavigationEvent.OpenWebDropCompose)
     }
 
+    override fun navigateToVaultAdd() {
+        emitNavigationEvent(NotificationNavigationEvent.OpenVaultAdd)
+    }
+
     override fun navigateToSharePicker() {
         emitNavigationEvent(NotificationNavigationEvent.OpenSharePicker)
     }

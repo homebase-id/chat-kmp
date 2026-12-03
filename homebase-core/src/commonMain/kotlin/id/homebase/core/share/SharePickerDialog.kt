@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
+import id.homebase.resources.share_picker_add_to_vault
+import id.homebase.resources.share_picker_add_to_vault_subtitle
 import id.homebase.resources.share_picker_new_moment
 import id.homebase.resources.share_picker_new_moment_subtitle
 import id.homebase.resources.share_picker_new_webdrop
@@ -20,19 +22,21 @@ import org.jetbrains.compose.resources.stringResource
 
 private class PickerRow(val destination: ShareDestination, val title: StringResource, val subtitle: StringResource)
 
+private val vaultRow = PickerRow(ShareDestination.Vault, MR.string.share_picker_add_to_vault, MR.string.share_picker_add_to_vault_subtitle)
+
 private val pickerRows = listOf(
     PickerRow(ShareDestination.Moments, MR.string.share_picker_new_moment, MR.string.share_picker_new_moment_subtitle),
     PickerRow(ShareDestination.WebDrop, MR.string.share_picker_new_webdrop, MR.string.share_picker_new_webdrop_subtitle),
 )
 
 @Composable
-fun SharePickerDialog(onPick: (ShareDestination) -> Unit, onDismiss: () -> Unit) {
+fun SharePickerDialog(vaultActivated: Boolean, onPick: (ShareDestination) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(MR.string.share_picker_title)) },
         text = {
             Column {
-                pickerRows.forEach { row ->
+                (if (vaultActivated) pickerRows + vaultRow else pickerRows).forEach { row ->
                     ListItem(
                         headlineContent = { Text(stringResource(row.title)) },
                         supportingContent = { Text(stringResource(row.subtitle)) },

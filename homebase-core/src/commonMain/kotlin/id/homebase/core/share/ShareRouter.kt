@@ -1,11 +1,14 @@
 package id.homebase.core.share
 
 import co.touchlab.kermit.Logger
+import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.session.getOrNull
+import id.homebase.core.ui.screens.vault.VaultShareDraft
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +21,7 @@ class ShareRouter(
     private val navigator: AppNavigator,
     private val shareContentProcessor: ShareContentProcessor,
     private val webDropShareFlowState: WebDropShareFlowState,
+    private val vaultShareFlowState: VaultShareFlowState,
     private val identitySession: IdentitySessionScope,
     private val scope: CoroutineScope,
 ) {
@@ -28,7 +32,8 @@ class ShareRouter(
             ShareDestination.Chat -> chat(conversationIds)
             ShareDestination.Moments -> moments()
             ShareDestination.WebDrop -> webDrop()
-            ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed -> navigator.navigateToSharePicker()
+            ShareDestination.Vault -> vault()
+            ShareDestination.Filesync, ShareDestination.Feed -> navigator.navigateToSharePicker()
         }
     }
 
@@ -72,6 +77,20 @@ class ShareRouter(
             )
         }
         navigator.navigateToWebDropCompose()
+    }
+
+    // No cleanup(): the staged files are read when the person picks a section.
+    private fun vault() {
+        val descriptor = shareContentProcessor.readPendingContent()
+        if (descriptor == null || descriptor.fileNames.isEmpty()) {
+            Logger.w(tag = TAG) { "Vault share: no pending files to add" }
+            return
+        }
+        val (images, documents) = descriptor.fileNames.zip(descriptor.mimeTypes)
+            .map { (name, mime) -> platformFileFromPath(shareContentProcessor.resolveFilePath(name)) to mime }
+            .partition { (_, mime) -> mime.startsWith("image/") }
+        vaultShareFlowState.setDraft(VaultShareDraft(images.map { it.first }, documents.map { it.first }))
+        navigator.navigateToVaultAdd()
     }
 
     private companion object {

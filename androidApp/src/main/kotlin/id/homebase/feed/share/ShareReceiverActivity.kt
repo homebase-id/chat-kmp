@@ -87,7 +87,10 @@ import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.config.webDropLabeledDrive
+import id.homebase.core.ui.screens.vault.VaultShareDraft
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import id.homebase.core.settings.ThemeState
@@ -140,6 +143,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
     private val identitySession: IdentitySessionScope by inject()
     private val optionalDriveActivation: OptionalDriveActivation by inject()
     private val webDropShareFlowState: WebDropShareFlowState by inject()
+    private val vaultShareFlowState: VaultShareFlowState by inject()
     private val cropResultBus: CropResultBus by inject()
     private val drawResultBus: DrawResultBus by inject()
 
@@ -284,6 +288,9 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             val webDropActivatedFlow = remember { optionalDriveActivation.isActivatedFlow(webDropLabeledDrive) }
             val webDropActivated by webDropActivatedFlow
                 .collectAsStateWithLifecycle(optionalDriveActivation.isActivated(webDropLabeledDrive))
+            val vaultActivatedFlow = remember { optionalDriveActivation.isActivatedFlow(vaultLabeledDrive) }
+            val vaultActivated by vaultActivatedFlow
+                .collectAsStateWithLifecycle(optionalDriveActivation.isActivated(vaultLabeledDrive))
             val isDarkTheme = if (prefState.theme == ThemeState.System) isSystemInDarkTheme()
             else prefState.theme == ThemeState.Dark
 
@@ -331,6 +338,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             // Same rule for WebDrop: a drop IS its files.
                             showNewWebDropOption = sharedContent.hasFiles &&
                                 webDropActivated,
+                            showAddToVaultOption = sharedContent.hasFiles && vaultActivated,
                             onTargetSelected = { target ->
                                 when (target) {
                                     is ShareTarget.Conversations ->
@@ -339,6 +347,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                                         startNewMoment(sharedContent)
                                     ShareTarget.NewWebDrop ->
                                         startNewWebDrop(sharedContent)
+                                    ShareTarget.AddToVault ->
+                                        startAddToVault(sharedContent)
                                 }
                             },
                             onCancel = { finish() },
@@ -621,6 +631,22 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         finish()
     }
 
+    private fun startAddToVault(content: SharedContent) {
+        if (!content.hasFiles) {
+            finish()
+            return
+        }
+        val (images, documents) = content.files.partition { it.mimeType.startsWith("image/") }
+        vaultShareFlowState.setDraft(
+            VaultShareDraft(
+                images.map { platformFileFromPath(it.path) },
+                documents.map { platformFileFromPath(it.path) },
+            )
+        )
+        startActivity(openVaultAddIntent())
+        finish()
+    }
+
     private fun handOffText(conversationIds: Set<Uuid>, content: SharedContent) {
         if (isSending) return
         isSending = true
@@ -790,6 +816,12 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
     internal fun openWebDropComposeIntent(): Intent =
         Intent(this, MainActivity::class.java).apply {
             data = "homebase-fchat://web-drop-compose".toUri()
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+
+    internal fun openVaultAddIntent(): Intent =
+        Intent(this, MainActivity::class.java).apply {
+            data = "homebase-fchat://vault-add".toUri()
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
 

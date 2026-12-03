@@ -331,7 +331,10 @@ import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import id.homebase.core.ui.screens.vault.VaultUiAction
 import kotlinx.coroutines.launch
 import androidx.navigation.toRoute
 import org.koin.compose.viewmodel.koinViewModel
@@ -357,6 +360,8 @@ import id.homebase.resources.pending_upgrade_message
 import id.homebase.resources.pending_upgrade_confirm
 import id.homebase.resources.upgrade_running_message
 import id.homebase.core.session.IdentitySessionScope
+
+private const val VAULT_ACTIVATION_WAIT_MS = 5_000L
 
 // Set on the current destination when its already-selected bottom-nav / rail item is re-tapped.
 private const val SCROLL_TO_TOP_KEY = "scrollToTop"
@@ -534,6 +539,7 @@ fun AppNavHost(
     val shareRouter = koinInject<ShareRouter>()
     if (sharePickerOpen) {
         SharePickerDialog(
+            vaultActivated = vaultViewModel.isActivated.collectAsStateWithLifecycle().value == true,
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
         )
@@ -903,6 +909,20 @@ fun AppNavHost(
                     // activation, the WebDrop screen itself shows onboarding.
                     navController.awaitChatList()
                     openWebDrop()
+                }
+
+                is NotificationNavigationEvent.OpenVaultAdd -> {
+                    Logger.i(tag = "AppNavHost") { "OpenVaultAdd received" }
+                    val activated = withTimeoutOrNull(VAULT_ACTIVATION_WAIT_MS) {
+                        vaultViewModel.isActivated.filterNotNull().first()
+                    }
+                    if (activated == true) {
+                        navController.awaitChatList()
+                        openVault()
+                    } else {
+                        vaultViewModel.onAction(VaultUiAction.DismissShare)
+                        sharePickerOpen = true
+                    }
                 }
 
                 is NotificationNavigationEvent.OpenSharePicker -> sharePickerOpen = true

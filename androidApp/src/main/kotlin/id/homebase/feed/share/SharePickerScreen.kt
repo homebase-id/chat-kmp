@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,6 +91,8 @@ import id.homebase.resources.groups
 import id.homebase.resources.number_of_members
 import id.homebase.resources.recents
 import id.homebase.resources.sending_to_conversations
+import id.homebase.resources.share_picker_add_to_vault
+import id.homebase.resources.share_picker_add_to_vault_subtitle
 import id.homebase.resources.share_picker_new_moment
 import id.homebase.resources.share_picker_new_moment_subtitle
 import id.homebase.resources.share_picker_new_webdrop
@@ -117,6 +120,7 @@ fun SharePickerScreen(
     isSending: Boolean,
     showNewMomentOption: Boolean,
     showNewWebDropOption: Boolean,
+    showAddToVaultOption: Boolean,
     onTargetSelected: (ShareTarget) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -291,6 +295,16 @@ fun SharePickerScreen(
             ) {
                 Column {
                     NewWebDropRow(onClick = { onTargetSelected(ShareTarget.NewWebDrop) })
+                    HorizontalDivider()
+                }
+            }
+            AnimatedVisibility(
+                visible = showAddToVaultOption && !isSending && conversationsData.dataReady,
+                enter = optionRowEnter,
+                exit = optionRowExit,
+            ) {
+                Column {
+                    AddToVaultRow(onClick = { onTargetSelected(ShareTarget.AddToVault) })
                     HorizontalDivider()
                 }
             }
@@ -534,6 +548,46 @@ private fun NewMomentRow(onClick: () -> Unit) {
             )
             Text(
                 text = stringResource(MR.string.share_picker_new_moment_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddToVaultRow(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 28.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(MR.string.share_picker_add_to_vault),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = stringResource(MR.string.share_picker_add_to_vault_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

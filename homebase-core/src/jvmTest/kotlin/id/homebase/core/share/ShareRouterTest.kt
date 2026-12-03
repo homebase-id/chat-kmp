@@ -6,6 +6,7 @@ import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,9 @@ class ShareRouterTest {
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
         }
+        override fun navigateToVaultAdd() {
+            events.trySend(NotificationNavigationEvent.OpenVaultAdd)
+        }
         override fun navigateToSharePicker() {
             events.trySend(NotificationNavigationEvent.OpenSharePicker)
         }
@@ -47,7 +51,8 @@ class ShareRouterTest {
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
     private val webDropFlow = WebDropShareFlowState()
-    private val router = ShareRouter(navigator, processor, webDropFlow, session, CoroutineScope(Dispatchers.Unconfined))
+    private val vaultFlow = VaultShareFlowState()
+    private val router = ShareRouter(navigator, processor, webDropFlow, vaultFlow, session, CoroutineScope(Dispatchers.Unconfined))
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -120,8 +125,33 @@ class ShareRouterTest {
     }
 
     @Test
+    fun vaultSeedsImagesAndDocumentsSeparatelyAndOpensTheAddFlow() = runBlocking<Unit> {
+        processor.writeContent(
+            SharedContentDescriptor(
+                contentType = SharedContentType.FILE,
+                fileNames = listOf("s1/0/photo.jpg", "s1/1/report.pdf"),
+                mimeTypes = listOf("image/jpeg", "application/pdf"),
+            )
+        )
+
+        router.route(ShareDestination.Vault)
+
+        val seeded = vaultFlow.pending.value
+        assertEquals(1, seeded?.images?.size)
+        assertEquals(1, seeded?.documents?.size)
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+    }
+
+    @Test
+    fun vaultWithNothingStagedOpensNothing() = runBlocking<Unit> {
+        router.route(ShareDestination.Vault)
+        assertNull(vaultFlow.pending.value)
+        assertNull(nothingMore())
+    }
+
+    @Test
     fun destinationsWithoutAHandlerYetOpenThePicker() = runBlocking<Unit> {
-        listOf(ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed).forEach {
+        listOf(ShareDestination.Filesync, ShareDestination.Feed).forEach {
             router.route(it)
             assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
         }
