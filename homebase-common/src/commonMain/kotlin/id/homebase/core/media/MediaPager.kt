@@ -34,7 +34,7 @@ fun MediaPager(
     userScrollEnabled: Boolean = true,
     pageSpacing: Dp = 24.dp,
     key: ((page: Int) -> Any)? = null,
-    // A one-page pager never flings, so it skips the queue's watcher.
+    // By default a one-page pager, which never flings, skips the queue's watcher.
     flingBehavior: TargetedFlingBehavior = if (state.pageCount > 1) rememberQueuedPageFling(state) else PagerDefaults.flingBehavior(state),
     pageContent: @Composable (page: Int) -> Unit,
 ) {
