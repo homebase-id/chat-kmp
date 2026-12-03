@@ -3385,6 +3385,7 @@
     <string name="filesync_deleted_forever">Deleted forever</string>
     <string name="filesync_delete_failed">Couldn't delete it.</string>
     <string name="filesync_empty_trash">Empty trash</string>
+    <string name="filesync_deleting_progress">Deleting %1$d of %2$d</string>
     <string name="filesync_empty_trash_confirm">Everything in the trash will be deleted forever, from all your devices.</string>
     <string name="filesync_empty_trash_confirm_count">%1$s (%2$s) in the trash will be deleted forever, from all your devices.</string>
     <string name="filesync_drop_title">Drop to upload</string>

@@ -30,6 +30,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -48,6 +50,7 @@ import id.homebase.resources.filesync_delete_forever
 import id.homebase.resources.filesync_delete_forever_confirm
 import id.homebase.resources.filesync_delete_forever_confirm_many
 import id.homebase.resources.filesync_empty_trash
+import id.homebase.resources.filesync_deleting_progress
 import id.homebase.resources.filesync_empty_trash_confirm
 import id.homebase.resources.filesync_empty_trash_confirm_count
 import id.homebase.resources.filesync_file_count
@@ -145,7 +148,18 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
     }
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxSize()) {
-            if (uiState.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            val deleting = uiState.deleting
+            if (deleting != null && deleting.total > 0) {
+                LinearProgressIndicator(progress = { deleting.answered / deleting.total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                Text(
+                    stringResource(MR.string.filesync_deleting_progress, deleting.answered, deleting.total),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            } else if (uiState.busy) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
             TouchPullToRefreshBox(
                 isRefreshing = uiState.isLoading && uiState.items.isNotEmpty(),
                 onRefresh = { viewModel.onAction(FilesyncTrashAction.Refresh) },

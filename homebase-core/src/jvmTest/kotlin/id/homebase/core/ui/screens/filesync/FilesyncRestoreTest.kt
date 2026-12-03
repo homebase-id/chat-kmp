@@ -74,6 +74,8 @@ class FilesyncRestoreTest {
     // A node with Recovered files' id that this device can't read.
     private var recoveredIdTaken = false
     private lateinit var editor: FilesyncEditor
+    private lateinit var repository: FilesyncRepository
+    private val deleteBatches = mutableListOf<Int>()
 
     @BeforeTest
     fun setup() = runBlocking {
@@ -81,8 +83,9 @@ class FilesyncRestoreTest {
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("pippin.dotyou.cloud"), "token", SecureByteArray(secret.copyOf())))
         val http = HttpClient(MockEngine { request -> serve(request) })
         val fileOps = OkioFileOperationsProvider(FileSystem.SYSTEM, TestTempDirs.dir("filesync-restore").toString())
+        repository = testFilesyncRepository(http, credentials)
         editor = FilesyncEditor(
-            testFilesyncRepository(http, credentials),
+            repository,
             DriveUploadProvider(http, credentials, fileOps),
             DriveFileHttpProvider(http, credentials),
             FilesyncUploader(DriveUploadProvider(http, credentials, fileOps), fileOps),
@@ -116,6 +119,16 @@ class FilesyncRestoreTest {
                     if (row.versionTag != file.versionTag) return@map PerFileResult(file.fileId, OdinClientErrorCode.VersionTagMismatch)
                     row.archival = batch.archivalStatus!!.value
                     row.touch()
+                    PerFileResult(file.fileId)
+                }
+                json(OdinSystemSerializer.serialize(PerFileBatchResult(results)))
+            }
+            path.endsWith("/soft-delete-batch") -> {
+                val batch = OdinSystemSerializer.deserialize<FileVersionTagBatch>(CryptoHelper.decryptContentAsString(body.decodeToString(), secret))
+                deleteBatches += batch.files.size
+                val results = batch.files.map { file ->
+                    val row = rows.values.single { it.fileId == file.fileId }
+                    rows.remove(row.nodeId)
                     PerFileResult(file.fileId)
                 }
                 json(OdinSystemSerializer.serialize(PerFileBatchResult(results)))
@@ -193,6 +206,20 @@ class FilesyncRestoreTest {
     }
 
     private fun Row.isLiveIn(folder: Uuid) = live(this) && parent == folder
+
+    @Test
+    fun emptyingTheTrashDeletesAHundredFilesACallAndCountsEachAnswer() = runTest {
+        repeat(250) { add("f$it.txt", FilesyncProtocol.RootNodeId, folder = false, removedAt = 100) }
+        val trash = FilesyncTrash(repository.listDeleted())
+        val seen = mutableListOf<FilesyncProgress>()
+
+        val result = editor.deleteForGood(trash.itemOf.values.toSet(), trash.all.handles) { seen += it }
+
+        assertEquals(listOf(100, 100, 50), deleteBatches)
+        assertEquals(listOf(0, 100, 200, 250).map { FilesyncProgress(it, 250) }, seen)
+        assertEquals(250, result.done)
+        assertTrue(rows.isEmpty())
+    }
 
     @Test
     fun theItemOfALoopComesBackIntoRecoveredFilesMadeFirstAndTheRestIntoIt() = runTest {

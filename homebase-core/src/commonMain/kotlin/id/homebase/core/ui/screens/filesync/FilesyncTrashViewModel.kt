@@ -25,6 +25,8 @@ data class FilesyncTrashUiState(
     val folderNames: Map<Uuid, String> = emptyMap(),
     val selection: FilesyncSelection = FilesyncSelection(),
     val busy: Boolean = false,
+    /** While Delete forever or Empty trash runs: how far it has got. */
+    val deleting: FilesyncProgress? = null,
 )
 
 sealed interface FilesyncTrashAction {
@@ -67,10 +69,10 @@ class FilesyncTrashViewModel(
                 editor.restore(action.nodeIds)
             }
             is FilesyncTrashAction.DeleteForever -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed) {
-                editor.deleteForGood(action.nodeIds, shown.all.handles)
+                editor.deleteForGood(action.nodeIds, shown.all.handles, ::showDeleting)
             }
             FilesyncTrashAction.EmptyTrash -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed) {
-                editor.deleteForGood(shown.itemOf.values.toSet(), shown.all.handles)
+                editor.deleteForGood(shown.itemOf.values.toSet(), shown.all.handles, ::showDeleting)
             }
         }
     }
@@ -78,8 +80,10 @@ class FilesyncTrashViewModel(
     private fun write(done: FilesyncNotice, failed: FilesyncError, block: suspend () -> FilesyncWriteResult) {
         if (_uiState.value.busy) return
         _uiState.update { it.copy(selection = FilesyncSelection()) }
-        viewModelScope.launchBusy({ on -> _uiState.update { it.copy(busy = on) } }) { reportWrite(FilesyncUiEvent.Notice(done), failed, _events::send, block) }
+        viewModelScope.launchBusy({ on -> _uiState.update { it.copy(busy = on, deleting = null) } }) { reportWrite(FilesyncUiEvent.Notice(done), failed, _events::send, block) }
     }
+
+    private fun showDeleting(progress: FilesyncProgress) = _uiState.update { it.copy(deleting = progress) }
 
     private fun load() {
         loadJob?.cancel()
