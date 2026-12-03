@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import co.touchlab.kermit.Logger
+import id.homebase.core.media.PAGER_FLING_VELOCITY
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -173,9 +174,6 @@ private suspend fun AwaitPointerEventScope.dragPager(
 private fun VelocityTracker.cappedVelocity(max: Float): Velocity = calculateVelocity(Velocity(max, max))
 
 private val SWIPE_UP_DISTANCE = 64.dp
-
-// The pager's own fling threshold.
-internal val PAGER_FLING_VELOCITY = 400.dp
 
 // tan 30°: a start this flat goes to the pager at once.
 private const val CLEARLY_SIDEWAYS = 0.58f

@@ -1,5 +1,6 @@
 package id.homebase.core.media
 
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -31,6 +32,7 @@ fun MediaPager(
     beyondViewportPageCount: Int = 1,
     userScrollEnabled: Boolean = true,
     pageSpacing: Dp = 24.dp,
+    flingBehavior: TargetedFlingBehavior = rememberQueuedPageFling(state),
     pageContent: @Composable (page: Int) -> Unit,
 ) {
     HorizontalPager(
@@ -40,6 +42,7 @@ fun MediaPager(
         // A one-page pager can't move, yet its snap would swallow the fling of a pager around it.
         userScrollEnabled = userScrollEnabled && state.pageCount > 1,
         pageSpacing = pageSpacing,
+        flingBehavior = flingBehavior,
         pageContent = { page -> pageContent(page) },
     )
 }

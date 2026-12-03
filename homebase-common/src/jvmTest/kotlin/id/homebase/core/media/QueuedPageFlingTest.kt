@@ -1,4 +1,4 @@
-package id.homebase.photobase.ui
+package id.homebase.core.media
 
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.layout.Box
@@ -176,5 +176,18 @@ class QueuedPageFlingTest {
         mainClock.advanceTimeByFrame()
         assertEquals(3, pager.targetPage)
         settle(pager)
+    }
+
+    @Test
+    fun aMediaPagerQueuesFlicksByDefault() = runComposeUiTest {
+        lateinit var pager: PagerState
+        mainClock.autoAdvance = false
+        setContent {
+            val state = rememberPagerState { 10 }.also { pager = it }
+            Box(Modifier.size(400.dp, 800.dp)) { MediaPager(10, Modifier.testTag("pager"), state) { Box(Modifier.fillMaxSize()) } }
+        }
+        mainClock.advanceTimeByFrame()
+        flickDuringTheSettle(pager)
+        assertEquals(2, settle(pager))
     }
 }
