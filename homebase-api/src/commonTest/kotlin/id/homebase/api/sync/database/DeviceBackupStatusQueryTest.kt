@@ -26,12 +26,6 @@ class DeviceBackupStatusQueryTest {
 
     internal fun status() = queries.statusByState().executeAsList()
 
-    private fun plan(sql: String): String = driver.executeQuery(null, "EXPLAIN QUERY PLAN $sql", { cursor ->
-        val lines = mutableListOf<String>()
-        while (cursor.next().value) lines += cursor.getString(3).orEmpty()
-        QueryResult.Value(lines.joinToString(" | "))
-    }, 0).value
-
     internal fun byState(sql: String): Map<Long, Long> = driver.executeQuery(null, sql, { cursor ->
         val out = mutableMapOf<Long, Long>()
         while (cursor.next().value) out[cursor.getLong(0)!!] = cursor.getLong(1)!!
@@ -42,7 +36,7 @@ class DeviceBackupStatusQueryTest {
     fun theStatusIsReadFromTheCoveringIndexAlone() {
         fill(1_000)
         status()
-        val plan = plan(driver.lastQuery!!)
+        val plan = driver.lastPlan()
         assertTrue("COVERING INDEX idx_device_backup_state_size" in plan, plan)
     }
 
@@ -81,7 +75,14 @@ internal class SqlCapture(private val driver: SqlDriver) : SqlDriver by driver {
         parameters: Int,
         binders: (SqlPreparedStatement.() -> Unit)?,
     ): QueryResult<R> {
-        if (identifier != null) lastQuery = sql
+        lastQuery = sql
         return driver.executeQuery(identifier, sql, mapper, parameters, binders)
     }
+
+    /** The plan of the last query, one step after another. */
+    fun lastPlan(): String = driver.executeQuery(null, "EXPLAIN QUERY PLAN $lastQuery", { cursor ->
+        val lines = mutableListOf<String>()
+        while (cursor.next().value) lines += cursor.getString(3).orEmpty()
+        QueryResult.Value(lines.joinToString(" | "))
+    }, 0).value
 }

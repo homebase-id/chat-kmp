@@ -221,7 +221,7 @@
     <string name="login_error_tls">Couldn't establish a secure connection to %1$s. A VPN, ad blocker, or antivirus may be intercepting HTTPS — try turning it off, then retry. Tap "Show error details" for the exact error.</string>
     <string name="login_error_details_show">Show error details</string>
     <string name="login_error_details_hide">Hide error details</string>
-    <string name="login_error_details_copy">Copy</string>
+    <string name="copy_details">Copy</string>
     <string name="login_error_generic">Login failed</string>
     <string name="login_popup_blocked">Your browser blocked the sign-in window.</string>
     <string name="login_continue_button">Continue to sign in</string>
@@ -1671,6 +1671,10 @@
     <!-- Accessibility: content descriptions -->
     <string name="cd_play_video">Play video</string>
     <string name="cd_pause_video">Pause video</string>
+    <string name="cd_toggle_video_controls">Show or hide video controls</string>
+    <string name="cd_video_skip_back">Back %1$d seconds</string>
+    <string name="cd_video_skip_forward">Forward %1$d seconds</string>
+    <string name="cd_video_position">Playback position</string>
     <string name="cd_file_attachment">File attachment</string>
     <string name="cd_image_attachment">Image attachment</string>
     <string name="cd_video_thumbnail">Video thumbnail</string>
@@ -2397,6 +2401,7 @@
     <string name="feed_compose_posting">Posting…</string>
     <string name="feed_compose_post_failed">Couldn't share your post. Please try again.</string>
     <string name="feed_compose_add_media">Add photo or video</string>
+    <string name="feed_compose_add_pdf">Attach PDF</string>
     <string name="feed_compose_camera">Take photo or video</string>
     <string name="feed_compose_attachment_image">Attachment</string>
     <string name="feed_compose_attachment_video">Video attachment</string>
@@ -3282,6 +3287,7 @@
     <string name="filesync_in_folder">in %1$s</string>
     <string name="filesync_from_folder">from %1$s</string>
     <string name="filesync_restore">Restore</string>
+    <string name="filesync_restoring">Restoring…</string>
     <string name="filesync_restore_confirm">Restore %1$s?</string>
     <string name="filesync_restored">Restored</string>
     <string name="filesync_restored_into_recovered">Restored. Folders that were inside each other are back in Recovered files.</string>
@@ -3293,6 +3299,7 @@
     <string name="filesync_comments">Comments</string>
     <string name="filesync_comments_none">No comments yet.</string>
     <string name="filesync_comment_hint">Add a comment</string>
+    <string name="filesync_comment_posting">Posting…</string>
     <string name="filesync_comment_failed">Couldn't post your comment.</string>
     <string name="filesync_discussion_failed">Couldn't load reactions and comments.</string>
     <string name="filesync_share_person">Share with a connection</string>
@@ -3311,7 +3318,16 @@
     <string name="filesync_share_access_edit">Can edit and comment</string>
     <string name="filesync_share_send">Share</string>
     <string name="filesync_shared">Shared.</string>
-    <string name="filesync_sharing_failed">Couldn't share. Try again.</string>
+    <string name="filesync_sharing_failed">Couldn't share.</string>
+    <string name="filesync_unshare_failed">Couldn't stop sharing it.</string>
+    <string name="filesync_expiry_failed">Couldn't change when sharing ends.</string>
+    <string name="filesync_group_failed">Couldn't change the group.</string>
+    <string name="filesync_permission_still_missing">Drive still doesn't have the permission it needs to share. Grant it on Drive's page in your Homebase's settings.</string>
+    <string name="filesync_error_with_reason">%1$s Reason: %2$s</string>
+    <string name="filesync_error_unreachable">%1$s Couldn't reach your Homebase. Check your connection and try again.</string>
+    <string name="server_answer_status">Status: %1$d</string>
+    <string name="server_answer_error_code">Error code: %1$s</string>
+    <string name="server_answer_correlation_id">Correlation ID: %1$s</string>
     <string name="filesync_not_reviewed_by">%1$s hasn't reviewed your connection yet, so the files they shared can't be opened until they do.</string>
     <string name="filesync_share_not_told">Shared, but the chat message to %1$s didn't go out, so they won't find the files yet.</string>
     <string name="filesync_share_note">Message (optional)</string>
@@ -3327,6 +3343,10 @@
     <string name="filesync_share_grant">Grant permission</string>
     <string name="filesync_share_options_failed">Couldn't load the sharing options.</string>
     <string name="filesync_share_options_retry">Try again</string>
+    <string name="filesync_sharing_opening">Opening your Homebase…</string>
+    <string name="filesync_sharing_turning_on">Turning on…</string>
+    <string name="filesync_share_sending">Sharing…</string>
+    <string name="filesync_share_changing">Changing sharing…</string>
     <string name="filesync_shared_with_none">Not shared with anyone.</string>
     <string name="filesync_unshare">Stop sharing with %1$s</string>
     <string name="filesync_access_view">Can view and comment</string>
@@ -3334,7 +3354,7 @@
     <string name="filesync_shared_with_me">Shared with me</string>
     <string name="filesync_sync_sharer">Sync to my computers</string>
     <string name="filesync_sync_sharer_hint">Files %1$s shares appear in Homebase/Shared/%1$s on your computers</string>
-    <string name="filesync_sync_sharer_failed">Couldn't change whether your computers sync these files. Try again.</string>
+    <string name="filesync_sync_sharer_failed">Couldn't change whether your computers sync these files.</string>
     <string name="filesync_shared_badge">Shared</string>
     <string name="filesync_inherit_failed">Uploaded, but it couldn't be shared like its folder. Share it again from its menu.</string>
     <string name="filesync_move_check_failed">Couldn't check who can see what you're moving, so nothing was moved.</string>
@@ -3561,6 +3581,8 @@
     <string name="photobase_favorites_empty_state">Tap the heart on a photo to keep it here.</string>
     <string name="photobase_favorites_add">Add to favorites</string>
     <string name="photobase_favorites_remove">Remove from favorites</string>
+    <string name="photobase_recently_added_title">Recently added</string>
+    <string name="photobase_recently_added_empty_state">Photos added in the past 24 hours show here.</string>
     <string name="photobase_albums_title">Albums</string>
     <string name="photobase_album_title">Album</string>
     <string name="photobase_album_new">New album</string>
@@ -3707,6 +3729,17 @@
     <string name="feed_settings_show_icon">Show Feed in the navigation bar</string>
     <string name="filesync_settings_open">Open Drive</string>
     <string name="photobase_settings_open">Open Photos</string>
+    <string name="photobase_drop_title">Drop to add to Photos</string>
+    <string name="photobase_drop_hint">Photos and videos, folders included</string>
+    <string name="photobase_drop_rejected_title">Nothing here can be added</string>
+    <string name="photobase_drop_reading">Reading what was dropped…</string>
+    <string name="photobase_drop_nothing">Nothing was added: no photos or videos were dropped.</string>
+    <string name="photobase_drop_stopped">Couldn't add what was dropped: %1$s</string>
+    <string name="photobase_drop_changed">%1$s changed while it was being added. Drop it again.</string>
+    <string name="photobase_drop_no_reason">your Homebase gave no reason</string>
+    <string name="photobase_drop_folders_subtitle">Drop photos, videos or folders you can open</string>
+    <string name="photobase_drop_unreadable">it couldn't be read</string>
+    <string name="photobase_drop_needs_sign_in">Sign in again to add photos to your private Photos drive.</string>
     <string name="webdrop_settings_open">Open WebDrop</string>
     <string name="calls_settings_open">Open Calls</string>
     <string name="location_settings_open">Open Location</string>

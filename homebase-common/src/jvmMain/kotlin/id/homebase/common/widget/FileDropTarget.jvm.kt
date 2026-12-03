@@ -22,13 +22,15 @@ actual fun Modifier.fileDropTarget(
     enabled: Boolean,
     onDragPreviewChanged: (FileDropPreview?) -> Unit,
     onFilesDropped: (List<PlatformFile>) -> Unit,
+    acceptFolders: Boolean,
 ): Modifier {
     val previewChanged = rememberUpdatedState(onDragPreviewChanged)
     val filesDropped = rememberUpdatedState(onFilesDropped)
+    val folders = rememberUpdatedState(acceptFolders)
     val target = remember {
         object : DragAndDropTarget {
             override fun onEntered(event: DragAndDropEvent) =
-                previewChanged.value(event.previewDraggedFiles())
+                previewChanged.value(event.previewDraggedFiles(folders.value))
 
             override fun onExited(event: DragAndDropEvent) = previewChanged.value(null)
 
@@ -36,7 +38,7 @@ actual fun Modifier.fileDropTarget(
 
             override fun onDrop(event: DragAndDropEvent): Boolean {
                 previewChanged.value(null)
-                filesDropped.value(event.droppedFiles())
+                filesDropped.value(event.droppedFiles(folders.value))
                 return true
             }
         }
@@ -61,8 +63,10 @@ private fun DragAndDropEvent.draggedFiles(): List<File> =
         ?.mapNotNull { uri -> runCatching { File(URI(uri)) }.getOrNull() }
         .orEmpty()
 
-private fun DragAndDropEvent.previewDraggedFiles(): FileDropPreview {
+private fun DragAndDropEvent.previewDraggedFiles(acceptFolders: Boolean): FileDropPreview {
     val dragged = draggedFiles().ifEmpty { return FileDropPreview.Unreadable }
+    // Counting a folder's files would walk it on the UI thread at every hover.
+    if (acceptFolders && dragged.any { it.isDirectory && it.canRead() }) return FileDropPreview.Unreadable
     val attachable = dragged.filter { it.isFile && it.canRead() }
     if (attachable.isEmpty()) return FileDropPreview.Rejected
     return FileDropPreview.Attachable(
@@ -73,5 +77,5 @@ private fun DragAndDropEvent.previewDraggedFiles(): FileDropPreview {
     )
 }
 
-private fun DragAndDropEvent.droppedFiles(): List<PlatformFile> =
-    draggedFiles().filter { it.isFile && it.canRead() }.map { PlatformFile(it) }
+private fun DragAndDropEvent.droppedFiles(acceptFolders: Boolean): List<PlatformFile> =
+    draggedFiles().filter { (it.isFile || acceptFolders && it.isDirectory) && it.canRead() }.map { PlatformFile(it) }

@@ -59,7 +59,7 @@ class FilesyncShareUploadScreenshotTest {
     }
 
     @Test
-    fun uploadPicker() = shoot("filesync-upload-picker", "Upload here") { FilesyncMoveDialog(picker) {} }
+    fun uploadPicker() = shoot("filesync-upload-picker", "Upload here") { FilesyncMoveSheet(picker) {} }
 
     @Test
     fun sharePicker() = shoot("share-picker-filesync", "Upload to Filesync") {

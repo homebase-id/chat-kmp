@@ -50,15 +50,17 @@ class AndroidFileOperationsProvider(
             }.flowOn(Dispatchers.IO)
         } else super.readFileAsFlow(path, chunkSize)
 
-    override suspend fun readFileRange(path: String, offset: Long, length: Int): ByteArray =
-        if (isContentUri(path)) openRanges(path).use { it.read(offset, length) } else super.readFileRange(path, offset, length)
-
     override suspend fun openRanges(path: String): FileRanges {
         if (!isContentUri(path)) return super.openRanges(path)
-        val (descriptor, channel) = withContext(Dispatchers.IO) {
+        val (descriptor, channel) = openClosingOnCancel(Dispatchers.IO, { (d, c) -> c.close(); d.close() }) {
             val descriptor = context.contentResolver.openFileDescriptor(path.toUri(), "r")
                 ?: throw IllegalArgumentException("Unable to open content URI: $path")
-            descriptor to java.io.FileInputStream(descriptor.fileDescriptor).channel
+            try {
+                descriptor to java.io.FileInputStream(descriptor.fileDescriptor).channel
+            } catch (t: Throwable) {
+                descriptor.close()
+                throw t
+            }
         }
         return object : FileRanges {
             override suspend fun read(offset: Long, length: Int): ByteArray = withContext(Dispatchers.IO) {

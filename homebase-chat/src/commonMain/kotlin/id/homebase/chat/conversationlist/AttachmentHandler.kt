@@ -257,7 +257,7 @@ internal class AttachmentHandler(
                         // Cheap playable handle (blob: URL on web, real path on native); see
                         // handleAttachPlatformFile. Send-time materialization is separate.
                         val rawPath = gallery.file.toPlayableUrl()
-                        // iOS quick-switch hands a bare PHAsset localIdentifier (ph://… / …/L0/…)
+                        // iOS quick-switch hands a bare PHAsset localIdentifier (photoLibraryAssetId)
                         // that AVPlayer (the editor preview) and the thumbnail/duration probe can't
                         // open — materialize it to a real temp file first. Android content:// and
                         // desktop paths are playable as-is; send resolves `file` separately either way.

@@ -596,7 +596,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
      * Terminal dispatch for the [ShareTarget.NewWebDrop] branch. The shared
      * files are already materialized to real paths, which is exactly what
      * [PickedDropFile] wants - seed [WebDropShareFlowState] (a process-wide
-     * Koin singleton the WebDrop view model consumes on init) and hand off to
+     * Koin singleton the WebDrop screen takes once started) and hand off to
      * `Route.WebDrop`; the compose sheet opens there with the files picked, and
      * TTL / recipient / terms / theme all live in that sheet.
      */
@@ -1055,10 +1055,4 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         /** Contact card sent; asking whether to also save it to the address book. */
         data class ContactSent(val conversationIds: Set<Uuid>) : ShareScreenState()
     }
-}
-
-/** A SEND routed to the task whose root is the finished ShareReceiverActivity lands in MainActivity.onNewIntent; hand it back to the picker. */
-internal fun forwardShareToReceiver(intent: Intent, context: android.content.Context): Intent? {
-    if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return null
-    return Intent(intent).setComponent(android.content.ComponentName(context, ShareReceiverActivity::class.java))
 }

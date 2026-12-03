@@ -4,10 +4,15 @@ import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.files.LocalAppMetadata
+import id.homebase.api.sync.database.PhotoFilter
 import id.homebase.core.photobase.PhotobaseProtocol
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
@@ -23,6 +28,39 @@ class PhotoGalleryTest {
         assertFalse(PhotoGallery.Favorites.holds(photo(ArchivalStatus.Removed, heart)), "a binned favourite drops out")
         assertFalse(PhotoGallery.Favorites.holds(photo(ArchivalStatus.None, Uuid.random())))
         assertFalse(PhotoGallery.Favorites.holds(photo(ArchivalStatus.None, heart).copy(fileState = FileState.Deleted)))
+    }
+
+    @Test
+    fun recentlyAddedHoldsTheLibrarysPhotosCreatedInThePastDayWhenEverTheyWereTaken() {
+        val now = Clock.System.now().toEpochMilliseconds()
+        fun added(atMs: Long, status: ArchivalStatus = ArchivalStatus.None) =
+            galleryTestFile(capturedAtMs = 0).at(status).addedAt(atMs)
+        val recently = PhotoGallery.RecentlyAdded
+
+        assertTrue(recently.holds(added(now)), "an old photo just added")
+        assertTrue(recently.holds(added(now - 23.hours.inWholeMilliseconds)))
+        assertFalse(recently.holds(added(now - 25.hours.inWholeMilliseconds)))
+        assertFalse(recently.holds(added(now, ArchivalStatus.Archived)))
+        assertFalse(recently.holds(added(now, ArchivalStatus.Removed)))
+        assertFalse(recently.holds(added(now).copy(fileState = FileState.Deleted)))
+        assertEquals(PhotoShelf.Library, recently.shelf, "its moves start from the library")
+        assertEquals(PhotoTime.Added, recently.placedBy, "on the days photos were added, newest added first")
+        assertEquals(PhotoTime.Taken, PhotoGallery.Favorites.placedBy)
+        val old = added(now).let { it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(userDate = 5))) }
+        assertEquals(now, PhotoTime.Added.of(old))
+        assertEquals(5, PhotoTime.Taken.of(old))
+    }
+
+    @Test
+    fun recentlyAddedsCutoffIsADayBeforeTheStartOfTheMinuteAndItsFilterUsesIt() {
+        val minuteStart = 1_699_999_980_000L
+        val now = minuteStart + 59_999
+        val since = recentlyAddedSince(now)
+        assertEquals(minuteStart - 1.days.inWholeMilliseconds, since)
+        assertEquals(since, recentlyAddedSince(now - 59_999), "the same all minute")
+        val filter = assertIs<PhotoFilter.AddedSince>(PhotoGallery.RecentlyAdded.filter)
+        assertEquals(0, filter.archivalStatus)
+        assertTrue(recentlyAddedSince() - filter.sinceMs in 0..60_000, "the cutoff of now, give or take a minute ticking over")
     }
 
     @Test

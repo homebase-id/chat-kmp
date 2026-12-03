@@ -157,7 +157,7 @@ class DriveUploadProvider(
                 return@forEach
             }
             val isUriSource =
-                path.startsWith("content:") || path.startsWith("ph://") || path.contains("/L0/")
+                path.startsWith("content:") || fileOperationsProvider.isPhotoLibraryAsset(path)
             Logger.w(tag = "HealAudit") {
                 "$TAG.$context: payload key=${p.key} size=$size at drain " +
                     "(path=$path preEncrypted=${p.isPreEncrypted}) — " +

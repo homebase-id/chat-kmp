@@ -23,8 +23,8 @@ ORDER BY day DESC;
 -- Outside dayCounts' bounds, so a photo it leaves out has no day here either: -2147483648, since SQLDelight types this
 -- as never NULL.
 dayNumberOf:
-SELECT CASE WHEN CAST(:userDate AS INTEGER) BETWEEN -62167132800000 AND 253402214399999
-  THEN CAST(julianday(date(CAST(:userDate AS INTEGER) / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER)
+SELECT CASE WHEN CAST(:atMs AS INTEGER) BETWEEN -62167132800000 AND 253402214399999
+  THEN CAST(julianday(date(CAST(:atMs AS INTEGER) / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER)
   ELSE -2147483648
 END AS day;
 
@@ -48,6 +48,35 @@ WHERE identityId = :identityId AND driveId = :driveId AND fileSystemType = 0 AND
   AND userDate < (CAST(:toDay AS INTEGER) + 2) * 86400000
   AND CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) BETWEEN :fromDay AND :toDay
 ORDER BY userDate DESC, rowId DESC;
+
+-- The photos added since :since, by the local day each reached the Homebase (created), newest added first. All walk
+-- Idx0's created range; + keeps them off the shelf index, which has no created.
+addedDayCounts:
+SELECT CAST(julianday(date(created / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) AS day, count(*) AS photos
+FROM DriveMainIndex
+WHERE identityId = :identityId AND driveId = :driveId AND fileSystemType = 0 AND fileType = 7201 AND +fileState = 1
+  AND +archivalStatus = :archivalStatus AND created >= :since
+  AND +created BETWEEN -62167132800000 AND 253402214399999
+GROUP BY day
+ORDER BY day DESC;
+
+addedPhotosOnDay:
+SELECT count(*) FROM DriveMainIndex
+WHERE identityId = :identityId AND driveId = :driveId AND fileSystemType = 0 AND fileType = 7201 AND +fileState = 1
+  AND +archivalStatus = :archivalStatus AND created >= :since
+  AND created >= (CAST(:day AS INTEGER) - 1) * 86400000
+  AND created < (CAST(:day AS INTEGER) + 2) * 86400000
+  AND CAST(julianday(date(created / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) = :day;
+
+addedPhotosOnDays:
+SELECT CAST(julianday(date(created / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) AS day, jsonHeader
+FROM DriveMainIndex
+WHERE identityId = :identityId AND driveId = :driveId AND fileSystemType = 0 AND fileType = 7201 AND +fileState = 1
+  AND +archivalStatus = :archivalStatus AND created >= :since
+  AND created >= (CAST(:fromDay AS INTEGER) - 1) * 86400000
+  AND created < (CAST(:toDay AS INTEGER) + 2) * 86400000
+  AND CAST(julianday(date(created / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) BETWEEN :fromDay AND :toDay
+ORDER BY created DESC, rowId DESC;
 
 headersOf:
 SELECT jsonHeader FROM DriveMainIndex

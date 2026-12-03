@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import id.homebase.core.clipboard.rememberCopyToClipboard
@@ -44,11 +45,13 @@ import id.homebase.core.ui.screens.webdrop.components.WebDropComposeSheet
 import id.homebase.core.ui.screens.webdrop.components.WebDropRowCard
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
+import id.homebase.resources.copied_to_clipboard
 import id.homebase.resources.webdrop_empty_body
 import id.homebase.resources.webdrop_empty_title
 import id.homebase.resources.webdrop_label
 import id.homebase.resources.webdrop_new_drop
 import kotlin.uuid.ExperimentalUuidApi
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,16 +64,17 @@ fun WebDropScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     val uriHandler = getUriHandler()
+    val scope = rememberCoroutineScope()
+    val copiedMessage = stringResource(MR.string.copied_to_clipboard)
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
                 WebDropUiEvent.CloseOnboarding -> onNavigateBack()
-                is WebDropUiEvent.ShareLink -> {
-                    // Desktop/web shareText is a no-op; the sheet's copy button is the fallback.
-                    copyToClipboard(event.url)
-                    uriHandler.shareText(event.url)
-                }
+                is WebDropUiEvent.ShareLink -> uriHandler.shareText(
+                    event.url,
+                    onCopied = { scope.launch { snackbarHostState.showSnackbar(copiedMessage) } },
+                )
                 is WebDropUiEvent.CopyLink -> copyToClipboard(event.url)
             }
         }
