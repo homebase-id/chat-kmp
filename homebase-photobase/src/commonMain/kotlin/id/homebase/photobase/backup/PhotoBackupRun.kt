@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.ensureActive
@@ -36,6 +37,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.TimeSource
@@ -389,7 +391,9 @@ class PhotoBackupRun(
 
         val finished = try {
             withTimeoutOrNull(request.budget.remaining) {
-                pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing)
+                while (pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing)) {
+                    Logger.i(tag = TAG) { "again for the photos that gave way to this run's video" }
+                }
                 true
             } ?: false
         } catch (e: DriveKeyLost) {
@@ -441,14 +445,18 @@ class PhotoBackupRun(
         for (uniqueId in handedOff.values - sending) ledger.onOutboxDropped(uniqueId, "no send under way", countsAttempt = false)
     }
 
+    /** True when it should run again: a photo gave way to this run's own video, and nothing stopped the pass early. */
+    @OptIn(ExperimentalAtomicApi::class)
     private suspend fun pipeline(
         request: BackupRunRequest,
         maxVideoBytes: Long?,
         oneVideo: OneVideo?,
         newestFirst: Boolean,
         hashing: Job,
-    ) = coroutineScope {
+    ): Boolean = coroutineScope {
         val toPrepare = Channel<Pair<DeviceBackupAsset, Uuid>>()
+        val gaveWay = AtomicBoolean(false)
+        val stoppedEarly = AtomicBoolean(false)
         launch {
             try {
                 dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)
@@ -456,19 +464,22 @@ class PhotoBackupRun(
                 toPrepare.close()
             }
         }
-        repeat(PREPARE_PARALLELISM) {
+        val preparers = List(PREPARE_PARALLELISM) {
             // On the worker, not withContext around the hand-off: that would throw away a result if cancelled on the way out.
             launch(BackgroundVideoWork) {
                 for ((row, uniqueId) in toPrepare) {
                     if (request.budget.isExpired || !timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive) } || isStorageFull(false)) {
+                        stoppedEarly.store(true)
                         toPrepare.cancel()
                         return@launch
                     }
-                    prepare(row, uniqueId)
+                    if (prepare(row, uniqueId)) gaveWay.store(true)
                 }
             }
         }
         hashing.join()
+        preparers.joinAll()
+        gaveWay.load() && !stoppedEarly.load()
     }
 
     private suspend fun hashStage(request: BackupRunRequest, maxVideoBytes: Long?, oneVideo: OneVideo?, newestFirst: Boolean) {
@@ -564,9 +575,11 @@ class PhotoBackupRun(
         }
     }
 
-    private suspend fun prepare(row: DeviceBackupAsset, uniqueId: Uuid) {
+    /** True when the photo's clip gave way to this run's own video, which frees up within the run. */
+    private suspend fun prepare(row: DeviceBackupAsset, uniqueId: Uuid): Boolean {
         val isVideo = BackupMediaType.ofCode(row.mediaType) == BackupMediaType.Video
         results.onPreparing(uniqueId, isVideo)
+        var gaveWayToOwnVideo = false
         try {
             guarded(row) {
                 if (isVideo) {
@@ -575,7 +588,10 @@ class PhotoBackupRun(
                     var clipHeld = false
                     handOff(row, uniqueId) { transcode ->
                         // A clip doesn't wait out a video's whole hand-off: the photo comes back once the video is done.
-                        if (videoPrepare.isLocked) throw VideoWorkYieldedException()
+                        if (videoPrepare.isLocked) {
+                            gaveWayToOwnVideo = true
+                            throw VideoWorkYieldedException()
+                        }
                         crashGuarded(row, uniqueId, transcode).also { clipHeld = it == null }
                     }
                     // Queued without its clip: a later resend tries the clip again.
@@ -585,6 +601,7 @@ class PhotoBackupRun(
         } finally {
             results.onPrepareEnded(uniqueId)
         }
+        return gaveWayToOwnVideo
     }
 
     // One at a time, so a process death points at the transcode that ran and no other. Null once earlier tries never ended.
@@ -645,7 +662,8 @@ class PhotoBackupRun(
         } catch (e: AssetNotOnDeviceException) {
             ledger.deferUntilOnDevice(row)
         } catch (e: VideoWorkYieldedException) {
-            ledger.deferForOtherVideoWork(row)
+            // Not held: whichever pass or run comes next sends it.
+            Logger.i(tag = TAG) { "asset ${row.deviceAssetId} gave way to other video work" }
         } catch (e: Exception) {
             // Every other photo would fail the same way: the run stops, and the photo isn't charged.
             if (e.isMissingDriveKey()) throw DriveKeyLost()

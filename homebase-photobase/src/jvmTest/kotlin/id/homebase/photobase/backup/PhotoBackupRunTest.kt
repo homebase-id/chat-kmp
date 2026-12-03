@@ -724,11 +724,8 @@ class PhotoBackupRunTest {
 
         video.complete(Unit)
         first.join()
-        now += 2.minutes.inWholeMilliseconds
-        run.run(request(trigger = BackupTrigger.Foreground))
-        advanceUntilIdle()
         assertEquals(BackupState.Done.code, state("video"))
-        assertEquals(BackupState.Done.code, state("live"), "it comes back once the video is done")
+        assertEquals(BackupState.Done.code, state("live"), "the same run sends it once the video is handed off")
     }
 
     @Test
@@ -820,7 +817,7 @@ class PhotoBackupRunTest {
     }
 
     @Test
-    fun aVideoThatGaveWayToAChatSendIsRetriedWithoutCountingAFailure() = runTest {
+    fun aVideoThatGaveWayToAChatSendIsSentByTheNextRunWithoutCountingAFailure() = runTest {
         source.next = fullListing(asset("clip"))
         val uploader = uploader()
         uploader.result = { throw id.homebase.api.video.VideoWorkYieldedException() }
@@ -829,9 +826,12 @@ class PhotoBackupRunTest {
         run.run(request())
 
         assertTrue(uploader.markedBackground, "chat sends can only go first if backup's work is marked")
-        val clip = ledger.row("clip")!!
-        assertEquals(0L, clip.attempts)
-        assertTrue(clip.nextAttemptAt > now)
+        assertEquals(0L, ledger.row("clip")!!.attempts)
+
+        uploader.result = { HandOffResult.Queued }
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+        assertEquals(BackupState.Done.code, state("clip"), "no time hold: the very next run sends it")
     }
 
     @Test
