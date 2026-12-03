@@ -828,12 +828,12 @@ class PhotoBackupRunTest {
         assertTrue(uploader.markedBackground, "chat sends can only go first if backup's work is marked")
         val clip = ledger.row("clip")!!
         assertEquals(0L, clip.attempts)
-        assertTrue(clip.nextAttemptAt > now, "held for the rest of this run")
+        assertTrue(clip.nextAttemptAt <= now, "no hold on a clock")
 
         uploader.result = { HandOffResult.Queued }
         run.run(request(trigger = BackupTrigger.Foreground))
         advanceUntilIdle()
-        assertEquals(BackupState.Done.code, state("clip"), "the very next run sends it, inside the minute")
+        assertEquals(BackupState.Done.code, state("clip"), "the very next run sends it")
     }
 
     @Test
@@ -856,13 +856,33 @@ class PhotoBackupRunTest {
         video.complete(Unit)
         first.join()
 
-        assertEquals(BackupState.Done.code, state("live"), "the video is held, so the second pass has nothing to give way to")
-        assertTrue(ledger.row("video")!!.nextAttemptAt > now)
+        assertEquals(BackupState.Done.code, state("live"), "sent one by one after the pass, with nothing left to give way to")
+        assertEquals(BackupState.Hashed.code, state("video"), "tried once in this run")
 
         uploader.duringTranscode = {}
         run.run(request(trigger = BackupTrigger.Foreground))
         advanceUntilIdle()
-        assertEquals(BackupState.Done.code, state("video"), "the next run clears the hold")
+        assertEquals(BackupState.Done.code, state("video"), "the next run sends it")
+    }
+
+    @Test
+    fun aLivePhotoThatGaveWayToAnotherClipIsSentInTheSameRunWithoutAnotherPass() = runTest {
+        source.next = fullListing(asset("first", mediaType = BackupMediaType.LivePhoto), asset("second", mediaType = BackupMediaType.LivePhoto))
+        val uploader = uploader()
+        uploader.transcodes = true
+        val firstClip = CompletableDeferred<Unit>()
+        uploader.beforeTranscode = { if (it.deviceAssetId == "second") delay(1.seconds) }
+        uploader.duringTranscode = { if (it.deviceAssetId == "first") firstClip.await() }
+        val (run, _) = newRun(uploader)
+
+        val going = backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
+        advanceTimeBy(2.seconds)
+        firstClip.complete(Unit)
+        going.join()
+
+        assertEquals(listOf("first", "second", "second"), uploader.handedOff.sorted(), "the one that gave way is tried once more, and nothing else")
+        assertEquals(BackupState.Done.code, state("first"))
+        assertEquals(BackupState.Done.code, state("second"))
     }
 
     @Test

@@ -248,13 +248,6 @@ class BackupLedger(
         changed()
     }
 
-    /** Counts no attempt: the video was fine, and something a person sent went first. Held until the next run starts. */
-    suspend fun deferForChatVideoWork(row: DeviceBackupAsset) {
-        Logger.i(tag = TAG) { "held ${row.deviceAssetId}: $VIDEO_YIELD, until the next run" }
-        store.setState(row.deviceAssetId, row.state, VIDEO_YIELD, row.attempts, nowMs() + VIDEO_YIELD_RETRY.inWholeMilliseconds)
-        changed()
-    }
-
     /** Counts no attempt: an unreachable server says nothing about the photos. */
     suspend fun deferForOutage(rows: List<DeviceBackupAsset>, reason: String) {
         val retryAt = nowMs() + OUTAGE_RETRY.inWholeMilliseconds
@@ -264,8 +257,6 @@ class BackupLedger(
     }
 
     suspend fun clearNotOnDeviceDeferrals() = store.clearBackoffForReason(NOT_ON_DEVICE)
-
-    suspend fun clearChatVideoWorkDeferrals() = store.clearBackoffForReason(VIDEO_YIELD)
 
     suspend fun markSending(uniqueId: Uuid, taskId: Long) = handOffs.withLock {
         store.setUploadTask(uniqueId.toString(), BackupState.Uploading.code, taskId)
@@ -394,9 +385,6 @@ class BackupLedger(
         private const val NOT_ON_DEVICE = "not on this device"
         const val CRASHED_PREPARING = "the app stopped while preparing it"
         private val NOT_ON_DEVICE_RETRY = 6.hours
-        private const val VIDEO_YIELD = "gave way to a video someone sent"
-        // Keeps the rest of the run off it, however long that is: every run clears it at its start.
-        private val VIDEO_YIELD_RETRY = 6.hours
         private val OUTAGE_RETRY = 5.minutes
         private const val OUTBOX_RETRYING = "waiting for the Outbox to retry"
         private const val OWN_KEY_PREFIX = "photobase."

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.channels.toList
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -38,8 +39,6 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.TimeSource
@@ -358,7 +357,6 @@ class PhotoBackupRun(
         }
         if (interactive) ledger.requeueFailed()
         if (request.mayDownloadFromCloud) ledger.clearNotOnDeviceDeferrals()
-        ledger.clearChatVideoWorkDeferrals()
         ledger.requeueMissingKey()
         val before = ledger.counts()
 
@@ -394,14 +392,8 @@ class PhotoBackupRun(
 
         val finished = try {
             withTimeoutOrNull(request.budget.remaining) {
-                // Again while fewer give way each pass: the video they gave way to can fail and stay due.
-                var gaveWay = Int.MAX_VALUE
-                while (true) {
-                    val now = pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing)
-                    if (now == 0 || now >= gaveWay) break
-                    gaveWay = now
-                    Logger.i(tag = TAG) { "again for the $now photos that gave way to this run's video" }
-                }
+                val gaveWay = pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing)
+                if (gaveWay.isNotEmpty()) prepareOneByOne(request, gaveWay)
                 true
             } ?: false
         } catch (e: DriveKeyLost) {
@@ -453,7 +445,7 @@ class PhotoBackupRun(
         for (uniqueId in handedOff.values - sending) ledger.onOutboxDropped(uniqueId, "no send under way", countsAttempt = false)
     }
 
-    /** How many photos gave way to this run's own video; 0 when something stopped the pass early. */
+    /** The photos whose clips gave way to this run's own video work; none when the pass stopped early. */
     @OptIn(ExperimentalAtomicApi::class)
     private suspend fun pipeline(
         request: BackupRunRequest,
@@ -461,13 +453,13 @@ class PhotoBackupRun(
         oneVideo: OneVideo?,
         newestFirst: Boolean,
         hashing: Job,
-    ): Int = coroutineScope {
+    ): List<Pair<DeviceBackupAsset, Uuid>> = coroutineScope {
         val toPrepare = Channel<Pair<DeviceBackupAsset, Uuid>>()
-        val gaveWay = AtomicInt(0)
+        val gaveWay = Channel<Pair<DeviceBackupAsset, Uuid>>(Channel.UNLIMITED)
         val stoppedEarly = AtomicBoolean(false)
         launch {
             try {
-                if (!dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)) stoppedEarly.store(true)
+                dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)
             } finally {
                 toPrepare.close()
             }
@@ -476,19 +468,34 @@ class PhotoBackupRun(
             // On the worker, not withContext around the hand-off: that would throw away a result if cancelled on the way out.
             launch(BackgroundVideoWork) {
                 for ((row, uniqueId) in toPrepare) {
-                    if (request.budget.isExpired || !timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive) } || isStorageFull(false)) {
+                    if (!mayPrepare(row, request)) {
                         stoppedEarly.store(true)
                         toPrepare.cancel()
                         return@launch
                     }
-                    if (prepare(row, uniqueId)) gaveWay.incrementAndFetch()
+                    if (prepare(row, uniqueId)) gaveWay.trySend(row to uniqueId)
                 }
             }
         }
         hashing.join()
         preparers.joinAll()
-        if (stoppedEarly.load()) 0 else gaveWay.load()
+        gaveWay.close()
+        if (stoppedEarly.load()) emptyList() else gaveWay.toList()
     }
+
+    /** One at a time, after the pass: the video work they gave way to has ended, and none of them can give way again. */
+    private suspend fun prepareOneByOne(request: BackupRunRequest, rows: List<Pair<DeviceBackupAsset, Uuid>>) = coroutineScope {
+        Logger.i(tag = TAG) { "again for the ${rows.size} photos that gave way to this run's video work" }
+        launch(BackgroundVideoWork) {
+            for ((row, uniqueId) in rows) {
+                if (!mayPrepare(row, request)) return@launch
+                prepare(row, uniqueId)
+            }
+        }
+    }
+
+    private suspend fun mayPrepare(row: DeviceBackupAsset, request: BackupRunRequest): Boolean =
+        !request.budget.isExpired && timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive) } && !isStorageFull(false)
 
     private suspend fun hashStage(request: BackupRunRequest, maxVideoBytes: Long?, oneVideo: OneVideo?, newestFirst: Boolean) {
         val claimed = mutableSetOf<String>()
@@ -533,7 +540,7 @@ class PhotoBackupRun(
         newestFirst: Boolean,
         hashing: Job,
         toPrepare: Channel<Pair<DeviceBackupAsset, Uuid>>,
-    ): Boolean {
+    ) {
         val checked = mutableSetOf<String>()
         while (!request.budget.isExpired) {
             // Read before the query: a hash landing just after it must not look like the last word.
@@ -541,7 +548,7 @@ class PhotoBackupRun(
             val seen = ledger.changes.value
             val due = ledger.dueExcept(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, checked)
             if (due.isEmpty()) {
-                if (hashingDone) return true
+                if (hashingDone) return
                 coroutineScope {
                     val waiter = launch { ledger.changes.first { it != seen } }
                     select { waiter.onJoin {}; hashing.onJoin {} }
@@ -563,7 +570,7 @@ class PhotoBackupRun(
                 val reason = e.message ?: "dedupe check failed"
                 if (e.isOutage()) {
                     ledger.deferForOutage(batch, reason)
-                    return false
+                    return
                 }
                 batch.forEach { ledger.recordFailure(it, reason) }
                 continue
@@ -581,16 +588,15 @@ class PhotoBackupRun(
                 hasher.forget(row.deviceAssetId)
             }
         }
-        return false
     }
 
-    /** True when the photo's clip gave way to this run's own video, which frees up within the run. */
+    /** True when the photo's clip gave way to this run's own video work, which ends within the run. */
     private suspend fun prepare(row: DeviceBackupAsset, uniqueId: Uuid): Boolean {
         val isVideo = BackupMediaType.ofCode(row.mediaType) == BackupMediaType.Video
         results.onPreparing(uniqueId, isVideo)
-        var gaveWayToOwnVideo = false
+        var gaveWayToThisRun = false
         try {
-            guarded(row, { gaveWayToOwnVideo }) {
+            guarded(row) {
                 if (isVideo) {
                     crashGuarded(row, uniqueId) { handOff(row, uniqueId, Unguarded) } ?: ledger.markCrashedPreparing(row.deviceAssetId)
                 } else {
@@ -598,7 +604,7 @@ class PhotoBackupRun(
                     handOff(row, uniqueId) { transcode ->
                         // A clip doesn't wait out a video's whole hand-off: the photo comes back once the video is done.
                         if (videoPrepare.isLocked) {
-                            gaveWayToOwnVideo = true
+                            gaveWayToThisRun = true
                             throw VideoWorkYieldedException()
                         }
                         crashGuarded(row, uniqueId, transcode).also { clipHeld = it == null }
@@ -610,7 +616,7 @@ class PhotoBackupRun(
         } finally {
             results.onPrepareEnded(uniqueId)
         }
-        return gaveWayToOwnVideo
+        return gaveWayToThisRun
     }
 
     // One at a time, so a process death points at the transcode that ran and no other. Null once earlier tries never ended.
@@ -661,7 +667,7 @@ class PhotoBackupRun(
         if (handedOff == HandOffResult.Queued) uploader.kick()
     }
 
-    private suspend inline fun guarded(row: DeviceBackupAsset, gaveWayToOwnVideo: () -> Boolean = { false }, block: () -> Unit) {
+    private suspend inline fun guarded(row: DeviceBackupAsset, block: () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
@@ -671,9 +677,8 @@ class PhotoBackupRun(
         } catch (e: AssetNotOnDeviceException) {
             ledger.deferUntilOnDevice(row)
         } catch (e: VideoWorkYieldedException) {
-            // Not held: this run's own video frees up within the run, and the next pass sends the photo.
-            if (gaveWayToOwnVideo()) Logger.i(tag = TAG) { "asset ${row.deviceAssetId} gave way to this run's video" }
-            else ledger.deferForChatVideoWork(row)
+            // Not held: this run has checked it, so it waits for the end of the pass or the next run, no clock.
+            Logger.i(tag = TAG) { "asset ${row.deviceAssetId} gave way to other video work" }
         } catch (e: Exception) {
             // Every other photo would fail the same way: the run stops, and the photo isn't charged.
             if (e.isMissingDriveKey()) throw DriveKeyLost()
