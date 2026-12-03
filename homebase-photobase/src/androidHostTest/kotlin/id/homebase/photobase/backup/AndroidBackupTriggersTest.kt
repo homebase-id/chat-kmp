@@ -5,7 +5,11 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.NetworkType
+import androidx.concurrent.futures.CallbackToFutureAdapter
 import androidx.work.WorkManager
+import androidx.work.testing.TestListenableWorkerBuilder
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.runTest
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import org.junit.Assert.assertEquals
@@ -110,12 +114,25 @@ class AndroidBackupTriggersTest {
     }
 
     @Test
-    fun backUpNowBelowAndroid14BuildsExpeditedWorkUnderTheNetworkRule() {
-        val work = triggers.userRequestedWork(settings.copy(wifiOnly = true, chargingOnly = true))
+    fun backUpNowBeforeAndroid14QueuesWorkUnderTheNetworkRuleOnly() {
+        val android13 = AndroidBackupTriggers(context, sdkInt = 33)
+        assertTrue(android13.startUserRequestedRun(settings.copy(wifiOnly = true, chargingOnly = true), emptyFlow()) {})
 
-        assertTrue(work.workSpec.expedited)
-        assertEquals(NetworkType.UNMETERED, work.workSpec.constraints.requiredNetworkType)
-        assertFalse(work.workSpec.constraints.requiresCharging())
+        val run = WorkManager.getInstance(context).getWorkInfosForUniqueWork(AndroidBackupTriggers.USER_REQUESTED_WORK).get().single()
+        assertEquals(NetworkType.UNMETERED, run.constraints.requiredNetworkType)
+        assertFalse(run.constraints.requiresCharging())
+        assertFalse(run.constraints.requiresBatteryNotLow())
+    }
+
+    @Test
+    fun aUserRunGoesOnWhenTheOsRefusesItsProgressNotification() = runTest {
+        val worker = TestListenableWorkerBuilder<PhotoBackupWorker>(context)
+            .setForegroundUpdater { _, _, _ ->
+                CallbackToFutureAdapter.getFuture { it.setException(IllegalStateException("not allowed from the background")) }
+            }
+            .build()
+
+        worker.showProgressIfAllowed()
     }
 
     @Test

@@ -19,7 +19,7 @@ class PhotoBackupWorker(appContext: Context, params: WorkerParameters) : Corouti
     override suspend fun doWork(): Result {
         val trigger = BackupTrigger.valueOf(inputData.getString(KEY_TRIGGER) ?: BackupTrigger.Periodic.name)
         val userRequested = trigger == BackupTrigger.UserRequested
-        if (userRequested) setForeground(getForegroundInfo())
+        if (userRequested) showProgressIfAllowed()
         val request = BackupRunRequest(
             trigger = trigger,
             budget = BackupBudget(if (userRequested) null else PhotoBackupRun.WORKER_BUDGET),
@@ -33,6 +33,15 @@ class PhotoBackupWorker(appContext: Context, params: WorkerParameters) : Corouti
         } catch (e: Exception) {
             Logger.w(tag = TAG, throwable = e) { "backup run failed; $trigger will retry" }
             Result.retry()
+        }
+    }
+
+    // Expedited work can start later from the background, where Android 12+ refuses a foreground service.
+    internal suspend fun showProgressIfAllowed() {
+        try {
+            setForeground(getForegroundInfo())
+        } catch (e: IllegalStateException) {
+            Logger.w(tag = TAG, throwable = e) { "no progress notification; the run goes on without it" }
         }
     }
 
