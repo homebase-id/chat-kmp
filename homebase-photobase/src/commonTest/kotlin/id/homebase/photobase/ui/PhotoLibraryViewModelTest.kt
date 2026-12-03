@@ -44,6 +44,48 @@ class PhotoLibraryViewModelTest {
     }
 
     @Test
+    fun recentlyAddedIsShownOnlyOnceItHasPhotos() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val recently = MutableStateFlow<LibraryDays?>(null)
+        val viewModel = PhotoLibraryViewModel(listOf(PhotoGallery.Favorites to emptyFlow(), PhotoGallery.RecentlyAdded to recently.filterNotNull()))
+        val shown = launch { viewModel.counts.collect { } }
+        advanceUntilIdle()
+
+        assertEquals(listOf(PhotoGallery.Favorites), viewModel.counts.value.keys.toList(), "not while it counts")
+        recently.value = LibraryDays(IntArray(0), IntArray(0))
+        advanceUntilIdle()
+        assertEquals(listOf(PhotoGallery.Favorites), viewModel.counts.value.keys.toList(), "nor when it's empty")
+        recently.value = LibraryDays(intArrayOf(5, 2), intArrayOf(3, 1))
+        advanceUntilIdle()
+        assertEquals(listOf(PhotoGallery.Favorites to null, PhotoGallery.RecentlyAdded to 4), viewModel.counts.value.toList())
+        recently.value = LibraryDays(IntArray(0), IntArray(0))
+        advanceUntilIdle()
+        assertEquals(listOf(PhotoGallery.Favorites), viewModel.counts.value.keys.toList(), "gone again once its photos are a day old")
+        shown.cancel()
+    }
+
+    @Test
+    fun comingBackDoesntShowRecentlyAddedFromItsLastCountWhosePhotosMayHaveLeft() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val counting = MutableStateFlow(true)
+        val recently = MutableStateFlow(LibraryDays(intArrayOf(1), intArrayOf(4)))
+        val days = counting.flatMapLatest { if (it) recently else emptyFlow<LibraryDays>() }
+        val viewModel = PhotoLibraryViewModel(listOf(PhotoGallery.RecentlyAdded to days))
+        val first = launch { viewModel.counts.collect { } }
+        advanceUntilIdle()
+        assertEquals(mapOf<PhotoGallery, Int?>(PhotoGallery.RecentlyAdded to 4), viewModel.counts.value)
+        first.cancel()
+        advanceTimeBy(6_000)
+        counting.value = false
+
+        val again = launch { viewModel.counts.collect { } }
+        advanceUntilIdle()
+
+        assertEquals(emptyMap<PhotoGallery, Int?>(), viewModel.counts.value, "hidden until counted again")
+        again.cancel()
+    }
+
+    @Test
     fun comingBackShowsTheCountsHeldWhileTheyAreCountedAgain() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val counting = MutableStateFlow(true)

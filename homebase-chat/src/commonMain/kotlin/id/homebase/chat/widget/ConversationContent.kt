@@ -1,5 +1,6 @@
 package id.homebase.chat.widget
 
+import id.homebase.core.widget.rememberContactName
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -113,7 +114,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
 import id.homebase.chat.services.sticker.StickerStream
 import com.mohamedrejeb.richeditor.model.RichTextState
-import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.agentui.AgentUiTreeLoader
 import id.homebase.chat.agentui.LocalAgentUiConversation
@@ -2054,15 +2054,7 @@ private fun ConnectIdentityRow(
     odinId: OdinId,
     onConnect: () -> Unit,
 ) {
-    val contactInfo = koinInject<ContactInfoGateway>()
-    var resolvedName by remember(odinId) { mutableStateOf(odinId.domainName) }
-
-    LaunchedEffect(odinId) {
-        runCatching { contactInfo.displayName(odinId) }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { resolvedName = it }
-    }
+    val resolvedName = rememberContactName(odinId)
 
     Row(
         modifier = Modifier

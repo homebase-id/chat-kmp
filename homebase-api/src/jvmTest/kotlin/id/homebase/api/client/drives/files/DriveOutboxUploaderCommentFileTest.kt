@@ -144,6 +144,7 @@ class DriveOutboxUploaderCommentFileTest {
         databaseManager = dbm,
         credentialsManager = credentialsManager,
         peerUploadProvider = PeerDriveUploadProvider(httpClient, credentialsManager, fileOps),
+        fileHttpProvider = DriveFileHttpProvider(httpClient, credentialsManager),
     )
 
     private suspend fun identityId() = credentialsManager.requireActiveCredentials().getIdentityId()
@@ -276,5 +277,7 @@ class DriveOutboxUploaderCommentFileTest {
         val local = dbm.driveMainIndex.selectHomebaseFileByUnique(identityId(), driveId, uniqueId)
         assertEquals(optimisticFileId, local?.fileId, "the placeholder row is not adopted as a server file")
         assertNull(local?.fileMetadata?.versionTag)
+        // The original's gtid is the only way a reaction can name it until the thread is read again over peer.
+        assertEquals(serverGtid, local?.fileMetadata?.globalTransitId)
     }
 }

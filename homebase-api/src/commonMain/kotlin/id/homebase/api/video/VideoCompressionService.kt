@@ -105,9 +105,10 @@ object VideoCompressionService : VideoCompressor, VideoProber {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int?,
     ): String =
         heavy {
-            compressor.compress(inputPath, onProgress, trimStartMs, trimEndMs, quality, keepMetadata)
+            compressor.compress(inputPath, onProgress, trimStartMs, trimEndMs, quality, keepMetadata, sourceVideoBitrateBps)
         }
 
     override fun readsInPlace(path: String): Boolean = compressor.readsInPlace(path)
@@ -149,10 +150,6 @@ object VideoCompressionService : VideoCompressor, VideoProber {
 
     override suspend fun getFfmpegVersion(): String? =
         probe.getFfmpegVersion()
-
-    /** Cheap metadata probe — unguarded (no heavy-op lock), mirrors [getDurationMs]. */
-    override suspend fun probeVideo(inputPath: String): VideoTrackInfo? =
-        probe.probeVideo(inputPath)
 
     override fun canRead(contentType: String): Boolean = probe.canRead(contentType)
 }

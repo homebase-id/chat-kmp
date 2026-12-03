@@ -23,6 +23,7 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.Outbox
+import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostContent
@@ -202,6 +203,51 @@ class FeedPostSenderServiceTest {
         assertTrue(request.payloads.any { it.key == FeedProtocol.FullTextPayloadKey })
         val content = OdinSystemSerializer.deserialize<PostContent>(request.metadata.appData.content!!)
         assertEquals("", content.caption)
+    }
+
+    @Test
+    fun createPost_repostedArticle_capsItsAbstract() = runFeedTest {
+        val embed = EmbeddedPost(type = PostType.Article, caption = "Long read", abstract = "y".repeat(1_000))
+        val result = sender().createPost(channelDrive, "", emptyList(), postAcl(PostAudience.Public), embeddedPost = embed)
+        advanceUntilIdle()
+
+        val content = OdinSystemSerializer.deserialize<PostContent>(readRequest(result.uniqueId).metadata.appData.content!!)
+        assertEquals("y".repeat(FeedProtocol.MaxEmbeddedAbstractCodePoints - 1) + "…", content.embeddedPost?.abstract)
+    }
+
+    // An encrypted header grows by a third past the plaintext; the descriptor must fit once encrypted.
+    @Test
+    fun createPost_encryptedRepostNearTheBudget_stillFitsOnceEncrypted() = runFeedTest {
+        val embed = EmbeddedPost(type = PostType.Article, caption = "Long read", abstract = "é".repeat(400))
+        val result = sender().createPost(channelDrive, "x".repeat(5_000), emptyList(), postAcl(PostAudience.Owner), embeddedPost = embed)
+        advanceUntilIdle()
+
+        val content = readRequest(result.uniqueId).metadata.appData.content!!
+        assertTrue(HomebaseProtocol.fitsHeaderContent(content), "descriptor overflows the header once encrypted")
+    }
+
+    @Test
+    fun createPost_repostOverTheBudget_dropsTheAbstractNotAnEmptyCaption() = runFeedTest {
+        val embed = EmbeddedPost(type = PostType.Article, caption = "t".repeat(6_000), abstract = "é".repeat(400))
+        val result = sender().createPost(channelDrive, "", emptyList(), postAcl(PostAudience.Public), embeddedPost = embed)
+        advanceUntilIdle()
+
+        val request = readRequest(result.uniqueId)
+        val content = request.metadata.appData.content!!
+        assertTrue(content.encodeToByteArray().size <= HomebaseProtocol.MaxHeaderContentBytes)
+        assertEquals(null, OdinSystemSerializer.deserialize<PostContent>(content).embeddedPost?.abstract)
+        assertTrue(request.payloads.none { it.key == FeedProtocol.FullTextPayloadKey }, "empty caption must not become a pst_text payload")
+    }
+
+    // Only an encrypted header grows past its plaintext; a public one is capped as written.
+    @Test
+    fun createPost_publicCaptionUnderThePlaintextCap_staysInline() = runFeedTest {
+        val result = sender().createPost(channelDrive, "x".repeat(6_000), emptyList(), postAcl(PostAudience.Public))
+        advanceUntilIdle()
+
+        val request = readRequest(result.uniqueId)
+        assertEquals("x".repeat(6_000), OdinSystemSerializer.deserialize<PostContent>(request.metadata.appData.content!!).caption)
+        assertTrue(request.payloads.none { it.key == FeedProtocol.FullTextPayloadKey })
     }
 
     @Test

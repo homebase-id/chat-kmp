@@ -29,12 +29,6 @@ expect object FFmpegUtils {
     suspend fun getRotationFromFile(filePath: String): Int
 
     /**
-     * Probe the first video track of [inputPath] for real codec/resolution/
-     * bit-depth/HDR. Returns null if the file can't be probed.
-     */
-    suspend fun probeVideo(inputPath: String): VideoTrackInfo?
-
-    /**
      * Re-encodes [inputPath] and returns the output path. Never returns the input untouched:
      * there is no "already fine, skip it" outcome, because that would ship whatever the source
      * was. A failure throws [VideoCompressionFailedException].
@@ -46,6 +40,7 @@ expect object FFmpegUtils {
         trimEndMs: Long? = null,
         quality: VideoQuality = VideoQuality.STANDARD,
         keepMetadata: Boolean = false,
+        sourceVideoBitrateBps: Int? = null,
     ): String
 
     /** Duration in milliseconds, or 0 when it cannot be determined, including a missing file. */

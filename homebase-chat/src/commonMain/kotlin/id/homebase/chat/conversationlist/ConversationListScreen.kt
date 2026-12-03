@@ -92,6 +92,7 @@ import id.homebase.core.HomebaseConstants
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.api.common.OdinId
+import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.horizontalResizeCursor
 import id.homebase.core.util.showSaveFailed
@@ -106,6 +107,7 @@ import id.homebase.core.widget.SnackbarAboveInput
 import id.homebase.resources.MR
 import id.homebase.resources.action_cannot_be_undone
 import id.homebase.resources.cancel
+import id.homebase.resources.copied_to_clipboard
 import id.homebase.resources.chat_delete
 import id.homebase.resources.chat_delete_conversation_title
 import id.homebase.resources.chat_message_delete_dialog_title
@@ -211,6 +213,14 @@ fun ConversationListScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val fileSystemHandler = getUriHandler()
+    // Web's popup blocker only allows a window opened in the tap itself, before the report address is known.
+    var preparedReport by remember { mutableStateOf<Any?>(null) }
+    val onAction: (ConversationListUiAction) -> Unit = remember(viewModel, fileSystemHandler) {
+        { action ->
+            if (action is ConversationListUiAction.ReportContent) preparedReport = fileSystemHandler.prepareOpenUrl()
+            viewModel.onAction(action)
+        }
+    }
     var newConversationInPane by remember { mutableStateOf(false) }
     // Read through rememberUpdatedState: the event collector below is keyed on Unit, so a plain
     // capture would pin whatever width the first composition saw.
@@ -299,7 +309,14 @@ fun ConversationListScreen(
                     event.message.fileId,
                 )
 
-                is ConversationListUiEvent.ShareText -> fileSystemHandler.shareText(event.text)
+                is ConversationListUiEvent.ShareText -> fileSystemHandler.shareText(
+                    event.text,
+                    onCopied = {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(TranslationUtil.getString(MR.string.copied_to_clipboard))
+                        }
+                    },
+                )
 
                 is ConversationListUiEvent.ShareFile -> fileSystemHandler.shareFile(
                     file = Path(event.filePath),
@@ -332,6 +349,17 @@ fun ConversationListScreen(
                 is ConversationListUiEvent.FileSaved -> scope.launch { snackbarHostState.showSavedTo(event.location) }
 
                 is ConversationListUiEvent.OpenUrl -> fileSystemHandler.openUrl(event.url)
+
+                is ConversationListUiEvent.OpenReport -> {
+                    fileSystemHandler.openPreparedUrlInApp(preparedReport, event.url)
+                    preparedReport = null
+                }
+
+                is ConversationListUiEvent.ReportUnavailable -> {
+                    fileSystemHandler.closePreparedUrl(preparedReport)
+                    preparedReport = null
+                    OpenUrlFailures.report()
+                }
 
                 is ConversationListUiEvent.OpenSendConnectionRequestDialog ->
                     onOpenConnectRequest(event.odinId)
@@ -560,7 +588,7 @@ fun ConversationListScreen(
             conversationSearchTextFieldState = viewModel.conversationSearchTextState,
             messageInputTextFieldState = viewModel.messageInputTextState,
             messagesSearchTextState = viewModel.messagesSearchTextState,
-            onUiAction = viewModel::onAction,
+            onUiAction = onAction,
             onNavigateToSettingsScreen = onNavigateToSettingsScreen,
             newConversationPane = newConversationPane,
             showNewConversationPane = newConversationInPane,
@@ -568,7 +596,7 @@ fun ConversationListScreen(
             onComposerVisibilityChanged = onComposerVisibilityChanged,
         )
 
-        ChatListCaptureOverlay(messagesUiState = messagesUiState, onUiAction = viewModel::onAction)
+        ChatListCaptureOverlay(messagesUiState = messagesUiState, onUiAction = onAction)
 
         conversationsUiState.inFlightOperationLabel?.let { label ->
             InFlightOperationOverlay(label)

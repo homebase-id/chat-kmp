@@ -405,6 +405,16 @@ description, not the source.
 
 ## UI & Design Quality
 
+Before writing a button, form or screen that starts work, an operation that names a recipient, or any
+text field, read [`UI_BEHAVIORS.md`](UI_BEHAVIORS.md): how a screen shows work in progress, blocks a second
+start, reports the outcome, handles a recipient who is still pending, says why an operation failed, and
+keeps a field above the keyboard.
+
+Before designing a screen, or changing how one looks or adapts to a phone, tablet or desktop, read
+[`UI_DESIGN.md`](UI_DESIGN.md): Material 3 Expressive on every new screen, the brand palette (no dynamic
+colour), which component a surface uses on a phone, a tablet and the desktop (sheet, dialog, popover,
+pane), the reference apps, and how UI work is checked.
+
 All UI code must follow **Material 3** guidelines and the **kmp-compose-multiplatform** skill. Before
 writing or modifying any screen/composable, verify:
 
@@ -447,6 +457,9 @@ writing or modifying any screen/composable, verify:
   `id.homebase.core.util.ScrollPosition.kt` — it returns `null` for an empty list
   and a clamped index otherwise.
 
+- **Don't put `.focusable()` on a pager page or anything inside one** — gaining focus
+  scrolls the pager to that page and cuts off a fling under way. Use `.focusTarget()`.
+
 ## Strings & Unicode
 
 User-entered text (messages, descriptions, names, link previews) can contain emoji and other
@@ -476,28 +489,11 @@ visibility, optional biometric gate), follow the recipe in
 routing, `AppNavHost` wiring, `AuthConnectionCoordinator` drive subscription, DI, and the
 expect/actual biometric layer.
 
-## Phone numbers & email addresses in the UI
+## Special fields
 
-Any UI that captures a phone number or email — primary slot, additional/extra slots, add
-flows, anywhere — must enforce the canonical format. Don't drop a raw `OutlinedTextField`
-in for these.
-
-- **Phone numbers** are stored as **E.164** (`+14155550123`). Capture them with
-  `PhoneNumberField` (`…/contactbook/components/PhoneNumberField.kt`) — a country-code
-  selector + national-number field that emits a normalized E.164 string (or `""` when
-  blank). The user never types the `+` or country code. Never persist a hand-typed national
-  string. The control is stateful (it seeds its country/national once and then owns them),
-  so render lists of them under a **stable `key(id)`**, not the list index — index-keying
-  shuffles a row's seeded state when a sibling above it is removed. See the keyed
-  `DraftPhone` rows in `ContactEditSheet.kt`.
-- **Email addresses** must be validated before they can be saved.
-- Use `ContactFieldValidation` (`…/contactbook/ContactFieldValidation.kt`) as the single
-  source of truth: `isValidPhone` (E.164), `isValidEmail`, `normalizePhone`. Validators
-  treat blank as valid (fields are optional); the empty-vs-required decision is the caller's.
-- **Legacy data may not be E.164.** Show it (seed it into `PhoneNumberField`, render it in
-  the email field) and flag it with the field's `isError` + `errorText`, but **block Save
-  until it's corrected** — gate the Save button on every phone/email being valid, primary
-  *and* additional. Error strings: `contactbook_error_phone`, `contactbook_error_email`.
+Before writing a field, picker or viewer for a Homebase ID, phone number, email, time zone,
+emoji, person, avatar, image, video, timestamp or sign-in, read [`SPECIAL_FIELDS.md`](SPECIAL_FIELDS.md):
+each has a shared component, and a raw `OutlinedTextField` or `openUri` gets it wrong.
 
 ## Adding a New Typed Message Kind
 

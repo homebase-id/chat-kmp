@@ -1,5 +1,6 @@
 package id.homebase.core.audio
 
+import id.homebase.api.file.nsFileUrl
 import io.github.vinceglb.filekit.PlatformFile
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
@@ -12,14 +13,13 @@ import kotlinx.io.IOException
 import platform.AVFAudio.AVAudioFile
 import platform.AVFAudio.AVAudioPCMBuffer
 import platform.Foundation.NSError
-import platform.Foundation.NSURL
 import kotlin.math.abs
 
 
 class IOSWaveFormGenerator : AudioWaveFormGenerator {
     @OptIn(ExperimentalForeignApi::class)
     override fun generateWaveForm(file: PlatformFile): AudioFileInfo {
-        val url = NSURL.fileURLWithPath(file.toString())
+        val url = nsFileUrl(file.toString())
 
         // Load the audio file
         memScoped {

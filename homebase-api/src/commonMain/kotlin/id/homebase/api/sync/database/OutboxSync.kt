@@ -18,6 +18,7 @@ import id.homebase.api.client.notifications.SchedulePushNotificationRequest
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UpdateLocalAppdataContentOutboxRequest
 import id.homebase.api.client.drives.upload.UpdateLocalMetadataTagsOutboxRequest
+import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.client.drives.upload.hlsScratchDir
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.drives.upload.cleanupHlsScratch
@@ -41,9 +42,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.*
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 /** Rows at or above this are bulk work, like photo backup: they never take the last upload slot, so they can't hold up a message. */
@@ -65,6 +74,7 @@ private fun uploadTypeName(t: Long): String = when (t) {
     DriveOutboxUploader.DeleteFilesByGroupId -> "DeleteFilesByGroupId"
     DriveOutboxUploader.SetReactions -> "SetReactions"
     DriveOutboxUploader.TransformKeyHeaders -> "TransformKeyHeaders"
+    DriveOutboxUploader.TagUntouchedFile -> "TagUntouchedFile"
     else -> "Unknown"
 }
 
@@ -164,6 +174,7 @@ class OutboxSync(
 
     private val MAX_SENDING_THREADS = 3
     private val MAX_BULK_SENDING = MAX_SENDING_THREADS - 1
+    private val HOLD_CHECK_TIMEOUT = 5.seconds
     private val BASE_DELAY_SECONDS = 30L        // first retry after 30s
     private val MAX_DELAY_SECONDS = 14400L      // 4 hours cap
     private val MAX_RETRIES = MAX_ATTEMPTS      // ~48 hours total
@@ -211,31 +222,43 @@ class OutboxSync(
             return false
         }
 
-        scope.launch {
+        // ATOMIC and NonCancellable: a worker cancelled before it counted itself in must still reach the finally, and only once counted.
+        scope.launch(start = CoroutineStart.ATOMIC) {
             try {
-                counterMutex.withLock {
-                    if (activeThreads.incrementAndGet() == 1) {
-                        backgroundAssertion = beginBackgroundAssertion()
-                        eventBus.emit(BackendEvent.OutboxEvent.Started)
+                withContext(NonCancellable) {
+                    counterMutex.withLock {
+                        if (activeThreads.incrementAndGet() == 1) {
+                            backgroundAssertion = beginBackgroundAssertion()
+                            eventBus.emit(BackendEvent.OutboxEvent.Started)
+                        }
                     }
                 }
                 outboxSend()
             } finally {
                 // After loop, check if this is the final thread
                 var nextSend: UnixTimeUtc? = null
-                // Held rows have no next time: waking for them would find nothing to check out, over and over.
-                val nextBelowPriority = if (holdBulkSends?.invoke() == true) OUTBOX_BULK_PRIORITY else Long.MAX_VALUE
+                // NonCancellable: a cancelled worker that skipped this would keep its permit and count forever.
                 try {
-                    counterMutex.withLock {
-                        if (activeThreads.decrementAndGet() == 0) {
-                            // Before nextScheduled()/emit, and before the backoff sleep
-                            // below: nothing is uploading any more, so keeping the OS
-                            // window open past here is pure cost.
-                            backgroundAssertion?.end()
-                            backgroundAssertion = null
-                            val n = totalSent.getAndSet(0)
-                            nextSend = databaseManager.outbox.nextScheduled(nextBelowPriority)
-                            eventBus.emit(BackendEvent.OutboxEvent.Completed(n))
+                    withContext(NonCancellable) {
+                        // Held rows have no next time: waking for them would find nothing to check out, over and over.
+                        val held = try {
+                            holdsBulkSends()
+                        } catch (e: Exception) {
+                            Logger.w(throwable = e) { "OutboxSync: bulk hold check failed; holding bulk rows" }
+                            true
+                        }
+                        val nextBelowPriority = if (held) OUTBOX_BULK_PRIORITY else Long.MAX_VALUE
+                        counterMutex.withLock {
+                            if (activeThreads.decrementAndGet() == 0) {
+                                // Before nextScheduled()/emit, and before the backoff sleep
+                                // below: nothing is uploading any more, so keeping the OS
+                                // window open past here is pure cost.
+                                backgroundAssertion?.end()
+                                backgroundAssertion = null
+                                val n = totalSent.getAndSet(0)
+                                nextSend = databaseManager.outbox.nextScheduled(nextBelowPriority)
+                                eventBus.emit(BackendEvent.OutboxEvent.Completed(n))
+                            }
                         }
                     }
                 } finally {
@@ -244,6 +267,7 @@ class OutboxSync(
                 if (nextSend != null) {
                     val delay = nextSend!!.milliseconds - UnixTimeUtc.now().milliseconds
                     delay(delay) // Put the thread to sleep
+                    currentCoroutineContext().ensureActive() // delay() of a due row returns without checking
                     send()
                 }
             }
@@ -253,10 +277,16 @@ class OutboxSync(
 
     // Everything else first and outside the hold check, so a slow check can never delay a chat message.
     private suspend fun checkoutNext(): Outbox? {
-        val hold = holdBulkSends ?: return checkoutMutex.withLock { checkoutWithinBulkSlots() }
+        if (holdBulkSends == null) return checkoutMutex.withLock { checkoutWithinBulkSlots() }
         checkoutMutex.withLock { databaseManager.outbox.checkout(belowPriority = OUTBOX_BULK_PRIORITY) }?.let { return it }
-        if (hold()) return null
+        if (holdsBulkSends()) return null
         return checkoutMutex.withLock { checkoutWithinBulkSlots() }
+    }
+
+    // An unanswered check holds: a Wi-Fi-only backup must not start on cellular because the check is stuck.
+    private suspend fun holdsBulkSends(): Boolean {
+        val hold = holdBulkSends ?: return false
+        return withTimeoutOrNull(HOLD_CHECK_TIMEOUT) { hold() } ?: true
     }
 
     private suspend fun checkoutWithinBulkSlots(): Outbox? =
@@ -592,6 +622,46 @@ class OutboxSync(
         sendNow,
     )
 
+    /**
+     * Calls [onEnd] when an upload attempt at the row ends, however it ended, or when the drain goes idle without
+     * having started it, once it's queued, while it isn't [isDueNow]. Call it before the enqueue: it listens from the call on.
+     */
+    public fun watchAttempt(driveId: Uuid, uniqueId: Uuid, onProgress: (Float) -> Unit, onEnd: () -> Unit): Job =
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val progress = launch(start = CoroutineStart.UNDISPATCHED) {
+                    eventBus.progress.collect {
+                        if (it is BackendEvent.OutboxEvent.ItemProgress && it.driveId == driveId && it.uniqueId == uniqueId) {
+                            onProgress(it.progress / 100f)
+                        }
+                    }
+                }
+                // Only this attempt's events: the replayed one, and a replaced row's, came before it started.
+                var queued = false
+                var started = false
+                eventBus.events.drop(eventBus.events.replayCache.size).first {
+                    val row = when (it) {
+                        is BackendEvent.OutboxEvent.Completed -> return@first queued && !started && !isDueNow(driveId, uniqueId)
+                        is BackendEvent.OutboxEvent.ItemEnqueued -> it.driveId to it.uniqueId
+                        is BackendEvent.OutboxEvent.ItemStarted -> it.driveId to it.fileId
+                        is BackendEvent.OutboxEvent.ItemCompleted -> it.driveId to it.uniqueId
+                        is BackendEvent.OutboxEvent.ItemFailed -> it.driveId to it.uniqueId
+                        is BackendEvent.OutboxEvent.OutboxItemDropped -> it.driveId to it.uniqueId
+                        else -> null
+                    }
+                    when {
+                        row != (driveId to uniqueId) -> false
+                        it is BackendEvent.OutboxEvent.ItemEnqueued -> { queued = true; false }
+                        it is BackendEvent.OutboxEvent.ItemStarted -> { started = true; false }
+                        else -> started
+                    }
+                }
+                progress.cancel()
+            } finally {
+                onEnd()
+            }
+        }
+
     /** Upload type of the pending row for (driveId, uniqueId), or null if none
      *  is queued. Lets a caller branch on create-vs-update before enqueuing. */
     public suspend fun pendingUploadType(driveId: Uuid, uniqueId: Uuid): Long? =
@@ -711,7 +781,7 @@ class OutboxSync(
          *  Shown in Message Info as "Attempt N of MAX_ATTEMPTS". */
         public const val MAX_ATTEMPTS: Int = 20
 
-        private val SILENT_UPLOAD_TYPES = setOf(DriveOutboxUploader.TransformKeyHeaders)
+        private val SILENT_UPLOAD_TYPES = setOf(DriveOutboxUploader.TransformKeyHeaders, DriveOutboxUploader.TagUntouchedFile)
 
         // When a 507 carries no Retry-After; the server sends an hour
         private const val STORAGE_FULL_RETRY_SECONDS = 3600L
@@ -725,6 +795,12 @@ class OutboxSync(
 
         internal fun localAppDataFollowUpKey(fileId: Uuid): Uuid = fileId.toLongs { msb, lsb ->
             Uuid.fromLongs(msb, lsb xor LOCAL_APP_DATA_FOLLOW_UP_MASK)
+        }
+
+        private const val TAG_UNTOUCHED_FILE_MASK = 0x544147554E544348L
+
+        internal fun tagUntouchedFileKey(uniqueId: Uuid): Uuid = uniqueId.toLongs { msb, lsb ->
+            Uuid.fromLongs(msb, lsb xor TAG_UNTOUCHED_FILE_MASK)
         }
     }
 
@@ -784,6 +860,14 @@ class OutboxSync(
         /** The last attempt was refused because the identity's storage is full. */
         val storageFull: Boolean = false,
     )
+
+    /** Whether the row is queued and free to upload now: in flight, or due and not waiting on an earlier row. */
+    public suspend fun isDueNow(driveId: Uuid, uniqueId: Uuid): Boolean {
+        val row = databaseManager.outbox.selectByDriveAndUnique(driveId, uniqueId) ?: return false
+        if (row.checkOutStamp != null) return true
+        return row.nextRunTime <= UnixTimeUtc.now().milliseconds &&
+            row.dependencyUniqueId?.let { databaseManager.outbox.existsByUniqueId(it) } != true
+    }
 
     public suspend fun pendingRowSnapshot(driveId: Uuid, uniqueId: Uuid): PendingRowSnapshot? {
         val row = databaseManager.outbox.selectByDriveAndUnique(driveId, uniqueId) ?: return null
@@ -994,6 +1078,19 @@ class OutboxSync(
         }
         return kickIfEnqueued(result, sendNow)
     }
+
+    /** Waits on the file's own row; one per file, so queued again it's AlreadyQueued. */
+    public suspend fun tryEnqueue(request: TagUntouchedFileOutboxRequest, priority: Long, sendNow: Boolean): EnqueueResult = kickIfEnqueued(
+        tryEnqueue(
+            driveId = request.driveId,
+            uniqueId = tagUntouchedFileKey(request.uniqueId),
+            dependencyUniqueId = request.uniqueId,
+            priority = priority,
+            uploadType = DriveOutboxUploader.TagUntouchedFile,
+            json = OutboxSerializer.serialize(request)
+        ),
+        sendNow,
+    )
 
     public suspend fun tryEnqueue(
         request: ToggleReactionOutboxRequest,

@@ -217,7 +217,7 @@
     <string name="login_error_tls">Kunne ikke oprette en sikker forbindelse til %1$s. En VPN, adblocker eller antivirus kan opsnappe HTTPS — prøv at slå det fra, og prøv igen. Tryk på "Vis fejldetaljer" for den præcise fejl.</string>
     <string name="login_error_details_show">Vis fejldetaljer</string>
     <string name="login_error_details_hide">Skjul fejldetaljer</string>
-    <string name="login_error_details_copy">Kopiér</string>
+    <string name="copy_details">Kopiér</string>
     <string name="login_error_generic">Login mislykkedes</string>
     <string name="login_popup_blocked">Din browser blokerede loginvinduet.</string>
     <string name="login_continue_button">Fortsæt til login</string>
@@ -723,6 +723,7 @@
     <string name="chat_message_attachment_options">Vedhæftelses menu</string>
     <string name="chat_attach_file_failed">Kunne ikke vedhæfte fil(er): %s</string>
     <string name="chat_message_camera">Kamera</string>
+    <string name="share_picker_title">Del til</string>
     <string name="share_picker_next">Næste</string>
     <string name="share_picker_send">Send</string>
     <string name="share_picker_new_webdrop">Nyt WebDrop</string>
@@ -1044,6 +1045,8 @@
     <string name="upload_encrypting">Krypterer\u2026</string>
     <string name="upload_sending">Sender\u2026</string>
     <string name="upload_uploading">Uploader\u2026</string>
+    <string name="upload_step_percent">%1$s %2$d\u00a0%</string>
+    <string name="upload_percent">%1$d\u00a0%</string>
     <string name="upload_finalizing">Afslutter\u2026</string>
     <string name="upload_done">Færdig</string>
     <string name="upload_retrying">Prøver igen…</string>
@@ -1247,6 +1250,9 @@
     <!-- Accessibility: content descriptions -->
     <string name="cd_play_video">Afspil video</string>
     <string name="cd_pause_video">Sæt video på pause</string>
+    <string name="cd_video_skip_back">%1$d sekunder tilbage</string>
+    <string name="cd_video_skip_forward">%1$d sekunder frem</string>
+    <string name="cd_video_position">Afspilningsposition</string>
     <string name="cd_file_attachment">Vedhæftet fil</string>
     <string name="cd_image_attachment">Vedhæftet billede</string>
     <string name="cd_video_thumbnail">Videominiature</string>
@@ -1281,8 +1287,6 @@
     <string name="settings_feed_desc">Opslag fra dem, du følger</string>
     <string name="settings_native_feed">Indbygget feed (eksperimentel)</string>
     <string name="settings_filesync_icon_desc">Vis Drive i navigationslinjen</string>
-    <string name="filesync_settings_sync_shared">Synkronisér delte filer til computere</string>
-    <string name="filesync_settings_sync_shared_desc">Vis "Synkroniser til mine computere" for hver person under Delt med mig.</string>
     <string name="contactbook_tab_calls">Opkald</string>
     <string name="calls_empty_find_contact">Find en at ringe til</string>
     <string name="calls_new_call">Nyt opkald</string>
@@ -1296,6 +1300,7 @@
     <string name="settings_storage_desc">Caches, database og medier</string>
     <string name="settings_storage_used">%1$s brugt på denne enhed</string>
     <string name="settings_help_desc">Logs og diagnostik</string>
+    <string name="settings_report_problem_desc">Misbrug, børnesikkerhed eller andre bekymringer</string>
     <string name="settings_logout_desc">Dine data forbliver på din identitet</string>
     <string name="settings_delete_account_desc">Permanent, i din ejer konsol</string>
 
@@ -1561,6 +1566,8 @@
     <string name="location_history_map_disclosure">Kortfliser hentes fra OpenStreetMap — det viste område bliver synligt for deres servere.</string>
     <string name="location_history_previous_day">Forrige dag</string>
     <string name="location_history_next_day">Næste dag</string>
+    <string name="media_carousel_previous">Forrige element</string>
+    <string name="media_carousel_next">Næste element</string>
     <string name="location_history_pick_date">Vælg en dato</string>
     <string name="location_history_delete_day">Slet historik for denne dag</string>
     <string name="location_history_delete_title">Slet denne dag?</string>
@@ -2460,18 +2467,18 @@
     <string name="feed_compose_posting">Slår op…</string>
     <string name="feed_compose_post_failed">Dit opslag kunne ikke deles. Prøv igen.</string>
     <string name="feed_compose_add_media">Tilføj billede eller video</string>
+    <string name="feed_compose_add_pdf">Vedhæft PDF</string>
     <string name="feed_compose_camera">Tag billede eller video</string>
     <string name="feed_compose_attachment_image">Vedhæftning</string>
     <string name="feed_compose_attachment_video">Videovedhæftning</string>
     <string name="feed_compose_remove_attachment">Fjern vedhæftning</string>
     <string name="feed_compose_channel">Kanal</string>
     <string name="feed_compose_channel_public">Offentlig</string>
-    <string name="feed_compose_audience">Målgruppe</string>
-    <string name="feed_compose_audience_public">Offentlig</string>
-    <string name="feed_compose_audience_circles">Cirkler</string>
-    <string name="feed_compose_audience_circles_count">Cirkler (%1$d)</string>
-    <string name="feed_compose_circles_title">Del med cirkler</string>
-    <string name="feed_compose_circles_empty">Du har ingen cirkler endnu. Opret en under kontakter for at dele et opslag med den.</string>
+    <string name="feed_compose_article">Artikel</string>
+    <string name="feed_compose_article_title">Opret en artikel</string>
+    <string name="feed_compose_article_journal">Journal</string>
+    <string name="feed_compose_article_journal_hint">Skriv en længere artikel</string>
+    <string name="feed_compose_article_opens_browser">Åbner i din browser</string>
     <string name="feed_timeline_compose_action">Nyt opslag</string>
     <string name="chat_contact_card_save_homebase">Homebase-kontakter</string>
     <string name="chat_contact_card_update_homebase">Opdater Homebase-kontakt</string>
@@ -2733,7 +2740,6 @@
     <string name="feed_post_repost">Del igen</string>
     <string name="feed_post_react">Reagér</string>
     <string name="feed_post_show_reactors">Se, hvem der har reageret</string>
-    <string name="feed_reactors_partial">Dette opslag ligger på en anden identitet, så kun det samlede antal er tilgængeligt her — ikke alle, der har reageret.</string>
     <string name="feed_channel_locked">Begrænset kanal</string>
     <string name="feed_comment_hint">Skriv en kommentar…</string>
     <string name="feed_comment_emoji">Emoji</string>
@@ -2746,6 +2752,9 @@
     <string name="feed_reply_cancel">Annullér svar</string>
     <string name="feed_comment_like">Synes godt om</string>
     <string name="feed_comment_reply">Svar</string>
+    <string name="feed_comment_hide_replies">Skjul svar</string>
+    <string name="feed_comment_time">· %1$s</string>
+    <string name="feed_comment_other_reactions">%1$s %2$d</string>
     <string name="feed_timeline_title">Feed</string>
     <string name="feed_timeline_following_action">Følger</string>
     <string name="feed_timeline_empty_title">Dit feed er tomt</string>
@@ -2781,7 +2790,10 @@
     <string name="feed_comment_denied_no_access">Du har ikke den nødvendige adgang til at kommentere dette opslag.</string>
     <string name="feed_comment_denied_unknown">Vi kunne ikke afgøre, om du kan kommentere dette opslag.</string>
     <string name="feed_comments_title">Kommentarer</string>
-    <string name="feed_post_empty_comments">Ingen kommentarer endnu — vær den første til at kommentere.</string>
+    <string name="feed_reactions_chip">%1$s %2$d</string>
+    <string name="feed_comments_dialog_title">Opslag fra %1$s</string>
+    <string name="feed_comments_empty_title">Ingen kommentarer endnu</string>
+    <string name="feed_comments_empty_body">Vær den første til at kommentere.</string>
     <string name="feed_view_all_comments">Se alle kommentarer</string>
     <string name="feed_comment_encrypted">Krypteret kommentar</string>
     <string name="feed_open_link_failed">Kunne ikke åbne linket.</string>
@@ -3065,6 +3077,7 @@
     <string name="call_ended_permission">Giv adgang til mikrofon og kamera for at foretage opkald</string>
     <string name="call_ended_failed">Opkaldet mislykkedes</string>
     <string name="call_poor_connection">Dårlig forbindelse</string>
+    <string name="call_no_audio_hardware">Ingen lydhardware fundet. Dette opkald har ingen lyd.</string>
     <string name="call_verification_title">End-to-end-krypteret</string>
     <string name="call_verification_body">Din stemme og video krypteres på denne enhed og kan kun dekrypteres på deres. Ingen server undervejs kan lytte med.</string>
     <string name="call_verification_code_label">Verifikationskode</string>
@@ -3317,6 +3330,7 @@
     <string name="filesync_in_folder">i %1$s</string>
     <string name="filesync_from_folder">fra %1$s</string>
     <string name="filesync_restore">Gendan</string>
+    <string name="filesync_restoring">Gendanner…</string>
     <string name="filesync_restore_confirm">Gendan %1$s?</string>
     <string name="filesync_restored">Gendannet</string>
     <string name="filesync_restored_into_recovered">Gendannet. Mapper, der lå inden i hinanden, er tilbage i Gendannede filer.</string>
@@ -3328,6 +3342,7 @@
     <string name="filesync_comments">Kommentarer</string>
     <string name="filesync_comments_none">Ingen kommentarer endnu.</string>
     <string name="filesync_comment_hint">Tilføj en kommentar</string>
+    <string name="filesync_comment_posting">Sender…</string>
     <string name="filesync_comment_failed">Kunne ikke sende din kommentar.</string>
     <string name="filesync_discussion_failed">Kunne ikke indlæse reaktioner og kommentarer.</string>
     <string name="filesync_share_person">Del med en forbindelse</string>
@@ -3346,7 +3361,16 @@
     <string name="filesync_share_access_edit">Kan redigere og kommentere</string>
     <string name="filesync_share_send">Del</string>
     <string name="filesync_shared">Delt.</string>
-    <string name="filesync_sharing_failed">Kunne ikke dele. Prøv igen.</string>
+    <string name="filesync_sharing_failed">Kunne ikke dele.</string>
+    <string name="filesync_unshare_failed">Kunne ikke stoppe delingen.</string>
+    <string name="filesync_expiry_failed">Kunne ikke ændre, hvornår delingen slutter.</string>
+    <string name="filesync_group_failed">Kunne ikke ændre gruppen.</string>
+    <string name="filesync_permission_still_missing">Drive har stadig ikke den tilladelse, den skal bruge for at dele. Giv den på Drives side i din Homebases indstillinger.</string>
+    <string name="filesync_error_with_reason">%1$s Årsag: %2$s</string>
+    <string name="filesync_error_unreachable">%1$s Kunne ikke nå din Homebase. Tjek din forbindelse og prøv igen.</string>
+    <string name="server_answer_status">Status: %1$d</string>
+    <string name="server_answer_error_code">Fejlkode: %1$s</string>
+    <string name="server_answer_correlation_id">Korrelations-ID: %1$s</string>
     <string name="filesync_not_reviewed_by">%1$s har ikke gennemgået din forbindelse endnu, så de filer, de har delt, kan ikke åbnes, før de gør det.</string>
     <string name="filesync_share_not_told">Delt, men chatbeskeden til %1$s blev ikke sendt, så de finder ikke filerne endnu.</string>
     <string name="filesync_share_note">Besked (valgfri)</string>
@@ -3357,6 +3381,15 @@
     <string name="filesync_sharing_body">Deling logger også denne enhed ind på Drive, så den kan dele dine filer. Din browser åbner, så du kan bekræfte.</string>
     <string name="filesync_sharing_turn_on">Slå deling til</string>
     <string name="filesync_shared_with">Delt med</string>
+    <string name="filesync_shared_with_failed">Kunne ikke indlæse, hvem den er delt med.</string>
+    <string name="filesync_share_needs_permission">Drive skal have flere tilladelser for at dele filer. Din Homebase beder dig give dem.</string>
+    <string name="filesync_share_grant">Giv tilladelse</string>
+    <string name="filesync_share_options_failed">Kunne ikke indlæse delingsmulighederne.</string>
+    <string name="filesync_share_options_retry">Prøv igen</string>
+    <string name="filesync_sharing_opening">Åbner din Homebase…</string>
+    <string name="filesync_sharing_turning_on">Slår til…</string>
+    <string name="filesync_share_sending">Deler…</string>
+    <string name="filesync_share_changing">Ændrer deling…</string>
     <string name="filesync_shared_with_none">Ikke delt med nogen.</string>
     <string name="filesync_unshare">Stop deling med %1$s</string>
     <string name="filesync_access_view">Kan se og kommentere</string>
@@ -3364,7 +3397,7 @@
     <string name="filesync_shared_with_me">Delt med mig</string>
     <string name="filesync_sync_sharer">Synkroniser til mine computere</string>
     <string name="filesync_sync_sharer_hint">Filer, som %1$s deler, vises i Homebase/Shared/%1$s på dine computere</string>
-    <string name="filesync_sync_sharer_failed">Kunne ikke ændre, om dine computere synkroniserer disse filer. Prøv igen.</string>
+    <string name="filesync_sync_sharer_failed">Kunne ikke ændre, om dine computere synkroniserer disse filer.</string>
     <string name="filesync_shared_badge">Delt</string>
     <string name="filesync_inherit_failed">Uploadet, men den kunne ikke deles som sin mappe. Del den igen fra dens menu.</string>
     <string name="filesync_move_check_failed">Kunne ikke tjekke, hvem der kan se det, du flytter, så intet blev flyttet.</string>
@@ -3398,6 +3431,8 @@
     <string name="filesync_deleted_forever">Slettet permanent</string>
     <string name="filesync_delete_failed">Kunne ikke slette den.</string>
     <string name="filesync_empty_trash">Tøm papirkurven</string>
+    <string name="filesync_deleting_progress">Sletter %1$d af %2$d</string>
+    <string name="filesync_deleting">Sletter…</string>
     <string name="filesync_empty_trash_confirm">Alt i papirkurven bliver slettet permanent fra alle dine enheder.</string>
     <string name="filesync_empty_trash_confirm_count">%1$s (%2$s) i papirkurven bliver slettet permanent fra alle dine enheder.</string>
     <string name="filesync_drop_title">Slip for at uploade</string>
@@ -3456,6 +3491,9 @@
     <string name="photobase_status_paused_wifi">På pause: venter på Wi-Fi</string>
     <string name="photobase_status_paused_charging">På pause: venter på opladeren</string>
     <string name="photobase_status_paused_background_refresh">På pause: slå Opdater i baggrunden til</string>
+    <string name="photobase_status_background_refresh_caveat">Opdater i baggrunden er slået fra, så backup kører kun, mens appen er åben.</string>
+    <string name="photobase_status_videos_wifi">På pause: videoer venter på Wi-Fi</string>
+    <string name="photobase_status_videos_app_open">På pause: der tages kun backup af store videoer, mens appen er åben</string>
     <string name="photobase_stuck_title">Backup af billeder er stoppet</string>
     <string name="photobase_stuck_body">Der er ikke taget backup af noget i et døgn. Åbn Homebase for at fortsætte.</string>
     <string name="photobase_status_paused_battery">På pause: lavt batteri</string>
@@ -3488,6 +3526,8 @@
     <string name="photobase_quality_confirm_body">Vælg, hvordan dine billeder og videoer gemmes på din Homebase. Højere kvalitet bruger mere lagerplads.</string>
     <string name="photobase_quality_confirm_change_later">Du kan ændre det senere i indstillingerne for Photos.</string>
     <string name="photobase_quality_confirm_continue">Fortsæt</string>
+    <string name="photobase_backup_quality_confirm_body">Højere kvalitet bevarer flere detaljer, men fylder mere på din Homebase. Du kan ændre det senere under indstillinger for Photos, men billeder og videoer, der allerede er taget backup af, beholder den kvalitet, de fik ved backup.</string>
+    <string name="photobase_quality_confirm_start">Start backup</string>
     <string name="photobase_setup_finishing">Afslutter opsætning…</string>
     <string name="photobase_setup_finishing_cancel">Annullér</string>
     <string name="photobase_check_failed">Kunne ikke tjekke, om Photos er sat op. Tjek din forbindelse og prøv igen.</string>
@@ -3523,6 +3563,8 @@
     <string name="photobase_favorites_empty_state">Tryk på hjertet på et billede for at gemme det her.</string>
     <string name="photobase_favorites_add">Føj til favoritter</string>
     <string name="photobase_favorites_remove">Fjern fra favoritter</string>
+    <string name="photobase_recently_added_title">Senest tilføjet</string>
+    <string name="photobase_recently_added_empty_state">Billeder tilføjet inden for de seneste 24 timer vises her.</string>
     <string name="photobase_albums_title">Albummer</string>
     <string name="photobase_album_title">Album</string>
     <string name="photobase_album_new">Nyt album</string>

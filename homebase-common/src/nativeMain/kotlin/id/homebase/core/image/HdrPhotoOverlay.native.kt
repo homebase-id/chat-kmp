@@ -4,6 +4,7 @@ package id.homebase.core.image
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -35,12 +36,14 @@ import platform.CoreGraphics.CGImageGetWidth
 import platform.CoreGraphics.CGImageRelease
 import platform.CoreGraphics.CGRectMake
 import platform.UIKit.UIImage
+import platform.UIKit.UIScreen
 import platform.UIKit.UIImageDynamicRangeHigh
 import platform.UIKit.UIImageView
 import platform.UIKit.UIView
 import platform.UIKit.UIViewContentMode
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.time.TimeSource
 
 /** [capped] when the decode is smaller than the photo, so zooming past it would show less than the SDR tiles. */
 internal class HdrPhoto(val image: UIImage, val width: Int, val height: Int, val headroom: Float, val capped: Boolean)
@@ -85,6 +88,25 @@ private fun decodeHdrPhoto(source: CGImageSourceRef, header: ByteArray, maxLongE
 // An Ultra HDR JPEG's MPF index sits after EXIF, XMP and ICC; 256 KB reaches past them, as the upload path's read does.
 private const val HEADER_BYTES = 256L * 1024
 
+private const val TAG = "HdrPhotoOverlay"
+
+private val hdrDecodes = OneAtATime()
+
+private suspend fun <T> gatedHdrDecode(block: suspend () -> T): T = try {
+    hdrDecodes.run {
+        val started = TimeSource.Monotonic.markNow()
+        Logger.d(tag = TAG) { "HDR decode start" }
+        try {
+            block()
+        } finally {
+            Logger.d(tag = TAG) { "HDR decode end ${started.elapsedNow().inWholeMilliseconds} ms" }
+        }
+    }
+} catch (e: CancellationException) {
+    Logger.d(tag = TAG) { "HDR decode skipped: page gone" }
+    throw e
+}
+
 @Composable
 internal actual fun HdrPhotoOverlay(
     active: Boolean,
@@ -94,17 +116,32 @@ internal actual fun HdrPhotoOverlay(
     modifier: Modifier,
 ) {
     if (!active) return
+    if (!hasHdrHeadroom(UIScreen.mainScreen.potentialEDRHeadroom.toFloat())) {
+        LaunchedEffect(Unit) { Logger.d(tag = TAG) { "HDR decode skipped: screen has no headroom" } }
+        return
+    }
     val window = LocalWindowInfo.current.containerSize
     val maxLongEdge = max(window.width, window.height)
     val photo by produceState<HdrPhoto?>(null, encoded, path, maxLongEdge) {
         if (maxLongEdge <= 0) return@produceState
         value = withContext(Dispatchers.Default) {
             try {
-                if (path != null) decodeHdrPhoto(path, maxLongEdge) else encoded()?.let { decodeHdrPhoto(it, maxLongEdge) }
+                val decoded = if (path != null) {
+                    gatedHdrDecode { decodeHdrPhoto(path, maxLongEdge) }
+                } else {
+                    val bytes = encoded() ?: return@withContext null
+                    gatedHdrDecode { decodeHdrPhoto(bytes, maxLongEdge) }
+                }
+                if (decoded != null && !hasHdrHeadroom(decoded.headroom)) {
+                    Logger.d(tag = TAG) { "HDR decode skipped: image has no headroom" }
+                    null
+                } else {
+                    decoded
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logger.w(tag = "HdrPhotoOverlay", throwable = e) { "The photo couldn't be decoded in HDR; it shows SDR" }
+                Logger.w(tag = TAG, throwable = e) { "The photo couldn't be decoded in HDR; it shows SDR" }
                 null
             }
         }

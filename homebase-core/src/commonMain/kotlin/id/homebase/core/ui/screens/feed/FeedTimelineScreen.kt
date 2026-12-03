@@ -39,8 +39,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import id.homebase.core.feed.services.authorOdinId
@@ -66,22 +64,26 @@ import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
+import id.homebase.core.feed.services.shareAction
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.util.getUriHandler
-import id.homebase.core.widget.ReactionsBottomSheet
+import id.homebase.core.widget.TouchPullToRefreshBox
 import id.homebase.core.ui.screens.feed.widget.CommentsModalSheet
+import id.homebase.core.ui.screens.feed.widget.CommentThreadState
+import id.homebase.core.ui.screens.feed.widget.CommentsDialog
 import id.homebase.core.ui.screens.feed.widget.FEED_SKELETON_COUNT
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
 import id.homebase.core.ui.screens.feed.widget.FeedMessageState
 import id.homebase.core.ui.screens.feed.widget.PostCard
+import id.homebase.core.ui.screens.feed.widget.PostReactionsSheet
 import id.homebase.core.ui.screens.feed.widget.PostSkeleton
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
+import id.homebase.core.ui.screens.feed.widget.rememberShareLink
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_action_failed
 import id.homebase.resources.feed_open_link_failed
-import id.homebase.resources.feed_reactors_partial
 import id.homebase.resources.feed_timeline_compose_action
 import id.homebase.resources.feed_timeline_empty_body
 import id.homebase.resources.feed_timeline_empty_title
@@ -118,17 +120,26 @@ fun FeedTimelineScreen(
     val channels by viewModel.channels.collectAsStateWithLifecycle()
     val displayNames by viewModel.displayNames.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val shareLink = rememberShareLink(snackbarHostState)
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(
         state = rememberTopAppBarState(),
     )
     val scope = rememberCoroutineScope()
     // null == comments sheet closed.
     var commentsPostId by remember { mutableStateOf<Uuid?>(null) }
+    // Set by the comment button, cleared once the dialog has scrolled to the thread.
+    var commentsAtThread by remember { mutableStateOf(false) }
     // Kept past dismissal: posting a comment is fire-and-forget on a VM that outlives the sheet, so a rejection
     // can land with the sheet already gone and its own collector dead.
     var lastCommentsPostId by remember { mutableStateOf<Uuid?>(null) }
+    val commentsListState = remember(commentsPostId) { LazyListState() }
+    val commentsThreadState = remember(commentsPostId) { CommentThreadState() }
+    // Pre-opened popup for the report flow: opened synchronously in the click handler so Safari's
+    // popup blocker accepts it, navigated once the ViewModel resolves the reporting URL.
+    var preparedUrl by remember { mutableStateOf<Any?>(null) }
     // Pure view state, so it lives here rather than in the VM; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
+    var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
     // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps the list out of the composition, so a
     // state remembered inside it would come back scrolled to the top.
     val listState = rememberLazyListState()
@@ -150,11 +161,18 @@ fun FeedTimelineScreen(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is FeedTimelineEvent.NavigateToDetail -> onNavigateToDetail(event.postId)
-                is FeedTimelineEvent.OpenUrl ->
-                    uriHandler.openUrl(event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
-                is FeedTimelineEvent.ShowSnackbar ->
+                is FeedTimelineEvent.NavigateToDetail -> {
+                    uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
+                    onNavigateToDetail(event.postId)
+                }
+                is FeedTimelineEvent.OpenReport -> {
+                    uriHandler.openPreparedUrlInApp(preparedUrl, event.url) { scope.launch { snackbarHostState.showSnackbar(openLinkFailedMessage) } }
+                    preparedUrl = null
+                }
+                is FeedTimelineEvent.ShowSnackbar -> {
+                    uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
                     snackbarHostState.showSnackbar(TranslationUtil.getString(event.messageKey))
+                }
             }
         }
     }
@@ -174,7 +192,29 @@ fun FeedTimelineScreen(
 
     ExtendPermissionDialog(viewModel = viewModel.extendPermissionViewModel)
 
-    FeedMediaFullScreenHost(overlay = overlay, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
+    // Above the media host, which drops its content while a photo is open: the collector and the dialog's state
+    // must outlive that, and a rejection can land after the sheet is gone.
+    val commentsViewModel: PostDetailViewModel? = lastCommentsPostId?.let { pid ->
+        koinViewModel(key = "feed-comments-$pid") { parametersOf(pid) }
+    }
+    // Keeps the thread live behind the photo viewer; closed comments let it stop, so a reopen refreshes.
+    if (commentsPostId != null) commentsViewModel?.uiState?.collectAsStateWithLifecycle()
+    // The dialog's, held here so an error raised while a photo hides the dialog shows when it returns.
+    val commentsSnackbar = remember(lastCommentsPostId) { SnackbarHostState() }
+    val commentFailedMessage = stringResource(MR.string.feed_comment_action_failed)
+    LaunchedEffect(commentsViewModel) {
+        commentsViewModel?.events?.collect { event ->
+            // While the sheet or dialog is up it hosts its own snackbar; otherwise the Scaffold's is the only one.
+            // Shown from a separate scope so a lingering snackbar can't stall the collector.
+            if (event is PostDetailEvent.PostGone) commentsPostId = null
+            if (event is PostDetailEvent.ShowSnackbar && (commentsPostId == null || overlay != null)) {
+                val host = if (commentsPostId == null) snackbarHostState else commentsSnackbar
+                scope.launch { host.showSnackbar(event.message ?: commentFailedMessage) }
+            }
+        }
+    }
+
+    FeedMediaFullScreenHost(overlay = overlay, filePost = overlayPost, snackbarHostState = snackbarHostState, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
@@ -268,19 +308,24 @@ fun FeedTimelineScreen(
                         onRefresh = viewModel::refresh,
                         onLoadMore = viewModel::loadMore,
                         onPostClick = viewModel::onPostClick,
-                        onOpenComments = {
-                            commentsPostId = it
-                            lastCommentsPostId = it
+                        onOpenComments = { id, atThread ->
+                            commentsPostId = id
+                            lastCommentsPostId = id
+                            commentsAtThread = atThread
                         },
                         onOpenMedia = { post, index, title ->
-                            feedMediaOverlay(post, index, title)?.let { overlay = it }
+                            feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post }
                         },
                         onShowReactors = viewModel::showReactors,
                         onToggleReaction = viewModel::onToggleReaction,
                         onRepost = onRepost,
+                        shareLink = shareLink,
                         onAuthorClick = onAuthorClick,
                         onDeletePost = viewModel::deletePost,
-                        onReportPost = viewModel::reportPost,
+                        onReportPost = { post ->
+                            preparedUrl = uriHandler.prepareOpenUrl()
+                            viewModel.reportPost(post)
+                        },
                         onBlockAuthor = { author ->
                             uiState.selfOdinId?.let { uriHandler.openUrl(it.buildBlockUrl(author)) }
                         },
@@ -298,24 +343,27 @@ fun FeedTimelineScreen(
             }
         }
 
-        lastCommentsPostId?.let { pid ->
-            // Resolved here, not inside the sheet, so the collector below outlives a dismissal.
-            val commentsViewModel: PostDetailViewModel =
-                koinViewModel(key = "feed-comments-$pid") { parametersOf(pid) }
-            val commentFailedMessage = stringResource(MR.string.feed_comment_action_failed)
-            LaunchedEffect(commentsViewModel) {
-                commentsViewModel.events.collect { event ->
-                    // While the sheet is up it hosts its own snackbar; once dismissed the Scaffold's is the only
-                    // host left. Shown from a separate scope so a lingering snackbar can't stall the collector.
-                    if (event is PostDetailEvent.ShowSnackbar && commentsPostId == null) {
-                        scope.launch {
-                            snackbarHostState.showSnackbar(event.message ?: commentFailedMessage)
-                        }
-                    }
-                }
-            }
-
-            if (commentsPostId != null) {
+        val pid = lastCommentsPostId
+        // Hidden, not dismissed, while a photo from it is open: its window would sit over the viewer.
+        if (pid != null && commentsViewModel != null && commentsPostId != null && overlay == null) {
+            if (isExpandedLayout()) {
+                CommentsDialog(
+                    viewModel = commentsViewModel,
+                    channels = channels,
+                    listState = commentsListState,
+                    threadState = commentsThreadState,
+                    snackbarHostState = commentsSnackbar,
+                    onDismiss = { commentsPostId = null },
+                    onAuthorClick = onAuthorClick,
+                    onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post } },
+                    onOpenArticle = {
+                        commentsPostId = null
+                        viewModel.onPostClick(pid)
+                    },
+                    openAtThread = commentsAtThread,
+                    onOpenedAtThread = { commentsAtThread = false },
+                )
+            } else {
                 CommentsModalSheet(
                     postId = pid,
                     onDismiss = { commentsPostId = null },
@@ -326,13 +374,13 @@ fun FeedTimelineScreen(
         }
 
         uiState.reactorsSheet?.let { reactors ->
-            ReactionsBottomSheet(
+            PostReactionsSheet(
                 reactions = reactors,
                 isLoading = uiState.isReactorsLoading,
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
-                footnote = stringResource(MR.string.feed_reactors_partial)
-                    .takeIf { uiState.reactorsPartial },
+                displayNames = displayNames,
+                onShowReactor = viewModel::resolveReactorName,
                 onContactClick = { onAuthorClick(OdinId(it)) },
                 onDismiss = viewModel::dismissReactors,
             )
@@ -369,7 +417,6 @@ private fun FeedWidthContainer(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FeedTimelineList(
     uiState: FeedTimelineUiState,
@@ -378,11 +425,12 @@ internal fun FeedTimelineList(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onPostClick: (Uuid) -> Unit,
-    onOpenComments: (Uuid) -> Unit,
+    onOpenComments: (Uuid, atThread: Boolean) -> Unit,
     onOpenMedia: (post: FeedPostItem, index: Int, title: String) -> Unit,
     onShowReactors: (FeedPostItem) -> Unit,
     onToggleReaction: (post: FeedPostItem, emoji: String) -> Unit,
     onRepost: (FeedPostItem) -> Unit,
+    shareLink: ((String) -> Unit)? = null,
     onAuthorClick: (OdinId) -> Unit,
     onDeletePost: (FeedPostItem) -> Unit,
     onReportPost: (FeedPostItem) -> Unit,
@@ -396,8 +444,6 @@ internal fun FeedTimelineList(
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) {
-    val pullState = rememberPullToRefreshState()
-
     // The snapshotFlow body returns a coarse Boolean "near the end" key, which snapshotFlow already self-dedups
     // — so no trailing distinctUntilChanged.
     LaunchedEffect(listState, uiState.endReached, uiState.posts.size) {
@@ -406,10 +452,9 @@ internal fun FeedTimelineList(
             .collect { shouldLoad -> if (shouldLoad) onLoadMore() }
     }
 
-    PullToRefreshBox(
+    TouchPullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
         onRefresh = onRefresh,
-        state = pullState,
         modifier = modifier,
     ) {
       // The darker band fills the full width while the post column is centered and capped, so the gaps between
@@ -438,14 +483,16 @@ internal fun FeedTimelineList(
                     isPublic = isPublicChannel(post.channelId),
                     onToggleReaction = { emoji -> onToggleReaction(post, emoji) },
                     onRepost = if (!post.isEncrypted) ({ onRepost(post) }) else null,
-                    onOpenComments = { onOpenComments(post.id) },
+                    onShare = shareLink?.let { post.shareAction(it) },
+                    onOpenComments = { onOpenComments(post.id, true) },
                     onShowReactors = { if (isArticle) onPostClick(post.id) else onShowReactors(post) },
-                    onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id) },
+                    onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id, false) },
                     onMediaClick = { index ->
                         if (isArticle) onPostClick(post.id)
                         else onOpenMedia(post, index, displayName)
                     },
                     onAuthorClick = { if (author != null) onAuthorClick(author) },
+                    displayNames = displayNames,
                     // OdinId's constructor throws on a non-domain and the embed's author is unvalidated wire data.
                     embeddedAuthorName = post.embeddedPost?.authorOdinId
                         ?.takeIf { OdinId.isValid(it) }

@@ -290,6 +290,7 @@ import id.homebase.resources.call_state_mic_on
 import id.homebase.resources.call_state_muted
 import id.homebase.resources.call_bar_end
 import id.homebase.resources.call_bar_return
+import id.homebase.resources.call_no_audio_hardware
 import id.homebase.resources.call_status_calling
 import id.homebase.resources.call_status_connecting
 import id.homebase.resources.call_status_reconnecting
@@ -928,7 +929,7 @@ private fun AudioCallStatusContent(ui: CallUiState, elapsed: String) {
                     .copy(fontWeight = FontWeight.SemiBold).tabular(),
                 color = MaterialTheme.colorScheme.primary,
             )
-            AnimatedVisibility(ui.quality == CallQuality.Poor, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            AnimatedVisibility(ui.quality == CallQuality.Poor || ui.audioUnavailable, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
                     Row(
                         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -937,7 +938,7 @@ private fun AudioCallStatusContent(ui: CallUiState, elapsed: String) {
                     ) {
                         val big = LocalCallLayout.current.windowed || LocalCallLayout.current.roomy
                         Icon(Icons.Default.Warning, null, Modifier.size(if (big) 20.dp else 18.dp))
-                        Text(stringResource(MR.string.call_poor_connection), style = if (big) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge)
+                        Text(stringResource(if (ui.audioUnavailable) MR.string.call_no_audio_hardware else MR.string.call_poor_connection), style = if (big) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -1050,6 +1051,7 @@ private fun NamePill(ui: CallUiState, peerName: String, elapsed: String) {
     val minimal = LocalCallLayout.current.tier == CallTier.Minimal
     val status = when {
         minimal -> null
+        ui.audioUnavailable -> PillStatus(Icons.Default.Warning, MR.string.call_no_audio_hardware, warn = true)
         ui.quality == CallQuality.Poor -> PillStatus(Icons.Default.Warning, MR.string.call_poor_connection, warn = true)
         else -> null
     }

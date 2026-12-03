@@ -12,7 +12,6 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +22,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -49,6 +47,8 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.video.VideoContent
 import id.homebase.api.video.VideoPrefetchDriveAccess
+import id.homebase.api.video.hls.HlsSegments
+import id.homebase.api.video.hls.readHls
 import id.homebase.api.video.VideoPreloader
 import id.homebase.api.video.resolveVideoContent
 import id.homebase.chat.conversationlist.FullScreenOverlay
@@ -62,6 +62,7 @@ import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.UUID
 import kotlin.uuid.Uuid
 
@@ -101,7 +102,9 @@ actual fun VideoPlayerSurface(
     replayToken: Int,
     paused: Boolean,
     onError: (String) -> Unit,
+    playback: VideoPlayback?,
 ) {
+    val nativeControls = useNativeControls && playback == null
     // useInlineOptimizations is a no-op on Android — the player pool, audio
     // track disable, and first-frame paint already apply unconditionally to
     // every caller of this actual (see ExoPlayerPool / VpsState.Active /
@@ -198,6 +201,7 @@ actual fun VideoPlayerSurface(
 
     // Hold the screen awake on the window while this surface is actively playing (#1025).
     KeepScreenOn(isPlayingState)
+    BindExoPlayback(exoPlayer, playback)
 
     DisposableEffect(data) {
         onDispose {
@@ -319,11 +323,13 @@ actual fun VideoPlayerSurface(
                         // this is the only path that drives real progress — ExoPlayer's own data-source
                         // fetches bypass onDownloadProgress entirely.
                         videoPreloader.preload(videoData)
+                        val segments = HlsSegments(content.originalPlaylist)
                         val dataSourceFactory = DataSource.Factory {
                             HomebaseVideoDataSource(
                                 strippedPlaylist = content.originalPlaylist.lines()
                                     .filter { !it.startsWith("#EXT-X-KEY") }
                                     .joinToString("\n"),
+                                segments = segments,
                                 videoAccess = videoAccess,
                                 driveId = data.driveId,
                                 fileId = data.fileId,
@@ -448,7 +454,7 @@ actual fun VideoPlayerSurface(
     Box(modifier) {
         when (val s = state) {
             VpsState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            is VpsState.Error -> Text(text = s.message, color = Color.White, modifier = Modifier.align(Alignment.Center))
+            is VpsState.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
             VpsState.Active -> {
                 AndroidView(
                     factory = { ctx ->
@@ -468,7 +474,7 @@ actual fun VideoPlayerSurface(
                                 // receiving the horizontal drag. Disable when the
                                 // host UI provides its own pause affordance (the
                                 // moments-feed inline tile in carousel mode).
-                                useController = useNativeControls
+                                useController = nativeControls
                                 // PlayerView's constructor unconditionally calls
                                 // setClickable(true) + setFocusable(true), so even
                                 // with useController=false the View still consumes
@@ -477,8 +483,8 @@ actual fun VideoPlayerSurface(
                                 // MomentPostCard never fires for double/triple-
                                 // tap-react over the video surface. Flip both off
                                 // when we own the gesture stack ourselves.
-                                isClickable = useNativeControls
-                                isFocusable = useNativeControls
+                                isClickable = nativeControls
+                                isFocusable = nativeControls
                                 // Resize is driven solely by [useZoomFill]:
                                 // ZOOM (crop-to-fill, Reels-style) when set, FIT
                                 // (whole frame visible, letterbox bars on
@@ -513,9 +519,9 @@ actual fun VideoPlayerSurface(
                             }
                     },
                     update = { view ->
-                        view.useController = useNativeControls
-                        view.isClickable = useNativeControls
-                        view.isFocusable = useNativeControls
+                        view.useController = nativeControls
+                        view.isClickable = nativeControls
+                        view.isFocusable = nativeControls
                         view.resizeMode = if (useZoomFill) {
                             AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         } else {
@@ -565,6 +571,7 @@ private fun isTenBitFormat(format: Format?): Boolean {
 @UnstableApi
 private class HomebaseVideoDataSource(
     private val strippedPlaylist: String,
+    private val segments: HlsSegments,
     private val videoAccess: VideoPrefetchDriveAccess,
     private val driveId: Uuid,
     private val fileId: Uuid,
@@ -579,25 +586,27 @@ private class HomebaseVideoDataSource(
     override fun open(dataSpec: DataSpec): Long {
         openedUri = dataSpec.uri
         val path = dataSpec.uri.path?.trimStart('/') ?: ""
-        buffer = if (path.endsWith(".m3u8")) {
+        val playlist = path.endsWith(".m3u8")
+        buffer = if (playlist) {
             strippedPlaylist.toByteArray()
         } else {
             val chunkStart = dataSpec.position
-            val chunkLength = if (dataSpec.length == C.LENGTH_UNSET.toLong()) null else dataSpec.length
+            val chunkLength = dataSpec.length.takeIf { it != C.LENGTH_UNSET.toLong() }
             Logger.d(tag = "VideoHLS") { "exo chunk request: fileId=$fileId key=$payloadKey chunkStart=$chunkStart chunkLength=$chunkLength path=$path" }
-            runBlocking(Dispatchers.IO) {
-                videoAccess.getPayloadBytesDecrypted(
-                    driveId = driveId,
-                    fileId = fileId,
-                    key = payloadKey,
-                    keyHeader = keyHeader,
-                    chunkStart = chunkStart,
-                    chunkLength = chunkLength,
-                )?.bytes
-            } ?: throw IOException("Failed to fetch video chunk at position=$chunkStart")
+            // Media3 cancels a load (a seek, a release) by interrupting this thread: a cancel, not a failure.
+            val read = try {
+                runBlocking(Dispatchers.IO) { videoAccess.readHls(segments, driveId, fileId, payloadKey, keyHeader, chunkStart, chunkLength) }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
+            } catch (_: CancellationException) {
+                throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
+            }
+            read ?: throw IOException("Failed to fetch video chunk at position=$chunkStart")
         }
         readPosition = 0
-        return buffer.size.toLong()
+        // A decrypted segment is shorter than its range by its padding; like Media3's own AES source, say so by not saying.
+        return if (playlist) buffer.size.toLong() else C.LENGTH_UNSET.toLong()
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -614,6 +623,6 @@ private class HomebaseVideoDataSource(
     override fun close() { buffer = ByteArray(0) }
 }
 
-actual val nativeVideoControlsOwnTopCorners: Boolean = false
+actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Android
 
 actual val playsMotionClips: Boolean = true

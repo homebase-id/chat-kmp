@@ -1,21 +1,23 @@
 package id.homebase.api.client.drives.files
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.ByteApiResponse
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
+import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.ServerFile
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.upload.TransferUploadStatus
 import id.homebase.api.common.OdinId
-import id.homebase.api.crypto.AesCbc
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.video.hls.HlsSegments
 import io.ktor.client.HttpClient
 import io.ktor.client.request.options
 import io.ktor.http.Headers
@@ -32,7 +34,12 @@ data class PayloadOperationOptions(
     val chunkStart: Long? = null,
     val chunkLength: Long? = null,
     val lastModified: Long? = null  // TODO: <-- what is this? Cheapo versionTag check??
-)
+) {
+    init {
+        // A range read is uncapped, and the route reads a length of 0 as "to the end".
+        require(chunkStart == null || (chunkStart >= 0 && chunkLength != null && chunkLength > 0)) { "A range needs a start and a positive length" }
+    }
+}
 
 /** Response containing bytes and their content type. */
 data class BytesResponse(val bytes: ByteArray, val contentType: String) {
@@ -198,14 +205,10 @@ public class DriveFileProvider(
         fileId: Uuid,
         key: String,
         keyHeader: KeyHeader,
-        chunkStart: Long? = null,
-        chunkLength: Long? = null,
         onDownloadProgress: ((Float) -> Unit)? = null,
         lastModified: Long? = null,
     ): BytesResponse? {
-        return driveCache.getPayloadBytesDecrypted(
-            driveId, fileId, key, keyHeader, chunkStart, chunkLength, onDownloadProgress, lastModified
-        )
+        return driveCache.getPayloadBytesDecrypted(driveId, fileId, key, keyHeader, onDownloadProgress, lastModified)
     }
 
     /**
@@ -317,28 +320,27 @@ public class DriveFileProvider(
     ) = driveCache.rekeyCachedFile(driveId, oldFileId, newFileId, payloads)
 
     /**
-     * Fetch the raw (still-encrypted) bytes for a specific byterange of a payload, going through
-     * the disk cache. Used by the iOS HLS resource loader, which decrypts each HLS segment as a
-     * standalone AES-CBC blob (FFmpeg encrypts each segment independently with PKCS7 padding).
+     * A range of the payload exactly as stored, still encrypted, through the chunk cache: a video segment, as a
+     * player reads it by its playlist byte range. Null on 404.
      */
-    internal suspend fun getPayloadBytesEncryptedChunk(
+    internal suspend fun getPayloadChunk(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
         chunkStart: Long,
         chunkLength: Long,
-    ): ByteArray? {
-        val response = driveCache.getPayloadBytesRaw(
-            driveId = driveId,
-            fileId = fileId,
-            key = key,
-            options = id.homebase.api.client.drives.files.PayloadOperationOptions(
-                chunkStart = chunkStart,
-                chunkLength = chunkLength,
-            ),
-        )
-        if (response.status == 404) return null
-        return response.bytes
+    ): ByteApiResponse? {
+        val response = try {
+            driveCache.getPayloadBytesRaw(
+                driveId = driveId,
+                fileId = fileId,
+                key = key,
+                options = PayloadOperationOptions(chunkStart = chunkStart, chunkLength = chunkLength),
+            )
+        } catch (_: NotFoundException) {
+            return null
+        }
+        return response.takeIf { it.status != 404 }
     }
 
     internal suspend fun streamPayloadDecryptedToPath(
@@ -354,6 +356,20 @@ public class DriveFileProvider(
     ): Boolean = driveCache.streamPayloadDecryptedToPath(
         driveId, fileId, key, keyHeader, outputPath, fileOps, onProgress, cache, lastModified)
 
+    internal suspend fun streamPayloadStoredToPath(
+        driveId: Uuid,
+        fileId: Uuid,
+        key: String,
+        outputPath: String,
+        fileOps: FileOperationsProvider,
+        lastModified: Long?,
+        onProgress: ((Float) -> Unit)? = null,
+    ): Boolean = driveCache.streamPayloadStored(driveId, fileId, key, onProgress, lastModified = lastModified) { body ->
+        // A forward sends these bytes on under the file's key; a payload stored plain has none to send it under.
+        check(body.encrypted) { "payload $key is stored plain" }
+        fileOps.writeDownload(outputPath, body.bytes)
+    }
+
     /** The decrypted payload to [consume] as it streams in, at any size; false when it 404s. */
     internal suspend fun streamPayloadDecrypted(
         driveId: Uuid,
@@ -363,8 +379,9 @@ public class DriveFileProvider(
         onProgress: ((Float) -> Unit)? = null,
         cache: Boolean = false,
         lastModified: Long? = null,
+        segments: HlsSegments? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
-    ): Boolean = driveCache.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified, consume)
+    ): Boolean = driveCache.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified, segments, consume)
 
     internal suspend fun getThumbBytesDecrypted(
         driveId: Uuid,
@@ -503,7 +520,7 @@ public class DriveFileProvider(
         val creds = requireCreds()
 
         val endpoint = "/drives/${driveId}/files/delete-batch/by-file-id" +
-            (fileSystemType?.let { "?xfst=$it" } ?: "")
+            fileSystemType.xfstQuery
         val request =
             DeleteFilesBatchRequest(
                 requests =
@@ -596,7 +613,7 @@ public class DriveFileProvider(
     ): ByteArray {
 
         val payloadEncrypted =
-            headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
+            headers.payloadEncrypted
 
         val encryptedHeader64 =
             headers["sharedsecretencryptedheader64"]
@@ -619,100 +636,6 @@ public class DriveFileProvider(
             else ->
                 bytes
         }
-    }
-
-
-    /** Decrypts chunked bytes with offset handling. */
-    suspend fun decryptChunkedBytes(
-        headers: Headers,
-        responseBytes: ByteArray,
-        startOffset: Int,
-        chunkStart: Int
-    ): ByteArray {
-
-        val payloadEncrypted =
-            headers["payloadencrypted"]?.equals("True", ignoreCase = false) == true
-
-        val encryptedHeader64 =
-            headers["sharedsecretencryptedheader64"]
-
-        if (payloadEncrypted && encryptedHeader64 != null) {
-
-            val encryptedKeyHeader = EncryptedKeyHeader.fromBase64(encryptedHeader64)
-            val keyHeader = decryptKeyHeader(encryptedKeyHeader)
-                ?: throw IllegalStateException("Can't decrypt; missing key header")
-
-            val key = keyHeader.aesKey
-
-            val (iv, cipher) = run {
-                val padding = ByteArray(16) { 16 }
-
-                val encryptedPadding =
-                    AesCbc.encrypt(
-                        padding,
-                        key,
-                        iv = responseBytes.copyOfRange(
-                            responseBytes.size - 16,
-                            responseBytes.size
-                        )
-                    ).copyOfRange(0, 16)
-
-                if (chunkStart == 0) {
-                    // First block
-                    Pair(
-                        keyHeader.iv,
-                        mergeByteArrays(
-                            listOf(responseBytes, encryptedPadding)
-                        )
-                    )
-                } else {
-                    // Middle blocks
-                    Pair(
-                        responseBytes.copyOfRange(0, 16),
-                        mergeByteArrays(
-                            listOf(
-                                responseBytes.copyOfRange(16, responseBytes.size),
-                                encryptedPadding
-                            )
-                        )
-                    )
-                }
-            }
-
-            val decryptedBytes = AesCbc.decrypt(cipher, key, iv)
-
-            // Match TS behavior:
-            // decryptedBytes.slice(startOffset ? startOffset - 16 : 0)
-            val sliceStart =
-                if (startOffset > 0) maxOf(startOffset - 16, 0) else 0
-
-            return decryptedBytes.copyOfRange(sliceStart, decryptedBytes.size)
-
-        } else {
-            // Not encrypted → return raw bytes with offset
-            return responseBytes.copyOfRange(startOffset, responseBytes.size)
-        }
-    }
-
-
-    fun mergeByteArrays(chunks: List<ByteArray>): ByteArray {
-        var size = 0
-        for (chunk in chunks) {
-            size += chunk.size
-        }
-
-        val merged = ByteArray(size)
-        var offset = 0
-
-        for (chunk in chunks) {
-            chunk.copyInto(
-                destination = merged,
-                destinationOffset = offset
-            )
-            offset += chunk.size
-        }
-
-        return merged
     }
 
     private suspend fun decryptUsingKeyHeader(

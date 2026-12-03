@@ -138,6 +138,7 @@ class PhotoBackupRun(
         val lastSuccess = ledger.lastSuccessMs()
         val access = probe.libraryAccess()
         val refreshOff = settings().enabled && probe.isBackgroundRefreshOff()
+        val heldVideos = if (counts.pending > 0 && counts.inOutbox == 0L) heldVideos() else null
         _status.update {
             it.copy(
                 pendingCount = counts.pending + counts.inOutbox,
@@ -152,7 +153,20 @@ class PhotoBackupRun(
                 libraryAccess = access,
                 photoLocationsWithheld = access != LibraryAccess.None && probe.photoLocationsWithheld(),
                 backgroundRefreshOff = refreshOff,
+                heldVideos = heldVideos,
             )
+        }
+    }
+
+    /** Null when a background run would find something to start on. */
+    private suspend fun heldVideos(): HeldVideos? {
+        val current = settings()
+        val state = probe.state()
+        val backgroundLimit = backgroundVideoBytes(current, state).takeUnless { current.wifiOnly && !state.isUnmetered }
+        return when {
+            ledger.hasPendingWithin(backgroundLimit) -> null
+            backgroundLimit != null -> HeldVideos.AppOpen
+            else -> HeldVideos.Wifi
         }
     }
 
@@ -680,7 +694,6 @@ class PhotoBackupRun(
         private const val DELETED_FOR_GOOD = "deleted for good from the bin"
         private const val HASH_PARALLELISM = 3
         private const val HASH_BATCH = 16
-        private const val DEDUPE_BATCH = 20
         private const val PREPARE_PARALLELISM = 2
         private val DRIVE_CHECK_LIMIT = 15.seconds
         private const val MAX_UNFINISHED_PREPARES = 2

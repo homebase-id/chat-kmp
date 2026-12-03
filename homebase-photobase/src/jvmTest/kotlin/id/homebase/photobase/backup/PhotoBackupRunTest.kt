@@ -30,6 +30,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -1137,6 +1138,34 @@ class PhotoBackupRunTest {
         probe.access = LibraryAccess.None
         run.refreshStatus()
         assertFalse(run.status.value.photoLocationsWithheld)
+    }
+
+    @Test
+    fun statusSaysWhatVideosNoBackgroundRunTakesAreWaitingFor() = runTest {
+        settings = settings.copy(wifiOnly = false, videosOnCellular = false)
+        val large = DeviceAsset("large", BackupMediaType.Video, 1000, 1000, sizeBytes = MAX_BACKGROUND_VIDEO_BYTES + 1)
+        val small = asset("small", mediaType = BackupMediaType.Video)
+        val (run, _) = newRun(uploader())
+
+        ledger.apply(fullListing(large), onlyNewFromMs = null)
+        run.refreshStatus()
+        assertEquals(HeldVideos.AppOpen, run.status.value.heldVideos)
+
+        ledger.apply(fullListing(large, small), onlyNewFromMs = null)
+        run.refreshStatus()
+        assertNull(run.status.value.heldVideos)
+
+        probe.state = probe.state.copy(isUnmetered = false)
+        run.refreshStatus()
+        assertEquals(HeldVideos.Wifi, run.status.value.heldVideos)
+
+        settings = settings.copy(wifiOnly = true, videosOnCellular = true)
+        run.refreshStatus()
+        assertEquals(HeldVideos.Wifi, run.status.value.heldVideos)
+
+        ledger.apply(fullListing(large, small, asset("photo")), onlyNewFromMs = null)
+        run.refreshStatus()
+        assertNull(run.status.value.heldVideos)
     }
 
     @Test

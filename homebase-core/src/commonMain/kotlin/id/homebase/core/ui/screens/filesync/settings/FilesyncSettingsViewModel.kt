@@ -14,7 +14,7 @@ class FilesyncSettingsViewModel(
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        FilesyncSettingsUiState(iconVisible = preferences.iconVisible.value, syncSharedOffered = preferences.syncSharedOffered.value),
+        FilesyncSettingsUiState(iconVisible = preferences.iconVisible.value),
     )
     val uiState: StateFlow<FilesyncSettingsUiState> = _uiState.asStateFlow()
 
@@ -22,17 +22,12 @@ class FilesyncSettingsViewModel(
         viewModelScope.launch {
             preferences.iconVisible.collect { v -> _uiState.update { it.copy(iconVisible = v) } }
         }
-        viewModelScope.launch {
-            preferences.syncSharedOffered.collect { v -> _uiState.update { it.copy(syncSharedOffered = v) } }
-        }
     }
 
     fun onAction(action: FilesyncSettingsUiAction) {
         when (action) {
             is FilesyncSettingsUiAction.SetIconVisible ->
                 viewModelScope.launch { preferences.setIconVisible(action.visible) }
-            is FilesyncSettingsUiAction.SetSyncSharedOffered ->
-                viewModelScope.launch { preferences.setSyncSharedOffered(action.offered) }
         }
     }
 }

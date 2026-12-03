@@ -53,8 +53,6 @@ object AppConfig {
     const val DEEP_LINK_SCHEME = "homebase-fchat"
 
     const val CREATE_ACCOUNT_CALLBACK_HOST = "create-account-callback"
-
-    const val REPORT_CONTENT_URL = "https://ravenhosting.cloud/report/content"
 }
 
 /**
@@ -622,7 +620,8 @@ private val photosDrive = TargetDriveAccessRequest(
     type = photosLabeledDrive.drive.type.toString(),
     name = photosLabeledDrive.label,
     description = "Photos and videos backed up by Homebase Photos",
-    permissions = listOf(DrivePermission.Read, DrivePermission.Write),
+    // React and Comment: the server gates reactions and comment files on them.
+    permissions = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment),
     driveSlug = PhotobaseProtocol.DriveSlug,
     driveTypeSlug = PhotobaseProtocol.DriveTypeSlug,
     sharingModel = DriveSharingModel.SelectiveShare,

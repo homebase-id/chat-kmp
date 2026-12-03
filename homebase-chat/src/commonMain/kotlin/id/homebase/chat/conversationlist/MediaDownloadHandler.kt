@@ -91,6 +91,13 @@ internal class MediaDownloadHandler(
     private val onMobile: () -> Boolean = { isMobile() },
 ) {
 
+    // The sender's resolved display name, as the bubble shows it, with "(you)" for our own messages.
+    private suspend fun viewerTitle(message: MessageUiModel): String {
+        val authorDomain = message.originalAuthor?.domainName
+        val isSelf = authorDomain != null && authorDomain == uiState.value.ownerSession?.odinId?.domainName
+        return if (isSelf) TranslationUtil.getString(MR.string.contactbook_self_you, message.displayName) else message.displayName
+    }
+
     fun handleShareMedia(action: ConversationListUiAction.ShareMedia) {
         scope.launch {
             try {
@@ -448,21 +455,7 @@ internal class MediaDownloadHandler(
 
                     selectedPayload.isImage() -> {
                         Logger.d("Image clicked: ${action.message.id}:${action.payloadKey}")
-
-                        // Header title = the sender's resolved display name (same as the
-                        // bubble), not the raw odinId. Append "(you)" when the sender is us.
-                        val authorDomain = action.message.originalAuthor?.domainName
-                        val isSelf = authorDomain != null &&
-                                authorDomain == uiState.value.ownerSession?.odinId?.domainName
-                        val title = if (isSelf) {
-                            TranslationUtil.getString(
-                                MR.string.contactbook_self_you,
-                                action.message.displayName,
-                            )
-                        } else {
-                            action.message.displayName
-                        }
-
+                        val title = viewerTitle(action.message)
                         messagesUiState.update {
                             it.copy(fullScreenOverlay = imageViewerFor(action.message, title, action.payloadKey))
                         }
@@ -473,6 +466,7 @@ internal class MediaDownloadHandler(
                         val ivBytes = selectedPayload.iv?.bytes
 
                         if (ivBytes != null || localContext != null) {
+                            val title = viewerTitle(action.message)
                             messagesUiState.update {
                                 it.copy(
                                     fullScreenOverlay = FullScreenOverlay.VideoPlayerData(
@@ -486,6 +480,10 @@ internal class MediaDownloadHandler(
                                         payload = selectedPayload,
                                         localFilePath = localContext?.localFilePath,
                                         uploadMessageId = if (localContext != null) action.message.id else null,
+                                        messageId = action.message.id,
+                                        title = title,
+                                        userDate = action.message.userDate,
+                                        caption = action.message.content,
                                     )
                                 )
                             }

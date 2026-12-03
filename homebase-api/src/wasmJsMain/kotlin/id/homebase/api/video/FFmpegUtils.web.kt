@@ -59,14 +59,6 @@ actual object FFmpegUtils {
     private suspend fun videoDurationMsFromUrl(url: String): Long =
         videoDurationMsFromUrlJs(url).await<JsNumber>().toDouble().toLong()
 
-    actual suspend fun probeVideo(inputPath: String): VideoTrackInfo? {
-        val bytes = readOkioBytes(inputPath) ?: return null
-        val p = FFmpegBridge.probe(bytes) ?: return null
-        // mp4box probe doesn't expose bit depth / colour info — report null (undeterminable) so the
-        // planner fails closed and re-encodes rather than assuming 8-bit SDR (#959).
-        return VideoTrackInfo(p.codec, p.widthPx, p.heightPx, null, null)
-    }
-
     /**
      * Compress (+ optional trim) via ffmpeg.wasm, mirroring the native actuals: probe the input,
      * hand it to [FfmpegCompressPlanner], run ffmpeg, and return the okio path of the
@@ -79,6 +71,7 @@ actual object FFmpegUtils {
         trimEndMs: Long?,
         quality: VideoQuality,
         keepMetadata: Boolean,
+        sourceVideoBitrateBps: Int?,
     ): String {
         // Input read strategy:
         //  - blob: URL (web editor's picked File) → probe + writeFile happen entirely in JS
@@ -109,6 +102,7 @@ actual object FFmpegUtils {
             probedWidthPx = probe?.widthPx ?: 0,
             probedHeightPx = probe?.heightPx ?: 0,
             rotationDegrees = probe?.rotationDegrees ?: 0,
+            sourceVideoBitrateBps = sourceVideoBitrateBps,
             // libx264: the single-thread core has no hardware encoder.
         )
 

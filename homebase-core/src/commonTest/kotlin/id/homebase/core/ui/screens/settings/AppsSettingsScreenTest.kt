@@ -50,8 +50,8 @@ class AppsSettingsScreenTest {
         apps()
         assertEquals(
             listOf(
-                "chatSettingsButton", "photobaseSettingsButton", "filesyncSettingsButton", "emailSettingsButton",
-                "feedSettingsButton", "vaultSettingsButton", "locationSettingsButton", "momentsSettingsButton",
+                "chatSettingsButton", "photobaseSettingsButton", "emailSettingsButton", "feedSettingsButton",
+                "vaultSettingsButton", "filesyncSettingsButton", "locationSettingsButton", "momentsSettingsButton",
                 "callsSettingsButton", "contactBookSettingsButton", "webDropButton",
             ),
             AppsSettingsRowTags,
@@ -97,13 +97,11 @@ class AppsSettingsScreenTest {
         tap("feedIconToggle")
         page = 1
         tap("filesyncIconToggle")
-        tap("filesyncSyncSharedToggle")
         assertEquals(
             listOf(
                 FeedSettingsUiAction.SetUseNativeFeed(false),
                 FeedSettingsUiAction.SetIconVisible(false),
                 FilesyncSettingsUiAction.SetIconVisible(false),
-                FilesyncSettingsUiAction.SetSyncSharedOffered(true),
             ),
             seen,
         )

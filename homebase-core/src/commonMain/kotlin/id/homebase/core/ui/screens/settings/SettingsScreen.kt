@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Error
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Redeem
@@ -51,6 +52,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,6 +100,8 @@ import id.homebase.resources.settings_apps_desc
 import id.homebase.resources.settings_account_desc
 import id.homebase.resources.settings_help
 import id.homebase.resources.settings_help_desc
+import id.homebase.resources.call_report_problem
+import id.homebase.resources.settings_report_problem_desc
 import id.homebase.resources.settings_keyboard
 import id.homebase.resources.settings_keyboard_desc
 import id.homebase.resources.settings_location_desc
@@ -128,6 +135,16 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
+    // Web's popup blocker only allows a window opened in the tap itself, not from the event that follows it.
+    var preparedReport by remember { mutableStateOf<Any?>(null) }
+    // Web and iOS build a new handler every composition; keying on it would rebuild this lambda each time.
+    val currentUriHandler by rememberUpdatedState(uriHandler)
+    val onAction: (SettingsUiAction) -> Unit = remember(viewModel) {
+        { action ->
+            if (action is SettingsUiAction.ReportProblemClicked) preparedReport = currentUriHandler.prepareOpenUrl()
+            viewModel.onAction(action)
+        }
+    }
 
     if (!uiState.hasPushRegistration) {
         val permissionManager = createPermissionsManager { _, _, _ -> }
@@ -150,6 +167,12 @@ fun SettingsScreen(
                 uriHandler.openUrl(event.url)
             }
 
+            is SettingsUiEvent.OpenUrlInApp -> {
+                viewModel.eventConsumed()
+                uriHandler.openPreparedUrlInApp(preparedReport, event.url)
+                preparedReport = null
+            }
+
             SettingsUiEvent.NavigateToProfileEdit -> {
                 viewModel.eventConsumed()
                 actions.onProfileEdit()
@@ -164,7 +187,7 @@ fun SettingsScreen(
 
     SettingsUi(
         uiState = uiState,
-        onAction = viewModel::onAction,
+        onAction = onAction,
         actions = actions,
     )
 }
@@ -325,6 +348,17 @@ fun SettingsUi(
                     action = SettingsRowAction.Navigate(actions.onHelp),
                 )
             }
+
+            item {
+                SettingsRow(
+                    modifier = Modifier.testTag("reportProblemButton"),
+                    icon = Icons.Outlined.Flag,
+                    title = stringResource(MR.string.call_report_problem),
+                    supportingText = stringResource(MR.string.settings_report_problem_desc),
+                    action = SettingsRowAction.External { onAction(SettingsUiAction.ReportProblemClicked) },
+                )
+            }
+
             item {
                 Text(
                     text = stringResource(MR.string.app_version, uiState.appVersion),

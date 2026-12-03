@@ -2,6 +2,7 @@ package id.homebase.auth.login
 
 import androidx.compose.runtime.Immutable
 import id.homebase.api.client.profile.ProfileCard
+import id.homebase.api.client.profile.displayName
 import id.homebase.api.common.OdinId
 
 // Names stay nullable: /pub/profile 404s for a real identity that never published one, so a
@@ -15,6 +16,6 @@ data class IdentityPreview(
 
 internal fun ProfileCard.toPreview(odinId: OdinId): IdentityPreview = IdentityPreview(
     odinId = odinId,
-    displayName = name.takeIf { it.isNotBlank() },
+    displayName = displayName(),
     status = status?.takeIf { it.isNotBlank() },
 )

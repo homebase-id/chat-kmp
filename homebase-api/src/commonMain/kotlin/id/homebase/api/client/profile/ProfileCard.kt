@@ -3,20 +3,24 @@ package id.homebase.api.client.profile
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
+// Defaults: an identity may publish only some fields, e.g. just {"name": ...}.
 @Serializable
 @Immutable
 data class ProfileCard(
-    val image: String, // expected format: https://{host}/pub/image
-    val givenName: String?,
-    val familyName: String?,
-    val status: String?,
-    val name: String,
-    val bio: String,
-    val bioSummary: String?,
-    val links: List<Link>,
-    val email: List<Email>,
-    val sameAs: List<SameAs>
+    val image: String = "", // expected format: https://{host}/pub/image
+    val givenName: String? = null,
+    val familyName: String? = null,
+    val status: String? = null,
+    val name: String = "",
+    val bio: String = "",
+    val bioSummary: String? = null,
+    val links: List<Link> = emptyList(),
+    val email: List<Email> = emptyList(),
+    val sameAs: List<SameAs> = emptyList(),
 )
+
+fun ProfileCard.displayName(): String? = name.ifBlank { listOfNotNull(givenName, familyName).joinToString(" ").trim() }
+    .takeIf { it.isNotBlank() }
 
 @Serializable
 data class Link(

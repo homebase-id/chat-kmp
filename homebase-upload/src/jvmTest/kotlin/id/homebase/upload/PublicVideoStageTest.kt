@@ -12,7 +12,6 @@ import id.homebase.api.video.VideoPayloadProcessor
 import id.homebase.api.video.VideoProber
 import id.homebase.api.video.VideoProgressListener
 import id.homebase.api.video.VideoQuality
-import id.homebase.api.video.VideoTrackInfo
 import id.homebase.api.client.KeyHeader
 import kotlinx.coroutines.test.runTest
 import java.io.File
@@ -40,6 +39,7 @@ class PublicVideoStageTest {
             trimEndMs: Long?,
             quality: VideoQuality,
             keepMetadata: Boolean,
+            sourceVideoBitrateBps: Int?,
         ): String {
             this.quality = quality
             return files.writeBytesToTempFile(compressed, "compressed_", ".mp4")
@@ -52,7 +52,6 @@ class PublicVideoStageTest {
     private val prober = object : VideoProber {
         override suspend fun getDurationMs(inputPath: String) = 5_000L
         override suspend fun getFfmpegVersion(): String? = null
-        override suspend fun probeVideo(inputPath: String): VideoTrackInfo? = null
         override fun canRead(contentType: String) = true
     }
 
@@ -104,6 +103,7 @@ class PublicVideoStageTest {
             VideoPayloadProcessor(files, object : VideoCompressor by compressor {
                 override suspend fun compress(
                     inputPath: String, onProgress: VideoProgressListener?, trimStartMs: Long?, trimEndMs: Long?, quality: VideoQuality, keepMetadata: Boolean,
+                    sourceVideoBitrateBps: Int?,
                 ): String = error("transcode failed")
             }, prober),
             EventBus(),

@@ -46,6 +46,6 @@ class DeveloperPreferences(private val databaseManager: DatabaseManager) {
         // 0a04xx and 0a07xx are taken, and DiceRollPreferences writes 0a0801-0a0803.
         val PROFILE_CARD_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0901")
         // 0a0902 was Photos' dark launch; installs may still hold it, so don't reuse it.
-        // 0a0903 is taken by FilesyncPreferences.SYNC_SHARED_KEY.
+        // 0a0903 was Filesync's "Sync shared files to computers"; installs may still hold it, so don't reuse it.
     }
 }

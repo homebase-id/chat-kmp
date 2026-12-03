@@ -25,17 +25,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -57,6 +62,11 @@ class AdaptiveSheetScope internal constructor(
     /** True on the wide branch, whose dialog already insets the content's top, where the sheet's drag handle would sit. */
     val isDialog: Boolean get() = sheetState == null
 
+    /** To full height; a dialog already shows all of it. */
+    suspend fun expand() {
+        sheetState?.expand()
+    }
+
     fun dismiss(then: () -> Unit = onDismiss.value) {
         if (dismissing.value) return
         if (sheetState == null) {
@@ -72,11 +82,41 @@ class AdaptiveSheetScope internal constructor(
     }
 }
 
+/** Where an [AdaptiveSheet] is, for content that keeps itself in view above it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Stable
+class AdaptiveSheetEdge {
+    internal var sheetState: SheetState? by mutableStateOf(null)
+    var isDialog: Boolean by mutableStateOf(false)
+        internal set
+
+    /** The compact sheet has come to rest open. */
+    val isSettledOpen: Boolean
+        get() = sheetState?.let { it.currentValue != SheetValue.Hidden && it.currentValue == it.targetValue } == true
+
+    /** The compact sheet's top, in window pixels. */
+    val top: Float? get() = sheetState?.takeIf { it.hasExpandedState }?.requireOffset()
+
+    internal var measured: SheetMeasure? by mutableStateOf(null)
+
+    /** Where the compact sheet comes to rest open, in window pixels, once it has been measured; it moves as the sheet's content grows. */
+    val restTop: Float?
+        get() {
+            val sheet = measured?.takeIf { sheetState != null && it.sheetHeight > 0 } ?: return null
+            val open = (sheet.fullHeight - sheet.sheetHeight).coerceAtLeast(0).toFloat()
+            return if (sheet.opensFully) open else maxOf(sheet.fullHeight / 2f, open)
+        }
+}
+
+/** What Material computes a sheet's anchors from: it rests half open, lower if it's shorter, all the way if it [opensFully]. */
+internal data class SheetMeasure(val fullHeight: Int, val sheetHeight: Int, val opensFully: Boolean)
+
 /**
  * Presents transient content adaptively: a bottom sheet on compact (phone) widths,
  * a centered constrained dialog on medium+ widths (tablet / desktop), where a
  * full-width bottom sheet looks wrong. Callers supply the same inner content for
- * both — typically a scrollable Column with its own padding.
+ * both — typically a Column with its own padding whose body scrolls while its buttons stay
+ * outside the scroll: the sheet caps its height, and an unscrolled body squeezes them out.
  *
  * Close from [content] with [AdaptiveSheetScope.dismiss]: flipping the caller's flag directly
  * removes the sheet from composition, so it vanishes instead of animating out. On the wide branch
@@ -88,6 +128,8 @@ class AdaptiveSheetScope internal constructor(
  * @param dismissible false pins the sheet open while the caller has work in flight. Gating
  *   [onDismiss] would not: `ModalBottomSheet` runs `hide()` *before* consulting `onDismissRequest`,
  *   so a refused dismissal leaves an invisible sheet mounted with no way to bring it back.
+ * @param scrimColor compact branch only.
+ * @param edge reports where the sheet is while it's up.
  * @param contentWindowInsets compact branch only. Content that sizes itself off the sheet's own
  *   height (`fillMaxHeight(fraction)`) must pass zero here — the default insets pad inside the
  *   draggable surface, so height tracks position and the anchors oscillate on fling.
@@ -99,6 +141,8 @@ fun AdaptiveSheet(
     dismissible: Boolean = true,
     expandFully: Boolean = false,
     maxWidth: Dp = 520.dp,
+    scrimColor: Color = BottomSheetDefaults.ScrimColor,
+    edge: AdaptiveSheetEdge? = null,
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
     content: @Composable AdaptiveSheetScope.() -> Unit,
 ) {
@@ -106,16 +150,19 @@ fun AdaptiveSheet(
     val currentOnDismiss = rememberUpdatedState(onDismiss)
     val scope = rememberCoroutineScope()
     val dismissing = remember { mutableStateOf(false) }
-    val wide = currentWindowAdaptiveInfoV2().windowSizeClass
-        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
-
-    if (wide) {
+    if (adaptiveSheetIsWide()) {
         val transition = remember { MutableTransitionState(false).apply { targetState = true } }
         val pendingThen = remember { mutableStateOf<(() -> Unit)?>(null) }
         val wideScope = remember {
             AdaptiveSheetScope(null, scope, currentOnDismiss, dismissing) { then ->
                 pendingThen.value = then
                 transition.targetState = false
+            }
+        }
+        if (edge != null) {
+            DisposableEffect(edge) {
+                edge.isDialog = true
+                onDispose { edge.isDialog = false }
             }
         }
         LaunchedEffect(pendingThen.value) {
@@ -167,10 +214,26 @@ fun AdaptiveSheet(
         val sheetScope = remember(sheetState) {
             AdaptiveSheetScope(sheetState, scope, currentOnDismiss, dismissing)
         }
+        if (edge != null) {
+            DisposableEffect(edge, sheetState) {
+                edge.sheetState = sheetState
+                onDispose {
+                    edge.sheetState = null
+                    edge.measured = null
+                }
+            }
+        }
         val screenIme = WindowInsets.ime
         ModalBottomSheet(
             onDismissRequest = onDismiss,
+            // Outermost on the sheet's surface: the height constraint and size its anchors are computed from.
+            modifier = if (edge == null) Modifier else Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                edge.measured = SheetMeasure(constraints.maxHeight, placeable.height, opensFully = expandFully)
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            },
             sheetState = sheetState,
+            scrimColor = scrimColor,
             sheetGesturesEnabled = dismissible,
             contentWindowInsets = {
                 KeyboardLiftedSheetInsets(contentWindowInsets(), screenIme, WindowInsets.ime, WindowInsets.navigationBars)
@@ -184,6 +247,11 @@ fun AdaptiveSheet(
         }
     }
 }
+
+/** Whether the window is wide enough that an [AdaptiveSheet] shows as a dialog instead of a bottom sheet. */
+@Composable
+fun adaptiveSheetIsWide(): Boolean =
+    currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
 
 /**
  * On iOS the sheet's layer is lifted onto the keyboard, so inside it the IME reads zero while the home

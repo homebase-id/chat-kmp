@@ -46,26 +46,31 @@ class PostComposeCloseGuardTest {
             onDispose { dispatcher.removeInput(systemBack) }
         }
         HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
-            val composer: @Composable () -> Unit = {
-                PostComposeContent(
-                    state = state,
-                    snackbarHostState = remember { SnackbarHostState() },
-                    onClose = onClose,
-                    onPost = {},
-                    onCaptionChange = {},
-                    onAddMedia = {},
-                    onCamera = {},
-                    onRemoveAttachment = {},
-                    onSelectChannel = {},
-                    onPickPublic = {},
-                    onPickCircles = {},
-                )
-            }
+            @Composable
+            fun composer(dialog: Boolean) = PostComposeContent(
+                state = state,
+                snackbarHostState = remember { SnackbarHostState() },
+                onClose = onClose,
+                onPost = {},
+                onCaptionChange = {},
+                onAddMedia = {},
+                onAddPdf = {},
+                onCamera = {},
+                onRemoveAttachment = {},
+                onSelectChannel = {},
+                dialog = dialog,
+            )
             Surface {
                 if (inPane) {
-                    FloatingPaneContainer(onDismiss = onClose, paneContent = composer, content = composer, confirmsClose = true)
+                    FloatingPaneContainer(
+                        onDismiss = onClose,
+                        paneContent = { composer(dialog = true) },
+                        content = { composer(dialog = false) },
+                        confirmsClose = true,
+                        dialogWidth = PostComposeDialogWidth,
+                    )
                 } else {
-                    composer()
+                    composer(dialog = false)
                 }
             }
         }
@@ -148,4 +153,19 @@ class PostComposeCloseGuardTest {
             onNodeWithText("Discard changes?").assertExists()
             assertEquals(0, closes)
         }
+
+    @Test
+    fun `the floating composer's close button asks before discarding`() = runDesktopComposeUiTest(1280, 820) {
+        var closes = 0
+        show(PostComposeUiState(caption = "Second breakfast"), inPane = true) { closes++ }
+
+        onNodeWithContentDescription("Close").performClick()
+        waitForIdle()
+        onNodeWithText("Discard changes?").assertExists()
+        assertEquals(0, closes)
+
+        onNodeWithText("Discard").performClick()
+        waitForIdle()
+        assertEquals(1, closes)
+    }
 }

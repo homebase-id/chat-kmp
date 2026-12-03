@@ -81,7 +81,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         // The camera roll's own folders are chosen as Camera, not one by one.
         val (camera, cameraArg) = cameraSelection()
         // A row with no folder path isn't in the camera roll, so it is listed (NOT of NULL would drop it).
-        val selection = "${MediaStore.MediaColumns.IS_PENDING} = 0 AND NOT IFNULL($camera, 0)"
+        val selection = notPending("NOT IFNULL($camera, 0)")
         for (volume in volumes()) {
             for (kind in Kind.entries) {
                 resolver.query(contentUri(volume, kind), projection, selection, arrayOf(cameraArg), null)?.use { cursor ->
@@ -136,6 +136,10 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             "${MediaStore.MediaColumns.BUCKET_DISPLAY_NAME} = ?" to CAMERA_BUCKET
         }
 
+    // IS_PENDING arrived in API 29; Android 9 rejects the column and has no pending state to filter on.
+    private fun notPending(selection: String): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "$selection AND ${MediaStore.MediaColumns.IS_PENDING} = 0" else selection
+
     private fun query(
         volume: String,
         kind: Kind,
@@ -157,7 +161,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             }
         }.toTypedArray()
         val (scope, scopeArgs) = scopeSelection(albumIds)
-        var selection = "$scope AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+        var selection = notPending(scope)
         var args = scopeArgs
         if (sinceGeneration != null && withGenerations) {
             selection += " AND (${MediaStore.MediaColumns.GENERATION_MODIFIED} > ? OR ${MediaStore.MediaColumns.GENERATION_ADDED} > ?)"
@@ -186,7 +190,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
         val ids = mutableSetOf<String>()
         val (scope, args) = scopeSelection(albumIds)
         val queryArgs = Bundle().apply {
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "$scope AND ${MediaStore.MediaColumns.IS_PENDING} = 0")
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, notPending(scope))
             putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args.toTypedArray())
         }
         for (volume in volumes()) {

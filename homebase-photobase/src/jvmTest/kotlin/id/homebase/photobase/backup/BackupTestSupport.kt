@@ -1,11 +1,22 @@
 package id.homebase.photobase.backup
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.notifications.ScheduledPushNotificationProvider
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.DeviceBackupAsset
+import id.homebase.api.sync.database.Outbox
+import id.homebase.api.sync.database.OutboxSync
+import id.homebase.api.sync.database.OutboxUploader
 import id.homebase.core.photobase.PhotobaseProtocol
+import id.homebase.photobase.PhotobaseConfigFile
+import id.homebase.photobase.PhotobaseRecord
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -13,10 +24,20 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
+
+internal fun jpeg(width: Int, height: Int): ByteArray {
+    val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
+    for (x in 0 until width) for (y in 0 until height) image.setRGB(x, y, (x * 31 + y * 17) and 0xFFFFFF)
+    return ByteArrayOutputStream().also { ImageIO.write(image, "jpg", it) }.toByteArray()
+}
 
 internal fun testDatabase(): DatabaseManager = DatabaseManager(
     driverProvider = { JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY) },
@@ -126,4 +147,60 @@ internal class FakeUploader(
     override suspend fun kick() {
         kicks++
     }
+}
+
+internal class RecordingTriggers : BackupTriggers {
+    var otherPushes = false
+    override val usesOtherPushes: Boolean get() = otherPushes
+
+    val armed = mutableListOf<BackupSettings>()
+    val wakes = mutableListOf<Duration>()
+    var takesUserRuns = true
+    var userRuns = 0
+    var rescans = false
+    var continuations = 0
+
+    override fun continueSoon(settings: BackupSettings) {
+        continuations++
+    }
+
+    override val rescansAfterBackgroundWake: Boolean get() = rescans
+
+    override fun rearm(settings: BackupSettings) {
+        armed += settings
+    }
+
+    override suspend fun onWake(remaining: Duration, run: suspend (BackupRunRequest) -> Unit) {
+        wakes += remaining
+    }
+
+    override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
+        userRuns++
+        return takesUserRuns
+    }
+
+    override fun batteryGuidance(): BatteryGuidance? = null
+}
+
+internal object OfflineUploader : OutboxUploader {
+    override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) = error("offline")
+}
+
+/** As on desktop, where backup doesn't run: what a settings change does shows in [triggers]. */
+internal fun backupControllerWithoutRun(db: DatabaseManager, triggers: BackupTriggers, scope: CoroutineScope): PhotoBackupController {
+    val eventBus = EventBus()
+    val push = BackupPushSchedule(
+        ScheduledPushNotificationProvider(HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }), CredentialsManager()),
+        OutboxSync(db, OfflineUploader, eventBus, scope).also { it.setOnline(false) },
+    ) { 1_000 }
+    val configFile = PhotobaseConfigFile(
+        PhotobaseRecord(
+            getFileHeaderByUid = { _, _ -> null },
+            uploadFile = { error("nothing to save") },
+            updateFileByUniqueId = { error("nothing to update") },
+            softDelete = { _, _ -> error("nothing to delete") },
+        ),
+    )
+    val results = BackupOutboxResults(BackupLedger(db.deviceBackup) { 1_000 }, eventBus, PhotobaseProtocol.DriveAlias, scope)
+    return PhotoBackupController(null, BackupSettingsStore(db), push, configFile, results, triggers, scope)
 }

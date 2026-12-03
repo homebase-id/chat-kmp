@@ -20,6 +20,7 @@ import id.homebase.photobase.RecordGoneException
 import id.homebase.photobase.gallery.PhotoAlbum
 import id.homebase.photobase.gallery.PhotoShelf
 import id.homebase.photobase.gallery.galleryTestFile
+import id.homebase.photobase.gallery.addedAt
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.api.client.drives.files.PerFileResult
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
+import kotlin.time.Clock
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -265,6 +267,20 @@ class PhotoGalleryViewModelTest {
         val day = viewModel.uiState.value.loaded.getValue(1)
         assertEquals(201, day.size)
         assertEquals(arrived.fileId, day.first().fileId, "in its place, newest first")
+        screen.cancel()
+    }
+
+    @Test
+    fun recentlyAddedPutsAnArrivingPhotoFirstByWhenItWasAddedHoweverOldItIs() = runTest {
+        val library = Library(1..1, perDay = 200)
+        val (viewModel, screen) = viewModel(library, gallery = PhotoGallery.RecentlyAdded)
+        val now = Clock.System.now().toEpochMilliseconds()
+        val dropped = galleryTestFile(0).addedAt(now)
+
+        library.touched.emit(mapOf(1 to listOf(dropped)))
+        advanceUntilIdle()
+
+        assertEquals(dropped.fileId, viewModel.uiState.value.loaded.getValue(1).first().fileId, "taken long ago, added just now")
         screen.cancel()
     }
 
@@ -919,6 +935,25 @@ class PhotoGalleryViewModelTest {
         assertEquals(picked.associate { (made to it) to true }, server.tagged)
         assertEquals(PhotoGalleryUiAction.UndoTag(made, picked, on = false), assertIs<PhotoGalleryEvent.Moved>(events.single()).undo)
         listening.cancel()
+        screen.cancel()
+    }
+
+    @Test
+    fun theViewersPhotoGoesInAloneAndTheSelectionStays() = runTest {
+        val library = Library(1..3, perDay = 4)
+        val server = Server()
+        val albums = Albums()
+        val (viewModel, screen) = moverViewModel(library, server, albums = albums)
+        val (selected, viewed, viewedToo) = library.photos.getValue(3).take(3).map { it.fileId }
+        viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(selected))
+        val album = Uuid.random()
+
+        viewModel.onAction(PhotoGalleryUiAction.AddSelectedToAlbum(album, fileId = viewed))
+        viewModel.onAction(PhotoGalleryUiAction.AddSelectedToNewAlbum("Summer", fileId = viewedToo))
+        advanceUntilIdle()
+
+        assertEquals(mapOf((album to viewed) to true, (albums.made.single() to viewedToo) to true), server.tagged)
+        assertEquals(setOf(selected), viewModel.uiState.value.selected)
         screen.cancel()
     }
 

@@ -43,6 +43,8 @@ data class MediaUploadSpec(
     val fileSystemType: FileSystemType = FileSystemType.Standard,
     /** The file system the server stores the upload in, when it differs from the optimistic row's [fileSystemType]. */
     val requestFileSystemType: FileSystemType? = null,
+    /** Encrypted with the key of the file it comments on, as a Comment on a SelectiveShare drive must be. */
+    val withCommentedFileKey: Boolean = false,
     /** Send the create to the recipient's host (`transit.remoteTargetDrive`) instead of writing it to our own drive. */
     val overPeer: Boolean = false,
     /** Pre-minted so the caller (and the cache seed) can reference the optimistic fileId. */

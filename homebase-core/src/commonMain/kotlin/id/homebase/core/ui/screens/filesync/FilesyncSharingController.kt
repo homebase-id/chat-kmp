@@ -11,6 +11,7 @@ import id.homebase.api.youauth.PermissionExtensionManager
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.core.config.filesyncAppRegistration
+import id.homebase.core.config.returnUrl
 import io.ktor.client.HttpClient
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -35,21 +36,36 @@ class FilesyncSharingSetup(
         FilesyncSession.signInUrl(flow, checkNotNull(identity()) { "signed out" }, onDone)
 
     /** The owner's page granting Filesync what sharing needs, or null once it has it. */
-    suspend fun missingPermissionsUrl(returnUrl: () -> String): String? {
+    suspend fun missingPermissionsUrl(): String? = when (val result = check()) {
+        PermissionCheckResult.AllGranted -> null
+        is PermissionCheckResult.Missing -> result.details.buildExtendPermissionUrl()
+        PermissionCheckResult.Unknown -> error("couldn't read Filesync's permissions")
+    }
+
+    // Building the page's URL starts the desktop callback server: only when the page opens.
+    suspend fun lacksPermission(): Boolean? = when (check()) {
+        is PermissionCheckResult.Missing -> true
+        PermissionCheckResult.AllGranted -> false
+        PermissionCheckResult.Unknown -> null
+    }
+
+    private suspend fun check(): PermissionCheckResult {
         val identity = checkNotNull(identity()) { "signed out" }
         val config = PermissionExtensionConfig(
             appId = filesyncAppRegistration.appId,
             appName = filesyncAppRegistration.name,
-            drives = emptyList(),
+            // The recipients circle can grant on the drive only what Filesync holds there.
+            drives = filesyncAppRegistration.drives,
             permissions = FilesyncSession.sharingPermissions,
-            returnUrl = returnUrl,
-            requester = "filesync",
+            returnUrl = ::returnUrl,
+            requester = REQUESTER,
         )
-        return when (val result = PermissionExtensionManager(SecurityContextProvider(httpClient, FilesyncSession.credentials), identity.domainName).getMissingPermissions(config)) {
-            PermissionCheckResult.AllGranted -> null
-            is PermissionCheckResult.Missing -> result.details.buildExtendPermissionUrl()
-            PermissionCheckResult.Unknown -> error("couldn't read Filesync's permissions")
-        }
+        return PermissionExtensionManager(SecurityContextProvider(httpClient, FilesyncSession.credentials), identity.domainName).getMissingPermissions(config)
+    }
+
+    companion object {
+        // Not the install check's "filesync": its answer would reach that check too.
+        const val REQUESTER = "filesync-sharing"
     }
 }
 
@@ -60,7 +76,6 @@ internal class FilesyncSharingController(
     private val setup: FilesyncSharingSetup,
     private val handles: () -> Map<Uuid, FilesyncHandle>,
     private val listFolders: suspend (List<Uuid>) -> FilesyncNodes,
-    private val returnUrl: () -> String,
     /** Tells the people a share reaches about it; the ones it couldn't. */
     private val tell: suspend (List<OdinId>, FileShareDescriptor) -> List<OdinId>,
     private val state: () -> FilesyncSharingState,
@@ -70,6 +85,7 @@ internal class FilesyncSharingController(
     private var awaitingOwner = false
     private var awaitingSignIn = false
     private var sharedWithJob: Job? = null
+    private var offeredJob: Job? = null
     private var sharedFilesJob: Job? = null
     private val sharedHandles = mutableMapOf<Uuid, FilesyncHandle>()
     private var sharedNodes = emptyList<FilesyncNode>()
@@ -87,8 +103,8 @@ internal class FilesyncSharingController(
         scope.launch {
             if (guarded { setup.restore() } == true) {
                 update { it.copy(on = true) }
-                loadRecipients()
-                loadSharedIn()
+                // A sheet opened while this ran is waiting for its options too.
+                reloadShown()
             }
         }
         loadSharers()
@@ -97,11 +113,14 @@ internal class FilesyncSharingController(
     /** Asks whom to share [nodes]' files with, turning sharing on first when it's off. */
     fun ask(nodes: List<FilesyncNode>) {
         val live = nodes.filter { it.removedMs == null }.takeIf { it.isNotEmpty() } ?: return
-        update { it.copy(shareWith = live) }
+        update { it.copy(shareWith = live, offered = null, offerFailed = false) }
         if (state().on) loadOffered()
     }
 
-    fun dismiss() = update { it.copy(shareWith = null) }
+    fun dismiss() {
+        offeredJob?.cancel()
+        update { it.copy(shareWith = null) }
+    }
 
     // Pressable again while the browser is out: a sign-in or owner's page left unfinished sends nothing back.
     fun turnOn() {
@@ -112,21 +131,48 @@ internal class FilesyncSharingController(
                 finishTurningOn()
                 return@launch
             }
-            val url = guarded {
+            val url = guarded(onFailure = { failed(FilesyncError.SharingFailed, it) }) {
                 setup.signInUrl { ok ->
                     awaitingSignIn = false
                     if (ok) finishTurningOn() else failed(FilesyncError.SharingFailed)
                 }
-            } ?: return@launch failed(FilesyncError.SharingFailed)
+            } ?: return@launch
             awaitingSignIn = true
             send(FilesyncUiEvent.OpenSignIn(url))
         }
     }
 
-    /** Back from the owner's page: the permission may be granted now; if not, the user turns it on again. */
+    /** Reads again what sharing shows, once a missing permission is granted: a read refused for want of it failed. */
+    fun retry() {
+        loadSharers()
+        if (state().on) reloadShown()
+    }
+
+    private fun reloadShown() {
+        if (state().shareWith != null) loadOffered()
+        loadRecipients()
+        loadSharedIn()
+        state().sharedWith?.nodeId?.let { loadSharedWith(it) }
+    }
+
+    /**
+     * Back in the app while the owner's page is out: granted already (its answer lost), it turns on; otherwise it stops
+     * spinning, and a late answer still carries on.
+     */
     fun resumed() {
         if (!awaitingOwner) return
+        scope.launch {
+            if (guarded { setup.lacksPermission() } == false) ownerAnswered(canceled = false)
+            else if (awaitingOwner) update { it.copy(turningOn = false) }
+        }
+    }
+
+    /** The owner's page answered: once granted it turns on; if not, the user turns it on again. */
+    fun ownerAnswered(canceled: Boolean) {
+        if (!awaitingOwner) return
         awaitingOwner = false
+        if (canceled) return update { it.copy(turningOn = false) }
+        update { it.copy(turningOn = true) }
         scope.launch { finishTurningOn(openOwnerPage = false) }
     }
 
@@ -202,10 +248,17 @@ internal class FilesyncSharingController(
 
     fun unshare(node: FilesyncNode, recipient: FilesyncAudience) {
         scope.launch {
-            attempt("withdrawing ${node.nodeId} from $recipient") { sharing.withdraw(withDescendants(listOf(node)), recipient) } ?: return@launch
+            working(node.nodeId to recipient.id, "withdrawing ${node.nodeId} from $recipient", FilesyncError.UnshareFailed) {
+                sharing.withdraw(withDescendants(listOf(node)), recipient)
+            } ?: return@launch
             loadSharedWith(node.nodeId)
             loadSharedIn()
         }
+    }
+
+    private suspend fun <T : Any> working(key: Pair<Uuid, String>, what: String, error: FilesyncError, block: suspend () -> T): T? {
+        if (key in state().working) return null
+        return whileBusy({ on -> update { it.copy(working = if (on) it.working + key else it.working - key) } }) { attempt(what, error, block) }
     }
 
     private fun loadSharers() {
@@ -251,7 +304,7 @@ internal class FilesyncSharingController(
 
     fun setGroupMembers(group: FilesyncAudience.Group, members: List<OdinId>) {
         scope.launch {
-            val added = attempt("changing ${group.circleId}'s members") { sharing.setGroupMembers(group, members) }
+            val added = attempt("changing ${group.circleId}'s members", FilesyncError.GroupFailed) { sharing.setGroupMembers(group, members) }
             if (!added.isNullOrEmpty()) tellAboutGroup(group, added)
             // Read back, so a change that only partly went through shows as it is.
             val recipients = guarded { sharing.audiences() } ?: return@launch
@@ -308,7 +361,9 @@ internal class FilesyncSharingController(
         val recipient = state().recipient ?: return
         val node = state().recipientFiles?.firstOrNull { it.node.nodeId == nodeId }?.node ?: return
         scope.launch {
-            val stopped = attempt("withdrawing $nodeId from $recipient") { sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient) } ?: return@launch
+            val stopped = working(nodeId to recipient.id, "withdrawing $nodeId from $recipient", FilesyncError.UnshareFailed) {
+                sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient)
+            } ?: return@launch
             update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
             loadSharedIn()
         }
@@ -323,7 +378,9 @@ internal class FilesyncSharingController(
         val shown = state().recipientFiles?.firstOrNull { it.node.nodeId == nodeId } ?: return
         scope.launch {
             val expiresAt = expiry.expiresAt(Clock.System.now().toEpochMilliseconds())
-            attempt("changing $nodeId's expiry for $recipient") { sharing.renew(handle, recipient, shown.access, expiresAt) } ?: return@launch
+            working(nodeId to recipient.id, "changing $nodeId's expiry for $recipient", FilesyncError.ExpiryFailed) {
+                sharing.renew(handle, recipient, shown.access, expiresAt)
+            } ?: return@launch
             update { s -> s.copy(recipientFiles = s.recipientFiles?.map { if (it.node.nodeId == nodeId) it.copy(expiresAt = expiresAt) else it }) }
         }
     }
@@ -420,43 +477,59 @@ internal class FilesyncSharingController(
 
     private suspend fun finishTurningOn(openOwnerPage: Boolean = true) {
         val permissionsUrl = try {
-            setup.missingPermissionsUrl(returnUrl)
+            setup.missingPermissionsUrl()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(e, TAG) { "checking Filesync's permissions failed" }
-            return failed(FilesyncError.SharingFailed)
+            return failed(FilesyncError.SharingFailed, e)
         }
         if (permissionsUrl != null) {
-            if (!openOwnerPage) return failed(FilesyncError.SharingFailed)
+            // The owner answered, yet the grant is still missing: trying again opens the same page.
+            if (!openOwnerPage) return failed(FilesyncError.PermissionStillMissing)
             awaitingOwner = true
             send(FilesyncUiEvent.OpenOwnerConsole(permissionsUrl))
             return
         }
         update { it.copy(on = true, turningOn = false) }
-        loadOffered()
-        loadRecipients()
-        loadSharedIn()
-        state().sharedWith?.nodeId?.let { loadSharedWith(it) }
+        reloadShown()
     }
 
     private fun loadOffered() {
-        scope.launch { guarded { sharing.offeredAccess() }?.let { offered -> update { it.copy(offered = offered) } } }
-    }
-
-    private fun loadSharedWith(nodeId: Uuid) {
-        val fileId = handles()[nodeId]?.fileId ?: return
-        sharedWithJob?.cancel()
-        sharedWithJob = scope.launch {
-            val recipients = guarded { sharing.sharedWith(fileId) } ?: return@launch
-            update { s -> s.sharedWith?.takeIf { it.nodeId == nodeId }?.let { s.copy(sharedWith = it.copy(recipients = recipients)) } ?: s }
+        offeredJob?.cancel()
+        update { it.copy(offered = null, offerFailed = false) }
+        offeredJob = scope.launch {
+            // Without Filesync's own grant nothing can be offered or widened: offering nothing asks for the owner's page.
+            val lacks = guarded { setup.lacksPermission() }
+            val offered = when (lacks) {
+                true -> emptyList()
+                false -> guarded { sharing.offeredAccess() }?.takeIf { it.isNotEmpty() }
+                null -> null
+            }
+            // Revoked: sharing is off now, and the open sheet asks to turn it on.
+            if (!state().on) return@launch
+            // Failed: the sheet stays, with what was picked in it, and says so.
+            update { if (offered != null) it.copy(offered = offered) else it.copy(offerFailed = true) }
         }
     }
 
-    private suspend fun failed(error: FilesyncError) {
+    private fun loadSharedWith(nodeId: Uuid) {
+        val fileId = handles()[nodeId]?.fileId
+            ?: return update { s -> s.sharedWith?.takeIf { it.nodeId == nodeId }?.let { s.copy(sharedWith = it.copy(failed = true)) } ?: s }
+        sharedWithJob?.cancel()
+        update { s -> s.sharedWith?.takeIf { it.nodeId == nodeId }?.let { s.copy(sharedWith = FilesyncSharedWith(nodeId)) } ?: s }
+        sharedWithJob = scope.launch {
+            val recipients = guarded { sharing.sharedWith(fileId) }
+            update { s ->
+                s.sharedWith?.takeIf { it.nodeId == nodeId }?.let { s.copy(sharedWith = it.copy(recipients = recipients, failed = recipients == null)) } ?: s
+            }
+        }
+    }
+
+    private suspend fun failed(error: FilesyncError, cause: Throwable? = null) {
         awaitingOwner = false
         update { it.copy(turningOn = false) }
-        send(FilesyncUiEvent.Error(error))
+        send(cause?.let(error::dueTo) ?: FilesyncUiEvent.Error(error))
     }
 
     // Null when [block] failed: logged as [what], and the user hears [error], or who isn't ready.
@@ -471,14 +544,14 @@ internal class FilesyncSharingController(
             send(
                 when (e) {
                     is FilesyncSharingException.RecipientNotAdded -> FilesyncUiEvent.NotAdded(e.recipients)
-                    else -> FilesyncUiEvent.Error(error)
+                    else -> error.dueTo(e)
                 }
             )
             null
         }
 
-    // Null when [block] failed, which is logged.
-    private suspend fun <T> guarded(block: suspend () -> T): T? =
+    // Null when [block] failed, which is logged and handed to [onFailure].
+    private suspend fun <T> guarded(onFailure: suspend (Exception) -> Unit = {}, block: suspend () -> T): T? =
         try {
             block()
         } catch (e: CancellationException) {
@@ -486,13 +559,14 @@ internal class FilesyncSharingController(
         } catch (e: Exception) {
             Logger.e(e, TAG) { "sharing step failed" }
             forgetIfRevoked(e)
+            onFailure(e)
             null
         }
 
     // The owner revoked Filesync or its token ran out: sharing is off until the user turns it on and signs in again.
     private suspend fun forgetIfRevoked(e: Exception) {
         if (!sharing.signOutIfRefused(e)) return
-        update { it.copy(on = false, turningOn = false) }
+        update { it.copy(on = false, turningOn = false, offered = null) }
     }
 
     private companion object {

@@ -20,12 +20,14 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.scratchDir
 import id.homebase.api.file.withResolvedFile
 import id.homebase.api.image.createThumbnails
+import id.homebase.api.platform.HeldBackgroundExecution
 import id.homebase.api.platform.beginBackgroundExecutionAssertion
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.util.isBlobUrl
 import id.homebase.api.video.hls.Mp4Movie
 import id.homebase.api.video.hls.Mp4Remux
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import io.ktor.utils.io.core.toByteArray
 import okio.Path.Companion.toPath
 import kotlin.time.Duration
@@ -54,9 +56,10 @@ class VideoPayloadProcessor(
         inputBlobUrl: String? = null,
         playlistPayloadKey: String,
     ): VideoProcessResult {
+        val held = currentCoroutineContext()[HeldBackgroundExecution]?.assertion
         // Without it iOS suspends ffmpeg mid-encode as soon as the user leaves the app.
         val assertion =
-            beginBackgroundExecutionAssertion("video-bundle", continuedProcessingTitle = "Preparing video")
+            held ?: beginBackgroundExecutionAssertion("video-bundle", continuedProcessingTitle = "Preparing video")
         val reportingProgress: (VideoPayloadProgressPhase) -> Unit = { phase ->
             assertion.reportProgress(videoOverallFraction(phase.phase, phase.progress))
             onProgress?.invoke(phase)
@@ -79,7 +82,7 @@ class VideoPayloadProcessor(
                 )
             }
         } finally {
-            assertion.end()
+            if (held == null) assertion.end()
         }
     }
 
@@ -160,17 +163,21 @@ class VideoPayloadProcessor(
                 onProgress?.invoke(VideoPayloadProgressPhase(payload.key, VideoProcessingPhase.COMPRESSING, it))
             }
         }
-        // Read by Kotlin, so not a web blob: handle, whose bytes stay in JS.
+        val sourceMoov = readMoovOrNull(fileOperationsProvider, ffmpegInputPath)
+        val sourceBitrate = sourceMoov?.let { sourceBitrateBps(it, fileOperationsProvider.getFileSize(ffmpegInputPath)) }
+        // A remux reads the samples through Kotlin, so not from a web blob: handle, whose bytes stay in JS.
         val mayGoAsIs = payload.stripMetadata && trimStartMs == null && trimEndMs == null && ffmpegInputPath == payload.filePath
         val (compressedPath, compressElapsed) =
             measureTimedValue {
-                (if (mayGoAsIs) remuxIfAlreadyMet(payload.filePath, videoQuality, compressProgress) else null) ?: compressor.compress(
+                (if (mayGoAsIs && sourceMoov != null) remuxIfAlreadyMet(payload.filePath, sourceMoov, sourceBitrate, videoQuality, compressProgress) else null) ?: compressor.compress(
                     inputPath = ffmpegInputPath,
                     trimStartMs = trimStartMs,
                     trimEndMs = trimEndMs,
                     quality = videoQuality,
                     keepMetadata = !payload.stripMetadata,
                     onProgress = compressProgress,
+                    // A trim's own bitrate isn't the whole video's: a busy minute of a still recording needs more.
+                    sourceVideoBitrateBps = sourceBitrate.takeIf { trimStartMs == null || trimEndMs == null },
                 )
             }
 
@@ -179,8 +186,7 @@ class VideoPayloadProcessor(
         // segmentation/encryption failure that throws before the success-path read.
         // Otherwise a repeatedly-failing send (the exact case users retry into) piles up
         // full-size compressed_*.mp4 files in the cache until the next startup sweep.
-        // Skipped when compressVideo fell back to the input path (compressedPath IS
-        // payload.filePath, owned by the caller).
+        // The caller's own file is never deleted, should a compressor ever break its contract and return it.
         return try {
             finishProcessing(
                 payload = payload,
@@ -204,18 +210,13 @@ class VideoPayloadProcessor(
         }
     }
 
-    /**
-     * A remuxed copy of [path] when it already meets [quality] (THUMBNAILS.md, "Video"), else null: transcode it. The
-     * moov is checked before the probe, which on some platforms reads the whole file.
-     */
+    /** A remuxed copy of [path] when it already meets [quality] (THUMBNAILS.md, "Video"), else null: transcode it. */
     @OptIn(ExperimentalUuidApi::class)
-    private suspend fun remuxIfAlreadyMet(path: String, quality: VideoQuality, onProgress: VideoProgressListener): String? {
+    private suspend fun remuxIfAlreadyMet(path: String, moov: ByteArray, bitrate: Int?, quality: VideoQuality, onProgress: VideoProgressListener): String? {
         var output: String? = null
         return try {
-            val movie = readMoov(fileOperationsProvider, path)?.let(Mp4Movie::parse) ?: return null
-            if (!meetsWithoutTranscode(movie, quality)) return null
-            val info = probe.probeVideo(path) ?: return null
-            if (!mightMeetWithoutTranscode(info, quality)) return null
+            val movie = Mp4Movie.parse(moov) ?: return null
+            if (!meetsWithoutTranscode(movie, bitrate, quality)) return null
             output = "${fileOperationsProvider.scratchDir(AppCacheDirs.MEDIA_WORK)}/remuxed_${Uuid.random()}.mp4"
             Mp4Remux.remux(fileOperationsProvider, path, movie, output, onProgress)
             Logger.i(tag = "VideoProcessing") { "already meets $quality: remuxed, not transcoded" }
@@ -253,7 +254,7 @@ class VideoPayloadProcessor(
 
         Logger.i(tag = "VideoProcessing") {
             "compression finished in $compressElapsed: input=${inputSize}B → compressed=${compressedSize}B " +
-                "quality=$videoQuality trim=$trimStartMs..$trimEndMs skipped=${compressedPath == payload.filePath}"
+                "quality=$videoQuality trim=$trimStartMs..$trimEndMs"
         }
         Logger.i(tag = "VideoProcessing") {
             "HLS decision: compressed=${compressedSize}B threshold=${HLS_MIN_BYTES}B → " +
@@ -342,15 +343,12 @@ class VideoPayloadProcessor(
         /* ---------- PHASE 5: METADATA ---------- */
 
         val durationMs = probe.getDurationMs(compressedPath)
-        // Probe the compressed (pre-encryption) output for real codec info so the
-        // descriptor carries truthful metadata for the inline debug overlay. The
-        // encrypted/segmented final file can't be probed, so this runs on the
-        // plaintext compressedPath before it's reaped below. Routed through the
-        // VideoProber seam (not FFmpegUtils directly) to honour @LowLevelFfmpegApi.
-        val outProbe = probe.probeVideo(compressedPath)
+        // The plaintext output, before it's encrypted or segmented: an H.264 MP4 whichever way it was made.
+        val video = readMoovOrNull(fileOperationsProvider, compressedPath)?.let(Mp4Movie::h264Video)
+        val sps = video?.firstSps
+        if (sps == null) Logger.w(tag = "VideoProcessing") { "output isn't a readable H.264 MP4: no size or bit depth in its descriptor" }
         val videoBitrateBps =
             if (durationMs > 0L) compressedSize * 8L * 1000L / durationMs else 0L
-        val codec = outProbe?.codec ?: detectVideoCodec(finalVideoPath)
 
         // (The compressed_*.mp4 scratch is reaped by the caller's finally — its bytes
         // have already been re-encoded into the HLS segment or encrypted payload, and
@@ -370,13 +368,13 @@ class VideoPayloadProcessor(
                 isSegmented = isSegmented,
                 fileSize = fileOperationsProvider.getFileSize(finalVideoPath),
                 duration = durationMs.toFloat(),
-                codec = codec,
+                codec = "h264",
                 hlsPlaylist = playlistContent,
                 key = payload.key, // point directly to the payload
-                widthPx = outProbe?.widthPx ?: 0,
-                heightPx = outProbe?.heightPx ?: 0,
-                bitDepth = outProbe?.bitDepth ?: 0,
-                isHdr = outProbe?.isHdr ?: false,
+                widthPx = sps?.width ?: 0,
+                heightPx = sps?.height ?: 0,
+                bitDepth = sps?.bitDepthLuma ?: 0,
+                isHdr = video?.taggedHdr == true,
                 videoBitrateBps = videoBitrateBps,
             )
 
@@ -405,8 +403,7 @@ class VideoPayloadProcessor(
 
         val current = payload.descriptorContent?.let(DescriptorContentV1::parseOrNull)
         val payloads = if (current != null) {
-            val untouched = compressedPath == payload.filePath && !isSegmented
-            val descriptor = current.withVideo(metadata, untouched, playlistContent?.let { playlistPayloadKey })
+            val descriptor = current.withVideo(metadata, playlistContent?.let { playlistPayloadKey })
             listOfNotNull(
                 videoPayload(descriptor.encode()),
                 playlistContent?.let { sidePayload(playlistPayloadKey, it, HLS_PLAYLIST_CONTENT_TYPE, ".m3u8") },
@@ -482,12 +479,6 @@ class VideoPayloadProcessor(
         val outputPath =
             fileOperationsProvider.createOutboxStagingPath("video-encrypted-", ".bin")
         return outputPath to fileOperationsProvider.encryptWithPayloadHash(inputPath, outputPath, keyHeader, PayloadHashAlgorithm.Blake3)
-    }
-
-    private suspend fun detectVideoCodec(filePath: String): String {
-        // TODO: ffprobe later
-
-        return "h264"
     }
 }
 

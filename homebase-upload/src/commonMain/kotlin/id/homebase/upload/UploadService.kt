@@ -9,12 +9,18 @@ import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UpdateManifest
 import id.homebase.api.client.drives.upload.UploadFileRequest
+import id.homebase.api.diagnostics.BgTrace
 import id.homebase.api.file.SourceUnavailableException
+import id.homebase.api.platform.BackgroundExecutionAssertion
+import id.homebase.api.platform.HeldBackgroundExecution
+import id.homebase.api.platform.beginBackgroundExecutionAssertion
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.api.sync.database.EnqueueResult
+import id.homebase.api.sync.database.OUTBOX_BULK_PRIORITY
 import id.homebase.api.sync.database.OutboxSync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import id.homebase.api.common.SecureByteArray
@@ -40,13 +46,69 @@ class UploadService(
     private val outboxSync: OutboxSync,
     private val optimisticWriter: OptimisticLocalWriter,
     private val payloadCacheSeeder: PayloadCacheSeeder,
+    // Info.plist permits continued-processing tasks under video-bundle.* only.
+    private val beginSendWindow: (continuedProcessingTitle: String?) -> BackgroundExecutionAssertion =
+        { beginBackgroundExecutionAssertion(if (it == null) "send" else "video-bundle", it) },
 ) {
     /**
      * Encrypt (or stage) + enqueue [spec] and (best-effort) seed the cache and write the optimistic row: [prepare]
      * then [queue]. Returns a typed [UploadOutcome]; never throws for an expected failure (a missing source
-     * yields [UploadOutcome.SourceMissing], a failed enqueue yields [UploadOutcome.Failed]).
+     * yields [UploadOutcome.SourceMissing], a failed enqueue yields [UploadOutcome.Failed]). A send holds one background
+     * window from prepare to the end of its upload attempt when its row uploads now.
      */
     suspend fun upload(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
+        // Bulk work isn't anyone's send, and an unkicked row has no upload coming: the outbox's own window covers their drain.
+        if (!spec.sendNow || spec.priority >= OUTBOX_BULK_PRIORITY) return prepareAndQueue(spec, scope) { queue(it) }
+        val videos = spec.bundle?.payloads.orEmpty().count { !it.isPreEncrypted && it.transcodes }
+        val window = beginSendWindow(if (videos > 0) SENDING_VIDEO else null)
+        val preparing = object : BackgroundExecutionAssertion {
+            // Each video reports its own 0..1, one after the other; a restarted encode mustn't move the bar back.
+            private var done = 0
+            private var last = 0f
+            private var shown = 0f
+            override fun end() = Unit
+            override fun reportProgress(fraction: Float) {
+                if (fraction < last && done < videos - 1) done++
+                last = fraction
+                shown = maxOf(shown, PREPARE_SHARE * (done + fraction) / videos.coerceAtLeast(1))
+                window.reportProgress(shown)
+            }
+        }
+        var watch: Job? = null
+        var handedOver = false
+        try {
+            return withContext(HeldBackgroundExecution(preparing)) {
+                prepareAndQueue(spec, scope) { prepared ->
+                    watch = outboxSync.watchAttempt(
+                        spec.driveId,
+                        spec.uniqueId,
+                        onProgress = { window.reportProgress(PREPARE_SHARE + (1 - PREPARE_SHARE) * it) },
+                        onEnd = {
+                            BgTrace.log("send-window-end uniqueId=${spec.uniqueId}")
+                            window.end()
+                        },
+                    )
+                    // A row that doesn't upload now (offline, behind an earlier row, or replacing one whose attempt's
+                    // events it can't tell from its own) gets only the plain window of the drain that later sends it.
+                    queue(prepared).also {
+                        // The kick already ran: a cancelled caller must not take the upload's window with it.
+                        handedOver = withContext(NonCancellable) {
+                            it is UploadOutcome.Enqueued && !spec.replace && outboxSync.isCurrentlyOnline() &&
+                                outboxSync.isDueNow(spec.driveId, spec.uniqueId)
+                        }
+                    }
+                }
+            }
+        } finally {
+            if (!handedOver) watch?.cancel() ?: window.end()
+        }
+    }
+
+    private suspend inline fun prepareAndQueue(
+        spec: MediaUploadSpec,
+        scope: CoroutineScope,
+        queueing: (PreparedUpload) -> UploadOutcome,
+    ): UploadOutcome {
         // Fail soft: a swept/evicted/revoked source throws here, BEFORE the enqueue, so no doomed outbox row is ever
         // created — the caller re-picks.
         val prepared = try {
@@ -58,7 +120,7 @@ class UploadService(
         } catch (e: ContentChangedException) {
             return UploadOutcome.Failed(e)
         }
-        return queue(prepared)
+        return queueing(prepared)
     }
 
     /**
@@ -83,6 +145,7 @@ class UploadService(
                 existingFileIsSuccess = spec.existingFileIsSuccess,
                 fileSystemType = spec.requestFileSystemType,
                 sealDescriptorContent = spec.sealDescriptorContent,
+                withCommentedFileKey = spec.withCommentedFileKey,
             )
             return PreparedUpload(spec, request, sent, encryptor)
         } catch (e: Throwable) {
@@ -251,6 +314,8 @@ class UploadService(
                 metadata = spec.metadata.encryptContent(spec.keyHeader),
                 payloads = payloads.ifEmpty { null },
                 thumbnails = thumbnails.ifEmpty { null },
+                fileSystemType = spec.requestFileSystemType,
+                withCommentedFileKey = spec.withCommentedFileKey,
             )
             withContext(NonCancellable) {
                 if (spec.replace) {
@@ -275,7 +340,7 @@ class UploadService(
                 if (writeThrough != null && spec.seedCache) {
                     payloadCacheSeeder.seed(spec.driveId, spec.fileId!!, writeThrough, encrypted = true)
                 }
-                optimisticWriter.writeUpdate(spec.driveId, spec.keyHeader, spec.metadata, optimisticDescriptors)
+                optimisticWriter.writeUpdate(spec.driveId, spec.keyHeader, spec.optimisticMetadata ?: spec.metadata, optimisticDescriptors)
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) {
                     "updateFile: optimistic seed/writeUpdate failed (non-fatal) uniqueId=${spec.uniqueId}"
@@ -293,8 +358,12 @@ class UploadService(
         is EnqueueResult.Enqueued -> error("queued, not refused")
     }
 
-    private companion object {
-        const val TAG = "UploadService"
+    internal companion object {
+        private const val TAG = "UploadService"
+        const val SENDING_VIDEO = "Sending video"
+
+        // Of the window's progress bar: the transcode, then the upload.
+        private const val PREPARE_SHARE = 0.8f
     }
 }
 

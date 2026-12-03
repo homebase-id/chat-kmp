@@ -18,10 +18,9 @@ import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.FeedTimelineService
 import id.homebase.core.feed.services.PostOwnReactionResolver
 import id.homebase.core.feed.services.PostReactionService
-import id.homebase.core.feed.services.ReportingUrlProvider
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.emojiCounts
-import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.feed.services.withOwnReactions
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.widget.ReactionDisplayItem
@@ -73,9 +72,11 @@ class FeedTimelineViewModel(
     // You aren't in your own ContactService contacts, so your own posts need this to show a name not a domain.
     private val _selfName = MutableStateFlow<Pair<OdinId, String>?>(null)
 
+    private val authorNames = FeedAuthorNames(viewModelScope, contactInfo)
+
     val displayNames: StateFlow<Map<OdinId, String>> =
-        combine(contactService.contacts, _selfName) { contacts, self ->
-            val names = contacts.associate { it.odinId to it.name }.toMutableMap()
+        combine(contactService.contacts, _selfName, authorNames.names) { contacts, self, resolved ->
+            val names = FeedAuthorNames.withContactNames(resolved, contacts)
             if (self != null) names[self.first] = self.second
             names.toMap()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
@@ -125,6 +126,7 @@ class FeedTimelineViewModel(
         viewModelScope.launch {
             timelineService.timeline.collect { posts ->
                 rawPosts = posts
+                authorNames.resolveAuthorsOf(posts)
                 _uiState.update {
                     it.copy(
                         posts = overlayOwnReactions(posts),
@@ -231,10 +233,10 @@ class FeedTimelineViewModel(
     // light the like button up.
     fun onToggleReaction(post: FeedPostItem, emoji: String) {
         val raw = rawPosts.firstOrNull { it.id == post.id } ?: post
-        ownReactionResolver.applyLocalToggle(raw, emoji)
+        val reacted = ownReactionResolver.applyLocalToggle(raw, emoji)
         viewModelScope.launch {
             try {
-                reactionService.toggleReaction(raw, emoji)
+                reactionService.toggleReaction(raw, emoji, reacted)
             } catch (t: Throwable) {
                 Logger.e(throwable = t, tag = TAG) {
                     "toggleReaction failed for post=${post.id} emoji=$emoji: ${t.message}"
@@ -245,15 +247,12 @@ class FeedTimelineViewModel(
         }
     }
 
-    // Chips are labelled from the post header, not the roster: on someone else's post the roster read only
-    // sees our own rows, so it is flagged partial.
     fun showReactors(post: FeedPostItem) {
         _uiState.update {
             it.copy(
                 reactorsSheet = emptyList(),
                 isReactorsLoading = true,
                 reactorsCounts = post.reactionPreview.emojiCounts(),
-                reactorsPartial = !post.isAuthoredBy(it.selfOdinId),
             )
         }
         viewModelScope.launch {
@@ -261,7 +260,7 @@ class FeedTimelineViewModel(
                 val reactors = reactionService.listReactors(post, null).map {
                     ReactionDisplayItem(
                         odinId = it.odinId.domainName,
-                        displayName = contactService.resolveByOdinId(it.odinId).name,
+                        displayName = contactService.resolveByOdinId(it.odinId).name.ifBlank { it.odinId.domainName },
                         emoji = it.emoji,
                     )
                 }
@@ -281,13 +280,14 @@ class FeedTimelineViewModel(
         }
     }
 
+    fun resolveReactorName(id: OdinId) = authorNames.resolveReactor(id)
+
     fun dismissReactors() {
         _uiState.update {
             it.copy(
                 reactorsSheet = null,
                 isReactorsLoading = false,
                 reactorsCounts = emptyMap(),
-                reactorsPartial = false,
             )
         }
     }
@@ -310,7 +310,7 @@ class FeedTimelineViewModel(
         viewModelScope.launch {
             val url = reportingUrlProvider.reportUrlFor(author)
             _events.tryEmit(
-                if (url != null) FeedTimelineEvent.OpenUrl(url) else FeedTimelineEvent.ShowSnackbar(MR.string.feed_open_link_failed),
+                if (url != null) FeedTimelineEvent.OpenReport(url) else FeedTimelineEvent.ShowSnackbar(MR.string.feed_open_link_failed),
             )
         }
     }
@@ -320,6 +320,5 @@ sealed interface FeedTimelineEvent {
     data class NavigateToDetail(val postId: Uuid) : FeedTimelineEvent
     data class ShowSnackbar(val messageKey: StringResource) : FeedTimelineEvent
 
-    /** Hand off to the browser — abuse reporting lives on the author's host, not in-app. */
-    data class OpenUrl(val url: String) : FeedTimelineEvent
+    data class OpenReport(val url: String) : FeedTimelineEvent
 }

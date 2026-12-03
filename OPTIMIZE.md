@@ -81,6 +81,19 @@ HASHER_BENCH=1 ./gradlew :homebase-api:wasmJsBrowserTest --tests '*HasherThrough
 - CI's debug builds, 2026-11-10: JVM BLAKE3 81 MB/s, SHA-256 75 MB/s; web BLAKE3 5 MB/s, SHA-256
   16 MB/s.
 
+### Server history page decode (desktop JVM, headless)
+
+```bash
+QUERY_BATCH_BENCH=1 ./gradlew :homebase-api:jvmTest --tests '*QueryBatchDecodeBench*' --rerun
+```
+
+- `QueryBatchDecodeBench` builds a query-batch response of 335 encrypted message headers (the page the
+  iPhone fetched scrolling to the top of a windowed-synced chat) and times the envelope decrypt, the header
+  decode (`mapQueryBatchResponse`) and the DB upsert. It also measures the CPU a single "main" thread spends
+  when `queryBatch` runs on it versus inside `withContext(Dispatchers.Default)`.
+- Results go to the test's stdout (`homebase-api/build/test-results/jvmTest/TEST-*QueryBatchDecodeBench.xml`).
+  Skipped unless `QUERY_BATCH_BENCH=1`.
+
 ### On a device
 
 `homebase.log` already carries:
@@ -167,7 +180,7 @@ framework: the debug one is 6–8× slower at the Kotlin parts (segmenting, the 
 - **`-configuration Dev`, never `Debug`.** The Kotlin Gradle plugin takes the build type from Xcode's
   `CONFIGURATION` first and reads `KOTLIN_FRAMEWORK_BUILD_TYPE` only when that isn't `Debug` or `Release`, so
   `-configuration Debug` links the debug framework whatever `Dev.xcconfig` says. Check the build log for
-  `linkReleaseFrameworkIosArm64`. Until 2026-11-24 this command said `Debug`, so earlier iPhone rows are debug.
+  `linkReleaseFrameworkIosArm64`. Until 2026-12-03 this command said `Debug`, so earlier iPhone rows are debug.
 - **`ENABLE_TESTABILITY=YES`.** Only Debug turns it on, and `iosAppTests` uses `@testable import Homebase`.
 - **CI's release-link settings.** The release link of `homebase-core` runs out of memory without them
   (IOS_RELEASE_LINK_OOM.md). Append them to `gradle.properties` for the run and remove them after. The first link
@@ -192,9 +205,13 @@ TEST_RUNNER_MEDIA_BENCH=1 xcodebuild test -project iosApp/iosApp.xcodeproj -sche
   ENABLE_TESTABILITY=YES -destination 'id=<device UDID>' -only-testing:iosAppTests/MediaBenchmarkTests \
   > /tmp/bench.log 2>&1
 cp /tmp/gradle.properties.bak gradle.properties
-grep -o 'link[A-Za-z]*FrameworkIosArm64' /tmp/bench.log   # must be linkReleaseFrameworkIosArm64
+grep -o 'link[A-Za-z]*FrameworkIosArm64' /tmp/bench.log | sort -u   # must say linkReleaseFrameworkIosArm64
 grep 'measured:' /tmp/bench.log
 ```
+
+`-configuration Debug` links the debug framework: the HDR photo rows of 2026-11-20 came out about 4× too slow that way.
+`ENABLE_TESTABILITY=YES` is needed because the tests `@testable import` the app. The release link needs CI's settings
+in `gradle.properties` for the run, added and restored above (IOS_RELEASE_LINK_OOM.md), or it can run out of memory.
 
 The inputs are MEDIA_BENCHMARKS.md's (its "Inputs" table has the ffmpeg commands), `homebase-api/src/nativeTest/test_videos`, and
 the iPhone's own camera videos, GIFs and photos. Plug in, keep the screen on and let the phone cool between runs: each
@@ -527,6 +544,26 @@ decode comes on top. So decodes in which Lanczos reads more than 24 MP run one a
   for a batch's written rows, chunked under SQLite's variable limit, would keep the UNIQUE safety
   and drop most of the 2 statements per row. Measure with DbPerfBench first.
 - **`cache_size` is unset** (default about 2 MB per connection).
+- **Comments on followed posts are cached, never stored in `OdinDatabase`** (2026-12-01).
+  They live on the author's drive and never reach us through sync, so they are volatile.
+  `PostCommentsService` keeps a small memory layer, `CommentThreadCache` (LRU of 10 threads), in
+  front of `PeerCommentsDiskCache` (Coil's `DiskCache`, like the profile and file caches, 20 MB,
+  directory `homebase-feed-comments-v1`). Opening a thread shows memory, else disk, and refetches
+  in the background, so the screen doesn't blank; a thread under 2 minutes old in memory isn't
+  refetched. Unobserved memory threads go at 30 minutes; an observed one is never evicted.
+  - **What goes to disk:** only public posts' threads; a secured post's comments arrive
+    decrypted and stay in memory. A post older than 30 days (by the older of its created and
+    user dates) is not written, and its old copy is dropped.
+  - **Expiry:** a thread not read or written for 7 days is deleted by the sweep on the first use
+    after launch (an index entry holds each thread's last access; `DiskCache` can't list keys).
+  - **Clearing:** logout (`SessionEnded`, and the logout cache sweep, since the directory is in
+    `CacheAudit.KNOWN_CACHE_DIRS`) and the Storage screen's "Clear caches". A clear bumps a
+    generation, so a fetch in flight at logout can't write the thread back.
+  - **Web:** `systemFileSystem` is in memory there, so the disk layer lasts as long as the page.
+  - **Merging:** comments from our own drives stay in a separate map that sync keeps live, so a
+    refetch can't drop a comment the user just posted. For an own comment both copies exist: our
+    file's text, versionTag (an edit checks it) and threading win, the author's copy routes media
+    and reactions. Ids deleted here are filtered out of refetches and disk reads.
 - **Desktop cold start.** The 2026-10-18 log showed about 12 s on an empty DB (DB→Koin
   3.5 s), but that was a cold JVM. On 2026-10-23, with a warm build and the pooled driver:
   `main()`→DB 0.4 s, →Koin 1.3 s, →Compose entered 1.9 s. Measure on a packaged build before
@@ -586,3 +623,4 @@ decode comes on top. So decodes in which Lanczos reads more than 24 MP run one a
 | 2026-11-25 | Display shrink with Skia's linear with mipmaps | Smooth by eye on a photo shrunk about 4×, at half Lanczos' cost. Square 1-pixel stripes: 71 at 1.25×, 73 at 1.97×, 63 at 2.5×, 127 at 3×, 73 at 4.1×, 0 only from 6× | No |
 | 2026-11-25 | Mipmaps only above 24 MP, to bound memory | The photos it catches are shrunk less than 4×, where mipmaps alias; one large decode at a time bounds the memory and keeps Lanczos | No |
 | 2026-11-26 | OkHttp per-host limit (#2676): Ktor's OkHttp engine builds a default `Dispatcher` with `maxRequestsPerHost = 5`, so on Android, and on desktop since #2671, at most 5 requests per host ran at once while `DriveFileProviderCached.thumbnailSemaphore` allows 30 thumbnail fetches. Both `createPlatformHttpClient` actuals now set `maxRequests` and `maxRequestsPerHost` to `MAX_REQUESTS_PER_HOST` (64) | Compiled only; not measured on a device or in a media-heavy chat | Yes |
+| 2026-12-03 | Chat's server history page (`ChatServerHistory.fetchOlderPage`) runs on `Dispatchers.Default`. The chat screen calls it from `viewModelScope`, and `queryBatch` decrypts and decodes the response on the caller's dispatcher, so it all ran on Main (iPhone 15: a 230 ms frame gap before `loadOlderFromServer fetched=335`) | `QueryBatchDecodeBench` (above), 335 headers, Apple silicon: calling-thread CPU 9.4 → 0.2 ms; envelope decrypt 2.8 ms, header decode 7.0 ms. iPhone not remeasured yet. No change on web, where `Default` is the one JS thread | Yes |

@@ -29,12 +29,12 @@ import dev.onvoid.webrtc.RTCSessionDescription
 import dev.onvoid.webrtc.logging.LogSink
 import dev.onvoid.webrtc.logging.Logging
 import dev.onvoid.webrtc.media.Device
-import dev.onvoid.webrtc.media.DeviceChangeListener
 import dev.onvoid.webrtc.media.MediaDevices
 import dev.onvoid.webrtc.media.MediaStreamTrack
 import dev.onvoid.webrtc.media.audio.AudioDevice
 import dev.onvoid.webrtc.media.audio.AudioDeviceModule
 import dev.onvoid.webrtc.media.audio.AudioDeviceModuleBase
+import dev.onvoid.webrtc.media.audio.HeadlessAudioDeviceModule
 import dev.onvoid.webrtc.media.audio.AudioOptions
 import dev.onvoid.webrtc.media.audio.AudioTrack
 import dev.onvoid.webrtc.media.audio.AudioTrackSink
@@ -49,7 +49,6 @@ import java.nio.ByteBuffer
 import java.util.Timer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.concurrent.thread
 import kotlin.concurrent.timerTask
 import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,7 +77,7 @@ internal object HostAudioDevices : AudioDeviceList {
 /**
  * Desktop engine over webrtc-java. A supplied [audioDevice] (e.g. a headless module) defaults to no [audioDevices],
  * since asking the host for them can block forever without sound hardware; with [renderVideo] false as well, no
- * hot-plug listener is registered. [cameraSource] replaces the camera as the video source.
+ * device changes are followed, nor with a [cameraSource], which replaces the camera as the video source.
  */
 class WebRtcJavaCallEngine(
     iceServers: List<CallIceServer>,
@@ -90,6 +89,8 @@ class WebRtcJavaCallEngine(
     private val renderVideo: Boolean = true,
     private val ownsAudioDevice: Boolean = audioDevice == null,
     private val audioDevices: AudioDeviceList? = if (audioDevice == null) HostAudioDevices else null,
+    hostAudioDevice: () -> AudioDeviceModuleBase = { AudioDeviceModule() },
+    private val deviceChangeFanOut: DeviceChangeFanOut = DeviceChangeFanOut.host,
 ) : CallEngine {
     private val _events = Channel<MediaEvent>(Channel.UNLIMITED)
     override val events: Flow<MediaEvent> = _events.receiveAsFlow()
@@ -110,7 +111,18 @@ class WebRtcJavaCallEngine(
         timed("native logs") { nativeLogs }
     }
 
-    private val adm: AudioDeviceModuleBase = timed("audio device") { audioDevice ?: AudioDeviceModule() }
+    private var headlessFallback = false
+    private val adm: AudioDeviceModuleBase = timed("audio device") {
+        audioDevice ?: try {
+            hostAudioDevice()
+        } catch (e: Exception) {
+            Logger.w(e, "WebRtcJava") { "host AudioDeviceModule failed to initialize; falling back to the headless module, the call has no sound" }
+            headlessFallback = true
+            _events.trySend(MediaEvent.AudioUnavailable)
+            HeadlessAudioDeviceModule()
+        }
+    }
+    private val hostDevices = if (headlessFallback) null else audioDevices
     private val factory = timed("factory") { PeerConnectionFactory(adm) }
     @Volatile private var audioTrack: AudioTrack? = null
     private var videoTrack: VideoTrack? = null
@@ -150,13 +162,9 @@ class WebRtcJavaCallEngine(
     @Volatile private var micMuted = false
 
     private val deviceExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "call-devices").apply { isDaemon = true } }
-    internal val listenerRegistered = AtomicBoolean(false)
-    internal var unregisterDeviceListener: (DeviceChangeListener) -> Unit = MediaDevices::removeDeviceChangeListener
     private val refreshQueued = AtomicBoolean(false)
-    private val deviceListener = object : DeviceChangeListener {
-        override fun deviceConnected(device: Device) = guardNative("deviceConnected", {}) { refreshDevices() }
-        override fun deviceDisconnected(device: Device) = guardNative("deviceDisconnected", {}) { refreshDevices() }
-    }
+    @Volatile private var deviceChanges: AutoCloseable? = null
+    internal val followsDeviceChanges: Boolean get() = deviceChanges != null
 
     private val devices = ManagedCallMediaDevices(
         enumerate = ::enumerateDevices,
@@ -198,11 +206,9 @@ class WebRtcJavaCallEngine(
 
     init {
         timed("devices") { devices.refresh() }
-        // Hot-plug needs the platform device monitor (PulseAudio on Linux, which webrtc-java reports as java.lang.Error); without it the call still runs on the devices enumerated above.
-        if (!closed && (audioDevices != null || renderVideo)) {
-            timed("hot-plug") { runCatching { MediaDevices.addDeviceChangeListener(deviceListener) } }
-                .onSuccess { listenerRegistered.set(true) }
-                .onFailure { Logger.w(it, "WebRtcJava") { "device hot-plug unavailable, the pickers will not follow device changes" } }
+        // Without hot-plug the call still runs on the devices enumerated above.
+        if (!closed && (hostDevices != null || (renderVideo && cameraSource == null))) {
+            deviceChanges = timed("hot-plug") { deviceChangeFanOut.follow(::refreshDevices) }
         }
         Logger.i(tag = "WebRtcJava") { "engine built: ${buildSteps.joinToString()}" }
     }
@@ -234,7 +240,7 @@ class WebRtcJavaCallEngine(
             nativeDevices[kind to device.descriptor] = device
             found += MediaDevice(device.descriptor, device.name, kind, isDefault = device.descriptor == defaultId)
         }
-        audioDevices?.let { audio ->
+        hostDevices?.let { audio ->
             runCatching {
                 add(MediaDeviceKind.Mic, audio.mics(), runCatching { audio.defaultMic()?.descriptor }.getOrNull())
             }
@@ -242,7 +248,7 @@ class WebRtcJavaCallEngine(
                 add(MediaDeviceKind.Speaker, audio.speakers(), runCatching { audio.defaultSpeaker()?.descriptor }.getOrNull())
             }
         }
-        if (renderVideo) runCatching { add(MediaDeviceKind.Camera, cameras(), null) }
+        if (renderVideo && cameraSource == null) runCatching { add(MediaDeviceKind.Camera, cameras(), null) }
         return found
     }
 
@@ -266,10 +272,10 @@ class WebRtcJavaCallEngine(
         val native = nativeDevices[device.kind to device.id] ?: error("${device.name} is no longer present")
         // Before the first pick the call is still on the system default, so that is what a failed switch restores.
         when (device.kind) {
-            MediaDeviceKind.Mic -> switchAudio(native as AudioDevice, activeMic ?: runCatching { audioDevices?.defaultMic() }.getOrNull(), { activeMic = it }) {
+            MediaDeviceKind.Mic -> switchAudio(native as AudioDevice, activeMic ?: runCatching { hostDevices?.defaultMic() }.getOrNull(), { activeMic = it }, resume = { adm.initRecording(); adm.startRecording() }) {
                 adm.stopRecording(); adm.setRecordingDevice(it); adm.initRecording(); adm.startRecording()
             }
-            MediaDeviceKind.Speaker -> switchAudio(native as AudioDevice, activeSpeaker ?: runCatching { audioDevices?.defaultSpeaker() }.getOrNull(), { activeSpeaker = it }) {
+            MediaDeviceKind.Speaker -> switchAudio(native as AudioDevice, activeSpeaker ?: runCatching { hostDevices?.defaultSpeaker() }.getOrNull(), { activeSpeaker = it }, resume = { adm.initPlayout(); adm.startPlayout() }) {
                 adm.stopPlayout(); adm.setPlayoutDevice(it); adm.initPlayout(); adm.startPlayout()
             }
             MediaDeviceKind.Camera -> switchCaptureDevice(native as VideoDevice)
@@ -279,15 +285,17 @@ class WebRtcJavaCallEngine(
     private var activeMic: AudioDevice? = null
     private var activeSpeaker: AudioDevice? = null
 
-    // The native ADM throws java.lang.Error (not Exception) when a device refuses to start, e.g. a Continuity mic.
-    private fun switchAudio(target: AudioDevice, previous: AudioDevice?, remember: (AudioDevice) -> Unit, start: (AudioDevice) -> Unit) {
-        try {
-            start(target)
-            remember(target)
-        } catch (e: Throwable) {
-            if (previous != null) runCatching { start(previous) }
-            throw IllegalStateException("${target.name} could not be started: ${e.message}", e)
-        }
+    // With no known previous device (no system default either), [resume] restarts audio on whatever the module still has selected.
+    internal fun switchAudio(target: AudioDevice, previous: AudioDevice?, remember: (AudioDevice) -> Unit, resume: () -> Unit, start: (AudioDevice) -> Unit) {
+        startNative(target.name, onFailure = {
+            if (previous != null) {
+                runCatching { start(previous) }
+            } else {
+                Logger.w(tag = "WebRtcJava") { "${target.name} failed and there is no default device; keeping the current device active" }
+                runCatching { resume() }
+            }
+        }) { start(target) }
+        remember(target)
     }
 
     private fun switchCaptureDevice(device: VideoDevice, tried: List<String> = listOf(device.descriptor), fallback: Boolean = false) {
@@ -425,7 +433,7 @@ class WebRtcJavaCallEngine(
 
     private fun startCamera() {
         try {
-            val (source, mirrored) = cameraSource?.let { it() to false } ?: openDeviceCamera() ?: return
+            val (source, mirrored) = cameraSource?.let { startNative("camera") { it() } to false } ?: openDeviceCamera() ?: return
             val track = factory.createVideoTrack("video0", source)
             val handle = JvmVideoHandle(mirrored).also { localFrames = it }
             track.addSink(handle.sink)
@@ -437,6 +445,9 @@ class WebRtcJavaCallEngine(
             if (videoSource != null) watchForSilentCamera(cameraTried)
         } catch (e: Exception) {
             Logger.w(e, "WebRtcJava") { "camera unavailable, continuing audio-only" }
+            // A camera that started before a later step failed would keep running, its light on, with no track.
+            videoSource?.let { runCatching { it.stop() }; runCatching { it.dispose() } }
+            videoSource = null
         }
     }
 
@@ -448,10 +459,11 @@ class WebRtcJavaCallEngine(
             return null
         }
         Logger.i(tag = "WebRtcJava") { "camera ${device.name} of ${available.map { it.name }}" }
-        val source = VideoDeviceSource().apply {
-            setVideoCaptureDevice(device)
-            captureCapability(device)?.let { setVideoCaptureCapability(it) }
-            start()
+        val source = VideoDeviceSource()
+        startNative("camera ${device.name}", onFailure = { runCatching { source.dispose() } }) {
+            source.setVideoCaptureDevice(device)
+            captureCapability(device)?.let { source.setVideoCaptureCapability(it) }
+            source.start()
         }
         videoSource = source
         cameraTried = listOf(device.descriptor)
@@ -596,30 +608,11 @@ class WebRtcJavaCallEngine(
 
     override fun setAudioRoute(route: AudioRoute) = Unit
 
-    // A native teardown call can hang with no trace of its own, so log the stuck thread's stack.
-    private inline fun <T> reportIfStalled(call: String, block: () -> T): T {
-        val caller = Thread.currentThread()
-        val watchdog = Timer("call-close-watchdog", true)
-        watchdog.schedule(timerTask {
-            Logger.e(tag = "WebRtcJava") { "$call still running after ${CLOSE_STALL_MS} ms on ${caller.name}:\n" + caller.stackTrace.joinToString("\n") { "\tat $it" } }
-        }, CLOSE_STALL_MS)
-        try {
-            return block()
-        } finally {
-            watchdog.cancel()
-        }
-    }
-
     override suspend fun close() = withContext(ioDispatcher + NonCancellable) { closeBlocking() }
 
     internal fun closeBlocking() {
-        // Before [lock]: the listener's native thread can be inside a refresh that waits for [lock].
-        // The native unregister can spin indefinitely, so it gets a bounded wait instead of holding up the release path.
-        if (listenerRegistered.compareAndSet(true, false)) {
-            thread(isDaemon = true, name = "call-device-teardown") {
-                reportIfStalled("removeDeviceChangeListener") { runCatching { unregisterDeviceListener(deviceListener) } }
-            }.join(LISTENER_TEARDOWN_WAIT_MS)
-        }
+        deviceChanges?.close()
+        deviceChanges = null
         deviceExecutor.shutdownNow()
         micLevelTimer.cancel()
         // Unregistering waits out an open callback, so nothing schedules on the timer once it is cancelled.
@@ -655,7 +648,7 @@ class WebRtcJavaCallEngine(
             localFrames?.close()
             _local.value = null
             runCatching { factory.dispose() }
-            if (ownsAudioDevice) runCatching { adm.dispose() }
+            if (ownsAudioDevice || headlessFallback) runCatching { adm.dispose() }
         }
     }
 
@@ -663,11 +656,9 @@ class WebRtcJavaCallEngine(
         const val STREAM_ID = "homebase-call"
         const val STATS_PERIOD_MS = 5_000L
         const val MIC_LEVEL_PERIOD_MS = 100L
-        const val CLOSE_STALL_MS = 10_000L
-        const val LISTENER_TEARDOWN_WAIT_MS = 1_000L
         const val CAMERA_SILENCE_MS = 3_000L
 
-        // The capturer reports a failed camera start only through the native log, which otherwise goes nowhere.
+        // A camera that starts but sends nothing is reported only through the native log, which otherwise goes nowhere.
         val nativeLogs: Unit by lazy {
             Logging.addLogSink(Logging.Severity.WARNING, LogSink { _, message -> Logger.w(tag = "WebRTC") { message.trimEnd() } })
         }
@@ -747,4 +738,17 @@ private fun CallIceServer.toRtc() = RTCIceServer().also {
     it.urls = urls
     it.username = username
     it.password = credential
+}
+
+/**
+ * [start], with a native failure turned into an exception after [onFailure]: native capture throws java.lang.Error
+ * (not Exception) when a device won't start, e.g. a camera another app holds. The JVM's own errors pass through.
+ */
+internal fun <T> startNative(what: String, onFailure: () -> Unit = {}, start: () -> T): T = try {
+    start()
+} catch (e: VirtualMachineError) {
+    throw e
+} catch (e: Throwable) {
+    onFailure()
+    throw IllegalStateException("$what could not be started: ${e.message ?: e::class.simpleName}", e)
 }

@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
@@ -69,6 +70,7 @@ import id.homebase.core.feed.services.EmbeddedPost
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,11 +85,12 @@ import id.homebase.resources.feed_open_article
 import id.homebase.resources.feed_view_all_comments
 import org.jetbrains.compose.resources.stringResource
 
-private const val DOUBLE_TAP_EMOJI = "❤️"
-
 // Aspect floor (width/height) for a single feed image: a 4:5 frame, the Instagram "portrait max 4:5"
 // convention, so the next post always peeks below; the detail view still shows the image uncropped.
 internal const val FeedMinMediaAspect = MaxFeedMediaAspect
+
+// Which part of a post a card draws: the post dialog's wide layout puts the media and the rest in separate panes.
+enum class PostCardPart { Whole, MediaOnly, WithoutMedia }
 
 // Deliberately NOT a Material Card: each post is a flat full-bleed band on `surface`, with the list painting
 // the gap between posts.
@@ -104,8 +107,10 @@ fun PostCard(
     onShowReactors: () -> Unit,
     modifier: Modifier = Modifier,
     onRepost: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
     onExpandFetchFullText: (suspend () -> String?)? = null,
     embeddedAuthorName: String? = null,
+    displayNames: Map<OdinId, String> = emptyMap(),
     isPublic: Boolean = false,
     isOwnPost: Boolean = false,
     onEditPost: (() -> Unit)? = null,
@@ -116,7 +121,13 @@ fun PostCard(
     selfOdinId: OdinId? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    showCommentPreview: Boolean = true,
+    // Text, links and the action row; media always spans the card.
+    textInset: Dp = 16.dp,
+    part: PostCardPart = PostCardPart.Whole,
 ) {
+    val showsMedia = part != PostCardPart.WithoutMedia
+    val showsRest = part != PostCardPart.MediaOnly
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -124,7 +135,7 @@ fun PostCard(
             .padding(bottom = 4.dp),
     ) {
         val authorOdinId = post.authorOdinId
-        if (authorOdinId != null) {
+        if (authorOdinId != null && showsRest) {
             PostAuthorHeader(
                 authorOdinId = authorOdinId,
                 displayName = displayName,
@@ -133,7 +144,8 @@ fun PostCard(
                 // for followed posts and renders wrong dates. createdMs still drives the timeline sort.
                 timestampMs = post.userDateMs,
                 onAuthorClick = onAuthorClick,
-                modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp),
+                // Leaves the overflow button's own 12dp, so its glyph (when it has one) sits on the text line.
+                modifier = Modifier.padding(start = textInset, end = textInset - 12.dp, top = 8.dp),
                 isPublic = isPublic,
                 isOwnPost = isOwnPost,
                 // Only the author sees the audience: on someone else's post the ACL we hold is just our copy's.
@@ -149,6 +161,7 @@ fun PostCard(
             ArticleCardBody(
                 post = post,
                 onClick = onPostClick,
+                textInset = textInset,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             )
         } else {
@@ -158,40 +171,44 @@ fun PostCard(
             val captionIsLoneUrl = post.caption.trim().let { c ->
                 c.startsWith("http", ignoreCase = true) && c.none { it.isWhitespace() }
             }
-            if (post.caption.isNotBlank() && !(hasLinkCard && captionIsLoneUrl)) {
+            if (showsRest && post.caption.isNotBlank() && !(hasLinkCard && captionIsLoneUrl)) {
                 PostBody(
                     caption = post.caption,
                     onExpandFetchFullText = onExpandFetchFullText,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = textInset, vertical = 8.dp),
                 )
             }
 
-            post.embeddedPost?.let { embedded ->
+            post.embeddedPost?.takeIf { showsRest }?.let { embedded ->
                 QuotedPost(
                     embedded = embedded,
                     authorName = embeddedAuthorName,
                     selfOdinId = selfOdinId,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = textInset, vertical = 4.dp),
                 )
             }
 
             // Mutually exclusive with media: the sender saves one or the other.
-            PostLinkPreview(
-                post = post,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
+            if (showsRest) {
+                PostLinkPreview(
+                    post = post,
+                    modifier = Modifier.padding(horizontal = textInset, vertical = 4.dp),
+                )
+            }
 
-            PostMedia(
-                post = post,
-                onMediaClick = onMediaClick,
-                onDoubleTapLike = { if (DOUBLE_TAP_EMOJI !in post.ownReactions) onToggleReaction(DOUBLE_TAP_EMOJI) },
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            )
+            if (showsMedia) {
+                PostMedia(
+                    post = post,
+                    onMediaClick = onMediaClick,
+                    onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+            }
         }
 
-        PostInteracts(
+        if (showsRest) PostInteracts(
             reactionSummary = post.reactionPreview,
             ownReactions = post.ownReactions,
             commentCount = post.commentCount,
@@ -200,15 +217,20 @@ fun PostCard(
             onOpenComments = onOpenComments,
             onShowReactors = onShowReactors,
             onRepost = onRepost,
+            onShare = onShare,
             permission = permission,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            // The icon buttons' own 8dp puts their glyphs on the text line.
+            modifier = Modifier.padding(horizontal = textInset - 8.dp, vertical = 2.dp),
         )
 
-        PostCommentPreview(
-            summary = post.reactionPreview,
-            onViewAll = onOpenComments,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
-        )
+        if (showsRest && showCommentPreview) {
+            PostCommentPreview(
+                summary = post.reactionPreview,
+                displayNames = displayNames,
+                onViewAll = onOpenComments,
+                modifier = Modifier.padding(start = textInset, end = textInset, bottom = 6.dp),
+            )
+        }
     }
 }
 
@@ -218,6 +240,7 @@ internal const val ArticleHeaderTag = "articleHeader"
 private fun ArticleCardBody(
     post: FeedPostItem,
     onClick: () -> Unit,
+    textInset: Dp,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -250,17 +273,14 @@ private fun ArticleCardBody(
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = textInset),
             )
         }
         post.articleSummary?.let { summary ->
-            Text(
-                text = summary,
+            ArticleSummary(
+                summary = summary,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                modifier = Modifier.padding(start = textInset, end = textInset, top = 4.dp),
             )
         }
     }
@@ -270,6 +290,7 @@ private fun ArticleCardBody(
 @Composable
 private fun PostCommentPreview(
     summary: ReactionSummary?,
+    displayNames: Map<OdinId, String>,
     onViewAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -277,7 +298,9 @@ private fun PostCommentPreview(
     // Drop media-only / unparseable rows rather than show an empty line.
     val shown = summary?.comments.orEmpty()
         .map { comment ->
-            comment.odinId to if (comment.isEncrypted) encryptedLabel else comment.previewBody()
+            val name = comment.odinId.takeIf { OdinId.isValid(it) }
+                ?.let { displayNames[OdinId(it)]?.takeIf { n -> n.isNotBlank() } }
+            (name ?: comment.odinId) to if (comment.isEncrypted) encryptedLabel else comment.previewBody()
         }
         .filter { it.second.isNotBlank() }
         .takeLast(3)
@@ -313,7 +336,7 @@ private fun PostCommentPreview(
     }
 }
 
-// Renders nothing when the embed yields no author, caption or media — a repost of a caption-less photo post
+// Renders nothing when the embed yields no author, text or media — a repost of a caption-less photo post
 // otherwise landed here as an empty bordered box.
 @Composable
 internal fun QuotedPost(
@@ -328,10 +351,11 @@ internal fun QuotedPost(
         embedded.authorOdinId?.takeIf { OdinId.isValid(it) }?.let { OdinId(it) }
     }
     val caption = embedded.caption?.trim().orEmpty()
-    val mediaPayloads = remember(embedded.payloads) {
-        embedded.payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
-    }
-    if (author == null && caption.isEmpty() && mediaPayloads.isEmpty()) return
+    val isArticle = embedded.type == PostType.Article
+    val summary = embedded.abstract?.trim()?.takeIf { isArticle && it.isNotEmpty() }
+    val mediaPayloads = remember(embedded.type, embedded.payloads, embedded.primaryMediaFile) { embedded.quotedMedia() }
+    val hasText = caption.isNotEmpty() || summary != null
+    if (author == null && !hasText && mediaPayloads.isEmpty()) return
 
     val uriHandler = getUriHandler()
     val permalink = embedded.permalink?.takeIf { it.startsWith("http", ignoreCase = true) }
@@ -346,7 +370,8 @@ internal fun QuotedPost(
         Column(
             modifier = if (openSource != null) Modifier.clickable(onClick = openSource) else Modifier,
         ) {
-            if (author != null || caption.isNotEmpty()) {
+            val captionBelowCover = isArticle && author != null && mediaPayloads.isNotEmpty()
+            if (author != null || (hasText && !captionBelowCover)) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     if (author != null) {
                         val name = authorName?.takeIf { it.isNotBlank() } ?: author.domainName
@@ -383,15 +408,18 @@ internal fun QuotedPost(
                             }
                         }
                     }
-                    if (caption.isNotEmpty()) {
-                        Text(
-                            text = caption,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = if (author != null) 6.dp else 0.dp),
-                        )
+                    if (!captionBelowCover) {
+                        if (caption.isNotEmpty()) {
+                            Text(
+                                text = caption,
+                                style = if (isArticle) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                                color = if (isArticle) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = if (author != null) 6.dp else 0.dp),
+                            )
+                        }
+                        summary?.let { QuotedArticleSummary(it) }
                     }
                 }
             }
@@ -401,10 +429,49 @@ internal fun QuotedPost(
                 author = author,
                 selfOdinId = selfOdinId,
                 onClick = openSource,
+                asArticleCover = isArticle,
             )
+            if (captionBelowCover && hasText) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    if (caption.isNotEmpty()) {
+                        Text(
+                            text = caption,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    summary?.let { QuotedArticleSummary(it) }
+                }
+            }
         }
     }
 }
+
+// An article's payloads are every image inside it; the card shows only the cover, or none.
+internal fun EmbeddedPost.quotedMedia(): List<PayloadDescriptor> {
+    if (type != PostType.Article) return payloads.orEmpty().filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) && !it.isFeedFile() }
+    // Web looks the cover up by key alone; Journal's cover key needn't carry the media prefix.
+    val coverKey = primaryMediaFile?.fileKey ?: return emptyList()
+    return listOfNotNull(payloads?.firstOrNull { it.key == coverKey && it.isImage() })
+}
+
+@Composable
+private fun ArticleSummary(summary: String, style: TextStyle, modifier: Modifier = Modifier) {
+    Text(
+        text = summary,
+        style = style,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun QuotedArticleSummary(summary: String) =
+    ArticleSummary(summary, MaterialTheme.typography.bodyMedium, Modifier.padding(top = 4.dp))
 
 // The quoted post's bytes live on the SOURCE author's drive — a third identity — so this reads over peer by
 // the embed's globalTransitId. Older/trimmed embeds carry no payload list at all.
@@ -415,6 +482,7 @@ private fun QuotedPostMedia(
     author: OdinId?,
     selfOdinId: OdinId? = null,
     onClick: (() -> Unit)?,
+    asArticleCover: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (payloads.isEmpty() || author == null) return
@@ -435,6 +503,25 @@ private fun QuotedPostMedia(
         }
     }
 
+    val peer = if (author == selfOdinId) null else PeerFileRef(author, globalTransitId)
+    if (asArticleCover) {
+        MomentMediaItem(
+            payload = payloads.first(),
+            fileId = fileId,
+            driveId = driveId,
+            previewThumbnail = thumb,
+            keyHeader = KeyHeader.empty(),
+            isEncrypted = false,
+            modifier = modifier.fillMaxWidth().aspectRatio(2f).clearAndSetSemantics { testTag = ArticleHeaderTag },
+            shape = RectangleShape,
+            sharedTransitionScope = null,
+            animatedVisibilityScope = null,
+            messageId = fileId,
+            peer = peer,
+        )
+        return
+    }
+
     MomentMediaGallery(
         payloads = payloads,
         fileId = fileId,
@@ -450,7 +537,7 @@ private fun QuotedPostMedia(
         messageId = fileId,
         downloadingFiles = emptySet(),
         minAspect = FeedMinMediaAspect,
-        peer = if (author == selfOdinId) null else PeerFileRef(author, globalTransitId),
+        peer = peer,
     )
 }
 
@@ -500,34 +587,46 @@ private fun PostMedia(
         post.payloads.filter { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
     if (mediaPayloads.isEmpty()) return
     val source = post.mediaSource()
+    val visual = mediaPayloads.filterNot { it.isFeedFile() }
+    val files = mediaPayloads.filter { it.isFeedFile() }
 
     var burstTick by remember { mutableIntStateOf(0) }
 
-    Box(modifier = modifier) {
-        MomentMediaGallery(
-            payloads = mediaPayloads,
-            fileId = post.fileId,
-            driveId = source.driveId,
-            previewThumbnail = post.previewThumbnail,
-            keyHeader = post.keyHeader,
-            isEncrypted = post.isEncrypted,
-            modifier = Modifier.fillMaxWidth(),
-            onMediaClick = { payload ->
-                val index = mediaPayloads.indexOf(payload).coerceAtLeast(0)
-                onMediaClick(index)
-            },
-            onDoubleTap = {
-                burstTick++
-                onDoubleTapLike()
-            },
-            sharedTransitionScope = sharedTransitionScope,
-            animatedVisibilityScope = animatedVisibilityScope,
-            messageId = post.id,
-            downloadingFiles = emptySet(),
-            minAspect = FeedMinMediaAspect,
-            peer = source.peer,
-        )
-        DoubleTapHeartBurst(tick = burstTick)
+    Column(modifier = modifier) {
+        if (visual.isNotEmpty()) {
+            Box {
+                MomentMediaGallery(
+                    payloads = visual,
+                    fileId = post.fileId,
+                    driveId = source.driveId,
+                    previewThumbnail = post.previewThumbnail,
+                    keyHeader = post.keyHeader,
+                    isEncrypted = post.isEncrypted,
+                    modifier = Modifier.fillMaxWidth(),
+                    onMediaClick = { payload ->
+                        onMediaClick(mediaPayloads.indexOf(payload).coerceAtLeast(0))
+                    },
+                    onDoubleTap = {
+                        burstTick++
+                        onDoubleTapLike()
+                    },
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    messageId = post.id,
+                    downloadingFiles = emptySet(),
+                    minAspect = FeedMinMediaAspect,
+                    peer = source.peer,
+                )
+                DoubleTapHeartBurst(tick = burstTick)
+            }
+        }
+        if (files.isNotEmpty()) {
+            FeedFileRows(
+                post = post,
+                files = files,
+                onFileClick = { payload -> onMediaClick(mediaPayloads.indexOf(payload).coerceAtLeast(0)) },
+            )
+        }
     }
 }
 

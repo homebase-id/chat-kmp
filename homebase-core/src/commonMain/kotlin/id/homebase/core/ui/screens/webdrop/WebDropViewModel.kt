@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -30,7 +31,7 @@ class WebDropViewModel(
     private val webDropStream: WebDropStream,
     private val webDropPermissionViewModel: ExtendPermissionViewModel,
     private val optionalDriveActivation: OptionalDriveActivation,
-    webDropShareFlowState: WebDropShareFlowState,
+    private val webDropShareFlowState: WebDropShareFlowState,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(WebDropUiState())
@@ -43,14 +44,16 @@ class WebDropViewModel(
     val extendPermissionViewModel: ExtendPermissionViewModel
         get() = webDropPermissionViewModel
 
+    // Collected only while the screen is started: a WebDrop entry kept alive below the top would take the files first.
+    suspend fun receiveSharedFiles() {
+        webDropShareFlowState.pending.filterNotNull().collect {
+            val shared = webDropShareFlowState.consume() ?: return@collect
+            _uiState.update { it.copy(composeOpen = true, pickedFiles = shared, createdUrl = null, error = null) }
+        }
+    }
+
     init {
         addCloseable(webDropPermissionViewModel)
-        // Files shared in from the OS share sheet: the share flow seeded these before
-        // deep-linking here, so land straight in the composer with them picked.
-        webDropShareFlowState.consume()?.let { shared ->
-            _uiState.update { it.copy(composeOpen = true, pickedFiles = shared) }
-        }
-
         viewModelScope.launch {
             optionalDriveActivation.isActivatedFlow(webDropLabeledDrive).collect { activated ->
                 _uiState.update { it.copy(driveActivated = activated) }

@@ -19,6 +19,8 @@ import id.homebase.api.video.GifShrinker
 import id.homebase.api.video.HLS_MIN_BYTES
 import id.homebase.api.video.IosVideoCompressor
 import id.homebase.api.video.VideoQuality
+import id.homebase.api.video.readMoovOrNull
+import id.homebase.api.video.sourceBitrateBps
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.alloc
@@ -111,6 +113,10 @@ object MediaBenchmarks {
         for (setting in MediaQuality.entries) {
             pipeline("$name $setting") { createMediaImages(path, fileOps, "bench", setting, hdr = true) }
         }
+        // A JPEG's gain map is read through its MPF index, not ImageIO's auxiliary image.
+        if (path.substringAfterLast('.').lowercase() !in setOf("heic", "heif")) return
+        val bytes = fileOps.readFileBytes(path)
+        repeat(runs) { gainmapStages(bytes)?.let { record("$name gain map at HD: $it; ${thermal()}") } ?: return }
     }
 
     // The absolute peak, not growth: once earlier steps leave the allocator's pages behind, growth reads low.
@@ -136,7 +142,7 @@ object MediaBenchmarks {
             val key = KeyHeader(Random.nextBytes(16), SecureByteArray(Random.nextBytes(16)))
             val (timed, _, peak) = footprintDuring {
                 val started = TimeSource.Monotonic.markNow()
-                IosVideoCompressor.compress(path, quality = quality) to started.elapsedNow().inWholeMilliseconds
+                IosVideoCompressor.compress(path, quality = quality, sourceVideoBitrateBps = readMoovOrNull(fileOps, path)?.let { sourceBitrateBps(it, fileOps.getFileSize(path)) }) to started.elapsedNow().inWholeMilliseconds
             }
             val (compressed, compressMs) = timed
             try {

@@ -11,6 +11,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.video.hls.HlsSegments
 import io.ktor.client.HttpClient
 import id.homebase.api.client.reportDownloadProgress
 import io.ktor.client.request.bearerAuth
@@ -18,41 +19,72 @@ import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
-import io.ktor.client.request.header
 import io.ktor.http.Headers
-import io.ktor.http.HttpHeaders
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.uuid.Uuid
 import kotlin.time.Duration.Companion.minutes
+import id.homebase.api.client.NetworkException
+import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.client.withIdleTimeout
+import kotlin.coroutines.cancellation.CancellationException
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import io.ktor.utils.io.ByteReadChannel
+import kotlin.time.Duration.Companion.seconds
+import io.ktor.client.statement.HttpResponse
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
 import io.ktor.utils.io.availableForRead
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
 
 // The web engine has no socket timeout, and a download has no request timeout: only these end a stalled download.
 private val DOWNLOAD_STALL = 5.minutes
+private const val MAX_ERROR_BODY = 16_384L
+private val ERROR_BODY_WAIT = 30.seconds
 
 // Timed on Dispatchers.Default so it counts real time, not the caller's (a test's virtual time skips ahead).
 private fun ByteReadChannel.asFlow(chunkSize: Int = 64 * 1024, stallMillis: Long = DOWNLOAD_STALL.inWholeMilliseconds): Flow<ByteArray> = flow {
     val buffer = ByteArray(chunkSize)
 
     while (!isClosedForRead) {
-        if (availableForRead == 0 && withContext(Dispatchers.Default) { withTimeoutOrNull(stallMillis) { awaitContent() } } == null) {
-            throw IOException("no data for $stallMillis ms")
+        // Only the reads are the network's: what the collector throws from emit is its own, a local write's included.
+        val read = try {
+            if (availableForRead == 0 && withContext(Dispatchers.Default) { withTimeoutOrNull(stallMillis) { awaitContent() } } == null) {
+                throw IOException("no data for $stallMillis ms")
+            }
+            readAvailable(buffer)
+        } catch (e: IOException) {
+            throw NetworkException(e)
+        } catch (e: CancellationException) {
+            throw e.unlessTheEngines()
         }
-        val read = readAvailable(buffer)
         if (read > 0) emit(buffer.copyOf(read))
     }
+    // A body cut off by an error also ends closed for read, and would pass for the whole file.
+    closedCause?.let { throw it.unlessTheEngines() }
+}
+
+// The refusal's ProblemDetails, for its reason and Details; without it the status still says what happened.
+private suspend fun HttpResponse.errorBody(): ByteArray = try {
+    withContext(Dispatchers.Default) { withTimeoutOrNull(ERROR_BODY_WAIT) { bodyAsChannel().readRemaining(MAX_ERROR_BODY).readByteArray() } }
+} catch (e: IOException) {
+    null
+} ?: ByteArray(0)
+
+// Only the caller's own cancellation ends as one; the engine cancelling the body lost the connection.
+private suspend fun Throwable.unlessTheEngines(): Throwable {
+    currentCoroutineContext().ensureActive()
+    return NetworkException(this)
 }
 
 @OptIn(ExperimentalEncodingApi::class)
@@ -69,30 +101,14 @@ public class DriveFileHttpProvider(
     }
 
     // ==================== GET METHODS ====================
-    /** Hands the decrypted payload to [consume] as it arrives; false when it 404s. */
-    internal suspend fun streamPayloadDecrypted(
-        driveId: Uuid,
-        fileId: Uuid,
-        key: String,
-        keyHeader: KeyHeader,
-        onProgress: ((Float) -> Unit)? = null,
-        lastModified: Long? = null,
-        consume: suspend (Flow<ByteArray>) -> Unit,
-    ): Boolean {
-
-        ValidationUtil.requireValidUuid(driveId, "driveId")
-        ValidationUtil.requireValidUuid(fileId, "fileId")
-        require(key.isNotBlank()) { "Key must be defined" }
-        return streamDecrypted(payloadPath(driveId, fileId, key, lastModified), keyHeader, onProgress, consume)
-    }
-
     /** The whole body at [path] to [consume], decrypted unless the server flags it plaintext; false on 404. */
     internal suspend fun streamDecrypted(
         path: String,
         keyHeader: KeyHeader,
         onProgress: ((Float) -> Unit)?,
+        segments: HlsSegments?,
         consume: suspend (Flow<ByteArray>) -> Unit,
-    ): Boolean = streamBody(path, onProgress) { body -> consume(body.decrypted(keyHeader)) }
+    ): Boolean = streamBody(path, onProgress) { body -> consume(body.bytes.decryptedPayload(body.encrypted, keyHeader, segments)) }
 
     /** The payload as the server sends it, still encrypted, to [consume]; false when it 404s. */
     internal suspend fun streamPayloadBody(
@@ -122,50 +138,59 @@ public class DriveFileHttpProvider(
         val url = apiUrl(creds.domain, path)
 
         // Streamed, not buffered: get() would read the whole body into memory, and a large file outlasts any request timeout.
-        val noResponse = { IOException("no response for $DOWNLOAD_STALL") }
+        val noResponse = { NetworkException(IOException("no response for $DOWNLOAD_STALL")) }
+        var answered = false
         return withIdleTimeout(DOWNLOAD_STALL, noResponse) { progress ->
             progress(false)
-            httpClient.prepareGet(url) {
-                bearerAuth(creds.accessToken)
-                timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
-            }.execute { response ->
-                progress(true)
-                if (response.status.value == 404) {
-                    Logger.w(tag = TAG) { "streamDecrypted 404 url=$url" }
-                    return@execute false
-                }
-
-                if (response.status.value !in 200..299) {
-                    throwForFailure(
-                        ByteApiResponse(
-                            status = response.status.value,
-                            headers = response.headers,
-                            bytes = ByteArray(0),
-                            contentType = "application/octet-stream"
-                        )
-                    )
-                }
-
-                val totalBytes = response.contentLength()
-                var readSoFar = 0L
-                val body =
-                    response.bodyAsChannel().asFlow().let { upstream ->
-                        if (onProgress == null || totalBytes == null || totalBytes <= 0L) upstream
-                        else flow {
-                            upstream.collect { chunk ->
-                                readSoFar += chunk.size
-                                onProgress((readSoFar.toFloat() / totalBytes.toFloat()).coerceAtMost(1f))
-                                emit(chunk)
-                            }
-                        }
+            try {
+                httpClient.prepareGet(url) {
+                    bearerAuth(creds.accessToken)
+                    timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
+                }.execute { response ->
+                    answered = true
+                    progress(true)
+                    if (response.status.value == 404) {
+                        Logger.w(tag = TAG) { "streamDecrypted 404 url=$url" }
+                        return@execute false
                     }
 
-                // A public post's payload is plaintext with an empty keyHeader, and the server says so.
-                val plaintext = response.headers["payloadencrypted"]?.equals("false", ignoreCase = true) == true
-                consume(StreamedBody(payloadContentType(response.headers), totalBytes, !plaintext, body))
-                onProgress?.invoke(1f)
+                    if (response.status.value !in 200..299) {
+                        throwForFailure(
+                            ByteApiResponse(
+                                status = response.status.value,
+                                headers = response.headers,
+                                bytes = response.errorBody(),
+                                contentType = "application/octet-stream"
+                            )
+                        )
+                    }
 
-                true
+                    val totalBytes = response.contentLength()
+                    var readSoFar = 0L
+                    val body =
+                        response.bodyAsChannel().asFlow().let { upstream ->
+                            if (onProgress == null || totalBytes == null || totalBytes <= 0L) upstream
+                            else flow {
+                                upstream.collect { chunk ->
+                                    readSoFar += chunk.size
+                                    onProgress((readSoFar.toFloat() / totalBytes.toFloat()).coerceAtMost(1f))
+                                    emit(chunk)
+                                }
+                            }
+                        }
+
+                    // A public post's payload is plaintext with an empty keyHeader, and the server says so.
+                    val plaintext = response.headers["payloadencrypted"]?.equals("false", ignoreCase = true) == true
+                    consume(StreamedBody(payloadContentType(response.headers), totalBytes, !plaintext, body))
+                    onProgress?.invoke(1f)
+
+                    true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Before an answer, a failure is the connection's, as request() maps it; after, the body's reads are.
+                throw if (!answered && e.isTransientNetworkFailure()) NetworkException(e) else e
             }
         }
     }
@@ -199,15 +224,10 @@ public class DriveFileHttpProvider(
                 }
             }
 
-        val rangeResult =
-            DriveFileHelpers.getRangeHeader(
-                options.chunkStart,
-                options.chunkLength
-            )
-
         val path =
             if (options.chunkStart != null)
-                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength ?: ""}"
+                // The range as stored, which is how a player reads a video segment.
+                "/drives/$driveId/files/$fileId/payload/$key/${options.chunkStart}/${options.chunkLength}"
             else
                 "/drives/$driveId/files/$fileId/payload/$key"
 
@@ -221,10 +241,6 @@ public class DriveFileHttpProvider(
 
                 queryParams.forEach { (k, v) ->
                     url { parameters.append(k, v) }
-                }
-
-                rangeResult.rangeHeader?.let {
-                    header(HttpHeaders.Range, it)
                 }
 
                 reportDownloadProgress(onDownloadProgress)
@@ -413,11 +429,12 @@ public class DriveFileHttpProvider(
         perFileBatch(driveId, "update-archival-status-batch", files.size, OdinSystemSerializer.serialize(FileVersionTagBatch(files, status)))
 
     /**
-     * Adds [add] and removes [remove] in each of [fileIds]' local tags, on top of whatever tags each holds: no version
-     * is checked, and a file already as asked counts as done.
+     * Adds [add] and removes [remove] in each of [fileIds]' local tags, on top of whatever tags each holds, and a file
+     * already as asked counts as done. With [localVersionTag] each file changes only at that local version ([Uuid.NIL]:
+     * its local data was never written), else its answer is versionTagMismatch.
      */
-    suspend fun updateLocalTags(driveId: Uuid, fileIds: List<Uuid>, add: List<Uuid>, remove: List<Uuid>): PerFileBatchResult =
-        perFileBatch(driveId, "update-local-tags-batch", fileIds.size, OdinSystemSerializer.serialize(LocalTagsBatch(add, remove, fileIds.map(::LocalTagsFile))))
+    suspend fun updateLocalTags(driveId: Uuid, fileIds: List<Uuid>, add: List<Uuid>, remove: List<Uuid>, localVersionTag: Uuid? = null): PerFileBatchResult =
+        perFileBatch(driveId, "update-local-tags-batch", fileIds.size, OdinSystemSerializer.serialize(LocalTagsBatch(add, remove, fileIds.map { LocalTagsFile(it, localVersionTag) })))
 
     /** One answer per file, in order; one file's answer never stops the others. At most [FILE_BATCH] per call. */
     private suspend fun perFileBatch(driveId: Uuid, endpoint: String, files: Int, jsonBody: String): PerFileBatchResult {
@@ -499,126 +516,24 @@ public class DriveFileHttpProvider(
     /**
      * Decrypts bytes using the shared secret (full payload/thumbnail decryption).
      */
-    public suspend fun decryptBytes(
-        keyHeader: KeyHeader,
-        headers: Headers,
-        bytes: ByteArray
-    ): ByteArray {
-
-        val payloadEncrypted =
-            headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
-
-//        val encryptedHeader64 =
-//            headers["sharedsecretencryptedheader64"]
-
-        return when {
-            payloadEncrypted -> {
-                decryptUsingKeyHeader(bytes, keyHeader)
-            }
-
-            else -> bytes
-        }
-    }
-
-
-    /** Decrypts chunked bytes with offset handling. */
-    suspend fun decryptChunkedBytes(
-        headers: Headers,
-        responseBytes: ByteArray,
-        keyHeader: KeyHeader,
-        startOffset: Int,
-        chunkStart: Int
-    ): ByteArray {
-
-        val payloadEncrypted =
-            headers["payloadencrypted"]?.equals("true", ignoreCase = true) == true
-
-        if (payloadEncrypted) {
-
-            val key = keyHeader.aesKey
-
-            val (iv, cipher) = run {
-                val padding = ByteArray(16) { 16 }
-
-                val encryptedPadding =
-                    AesCbc.encrypt(
-                        padding,
-                        key,
-                        iv = responseBytes.copyOfRange(
-                            responseBytes.size - 16,
-                            responseBytes.size
-                        )
-                    ).copyOfRange(0, 16)
-
-                if (chunkStart == 0) {
-                    // First block
-                    Pair(
-                        keyHeader.iv,
-                        mergeByteArrays(
-                            listOf(responseBytes, encryptedPadding)
-                        )
-                    )
-                } else {
-                    // Middle blocks
-                    Pair(
-                        responseBytes.copyOfRange(0, 16),
-                        mergeByteArrays(
-                            listOf(
-                                responseBytes.copyOfRange(16, responseBytes.size),
-                                encryptedPadding
-                            )
-                        )
-                    )
-                }
-            }
-
-            val decryptedBytes = AesCbc.decrypt(cipher, key, iv)
-
-            // Match TS behavior:
-            // decryptedBytes.slice(startOffset ? startOffset - 16 : 0)
-            val sliceStart =
-                if (startOffset > 0) maxOf(startOffset - 16, 0) else 0
-
-            return decryptedBytes.copyOfRange(sliceStart, decryptedBytes.size)
-
-        } else {
-            // Not encrypted → return raw bytes with offset
-            return responseBytes.copyOfRange(startOffset, responseBytes.size)
-        }
-    }
-
-
-    fun mergeByteArrays(chunks: List<ByteArray>): ByteArray {
-        var size = 0
-        for (chunk in chunks) {
-            size += chunk.size
-        }
-
-        val merged = ByteArray(size)
-        var offset = 0
-
-        for (chunk in chunks) {
-            chunk.copyInto(
-                destination = merged,
-                destinationOffset = offset
-            )
-            offset += chunk.size
-        }
-
-        return merged
-    }
-
-    private suspend fun decryptUsingKeyHeader(
-        encryptedBytes: ByteArray,
-        keyHeader: KeyHeader
-    ): ByteArray {
-        return keyHeader.decrypt(encryptedBytes)
-    }
+    public suspend fun decryptBytes(keyHeader: KeyHeader, headers: Headers, bytes: ByteArray): ByteArray =
+        keyHeader.decryptPayload(headers, bytes)
 
 }
 
+/** A payload response's [bytes] decrypted under this key header, or as they are when [headers] say they're plain. */
+internal suspend fun KeyHeader.decryptPayload(headers: Headers, bytes: ByteArray): ByteArray =
+    if (headers.payloadEncrypted) decrypt(bytes) else bytes
+
+/** Whether a payload response's body is encrypted; a cache entry keeps this one header. */
+internal val Headers.payloadEncrypted: Boolean get() = this["payloadencrypted"]?.equals("true", ignoreCase = true) == true
+
 /** A payload body as it streams in: [bytes] are encrypted when [encrypted]. */
-internal data class StreamedBody(val contentType: String, val contentLength: Long?, val encrypted: Boolean, val bytes: Flow<ByteArray>) {
-    fun decrypted(keyHeader: KeyHeader): Flow<ByteArray> =
-        if (encrypted) AesCbc.streamDecryptWithCbc(bytes, keyHeader.aesKey, keyHeader.iv) else bytes
+internal data class StreamedBody(val contentType: String, val contentLength: Long?, val encrypted: Boolean, val bytes: Flow<ByteArray>)
+
+/** A payload's stored bytes, decrypted unless plaintext. */
+internal fun Flow<ByteArray>.decryptedPayload(encrypted: Boolean, keyHeader: KeyHeader, segments: HlsSegments?): Flow<ByteArray> = when {
+    !encrypted -> this
+    segments != null -> segments.decrypt(this, keyHeader.aesKey)
+    else -> AesCbc.streamDecryptWithCbc(this, keyHeader.aesKey, keyHeader.iv)
 }

@@ -21,6 +21,8 @@ import kotlin.concurrent.Volatile
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -582,7 +584,9 @@ class CallController(
                 if (p.sent >= p.all.size) return
                 val c = p.all[p.sent]
                 val signal = if (batch) CallSignal.Ice.of(callId, p.all, p.carried) else CallSignal.Ice(callId, c.candidate, c.sdpMid, c.sdpMLineIndex)
-                if (sendBestEffort(peer, signal)) {
+                // NonCancellable: the POST must complete so the relay acknowledges
+                // it before the hangup goes out on a separate connection.
+                if (withContext(NonCancellable) { sendBestEffort(peer, signal) }) {
                     val done = if (batch) p.all.size else p.sent + 1
                     // A repost asked for while this one was in flight keeps its reset.
                     progress.update { if (it.reposts == p.reposts) it.copy(sent = done) else it }
@@ -594,6 +598,7 @@ class CallController(
                     delay(retryMs)
                     retryMs = (retryMs * 2).coerceAtMost(ICE_RETRY_MAX_MS)
                 }
+                if (!currentCoroutineContext().isActive) return
             }
         }
 

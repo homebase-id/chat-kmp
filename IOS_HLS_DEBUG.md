@@ -29,6 +29,10 @@ doc first, then walk the log against the **Triage Order** at the bottom.
 
 ### Playback (iOS)
 
+> **Out of date.** iOS no longer decrypts or zero-pads anything: `LocalVideoServer` keeps `#EXT-X-KEY` (the key as a
+> `data:` URI), serves each segment's stored bytes from `PayloadReader.encryptedChunk` untouched, and AVPlayer
+> decrypts them with stock HLS-AES-128. The resource loader below, its zero-padding and its log lines are gone.
+
 `homebase-chat/src/nativeMain/.../video/VideoPlayerSurface.native.kt`:
 - `resolveVideoContent(...)` decides HLS vs MP4. Branches:
   - HLS path: serves a stripped playlist (with `#EXT-X-KEY` lines removed) +
@@ -340,8 +344,8 @@ Keep these in mind if the log still doesn't pin the cause:
 
 1. **`AVAudioSession` misconfiguration.** Could prevent video playback in some
    background-audio scenarios. App-wide state, not logged here.
-2. **Codec actually being HEVC.** `VideoPayloadProcessor.kt:detectVideoCodec`
-   hardcodes `"h264"`. If the upload was HEVC-in-TS, AVPlayer's TS demuxer may
+2. **Codec actually being HEVC.** `VideoPayloadProcessor` writes `"h264"` as the
+   codec, as every compressor's contract says. If the upload was HEVC-in-TS, AVPlayer's TS demuxer may
    reject it, producing the exact silent-black-screen mode. The asset-track
    `description` log will show `mediaType=vide` either way; only `ffprobe` on
    the sidecar `index.ts` (or the on-disk encrypted file post-decrypt) confirms

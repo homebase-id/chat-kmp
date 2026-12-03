@@ -3,7 +3,6 @@ package id.homebase.photobase.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.sync.DriveState
@@ -24,6 +23,7 @@ import id.homebase.photobase.gallery.syncedSoFar
 import id.homebase.photobase.gallery.toGalleryItem
 import kotlin.math.abs
 import kotlin.time.Instant
+import id.homebase.photobase.info.PhotoInfoSource
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
@@ -50,6 +50,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import id.homebase.photobase.social.PhotoActionService
+import id.homebase.photobase.social.PhotoComment
+import id.homebase.photobase.social.PhotoCommentsService
+import id.homebase.photobase.social.PhotoReactions
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -68,6 +72,7 @@ data class PhotoGalleryUiState(
     val selected: Set<Uuid> = emptySet(),
     /** A move or delete is on its way to the server. */
     val busy: Boolean = false,
+    val deletingComments: Set<Uuid> = emptySet(),
 ) {
     val isSyncing: Boolean get() = syncedSoFar != null
     val selecting: Boolean get() = selected.isNotEmpty()
@@ -87,6 +92,8 @@ sealed interface PhotoGalleryEvent {
     data class MoveFailed(val action: MoveAction) : PhotoGalleryEvent
     data object AlbumDeleted : PhotoGalleryEvent
     data object AlbumWriteFailed : PhotoGalleryEvent
+    data object CommentFailed : PhotoGalleryEvent
+    data object CommentDeleteFailed : PhotoGalleryEvent
 }
 
 sealed interface PhotoGalleryUiAction {
@@ -100,6 +107,8 @@ sealed interface PhotoGalleryUiAction {
     /** Tapped in the grid, or swiped to in the viewer. */
     data class Open(val item: PhotoGalleryItem) : PhotoGalleryUiAction
     data object CloseViewer : PhotoGalleryUiAction
+
+
     /** A long press, or a tap while selecting. */
     data class ToggleSelected(val fileId: Uuid) : PhotoGalleryUiAction
     /** All of a day's photos, or none if all are picked. */
@@ -116,12 +125,17 @@ sealed interface PhotoGalleryUiAction {
     data class SetFavorite(val favorite: Boolean, val fileId: Uuid? = null) : PhotoGalleryUiAction
     /** Puts [tag], a heart or an album, back on [fileIds], or takes it off them again. */
     data class UndoTag(val tag: Uuid, val fileIds: Set<Uuid>, val on: Boolean) : PhotoGalleryUiAction
-    data class AddSelectedToAlbum(val albumId: Uuid) : PhotoGalleryUiAction
-    data class AddSelectedToNewAlbum(val name: String) : PhotoGalleryUiAction
+    data class AddSelectedToAlbum(val albumId: Uuid, val fileId: Uuid? = null) : PhotoGalleryUiAction
+    data class AddSelectedToNewAlbum(val name: String, val fileId: Uuid? = null) : PhotoGalleryUiAction
     /** From this gallery's album. */
     data object RemoveSelectedFromAlbum : PhotoGalleryUiAction
     data class RenameAlbum(val name: String) : PhotoGalleryUiAction
     data object DeleteAlbum : PhotoGalleryUiAction
+    data class ToggleReaction(val photoId: Uuid, val emoji: String) : PhotoGalleryUiAction
+    data class ToggleCommentReaction(val comment: PhotoComment, val emoji: String) : PhotoGalleryUiAction
+    data class PostComment(val photoId: Uuid, val body: String) : PhotoGalleryUiAction
+    data class EditComment(val commentId: Uuid, val versionTag: Uuid, val body: String) : PhotoGalleryUiAction
+    data class DeleteComment(val commentId: Uuid) : PhotoGalleryUiAction
 }
 
 /**
@@ -143,8 +157,11 @@ class PhotoGalleryViewModel(
     // The app's: leaving the Bin mustn't stop an Empty halfway. Null runs it on the view model's own.
     private val moveScope: CoroutineScope? = null,
     private val albumSource: PhotoAlbumSource? = null,
+    val photoInfo: PhotoInfoSource? = null,
+    private val comments: PhotoCommentsService? = null,
+    private val actions: PhotoActionService? = null,
 ) : ViewModel() {
-    private val shelf = (gallery as? PhotoGallery.OnShelf)?.shelf
+    private val shelf = gallery.shelf
     private val album = gallery as? PhotoGallery.Album
 
     /** Every album, to add photos to one; null until read. */
@@ -154,6 +171,14 @@ class PhotoGalleryViewModel(
     val albumName: StateFlow<String?> = album?.let { shown ->
         albums.map { list -> list?.firstOrNull { it.id == shown.id }?.name }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     } ?: MutableStateFlow(null)
+    val canComment: Boolean get() = comments != null && actions != null
+
+    fun commentsOf(photoId: Uuid): Flow<List<PhotoComment>> = comments?.commentsOf(photoId)?.flowOn(Dispatchers.Default) ?: emptyFlow()
+
+    fun reactionsOf(photoId: Uuid): Flow<PhotoReactions> = actions?.reactionsOf(photoId)?.flowOn(Dispatchers.Default) ?: emptyFlow()
+
+    fun reactionsOf(comment: PhotoComment): Flow<PhotoReactions> = actions?.reactionsOf(comment)?.flowOn(Dispatchers.Default) ?: emptyFlow()
+
     private var counted: LibraryDays? = null
     private val stale = mutableSetOf<Int>()
     // The days being read right now: a change to one of them mustn't be lost when the read lands.
@@ -266,18 +291,58 @@ class PhotoGalleryViewModel(
                 setTag(PhotobaseProtocol.FavoriteTag, action.favorite, ids, restoreSelection = action.fileId == null, undoable = true)
             }
             is PhotoGalleryUiAction.UndoTag -> setTag(action.tag, action.on, action.fileIds, restoreSelection = false, undoable = false)
-            is PhotoGalleryUiAction.AddSelectedToAlbum -> takeSelection()?.let { setTag(action.albumId, true, it, restoreSelection = true, undoable = true) }
-            is PhotoGalleryUiAction.AddSelectedToNewAlbum -> albumSource?.let { albums -> takeSelection()?.let { addToNewAlbum(albums, action.name, it) } }
+            is PhotoGalleryUiAction.AddSelectedToAlbum -> (action.fileId?.let(::setOf) ?: takeSelection())?.let {
+                setTag(action.albumId, true, it, restoreSelection = action.fileId == null, undoable = true)
+            }
+            is PhotoGalleryUiAction.AddSelectedToNewAlbum -> albumSource?.let { albums ->
+                (action.fileId?.let(::setOf) ?: takeSelection())?.let { addToNewAlbum(albums, action.name, it, restoreSelection = action.fileId == null) }
+            }
             PhotoGalleryUiAction.RemoveSelectedFromAlbum -> album?.let { album -> takeSelection()?.let { setTag(album.id, false, it, restoreSelection = true, undoable = true) } }
             // The new name shows when the sync brings the album back.
             is PhotoGalleryUiAction.RenameAlbum -> albumWrite(leave = false) { rename(it, action.name) }
             PhotoGalleryUiAction.DeleteAlbum -> albumWrite(leave = true) { delete(it) }
+            is PhotoGalleryUiAction.ToggleReaction -> actions?.let { social { it.toggleReaction(action.photoId, action.emoji) } }
+            is PhotoGalleryUiAction.ToggleCommentReaction -> actions?.let {
+                social {
+                    it.toggleReaction(action.comment, action.emoji)
+                    comments?.refresh(action.comment.photoId)
+                }
+            }
+            is PhotoGalleryUiAction.PostComment -> comments?.let { social { it.post(action.photoId, action.body.trim()) } }
+            is PhotoGalleryUiAction.EditComment -> comments?.let { social { it.edit(action.commentId, action.versionTag, action.body.trim()) } }
+            is PhotoGalleryUiAction.DeleteComment -> comments?.let { service ->
+                val id = action.commentId
+                _uiState.update { it.copy(deletingComments = it.deletingComments + id) }
+                // Kept on success: the row stays until the re-read that drops it, which waits on the server.
+                social(PhotoGalleryEvent.CommentDeleteFailed) {
+                    try {
+                        service.delete(id)
+                    } catch (e: Exception) {
+                        _uiState.update { it.copy(deletingComments = it.deletingComments - id) }
+                        throw e
+                    }
+                }
+            }
         }
     }
 
-    private fun addToNewAlbum(albums: PhotoAlbumSource, name: String, ids: Set<Uuid>) {
+    // The app's scope, like a move: a comment sent as the screen closes must still be queued.
+    private fun social(failed: PhotoGalleryEvent = PhotoGalleryEvent.CommentFailed, write: suspend () -> Unit) {
+        (moveScope ?: viewModelScope).launch {
+            try {
+                write()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(tag = TAG, throwable = e) { "comment or reaction not written" }
+                _events.send(failed)
+            }
+        }
+    }
+
+    private fun addToNewAlbum(albums: PhotoAlbumSource, name: String, ids: Set<Uuid>, restoreSelection: Boolean) {
         var made: Uuid? = null
-        runMove(MoveAction.AddToAlbum, ids, restoreSelection = true, undo = { written -> made?.let { PhotoGalleryUiAction.UndoTag(it, written, on = false) } }) {
+        runMove(MoveAction.AddToAlbum, ids, restoreSelection, undo = { written -> made?.let { PhotoGalleryUiAction.UndoTag(it, written, on = false) } }) {
             tagShown(albums.create(name).also { made = it }, on = true, it)
         }
     }
@@ -440,7 +505,8 @@ class PhotoGalleryViewModel(
         _uiState.update { state ->
             val without = state.loaded.mapValues { (_, items) -> items.filterNot { it.fileId in ids } }
             val onDay = without[day] ?: return@update state
-            state.copy(loaded = without + (day to (onDay + arrived).sortedByDescending { it.capturedAtMs }))
+            // Arrivals first: on a tie the stable sort keeps them on top, as the reads' rowId DESC does.
+            state.copy(loaded = without + (day to (arrived + onDay).sortedByDescending(gallery.placedBy::of)))
         }
     }
 
@@ -516,9 +582,9 @@ private fun PhotoGalleryItem.player(video: PayloadDescriptor) = FullScreenOverla
     fileId = fileId,
     driveId = driveId,
     payloadKey = video.key,
-    // The player decrypts with exactly this header, and each payload has its own IV.
-    keyHeader = video.iv?.let { KeyHeader(iv = it.bytes, aesKey = keyHeader.aesKey) } ?: keyHeader,
+    keyHeader = video.keyHeaderIn(keyHeader),
     payload = video,
+    userDate = Instant.fromEpochMilliseconds(capturedAtMs),
 )
 
 // The day's index, or where it would be: the days are newest first.

@@ -1,12 +1,12 @@
 package id.homebase.chat.services.calling
 
+import dev.onvoid.webrtc.media.DeviceChangeListener
+import dev.onvoid.webrtc.media.video.CustomVideoSource
 import id.homebase.api.client.calling.CallIceServer
 import dev.onvoid.webrtc.RTCBundlePolicy
 import dev.onvoid.webrtc.RTCRtcpMuxPolicy
-import dev.onvoid.webrtc.media.MediaDevices
 import dev.onvoid.webrtc.media.audio.AudioDevice
 import dev.onvoid.webrtc.media.audio.HeadlessAudioDeviceModule
-import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -102,6 +102,18 @@ class WebRtcJavaCallEngineTest {
     }
 
     @Test
+    fun aHostAudioDeviceThatFailsToInitializeFallsBackToTheHeadlessModuleAndSaysSo() = nativeTest {
+        val engine = WebRtcJavaCallEngine(emptyList(), hostAudioDevice = { throw IllegalStateException("no sound hardware") })
+        try {
+            val first = withTimeout(5_000) { engine.events.first() }
+            assertEquals(MediaEvent.AudioUnavailable, first)
+            assertEquals(3, engine.createOffer(video = false).lines().count { it.startsWith("m=") })
+        } finally {
+            engine.closeBlocking()
+        }
+    }
+
+    @Test
     fun anOfferWithAudioVideoAndDataGathersCandidatesOnTheFirstMediaSectionOnly() = nativeTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule())
@@ -192,32 +204,72 @@ class WebRtcJavaCallEngineTest {
     fun aSuppliedAudioModuleWithoutVideoNeverAsksTheHostForDevices() = nativeTest {
         val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), renderVideo = false)
         assertEquals(emptyList(), engine.mediaDevices.devices.value)
-        assertFalse(engine.listenerRegistered.get())
+        assertFalse(engine.followsDeviceChanges)
         engine.closeBlocking()
     }
 
     @Test
-    fun aDeviceListenerTeardownThatNeverReturnsDoesNotBlockClose() = nativeTest {
-        val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule())
-        val registered = engine.listenerRegistered.get()
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        engine.unregisterDeviceListener = { entered.countDown(); release.await(); MediaDevices.removeDeviceChangeListener(it) }
-        try {
-            val start = System.nanoTime()
-            runWithin(10_000) { engine.closeBlocking() }
-            val tookMs = (System.nanoTime() - start) / 1_000_000
-            assertTrue(tookMs < 3_000, "close took $tookMs ms")
-            if (registered) assertTrue(entered.count == 0L, "close never reached the listener teardown")
-        } finally {
-            release.countDown()
+    fun aSuppliedCameraAndAudioModuleFollowNoDeviceChanges() = nativeTest {
+        val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), cameraSource = { CustomVideoSource() })
+        assertFalse(engine.followsDeviceChanges)
+        engine.closeBlocking()
+    }
+
+    @Test
+    fun enginesFollowOneProcessWideHotPlugListenerAndCloseWithoutDetaching() = nativeTest {
+        var attaches = 0
+        val fanOut = DeviceChangeFanOut { attaches++ }
+        val first = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), deviceChangeFanOut = fanOut)
+        val second = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), deviceChangeFanOut = fanOut)
+        assertEquals(1, attaches)
+        assertEquals(2, fanOut.followerCount)
+        runWithin(3_000) { first.closeBlocking() }
+        assertEquals(1, fanOut.followerCount)
+        runWithin(3_000) { second.closeBlocking() }
+        assertEquals(0, fanOut.followerCount)
+    }
+
+    @Test
+    fun aDeviceChangeMakesAnEngineReadItsDevicesAgainAndNothingOnceAllAreClosed() = nativeTest {
+        var listener: DeviceChangeListener? = null
+        val fanOut = DeviceChangeFanOut { listener = it }
+        var reads = 0
+        val counting = object : AudioDeviceList {
+            override fun mics(): List<AudioDevice> = fakeAudio.mics().also { reads++ }
+            override fun speakers() = fakeAudio.speakers()
+            override fun defaultMic() = fakeAudio.defaultMic()
+            override fun defaultSpeaker() = fakeAudio.defaultSpeaker()
         }
+        val engine = WebRtcJavaCallEngine(emptyList(), HeadlessAudioDeviceModule(), audioDevices = counting, deviceChangeFanOut = fanOut)
+        val before = reads
+        listener!!.deviceConnected(null)
+        runWithin(3_000) { while (reads == before) Thread.sleep(10) }
+        engine.closeBlocking()
+        // After the last call the monitor stays attached; a change then reaches no one.
+        val afterClose = reads
+        listener!!.deviceDisconnected(null)
+        Thread.sleep(100)
+        assertEquals(afterClose, reads)
     }
 
     @Test
     fun aNativeCallThatNeverReturnsFailsTheTestInsteadOfBlockingGradle() {
         val failure = assertFailsWith<AssertionError> { runWithin(200) { Thread.sleep(Long.MAX_VALUE) } }
         assertTrue("still running after 200 ms" in failure.message.orEmpty(), failure.message)
+    }
+
+    @Test
+    fun aFailedSwitchWithNoDefaultDeviceResumesAudioOnTheCurrentDevice() = nativeTest {
+        val engine = withFakeAudio(emptyList())
+        try {
+            var resumed = false
+            assertFailsWith<IllegalStateException> {
+                engine.switchAudio(FakeAudio("missing"), previous = null, remember = {}, resume = { resumed = true }) { error("refused") }
+            }
+            assertTrue(resumed, "audio restarted on the current device")
+        } finally {
+            engine.close()
+        }
     }
 
     @Test

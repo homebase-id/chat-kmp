@@ -1069,8 +1069,8 @@ class VaultViewModel(
                         size = 0,
                     )
                 }
-                // Seed strictly BEFORE navigating: WebDropViewModel consumes the draft in its
-                // init, which runs the moment Route.WebDrop composes.
+                // Seed strictly BEFORE navigating: WebDropViewModel takes the draft once
+                // Route.WebDrop starts.
                 webDropShareFlowState.setDraft(staged)
                 _events.tryEmit(VaultUiEvent.OpenWebDrop)
             } finally {

@@ -5,6 +5,7 @@ import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
+import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.core.config.feedLabeledDrive
@@ -75,6 +76,7 @@ class ChannelDefinitionServiceTest {
     private fun TestScope.newService() = ChannelDefinitionService(
         databaseManager = env.databaseManager,
         credentialsManager = env.credentialsManager,
+        eventBus = env.eventBus,
         scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
     )
 
@@ -141,5 +143,50 @@ class ChannelDefinitionServiceTest {
         advanceUntilIdle()
 
         assertEquals(setOf(first.toString(), second.toString()), service.channels.value.keys)
+    }
+
+    @Test
+    fun ownChannels_excludesChannelsOfFollowedIdentities() = runFeedTest {
+        val ownChannel = Uuid.random()
+        val followedChannel = Uuid.random()
+        seedDefinition(ownChannel, channelDrive, name = "Public Posts", slug = "public-posts")
+        seedDefinition(followedChannel, feedDrive, name = "Frodo's Channel", slug = "frodo")
+        advanceUntilIdle()
+
+        val service = newService()
+        advanceUntilIdle()
+
+        assertEquals(setOf(ownChannel.toString()), service.ownChannels.value.keys)
+        assertEquals(2, service.channels.value.size)
+    }
+
+    @Test
+    fun aChannelDefinitionPushedWhileRunningAppearsWithoutARestart() = runFeedTest {
+        val service = newService()
+        advanceUntilIdle()
+        assertEquals(emptySet(), service.channels.value.keys)
+
+        // The writer publishes the BatchReceived a WebSocket-pushed file would.
+        val channelId = Uuid.random()
+        seedDefinition(channelId, channelDrive, name = "Web Channel", slug = "web")
+        advanceUntilIdle()
+
+        assertEquals(setOf(channelId.toString()), service.channels.value.keys)
+    }
+
+    @Test
+    fun sessionEndedClearsTheChannels() = runFeedTest {
+        seedDefinition(Uuid.random(), channelDrive, name = "Public Posts", slug = "public-posts")
+        advanceUntilIdle()
+        val service = newService()
+        advanceUntilIdle()
+        assertEquals(1, service.channels.value.size)
+
+        env.credentialsManager.removeActiveCredentials()
+        env.eventBus.emit(BackendEvent.SessionEnded)
+        advanceUntilIdle()
+
+        assertEquals(emptySet(), service.channels.value.keys)
+        assertEquals(emptySet(), service.ownChannels.value.keys)
     }
 }

@@ -67,8 +67,8 @@ class FilesyncUploadQueue(
     val changedFolders: SharedFlow<Uuid> = _changedFolders.asSharedFlow()
 
     // Lossy on purpose: the failed row stays; a burst of failures must never block the queue behind a snackbar.
-    private val _errors = MutableSharedFlow<FilesyncError>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    val errors: SharedFlow<FilesyncError> = _errors.asSharedFlow()
+    private val _errors = MutableSharedFlow<FilesyncUiEvent.Error>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val errors: SharedFlow<FilesyncUiEvent.Error> = _errors.asSharedFlow()
 
     private var pending = Channel<Uuid>(Channel.UNLIMITED)
 
@@ -99,11 +99,11 @@ class FilesyncUploadQueue(
                     throw e
                 } catch (e: Exception) {
                     Logger.w(e, tag = TAG) { "a picked file couldn't be copied for upload" }
-                    _errors.tryEmit(FilesyncError.UploadFailed)
+                    _errors.tryEmit(FilesyncError.UploadFailed.dueTo(e))
                     continue
                 }
                 if (picked == null) {
-                    _errors.tryEmit(FilesyncError.TooLarge)
+                    _errors.tryEmit(FilesyncUiEvent.Error(FilesyncError.TooLarge))
                     continue
                 }
                 val upload = FilesyncUpload(Uuid.random(), parentId, picked, owner = peer?.owner)
@@ -246,7 +246,7 @@ class FilesyncUploadQueue(
         } catch (e: Exception) {
             Logger.e(e, TAG) { "$what failed" }
             onFailure()
-            _errors.tryEmit(if (e.isStorageFull()) FilesyncError.StorageFull else error)
+            _errors.tryEmit(if (e.isStorageFull()) FilesyncUiEvent.Error(FilesyncError.StorageFull) else error.dueTo(e))
         }
     }
 

@@ -27,6 +27,12 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -38,6 +44,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 /**
@@ -424,10 +431,15 @@ class DriveSyncCollectionTest {
             )
             // Mount the peer drive before start() so it isn't kicked at mount time.
             manager.mountDrive(remoteDrive, "Community", ownerOdinId = OdinId("peer.example.com"))
+            val remoteStopped = async(start = CoroutineStart.UNDISPATCHED) {
+                eventBus.events.first { it is BackendEvent.DriveEvent.Stopped && it.driveId == remoteDrive }
+            }
             manager.start()
             runCurrent()
             manager.syncAll()
             runCurrent()
+            // syncAll kicks a remote drive without waiting for it, and its request leaves the test scheduler.
+            withContext(Dispatchers.Default) { withTimeout(10.seconds) { remoteStopped.await() } }
 
             val collection = engine.requestHistory.single { isCollectionPath(it) }
             val parsed = parseCollectionRequest(collection)

@@ -12,15 +12,19 @@ internal interface PushHandoverSteps {
     /** This device's push token now, or null when it has none (web push, or none yet). */
     suspend fun pushToken(): String?
     suspend fun subscribeCurrent(token: String)
-    suspend fun unsubscribeCurrent()
     /** Succeeds when [replaced] has no subscription (404) too. */
     suspend fun unsubscribeReplaced(replaced: ApiCredentials)
     suspend fun deleteReplaced(replaced: ApiCredentials)
+    /** Record that [replaced] still needs its push removed — retried on the next start. */
+    fun markPendingRemoval(replaced: ApiCredentials) = Unit
+    /** Clear any pending-removal record. */
+    fun clearPendingRemoval() = Unit
 }
 
 /**
- * After signing in again, push moves to the current sign-in and the replaced one is deleted. It either all
- * happens or push stays on the replaced sign-in: never two subscriptions (every push twice), never none.
+ * After signing in again, push moves to the current sign-in and the replaced one is deleted. When the
+ * replaced subscription can't be removed, it is recorded for retry on the next start rather than undoing
+ * ours — a temporary double-subscription window is accepted over having none.
  */
 internal suspend fun handOverPush(replaced: ApiCredentials, steps: PushHandoverSteps, retryDelayMs: Long = 2_000) {
     suspend fun attempt(what: String, block: suspend () -> Unit) =
@@ -29,15 +33,17 @@ internal suspend fun handOverPush(replaced: ApiCredentials, steps: PushHandoverS
         } is RetryResult.Success
 
     if (steps.hasPush) {
-        // Web push lives with the sign-in it was made for, and nothing here can move it: the replaced one stays.
         val token = steps.pushToken() ?: return
         if (!attempt("subscribing this sign-in") { steps.subscribeCurrent(token) }) return
         if (!attempt("unsubscribing the replaced sign-in") { steps.unsubscribeReplaced(replaced) }) {
-            attempt("undoing this sign-in's subscription") { steps.unsubscribeCurrent() }
+            // Can't remove the old subscription now. Record it for retry on the next start
+            // instead of undoing ours — undoing leaves NO subscription, and the next start
+            // re-subscribes us while the old one is still there (double notifications).
+            steps.markPendingRemoval(replaced)
             return
         }
     }
-    // Without push left on it, a sign-in that outlives this is only a stale registration.
+    steps.clearPendingRemoval()
     attempt("deleting the replaced sign-in") { steps.deleteReplaced(replaced) }
 }
 

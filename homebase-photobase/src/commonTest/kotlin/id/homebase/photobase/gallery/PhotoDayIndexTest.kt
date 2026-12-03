@@ -14,6 +14,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 class PhotoDayIndexTest {
@@ -29,11 +30,11 @@ class PhotoDayIndexTest {
         var countedFor = "frodo UTC"
         var signedOut = false
 
-        fun index(scope: TestScope, changes: MutableSharedFlow<PhotoChange>) = PhotoDayIndex(
+        fun index(scope: TestScope, changes: MutableSharedFlow<PhotoChange>, recheckEvery: Duration? = null, placedBy: PhotoTime = PhotoTime.Taken) = PhotoDayIndex(
             dayCounts = { check(!failRebuild) { "database closed" }; builds++; days.entries.sortedByDescending { it.key }.map { DayCount(it.key, it.value) } },
-            dayOf = { userDate ->
+            dayOf = { atMs ->
                 check(!failDayOf) { "database closed" }
-                if (userDate == NO_DAY) null else ((userDate + offsetMs).floorDiv(DAY_MS)).toInt()
+                if (atMs == NO_DAY) null else ((atMs + offsetMs).floorDiv(DAY_MS)).toInt()
             },
             photosOn = { day ->
                 recounted += day
@@ -42,6 +43,8 @@ class PhotoDayIndexTest {
             countedFor = { check(!signedOut) { "no active credentials" }; countedFor },
             changes = changes,
             scope = scope.backgroundScope,
+            recheckEvery = recheckEvery,
+            placedBy = placedBy,
         )
     }
 
@@ -105,6 +108,42 @@ class PhotoDayIndexTest {
     }
 
     @Test
+    fun aGalleryByTimeAddedRecountsTheDayAPhotoWasAddedOnNotTaken() = runTest {
+        val library = Library()
+        val changes = MutableSharedFlow<PhotoChange>()
+        val index = library.index(this, changes, placedBy = PhotoTime.Added)
+        val watching = launch { index.days.collect { } }
+        runCurrent()
+
+        val oldPhotoAddedOnDay20 = galleryTestFile(15 * DAY_MS).addedAt(20 * DAY_MS + 5)
+        changes.emit(PhotoChange.FilesArrived(listOf(oldPhotoAddedOnDay20)))
+        runCurrent()
+
+        assertEquals(listOf(20), library.recounted)
+        watching.cancel()
+    }
+
+    @Test
+    fun aPhotoTimedByHandCountsEverythingAgain() = runTest {
+        val (library, changes, index) = setUp()
+        val watching = launch { index.days.collect { } }
+        runCurrent()
+
+        // Moved from day 15 to day 19: the change names only 19.
+        library.days[15] = 6
+        library.days[19] = 1
+        val moved = galleryTestFile(19 * DAY_MS).let {
+            it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(content = """{"v":1,"timeSetAtMs":1}""")))
+        }
+        changes.emit(PhotoChange.FilesArrived(listOf(moved)))
+        runCurrent()
+
+        assertEquals(2, library.builds)
+        assertEquals(6, index.days.first().countOf(15))
+        watching.cancel()
+    }
+
+    @Test
     fun whileItsShownAFinishedRoundCountsAgain() = runTest {
         val (library, changes, index) = setUp()
         val watching = launch { index.days.collect { } }
@@ -114,6 +153,36 @@ class PhotoDayIndexTest {
         runCurrent()
         assertEquals(2, library.builds)
         watching.cancel()
+    }
+
+    @Test
+    fun aWatchedIndexWhosePhotosLeaveWithTimeCountsAgainOnceItsKeyMovesAndOnlyWhileWatched() = runTest {
+        val library = Library()
+        val index = library.index(this, MutableSharedFlow(), recheckEvery = 60.seconds)
+        val watching = launch { index.days.collect { } }
+        val touched = mutableListOf<Map<Int, List<HomebaseFile>>?>()
+        val listening = launch { index.touched.collect { touched += it } }
+        runCurrent()
+
+        advanceTimeBy(61.seconds)
+        assertEquals(1, library.builds, "nothing moved")
+        library.countedFor = "frodo UTC since 1"
+        advanceTimeBy(60.seconds)
+        assertEquals(2, library.builds)
+        assertEquals(emptyList<Map<Int, List<HomebaseFile>>?>(), touched, "only time passed and no photo left: nothing to read again")
+        library.countedFor = "frodo UTC since 2"
+        library.days.remove(18)
+        advanceTimeBy(60.seconds)
+        assertEquals(3, library.builds)
+        assertContentEquals(intArrayOf(20, 15), index.days.first().days)
+        assertEquals(listOf<Map<Int, List<HomebaseFile>>?>(null), touched)
+        listening.cancel()
+
+        watching.cancel()
+        runCurrent()
+        library.countedFor = "frodo UTC since 3"
+        advanceTimeBy(180.seconds)
+        assertEquals(3, library.builds, "not while nobody looks")
     }
 
     @Test

@@ -7,6 +7,10 @@ import id.homebase.api.file.detectContentTypeFromExtensionOrHint
 import id.homebase.api.file.readWebFileBytes
 import id.homebase.api.util.toBlobObjectUrl
 import kotlinx.browser.window
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.await
+import kotlinx.coroutines.launch
+import kotlin.js.Promise
 import kotlinx.io.files.Path
 
 @Composable
@@ -22,6 +26,26 @@ actual fun getUriHandler(): FileSystemHandler {
             }.onFailure(onError)
         }
 
+        override fun prepareOpenUrl(): Any? = if (openBlankPopup()) Unit else null
+
+        override fun openPreparedUrl(prepared: Any?, url: String, onError: (Throwable) -> Unit) {
+            if (prepared == null) return openUrl(url, onError)
+            runCatching {
+                require(hasUrlScheme(url)) { "No scheme in URL: $url" }
+                check(navigatePopup(url)) { "Prepared popup was closed" }
+            }.onFailure { e ->
+                closePopup()
+                onError(e)
+            }
+        }
+
+        override fun openPreparedUrlInApp(prepared: Any?, url: String, onError: (Throwable) -> Unit) =
+            openPreparedUrl(prepared, url, onError)
+
+        override fun closePreparedUrl(prepared: Any?) {
+            if (prepared != null) closePopup()
+        }
+
         // The browser has no path-based filesystem; file edit/browse aren't supported on web.
         override fun editFile(file: Path, showChooser: Boolean, onError: (Throwable) -> Unit) {}
         override fun openFile(file: Path, showChooser: Boolean, onError: (Throwable) -> Unit) {
@@ -29,7 +53,23 @@ actual fun getUriHandler(): FileSystemHandler {
         }
         override fun openFileBrowser(file: Path, onError: (Throwable) -> Unit) {}
         override fun shareFile(file: Path, onError: (Throwable) -> Unit) {}
-        override fun shareText(text: String, onError: (Throwable) -> Unit) {}
+        override fun shareText(text: String, onError: (Throwable) -> Unit, onCopied: () -> Unit) {
+            // Both browser calls start inside the tap: clipboard writes need its user activation.
+            val native = canNativeShare()
+            val pending = try {
+                if (native) nativeShare(text) else copyToClipboard(text)
+            } catch (e: Throwable) {
+                return onError(e)
+            }
+            MainScope().launch {
+                try {
+                    pending.await<JsAny?>()
+                    if (!native) onCopied()
+                } catch (e: Throwable) {
+                    onError(e)
+                }
+            }
+        }
         override fun openAppStore(onError: (Throwable) -> Unit) {}
 
         override fun saveFile(
@@ -72,3 +112,40 @@ internal fun triggerBrowserDownload(url: String, fileName: String): Unit = js(
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
     }"""
 )
+
+// --- Prepared-popup helpers: keep the Window reference in JS so it never crosses the WasmJs type bridge. ---
+
+private fun openBlankPopup(): Boolean = js(
+    """(function() {
+        if (window.__hbPop) try { window.__hbPop.close(); } catch(e) {}
+        var w = window.open('about:blank', '_blank');
+        window.__hbPop = w;
+        return w != null;
+    })()"""
+)
+
+private fun navigatePopup(url: String): Boolean = js(
+    """(function() {
+        var w = window.__hbPop;
+        window.__hbPop = null;
+        if (!w) return false;
+        w.location.replace(url);
+        return true;
+    })()"""
+)
+
+private fun closePopup(): Unit = js(
+    """{
+        var w = window.__hbPop;
+        window.__hbPop = null;
+        if (w) try { w.close(); } catch(e) {}
+    }"""
+)
+
+private fun canNativeShare(): Boolean = js("typeof navigator !== 'undefined' && typeof navigator.share === 'function'")
+
+// A dismissed share sheet rejects with AbortError; that is the person's choice, not a failure.
+private fun nativeShare(text: String): Promise<JsAny?> =
+    js("navigator.share({ text: text }).catch(function (e) { if (!e || e.name !== 'AbortError') throw e; })")
+
+private fun copyToClipboard(text: String): Promise<JsAny?> = js("navigator.clipboard.writeText(text)")

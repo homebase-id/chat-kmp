@@ -11,6 +11,8 @@ import id.homebase.api.client.RetryConfig
 import id.homebase.api.client.RetryResult
 import id.homebase.api.client.ServerException
 import id.homebase.api.client.UnauthorizedException
+import id.homebase.api.client.connections.RedactedCircleDefinition
+import id.homebase.api.client.connections.widenedTo
 import id.homebase.api.client.errorCodeEnum
 import id.homebase.api.client.isExistingFileWithUniqueId
 import id.homebase.api.client.auth.CredentialsManager
@@ -107,6 +109,13 @@ sealed interface FilesyncAudience {
 
     data class Group(val circleId: Uuid, val name: String, override val members: List<OdinId>) : FilesyncAudience
 }
+
+/** Who this is, whatever its members: a group's members can change while it's shown. */
+val FilesyncAudience.id: String
+    get() = when (this) {
+        is FilesyncAudience.Person -> odinId.domainName
+        is FilesyncAudience.Group -> circleId.toString()
+    }
 
 val FilesyncAudience.label: String
     get() = when (this) {
@@ -215,9 +224,16 @@ class FilesyncSharing(
         }
     }
 
-    /** What sharing may offer: whatever the circle every recipient joins grants on the drive, and Write from the editors circle. */
+    /**
+     * What sharing may offer: whatever the circle every recipient joins grants on the drive, and Write from the editors
+     * circle. That circle is widened to Filesync's declaration first, which needs no one's consent.
+     */
     suspend fun offeredAccess(): List<FilesyncAccess> {
-        val granted = recipientsCircleGrant() + DrivePermission.Write
+        // Filesync's own key may update the circle but not read it (ReadCircleMembership).
+        val circle = connections.getCirclesWithMembers()
+            .firstOrNull { it.circle.slug == FilesyncProtocol.CircleSlug && it.circle.appId == filesyncAppId }?.circle
+        // No circle yet: share() makes it at the declaration.
+        val granted = (circle?.let { recipientsGrant(it) } ?: declaredGrant()) + DrivePermission.Write
         return FilesyncAccess.entries.filter { granted.containsAll(it.permissions) }
     }
 
@@ -822,6 +838,19 @@ class FilesyncSharing(
         ShareKeys.unsealCircleKey(sealed, writeOnlyKey, circleId, self).also { memberKeys[owner to circleId] = it }
     }
 
+    // Widened in place to the declaration first; the server refuses while Filesync's own drive grant is narrower.
+    private suspend fun recipientsGrant(circle: RedactedCircleDefinition): List<DrivePermission> {
+        val update = circle.widenedTo(recipientsDeclared) ?: return circle.driveGrants.orEmpty()
+            .mapNotNull { it.permissionedDrive }
+            .filter { compareStringUuId(it.drive?.alias.orEmpty(), FilesyncProtocol.DriveAlias.toString()) }
+            .flatMap { DrivePermission.fromNames(it.permission.orEmpty()) }
+        asFilesync.updateCircle(update)
+        return update.driveGrants.map { it.permissionedDrive }.filter { it.drive.alias == FilesyncProtocol.DriveAlias }.flatMap { it.permission.values }
+    }
+
+    private fun declaredGrant() =
+        recipientsDeclared.drives.filter { compareStringUuId(it.alias, FilesyncProtocol.DriveAlias.toString()) }.flatMap { it.permissions }
+
     private suspend fun recipientsCircle(): Uuid = asFilesync.createCircle(
         CreateAppCircleRequest(
             name = recipientsDeclared.name,
@@ -843,14 +872,6 @@ class FilesyncSharing(
 
     private fun recipientsDriveGrants() =
         recipientsDeclared.drives.map { DriveGrantRequest(PermissionedDrive(filesyncLabeledDrive.drive, DrivePermissionSet(it.permissions))) }
-
-    private suspend fun recipientsCircleGrant(): List<DrivePermission> =
-        connections.getCirclesWithMembers()
-            .firstOrNull { it.circle.slug == FilesyncProtocol.CircleSlug && it.circle.appId == filesyncAppId }
-            ?.circle?.driveGrants.orEmpty()
-            .mapNotNull { it.permissionedDrive }
-            .filter { compareStringUuId(it.drive?.alias.orEmpty(), FilesyncProtocol.DriveAlias.toString()) }
-            .flatMap { DrivePermission.fromNames(it.permission.orEmpty()) }
 
     private suspend fun filesyncCircles(): List<CircleWithMembers> =
         connections.getCirclesWithMembers(withIndividual = true).filter { it.circle.appId == filesyncAppId }

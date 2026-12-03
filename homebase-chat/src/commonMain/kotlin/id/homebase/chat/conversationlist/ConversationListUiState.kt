@@ -263,6 +263,13 @@ sealed interface UploadStatus {
     data object Completed : UploadStatus
 }
 
+// ItemEnqueued (Sending) travels on another flow than the steps, so a step can land after it; COMPLETE is per video.
+internal fun processingStatus(current: UploadStatus?, phase: VideoProcessingPhase, progress: Float): UploadStatus? = when {
+    phase == VideoProcessingPhase.COMPLETE -> null
+    current is UploadStatus.Sending || current is UploadStatus.Uploading || current is UploadStatus.Completed -> null
+    else -> UploadStatus.Processing(progress, phase)
+}
+
 @Immutable
 data class DecryptedFileKey(
     val fileId: Uuid,
@@ -405,6 +412,12 @@ sealed interface FullScreenOverlay {
         val peer: PeerFileRef? = null,
         /** Where the decrypted MP4 temp goes; view-once keeps its own so the startup sweep can reap it. */
         val scratchSub: String = AppCacheDirs.EXPORT,
+        /** The chat message holding the video, for the viewer's Share and Forward. */
+        val messageId: Uuid? = null,
+        /** The viewer's top bar: who sent or posted it, and when. */
+        val title: String = "",
+        val userDate: Instant? = null,
+        val caption: String = "",
     ) : FullScreenOverlay.MediaViewer
 
     @Immutable

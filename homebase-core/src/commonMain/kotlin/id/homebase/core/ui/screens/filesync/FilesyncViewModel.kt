@@ -6,12 +6,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.eventbus.EventBus
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
-import id.homebase.core.filesync.FilesyncPreferences
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
@@ -27,7 +28,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.getAndUpdate
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withTimeoutOrNull
@@ -52,6 +52,7 @@ class FilesyncViewModel(
     private val uploadQueue: FilesyncUploadQueue,
     private val editor: FilesyncEditor,
     val extendPermissionViewModel: ExtendPermissionViewModel,
+    private val eventBus: EventBus,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val privateDriveOptIn: PrivateDriveOptIn,
     private val discussions: FilesyncDiscussions,
@@ -59,7 +60,6 @@ class FilesyncViewModel(
     sharingSetup: FilesyncSharingSetup,
     shareMessages: FilesyncShareMessages,
     peerSends: FilesyncPeerSends,
-    preferences: FilesyncPreferences,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -81,7 +81,7 @@ class FilesyncViewModel(
     // Queue errors skip the buffer: one raised while another screen was in front was shown there.
     val events: Flow<FilesyncUiEvent> = merge(
         _events.receiveAsFlow(),
-        uploadQueue.errors.map { FilesyncUiEvent.Error(it) },
+        uploadQueue.errors,
     )
 
     private var loadJob: Job? = null
@@ -100,7 +100,6 @@ class FilesyncViewModel(
         handles = { transfers.handles },
         // A folder's sharing reaches what's in Recently deleted too, so a restore brings it back as it was.
         listFolders = { repository.listFolders(it, includeRemoved = true) },
-        returnUrl = extendPermissionViewModel::callbackUrl,
         tell = shareMessages::send,
         state = { _uiState.value.sharing },
         update = { change -> _uiState.update { it.copy(sharing = change(it.sharing)) } },
@@ -108,6 +107,7 @@ class FilesyncViewModel(
     )
 
     private var setupPaused = false
+    private val sharingAnswers = setOf(FilesyncSharingSetup.REQUESTER, null)
 
     private var discussionJob: Job? = null
     // In the order asked: a quick add-then-remove must reach the server in that order.
@@ -115,10 +115,17 @@ class FilesyncViewModel(
 
     init {
         addCloseable(extendPermissionViewModel)
-        viewModelScope.launch {
-            preferences.syncSharedOffered.collect { on -> _uiState.update { it.copy(sharing = it.sharing.copy(syncOffered = on)) } }
-        }
         sharing.start()
+        viewModelScope.launch {
+            eventBus.events.collect { event ->
+                when (event) {
+                    // An untagged answer (an older URL) is everyone's, as ExtendPermissionViewModel takes it.
+                    is BackendEvent.PermissionsExtensionReturned -> if (event.requester in sharingAnswers) sharing.ownerAnswered(canceled = false)
+                    is BackendEvent.PermissionsExtensionCanceled -> if (event.requester in sharingAnswers) sharing.ownerAnswered(canceled = true)
+                    else -> Unit
+                }
+            }
+        }
         viewModelScope.launch {
             snapshotFlow { search.text.toString() }.collect { text -> arrange { it.copy(query = text) } }
         }
@@ -129,11 +136,13 @@ class FilesyncViewModel(
                 extendPermissionViewModel.permissionsGranted,
             ) { checked, granted -> if (granted) true else if (checked) false else null }
                 .collect { installed ->
-                    val wasInstalled = _uiState.value.installed == true
+                    val was = _uiState.value.installed
                     _uiState.update { it.copy(installed = installed) }
-                    if (installed == true && !wasInstalled) {
+                    if (installed == true && was != true) {
                         _uiState.update { it.copy(setupInitiated = false) }
                         loadCurrentFolder()
+                        // Only a grant that just arrived: on opening, start() has read it all already.
+                        if (was == false) sharing.retry()
                         launch { editor.purgeOnce() }
                     }
                 }
@@ -283,8 +292,11 @@ class FilesyncViewModel(
                 loadCurrentFolder()
             }
 
-            is FilesyncUiAction.Restore -> viewModelScope.launch {
-                reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(action.nodeIds) }
+            is FilesyncUiAction.Restore -> {
+                val ids = action.nodeIds - _uiState.value.restoring
+                if (ids.isNotEmpty()) viewModelScope.launchBusy({ on -> _uiState.update { it.copy(restoring = if (on) it.restoring + ids else it.restoring - ids) } }) {
+                    reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(ids) }
+                }
             }
 
             is FilesyncUiAction.AskDelete -> if (action.nodes.isNotEmpty() && !_uiState.value.inDeletedFolder) _uiState.update { it.copy(confirmDelete = action.nodes) }
@@ -459,7 +471,7 @@ class FilesyncViewModel(
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "${if (adding) "adding" else "removing"} a reaction on ${shown.nodeId} failed" }
                 updateDiscussion(shown.nodeId) { it.toggled(emoji) }
-                _events.send(FilesyncUiEvent.Error(FilesyncError.ReactionFailed))
+                _events.send(FilesyncError.ReactionFailed.dueTo(e))
             }
         }
     }
@@ -475,7 +487,7 @@ class FilesyncViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "commenting on ${shown.nodeId} failed" }
-                _events.send(FilesyncUiEvent.Error(FilesyncError.CommentFailed))
+                _events.send(FilesyncError.CommentFailed.dueTo(e))
                 null
             }
             if (added != null && commentDraft.text.toString().trim() == body) commentDraft.clearText()

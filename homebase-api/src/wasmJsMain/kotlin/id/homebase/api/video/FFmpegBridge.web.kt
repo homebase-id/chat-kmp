@@ -30,8 +30,6 @@ private fun ffGetLog(): String = js("globalThis.__odinFfmpeg.getLog()")
 
 /** Container metadata read from mp4box, in the raw form the planner expects (pre-rotation dims). */
 internal data class VideoProbe(
-    /** Short codec form ("h264"/"hevc"/…) or null when no video track / unparseable. */
-    val codec: String?,
     /** Raw (pre-rotation) coded width/height in pixels, 0 if unknown. */
     val widthPx: Int,
     val heightPx: Int,
@@ -51,32 +49,21 @@ internal object FFmpegBridge {
     fun isCoreLoaded(): Boolean = ffIsLoaded()
 
     /** mp4box probe; null when the input isn't a parseable mp4/mov. Does not load the core. */
-    suspend fun probe(bytes: ByteArray): VideoProbe? {
-        val raw = ffProbe(bytes.toJsUint8Array()).await<JsString>().toString()
-        if (raw.isBlank()) return null
-        val parts = raw.split(";")
-        if (parts.size < 5) return null
-        return VideoProbe(
-            codec = parts[0].ifBlank { null },
-            widthPx = parts[1].toIntOrNull() ?: 0,
-            heightPx = parts[2].toIntOrNull() ?: 0,
-            durationMs = parts[3].toLongOrNull() ?: 0L,
-            rotationDegrees = parts[4].toIntOrNull() ?: 0,
-        )
-    }
+    suspend fun probe(bytes: ByteArray): VideoProbe? = parseProbe(ffProbe(bytes.toJsUint8Array()).await<JsString>().toString())
 
     /**
      * mp4box probe of a (blob:) URL read entirely in JS — the bytes never enter Kotlin at all.
      * The returned [VideoProbe.sizeBytes] is the input size (so the compress
      * planner needn't read the file). Null when unparseable.
      */
-    suspend fun probeFromUrl(url: String): VideoProbe? {
-        val raw = ffProbeFromUrl(url).await<JsString>().toString()
+    suspend fun probeFromUrl(url: String): VideoProbe? = parseProbe(ffProbeFromUrl(url).await<JsString>().toString())
+
+    // "codec;width;height;durationMs;rotation[;sizeBytes]"
+    private fun parseProbe(raw: String): VideoProbe? {
         if (raw.isBlank()) return null
         val parts = raw.split(";")
         if (parts.size < 5) return null
         return VideoProbe(
-            codec = parts[0].ifBlank { null },
             widthPx = parts[1].toIntOrNull() ?: 0,
             heightPx = parts[2].toIntOrNull() ?: 0,
             durationMs = parts[3].toLongOrNull() ?: 0L,

@@ -3,6 +3,9 @@ package id.homebase.core.ui.screens.moments.widget
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,11 +17,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -27,38 +34,50 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.client.payload.PeerFileRef
+import id.homebase.core.util.supportsHoverActions
+import id.homebase.core.widget.PageArrow
+import id.homebase.resources.MR
+import id.homebase.resources.media_carousel_next
+import id.homebase.resources.media_carousel_previous
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import org.jetbrains.compose.resources.stringResource
 import kotlin.uuid.Uuid
 
 private val DotSize = 6.dp
 private val DotSpacing = 4.dp
 
 /**
- * Standardised portrait aspect for multi-payload moment carousels. Mirrors
- * Instagram's "portrait" carousel post (1080×1350 = 4:5). All pages crop to
- * fill this shape, so a landscape first item no longer forces every
+ * Standardised portrait aspect for multi-payload Moments carousels. Mirrors
+ * Instagram's "portrait" carousel post (1080×1350 = 4:5). Every page is drawn
+ * whole inside this shape, so a landscape first item no longer forces every
  * subsequent portrait item into a short wide letterbox.
  */
 private const val CarouselAspectRatio = 4f / 5f
 
 /**
  * Instagram-style horizontal swipe carousel for moments whose payload set has
- * more than one media item. Used by [MomentMediaGallery] in the feed when
+ * more than one media item. Used by [MomentMediaGallery] in Moments and the feed when
  * `payloads.size > 1`. Single-payload moments keep the existing aspect-fitted
  * single-cell rendering (see `SingleImageLayout` / `MomentInlineVideoTile`).
  *
- * Aspect ratio: every carousel renders into a standardised [CarouselAspectRatio]
- * (4:5 portrait), and each page crops to fill that box. We deliberately do NOT
+ * Aspect ratio: a Moments carousel renders into a standardised [CarouselAspectRatio]
+ * (4:5 portrait), and each photo is drawn whole (Fit) inside it. We deliberately do NOT
  * lock to the first payload's natural ratio — that produced very short rows
  * for landscape-first moments and crushed subsequent portrait items into the
  * same short letterbox. The trade-off: a landscape image in a portrait
- * carousel loses its side margins; for users who care, they can post a
+ * carousel is letterboxed; for users who care, they can post a
  * single-payload moment which keeps its natural aspect via [SingleImageLayout].
+ * The feed instead sizes the frame from the first item, as Instagram does.
  *
  * Videos: the page renders [MomentInlineVideoTile] in place, so the user can
  * play any video without leaving the feed. Only one video plays at a time per
@@ -100,16 +119,15 @@ fun MomentMediaCarousel(
     // Force the whole video frame to show (fit) instead of crop-to-fill —
     // set while the host card is shrunk for the comments sheet.
     fitToContent: Boolean = false,
+    // Feed only: the frame follows the first item, and there is no inline zoom, which would take the desktop wheel.
+    minAspect: Float? = null,
     peer: PeerFileRef?,
 ) {
     if (payloads.isEmpty()) return
 
     val pagerState = rememberPagerState(pageCount = { payloads.size })
-    // Standardised portrait container — see [CarouselAspectRatio] for the
-    // rationale. Sweeping aspectRatioFor(payloads[0]) here would let a
-    // landscape first item determine every page's frame, which crushed
-    // portrait items in the rest of the carousel.
-    val aspect = CarouselAspectRatio
+    val aspect = if (minAspect == null) CarouselAspectRatio
+    else (aspectRatioFor(payloads[0]) ?: CarouselAspectRatio).coerceIn(minAspect, MaxFeedPhotoAspect)
 
     // Only one tile in the carousel can be in the playing state at a time.
     // Keyed by payload key — cleared when the user swipes to a different page
@@ -158,13 +176,29 @@ fun MomentMediaCarousel(
         }
     }
 
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val scope = rememberCoroutineScope()
     // When shrunk for the comments sheet the host gives us an explicit (1/3)
-    // height — fill it instead of re-imposing the standardised carousel aspect,
+    // height — fill it instead of re-imposing the carousel's frame aspect,
     // which would otherwise keep the carousel at its full width/aspect height
     // and ignore the band (the single-image and video paths already honor this).
     Box(
-        modifier = if (fitToContent) modifier.fillMaxSize()
-        else modifier.fillMaxWidth().aspectRatio(aspect),
+        modifier = when {
+            fitToContent -> modifier.fillMaxSize()
+            minAspect == null -> modifier.fillMaxWidth().aspectRatio(aspect)
+            else -> {
+                val maxHeight = feedMediaMaxHeight()
+                // Media-viewer black, not a theme role, so the letterbox reads as part of the media block.
+                modifier.fillMaxWidth().background(Color.Black).layout { measurable, constraints ->
+                    val height = constraints.constrainHeight(
+                        minOf((constraints.maxWidth / aspect).roundToInt(), maxHeight.roundToPx()),
+                    )
+                    val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
+                    layout(constraints.maxWidth, height) { placeable.place(0, 0) }
+                }
+            }
+        }.hoverable(hoverSource),
     ) {
         HorizontalPager(
             state = pagerState,
@@ -214,7 +248,7 @@ fun MomentMediaCarousel(
                     // suppress native player controls so horizontal swipes
                     // reach the carousel pager cleanly.
                     tapMode = MomentVideoTapMode.ButtonOnly,
-                    fitToContent = fitToContent,
+                    fitToContent = fitToContent || minAspect != null,
                 )
             } else {
                 MomentMediaItem(
@@ -227,13 +261,8 @@ fun MomentMediaCarousel(
                         ?: previewThumbnail,
                     modifier = Modifier.fillMaxSize(),
                     stepUpToPayload = pagerState.settledPage == pageIndex,
-                    // Normally the carousel box is the aspect-locked region and
-                    // images crop to fill it (like the 4-up grid). While shrunk
-                    // for the comments sheet ([fitToContent]) the box is the 1/3
-                    // band, so fit the whole image into it instead — matching the
-                    // single-image and video paths.
-                    preserveAspectRatio = fitToContent,
-                    fitBounds = fitToContent,
+                    // Fit, as the zoom path draws, so a photo looks the same with zoom on or off.
+                    fitBounds = true,
                     shape = RectangleShape,
                     onClick = onMediaClick?.let { handler -> { handler(payload) } },
                     onDoubleTap = onDoubleTap,
@@ -246,7 +275,7 @@ fun MomentMediaCarousel(
                     peer = peer,
                     // Inline pinch-zoom; while shrunk for comments the box is a
                     // short band, so keep the lightweight fit render there.
-                    enableZoom = !fitToContent,
+                    enableZoom = minAspect == null && !fitToContent,
                     // Only the centred page may gate the pager — a neighbour
                     // (kept composed by beyondViewportPageCount) can't be
                     // pinched, but ignore its reports defensively.
@@ -255,6 +284,25 @@ fun MomentMediaCarousel(
                             zoomedPageActive = zoomed
                         }
                     },
+                )
+            }
+        }
+
+        if (hovered && !zoomedPageActive && supportsHoverActions()) {
+            if (pagerState.currentPage > 0) {
+                PageArrow(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = stringResource(MR.string.media_carousel_previous),
+                    modifier = Modifier.align(Alignment.CenterStart),
+                    onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.targetPage - 1) } },
+                )
+            }
+            if (pagerState.currentPage < payloads.lastIndex) {
+                PageArrow(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = stringResource(MR.string.media_carousel_next),
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.targetPage + 1) } },
                 )
             }
         }

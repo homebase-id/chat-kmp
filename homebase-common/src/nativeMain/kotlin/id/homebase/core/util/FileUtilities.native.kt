@@ -1,5 +1,7 @@
 package id.homebase.core.util
 
+import id.homebase.api.file.nsFileUrl
+import id.homebase.api.file.plainFilePath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import id.homebase.api.file.IOSFileOperationsProvider
@@ -13,7 +15,11 @@ import platform.Foundation.NSURL
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIDocumentInteractionController
+import platform.UIKit.UIColor
+import platform.UIKit.UIView
 import platform.UIKit.UIViewController
+import platform.UIKit.UIWindow
+import platform.UIKit.UIWindowLevelNormal
 import platform.UIKit.popoverPresentationController
 
 private var shownInteractionController: UIDocumentInteractionController? = null
@@ -40,7 +46,7 @@ actual fun getUriHandler(): FileSystemHandler {
         @OptIn(ExperimentalForeignApi::class)
         override fun openFile(file: Path, showChooser: Boolean, onError: (Throwable) -> Unit) {
             try {
-                val fileUrl = NSURL.fileURLWithPath(file.toString())
+                val fileUrl = nsFileUrl(file.toString())
                 val interactionController = UIDocumentInteractionController.interactionControllerWithURL(fileUrl)
                 // UIKit holds the controller weakly: released mid-menu, the menu goes with it. The next open replaces it.
                 shownInteractionController = interactionController
@@ -73,11 +79,11 @@ actual fun getUriHandler(): FileSystemHandler {
         override fun shareFile(file: Path, text: String?, onError: (Throwable) -> Unit) {
             try {
                 val filePath = file.toString()
-                if (!NSFileManager.defaultManager.fileExistsAtPath(filePath)) {
+                if (!NSFileManager.defaultManager.fileExistsAtPath(plainFilePath(filePath))) {
                     onError(Exception("Share file not found at $filePath"))
                     return
                 }
-                val fileUrl = NSURL.fileURLWithPath(filePath)
+                val fileUrl = nsFileUrl(filePath)
                 // The caption rides as a second activity item; each share target
                 // decides whether to use it. Photos/Messages combine file + text
                 // cleanly; others may ignore the string.
@@ -117,7 +123,7 @@ actual fun getUriHandler(): FileSystemHandler {
         override fun offerRefused(refused: AlbumSaveResult.Refused, onError: (Throwable) -> Unit) =
             saver.offerRefused(refused, onError)
 
-        override fun shareText(text: String, onError: (Throwable) -> Unit) {
+        override fun shareText(text: String, onError: (Throwable) -> Unit, onCopied: () -> Unit) {
             try {
                 val activityVC = UIActivityViewController(
                     activityItems = listOf(text), applicationActivities = null
@@ -134,13 +140,42 @@ actual fun getUriHandler(): FileSystemHandler {
     }
 }
 
-// On iPad a share sheet is a popover, and presenting one without an anchor throws.
+private var shareWindow: UIWindow? = null
+
+// Over the app's window a popover-style share sheet also hands the tap that dismisses it to the views underneath, so it gets a window of its own.
+// On iPad it is a popover, and presenting one without an anchor throws.
 @OptIn(ExperimentalForeignApi::class)
 private fun UIViewController.presentSheet(sheet: UIActivityViewController) {
-    sheet.popoverPresentationController?.let { popover ->
+    val appWindow = view.window
+    val scene = appWindow?.windowScene
+    if (scene == null) {
+        sheet.anchorTo(view)
+        presentViewController(sheet, animated = true, completion = null)
+        return
+    }
+    val window = UIWindow(windowScene = scene)
+    val host = UIViewController()
+    host.view.backgroundColor = UIColor.clearColor
+    window.rootViewController = host
+    window.windowLevel = UIWindowLevelNormal + 1
+    val previous = sheet.completionWithItemsHandler
+    sheet.completionWithItemsHandler = { type, completed, items, error ->
+        previous?.invoke(type, completed, items, error)
+        window.hidden = true
+        if (shareWindow === window) shareWindow = null
+        appWindow.makeKeyWindow()
+    }
+    shareWindow = window
+    window.makeKeyAndVisible()
+    sheet.anchorTo(host.view)
+    host.presentViewController(sheet, animated = true, completion = null)
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun UIActivityViewController.anchorTo(view: UIView) {
+    popoverPresentationController?.let { popover ->
         popover.sourceView = view
         popover.sourceRect = CGRectMake(CGRectGetMidX(view.bounds), CGRectGetMidY(view.bounds), 0.0, 0.0)
         popover.permittedArrowDirections = 0uL
     }
-    presentViewController(sheet, animated = true, completion = null)
 }

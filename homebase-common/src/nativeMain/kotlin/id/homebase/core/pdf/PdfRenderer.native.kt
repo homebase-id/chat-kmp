@@ -2,6 +2,7 @@
 
 package id.homebase.core.pdf
 
+import id.homebase.api.file.nsFileUrl
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -38,7 +39,7 @@ actual class PdfRenderer actual constructor() {
 
     actual fun open(filePath: String) {
         close()
-        val nsUrl = NSURL.fileURLWithPath(filePath)
+        val nsUrl = nsFileUrl(filePath)
         val accessed = nsUrl.startAccessingSecurityScopedResource()
 
         val cfUrl = platform.Foundation.CFBridgingRetain(nsUrl)

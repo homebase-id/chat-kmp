@@ -47,6 +47,8 @@ import com.sun.net.httpserver.HttpServer
 import id.homebase.api.client.drives.files.HLS_PLAYLIST_CONTENT_TYPE
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.safeDeleteRecursively
+import id.homebase.api.video.hls.HlsSegments
+import id.homebase.api.video.hls.readHls
 import id.homebase.api.video.VideoContent
 import id.homebase.api.video.VideoPlayerData
 import id.homebase.api.video.VideoPreloader
@@ -111,6 +113,7 @@ actual fun VideoPlayerSurface(
     // flag is accepted to satisfy the expect signature but not wired here.
     @Suppress("UNUSED_PARAMETER") paused: Boolean,
     onError: (String) -> Unit,
+    playback: VideoPlayback?,
 ) {
     // ponytail: no keep-screen-awake on Desktop. There is no portable JDK API to
     // inhibit display sleep — it needs per-OS native calls (Windows
@@ -177,17 +180,14 @@ actual fun VideoPlayerSurface(
                                 .joinToString("\n")
                         )
 
+                        val segments = HlsSegments(content.originalPlaylist)
                         val server = startLocalHlsServer(dir, content.metadata.fileSize) { start, length ->
                             Logger.d(tag = "VideoHLS") { "hls chunk request: fileId=${data.fileId} key=${data.payloadKey} chunkStart=$start chunkLength=$length" }
-                            runBlocking {
-                                videoAccess.getPayloadBytesDecrypted(
-                                    driveId = data.driveId,
-                                    fileId = data.fileId,
-                                    key = data.payloadKey,
-                                    keyHeader = data.keyHeader,
-                                    chunkStart = start,
-                                    chunkLength = length,
-                                )?.bytes
+                            try {
+                                runBlocking { videoAccess.readHls(segments, data.driveId, data.fileId, data.payloadKey, data.keyHeader, start, length) }
+                            } catch (e: CancellationException) {
+                                Logger.w(tag = "VideoHLS") { "segment read cancelled: fileId=${data.fileId} start=$start length=$length" }
+                                null
                             }
                         }
                         httpServer = server
@@ -223,8 +223,9 @@ actual fun VideoPlayerSurface(
     Box(modifier) {
         when (val s = state) {
             VpsState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            is VpsState.Error -> Text(text = s.message, modifier = Modifier.align(Alignment.Center))
+            is VpsState.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
             is VpsState.Playing -> DesktopVideoPlayer(
+                playback = playback,
                 videoPath = s.videoPath,
                 aspectRatio = s.aspectRatio,
                 modifier = Modifier.fillMaxSize(),
@@ -270,12 +271,15 @@ internal fun startLocalHlsServer(
             end = totalSize - 1
         }
         val bytes = NativeLoadActivity.track { fetchRange(start, end - start + 1) }
-        if (bytes == null) {
-            exchange.sendResponseHeaders(500, -1)
+        if (bytes == null || bytes.isEmpty()) {
+            // Empty: past the end, or inside a segment's padding, which decrypts to nothing.
+            if (bytes != null) exchange.responseHeaders.add("Content-Range", "bytes */$totalSize")
+            exchange.sendResponseHeaders(if (bytes == null) 500 else 416, -1)
             exchange.responseBody.close()
             return@createContext
         }
-        exchange.responseHeaders.add("Content-Range", "bytes $start-$end/$totalSize")
+        // A decrypted segment is its byte range less its padding, and a read never runs past one segment.
+        exchange.responseHeaders.add("Content-Range", "bytes $start-${start + bytes.size - 1}/$totalSize")
         exchange.sendResponseHeaders(206, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
     }
@@ -311,6 +315,7 @@ internal fun VlcjPlayer(
     muted: Boolean = false,
     onEnded: () -> Unit = {},
     replayToken: Int = 0,
+    playback: VideoPlayback? = null,
 ) {
     val vlcFound by produceState<Boolean?>(null) {
         value = withContext(Dispatchers.IO) { vlcNativesAvailable }
@@ -338,6 +343,8 @@ internal fun VlcjPlayer(
     val pendingFrame = remember(videoPath) { AtomicReference<ImageBitmap?>(null) }
     var currentFrame by remember(videoPath) { mutableStateOf<ImageBitmap?>(null) }
     var isPlaying by remember(videoPath) { mutableStateOf(true) }
+    // VLC's status lags play()/setPause(), so the viewer is told the driver's intent.
+    var playbackWanted by remember(videoPath) { mutableStateOf(true) }
     var position by remember(videoPath) { mutableFloatStateOf(0f) }
     var duration by remember(videoPath) { mutableFloatStateOf(0f) }
     var isSeeking by remember { mutableStateOf(false) }
@@ -382,6 +389,7 @@ internal fun VlcjPlayer(
                     mediaPlayer.controls().setTime(0)
                     position = 0f
                     isPlaying = false
+                    playbackWanted = false
                     // End-of-clip: let the host raise its "Watch again"
                     // affordance instead of looping.
                     onEnded()
@@ -390,6 +398,7 @@ internal fun VlcjPlayer(
                 isPlaying = mediaPlayer.status().isPlaying
             }
             onPositionMs?.invoke(atomicPositionMs.get())
+            playback?.publish(position.toLong(), duration.toLong(), playbackWanted, isBuffering = false)
             delay(33)
         }
     }
@@ -418,6 +427,32 @@ internal fun VlcjPlayer(
             mediaPlayer.controls().setTime(0)
             mediaPlayer.controls().play()
             isPlaying = true
+            playbackWanted = true
+        }
+    }
+
+    if (playback != null) {
+        DisposableEffect(playback, mediaPlayer) {
+            val driver = object : VideoPlaybackDriver {
+                override fun play() {
+                    mediaPlayer.controls().play()
+                    isPlaying = true
+                    playbackWanted = true
+                }
+
+                override fun pause() {
+                    mediaPlayer.controls().setPause(true)
+                    isPlaying = false
+                    playbackWanted = false
+                }
+
+                override fun seekTo(positionMs: Long) {
+                    position = positionMs.toFloat()
+                    mediaPlayer.controls().setTime(positionMs)
+                }
+            }
+            playback.attach(driver)
+            onDispose { playback.detach(driver) }
         }
     }
 
@@ -529,7 +564,7 @@ internal fun VlcjPlayer(
             CircularProgressIndicator()
         }
 
-        if (showControls) TransportBar(
+        if (showControls && playback == null) TransportBar(
             isPlaying = isPlaying,
             position = position,
             duration = duration,
@@ -660,6 +695,6 @@ private fun formatMs(ms: Long): String {
     return "%d:%02d".format(minutes, seconds)
 }
 
-actual val nativeVideoControlsOwnTopCorners: Boolean = false
+actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Android
 
 actual val playsMotionClips: Boolean = false

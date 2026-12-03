@@ -5,6 +5,7 @@ import id.homebase.core.photobase.PhotobasePreferences
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.OwnerSessionRepository
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.api.client.cache.CacheStats
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.contacts.ContactInfoGateway
@@ -148,6 +149,9 @@ class SettingsViewModel(
                 }
             }
 
+            SettingsUiAction.ReportProblemClicked ->
+                sendEvent(SettingsUiEvent.OpenUrlInApp(ReportingUrlProvider.DEFAULT_REPORT_URL))
+
             SettingsUiAction.DeleteAccount -> {
                 _uiState.update { it.copy(uiDialog = SettingsUiDialog.DeleteAccount) }
             }
@@ -183,6 +187,7 @@ class SettingsViewModel(
             // which permanently deadened the logout button for the rest of the process.
             runCatching { LoggerConfig.purgeLogs() }
                 .onFailure { Logger.e(throwable = it, tag = TAG) { "purgeLogs failed" } }
+            notificationService.markLoggingOut()
             runCatching { notificationService.deleteToken() }
                 .onFailure { Logger.e(throwable = it, tag = TAG) { "deleteToken failed" } }
             // deleteToken() drops the server side; the browser subscription is separate state.

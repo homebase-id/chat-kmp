@@ -3,8 +3,10 @@ package id.homebase.core.feed.services
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
+import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.CommentPreview
+import id.homebase.api.client.drives.files.DataSource
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ReactionSummary
@@ -46,6 +48,8 @@ data class FeedPostItem(
     val acl: AccessControlList?,
     val articleHeader: PayloadDescriptor? = null,
     val articleSummary: String? = null,
+    /** On a followed post: the identity and drive hosting the original, which on a collaborative channel isn't the writer's. */
+    val dataSource: DataSource? = null,
 )
 
 // originalAuthor is set on the author's own copy; a post aggregated onto someone else's feed drive carries
@@ -53,6 +57,12 @@ data class FeedPostItem(
 val FeedPostItem.authorOdinId: OdinId? get() = originalAuthor ?: senderOdinId
 
 val PostCommentItem.authorOdinId: OdinId? get() = originalAuthor ?: senderOdinId
+
+val FeedPostItem.permalink: String? get() = authorOdinId?.let { "https://${it.domainName}/posts/$channelId/$slug" }
+
+// An encrypted post's link opens for nobody else.
+fun FeedPostItem.shareAction(share: (String) -> Unit): (() -> Unit)? =
+    permalink?.takeUnless { isEncrypted || slug.isBlank() }?.let { link -> { share(link) } }
 
 fun FeedPostItem.isAuthoredBy(self: OdinId?): Boolean = self != null && authorOdinId == self
 
@@ -121,9 +131,16 @@ data class PostCommentItem(
     val versionTag: Uuid?,
     val reactionPreview: ReactionSummary?,
     val ownReactions: List<String>,
-    /** Non-null when the comment lives on another identity's drive (peer comment on a followed post). */
+    /** Non-null for a server copy, whose media is read by globalTransitId from this identity's drive. */
     val driveOwnerOdinId: OdinId? = null,
+    val inCommentFileSystem: Boolean = false,
 )
+
+val PostCommentItem.threadRootId: Uuid get() = replyToId ?: id
+
+// The web nests a reply under the comment whose globalTransitId it references; null when the root isn't loaded.
+fun PostCommentItem.threadRootIn(comments: List<PostCommentItem>): PostCommentItem? =
+    if (replyToId == null) this else comments.firstOrNull { it.id == replyToId }
 
 // Returns null only when the file carries neither a uniqueId nor a globalTransitId. A failed [PostContent]
 // parse yields a best-effort item rather than dropping the post entirely.
@@ -168,6 +185,7 @@ fun HomebaseFile.toFeedPostItem(): FeedPostItem? {
         // The web's teaser shows an image cover only; a video hero would draw as a player that opens the article.
         articleHeader = article?.let { ownPrimaryMedia(it) }?.takeIf { it.isImage() },
         articleSummary = article?.articleSummary(),
+        dataSource = fileMetadata.dataSource,
     )
 }
 
@@ -189,6 +207,8 @@ internal fun HomebaseFile.ownPrimaryMedia(content: PostContent): PayloadDescript
 fun HomebaseFile.toCommentItem(
     topLevelPostId: Uuid,
     driveOwnerOdinId: OdinId? = null,
+    // A server-side comment is grouped under the post's globalTransitId, not our own post's uniqueId.
+    topLevelGroupId: Uuid = topLevelPostId,
 ): PostCommentItem? {
     val appData = fileMetadata.appData
     val uniqueId = appData.uniqueId ?: return null
@@ -196,7 +216,7 @@ fun HomebaseFile.toCommentItem(
     val content = appData.content?.let { raw ->
         runCatching { OdinSystemSerializer.deserialize<PostCommentContent>(raw) }.getOrNull()
     }
-    val isReply = groupId != topLevelPostId
+    val isReply = groupId != topLevelGroupId
     val ownReactions = fileMetadata.localAppData?.localReactions
         ?.mapNotNull { raw -> decodeReactionEmoji(raw) }
         .orEmpty()
@@ -221,8 +241,13 @@ fun HomebaseFile.toCommentItem(
         reactionPreview = fileMetadata.reactionPreview,
         ownReactions = ownReactions,
         driveOwnerOdinId = driveOwnerOdinId,
+        inCommentFileSystem = isCommentFile,
     )
 }
+
+// Our optimistic row of a Comment-file-system comment stays Standard; its referencedFile marks it.
+internal val HomebaseFile.isCommentFile get() =
+    fileSystemType == FileSystemType.Comment || fileMetadata.referencedFile != null
 
 /** Decode a reaction's stored `reactionContent` JSON to its bare emoji glyph, or null on failure. */
 internal fun decodeReactionEmoji(reactionContent: String): String? = runCatching {
@@ -257,7 +282,6 @@ fun FeedPostItem.toEmbeddedPostJson(): String {
     val thumbJson = previewThumbnail?.let {
         OdinSystemSerializer.json.encodeToJsonElement(EmbeddedThumb.serializer(), it)
     }
-    val permalink = author?.let { "https://${it.domainName}/posts/$channelId/$slug" }
     val embedded = EmbeddedPost(
         authorOdinId = author?.domainName,
         caption = caption.ifBlank { null },
@@ -267,8 +291,12 @@ fun FeedPostItem.toEmbeddedPostJson(): String {
         globalTransitId = globalTransitId?.toString(),
         permalink = permalink,
         userDate = userDateMs.takeIf { it > 0L },
-        payloads = payloads.take(FeedProtocol.MaxEmbeddedPayloads).ifEmpty { null },
+        // An article's other payloads are its inline images; a quote shows only the cover.
+        payloads = (if (type == PostType.Article) listOfNotNull(articleHeader) else payloads.take(FeedProtocol.MaxEmbeddedPayloads))
+            .ifEmpty { null },
+        primaryMediaFile = articleHeader?.let { PrimaryMediaFile(fileKey = it.key, type = it.contentType.orEmpty()) },
         previewThumbnail = thumbJson,
+        abstract = articleSummary,
     )
     return OdinSystemSerializer.json.encodeToString(EmbeddedPost.serializer(), embedded)
 }

@@ -1,6 +1,8 @@
 package id.homebase.core.widget
 
 import androidx.compose.material3.MaterialTheme
+import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,21 +30,7 @@ fun ContactName(
     maxLines: Int = 1,
     overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
-    val needsFetch = knownName == null || knownName == odinId.domainName
-
-    var displayName by remember(odinId, knownName) {
-        mutableStateOf(knownName ?: odinId.domainName)
-    }
-
-    if (needsFetch) {
-        val contactInfo = koinInject<ContactInfoGateway>()
-        LaunchedEffect(odinId) {
-            runCatching { contactInfo.displayName(odinId) }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { displayName = it }
-        }
-    }
+    val displayName = rememberContactName(odinId, knownName)
 
     Text(
         text = displayName,
@@ -53,4 +41,27 @@ fun ContactName(
         maxLines = maxLines,
         overflow = overflow,
     )
+}
+
+/** A [knownName] that is only the Homebase ID still gets looked up. */
+@Composable
+fun rememberContactName(odinId: OdinId, knownName: String? = null): String {
+    var displayName by remember(odinId, knownName) {
+        mutableStateOf(knownName ?: odinId.domainName)
+    }
+    if (knownName == null || knownName == odinId.domainName) {
+        val contactInfo = koinInject<ContactInfoGateway>()
+        LaunchedEffect(odinId, knownName) {
+            val found = try {
+                contactInfo.displayName(odinId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e, "ContactName") { "no name for $odinId" }
+                null
+            }
+            found?.takeIf { it.isNotBlank() }?.let { displayName = it }
+        }
+    }
+    return displayName
 }

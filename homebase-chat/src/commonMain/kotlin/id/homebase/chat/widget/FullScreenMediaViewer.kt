@@ -2,14 +2,15 @@ package id.homebase.chat.widget
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -53,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -76,6 +84,10 @@ import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.isCopyChord
 import id.homebase.core.settings.label
+import id.homebase.core.ui.HideSystemBars
+import id.homebase.core.ui.SystemBars
+import id.homebase.core.ui.SystemBarsRegistry
+import id.homebase.core.ui.ViewerPresence
 import id.homebase.resources.MR
 import id.homebase.resources.chat_image_unavailable
 import id.homebase.resources.chat_message_image_attachment
@@ -89,6 +101,23 @@ import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 import id.homebase.chat.services.collectContext
 import id.homebase.core.image.mediaSharedKey
+
+/**
+ * Black and no system bars while the chrome is hidden, the theme surface and bars otherwise (see [HideSystemBars]).
+ * [barsMayHide] is false for a neighbouring page or a closing viewer, which must not keep the bars hidden.
+ */
+@Composable
+internal fun viewerBackdrop(showUI: Boolean, barsMayHide: Boolean = true, systemBars: SystemBarsRegistry = SystemBars): Color {
+    ViewerPresence.Hold()
+    HideSystemBars(hidden = !showUI && barsMayHide, registry = systemBars)
+    // Immersive media sits on black in light and dark alike, like Google Photos and iOS Photos.
+    val target = if (showUI) MaterialTheme.colorScheme.surface else Color.Black
+    return animateColorAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "viewerBackdrop").value
+}
+
+// An empty bar still paints its translucent surface, padding and home-indicator inset: a light strip.
+internal fun hasBottomChrome(caption: String, payloadCount: Int, canShare: Boolean): Boolean =
+    caption.isNotBlank() || payloadCount > 1 || canShare
 
 internal fun imageOnlyAction(contentType: String?, action: (() -> Unit)?): (() -> Unit)? =
     action.takeIf { contentType?.startsWith("image/") == true }
@@ -112,12 +141,18 @@ fun FullScreenMediaViewer(
     onDismiss: () -> Unit,
     onNavigateToMessage: (() -> Unit)? = null,
     extraActions: @Composable () -> Unit = {},
+    menuItems: List<ViewerMenuItem> = emptyList(),
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     // A host paging several viewers shares one, so hidden chrome stays hidden across a swipe.
     showUIState: MutableState<Boolean> = remember { mutableStateOf(true) },
     // False for a neighbouring page a host composes off screen: it mustn't take the keyboard.
     isFocused: Boolean = true,
+    // A change plays a Live photo's clip again.
+    motionReplay: Int = 0,
+    onZoomedChanged: ((Boolean) -> Unit)? = null,
+    // On the media alone, under the bars.
+    mediaModifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -146,15 +181,16 @@ fun FullScreenMediaViewer(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
 
+    val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
+    val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing)
+
     BoxWithConstraints(
-        // Deliberate divergence from the chat bubble: the bubble renders stickers
-        // transparently (no backdrop), but the full-screen viewer keeps a solid
-        // surface backdrop for all media — including stickers — so a maximised
-        // cut-out image sits on a clean, predictable surface rather than whatever
-        // is behind the viewer.
+        // Deliberate divergence from the chat bubble: the bubble renders stickers transparently,
+        // but the viewer keeps a solid backdrop for all media (a maximised cut-out sits on a
+        // predictable surface), going black while the chrome is hidden.
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(backdrop)
             .focusRequester(focusRequester)
             .pagerArrowKeys(pagerState)
             .onKeyEvent { event ->
@@ -162,13 +198,14 @@ fun FullScreenMediaViewer(
                 copy()
                 true
             }
-            .focusable()
+            // Not focusable(): on focus it scrolls a pager around the viewer to this page, cutting off a fling under way.
+            .focusTarget()
     ) {
         val maxCaptionHeight = (maxHeight * 0.15f).coerceAtLeast(60.dp)
 
         MediaPager(
             pageCount = data.payloads.size,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(mediaModifier),
             state = pagerState,
         ) { page ->
             val payload = data.payloads[page]
@@ -178,7 +215,7 @@ fun FullScreenMediaViewer(
             }
 
             val localContext by localAttachmentStore.collectContext(data.messageId, payload.key)
-            val motion = rememberMotionState(data, data.motionClips[payload.key], isSettled && isFocused)
+            val motion = rememberMotionState(data, data.motionClips[payload.key], isSettled && isFocused, motionReplay)
             val resolved = resolveMediaPageSource(localContext, payload.iv != null, payloadIv, data.isEncrypted)
             val source = when (resolved) {
                 is MediaPageSource.LocalFile -> remember(resolved.path) {
@@ -211,6 +248,7 @@ fun FullScreenMediaViewer(
                     sharedTransitionScope = if (isSettled) sharedTransitionScope else null,
                     animatedVisibilityScope = if (isSettled) animatedVisibilityScope else null,
                     sharedContentStateKey = mediaSharedKey(data.fileId, payload.key),
+                    onZoomedChanged = onZoomedChanged.takeIf { isSettled },
                     showsHdr = isSettled && isFocused && motion?.shown != true,
                     underPhoto = motion?.takeIf { it.mounted }?.let { m -> { placed -> MotionClipUnderPhoto(m, placed) } },
                     photoAlpha = { 1f - (motion?.alpha?.value ?: 0f) },
@@ -227,6 +265,7 @@ fun FullScreenMediaViewer(
                     message = stringResource(MR.string.chat_image_unavailable),
                     icon = Icons.Default.BrokenImage,
                     onTap = { showUI = !showUI },
+                    contentColor = if (showUI) MaterialTheme.colorScheme.onSurface else Color.White,
                 )
             }
         }
@@ -245,17 +284,16 @@ fun FullScreenMediaViewer(
                 modifier = Modifier.align(Alignment.TopCenter),
                 title = {
                     Column {
-                        Text(
-                            text = data.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
                         val qualityLabel = currentPayload?.badgedQuality()?.let { stringResource(it.label) }
                         val timestamp = formatTimestamp(data.userDate)
-                        Text(
-                            text = if (qualityLabel != null) "$timestamp · $qualityLabel" else timestamp,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                        val shownDate = if (qualityLabel != null) "$timestamp · $qualityLabel" else timestamp
+                        // Without a name the date is the title, or the bar sits lopsided.
+                        if (data.title.isNotBlank()) {
+                            Text(text = data.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(text = shownDate, style = MaterialTheme.typography.labelMedium)
+                        } else {
+                            Text(text = shownDate, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
                     }
 
                 },
@@ -286,7 +324,7 @@ fun FullScreenMediaViewer(
                         ?.let { it is DescriptorContent.ImageFile && it.isSticker } == true
                     val vaultAction = currentImageAction(onSaveToVault)
                     val hasMenuItems = onSave != null || onDelete != null ||
-                        onNavigateToMessage != null || currentIsSticker || vaultAction != null || copyAction != null
+                        onNavigateToMessage != null || currentIsSticker || vaultAction != null || copyAction != null || menuItems.isNotEmpty()
                     if (hasMenuItems) {
                         Box {
                             IconButton(onClick = {
@@ -300,6 +338,7 @@ fun FullScreenMediaViewer(
                             FullScreenMediaMenu(
                                 showMenu = showMenu,
                                 dismissMenu = { showMenu = false },
+                                hostItems = menuItems,
                                 onSave = onSave?.let { save ->
                                     {
                                         showMenu = false
@@ -337,7 +376,7 @@ fun FullScreenMediaViewer(
         }
 
         AnimatedVisibility(
-            visible = showUI,
+            visible = showUI && hasBottomChrome(data.content, data.payloads.size, onShare != null),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
@@ -349,7 +388,10 @@ fun FullScreenMediaViewer(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                    )
                     .padding(16.dp)
             ) {
                 if (data.content.isNotBlank()) {

@@ -6,6 +6,8 @@ import id.homebase.api.common.SecureByteArray
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertNotNull
 
 class PushHandoverTest {
     private val replaced = ApiCredentials.create(OdinId("frodo.example.com"), "old-token", SecureByteArray(ByteArray(16) { 3 }))
@@ -16,15 +18,17 @@ class PushHandoverTest {
         private val failing: Set<String> = emptySet(),
     ) : PushHandoverSteps {
         val calls = mutableListOf<String>()
+        var pendingRemoval: ApiCredentials? = null
         private fun call(name: String) {
             calls += name
             if (name in failing) error("$name failed")
         }
         override suspend fun pushToken() = token
         override suspend fun subscribeCurrent(token: String) = call("subscribe current")
-        override suspend fun unsubscribeCurrent() = call("unsubscribe current")
         override suspend fun unsubscribeReplaced(replaced: ApiCredentials) = call("unsubscribe replaced")
         override suspend fun deleteReplaced(replaced: ApiCredentials) = call("delete replaced")
+        override fun markPendingRemoval(replaced: ApiCredentials) { pendingRemoval = replaced }
+        override fun clearPendingRemoval() { pendingRemoval = null }
     }
 
     @Test
@@ -32,6 +36,7 @@ class PushHandoverTest {
         val steps = Steps()
         handOverPush(replaced, steps, retryDelayMs = 0)
         assertEquals(listOf("subscribe current", "unsubscribe replaced", "delete replaced"), steps.calls)
+        assertNull(steps.pendingRemoval)
     }
 
     @Test
@@ -42,10 +47,11 @@ class PushHandoverTest {
     }
 
     @Test
-    fun ifTheOldSignInCantUnsubscribeTheNewSubscriptionIsUndone() = runTest {
+    fun ifTheOldSignInCantUnsubscribeThePendingRemovalIsRecorded() = runTest {
         val steps = Steps(failing = setOf("unsubscribe replaced"))
         handOverPush(replaced, steps, retryDelayMs = 0)
-        assertEquals(listOf("subscribe current") + List(3) { "unsubscribe replaced" } + "unsubscribe current", steps.calls)
+        assertEquals(listOf("subscribe current") + List(3) { "unsubscribe replaced" }, steps.calls)
+        assertNotNull(steps.pendingRemoval)
     }
 
     @Test

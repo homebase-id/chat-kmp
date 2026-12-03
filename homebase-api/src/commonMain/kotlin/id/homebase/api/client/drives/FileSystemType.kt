@@ -23,3 +23,6 @@ enum class FileSystemType(val value: Int) {
         }
     }
 }
+
+// A Comment-file-system file is found only when the request names that file system.
+val FileSystemType?.xfstQuery: String get() = this?.let { "?xfst=$it" }.orEmpty()

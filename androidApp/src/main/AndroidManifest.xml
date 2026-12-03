@@ -196,11 +196,13 @@
         <!-- Share receiver for incoming content from other apps.
              windowSoftInputMode is load-bearing: the activity is edge-to-edge and its Compose
              content pads for WindowInsets.ime itself, so leaving it unspecified lets the system
-             apply its own legacy IME adjustment too and the caption row is lifted twice. -->
+             apply its own legacy IME adjustment too and the caption row is lifted twice.
+             Empty taskAffinity: a NEW_TASK share must not root the app's task, or the next SEND is dropped. -->
         <activity
             android:name=".share.ShareReceiverActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:taskAffinity=""
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Material3.DayNight.NoActionBar"
             android:label="Homebase Chat">

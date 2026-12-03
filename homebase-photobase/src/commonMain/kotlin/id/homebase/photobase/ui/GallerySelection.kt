@@ -32,6 +32,8 @@ import id.homebase.resources.MR
 import id.homebase.resources.action_undo
 import id.homebase.resources.photobase_album_add
 import id.homebase.resources.photobase_album_failed
+import id.homebase.resources.photobase_comments_delete_failed
+import id.homebase.resources.photobase_comments_failed
 import id.homebase.resources.photobase_album_added
 import id.homebase.resources.photobase_album_remove
 import id.homebase.resources.photobase_album_removed
@@ -71,35 +73,36 @@ internal fun SelectionToolbar(
     HorizontalFloatingToolbar(expanded = true, modifier = modifier) {
         val moveTo = { to: PhotoShelf -> { onAction(PhotoGalleryUiAction.MoveSelected(to)) } }
         val heart: @Composable () -> Unit = { FavoriteButton(allFavorite, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(!allFavorite)) } }
-        val toAlbum: @Composable () -> Unit = { ToolbarAction(Icons.Outlined.LibraryAdd, MR.string.photobase_album_add, enabled, onAddToAlbum) }
+        val toAlbum: @Composable () -> Unit = { AlbumButton(enabled, onAddToAlbum) }
         val toBin: @Composable () -> Unit = { ToolbarAction(Icons.Outlined.Delete, MR.string.photobase_bin_move, enabled) { onConfirm(PhotoGalleryUiAction.MoveSelected(PhotoShelf.Bin)) } }
-        when (gallery) {
-            is PhotoGallery.OnShelf -> when (gallery.shelf) {
-                PhotoShelf.Library -> {
-                    heart()
-                    toAlbum()
-                    ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
-                    toBin()
-                }
-                PhotoShelf.Archive -> {
-                    heart()
-                    toAlbum()
-                    ToolbarAction(Icons.Outlined.Unarchive, MR.string.photobase_archive_unarchive, enabled, moveTo(PhotoShelf.Library))
-                    toBin()
-                }
-                PhotoShelf.Bin -> {
-                    ToolbarAction(Icons.Outlined.RestoreFromTrash, MR.string.photobase_bin_restore, enabled, moveTo(PhotoShelf.Library))
-                    ToolbarAction(Icons.Outlined.DeleteForever, MR.string.photobase_bin_delete_forever, enabled) { onConfirm(PhotoGalleryUiAction.DeleteForGood) }
-                }
-            }
-            PhotoGallery.Favorites -> {
-                ToolbarAction(Icons.Outlined.HeartBroken, MR.string.photobase_favorites_remove, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(false)) }
-                toAlbum()
-            }
-            is PhotoGallery.Album -> {
+        when (gallery.shelf) {
+            PhotoShelf.Library -> {
                 heart()
                 toAlbum()
-                ToolbarAction(Icons.Outlined.RemoveCircleOutline, MR.string.photobase_album_remove, enabled) { onAction(PhotoGalleryUiAction.RemoveSelectedFromAlbum) }
+                ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
+                toBin()
+            }
+            PhotoShelf.Archive -> {
+                heart()
+                toAlbum()
+                ToolbarAction(Icons.Outlined.Unarchive, MR.string.photobase_archive_unarchive, enabled, moveTo(PhotoShelf.Library))
+                toBin()
+            }
+            PhotoShelf.Bin -> {
+                ToolbarAction(Icons.Outlined.RestoreFromTrash, MR.string.photobase_bin_restore, enabled, moveTo(PhotoShelf.Library))
+                ToolbarAction(Icons.Outlined.DeleteForever, MR.string.photobase_bin_delete_forever, enabled) { onConfirm(PhotoGalleryUiAction.DeleteForGood) }
+            }
+            null -> when (gallery) {
+                PhotoGallery.Favorites -> {
+                    ToolbarAction(Icons.Outlined.HeartBroken, MR.string.photobase_favorites_remove, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(false)) }
+                    toAlbum()
+                }
+                is PhotoGallery.Album -> {
+                    heart()
+                    toAlbum()
+                    ToolbarAction(Icons.Outlined.RemoveCircleOutline, MR.string.photobase_album_remove, enabled) { onAction(PhotoGalleryUiAction.RemoveSelectedFromAlbum) }
+                }
+                is PhotoGallery.OnShelf, PhotoGallery.RecentlyAdded -> Unit
             }
         }
     }
@@ -115,9 +118,12 @@ internal fun FavoriteButton(favorite: Boolean, enabled: Boolean, onClick: () -> 
     )
 }
 
+@Composable
+internal fun AlbumButton(enabled: Boolean, onClick: () -> Unit) = ToolbarAction(Icons.Outlined.LibraryAdd, MR.string.photobase_album_add, enabled, onClick)
+
 // Icons only, so four fit a small phone; a long press says what each does.
 @Composable
-private fun ToolbarAction(icon: ImageVector, label: StringResource, enabled: Boolean, onClick: () -> Unit) {
+internal fun ToolbarAction(icon: ImageVector, label: StringResource, enabled: Boolean, onClick: () -> Unit) {
     val text = stringResource(label)
     WithTooltip(text) {
         IconButton(onClick = onClick, enabled = enabled) {
@@ -142,6 +148,8 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
     val message = when (event) {
         is PhotoGalleryEvent.MoveFailed -> getString(MR.string.photobase_bin_failed)
         PhotoGalleryEvent.AlbumWriteFailed -> getString(MR.string.photobase_album_failed)
+        PhotoGalleryEvent.CommentFailed -> getString(MR.string.photobase_comments_failed)
+        PhotoGalleryEvent.CommentDeleteFailed -> getString(MR.string.photobase_comments_delete_failed)
         // The screen leaves the album.
         PhotoGalleryEvent.AlbumDeleted -> return
         is PhotoGalleryEvent.Moved -> buildList {

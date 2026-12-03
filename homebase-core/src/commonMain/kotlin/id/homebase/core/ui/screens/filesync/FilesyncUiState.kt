@@ -3,6 +3,10 @@ package id.homebase.core.ui.screens.filesync
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.filePreviewKind
 import androidx.compose.runtime.Immutable
+import id.homebase.api.client.lostConnection
+import id.homebase.api.client.ServerAnswer
+import id.homebase.api.client.serverAnswer
+import id.homebase.api.client.serverReason
 import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.util.isMobile
 import id.homebase.core.util.isWeb
@@ -82,6 +86,7 @@ data class FilesyncUiState(
     val privateDrive: PrivateDriveState = PrivateDriveState(),
     /** Asked about before they go to Recently deleted. */
     val confirmDelete: List<FilesyncNode>? = null,
+    val restoring: Set<Uuid> = emptySet(),
     val movePicker: FilesyncMovePicker? = null,
     /** What Share asks a target for. */
     val shareChooser: FilesyncShareChoice? = null,
@@ -154,16 +159,18 @@ data class FilesyncSharingState(
     val turningOn: Boolean = false,
     /** Asks whom to share these files with. */
     val shareWith: List<FilesyncNode>? = null,
-    val offered: List<FilesyncAccess> = emptyList(),
+    /** Null until read; empty then needs the owner's permission. */
+    val offered: List<FilesyncAccess>? = null,
+    val offerFailed: Boolean = false,
     val sending: Boolean = false,
+    /** A file and the audience whose sharing of it is being stopped or changed: busy until it ends. */
+    val working: Set<Pair<Uuid, String>> = emptySet(),
     /** Who the file the info pane shows is shared with; null until loaded. */
     val sharedWith: FilesyncSharedWith? = null,
     /** The people who have files for this identity. */
     val sharers: List<OdinId> = emptyList(),
     /** The sharers whose files this identity's computers sync. */
     val syncedSharers: Set<OdinId> = emptySet(),
-    /** From the developer menu, until computers act on the choice. */
-    val syncOffered: Boolean = false,
     /** Whose shared files are shown. */
     val sharer: OdinId? = null,
     /** The folder of theirs shown, below what they share at the top. */
@@ -190,14 +197,14 @@ data class FilesyncSharingState(
     val viewing: Boolean get() = sharer != null || recipient != null
 
     /** Whose "Sync to my computers" is shown: the sharer's, at the top of what they share. */
-    val syncSwitchFor: OdinId? get() = sharer?.takeIf { syncOffered && sharerPath.isEmpty() }
+    val syncSwitchFor: OdinId? get() = sharer?.takeIf { sharerPath.isEmpty() }
 }
 
 @Immutable
 data class FilesyncOutgoingShare(val node: FilesyncNode, val access: FilesyncAccess, val expiresAt: Long?)
 
 @Immutable
-data class FilesyncSharedWith(val nodeId: Uuid, val recipients: List<FilesyncShareRecipient>? = null)
+data class FilesyncSharedWith(val nodeId: Uuid, val recipients: List<FilesyncShareRecipient>? = null, val failed: Boolean = false)
 
 /** A downloaded file shown in the app: [path] is its copy in the cache, thrown away when the preview closes. */
 data class FilesyncPreviewFile(val path: String, val name: String, val kind: FilePreviewKind)
@@ -310,11 +317,14 @@ sealed interface FilesyncDiscussionAction : FilesyncUiAction
 enum class FilesyncError {
     MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed,
     SignInAgainFailed, ReactionFailed, CommentFailed, SharingFailed, InheritFailed,
-    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed,
+    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, ExpiryFailed, GroupFailed, PermissionStillMissing,
 }
 
 /** What a finished restore or delete tells the user; [ChangedElsewhere] when some items were skipped. */
 enum class FilesyncNotice { Restored, RestoredToRecovered, RestoredIntoRecovered, DeletedForever, ChangedElsewhere, TryAgainSoon, Shared }
+
+internal fun FilesyncError.dueTo(e: Throwable) =
+    FilesyncUiEvent.Error(this, e.serverReason(), e.serverAnswer(), unreachable = e.lostConnection())
 
 sealed interface FilesyncUiEvent {
     data class OpenFile(val path: String) : FilesyncUiEvent
@@ -325,7 +335,13 @@ sealed interface FilesyncUiEvent {
     data object OpenWebDrop : FilesyncUiEvent
     data class OpenSignIn(val url: String) : FilesyncUiEvent
     data class OpenOwnerConsole(val url: String) : FilesyncUiEvent
-    data class Error(val error: FilesyncError) : FilesyncUiEvent
+    /** [reason] is the server's own words, when it gave any (UI_BEHAVIORS.md §3). */
+    data class Error(
+        val error: FilesyncError,
+        val reason: String? = null,
+        val answer: ServerAnswer? = null,
+        val unreachable: Boolean = false,
+    ) : FilesyncUiEvent
     /** [recipients] couldn't be added to the circle shared with. */
     data class NotAdded(val recipients: List<OdinId>) : FilesyncUiEvent
     /** [owner] shared files with this identity but hasn't reviewed it, so they can't be opened yet. */

@@ -22,10 +22,12 @@ import id.homebase.api.video.VideoPayloadProcessor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
 private const val TAG = "PayloadBundleEncryption"
+
+/** A video re-encoded by [VideoPayloadProcessor] on its way out, rather than sent as it is. */
+internal val PayloadFile.transcodes: Boolean get() = contentType.startsWith("video/") && !skipVideoProcessing
 
 class PayloadBundleEncryptionService(
     private val fileOps: FileOperationsProvider,
@@ -43,8 +45,8 @@ class PayloadBundleEncryptionService(
         try {
             // Always a copy: the outbox deletes a row's payload files once sent, and the source may be the person's own.
             for ((index, payload) in bundle.payloads.withIndex()) {
-                if (payload.contentType.startsWith("video/") && !payload.skipVideoProcessing) {
-                    val result = processVideo(uniqueId, payload, index, null, scope)
+                if (payload.transcodes) {
+                    val result = processVideo(uniqueId, payload, index, null)
                     staged += result.payloads
                     thumbnails += result.thumbnails
                     processed += payload.key
@@ -88,7 +90,7 @@ class PayloadBundleEncryptionService(
         requireSources(bundle)
         hashes?.expected?.keys?.forEach { key ->
             val payload = bundle.payloads.singleOrNull { it.key == key }
-            require(payload != null && !payload.isPreEncrypted && (payload.skipVideoProcessing || !payload.contentType.startsWith("video/"))) {
+            require(payload != null && !payload.isPreEncrypted && !payload.transcodes) {
                 "payload $key can't be checked against its hash: it's missing, already encrypted or transcoded"
             }
         }
@@ -113,8 +115,8 @@ class PayloadBundleEncryptionService(
                 if (preEncryptedIv != null) {
                     newPayloads += payload
                     newThumbnails += bundle.thumbnails.filter { it.key == payload.key }.map { it.copy(thumbnailBytes = encryptBytes(it.thumbnailBytes, keyHeader)) }
-                } else if (payload.contentType.startsWith("video/") && !payload.skipVideoProcessing) {
-                    val result = processVideo(uniqueId, payload, index, keyHeader, scope)
+                } else if (payload.transcodes) {
+                    val result = processVideo(uniqueId, payload, index, keyHeader)
                     newPayloads += result.payloads
                     newThumbnails += result.thumbnails
                 } else {
@@ -150,21 +152,20 @@ class PayloadBundleEncryptionService(
         )
     }
 
-    private suspend fun processVideo(uniqueId: Uuid, payload: PayloadFile, index: Int, keyHeader: KeyHeader?, scope: CoroutineScope) =
+    private suspend fun processVideo(uniqueId: Uuid, payload: PayloadFile, index: Int, keyHeader: KeyHeader?) =
         videoProcessor.process(
             payload = payload,
             keyHeader = keyHeader,
+            // Emitted in place: a coroutine per step let them arrive out of order.
             onProgress = { phase ->
-                scope.launch {
-                    eventBus.emit(
-                        BackendEvent.PayloadBundlingEvent.Video.PhaseProgress(
-                            uniqueId = uniqueId,
-                            payloadKey = phase.payloadKey,
-                            phase = phase.phase,
-                            progress = phase.progress,
-                        )
+                eventBus.tryEmit(
+                    BackendEvent.PayloadBundlingEvent.Video.PhaseProgress(
+                        uniqueId = uniqueId,
+                        payloadKey = phase.payloadKey,
+                        phase = phase.phase,
+                        progress = phase.progress,
                     )
-                }
+                )
             },
             descriptorContentPayloadKey = HomebaseProtocol.payloadDescriptorKey(index),
             playlistPayloadKey = HomebaseProtocol.playlistPayloadKey(index),

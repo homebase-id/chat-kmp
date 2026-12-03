@@ -99,6 +99,7 @@ data class CallState(
     val connectedAtMs: Long? = null,
     val endedAtMs: Long? = null,
     val quality: CallQuality = CallQuality.Unknown,
+    val audioUnavailable: Boolean = false,
     val reconnectAttempt: Int = 0,
     val peerRinging: Boolean = false,
     val pendingOfferSdp: String? = null,
@@ -125,6 +126,7 @@ sealed interface MediaEvent {
     data class RemoteVideoChanged(val on: Boolean) : MediaEvent
     data class RemoteMuteChanged(val muted: Boolean) : MediaEvent
     data class QualityChanged(val quality: CallQuality) : MediaEvent
+    data object AudioUnavailable : MediaEvent
     data class RouteChanged(val route: AudioRoute) : MediaEvent
     data class LocalIce(val candidate: String, val sdpMid: String?, val sdpMLineIndex: Int?) : MediaEvent
 }

@@ -30,7 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Repeat
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,12 +54,13 @@ import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.decodeReactionEmoji
 import id.homebase.core.widget.EmojiSelectorDialog
-import id.homebase.core.widget.ReactionMenu
+import id.homebase.core.widget.ReactionMenuPopup
 import id.homebase.resources.MR
 import id.homebase.resources.feed_post_comment
 import id.homebase.resources.feed_post_comment_count
 import id.homebase.resources.feed_post_react
 import id.homebase.resources.feed_post_repost
+import id.homebase.resources.feed_post_share
 import id.homebase.resources.feed_post_show_reactors
 import kotlinx.collections.immutable.toImmutableList
 import org.jetbrains.compose.resources.stringResource
@@ -78,6 +79,7 @@ fun PostInteracts(
     onShowReactors: () -> Unit,
     modifier: Modifier = Modifier,
     onRepost: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
     permission: CanReact? = null,
 ) {
     val canReact = (reactAccess == ReactAccess.All || reactAccess == ReactAccess.EmojiOnly) &&
@@ -103,23 +105,20 @@ fun PostInteracts(
                     ownReactions = ownReactions,
                     onClick = { showQuickMenu = !showQuickMenu },
                 )
-                DropdownMenu(
+                ReactionMenuPopup(
                     expanded = showQuickMenu,
                     onDismissRequest = { showQuickMenu = false },
-                ) {
-                    ReactionMenu(
-                        userDefaultReactions = QUICK_REACTIONS,
-                        ownReactions = ownImmutable,
-                        onSelect = { emoji ->
-                            showQuickMenu = false
-                            onToggleReaction(emoji)
-                        },
-                        onShowAllEmojis = {
-                            showQuickMenu = false
-                            showFullPicker = true
-                        },
-                    )
-                }
+                    userDefaultReactions = FeedQuickReactions,
+                    ownReactions = ownImmutable,
+                    onSelect = { emoji ->
+                        showQuickMenu = false
+                        onToggleReaction(emoji)
+                    },
+                    onShowAllEmojis = {
+                        showQuickMenu = false
+                        showFullPicker = true
+                    },
+                )
             }
         }
 
@@ -154,6 +153,14 @@ fun PostInteracts(
                 } else {
                     null
                 },
+            )
+        }
+
+        if (onShare != null) {
+            FeedActionButton(
+                icon = Icons.Outlined.Share,
+                contentDescription = stringResource(MR.string.feed_post_share),
+                onClick = onShare,
             )
         }
     }
@@ -343,4 +350,5 @@ private fun ReactionSummary.toFacepile(): Facepile? {
     return Facepile(topEmojis, emojiCounts.sumOf { it.second })
 }
 
-private val QUICK_REACTIONS = listOf("❤️", "😆", "😥").toImmutableList()
+internal const val FeedHeart = "❤️"
+internal val FeedQuickReactions = listOf(FeedHeart, "😆", "😥").toImmutableList()

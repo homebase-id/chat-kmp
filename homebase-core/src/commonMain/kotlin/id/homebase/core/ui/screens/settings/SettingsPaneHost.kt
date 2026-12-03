@@ -13,14 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -29,9 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.screens.account.AccountSettingsScreen
 import id.homebase.core.ui.screens.appearance.AppearanceSettingsScreen
 import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
@@ -46,9 +37,9 @@ import id.homebase.core.ui.screens.profile.ProfileAvatarEditScreen
 import id.homebase.core.ui.screens.storage.StorageSettingsScreen
 import id.homebase.core.widget.ProvideSettingsChrome
 import id.homebase.core.ui.navigation.LocalPaneFullWindow
+import id.homebase.core.ui.navigation.PaneHeader
 import id.homebase.core.widget.rememberTabSlideFade
 import id.homebase.resources.MR
-import id.homebase.resources.close
 import id.homebase.resources.settings
 import org.jetbrains.compose.resources.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,7 +103,7 @@ internal fun SettingsPaneHost(
 
     val cardOpen = profilePage != null
     Column(modifier = Modifier.fillMaxSize()) {
-        if (!cardOpen) SettingsPaneHeader(onDismiss)
+        if (!cardOpen) PaneHeader(stringResource(MR.string.settings), onDismiss)
 
         Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
             if (!cardOpen) {
@@ -199,34 +190,6 @@ internal fun SettingsPaneHost(
             }
         }
     }
-}
-
-@Composable
-internal fun SettingsPaneHeader(onDismiss: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                start = Dimens.Spacing.gutter,
-                end = Dimens.Spacing.item,
-                top = Dimens.Spacing.item,
-                bottom = Dimens.Spacing.item,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(MR.string.settings),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onDismiss) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = stringResource(MR.string.close),
-            )
-        }
-    }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 private fun ProfilePage?.isCard() = this == ProfilePage.Card || this == ProfilePage.CardEditor

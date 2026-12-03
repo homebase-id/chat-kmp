@@ -212,6 +212,9 @@ import id.homebase.photobase.PhotobaseUninstallCleanup
 import id.homebase.photobase.gallery.PhotoGalleryStore
 import id.homebase.photobase.gallery.HttpPhotoMoveServer
 import id.homebase.photobase.gallery.PhotoMover
+import id.homebase.photobase.info.DrivePhotoInfoSource
+import id.homebase.photobase.info.PhotoHeaderEditor
+import id.homebase.photobase.info.PhotoInfoSource
 import id.homebase.photobase.gallery.PhotoMoveServer
 import id.homebase.photobase.gallery.PhotoShelf
 import id.homebase.api.client.drives.cache.DedicatedThumbCache
@@ -221,6 +224,8 @@ import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.photobase.PhotobaseRecord
+import id.homebase.photobase.social.PhotoActionService
+import id.homebase.photobase.social.PhotoCommentsService
 import id.homebase.photobase.gallery.PhotoAlbumSource
 import id.homebase.photobase.gallery.PhotoAlbums
 import id.homebase.photobase.gallery.photosTagged
@@ -237,6 +242,8 @@ import id.homebase.photobase.backup.BackupSettingsStore
 import id.homebase.photobase.backup.HashedExports
 import id.homebase.photobase.backup.OutboxBackupUploader
 import id.homebase.photobase.backup.PhotoBackupController
+import id.homebase.photobase.backup.PhotoDrops
+import id.homebase.photobase.backup.droppedFileReader
 import id.homebase.photobase.backup.PhotoBackupEntry
 import id.homebase.photobase.backup.PhotoBackupRun
 import id.homebase.photobase.backup.ServerBackupDedupe
@@ -283,9 +290,10 @@ import id.homebase.core.feed.services.ChannelPostQueryService
 import id.homebase.core.feed.services.FeedPermissionService
 import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedTimelineService
+import id.homebase.core.feed.services.PeerCommentsDiskCache
 import id.homebase.core.feed.services.PostCommentsService
 import id.homebase.core.feed.services.PostReactionService
-import id.homebase.core.feed.services.ReportingUrlProvider
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.ui.screens.feed.ArticleWebViewModel
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
 import id.homebase.core.ui.screens.feed.PostComposeViewModel
@@ -391,6 +399,7 @@ import id.homebase.core.ui.screens.location.livelocation.LiveLocationViewModel
 import id.homebase.core.ui.screens.location.share.ShareLocationViewModel
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.share.IncomingLinks
+import id.homebase.core.share.ShareRouter
 import id.homebase.core.session.IdentitySessionQualifier
 
 val VaultPermissionQualifier = named("vaultPermission")
@@ -458,7 +467,8 @@ val appModule = module {
     singleOf(::ChannelDefinitionService)
     singleOf(::ChannelPostQueryService)
     singleOf(::FeedPostSenderService)
-    singleOf(::PostCommentsService)
+    single { PeerCommentsDiskCache(get<FileOperationsProvider>().getCacheDirectory()) }
+    single { PostCommentsService(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::PostReactionService)
     singleOf(::FeedPermissionService)
     singleOf(::ReportingUrlProvider)
@@ -962,7 +972,8 @@ val appModule = module {
     // the shared UploadService writes optimistic rows without homebase-upload depending on chat.
     single<OptimisticLocalWriter> { OptimisticWriterPort(get()) }
     // The one shared, feature-agnostic upload pipeline (#844 Deliverable B).
-    singleOf(::UploadService)
+    // Not singleOf: a constructor reference would ask Koin for the defaulted window factory.
+    single { UploadService(get(), get(), get(), get()) }
     // Shared optimistic-send cache seeder — used by Chat, Moments, Vault, Stickers
     // so a just-sent image shows its sharp thumbnail through "finalizing".
     singleOf(::PayloadCacheSeeder)
@@ -1116,7 +1127,8 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { IncomingLinks(get<NotificationService>(), get(), get(), get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get()) }
+    single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(
             messageLookup = get<MessageLookup>(),
@@ -1157,6 +1169,7 @@ val appModule = module {
     single { FeedPreferences(get()) }
     single { photoBackupController() }
     single { PhotoBackupEntry { get<PhotoBackupController>() } }
+    single { photoDrops() }
     single<PhotoBackupTrigger> { PhotoBackupTrigger { remaining, isBackupPush -> get<PhotoBackupEntry>().onWake(remaining, isBackupPush) } }
     single { PhotobasePreferences(get()) }
     // Far bigger than chat's 300 MB because it holds a library: at Small's measured 14-20 KB
@@ -1289,6 +1302,7 @@ val appModule = module {
     // injections out works fine.
     viewModel {
         ConversationListViewModel(
+            reportingUrlProvider = get(),
             conversationStream = get(),
             chatMessageStream = get(),
             chatMessageSenderService = get(),
@@ -1627,6 +1641,18 @@ val appModule = module {
             sync = { syncPhotos() },
         )
     }
+    single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { PhotoActionService(get(), get(), get(), get(), get()) }
+    factory<PhotoInfoSource> {
+        val files = get<DriveFileProvider>()
+        val uploader = get<DriveUploadProvider>()
+        val editor = PhotoHeaderEditor(
+            header = { driveId, fileId -> files.getFileHeader(driveId, fileId) },
+            update = { request -> uploader.updateFileByFileId(request) },
+            sync = { syncPhotos() },
+        )
+        DrivePhotoInfoSource(get(), get(), get(), editor)
+    }
     // The tab's own gallery has no parameter.
     viewModel { params -> photoGalleryViewModel(params.getOrNull<PhotoGallery>() ?: PhotoGallery.Library) }
     viewModel {
@@ -1688,6 +1714,7 @@ val appModule = module {
             uploadQueue = get(),
             editor = get(),
             extendPermissionViewModel = get(FilesyncPermissionQualifier),
+            eventBus = get(),
             webDropShareFlowState = get(),
             privateDriveOptIn = get(),
             discussions = get(),
@@ -1695,7 +1722,6 @@ val appModule = module {
             sharingSetup = get(),
             shareMessages = get(),
             peerSends = get(),
-            preferences = get(),
         )
     }
     single<OpenedFileGateway> { DefaultOpenedFileGateway(get(), get(), get(), get(), get(), get(), get()) }
@@ -1863,6 +1889,22 @@ private fun Scope.photoBackupController(): PhotoBackupController {
     return controller
 }
 
+private fun Scope.photoDrops(): PhotoDrops {
+    val storageQuota = get<StorageQuota>()
+    return PhotoDrops(
+        reader = droppedFileReader(),
+        fileOps = get(),
+        settings = { get<PhotoBackupController>().settings.value },
+        dedupe = ServerBackupDedupe(get()),
+        drive = PhotosDrive,
+        isStorageFull = { storageQuota.refresh(); storageQuota.state.value.isFull },
+        outboxSync = get(),
+        uploadService = get(),
+        eventBus = get(),
+        scope = supervisedScope("photo-drops", ioDispatcher),
+    )
+}
+
 private object PhotosDrive : BackupDrive {
     override val notReady get() = BackupPauseReason.NeedsSignIn.takeIf { PhotobaseProtocol.DriveAlias in ZkKeyStore.lockedDrives.value }
 
@@ -1904,5 +1946,8 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         recount = index::recount,
         moveScope = get(),
         albumSource = get(),
+        comments = get(),
+        actions = get(),
+        photoInfo = get(),
     )
 }

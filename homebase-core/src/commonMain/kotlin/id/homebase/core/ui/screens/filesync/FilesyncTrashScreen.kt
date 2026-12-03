@@ -1,5 +1,10 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.util.onSecondaryPress
+import id.homebase.core.widget.HomebaseVerticalScrollbar
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.rememberLazyListState
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.SelectionTopBar
 import androidx.compose.foundation.clickable
@@ -25,9 +30,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import id.homebase.core.widget.ScreenBackHandler
+import id.homebase.core.widget.TouchPullToRefreshBox
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.common.util.formatBytes
@@ -43,6 +50,8 @@ import id.homebase.resources.filesync_delete_forever
 import id.homebase.resources.filesync_delete_forever_confirm
 import id.homebase.resources.filesync_delete_forever_confirm_many
 import id.homebase.resources.filesync_empty_trash
+import id.homebase.resources.filesync_deleting_progress
+import id.homebase.resources.filesync_deleting
 import id.homebase.resources.filesync_empty_trash_confirm
 import id.homebase.resources.filesync_empty_trash_confirm_count
 import id.homebase.resources.filesync_file_count
@@ -140,12 +149,23 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
     }
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxSize()) {
-            if (uiState.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            PullToRefreshBox(
+            val deleting = uiState.deleting
+            if (deleting != null) {
+                val counted = deleting.total > 0
+                FilesyncProgressBar(
+                    label = if (counted) stringResource(MR.string.filesync_deleting_progress, deleting.answered, deleting.total) else stringResource(MR.string.filesync_deleting),
+                    fraction = (deleting.answered / deleting.total.toFloat()).takeIf { counted },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            } else if (uiState.busy) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            TouchPullToRefreshBox(
                 isRefreshing = uiState.isLoading && uiState.items.isNotEmpty(),
                 onRefresh = { viewModel.onAction(FilesyncTrashAction.Refresh) },
                 modifier = Modifier.fillMaxSize(),
             ) {
+                val trashList = rememberLazyListState()
                 FilesyncListBody(
                     isEmpty = uiState.items.isEmpty(),
                     isLoading = uiState.isLoading,
@@ -154,7 +174,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                     emptyMessage = MR.string.filesync_trash_empty,
                     onRetry = { viewModel.onAction(FilesyncTrashAction.Refresh) },
                 ) {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(state = trashList, modifier = Modifier.fillMaxSize()) {
                         items(uiState.items, key = { it.node.nodeId.toString() }) { item ->
                             TrashRow(
                                 item = item,
@@ -168,6 +188,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                         }
                     }
                 }
+                HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), trashList)
             }
         }
     }
@@ -212,14 +233,14 @@ private fun TrashRow(
         nodeDetails(item.node),
         item.count.takeIf { it > 0 }?.let { pluralStringResource(MR.plurals.filesync_folder_items, it, it) },
     ).joinToString(" · ")
+    var expanded by remember { mutableStateOf(false) }
     FilesyncNodeRow(
         node = item.node,
         details = details,
-        modifier = Modifier.clickable(enabled = enabled, onClick = onToggle),
+        modifier = Modifier.clickable(enabled = enabled, onClick = onToggle).onSecondaryPress { if (enabled) expanded = true },
         selected = selected,
         dimDeleted = false,
         trailing = {
-            var expanded by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { expanded = true }, enabled = enabled) {
                     Icon(Icons.Default.MoreVert, contentDescription = stringResource(MR.string.filesync_more))

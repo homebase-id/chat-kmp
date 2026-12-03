@@ -70,6 +70,7 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.json)
+            implementation(libs.kotlinx.immutableCollections)
             implementation(libs.koin.core)
         }
         androidMain.dependencies {
@@ -89,6 +90,7 @@ kotlin {
         jvmTest.dependencies {
             implementation(compose.desktop.currentOs)
             implementation(libs.jetbrains.compose.ui.test)
+            implementation(libs.androidx.navigationevent.compose)
             implementation(libs.ktor.client.mock)
             implementation(libs.sqldelight.sqlite.driver.get().toString()) {
                 exclude(group = "org.xerial", module = "sqlite-jdbc")

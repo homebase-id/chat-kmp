@@ -2,10 +2,12 @@ package id.homebase.core.widget
 
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 
@@ -18,8 +20,10 @@ fun SettingsOptionRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     supportingText: String? = null,
+    containerColor: Color = ListItemDefaults.containerColor,
 ) {
     ListItem(
+        colors = ListItemDefaults.colors(containerColor = containerColor),
         modifier = modifier.selectable(
             selected = selected,
             role = Role.RadioButton,

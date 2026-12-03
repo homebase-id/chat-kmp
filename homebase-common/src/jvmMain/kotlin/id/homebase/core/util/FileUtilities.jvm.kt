@@ -34,6 +34,10 @@ internal class JvmFileSystemHandler(
         TODO("Not yet implemented")
     }
 
+    // Desktop opens the system browser either way; openUrl reports a failure where InAppBrowser's clipboard fallback wouldn't.
+    override fun openPreparedUrlInApp(prepared: Any?, url: String, onError: (Throwable) -> Unit) =
+        openPreparedUrl(prepared, url, onError)
+
     override fun openFile(file: Path, showChooser: Boolean, onError: (Throwable) -> Unit) {
         try {
             val javaFile = java.io.File(file.toString())
@@ -97,10 +101,11 @@ internal class JvmFileSystemHandler(
     override fun offerRefused(refused: AlbumSaveResult.Refused, onError: (Throwable) -> Unit) =
         saver.offerRefused(refused, onError)
 
-    override fun shareText(text: String, onError: (Throwable) -> Unit) {
+    override fun shareText(text: String, onError: (Throwable) -> Unit, onCopied: () -> Unit) {
         try {
             java.awt.Toolkit.getDefaultToolkit().systemClipboard
                 .setContents(java.awt.datatransfer.StringSelection(text), null)
+            onCopied()
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Failed to copy text: ${e.message}" }
             onError(e)

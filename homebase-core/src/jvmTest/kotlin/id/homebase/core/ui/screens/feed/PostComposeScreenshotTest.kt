@@ -2,11 +2,13 @@ package id.homebase.core.ui.screens.feed
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
@@ -19,8 +21,9 @@ import coil3.request.ErrorResult
 import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.AttachmentPendingFile
+import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedProtocol
-import id.homebase.core.feed.services.PostAudience
+import id.homebase.core.ui.navigation.FloatingPaneContainer
 import id.homebase.core.ui.theme.HomebaseTheme
 import io.github.vinceglb.filekit.PlatformFile
 import java.awt.GradientPaint
@@ -59,16 +62,10 @@ class PostComposeScreenshotTest {
         return AttachmentPendingFile.FileImage(Uuid.random(), PlatformFile(file), sourceContentType = "image/png")
     }
 
+    private val shire = ChannelOption(Uuid.random(), "Shire Notes from the Green Dragon")
+
     private val base = PostComposeUiState(
-        channels = listOf(
-            ChannelOption(FeedProtocol.PublicChannelDriveAlias, "Public Posts"),
-            ChannelOption(Uuid.random(), "Shire Notes"),
-        ),
-        circles = listOf(
-            CircleOption("fellowship", "The Fellowship"),
-            CircleOption("hobbits", "Hobbiton neighbours"),
-            CircleOption("family", "Baggins family"),
-        ),
+        channels = listOf(ChannelOption(FeedProtocol.PublicChannelDriveAlias, "Public"), shire),
         selfOdinId = OdinId("frodo.baggins.demo.rocks"),
         selfName = "Frodo Baggins",
     )
@@ -77,8 +74,7 @@ class PostComposeScreenshotTest {
         base.copy(
             caption = "Back from the Prancing Pony. Second breakfast was a triumph, and the view over the Brandywine at dusk was worth every step.",
             attachments = listOf(photo(1), photo(2), photo(3)),
-            audience = PostAudience.Circles,
-            selectedCircleIds = setOf("fellowship", "family"),
+            selectedChannelId = shire.id,
         )
     }
 
@@ -116,18 +112,28 @@ class PostComposeScreenshotTest {
     private fun ComposeUiTest.show(state: PostComposeUiState, dark: Boolean) = setContent {
         HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
             Surface {
-                PostComposeContent(
+                // The real pane container, so the wide shots show the composer as the dialog it opens as.
+                @Composable
+                fun composer(dialog: Boolean) = PostComposeContent(
                     state = state,
                     snackbarHostState = remember { SnackbarHostState() },
                     onClose = {},
                     onPost = {},
                     onCaptionChange = {},
                     onAddMedia = {},
-                    onCamera = {},
+                    onAddPdf = {},
+                    // The dialog only opens on desktop and web, which have no camera.
+                    onCamera = if (dialog) null else ({}),
                     onRemoveAttachment = {},
                     onSelectChannel = {},
-                    onPickPublic = {},
-                    onPickCircles = {},
+                    dialog = dialog,
+                )
+                FloatingPaneContainer(
+                    onDismiss = {},
+                    paneContent = { composer(dialog = true) },
+                    content = { composer(dialog = false) },
+                    confirmsClose = true,
+                    dialogWidth = PostComposeDialogWidth,
                 )
             }
         }
@@ -148,7 +154,18 @@ class PostComposeScreenshotTest {
         ImageIO.write(image, "png", File(outDir, "compose-$name.png"))
     }
 
-    private val widths = listOf("phone" to (411 to 820), "wide" to (1280 to 820))
+    private val repost by lazy {
+        base.copy(
+            caption = "Worth reading before the next council.",
+            embeddedPost = EmbeddedPost(
+                authorOdinId = "samwise.gamgee.demo.rocks",
+                caption = "The road goes ever on and on, down from the door where it began.",
+            ),
+            embeddedAuthorName = "Samwise Gamgee",
+        )
+    }
+
+    private val widths = listOf("narrow" to (360 to 740), "phone" to (411 to 820), "wide" to (1280 to 820))
 
     @Test
     fun rendersTheComposerAtPhoneAndWideWidthsInBothThemes() {
@@ -163,16 +180,28 @@ class PostComposeScreenshotTest {
                 save("filled-$widthName-$theme")
             }
             runDesktopComposeUiTest(size.first, size.second) {
+                show(repost, dark)
+                save("repost-$widthName-$theme")
+            }
+            runDesktopComposeUiTest(size.first, size.second) {
+                show(filled.copy(caption = filled.caption.repeat(12)), dark)
+                save("long-$widthName-$theme")
+            }
+            runDesktopComposeUiTest(size.first, size.second) {
                 show(filled.copy(isPosting = true), dark)
                 save("posting-$widthName-$theme")
             }
             runDesktopComposeUiTest(size.first, size.second) {
                 show(filled, dark)
-                onAllNodes(hasText("Circles (2)")).onFirst().performClick()
+                onAllNodes(hasText("Article")).onFirst().performClick()
                 waitForIdle()
-                onAllNodes(hasText("Circles")).onFirst().performClick()
+                save("article-$widthName-$theme")
+            }
+            runDesktopComposeUiTest(size.first, size.second) {
+                show(filled, dark)
+                onAllNodes(hasContentDescription("Channel")).onFirst().performClick()
                 waitForIdle()
-                save("circles-$widthName-$theme")
+                save("channel-$widthName-$theme")
             }
         }
     }

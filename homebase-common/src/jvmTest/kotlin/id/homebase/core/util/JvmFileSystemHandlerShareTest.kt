@@ -70,14 +70,16 @@ class JvmFileSystemHandlerShareTest {
     }
 
     @Test
-    fun shareTextCopiesToClipboard() {
+    fun shareTextCopiesToClipboardAndReportsOnce() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val clipboard = Toolkit.getDefaultToolkit().systemClipboard
         val previous = runCatching { clipboard.getContents(null) }.getOrNull()
         try {
             val v = "share-" + UUID.randomUUID()
-            JvmFileSystemHandler().shareText(v)
+            var copied = 0
+            JvmFileSystemHandler().shareText(v, onCopied = { copied++ })
             assertEquals(v, clipboard.getData(DataFlavor.stringFlavor))
+            assertEquals(1, copied)
         } finally {
             if (previous != null) clipboard.setContents(previous, null)
         }

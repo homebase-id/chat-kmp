@@ -1,6 +1,7 @@
 package id.homebase.api.video.hls
 
 import id.homebase.api.util.ByteBuilder
+import id.homebase.api.video.VideoColour
 import id.homebase.api.video.hls.MpegTs.AAC_FRAME
 
 /** The samples [TsToMp4] has written, in order (sizes and times, never their data), and the `moov` that indexes them. */
@@ -21,7 +22,7 @@ internal class SampleTable {
         check(video.isNotEmpty()) { "no H.264 frames" }
         // Tracks line up by when their first sample shows, not when it decodes.
         val base = minOf(video.first().pts, audio.firstOrNull()?.pts ?: Long.MAX_VALUE)
-        val sps = readSps(avc.sps.first()) ?: error("unreadable SPS")
+        val sps = avc.firstSps ?: error("unreadable SPS")
         val videoOffsets = LongArray(video.size)
         val audioOffsets = LongArray(audio.size)
         var at = DATA_AT
@@ -201,7 +202,16 @@ internal class Boxes {
 }
 
 /** What the MP4 index needs from an H.264 SPS: the cropped frame size, and the High profiles' format fields. */
-internal class Sps(val profile: Int, val width: Int, val height: Int, val chromaFormat: Int, val bitDepthLuma: Int, val bitDepthChroma: Int)
+internal class Sps(
+    val profile: Int,
+    val width: Int,
+    val height: Int,
+    val chromaFormat: Int,
+    val bitDepthLuma: Int,
+    val bitDepthChroma: Int,
+    /** Whether the VUI names an HDR colour ([VideoColour.isHdr]): false when untagged, null when cut short. */
+    val vuiHdr: Boolean? = false,
+)
 
 private val HIGH_AVCC_PROFILES = setOf(100, 110, 122, 144)
 
@@ -254,10 +264,23 @@ internal fun readSps(sps: ByteArray): Sps? = try {
         width -= (left + right) * unitX
         height -= (top + bottom) * unitY
     }
-    Sps(profile, width, height, chroma, lumaDepth, chromaDepth)
+    val vuiHdr = try { vuiColour(r)?.isHdr == true } catch (_: IndexOutOfBoundsException) { null }
+    Sps(profile, width, height, chroma, lumaDepth, chromaDepth, vuiHdr)
 } catch (_: IndexOutOfBoundsException) {
     null
 }
+
+private fun vuiColour(r: ExpGolomb): VideoColour? {
+    if (r.bits(1) == 0) return null
+    if (r.bits(1) == 1 && r.bits(8) == EXTENDED_SAR) r.bits(32)
+    if (r.bits(1) == 1) r.bits(1)
+    if (r.bits(1) == 0) return null
+    r.bits(4)
+    if (r.bits(1) == 0) return null
+    return VideoColour(primaries = r.bits(8), transfer = r.bits(8))
+}
+
+private const val EXTENDED_SAR = 255
 
 private val HIGH_PROFILES = setOf(100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135)
 

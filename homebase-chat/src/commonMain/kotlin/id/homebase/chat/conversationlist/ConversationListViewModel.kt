@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.common.OdinId
 import id.homebase.api.client.auth.CredentialsManager
@@ -157,6 +158,7 @@ enum class ConversationLoadTrigger {
 
 @OptIn(FlowPreview::class)
 class ConversationListViewModel(
+    private val reportingUrlProvider: ReportingUrlProvider,
     private val conversationStream: ConversationStream,
     private val chatMessageStream: ChatMessageStream,
     private val chatMessageSenderService: ChatMessageSenderService,
@@ -367,6 +369,7 @@ class ConversationListViewModel(
         conversationService = conversationService,
         conversationStream = conversationStream,
         credentialsManager = credentialsManager,
+        reportUrlFor = reportingUrlProvider::reportUrlFor,
         sendEvent = ::sendEvent,
         dispatch = ::onAction,
     )
@@ -904,12 +907,8 @@ class ConversationListViewModel(
             eventBus.progress.filterIsInstance<BackendEvent.PayloadBundlingEvent.Video.PhaseProgress>()
                 .collect { event ->
                     _messagesUiState.update { state ->
-                        state.copy(
-                            uploadProgress = (state.uploadProgress + (event.uniqueId to UploadStatus.Processing(
-                                progress = event.progress,
-                                phase = event.phase
-                            ))).toPersistentMap()
-                        )
+                        val next = processingStatus(state.uploadProgress[event.uniqueId], event.phase, event.progress) ?: return@update state
+                        state.copy(uploadProgress = (state.uploadProgress + (event.uniqueId to next)).toPersistentMap())
                     }
                 }
         }
@@ -935,16 +934,16 @@ class ConversationListViewModel(
         // Once the message is durably queued in the outbox, leave the
         // "Preparing…" state — local prep is done, the network handoff is
         // the only thing left. Show the generic "Sending…" spinner until
-        // the upload reports progress or completes. Don't move backwards
-        // from Processing/Uploading/Completed if those somehow arrive
-        // first.
+        // the upload reports progress or completes. Every video of the
+        // message was processed before it was queued; don't move backwards
+        // from Uploading/Completed if those somehow arrive first.
         viewModelScope.launch {
             eventBus.events.filter { it is BackendEvent.OutboxEvent.ItemEnqueued }
                 .collect { event ->
                     event as BackendEvent.OutboxEvent.ItemEnqueued
                     _messagesUiState.update { state ->
                         val current = state.uploadProgress[event.uniqueId]
-                        if (current is UploadStatus.Preparing) {
+                        if (current is UploadStatus.Preparing || current is UploadStatus.Processing) {
                             state.copy(
                                 uploadProgress = (state.uploadProgress + (event.uniqueId to UploadStatus.Sending)).toPersistentMap()
                             )
@@ -1733,7 +1732,7 @@ class ConversationListViewModel(
 
             is ConversationListUiAction.BlockUser -> conversationLifecycleHandler.handleBlockUser(action)
 
-            is ConversationListUiAction.ReportContent -> conversationLifecycleHandler.handleReportContent()
+            is ConversationListUiAction.ReportContent -> conversationLifecycleHandler.handleReportContent(action)
 
             /* Stickers */
             // Entry point into the sticker feature (tray open / save / import): run the

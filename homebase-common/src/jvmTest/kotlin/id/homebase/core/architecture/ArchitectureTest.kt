@@ -43,9 +43,10 @@ class ArchitectureTest {
             .filter {
                 val path = it.path.replace('\\', '/')
                 path.contains("/homebase-chat/src/commonMain/") && it.hasNameEndingWith("ChatMessageSenderService") ||
-                    path.contains("/homebase-core/src/commonMain/") && it.hasNameEndingWith("MomentDetailViewModel")
+                    path.contains("/homebase-core/src/commonMain/") && it.hasNameEndingWith("MomentDetailViewModel") ||
+                    path.contains("/homebase-upload/src/commonMain/") && it.hasNameEndingWith("StoredPayloads")
             }
-        assertTrue(guarded.size >= 2, "guard matched no files; update the path filter")
+        assertTrue(guarded.size >= 3, "guard matched no files; update the path filter")
         guarded.assertFalse(
             additionalMessage = "PayloadReader.bytes reads the whole payload and throws " +
                 "PayloadTooLargeException over the render limit. Use PayloadDownloadService.exportToTemp " +
@@ -71,12 +72,12 @@ class ArchitectureTest {
         val providers = listOf("DriveFileProvider", "DriveFileProviderCached", "DriveFileHttpProvider", "PeerFileByGlobalTransitProvider")
         val providerType = Regex("""\b(${providers.joinToString("|")})\b""")
         val read = Regex(
-            """\.\s*(getPayloadBytes\w*|getThumbBytes\w*|streamPayloadDecrypted\w*|streamPayloadBody|prefetchPayload\w*|""" +
+            """\.\s*(getPayloadBytes\w*|getThumbBytes\w*|streamPayloadDecrypted\w*|streamPayloadStored\w*|streamPayloadBody|prefetchPayload\w*|""" +
                 """get\w+OverPeerByGlobalTransitId|read(Payload|Thumb|HlsChunk)Through|streamDecrypted)\s*\(""",
         )
         productionFilesExcept(providers.toSet() + "PayloadReader").assertFalse(
             additionalMessage = "Read payloads and thumbnails through PayloadReader (bytes, thumb, stream, toFile, " +
-                "writePlayable, resendSource); the temporal drive API is the one read outside it.",
+                "writePlayable, storedToFile, resendSource; PayloadDownloadService.exportStored); the temporal drive API is the one read outside it.",
         ) { it.text.contains(read) && it.text.contains(providerType) }
     }
 
@@ -283,6 +284,13 @@ class ArchitectureTest {
                     file.text.contains(Regex("""\.\s*getPublicProfile\s*\(""")) ||
                     file.text.contains(Regex("""\.\s*getPublicImage\s*\("""))
             }
+    }
+
+    @Test
+    fun `Pull-to-refresh goes through TouchPullToRefreshBox`() {
+        productionFilesExcept(setOf("TouchPullToRefreshBox")).assertFalse(
+            additionalMessage = "M3's pull-to-refresh sticks half-shown after a mouse wheel or PageUp scroll. Use TouchPullToRefreshBox."
+        ) { it.text.contains(Regex("""androidx\.compose\.material3\.pulltorefresh\.(\*|PullToRefreshBox\b|pullToRefresh\b)""")) }
     }
 
     @Test

@@ -101,6 +101,16 @@ The iPhone 15 Plus rows are the release framework (`main` `72ec60b0c`, thermal 0
 
 Compressing is almost all of a send. Our MP4 encrypt also takes both payload hashes: 0.14–0.27 s against ffmpeg's plain 0.12–0.17 s, and 0.40 s on a process's first send, which also loads the native BLAKE3 and checks it.
 
+### A small, untagged video sent as it is (2026-12-02)
+
+A 10-minute 320×180 H.264 clip at 0.70 Mbps with stereo AAC, 64.7 MB and no colour tags (`benchmarkSend`, Pixel 5; desktop from the app's log). Before, Android's probe couldn't tell its HDR status and the as-is check held it to an area-scaled 156 kbps, so it was transcoded; desktop's libx264 was asked for 2.5 Mbps and grew it. Now HDR is read from the video's own tags and its bitrate is compared with the setting's (THUMBNAILS.md, "Video").
+
+| | Before | After |
+|---|---|---|
+| Pixel 5, Standard | 65.1 s, transcoded to 24.0 MB | 4.9 s, remuxed, 64.7 MB |
+| Pixel 5, HD | 53.4 s, transcoded to 24.0 MB | 2.8 s, remuxed, 64.7 MB |
+| Desktop, Standard | 12.6 s compress, 166 MB | 0.38 s remux, 64.7 MB |
+
 ## Compression: Media3 against ffmpeg
 
 The compress step alone. On the HDR phone video, Media3 tone-maps to SDR; ffmpeg only relabels the colours.
@@ -303,10 +313,26 @@ Same quality number for both (60 at Standard, 80 at HD); a JPEG at the same numb
 | 24 MP, 2 photos | HD | 1313–1339 ms | 1792–1802 ms | **614–631 ms** |
 | 24 MP, 2 photos | Original | 377–392 ms | 1487–1496 ms | **326–335 ms** |
 
-- **Release:** on the release framework a 48 MP photo with Ultra HDR takes 0.70–0.89 s at HD, less than the debug build's SDR. What HDR costs against SDR on release is still to measure (#2588).
-- **Cost, debug:** keeping HDR cost about 1.1–2.3 s per photo at HD and Original. Where it goes (the auxiliary map read, the pixel copy, the extra JPEG round trip) is still to profile.
+- **The two debug columns ran the debug framework** (OPTIMIZE.md's command said `-configuration Debug` until 2026-12-03). Most of their 1.1–2.3 s HDR cost was one debug-only cost: copying ImageIO's 12 MP gain map into Kotlin a byte at a time (`readBytes`), 1.7 s on a debug simulator build against 25–33 ms on a release phone build. The gain-map work on release is below; what HDR costs against SDR on release is still to measure (#2588).
 - **Standard:** it gets slower only from the full decode.
 - **Thermal:** the after run reached thermal state 2 from the last 48 MP photo's Original onward.
+
+### iPhone: the gain-map work alone
+
+The gain-map work alone, set beside the shared writer's 5–25 ms below: read the map, render it with the HD final image (decode, scale, encode) and join. `MediaBenchmarks`' "gain map at HD" lines; the steps before the fix are the old code replayed in the same build. iPhone 15 (iPhone15,4), iOS 27.2.1, release framework, thermal 0, 2026-12-03. The photos are stand-ins: two real 24 MP iPhone HEICs (one with ISO and Apple gain maps, one with Apple's only), and each scaled to 8064×6048 with its maps to 4032×3024 (ImageIO, high-quality interpolation), as the phone's own 48 MP files weren't at hand. The map is a quarter of the photo's pixels and one channel, 12 MP for a 48 MP photo; a Pixel 8's is far smaller, so Android's 5–25 ms isn't the same amount of work.
+
+| 48 MP photo | Before | After |
+|---|---|---|
+| ISO gain map | about 215 ms: ImageIO's read 12, byte-at-a-time copy 25–33, RGBA loop 28–31, q98 JPEG encode 62–69, JPEG decode 52–61, scale 17, encode 11, join 0 | **59–66 ms**: read and turn upright 27–34 (ImageIO 12, copy 1, turn 18–19), decode to RGBA 4, scale 17–18, encode 11, join 0 |
+| Apple gain map | about 230 ms: the same, with Apple's table in the loop | **74–80 ms**: read 38–44 (the table loop and turn 29), decode 4, scale 17–18, encode 14 |
+| Whole HD render (`HD` line) | 901 ms (ISO), 1015 ms (Apple) | 744 ms, 821 ms |
+| Whole Original render | 613 ms, 662 ms | 450 ms, 492 ms |
+
+- **Where the time went:** the JPEG round trip, about 55% (a q98 encode of the full 12 MP map and its decode at render), then the copy and the RGBA loop, about 25%.
+- **The fix:** the map is copied out of ImageIO with one `memcpy`, through Apple's table in a one-channel loop, and turned upright by a Skia draw; it stays one-channel pixels until the render, which reads it as RGBA with no decode.
+- **Output:** the rendered map differs from the old one only by the q98 JPEG's loss it no longer has: 46–52 dB PSNR on these photos (simulator), within 4 per pixel on `GainmapPixelsTest`'s maps in all eight orientations, and every Apple table value exact.
+- **Tried:** Skia's table colour filter in the same draw instead of the loop: 68 ms for the turn against 29.
+- **What's left** is the size of the map: scaling 12 MP to the HD share (17 ms) and reading it. A smaller map would change the output (THUMBNAILS.md keeps the map's share of the photo), so it isn't done here.
 
 ### The shared writer against Android's encoder
 
@@ -393,7 +419,7 @@ The Pixel 8 and S23+ columns are from #2364 and OPTIMIZE.md. The 48 MP HEIC fixt
 - **Our own segmenter rather than ffmpeg's** (2026-11-16). It's faster with the hashes included, it reads the file once, and it never re-encodes portrait video. It must keep the same cuts and decoded frames as ffmpeg's; `HlsSegmenterTest.theSegmentsAndDecodedFramesMatchFfmpegsOwnHls` checks that.
 
 - **iOS compresses with an AVFoundation reader and writer, not an export session** (2026-11-19).
-  - **Why:** `AVAssetExportSession` has no bitrate setting. Its presets encoded Standard (720p) at about 8 Mbps, 3.2× the 2.5 Mbps target, on every size preset; iPhone videos would be 3× Android's and cross the 5 MB HLS line sooner. The reader/writer asks the hardware encoder for the same bitrate as Media3 (`hardwareVideoBitrate`) and lands on it.
+  - **Why:** `AVAssetExportSession` has no bitrate setting. Its presets encoded Standard (720p) at about 8 Mbps, 3.2× the 2.5 Mbps target, on every size preset; iPhone videos would be 3× Android's and cross the 5 MB HLS line sooner. The reader/writer asks the hardware encoder for the same bitrate as Media3 (`encoderVideoBitrate`) and lands on it.
   - **Also learned:** the size presets don't override a video composition's `renderSize`, so they weren't the problem; a rotation written by ffmpeg has no translation and must be moved back onto the canvas, or the picture is blank; in an MP4, AVAssetWriter writes a kept location and capture time as 3GPP `loci` and `date` boxes, not Apple's keys.
   - **Reopen** if Apple adds a bitrate setting to export sessions.
 ## History
