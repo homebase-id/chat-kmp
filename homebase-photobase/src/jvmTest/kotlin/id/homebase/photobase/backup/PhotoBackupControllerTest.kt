@@ -15,6 +15,10 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
+import co.touchlab.kermit.LogWriter
+import co.touchlab.kermit.Logger
+import co.touchlab.kermit.Severity
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,7 +26,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -392,21 +395,108 @@ class PhotoBackupControllerTest {
         assertTrue(source.checkpointsSeen.last().isEmpty())
     }
 
+    private class RunStarts : LogWriter() {
+        val triggers = mutableListOf<String>()
+
+        override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
+            Regex("^start trigger=(\\w+)").find(message)?.let { triggers += it.groupValues[1] }
+        }
+    }
+
+    // The controller's scope is the test's backgroundScope, which advanceUntilIdle doesn't wait for.
+    private fun TestScope.settle() {
+        advanceTimeBy(1.seconds)
+        runCurrent()
+    }
+
+    private fun onMainWithRunStarts(block: suspend TestScope.(RunStarts) -> Unit) = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val writers = Logger.config.logWriterList
+        val starts = RunStarts()
+        Logger.addLogWriter(starts)
+        try {
+            block(starts)
+        } finally {
+            Logger.setLogWriters(writers)
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
-    fun theOpenAppRunsWhatThePlatformWontTakeOver() = runTest {
+    fun theOpenAppRunsWhatThePlatformWontTakeOver() = onMainWithRunStarts { starts ->
         val controller = controller()
         enable(controller)
-        advanceUntilIdle()
-        val before = source.checkpointsSeen.size
+        controller.onAppForeground()
+        settle()
 
         controller.backUpNow()
-        runCurrent()
-        assertEquals(before, source.checkpointsSeen.size, "the platform took this one")
+        settle()
+        assertTrue("UserRequested" !in starts.triggers, "the platform took this one")
 
         triggers.takesUserRuns = false
         controller.backUpNow()
-        runCurrent()
-        assertEquals(before + 1, source.checkpointsSeen.size)
+        settle()
+        assertEquals("UserRequested", starts.triggers.last())
+    }
+
+    @Test
+    fun leavingTheAppCutsTheUsersRunAndHandsTheRestToTheBackground() = onMainWithRunStarts { starts ->
+        val controller = controller()
+        enable(controller)
+        controller.onAppForeground()
+        settle()
+        BackupLedger(db.deviceBackup) { 1_000 }.apply(fullListing(asset("a")), null)
+        source.gate = CompletableDeferred()
+        triggers.takesUserRuns = false
+        controller.backUpNow()
+        settle()
+        assertEquals("UserRequested", starts.triggers.last())
+        val scans = source.checkpointsSeen.size
+
+        controller.onAppBackground()
+        source.gate = null
+        settle()
+
+        assertEquals(1, triggers.continuations)
+        assertEquals(scans, source.checkpointsSeen.size, "the cut run doesn't go on")
+    }
+
+    @Test
+    fun aUserRunCutByLeavingRunsAgainAsTheUsersOnReturn() = onMainWithRunStarts { starts ->
+        val controller = controller()
+        enable(controller)
+        controller.onAppForeground()
+        settle()
+        source.gate = CompletableDeferred()
+        triggers.takesUserRuns = false
+        controller.backUpNow()
+        settle()
+        controller.onAppBackground()
+        source.gate = null
+        settle()
+
+        controller.onAppForeground()
+        settle()
+        assertEquals("UserRequested", starts.triggers.last())
+
+        controller.onAppBackground()
+        controller.onAppForeground()
+        settle()
+        assertEquals("Foreground", starts.triggers.last(), "a finished user run isn't run again")
+    }
+
+    @Test
+    fun backUpNowAfterLeavingTheAppHandsItToTheBackground() = onMainWithRunStarts { starts ->
+        val controller = controller()
+        enable(controller)
+        BackupLedger(db.deviceBackup) { 1_000 }.apply(fullListing(asset("a")), null)
+        triggers.takesUserRuns = false
+
+        controller.backUpNow()
+        settle()
+
+        assertTrue("UserRequested" !in starts.triggers)
+        assertEquals(1, triggers.continuations)
     }
 
     @Test
