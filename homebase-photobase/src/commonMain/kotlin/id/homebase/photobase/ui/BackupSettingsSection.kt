@@ -72,6 +72,7 @@ import id.homebase.resources.photobase_library_none
 import id.homebase.resources.photobase_location_allow
 import id.homebase.resources.photobase_location_included
 import id.homebase.resources.photobase_location_withheld
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private const val PHONE_MAKER_GUIDE_URL = "https://dontkillmyapp.com/"
@@ -95,8 +96,9 @@ fun BackupSettingsSection(
     LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
     // A grant made in system settings sends no answer.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onAction(BackupSettingsUiAction.Resumed) }
-    val locationsIncluded by rememberUpdatedState(stringResource(MR.string.photobase_location_included))
-    LaunchedEffect(viewModel, snackbar) { viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(locationsIncluded) } }
+    LaunchedEffect(viewModel, snackbar) {
+        viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(getString(MR.string.photobase_location_included)) }
+    }
     uiState.confirmQuality?.let { quality ->
         ConfirmQualityDialog(
             quality = quality,

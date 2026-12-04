@@ -5,6 +5,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.notifications.ScheduledPushNotificationProvider
+import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.DeviceBackupAsset
 import id.homebase.api.sync.database.Outbox
@@ -186,15 +187,16 @@ internal object OfflineUploader : OutboxUploader {
     override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) = error("offline")
 }
 
-/** As on desktop, where backup doesn't run: what a settings change does shows in [triggers]. */
-internal fun backupControllerWithoutRun(db: DatabaseManager, triggers: BackupTriggers, scope: CoroutineScope): PhotoBackupController =
-    backupController(db, triggers, scope, probe = null)
-
-/** With a run that only reports status, so what [probe] says reaches [PhotoBackupController.status]. */
-internal fun backupControllerWithProbe(db: DatabaseManager, triggers: BackupTriggers, scope: CoroutineScope, probe: BackupDeviceProbe) =
-    backupController(db, triggers, scope, probe)
-
-private fun backupController(db: DatabaseManager, triggers: BackupTriggers, scope: CoroutineScope, probe: BackupDeviceProbe?): PhotoBackupController {
+/**
+ * Without [probe], as on desktop where backup doesn't run: what a settings change does shows in [triggers]. With one,
+ * a run that only reports status, so what [probe] says reaches [PhotoBackupController.status].
+ */
+internal fun backupController(
+    db: DatabaseManager,
+    triggers: BackupTriggers,
+    scope: CoroutineScope,
+    probe: BackupDeviceProbe? = null,
+): PhotoBackupController {
     val eventBus = EventBus()
     val push = BackupPushSchedule(
         ScheduledPushNotificationProvider(HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }), CredentialsManager()),
@@ -230,7 +232,7 @@ private fun backupController(db: DatabaseManager, triggers: BackupTriggers, scop
     return PhotoBackupController(run, store, push, configFile, results, triggers, scope)
 }
 
-internal object NoFileOps : id.homebase.api.file.FileOperationsProvider {
+internal object NoFileOps : FileOperationsProvider {
     override fun openFileInput(path: String) = error("not used")
     override suspend fun readFileBytes(path: String): ByteArray = error("not used")
     override fun deleteTempFile(path: String) = true

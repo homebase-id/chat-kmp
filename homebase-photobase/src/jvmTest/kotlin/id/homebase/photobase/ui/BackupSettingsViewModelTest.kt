@@ -7,8 +7,7 @@ import id.homebase.photobase.backup.FakeProbe
 import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.backup.RecordingTriggers
-import id.homebase.photobase.backup.backupControllerWithProbe
-import id.homebase.photobase.backup.backupControllerWithoutRun
+import id.homebase.photobase.backup.backupController
 import id.homebase.photobase.backup.testDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,7 +39,7 @@ class BackupSettingsViewModelTest {
     }
 
     private fun TestScope.viewModel(): Pair<BackupSettingsViewModel, PhotoBackupController> {
-        val controller = backupControllerWithoutRun(db, triggers, backgroundScope)
+        val controller = backupController(db, triggers, backgroundScope)
         return BackupSettingsViewModel(controller) to controller
     }
 
@@ -53,7 +52,7 @@ class BackupSettingsViewModelTest {
 
     private fun TestScope.locationGrant(): LocationGrant {
         val probe = FakeProbe(locationsWithheld = true)
-        val viewModel = BackupSettingsViewModel(backupControllerWithProbe(db, triggers, backgroundScope, probe))
+        val viewModel = BackupSettingsViewModel(backupController(db, triggers, backgroundScope, probe))
         val included = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.photoLocationsIncluded.collect { included += it } }
         runCurrent()
