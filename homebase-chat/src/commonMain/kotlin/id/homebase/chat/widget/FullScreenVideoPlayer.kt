@@ -2,7 +2,6 @@ package id.homebase.chat.widget
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -227,14 +226,15 @@ internal fun VideoViewerLayout(
                     visible = showUI && !barsHeld,
                     modifier = Modifier.align(Alignment.TopCenter),
                     enter = fadeIn() + slideInVertically(),
-                    exit = if (barsHeld) ExitTransition.None else fadeOut() + slideOutVertically(),
-                ) { topBar(Modifier) }
+                    exit = fadeOut() + slideOutVertically(),
+                ) { if (!barsHeld) topBar(Modifier) }
                 AnimatedVisibility(
                     visible = showUI && !barsHeld,
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     enter = fadeIn() + slideInVertically { it },
-                    exit = if (barsHeld) ExitTransition.None else fadeOut() + slideOutVertically { it },
+                    exit = fadeOut() + slideOutVertically { it },
                 ) {
+                    if (barsHeld) return@AnimatedVisibility
                     BottomBar(caption, onShare, onForward) { leading, trailing ->
                         VideoPlaybackControls(playback, style, compactHeight = compactHeight, leading = leading, trailing = trailing)
                     }

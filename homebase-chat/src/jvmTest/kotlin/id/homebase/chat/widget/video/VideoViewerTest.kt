@@ -91,10 +91,11 @@ class VideoViewerTest {
             )
         }
         onAllNodesWithContentDescription("Back").assertCountEquals(0)
-        held = false
-        waitForIdle()
-        onAllNodesWithContentDescription("Back").assertCountEquals(1)
         mainClock.autoAdvance = false
+        held = false
+        repeat(3) { mainClock.advanceTimeByFrame() }
+        onAllNodesWithContentDescription("Back").assertCountEquals(1)
+        // Still coming in when the next flight starts.
         held = true
         repeat(2) { mainClock.advanceTimeByFrame() }
         onAllNodesWithContentDescription("Back").assertCountEquals(0)

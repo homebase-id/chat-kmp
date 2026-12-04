@@ -2,7 +2,6 @@ package id.homebase.chat.widget
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
@@ -283,8 +282,10 @@ fun FullScreenMediaViewer(
             visible = barsShown,
             modifier = Modifier.align(Alignment.TopCenter),
             enter = fadeIn() + slideInVertically(),
-            exit = if (barsHeld) ExitTransition.None else fadeOut() + slideOutVertically()
+            exit = fadeOut() + slideOutVertically()
         ) {
+            // Gone at once, not fading: a close can start while they're still coming in, and they'd fly with it.
+            if (barsHeld) return@AnimatedVisibility
             TopAppBar(
                 modifier = Modifier.align(Alignment.TopCenter),
                 title = {
@@ -386,8 +387,9 @@ fun FullScreenMediaViewer(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
             enter = fadeIn() + slideInVertically { it },
-            exit = if (barsHeld) ExitTransition.None else fadeOut() + slideOutVertically { it }
+            exit = fadeOut() + slideOutVertically { it }
         ) {
+            if (barsHeld) return@AnimatedVisibility
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

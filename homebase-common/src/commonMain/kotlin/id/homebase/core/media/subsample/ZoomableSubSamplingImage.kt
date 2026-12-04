@@ -345,12 +345,7 @@ fun ZoomableSubSamplingImage(
     }
 }
 
-/**
- * Applies the full-screen image hero [SharedTransitionScope.sharedBounds] with
- * the canonical key/transform shared by the chat ([id.homebase.chat.widget])
- * and Vault destinations, so a node pairs up with the matching grid/bubble
- * source. No-op when the key or either scope is absent.
- */
+/** Both ends of the image hero, the tile or bubble and the viewer, so they pair up. No-op without the key or a scope. */
 @Composable
 fun Modifier.fullScreenImageSharedBounds(
     sharedContentStateKey: String?,

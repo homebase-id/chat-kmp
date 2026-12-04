@@ -266,11 +266,10 @@ class GalleryViewerArrowKeysTest {
         showViewer(open = open)
         mainClock.autoAdvance = false
         open.value = true
-        // The open's first frame too: the bars mustn't show there and then fly with the photo.
-        repeat(10) {
-            mainClock.advanceTimeByFrame()
-            onAllNodesWithContentDescription("Back").assertCountEquals(0)
-        }
+        val start = mainClock.currentTime
+        // From the open's first frame: the bars mustn't show and then fly with the photo.
+        while (onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty()) mainClock.advanceTimeByFrame()
+        assertTrue(mainClock.currentTime - start >= 300, "bars after ${mainClock.currentTime - start} ms, before the flight landed")
         mainClock.autoAdvance = true
         waitForIdle()
         // One per composed page: the open photo and its neighbour.
@@ -278,6 +277,20 @@ class GalleryViewerArrowKeysTest {
         mainClock.autoAdvance = false
         open.value = false
         // Gone as the close starts, not fading out as the photo flies back to its tile.
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        onAllNodesWithContentDescription("Back").assertCountEquals(0)
+    }
+
+    @Test
+    fun barsStillComingInLeaveAtOnceOnClose() = runComposeUiTest {
+        val open = mutableStateOf(false)
+        showViewer(open = open)
+        mainClock.autoAdvance = false
+        open.value = true
+        // Through the flight to the frames where the bars have only begun to come in.
+        while (onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty()) mainClock.advanceTimeByFrame()
+        repeat(3) { mainClock.advanceTimeByFrame() }
+        open.value = false
         repeat(2) { mainClock.advanceTimeByFrame() }
         onAllNodesWithContentDescription("Back").assertCountEquals(0)
     }
