@@ -665,11 +665,7 @@ internal fun GalleryViewer(
                                 extraActions = { FavoriteAction(item, photoActions, onAction) },
                                 menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay = null),
                                 showUIState = chrome,
-                                poster = {
-                                    item.rememberTileImageData()?.let {
-                                        HomebaseImage(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                                    }
-                                },
+                                poster = { VideoStillImage(item) },
                             )
                         } else {
                             VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
@@ -780,19 +776,25 @@ private fun photoMenu(
 @Composable
 private fun VideoStill(item: PhotoGalleryItem) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
-        remember(item.fileId, item.payload.key) { item.tileImageData() }?.let { imageData ->
-            HomebaseImage(
-                imageData = imageData,
-                contentDescription = stringResource(MR.string.photobase_gallery_video),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        VideoStillImage(item)
         Icon(
             imageVector = Icons.Filled.PlayCircle,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.inverseOnSurface,
             modifier = Modifier.size(64.dp),
+        )
+    }
+}
+
+/** A video page's still: next to the open page, and over the player until its first frame. */
+@Composable
+private fun VideoStillImage(item: PhotoGalleryItem) {
+    remember(item.fileId, item.payload.key) { item.tileImageData() }?.let { imageData ->
+        HomebaseImage(
+            imageData = imageData,
+            contentDescription = stringResource(MR.string.photobase_gallery_video),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
         )
     }
 }

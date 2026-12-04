@@ -129,7 +129,7 @@ fun FullScreenVideoPlayer(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // A host drawing in the player's place while it flies reads it, to match the backdrop.
     showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(true) },
-    // A remote video otherwise shows only a spinner while it downloads.
+    // Over a remote video until its first frame or its failure: otherwise only a spinner shows while it downloads.
     poster: @Composable () -> Unit = {},
 ) {
     var showUI by showUIState
@@ -139,7 +139,7 @@ fun FullScreenVideoPlayer(
     val framesMoving = playback.isPlaying && !playback.isBuffering && (isLocalPlayback || downloadProgress >= 1f)
     var interactions by remember(data) { mutableIntStateOf(0) }
     key(data) { AutoHideChrome(style, framesMoving, showUI, interactions) { showUI = false } }
-    var framesShown by remember(data) { mutableStateOf(false) }
+    var posterDone by remember(data) { mutableStateOf(isLocalPlayback) }
 
     VideoViewerLayout(
         caption = data.caption,
@@ -171,14 +171,14 @@ fun FullScreenVideoPlayer(
                     data = data,
                     playback = playback.takeIf { style != null },
                     onDownloadProgress = { downloadProgress = it },
-                    onFirstFrame = { framesShown = true },
+                    onPlayerDone = { posterDone = true },
                     modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
                         mediaSharedKey(data.fileId, data.payloadKey),
                         sharedTransitionScope,
                         animatedVisibilityScope,
                     ),
                 )
-                if (!framesShown) poster()
+                if (!posterDone) poster()
             }
         },
     )
@@ -352,7 +352,7 @@ private fun VideoContent(
     data: FullScreenOverlay.VideoPlayerData,
     playback: VideoPlayback?,
     onDownloadProgress: (Float) -> Unit,
-    onFirstFrame: () -> Unit,
+    onPlayerDone: () -> Unit,
     modifier: Modifier,
 ) {
     val localStore = koinInject<LocalAttachmentContextStore>()
@@ -363,7 +363,7 @@ private fun VideoContent(
     when {
         localPath == null -> VideoPlayerSurface(
             data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
-            onError = { onDownloadProgress(1f) }, onFirstFrame = onFirstFrame,
+            onError = { onDownloadProgress(1f); onPlayerDone() }, onFirstFrame = onPlayerDone,
         )
         trimmed && playback != null -> TrimmedClip(
             filePath = localPath,
@@ -371,16 +371,15 @@ private fun VideoContent(
             clipEndMs = localCtx.trimEndMs ?: clipDuration,
             playback = playback,
             modifier = modifier,
-            onFirstFrame = onFirstFrame,
         )
-        trimmed -> PosterTrimmedClip(data, localCtx, localPath, modifier, onFirstFrame)
-        else -> LocalVideoPlayerSurface(filePath = localPath, modifier = modifier, onFirstFrameRendered = onFirstFrame, playback = playback)
+        trimmed -> PosterTrimmedClip(data, localCtx, localPath, modifier)
+        else -> LocalVideoPlayerSurface(filePath = localPath, modifier = modifier, playback = playback)
     }
 }
 
 /** A sender-trimmed local clip, reported through [playback] relative to its own start. */
 @Composable
-private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, playback: VideoPlayback, modifier: Modifier, onFirstFrame: () -> Unit) {
+private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, playback: VideoPlayback, modifier: Modifier) {
     var isPlaying by remember(filePath) { mutableStateOf(true) }
     // iOS's player starts at the file's 0:00, before the sender's cut.
     var seekRequestMs by remember(filePath) { mutableStateOf<Long?>(clipStartMs) }
@@ -408,7 +407,6 @@ private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, pl
         seekRequestMs = seekRequestMs,
         onPositionMs = { playback.publish(it - clipStartMs, clipEndMs - clipStartMs, isPlaying, isBuffering = false) },
         modifier = modifier,
-        onFirstFrameRendered = onFirstFrame,
     )
 }
 
@@ -419,7 +417,6 @@ private fun PosterTrimmedClip(
     localCtx: LocalAttachmentContext.Video,
     localPath: String,
     modifier: Modifier,
-    onFirstFrame: () -> Unit,
 ) {
     var isPlaying by remember(data) { mutableStateOf(true) }
     val payloadIv = remember(data.payload.iv) { data.payload.iv?.bytes }
@@ -439,7 +436,6 @@ private fun PosterTrimmedClip(
             seekRequestMs = null,
             onPositionMs = {},
             modifier = Modifier.fillMaxSize(),
-            onFirstFrameRendered = onFirstFrame,
             hideWhenPaused = true,
         )
         if (!isPlaying) {
