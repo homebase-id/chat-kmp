@@ -26,6 +26,7 @@ import id.homebase.resources.media_carousel_previous
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
@@ -641,6 +642,8 @@ internal fun GalleryViewer(
                         isFocused = settled && !animatedVisibilityScope.transition.isRunning,
                         motionReplay = if (settled) motionReplay else 0,
                         onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
+                        // Not isRunning: on the open's first frame it isn't running yet, and the bars would show and then fly.
+                        barsHeld = animatedVisibilityScope.transition.let { it.currentState != EnterExitState.Visible || it.targetState != EnterExitState.Visible },
                     )
                     // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
                     // The open video caches itself as it plays; preloading it too would download it twice.
@@ -1183,6 +1186,8 @@ private fun PhotoCell(
                 deferLoad = !started,
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
+                // The viewer flies as its whole page: cropped to that tall box, the tile would show a huge slice of the photo.
+                flightResize = SharedTransitionScope.ResizeMode.scaleToBounds(),
             )
         }
         if (isVideo) {

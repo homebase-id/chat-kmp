@@ -2,6 +2,7 @@ package id.homebase.chat.widget
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
@@ -153,6 +154,8 @@ fun FullScreenMediaViewer(
     onZoomedChanged: ((Boolean) -> Unit)? = null,
     // On the media alone, under the bars.
     mediaModifier: Modifier = Modifier,
+    // While a host flies the whole viewer open or shut, the bars would fly with it: they wait for it to land.
+    barsHeld: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -275,10 +278,11 @@ fun FullScreenMediaViewer(
         }
 
         AnimatedVisibility(
-            visible = showUI,
+            visible = showUI && !barsHeld,
             modifier = Modifier.align(Alignment.TopCenter),
             enter = fadeIn() + slideInVertically(),
-            exit = fadeOut() + slideOutVertically()
+            // Gone at once for a flight: fading out, they would ride along with it.
+            exit = if (barsHeld) ExitTransition.None else fadeOut() + slideOutVertically()
         ) {
             TopAppBar(
                 modifier = Modifier.align(Alignment.TopCenter),
@@ -376,12 +380,12 @@ fun FullScreenMediaViewer(
         }
 
         AnimatedVisibility(
-            visible = showUI && hasBottomChrome(data.content, data.payloads.size, onShare != null),
+            visible = showUI && !barsHeld && hasBottomChrome(data.content, data.payloads.size, onShare != null),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
             enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it }
+            exit = if (barsHeld) ExitTransition.None else fadeOut() + slideOutVertically { it }
         ) {
             Column(
                 modifier = Modifier

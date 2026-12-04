@@ -1,6 +1,10 @@
 package id.homebase.photobase.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.input.key.type
@@ -31,6 +35,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertWidthIsEqualTo
@@ -141,6 +147,7 @@ class GalleryViewerArrowKeysTest {
         onInfo: ((PhotoGalleryItem) -> Unit)? = null,
         wide: Boolean = false,
         docked: Docked? = null,
+        open: State<Boolean> = mutableStateOf(true),
     ): () -> Int? {
         val opened = mutableStateOf(loaded.getValue(layout.locate(0).first)[0].fileId)
         val unread = mutableStateOf<Pair<Int, Int>?>(null)
@@ -160,35 +167,38 @@ class GalleryViewerArrowKeysTest {
                     LocalNavigationEventDispatcherOwner provides backs,
                 ) {
                     SharedTransitionLayout(Modifier.onKeyEvent { escape.onKeyEvent(it) }) {
-                        AnimatedVisibility(visible = true) {
-                            Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
-                                GalleryViewer(
-                                    openedFileId = opened.value,
-                                    layout = layout,
-                                    loaded = loaded,
-                                    onAction = {
-                                        when (it) {
-                                            is PhotoGalleryUiAction.Open -> opened.value = it.item.fileId
-                                            PhotoGalleryUiAction.CloseViewer -> docked?.viewerClosed = true
-                                            else -> Unit
-                                        }
-                                    },
-                                    onMoveToBin = null,
-                                    photoActions = null,
-                                    onAddToAlbum = {},
-                                    onInfo = docked?.let { d -> { item: PhotoGalleryItem -> d.info.value = item } } ?: onInfo,
-                                    infoEdge = remember { AdaptiveSheetEdge() },
-                                    infoShown = { docked?.info?.value != null },
-                                    wide = wideWindow,
-                                    infoPanel = docked?.let { d -> { item -> d.Panel(item) } },
-                                    onCloseInfo = { docked?.info?.value = null },
-                                    motionReplay = 0,
-                                    onReplay = {},
-                                    onUnreadPage = { unread.value = it },
-                                    sharedTransitionScope = this@SharedTransitionLayout,
-                                    animatedVisibilityScope = this@AnimatedVisibility,
-                                )
-                                if (asking.value) ConfirmDialog(text = "Move to bin?", confirmLabel = "Move", onConfirm = {}, onDismiss = {})
+                        // As the screen does: the grid and the viewer are one AnimatedContent.
+                        AnimatedContent(open.value, transitionSpec = { fadeIn() togetherWith fadeOut() }) { shown ->
+                            if (shown) {
+                                Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
+                                    GalleryViewer(
+                                        openedFileId = opened.value,
+                                        layout = layout,
+                                        loaded = loaded,
+                                        onAction = {
+                                            when (it) {
+                                                is PhotoGalleryUiAction.Open -> opened.value = it.item.fileId
+                                                PhotoGalleryUiAction.CloseViewer -> docked?.viewerClosed = true
+                                                else -> Unit
+                                            }
+                                        },
+                                        onMoveToBin = null,
+                                        photoActions = null,
+                                        onAddToAlbum = {},
+                                        onInfo = docked?.let { d -> { item: PhotoGalleryItem -> d.info.value = item } } ?: onInfo,
+                                        infoEdge = remember { AdaptiveSheetEdge() },
+                                        infoShown = { docked?.info?.value != null },
+                                        wide = wideWindow,
+                                        infoPanel = docked?.let { d -> { item -> d.Panel(item) } },
+                                        onCloseInfo = { docked?.info?.value = null },
+                                        motionReplay = 0,
+                                        onReplay = {},
+                                        onUnreadPage = { unread.value = it },
+                                        sharedTransitionScope = this@SharedTransitionLayout,
+                                        animatedVisibilityScope = this@AnimatedContent,
+                                    )
+                                    if (asking.value) ConfirmDialog(text = "Move to bin?", confirmLabel = "Move", onConfirm = {}, onDismiss = {})
+                                }
                             }
                         }
                     }
@@ -248,6 +258,29 @@ class GalleryViewerArrowKeysTest {
     private fun ComposeUiTest.press(key: Key) {
         onRoot().performKeyInput { pressKey(key) }
         waitForIdle()
+    }
+
+    @Test
+    fun theBarsStayOutOfTheFlight() = runComposeUiTest {
+        val open = mutableStateOf(false)
+        showViewer(open = open)
+        mainClock.autoAdvance = false
+        open.value = true
+        // The open's first frame too: the bars mustn't show there and then fly with the photo.
+        repeat(10) {
+            mainClock.advanceTimeByFrame()
+            onAllNodesWithContentDescription("Back").assertCountEquals(0)
+        }
+        mainClock.autoAdvance = true
+        waitForIdle()
+        // One per composed page: the open photo and its neighbour.
+        assertTrue(onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty())
+        mainClock.autoAdvance = false
+        open.value = false
+        // Gone on the close's first frame, not fading out as the photo flies back to its tile.
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeByFrame()
+        onAllNodesWithContentDescription("Back").assertCountEquals(0)
     }
 
     @Test

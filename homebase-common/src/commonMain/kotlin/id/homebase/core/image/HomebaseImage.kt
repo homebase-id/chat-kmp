@@ -91,6 +91,8 @@ fun HomebaseImage(
     deferLoad: Boolean = false,
     /** The sender's own file, drawn sharp instead of the preview while the sent copy loads and if it can't. */
     standIn: String? = null,
+    /** How this image fits the bounds it shares with its viewer while they fly. */
+    flightResize: SharedTransitionScope.ResizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
 ) {
     // Get ImageLoader with HomebaseImageFetcher from Koin DI
     val imageLoader: ImageLoader = koinInject()
@@ -181,7 +183,7 @@ fun HomebaseImage(
 
     val boxModifier = modifier.mediaGestures(
         onClick, onLongPress, mediaSharedKey(imageData.fileId, imageData.payloadKey), sharedTransitionScope, animatedVisibilityScope,
-        onDoubleTap,
+        onDoubleTap, flightResize,
     ).let { if (mayStepUp) it.onSizeChanged { size -> displaySize.value = ImageSize(size.width, size.height) } else it }
 
     Box(boxModifier, contentAlignment = alignment, propagateMinConstraints = true) {

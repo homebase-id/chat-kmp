@@ -56,6 +56,7 @@ fun Modifier.mediaGestures(
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     onDoubleTap: (() -> Unit)? = null,
+    flightResize: SharedTransitionScope.ResizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
 ): Modifier {
     val tappable = if (onClick != null || onLongPress != null || onDoubleTap != null) {
         pointerInput(onClick, onLongPress, onDoubleTap) {
@@ -76,7 +77,7 @@ fun Modifier.mediaGestures(
             boundsTransform = { _, _ ->
                 tween(durationMillis = HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION, easing = FastOutSlowInEasing)
             },
-            resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+            resizeMode = flightResize,
         )
     }
 }
