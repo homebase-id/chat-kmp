@@ -12,8 +12,10 @@ import id.homebase.api.common.OdinId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -31,6 +33,10 @@ class OwnerSessionRepository internal constructor(
 
     private val _user = MutableStateFlow<OwnerSession?>(null)
     val user: StateFlow<OwnerSession?> = _user
+
+    /** Your name from your site data: null until it loads, or when it is only your Homebase ID. */
+    val ownName: Flow<String?> =
+        user.map { session -> session?.displayName?.takeIf { it.isNotBlank() && it != session.odinId.toString() } }
 
     // Trailing-debounce for publicProfileContentPublished bursts — a single profile write can
     // fire 1-3 artifact events (e.g. saving a photo fires SiteData+ProfileImage+ProfileCard);

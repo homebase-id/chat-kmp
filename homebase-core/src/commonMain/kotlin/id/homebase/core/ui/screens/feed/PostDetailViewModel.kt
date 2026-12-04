@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.files.ReactionSummary
-import id.homebase.api.client.contacts.ContactInfoGateway
+import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.chat.services.builder.AttachmentInput
@@ -67,7 +67,7 @@ class PostDetailViewModel(
     private val credentialsManager: CredentialsManager,
     private val contactService: ContactService,
     private val stickerStream: StickerStream,
-    private val contactInfo: ContactInfoGateway,
+    private val ownerSession: OwnerSessionRepository,
     private val reportingUrlProvider: ReportingUrlProvider,
     private val permissionService: FeedPermissionService,
     private val driveSyncManager: DriveSyncManager,
@@ -75,7 +75,6 @@ class PostDetailViewModel(
 
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)
     private val _selfName = MutableStateFlow<String?>(null)
-    private val authorNames = FeedAuthorNames(viewModelScope, contactInfo)
     private val _replyTarget = MutableStateFlow<ReplyTarget?>(null)
 
     // Our own posts only: the group-reactions endpoint targets our own identity, so on a followed
@@ -142,9 +141,6 @@ class PostDetailViewModel(
         // The sticker tray's StickerStream preload is dropped on session-restore launches (an
         // AuthConnectionCoordinator race); start() is idempotent, so calling it here keeps the tray working.
         stickerStream.start()
-        viewModelScope.launch {
-            _post.filterNotNull().collect { authorNames.resolveAuthorsOf(listOf(it)) }
-        }
         // Reload whenever a sync batch bumps the header's reaction preview or replaces the file.
         viewModelScope.launch {
             _post.filterNotNull()
@@ -183,11 +179,8 @@ class PostDetailViewModel(
         viewModelScope.launch {
             val self = credentialsManager.getActiveCredentials()?.domain
             _selfOdinId.value = self
-            // You aren't in your own ContactService contacts, so without this your own posts show a raw domain.
-            if (self != null) {
-                _selfName.value =
-                    runCatching { contactInfo.displayName(self) }.getOrNull()
-            }
+            // You aren't in your own contacts, so without this your own posts show a raw domain.
+            if (self != null) ownerSession.ownName.collect { _selfName.value = it }
         }
     }
 
@@ -195,13 +188,12 @@ class PostDetailViewModel(
     private val _detailAux = combine(
         _selfOdinId,
         _reactors,
-        contactService.contacts,
-        combine(_selfName, authorNames.names, ::Pair),
+        contactService.names,
+        _selfName,
         _postAux,
-    ) { self, reactors, contacts, (selfName, resolved), (liveReactions, canReact, ownReactions) ->
-        val names = FeedAuthorNames.withContactNames(resolved, contacts)
-        if (self != null && !selfName.isNullOrBlank()) names[self] = selfName
-        DetailAux(self, reactors, names.toMap(), liveReactions, canReact, ownReactions)
+    ) { self, reactors, contactNames, selfName, (liveReactions, canReact, ownReactions) ->
+        val names = if (self != null && !selfName.isNullOrBlank()) contactNames + (self to selfName) else contactNames
+        DetailAux(self, reactors, names, liveReactions, canReact, ownReactions)
     }
 
     // Needs the resolved post, not just [postId]: routing a peer comment read wants author/channel/globalTransitId.
@@ -213,7 +205,6 @@ class PostDetailViewModel(
         .flatMapLatest { post ->
             commentsService.commentsFor(post).onEach { it?.let { comments -> resolveCommentOwnReactions(post, comments) } }
         }
-        .onEach { it?.let(authorNames::resolveCommentAuthors) }
         .onStart { emit(null) }
         .combine(reactionService.commentOwnReactions) { comments, own -> comments?.map { it.withOwnReactions(own[it.id]) } }
 
@@ -414,8 +405,6 @@ class PostDetailViewModel(
             }
         }
     }
-
-    fun resolveReactorName(id: OdinId) = authorNames.resolveReactor(id)
 
     fun dismissReactors() {
         _reactors.value = ReactorsState()

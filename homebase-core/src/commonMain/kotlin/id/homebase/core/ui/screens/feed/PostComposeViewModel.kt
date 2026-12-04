@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
@@ -45,6 +46,7 @@ class PostComposeViewModel(
     private val channelService: ChannelDefinitionService,
     private val credentialsManager: CredentialsManager,
     private val contactInfo: ContactInfoGateway,
+    private val ownerSession: OwnerSessionRepository,
     private val fileOperationsProvider: FileOperationsProvider,
 ) : ViewModel() {
 
@@ -66,13 +68,12 @@ class PostComposeViewModel(
         resolveAuthor()
     }
 
-    // You aren't in your own contacts, so the author name comes from the public profile.
+    // You aren't in your own contacts, so your name comes from your own site data.
     private fun resolveAuthor() {
         viewModelScope.launch {
             val self = credentialsManager.getActiveCredentials()?.domain ?: return@launch
             _uiState.update { it.copy(selfOdinId = self) }
-            val name = runCatching { contactInfo.displayName(self) }.getOrNull()
-            if (!name.isNullOrBlank()) _uiState.update { it.copy(selfName = name) }
+            ownerSession.ownName.collect { name -> _uiState.update { it.copy(selfName = name) } }
         }
         embeddedPost?.authorOdinId?.takeIf { OdinId.isValid(it) }?.let { quoted ->
             viewModelScope.launch {

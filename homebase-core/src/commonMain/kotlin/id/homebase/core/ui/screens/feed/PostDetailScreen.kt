@@ -280,7 +280,6 @@ fun PostDetailScreen(
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
                 displayNames = uiState.displayNames,
-                onShowReactor = viewModel::resolveReactorName,
                 onContactClick = { onAuthorClick(OdinId(it)) },
                 onDismiss = viewModel::dismissReactors,
             )

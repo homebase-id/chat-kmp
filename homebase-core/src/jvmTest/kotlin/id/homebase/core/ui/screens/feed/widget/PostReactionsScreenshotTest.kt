@@ -45,7 +45,6 @@ import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -126,7 +125,6 @@ class PostReactionsScreenshotTest {
         ownerOdinId = "frodo.baggins.demo.rocks",
         summaryCounts = mapOf(heart to 2, laugh to 2, party to 2),
         displayNames = emptyMap(),
-        onShowReactor = {},
         onContactClick = {},
         horizontalInset = horizontalInset,
     )
@@ -140,10 +138,9 @@ class PostReactionsScreenshotTest {
     }
 
     @Test
-    fun aNonContactReactorShowsTheResolvedNameOnceItArrives() = runDesktopComposeUiTest(411, 800) {
+    fun aReactorShowsTheirContactNameOnceItArrives() = runDesktopComposeUiTest(411, 800) {
         val stranger = "queralt.dominion.id"
         var names by mutableStateOf(emptyMap<OdinId, String>())
-        val asked = mutableListOf<OdinId>()
         setContent {
             HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
                 Surface {
@@ -155,7 +152,6 @@ class PostReactionsScreenshotTest {
                             ownerOdinId = null,
                             summaryCounts = null,
                             displayNames = names,
-                            onShowReactor = { asked += it },
                             onContactClick = {},
                         )
                     }
@@ -164,12 +160,10 @@ class PostReactionsScreenshotTest {
         }
         waitForIdle()
         onAllNodesWithText(stranger).assertCountEquals(1)
-        assertEquals(listOf(OdinId(stranger)), asked)
         names = mapOf(OdinId(stranger) to "Queralt Dominion")
         waitForIdle()
         onAllNodesWithText("Queralt Dominion").assertCountEquals(1)
         onAllNodesWithText(stranger).assertCountEquals(0)
-        assertEquals(listOf(OdinId(stranger)), asked)
     }
 
     @Test fun reactionsDialogLight() = shot("reactions-dialog-1280-light", 1280, wide = true, dark = false)

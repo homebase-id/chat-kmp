@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.contacts.ContactInfoGateway
+import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.contacts.ContactService
@@ -54,7 +54,7 @@ class FeedTimelineViewModel(
     private val channelService: ChannelDefinitionService,
     private val contactService: ContactService,
     private val credentialsManager: CredentialsManager,
-    private val contactInfo: ContactInfoGateway,
+    private val ownerSession: OwnerSessionRepository,
     private val senderService: FeedPostSenderService,
     private val reportingUrlProvider: ReportingUrlProvider,
     private val feedPermissionViewModel: ExtendPermissionViewModel,
@@ -72,14 +72,9 @@ class FeedTimelineViewModel(
     // You aren't in your own ContactService contacts, so your own posts need this to show a name not a domain.
     private val _selfName = MutableStateFlow<Pair<OdinId, String>?>(null)
 
-    private val authorNames = FeedAuthorNames(viewModelScope, contactInfo)
-
     val displayNames: StateFlow<Map<OdinId, String>> =
-        combine(contactService.contacts, _selfName, authorNames.names) { contacts, self, resolved ->
-            val names = FeedAuthorNames.withContactNames(resolved, contacts)
-            if (self != null) names[self.first] = self.second
-            names.toMap()
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        combine(contactService.names, _selfName) { names, self -> if (self != null) names + self else names }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     fun channelNameFor(channelId: String): String? =
         if (isPublicChannel(channelId)) {
@@ -120,13 +115,11 @@ class FeedTimelineViewModel(
         viewModelScope.launch {
             val self = credentialsManager.getActiveCredentials()?.domain ?: return@launch
             _uiState.update { it.copy(selfOdinId = self) }
-            val name = runCatching { contactInfo.displayName(self) }.getOrNull()
-            if (!name.isNullOrBlank()) _selfName.value = self to name
+            ownerSession.ownName.collect { name -> _selfName.value = name?.let { self to it } }
         }
         viewModelScope.launch {
             timelineService.timeline.collect { posts ->
                 rawPosts = posts
-                authorNames.resolveAuthorsOf(posts)
                 _uiState.update {
                     it.copy(
                         posts = overlayOwnReactions(posts),
@@ -279,8 +272,6 @@ class FeedTimelineViewModel(
             }
         }
     }
-
-    fun resolveReactorName(id: OdinId) = authorNames.resolveReactor(id)
 
     fun dismissReactors() {
         _uiState.update {
