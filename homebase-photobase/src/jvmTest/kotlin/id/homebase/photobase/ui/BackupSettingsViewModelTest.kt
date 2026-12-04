@@ -113,6 +113,32 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun comingBackFromSettingsWithoutAGrantEndsTheRequest() = runTest {
+        val grant = locationGrant()
+        act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+
+        act(grant.viewModel, BackupSettingsUiAction.Resumed)
+        assertFalse(grant.viewModel.uiState.value.locationRequestOpen)
+
+        grant.probe.locationsWithheld = false
+        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+        assertTrue(grant.included.isEmpty())
+    }
+
+    @Test
+    fun aSecondTapWhileTheRequestIsOpenAsksOnce() = runTest {
+        val grant = locationGrant()
+        var requests = 0
+        backgroundScope.launch { grant.viewModel.photoLocationRequests.collect { requests++ } }
+
+        act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+        act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+
+        assertTrue(grant.viewModel.uiState.value.locationRequestOpen)
+        assertEquals(1, requests)
+    }
+
+    @Test
     fun theTurnOnPromptIsNotTheRows() = runTest {
         val grant = locationGrant()
         act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)

@@ -27,6 +27,7 @@ data class BackupSettingsUiState(
     val cameraCoversAllAlbums: Boolean = false,
     val batteryGuidance: BatteryGuidance? = null,
     val confirmQuality: SendQuality? = null,
+    val locationRequestOpen: Boolean = false,
 )
 
 sealed interface BackupSettingsUiAction {
@@ -66,7 +67,6 @@ class BackupSettingsViewModel(
 
     private val _photoLocationsIncluded = Channel<Unit>(Channel.CONFLATED)
     val photoLocationsIncluded: Flow<Unit> = _photoLocationsIncluded.receiveAsFlow()
-    private var awaitingLocationGrant = false
 
     init {
         viewModelScope.launch {
@@ -75,12 +75,11 @@ class BackupSettingsViewModel(
         controller.status?.let { status ->
             viewModelScope.launch {
                 status.collect { value ->
-                    _uiState.update { it.copy(status = value) }
                     // Losing library access also clears the flag, and that isn't a grant.
-                    if (awaitingLocationGrant && !value.photoLocationsWithheld && value.libraryAccess != LibraryAccess.None) {
-                        awaitingLocationGrant = false
-                        _photoLocationsIncluded.trySend(Unit)
-                    }
+                    val granted = _uiState.value.locationRequestOpen && !value.photoLocationsWithheld &&
+                        value.libraryAccess != LibraryAccess.None
+                    _uiState.update { it.copy(status = value, locationRequestOpen = it.locationRequestOpen && !granted) }
+                    if (granted) _photoLocationsIncluded.trySend(Unit)
                 }
             }
         }
@@ -93,7 +92,7 @@ class BackupSettingsViewModel(
                 val settings = controller.settings.value
                 when {
                     !action.enabled -> {
-                        awaitingLocationGrant = false
+                        closeLocationRequest()
                         controller.update(reason = "the backup switch") { it.copy(enabled = false) }
                     }
                     else -> _uiState.update { it.copy(confirmQuality = SendQuality(settings.photoQuality, settings.videoQuality)) }
@@ -127,12 +126,15 @@ class BackupSettingsViewModel(
             BackupSettingsUiAction.RetryFailures -> controller.retryFailures()
             BackupSettingsUiAction.PermissionChanged -> controller.onPermissionChanged()
             is BackupSettingsUiAction.LocationAnswered -> {
-                if (!action.granted) awaitingLocationGrant = false
+                if (!action.granted) closeLocationRequest()
                 controller.onPermissionChanged()
             }
-            BackupSettingsUiAction.Resumed -> if (awaitingLocationGrant) controller.refreshStatus()
-            BackupSettingsUiAction.IncludeLocations -> {
-                awaitingLocationGrant = true
+            // Back from system settings without a grant: no answer came, so the request ends here.
+            BackupSettingsUiAction.Resumed -> if (_uiState.value.locationRequestOpen) viewModelScope.launch {
+                if (controller.freshStatus()?.photoLocationsWithheld == true) closeLocationRequest()
+            }
+            BackupSettingsUiAction.IncludeLocations -> if (!_uiState.value.locationRequestOpen) {
+                _uiState.update { it.copy(locationRequestOpen = true) }
                 _photoLocationRequests.trySend(Unit)
             }
         }
@@ -140,7 +142,9 @@ class BackupSettingsViewModel(
 
     private fun turnOn(transform: (BackupSettings) -> BackupSettings) {
         controller.update(reason = "the backup switch", transform = transform)
-        awaitingLocationGrant = false
+        closeLocationRequest()
         if (_uiState.value.status.photoLocationsWithheld) _photoLocationRequests.trySend(Unit)
     }
+
+    private fun closeLocationRequest() = _uiState.update { it.copy(locationRequestOpen = false) }
 }

@@ -108,7 +108,7 @@ fun BackupSettingsSection(
         )
     }
     LibraryAccessRow(uiState.status.libraryAccess, onPermissionChanged)
-    if (settings.enabled && uiState.status.photoLocationsWithheld) PhotoLocationRow { onAction(BackupSettingsUiAction.IncludeLocations) }
+    if (settings.enabled && uiState.status.photoLocationsWithheld) PhotoLocationRow(enabled = !uiState.locationRequestOpen) { onAction(BackupSettingsUiAction.IncludeLocations) }
     RowGroup {
         SettingsRow(
             icon = Icons.Outlined.CloudUpload,
@@ -221,10 +221,10 @@ private fun LibraryAccessRow(access: LibraryAccess, onChanged: () -> Unit) {
 }
 
 @Composable
-private fun PhotoLocationRow(onAllow: () -> Unit) {
+private fun PhotoLocationRow(enabled: Boolean, onAllow: () -> Unit) {
     ListItem(
         supportingContent = {
-            Button(onClick = onAllow) { Text(stringResource(MR.string.photobase_location_allow)) }
+            Button(onClick = onAllow, enabled = enabled) { Text(stringResource(MR.string.photobase_location_allow)) }
         },
     ) { Text(stringResource(MR.string.photobase_location_withheld)) }
 }
