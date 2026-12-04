@@ -129,6 +129,8 @@ fun FullScreenVideoPlayer(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // A host drawing in the player's place while it flies reads it, to match the backdrop.
     showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(true) },
+    // Drawn over the video until its frames move: a remote video otherwise shows only a spinner while it downloads.
+    poster: (@Composable () -> Unit)? = null,
 ) {
     var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
@@ -137,6 +139,9 @@ fun FullScreenVideoPlayer(
     val framesMoving = playback.isPlaying && !playback.isBuffering && (isLocalPlayback || downloadProgress >= 1f)
     var interactions by remember(data) { mutableIntStateOf(0) }
     key(data) { AutoHideChrome(style, framesMoving, showUI, interactions) { showUI = false } }
+    var framesShown by remember(data) { mutableStateOf(false) }
+    // A local file's surface reports no first frame: its frames moving stand in.
+    LaunchedEffect(framesMoving) { if (framesMoving && isLocalPlayback) framesShown = true }
 
     VideoViewerLayout(
         caption = data.caption,
@@ -163,16 +168,20 @@ fun FullScreenVideoPlayer(
             )
         },
         video = { videoModifier ->
-            VideoContent(
-                data = data,
-                playback = playback.takeIf { style != null },
-                onDownloadProgress = { downloadProgress = it },
-                modifier = videoModifier.fullScreenImageSharedBounds(
-                    mediaSharedKey(data.fileId, data.payloadKey),
-                    sharedTransitionScope,
-                    animatedVisibilityScope,
-                ),
-            )
+            Box(videoModifier) {
+                VideoContent(
+                    data = data,
+                    playback = playback.takeIf { style != null },
+                    onDownloadProgress = { downloadProgress = it },
+                    onFirstFrame = { framesShown = true },
+                    modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
+                        mediaSharedKey(data.fileId, data.payloadKey),
+                        sharedTransitionScope,
+                        animatedVisibilityScope,
+                    ),
+                )
+                if (!framesShown) poster?.invoke()
+            }
         },
     )
 }
@@ -346,6 +355,7 @@ private fun VideoContent(
     playback: VideoPlayback?,
     onDownloadProgress: (Float) -> Unit,
     modifier: Modifier,
+    onFirstFrame: () -> Unit = {},
 ) {
     val localStore = koinInject<LocalAttachmentContextStore>()
     val localCtx = data.uploadMessageId?.let { localStore.get(it, data.payloadKey) as? LocalAttachmentContext.Video }
@@ -355,7 +365,7 @@ private fun VideoContent(
     when {
         localPath == null -> VideoPlayerSurface(
             data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
-            onError = { onDownloadProgress(1f) },
+            onError = { onDownloadProgress(1f) }, onFirstFrame = onFirstFrame,
         )
         trimmed && playback != null -> TrimmedClip(
             filePath = localPath,
