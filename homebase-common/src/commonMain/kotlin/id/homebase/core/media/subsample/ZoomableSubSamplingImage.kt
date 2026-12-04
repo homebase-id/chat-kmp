@@ -327,14 +327,7 @@ fun ZoomableSubSamplingImage(
             currentOnDoubleTap?.invoke()
         }
     }
-    val innerSizing = if (useAspectHero) {
-        Modifier
-            .fillMaxSize()
-            .wrapContentSize(Alignment.Center)
-            .aspectRatio(heroAspect)
-    } else {
-        Modifier.fillMaxSize()
-    }
+    val innerSizing = if (useAspectHero) Modifier.photoAspectBox(heroAspect) else Modifier.fillMaxSize()
     // Applied at a single call site so rememberSharedContentState stays stable
     // across a useAspectHero flip (innerSizing carries no remembered state).
     val innerModifier = innerSizing.fullScreenImageSharedBounds(
@@ -348,6 +341,9 @@ fun ZoomableSubSamplingImage(
         }
     }
 }
+
+/** The photo's Fit rect in a full-screen viewer: a centred box of its shape, which a cropped image fills with the whole photo. */
+fun Modifier.photoAspectBox(aspect: Float): Modifier = fillMaxSize().wrapContentSize().aspectRatio(aspect)
 
 /** Both ends of the image hero, the tile or bubble and the viewer, so they pair up. No-op without the key or a scope. */
 @Composable

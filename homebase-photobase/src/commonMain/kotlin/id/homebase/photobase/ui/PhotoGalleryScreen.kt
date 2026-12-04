@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.focus.focusProperties
@@ -112,7 +111,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -145,6 +143,8 @@ import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.subsample.photoAspectBox
+import id.homebase.chat.widget.viewerBackdropColor
 import id.homebase.core.media.MediaPager
 import id.homebase.core.media.isPlainKeyDown
 import id.homebase.core.media.pagerArrowKeys
@@ -556,8 +556,6 @@ internal fun GalleryViewer(
     val barsHeight: Density.() -> Float = { barInsets.getTop(this) + if (showUI.value) TopAppBarDefaults.TopAppBarExpandedHeight.toPx() else 0f }
     var zoomed by remember { mutableStateOf(false) }
     val flying = !animatedVisibilityScope.transition.landed
-    // A playing video hides its chrome and goes black: what stands in its place during a close must too.
-    var videoChromeShown by remember { mutableStateOf(true) }
     val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
     // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
@@ -603,7 +601,7 @@ internal fun GalleryViewer(
                 key = { page -> layout.photoAt(page, loaded)?.fileId?.toString() ?: "slot-$page" },
                 modifier = Modifier.fillMaxSize().onKeyEvent { event ->
                     // On the photo alone: a text field types a letter on its typed event, so its key-down would bubble.
-                    if (!event.isPlainKeyDown() || event.key != Key.I || !animatedVisibilityScope.transition.landed) return@onKeyEvent false
+                    if (!event.isPlainKeyDown() || event.key != Key.I || flying) return@onKeyEvent false
                     val item = shown ?: lastShown.takeIf { infoPanel != null } ?: return@onKeyEvent false
                     toggleInfo?.invoke(item) != null
                 }.focusRequester(keys).focusable()
@@ -612,7 +610,7 @@ internal fun GalleryViewer(
                         pagerState,
                         pageFling,
                         canStart = {
-                            shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && animatedVisibilityScope.transition.landed
+                            shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !flying
                         },
                         onSwipeUp = { upward ->
                             shown?.let { onInfo?.invoke(it) }
@@ -649,28 +647,29 @@ internal fun GalleryViewer(
                     )
                     // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
                     // The open video caches itself as it plays; preloading it too would download it twice.
-                    is FullScreenOverlay.VideoPlayerData -> if (flying) {
-                        Box(Modifier.fillMaxSize().background(if (videoChromeShown) MaterialTheme.colorScheme.surface else Color.Black))
-                    } else if (settled) {
-                        // Not moved above the sheet: like the open flight, a native video view can't follow it.
-                        FullScreenVideoPlayer(
-                            data = viewer,
-                            onDismiss = close,
-                            extraActions = { FavoriteAction(item, photoActions, onAction) },
-                            menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay = null),
-                            barsHeld = flying,
-                            onChromeShown = { videoChromeShown = it },
-                        )
-                    } else {
-                        VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
-                        VideoStill(item)
+                    is FullScreenOverlay.VideoPlayerData -> {
+                        // A playing video hides its chrome and goes black: what stands in its place in a close must too.
+                        val chrome = remember(item) { mutableStateOf(true) }
+                        if (flying) {
+                            Box(Modifier.fillMaxSize().background(viewerBackdropColor(chrome.value)))
+                        } else if (settled) {
+                            // Not moved above the sheet: a native video view can't follow it.
+                            FullScreenVideoPlayer(
+                                data = viewer,
+                                onDismiss = close,
+                                extraActions = { FavoriteAction(item, photoActions, onAction) },
+                                menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay = null),
+                                showUIState = chrome,
+                            )
+                        } else {
+                            VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
+                            VideoStill(item)
+                        }
                     }
                     else -> Unit
                 }
             }
-            // The flight, at the pager's level (from inside a page it restarts mid-way): the photo's own rect, drawn as its tile
-            // is, cropped. A box of the photo's shape shows the whole photo, so the square tile uncrops into it. Composed
-            // while the viewer shows, so a close has its bounds to fly from.
+            // At the pager's level, from inside a page the flight restarts mid-way; always there, so a close has bounds to fly from.
             shown?.let { item -> FlightStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
             PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && !flying }
         }
@@ -691,18 +690,12 @@ private fun FlightStandIn(
 ) {
     val aspect = item.payload.uprightAspect()
     Box(
-        Modifier.fillMaxSize().wrapContentSize(Alignment.Center).then(if (aspect != null) Modifier.aspectRatio(aspect) else Modifier.fillMaxSize())
+        (aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize())
             .fullScreenImageSharedBounds(mediaSharedKey(item.fileId, item.shown.key), sharedTransitionScope, animatedVisibilityScope),
     ) {
-        // The tile's own image data: its thumbnail is in memory, so the stand-in matches it from the first frame.
-        remember(item.fileId, item.shown.key) { item.tileImageData()?.forGridTile() }?.let {
-            HomebaseImage(
-                it,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (shows) 1f else 0f },
-            )
-        }
+        // Cropped like the tile, in a box of the photo's shape: the whole photo, so the square tile uncrops into it. Only
+        // while it flies: between flights it would fetch a screen-sized thumbnail for every photo paged to.
+        if (shows) item.rememberTileImageData()?.let { HomebaseImage(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
 }
 
@@ -791,6 +784,11 @@ private fun VideoStill(item: PhotoGalleryItem) {
         )
     }
 }
+
+/** The grid tile's image, also drawn by the viewer's flight so the two match. */
+@Composable
+internal fun PhotoGalleryItem.rememberTileImageData(): HomebaseImageData? =
+    remember(fileId, payload.key, shown.key) { tileImageData()?.forGridTile() }
 
 internal fun PhotoGalleryItem.tileImageData(): HomebaseImageData? {
     val iv = shown.iv?.bytes ?: return null
@@ -1215,7 +1213,7 @@ private fun PhotoCell(
                 if (selecting) this.selected = selected
             },
     ) {
-        val imageData = remember(item.fileId, item.payload.key) { item.tileImageData()?.forGridTile() }
+        val imageData = item.rememberTileImageData()
         if (imageData != null) {
             HomebaseImage(
                 imageData = imageData,

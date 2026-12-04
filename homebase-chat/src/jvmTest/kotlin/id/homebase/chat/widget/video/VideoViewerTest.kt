@@ -10,16 +10,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toAwtImage
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
@@ -71,71 +68,6 @@ class VideoViewerTest {
         playing = true
         mainClock.advanceTimeBy(2_100)
         assertEquals(true, showUI)
-    }
-
-    @Test
-    fun heldBarsWaitForTheFlightAndLeaveAtOnce() = runDesktopComposeUiTest(390, 844) {
-        var held by mutableStateOf(true)
-        setContent {
-            val data = remember { data() }
-            VideoViewerLayout(
-                caption = data.caption,
-                style = VideoControlsStyle.Android,
-                playback = remember { VideoPlayback() },
-                showUI = true,
-                onToggleUI = {},
-                downloadProgress = null,
-                onShare = null,
-                onForward = null,
-                topBar = { FullScreenVideoTopBar(data.title, data.userDate, {}, {}, false, null, {}, emptyList(), it) },
-                video = { Box(it) },
-                barsHeld = held,
-            )
-        }
-        onAllNodesWithContentDescription("Back").assertCountEquals(0)
-        mainClock.autoAdvance = false
-        held = false
-        repeat(3) { mainClock.advanceTimeByFrame() }
-        onAllNodesWithContentDescription("Back").assertCountEquals(1)
-        // Still coming in when the next flight starts.
-        held = true
-        repeat(2) { mainClock.advanceTimeByFrame() }
-        onAllNodesWithContentDescription("Back").assertCountEquals(0)
-    }
-
-    @Test
-    fun aTapWhileTheBarsAreHeldDoesNotToggleThem() = runDesktopComposeUiTest(390, 844) {
-        var held by mutableStateOf(true)
-        var toggles = 0
-        setContent {
-            val data = remember { data() }
-            VideoViewerLayout(
-                caption = data.caption,
-                style = VideoControlsStyle.Android,
-                playback = remember { VideoPlayback() },
-                showUI = true,
-                onToggleUI = { toggles++ },
-                downloadProgress = null,
-                onShare = null,
-                onForward = null,
-                topBar = {},
-                video = { Box(it.testTag("video")) },
-                barsHeld = held,
-            )
-        }
-        onNodeWithTag("video").performClick()
-        waitForIdle()
-        assertEquals(0, toggles)
-        // Pressed while held, released after: still the flight's tap.
-        onNodeWithTag("video").performTouchInput { down(center) }
-        held = false
-        waitForIdle()
-        onNodeWithTag("video").performTouchInput { up() }
-        waitForIdle()
-        assertEquals(0, toggles)
-        onNodeWithTag("video").performClick()
-        waitForIdle()
-        assertEquals(1, toggles)
     }
 
     @Test

@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -126,13 +127,10 @@ fun FullScreenVideoPlayer(
     // The bubble's thumbnail grows into the player, as images do.
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
-    // As FullScreenMediaViewer's: while a host flies the whole viewer, the bars wait for it to land.
-    barsHeld: Boolean = false,
-    // Whether the chrome shows, so a host drawing in the player's place can match its backdrop.
-    onChromeShown: ((Boolean) -> Unit)? = null,
+    // A host drawing in the player's place while it flies reads it, to match the backdrop.
+    showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(true) },
 ) {
-    var showUI by remember(data) { mutableStateOf(true) }
-    if (onChromeShown != null) LaunchedEffect(showUI) { onChromeShown(showUI) }
+    var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
     var downloadProgress by remember(data) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null
@@ -146,7 +144,6 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
-        barsHeld = barsHeld,
         onInteraction = { interactions++ },
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
         onShare = onShare,
@@ -196,20 +193,14 @@ internal fun VideoViewerLayout(
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     onInteraction: () -> Unit = {},
-    barsHeld: Boolean = false,
 ) {
     val backdrop = viewerBackdrop(showUI)
-    val toggle by rememberUpdatedState(onToggleUI)
-    val held by rememberUpdatedState(barsHeld)
-    // A tap mid-flight would hide bars that haven't come in yet, and they'd never come; judged at the press.
-    var pressedWhileHeld by remember { mutableStateOf(false) }
-    val toggleUI = { if (!held && !pressedWhileHeld) toggle() }
+    val toggleUI by rememberUpdatedState(onToggleUI)
     val interacted by rememberUpdatedState(onInteraction)
     BoxWithConstraints(
         modifier.fillMaxSize().background(backdrop).testTag("fullScreenVideo").pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                pressedWhileHeld = held
                 interacted()
             }
         },
@@ -231,18 +222,17 @@ internal fun VideoViewerLayout(
                         .pointerInput(Unit) { detectTapGestures(onTap = { toggleUI() }) },
                 )
                 AnimatedVisibility(
-                    visible = showUI && !barsHeld,
+                    visible = showUI,
                     modifier = Modifier.align(Alignment.TopCenter),
                     enter = fadeIn() + slideInVertically(),
                     exit = fadeOut() + slideOutVertically(),
-                ) { if (!barsHeld) topBar(Modifier) }
+                ) { topBar(Modifier) }
                 AnimatedVisibility(
-                    visible = showUI && !barsHeld,
+                    visible = showUI,
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     enter = fadeIn() + slideInVertically { it },
                     exit = fadeOut() + slideOutVertically { it },
                 ) {
-                    if (barsHeld) return@AnimatedVisibility
                     BottomBar(caption, onShare, onForward) { leading, trailing ->
                         VideoPlaybackControls(playback, style, compactHeight = compactHeight, leading = leading, trailing = trailing)
                     }
