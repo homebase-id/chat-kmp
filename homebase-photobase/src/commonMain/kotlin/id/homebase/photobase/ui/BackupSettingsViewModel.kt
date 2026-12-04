@@ -75,10 +75,9 @@ class BackupSettingsViewModel(
         controller.status?.let { status ->
             viewModelScope.launch {
                 status.collect { value ->
-                    // Losing library access also clears the flag, and that isn't a grant.
-                    val granted = _uiState.value.locationRequestOpen && !value.photoLocationsWithheld &&
-                        value.libraryAccess != LibraryAccess.None
-                    _uiState.update { it.copy(status = value, locationRequestOpen = it.locationRequestOpen && !granted) }
+                    val granted = _uiState.value.locationRequestOpen && value.isLocationGrant()
+                    val ended = granted || value.libraryAccess == LibraryAccess.None
+                    _uiState.update { it.copy(status = value, locationRequestOpen = it.locationRequestOpen && !ended) }
                     if (granted) _photoLocationsIncluded.trySend(Unit)
                 }
             }
@@ -130,8 +129,8 @@ class BackupSettingsViewModel(
                 controller.onPermissionChanged()
             }
             // Back from system settings without a grant: no answer came, so the request ends here.
-            BackupSettingsUiAction.Resumed -> if (_uiState.value.locationRequestOpen) viewModelScope.launch {
-                if (controller.freshStatus()?.photoLocationsWithheld == true) closeLocationRequest()
+            BackupSettingsUiAction.Resumed -> if (_uiState.value.locationRequestOpen) {
+                controller.refreshStatus { fresh -> if (fresh?.isLocationGrant() != true) closeLocationRequest() }
             }
             BackupSettingsUiAction.IncludeLocations -> if (!_uiState.value.locationRequestOpen) {
                 _uiState.update { it.copy(locationRequestOpen = true) }
@@ -147,4 +146,7 @@ class BackupSettingsViewModel(
     }
 
     private fun closeLocationRequest() = _uiState.update { it.copy(locationRequestOpen = false) }
+
+    // Losing library access also clears the withheld flag, and that isn't a grant.
+    private fun BackupStatus.isLocationGrant() = !photoLocationsWithheld && libraryAccess != LibraryAccess.None
 }

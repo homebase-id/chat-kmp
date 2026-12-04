@@ -3,13 +3,18 @@ package id.homebase.photobase.ui
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
 import id.homebase.photobase.backup.BackupSettings
+import id.homebase.photobase.backup.BackupDeviceProbe
 import id.homebase.photobase.backup.FakeProbe
 import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.backup.RecordingTriggers
 import id.homebase.photobase.backup.backupController
 import id.homebase.photobase.backup.testDatabase
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -50,14 +55,29 @@ class BackupSettingsViewModelTest {
 
     private class LocationGrant(val viewModel: BackupSettingsViewModel, val probe: FakeProbe, val included: List<Unit>)
 
-    private fun TestScope.locationGrant(): LocationGrant {
-        val probe = FakeProbe(locationsWithheld = true)
-        val viewModel = BackupSettingsViewModel(backupController(db, triggers, backgroundScope, probe))
+    private fun TestScope.locationGrant(
+        fake: FakeProbe = FakeProbe(locationsWithheld = true),
+        probe: BackupDeviceProbe = fake,
+    ): LocationGrant {
+        val viewModel = BackupSettingsViewModel(backupController(db, triggers, supervised(), probe))
         val included = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.photoLocationsIncluded.collect { included += it } }
         runCurrent()
         assertTrue(viewModel.uiState.value.status.photoLocationsWithheld)
-        return LocationGrant(viewModel, probe, included)
+        return LocationGrant(viewModel, fake, included)
+    }
+
+    private val refreshFailures = mutableListOf<Throwable>()
+
+    // As the app's supervisedScope: a failed refresh is logged, not thrown into the test.
+    private fun TestScope.supervised() = CoroutineScope(
+        backgroundScope.coroutineContext + SupervisorJob(backgroundScope.coroutineContext[Job]) +
+            CoroutineExceptionHandler { _, t -> refreshFailures += t },
+    )
+
+    private class FailingProbe(private val probe: FakeProbe) : BackupDeviceProbe by probe {
+        var fails = false
+        override fun libraryAccess() = if (fails) error("probe failed") else probe.libraryAccess()
     }
 
     @Test
@@ -120,6 +140,35 @@ class BackupSettingsViewModelTest {
         act(grant.viewModel, BackupSettingsUiAction.Resumed)
         assertFalse(grant.viewModel.uiState.value.locationRequestOpen)
 
+        grant.probe.locationsWithheld = false
+        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+        assertTrue(grant.included.isEmpty())
+    }
+
+    @Test
+    fun aFailedRefreshOnReturnEndsTheRequestWithoutCrashing() = runTest {
+        val fake = FakeProbe(locationsWithheld = true)
+        val probe = FailingProbe(fake)
+        val grant = locationGrant(fake, probe)
+        act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+
+        probe.fails = true
+        act(grant.viewModel, BackupSettingsUiAction.Resumed)
+
+        assertEquals("probe failed", refreshFailures.single().message)
+        assertFalse(grant.viewModel.uiState.value.locationRequestOpen)
+    }
+
+    @Test
+    fun losingLibraryAccessEndsTheRequest() = runTest {
+        val grant = locationGrant()
+        act(grant.viewModel, BackupSettingsUiAction.IncludeLocations)
+
+        grant.probe.access = LibraryAccess.None
+        act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
+        assertFalse(grant.viewModel.uiState.value.locationRequestOpen)
+
+        grant.probe.access = LibraryAccess.Full
         grant.probe.locationsWithheld = false
         act(grant.viewModel, BackupSettingsUiAction.PermissionChanged)
         assertTrue(grant.included.isEmpty())

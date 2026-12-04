@@ -99,9 +99,18 @@ class PhotoBackupController(
         return status?.value
     }
 
-    fun refreshStatus() {
+    /** [onRefreshed] gets the new status, or null when the refresh failed. */
+    fun refreshStatus(onRefreshed: (BackupStatus?) -> Unit = {}) {
         val run = run ?: return
-        scope.launch { run.refreshStatus() }
+        scope.launch {
+            var fresh: BackupStatus? = null
+            try {
+                run.refreshStatus()
+                fresh = run.status.value
+            } finally {
+                onRefreshed(fresh)
+            }
+        }
     }
 
     /** A run paused for a permission goes on once it's granted. Any thread: iOS answers on the photo library's queue. */
