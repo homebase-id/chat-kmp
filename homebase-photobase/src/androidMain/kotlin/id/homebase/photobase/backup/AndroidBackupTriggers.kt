@@ -108,8 +108,7 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         workManager.enqueueUniqueWork(PUSH_WORK, ExistingWorkPolicy.KEEP, request)
     }
 
-    // Below Android 14 the user's run stays in the app: queued work could start hours later in the background,
-    // where Android 12+ refuses it a foreground service. Leaving the app hands over to the background workers.
+    // Below Android 14 it stays in the app: queued work could start later in the background, refused a foreground service.
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
         val network = NetworkRequest.Builder()
