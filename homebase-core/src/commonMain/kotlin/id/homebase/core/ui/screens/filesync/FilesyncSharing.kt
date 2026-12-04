@@ -117,12 +117,6 @@ val FilesyncAudience.id: String
         is FilesyncAudience.Group -> circleId.toString()
     }
 
-val FilesyncAudience.label: String
-    get() = when (this) {
-        is FilesyncAudience.Person -> odinId.domainName
-        is FilesyncAudience.Group -> name
-    }
-
 data class FilesyncShareRecipient(val audience: FilesyncAudience, val access: FilesyncAccess, val expiresAt: Long?)
 
 data class FilesyncSharedFile(val node: FilesyncNode, val handle: FilesyncHandle, val access: FilesyncAccess, val expiresAt: Long?)
@@ -524,7 +518,8 @@ class FilesyncSharing(
     suspend fun audiences(): List<FilesyncAudience> {
         requireSignedIn()
         return audienceCircles().values.sortedWith(
-            compareBy<FilesyncAudience> { it is FilesyncAudience.Person }.thenBy { it.label.lowercase() }
+            // People sort where they're shown, by name; that order isn't known here.
+            compareBy<FilesyncAudience> { it is FilesyncAudience.Person }.thenBy { (it as? FilesyncAudience.Group)?.name?.lowercase() }
         )
     }
 

@@ -258,7 +258,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     uiState.sharing.losingAccess?.let { people ->
         ConfirmDialog(
             title = stringResource(MR.string.filesync_move_losing_title),
-            text = stringResource(MR.string.filesync_move_losing_body, people.joinToString { it.domainName }),
+            text = stringResource(MR.string.filesync_move_losing_body, LocalPeopleNames.current.of(people)),
             confirmLabel = stringResource(MR.string.filesync_move_anyway),
             destructive = true,
             onConfirm = { viewModel.onAction(FilesyncUiAction.ConfirmLosingAccess) },
@@ -454,6 +454,8 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                     // Each folder opens at its top, as the wide browser's does.
                     val compactList = rememberSaveable(uiState.path.last().nodeId, saver = LazyListState.Saver) { LazyListState() }
                     BrowserListBody(scope) {
+                        val names = LocalPeopleNames.current
+                        val sharers = remember(uiState.rootSharers, names) { names.sorted(uiState.rootSharers) }
                         // Bottom padding keeps the last row's buttons clear of the upload button.
                         LazyColumn(state = compactList, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                             if (scope.uploads.isNotEmpty()) {
@@ -469,7 +471,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                             items(folders, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
                             if (files.isNotEmpty()) item(key = "files") { SectionHeader(MR.string.filesync_files) }
                             items(files, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
-                            sharerRows(uiState.rootSharers, scope.onAction)
+                            sharerRows(sharers, names, scope.onAction)
                         }
                     }
                     HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), compactList)
