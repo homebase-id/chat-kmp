@@ -14,8 +14,11 @@ import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.PhotosOutlined
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +64,7 @@ internal fun PhotobaseSettingsScreen(
         PhotobaseSetupGate(onDismiss = onBack) {
             val photobaseViewModel: PhotobaseSettingsViewModel = koinViewModel()
             val photobaseUiState by photobaseViewModel.uiState.collectAsStateWithLifecycle()
+            val snackbar = remember { SnackbarHostState() }
             PhotobaseSettingsUi(
                 uiState = uiState,
                 onAction = viewModel::onAction,
@@ -72,8 +76,10 @@ internal fun PhotobaseSettingsScreen(
                         viewModel = koinViewModel(),
                         onOpenStatus = backup.onOpenStatus,
                         onOpenKeepOpen = backup.onOpenKeepOpen,
+                        snackbar = snackbar,
                     )
                 },
+                snackbar = snackbar,
             )
         }
     }
@@ -111,9 +117,11 @@ internal fun PhotobaseSettingsUi(
     onOpenPhotos: (() -> Unit)?,
     intervalRow: (@Composable () -> Unit)?,
     backupSection: (@Composable () -> Unit)?,
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     Scaffold(
         topBar = { SettingsTopBar(title = stringResource(MR.string.photobase_label), onBack = onBack) },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { innerPadding ->
         val rowColor = MaterialTheme.colorScheme.surfaceContainer
         Column(

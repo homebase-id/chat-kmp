@@ -28,7 +28,10 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -67,7 +70,9 @@ import id.homebase.resources.photobase_library_allow_all
 import id.homebase.resources.photobase_library_limited
 import id.homebase.resources.photobase_library_none
 import id.homebase.resources.photobase_location_allow
+import id.homebase.resources.photobase_location_included
 import id.homebase.resources.photobase_location_withheld
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private const val PHONE_MAKER_GUIDE_URL = "https://dontkillmyapp.com/"
@@ -77,6 +82,7 @@ fun BackupSettingsSection(
     viewModel: BackupSettingsViewModel,
     onOpenStatus: () -> Unit,
     onOpenKeepOpen: () -> Unit,
+    snackbar: SnackbarHostState,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
@@ -84,9 +90,15 @@ fun BackupSettingsSection(
 
     val rowColor = MaterialTheme.colorScheme.surfaceContainer
     val onPermissionChanged = { onAction(BackupSettingsUiAction.PermissionChanged) }
-    val requestPhotoLocations = rememberPhotoLocationAccess(onPermissionChanged)
-    val currentRequestPhotoLocations by rememberUpdatedState(requestPhotoLocations)
+    val currentRequestPhotoLocations by rememberUpdatedState(
+        rememberPhotoLocationAccess { granted -> onAction(BackupSettingsUiAction.LocationAnswered(granted)) },
+    )
     LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
+    // A grant made in system settings sends no answer.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onAction(BackupSettingsUiAction.Resumed) }
+    LaunchedEffect(viewModel, snackbar) {
+        viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(getString(MR.string.photobase_location_included)) }
+    }
     uiState.confirmQuality?.let { quality ->
         ConfirmQualityDialog(
             quality = quality,
@@ -96,7 +108,7 @@ fun BackupSettingsSection(
         )
     }
     LibraryAccessRow(uiState.status.libraryAccess, onPermissionChanged)
-    if (settings.enabled && uiState.status.photoLocationsWithheld) PhotoLocationRow(requestPhotoLocations)
+    if (settings.enabled && uiState.status.photoLocationsWithheld) PhotoLocationRow(enabled = !uiState.locationRequestOpen) { onAction(BackupSettingsUiAction.IncludeLocations) }
     RowGroup {
         SettingsRow(
             icon = Icons.Outlined.CloudUpload,
@@ -209,10 +221,10 @@ private fun LibraryAccessRow(access: LibraryAccess, onChanged: () -> Unit) {
 }
 
 @Composable
-private fun PhotoLocationRow(onAllow: () -> Unit) {
+private fun PhotoLocationRow(enabled: Boolean, onAllow: () -> Unit) {
     ListItem(
         supportingContent = {
-            Button(onClick = onAllow) { Text(stringResource(MR.string.photobase_location_allow)) }
+            Button(onClick = onAllow, enabled = enabled) { Text(stringResource(MR.string.photobase_location_allow)) }
         },
     ) { Text(stringResource(MR.string.photobase_location_withheld)) }
 }
