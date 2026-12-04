@@ -299,7 +299,12 @@ private fun Modifier.holdWhilePressed(onPressed: (Boolean) -> Unit): Modifier = 
 }
 
 @Composable
-internal fun rememberPeerName(odinId: String?): String = if (odinId == null) "" else rememberContactName(OdinId(odinId))
+internal fun rememberPeerName(odinId: String?): String = when {
+    odinId == null -> ""
+    // A ring push's sender isn't checked: a malformed one shows as it came rather than crash the call screen.
+    !OdinId.isValid(odinId) -> odinId
+    else -> rememberContactName(OdinId(odinId))
+}
 
 @Composable
 internal fun rememberPeerName(odinId: String, displayName: suspend (OdinId) -> String?): String {

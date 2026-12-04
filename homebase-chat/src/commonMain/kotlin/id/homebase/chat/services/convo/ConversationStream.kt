@@ -1592,7 +1592,7 @@ class ConversationStream(
                 shareable,
                 domain,
                 momentsActivated,
-                ownerDisplayName = ownerSessionRepository.user.value?.displayName,
+                ownerDisplayName = ownerSessionRepository.user.value?.ownName,
             )
 
             // Pre-cache group avatar images for the iOS share extension

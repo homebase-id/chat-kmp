@@ -77,7 +77,9 @@ class PostComposeViewModel(
         }
         embeddedPost?.authorOdinId?.takeIf { OdinId.isValid(it) }?.let { quoted ->
             viewModelScope.launch {
-                contactService.names.collect { names -> _uiState.update { it.copy(embeddedAuthorName = names[OdinId(quoted)]) } }
+                namesWithYou(contactService, ownerSession).collect { names ->
+                    _uiState.update { it.copy(embeddedAuthorName = names[OdinId(quoted)]) }
+                }
             }
         }
     }
