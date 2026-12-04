@@ -15,6 +15,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -234,6 +235,32 @@ class PhotoBackupControllerTest {
             advanceTimeBy(1.seconds)
             runCurrent()
             assertEquals(beforeTightening, scans(), "nothing starts in the app once it's left")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aLoosenedSettingDuringARunGetsARunOnceThatOneEnds() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            val scan = CompletableDeferred<Unit>().also { source.scanGate = it }
+            controller.onAppForeground()
+            runCurrent()
+            assertTrue(controller.status!!.value.isRunning, "the setting must change while a run is going")
+            val during = source.checkpointsSeen.size
+
+            controller.update { it.copy(videosOnCellular = true) }
+            runCurrent()
+            assertEquals(during, source.checkpointsSeen.size, "the run going isn't interrupted")
+
+            source.scanGate = null
+            scan.complete(Unit)
+            advanceTimeBy(30.seconds)
+            runCurrent()
+            assertTrue(source.checkpointsSeen.size > during, "one more run once it ends")
         } finally {
             Dispatchers.resetMain()
         }

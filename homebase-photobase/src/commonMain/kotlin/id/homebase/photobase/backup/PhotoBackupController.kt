@@ -35,8 +35,8 @@ class PhotoBackupController(
     // Set when the app first opens: every foreground run, whoever starts it, waits out what is left.
     private var runNotBefore: TimeMark? = null
     @Volatile private var runStarted = false
-    // Waits out a run under way when the key arrived; leaving the app, a logout or a new sign-in drops it.
-    private var afterKeyJob: Job? = null
+    // Waits out a run under way when the key or a looser setting arrived; leaving the app, a logout or a new sign-in drops it.
+    private var rerunJob: Job? = null
 
     private var inForeground = false
 
@@ -82,13 +82,19 @@ class PhotoBackupController(
             scope.launch { if (run?.hasUnsentWork() == true) triggers?.continueSoon(settings) }
             return
         }
-        // A run under way may have checked the key before it came: one more run once that one ends. One still
-        // waiting to start checks it when it does.
+        runAgainInApp()
+    }
+
+    /**
+     * A run under way may have read what changed before it did: one more run once that one ends. One still waiting
+     * to start reads it when it does. Main thread.
+     */
+    private fun runAgainInApp() {
         val running = foregroundJob?.takeIf { it.isActive }
         if (running == null) return onAppForeground()
         if (!runStarted) return
-        afterKeyJob?.cancel()
-        afterKeyJob = scope.launch(Dispatchers.Main) {
+        rerunJob?.cancel()
+        rerunJob = scope.launch(Dispatchers.Main) {
             running.join()
             if (inForeground) onAppForeground()
         }
@@ -106,18 +112,16 @@ class PhotoBackupController(
 
     /** A run paused for a permission goes on once it's granted. Any thread: iOS answers on the photo library's queue. */
     fun onPermissionChanged() {
-        rerunIfForeground()
-        refreshStatus()
-    }
-
-    private fun rerunIfForeground() {
-        scope.launch(Dispatchers.Main) { if (inForeground) onAppForeground() }
+        scope.launch(Dispatchers.Main) {
+            if (inForeground) onAppForeground()
+            refreshStatus()
+        }
     }
 
     /** Off screen a foreground run has no time budget at all, so it stops and a background run takes over. */
     fun onAppBackground() {
         inForeground = false
-        afterKeyJob?.cancel()
+        rerunJob?.cancel()
         foregroundJob?.cancel()
         foregroundJob = null
         val run = run ?: return
@@ -202,7 +206,7 @@ class PhotoBackupController(
                 }
                 after.enabled && (before.albumIds != after.albumIds || before.onlyNewFromMs != after.onlyNewFromMs) -> backUpNow()
                 after.enabled && ((before.wifiOnly && !after.wifiOnly) || (!before.videosOnCellular && after.videosOnCellular)) ->
-                    rerunIfForeground()
+                    scope.launch(Dispatchers.Main) { if (inForeground) runAgainInApp() }
             }
         }
 
@@ -242,7 +246,7 @@ class PhotoBackupController(
 
     /** Runs before logout wipes anything: nothing here may outlive the identity. */
     suspend fun onBeforeLogout(hasSession: Boolean = true) {
-        afterKeyJob?.cancel()
+        rerunJob?.cancel()
         foregroundJob?.cancel()
         run?.stop()
         triggers?.rearm(BackupSettings(enabled = false))
@@ -251,7 +255,7 @@ class PhotoBackupController(
     }
 
     fun onPostAuthenticated() {
-        afterKeyJob?.cancel()
+        rerunJob?.cancel()
         foregroundJob?.cancel()
         settingsStore.reset()
         results.reset()

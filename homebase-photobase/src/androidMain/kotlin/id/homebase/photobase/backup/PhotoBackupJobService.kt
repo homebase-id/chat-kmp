@@ -20,7 +20,6 @@ class PhotoBackupJobService : JobService(), KoinComponent {
     private var job: Job? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
-        isRunning = true
         job = scope.launch {
             // Only ever scheduled on API 34+; the check is for the manifest, which lint reads alone.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -42,7 +41,7 @@ class PhotoBackupJobService : JobService(), KoinComponent {
                 reporter.cancel()
             }
             jobFinished(params, failed)
-        }.also { it.invokeOnCompletion { isRunning = false } }
+        }
         return true
     }
 
@@ -67,12 +66,8 @@ class PhotoBackupJobService : JobService(), KoinComponent {
         return true
     }
 
-    companion object {
-        private const val TAG = "PhotoBackupJobService"
-        private val PROGRESS_GAP = 2.seconds
-
-        // JobScheduler lists a running job as pending too, with no way to tell them apart before API 36.
-        @Volatile var isRunning = false
-            internal set
+    private companion object {
+        const val TAG = "PhotoBackupJobService"
+        val PROGRESS_GAP = 2.seconds
     }
 }
