@@ -277,11 +277,12 @@ fun FullScreenMediaViewer(
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
 
+        val barsShown = showUI && !barsHeld
+
         AnimatedVisibility(
-            visible = showUI && !barsHeld,
+            visible = barsShown,
             modifier = Modifier.align(Alignment.TopCenter),
             enter = fadeIn() + slideInVertically(),
-            // Gone at once for a flight: fading out, they would ride along with it.
             exit = if (barsHeld) ExitTransition.None else fadeOut() + slideOutVertically()
         ) {
             TopAppBar(
@@ -380,7 +381,7 @@ fun FullScreenMediaViewer(
         }
 
         AnimatedVisibility(
-            visible = showUI && !barsHeld && hasBottomChrome(data.content, data.payloads.size, onShare != null),
+            visible = barsShown && hasBottomChrome(data.content, data.payloads.size, onShare != null),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),

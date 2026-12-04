@@ -277,9 +277,8 @@ class GalleryViewerArrowKeysTest {
         assertTrue(onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty())
         mainClock.autoAdvance = false
         open.value = false
-        // Gone on the close's first frame, not fading out as the photo flies back to its tile.
-        mainClock.advanceTimeByFrame()
-        mainClock.advanceTimeByFrame()
+        // Gone as the close starts, not fading out as the photo flies back to its tile.
+        repeat(2) { mainClock.advanceTimeByFrame() }
         onAllNodesWithContentDescription("Back").assertCountEquals(0)
     }
 

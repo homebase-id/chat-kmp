@@ -27,6 +27,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
@@ -642,8 +643,7 @@ internal fun GalleryViewer(
                         isFocused = settled && !animatedVisibilityScope.transition.isRunning,
                         motionReplay = if (settled) motionReplay else 0,
                         onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
-                        // Not isRunning: on the open's first frame it isn't running yet, and the bars would show and then fly.
-                        barsHeld = animatedVisibilityScope.transition.let { it.currentState != EnterExitState.Visible || it.targetState != EnterExitState.Visible },
+                        barsHeld = !animatedVisibilityScope.transition.landed,
                     )
                     // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
                     // The open video caches itself as it plays; preloading it too would download it twice.
@@ -697,6 +697,10 @@ private suspend fun repin(pagerState: PagerState, page: Int, why: String) {
     }
     pagerState.scrollToPage(page)
 }
+
+// Not isRunning: on the open's first frame it isn't running yet.
+private val Transition<EnterExitState>.landed: Boolean
+    get() = currentState == EnterExitState.Visible && targetState == EnterExitState.Visible
 
 internal const val VIEWER_LOG = "PhotoViewer"
 private val INFO_PANEL_WIDTH = 360.dp
