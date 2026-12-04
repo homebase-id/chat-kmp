@@ -39,9 +39,6 @@ class PhotoBackupController(
     private var afterKeyJob: Job? = null
 
     private var inForeground = false
-    // The user's in-app run, and whether leaving the app cut it: coming back runs it again as the user's.
-    private var userRunJob: Job? = null
-    private var userRunCut = false
 
     init {
         run?.let { scope.launch { it.followLedger() } }
@@ -67,17 +64,14 @@ class PhotoBackupController(
             scope.launch { run.refreshStatus() }
             return
         }
-        val trigger = if (userRunCut) BackupTrigger.UserRequested else BackupTrigger.Foreground
-        userRunCut = false
         runStarted = false
         foregroundJob = scope.launch {
             runNotBefore?.let { delay(-it.elapsedNow()) }
             runStarted = true
             launch { pushSchedule.ensure(adoptSharedInterval()) }
             val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
-            run.run(BackupRunRequest(trigger, BackupBudget(null), forceFullScan = fullScan))
+            run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
         }
-        if (trigger == BackupTrigger.UserRequested) userRunJob = foregroundJob
     }
 
     /** The Photos drive key arrived with a sign-in again: a run paused for it goes on. Main thread, as the others. */
@@ -121,8 +115,6 @@ class PhotoBackupController(
     /** Off screen a foreground run has no time budget at all, so it stops and a background run takes over. */
     fun onAppBackground() {
         inForeground = false
-        // Any pause counts (a permission dialog, the battery settings), so the user's run picks up on return.
-        userRunCut = userRunJob?.isActive == true
         afterKeyJob?.cancel()
         foregroundJob?.cancel()
         foregroundJob = null
@@ -148,18 +140,14 @@ class PhotoBackupController(
         }
         val progress = run.status.map { it.progress }.distinctUntilChanged()
         if (triggers?.startUserRequestedRun(settingsStore.settings.value, progress, inApp) == true) return
-        // Callers may be past a suspend on the backup scope; the app's foreground state lives on Main.
+        // Callers may be past a suspend on the backup scope, after the app was left: the background takes it then.
         scope.launch(Dispatchers.Main) {
-            userRunCut = false
-            if (!inForeground) {
-                val settings = settingsStore.settings.value
-                if (settings.enabled && run.hasUnsentWork()) triggers?.continueSoon(settings)
+            if (inForeground) {
+                foregroundJob = scope.launch { inApp() }
                 return@launch
             }
-            // Supersedes the app's own run, including one still waiting out the first opening.
-            foregroundJob?.cancel()
-            foregroundJob = scope.launch { inApp() }
-            userRunJob = foregroundJob
+            val settings = settingsStore.settings.value
+            if (settings.enabled) scope.launch { if (run.hasUnsentWork()) triggers?.continueSoon(settings) }
         }
     }
 
@@ -257,7 +245,6 @@ class PhotoBackupController(
 
     /** Runs before logout wipes anything: nothing here may outlive the identity. */
     suspend fun onBeforeLogout(hasSession: Boolean = true) {
-        userRunCut = false
         afterKeyJob?.cancel()
         foregroundJob?.cancel()
         run?.stop()
@@ -267,7 +254,6 @@ class PhotoBackupController(
     }
 
     fun onPostAuthenticated() {
-        userRunCut = false
         afterKeyJob?.cancel()
         foregroundJob?.cancel()
         settingsStore.reset()
