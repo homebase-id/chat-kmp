@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.filesync_restoring
 import androidx.compose.foundation.layout.Arrangement

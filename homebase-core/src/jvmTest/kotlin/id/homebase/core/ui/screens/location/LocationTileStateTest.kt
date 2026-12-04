@@ -2,7 +2,7 @@ package id.homebase.core.ui.screens.location
 
 import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.BufferedLocationPoint
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.contactbook.LOCATE_STALE_WARN_MS
 import id.homebase.core.ui.screens.location.devices.LocationDeviceInfo
 import id.homebase.core.ui.screens.location.history.DeviceTrace

@@ -75,7 +75,7 @@ import id.homebase.api.client.auth.synthesizeOwnerSession
 import id.homebase.chat.services.convo.ConversationEnricher
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.convo.matchesShareQuery
 import id.homebase.chat.services.convo.selfDisplayLabel
 import id.homebase.core.avatars.AvatarOptions

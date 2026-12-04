@@ -1,4 +1,4 @@
-package id.homebase.chat.data
+package id.homebase.core.contacts
 
 import androidx.compose.runtime.Immutable
 import kotlin.uuid.Uuid
@@ -14,6 +14,5 @@ data class IncomingConnectionRequestUiModel(
     val message: String? = null,
     val introducerOdinId: OdinId? = null,
     val receivedTimestampMilliseconds: UnixTimeUtc,
-//    val connectionRequestOrigin: String,
 )
 

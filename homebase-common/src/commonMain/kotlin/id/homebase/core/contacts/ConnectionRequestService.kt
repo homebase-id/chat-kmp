@@ -1,6 +1,6 @@
 @file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
 
-package id.homebase.chat.services.requests
+package id.homebase.core.contacts
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
@@ -19,10 +19,6 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
-import id.homebase.chat.data.IncomingConnectionRequestUiModel
-import id.homebase.chat.data.OutgoingConnectionRequestUiModel
-import id.homebase.chat.services.convo.contact.ConnectionCacheRepository
-import id.homebase.chat.services.convo.contact.ConnectionService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow

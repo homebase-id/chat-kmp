@@ -1,4 +1,4 @@
-package id.homebase.chat.services.convo.contact
+package id.homebase.core.contacts
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.auth.ApiCredentials

@@ -1,4 +1,4 @@
-package id.homebase.chat.services.convo.contact
+package id.homebase.core.contacts
 
 enum class ContactConnectionState {
     Unknown,

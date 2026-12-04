@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import id.homebase.api.util.cleanDomain
 import id.homebase.api.client.identity.PublicIdentity
 import id.homebase.api.client.identity.displayNameOrDomain
-import id.homebase.chat.services.requests.RefusedCircles
+import id.homebase.core.contacts.RefusedCircles
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.ui.screens.contactbook.ReviewCircleGroups

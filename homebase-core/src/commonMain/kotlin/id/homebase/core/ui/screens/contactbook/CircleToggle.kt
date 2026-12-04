@@ -9,7 +9,7 @@ import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.errorCodeEnum
 import id.homebase.chat.services.ChatProtocol
-import id.homebase.chat.services.convo.contact.ConnectionService
+import id.homebase.core.contacts.ConnectionService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.uuid.ExperimentalUuidApi

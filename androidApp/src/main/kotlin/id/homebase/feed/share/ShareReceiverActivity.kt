@@ -70,7 +70,7 @@ import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.share.SharedContentType
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.ConversationStream
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.widget.MediaAttachmentEditor
 import id.homebase.chat.widget.MessageTextFieldForAttachment
 import id.homebase.core.auth.AuthConnectionCoordinator

@@ -38,8 +38,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import id.homebase.chat.services.convo.contact.ContactConnectionState
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactConnectionState
+import id.homebase.core.contacts.ContactService
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.ui.navigation.Route
 import id.homebase.core.util.buildConnectToIdentityUrl

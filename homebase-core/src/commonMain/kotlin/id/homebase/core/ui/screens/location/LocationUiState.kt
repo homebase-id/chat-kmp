@@ -1,6 +1,6 @@
 package id.homebase.core.ui.screens.location
 
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.contactbook.LocateVerifyStatus
 import id.homebase.core.location.LocationMapProvider
 import id.homebase.core.ui.screens.location.devices.LocationDeviceInfo

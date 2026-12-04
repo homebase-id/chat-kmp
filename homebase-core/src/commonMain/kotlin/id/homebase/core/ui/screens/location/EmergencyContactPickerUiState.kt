@@ -1,7 +1,7 @@
 package id.homebase.core.ui.screens.location
 
 import id.homebase.chat.createconversation.ContactGroup
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.ui.screens.contactbook.CircleAddFailureReason
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf

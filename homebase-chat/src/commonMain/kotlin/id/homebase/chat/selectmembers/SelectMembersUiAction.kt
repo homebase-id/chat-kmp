@@ -1,6 +1,6 @@
 package id.homebase.chat.selectmembers
 
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 
 sealed interface SelectMembersUiAction {
     data object BackClicked : SelectMembersUiAction

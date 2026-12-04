@@ -1,10 +1,8 @@
-package id.homebase.chat.services.convo.contact
+package id.homebase.core.contacts
 
 import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ContactUiModel
-import id.homebase.chat.data.toContactUiModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

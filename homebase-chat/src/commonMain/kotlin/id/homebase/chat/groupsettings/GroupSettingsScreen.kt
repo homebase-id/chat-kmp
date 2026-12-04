@@ -87,7 +87,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationsettings.ConversationOverviewSection
 import id.homebase.chat.conversationsettings.SharedMediaItem
 import id.homebase.chat.createconversation.ContactItem
-import id.homebase.chat.services.convo.contact.ContactConnectionState
+import id.homebase.core.contacts.ContactConnectionState
 import id.homebase.chat.widget.AvatarFullScreenViewer
 import id.homebase.chat.widget.AvatarNameDisplay
 import id.homebase.chat.widget.ChatMediaFullScreenHost
