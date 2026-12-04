@@ -71,6 +71,11 @@ class PhotoBackupController(
             launch { pushSchedule.ensure(adoptSharedInterval()) }
             val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
             run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
+            // A photo held for video work is due in a minute, and nothing else in the app would run then.
+            while (true) {
+                delay(run.videoHoldLeft() ?: break)
+                run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)))
+            }
         }
     }
 

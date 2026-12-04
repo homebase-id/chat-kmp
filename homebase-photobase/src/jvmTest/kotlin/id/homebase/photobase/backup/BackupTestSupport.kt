@@ -159,9 +159,11 @@ internal class RecordingTriggers : BackupTriggers {
     var userRuns = 0
     var rescans = false
     var continuations = 0
+    val continuationDelays = mutableListOf<Duration>()
 
-    override fun continueSoon(settings: BackupSettings) {
+    override fun continueSoon(settings: BackupSettings, after: Duration) {
         continuations++
+        continuationDelays += after
     }
 
     override val rescansAfterBackgroundWake: Boolean get() = rescans

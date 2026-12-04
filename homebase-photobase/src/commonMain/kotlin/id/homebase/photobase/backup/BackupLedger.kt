@@ -8,10 +8,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 
@@ -53,6 +55,16 @@ class BackupLedger(
     val changes: StateFlow<Long> = _changes.asStateFlow()
 
     private fun changed() = _changes.update { it + 1 }
+
+    // In memory: a process death drops them, and the next trigger finds the photos due by then.
+    private val videoHoldEnds = MutableStateFlow<List<Long>>(emptyList())
+
+    /** How long until the first photo held for other video work is due again; null when none is held. */
+    fun videoHoldLeft(): Duration? {
+        val now = nowMs()
+        val ends = videoHoldEnds.updateAndGet { ends -> ends.filter { it > now } }
+        return ends.minOrNull()?.let { (it - now).milliseconds }
+    }
 
     // The uploader can answer before markQueued/markSending runs; the verdict waits here for it, briefly.
     private val handOffs = Mutex()
@@ -242,19 +254,25 @@ class BackupLedger(
 
     /** Counts no attempt. Backed off so these photos can't use up every short window ahead of ones on the phone. */
     suspend fun deferUntilOnDevice(row: DeviceBackupAsset) {
-        store.setState(row.deviceAssetId, row.state, NOT_ON_DEVICE, row.attempts, nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds)
+        val retryAt = nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds
+        Logger.d(tag = TAG) { "held ${row.deviceAssetId}: $NOT_ON_DEVICE, until $retryAt" }
+        store.setState(row.deviceAssetId, row.state, NOT_ON_DEVICE, row.attempts, retryAt)
         changed()
     }
 
     /** Counts no attempt: the video was fine, and something a person sent went first. */
     suspend fun deferForOtherVideoWork(row: DeviceBackupAsset) {
-        store.setState(row.deviceAssetId, row.state, row.lastError, row.attempts, nowMs() + VIDEO_YIELD_RETRY.inWholeMilliseconds)
+        val retryAt = nowMs() + VIDEO_YIELD_RETRY.inWholeMilliseconds
+        Logger.i(tag = TAG) { "held ${row.deviceAssetId}: gave way to other video work, until $retryAt" }
+        store.setState(row.deviceAssetId, row.state, row.lastError, row.attempts, retryAt)
+        videoHoldEnds.update { it + retryAt }
         changed()
     }
 
     /** Counts no attempt: an unreachable server says nothing about the photos. */
     suspend fun deferForOutage(rows: List<DeviceBackupAsset>, reason: String) {
         val retryAt = nowMs() + OUTAGE_RETRY.inWholeMilliseconds
+        Logger.d(tag = TAG) { "held ${rows.size} for the outage until $retryAt: ${rows.joinToString { it.deviceAssetId }}" }
         for (row in rows) store.setState(row.deviceAssetId, row.state, reason, row.attempts, retryAt)
         changed()
     }
