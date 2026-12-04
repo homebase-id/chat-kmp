@@ -241,26 +241,46 @@ class PhotoBackupControllerTest {
     }
 
     @Test
-    fun aLoosenedSettingDuringARunGetsARunOnceThatOneEnds() = runTest {
+    fun aLoosenedSettingDuringARunGetsARunOnceThatOneEndsOnMobileDataButNotOnWifi() = runTest {
+        for (onWifi in listOf(false, true)) {
+            assertEquals(!onWifi, runsAfterLooseningDuringARun(onWifi = onWifi) > 0, "on Wi-Fi: $onWifi")
+        }
+    }
+
+    @Test
+    fun forgettingTheDriveDropsARerunQueuedBehindARunGoing() = runTest {
+        assertEquals(0, runsAfterLooseningDuringARun(onWifi = false) { it.forgetDrive() })
+    }
+
+    /** Scans after a run going ends, once Videos on cellular was turned on during it and [then] ran. */
+    private suspend fun TestScope.runsAfterLooseningDuringARun(
+        onWifi: Boolean,
+        then: suspend (PhotoBackupController) -> Unit = {},
+    ): Int {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
+            probe.state = probe.state.copy(isUnmetered = onWifi)
             val controller = controller()
+            settingsStore.update { it.copy(wifiOnly = false) }
             enable(controller)
             val scan = CompletableDeferred<Unit>().also { source.scanGate = it }
             controller.onAppForeground()
             runCurrent()
             assertTrue(controller.status!!.value.isRunning, "the setting must change while a run is going")
-            val scans = { source.checkpointsSeen.size }
-            val during = scans()
+            val during = source.checkpointsSeen.size
 
             controller.update { it.copy(videosOnCellular = true) }
             runCurrent()
-            assertEquals(during, scans(), "the run going isn't interrupted")
+            assertEquals(during, source.checkpointsSeen.size, "the run going isn't interrupted")
+            then(controller)
+            runCurrent()
 
             scan.complete(Unit)
+            source.scanGate = null
             advanceTimeBy(30.seconds)
             runCurrent()
-            assertTrue(scans() > during, "one more run once it ends")
+            controller.onAppBackground()
+            return source.checkpointsSeen.size - during
         } finally {
             Dispatchers.resetMain()
         }

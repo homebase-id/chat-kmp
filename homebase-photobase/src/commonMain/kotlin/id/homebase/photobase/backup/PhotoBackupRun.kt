@@ -132,6 +132,8 @@ class PhotoBackupRun(
 
     suspend fun hasUnsentWork(): Boolean = ledger.counts().unsent > 0
 
+    suspend fun isOnMobileData(): Boolean = !probe.isUnmetered()
+
     suspend fun refreshStatus() {
         val counts = ledger.counts()
         val failures = ledger.failures(MAX_FAILURES_SHOWN)

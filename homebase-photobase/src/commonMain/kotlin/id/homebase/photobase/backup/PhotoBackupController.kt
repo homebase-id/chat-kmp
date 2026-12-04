@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -35,7 +36,7 @@ class PhotoBackupController(
     // Set when the app first opens: every foreground run, whoever starts it, waits out what is left.
     private var runNotBefore: TimeMark? = null
     @Volatile private var runStarted = false
-    // Leaving the app, a logout or a new sign-in drops it.
+    // Waits out the run under way, so a change it read too late gets one more run.
     private var rerunJob: Job? = null
 
     private var inForeground = false
@@ -176,6 +177,7 @@ class PhotoBackupController(
     }
 
     suspend fun forgetDrive() {
+        rerunJob?.cancel()
         foregroundJob?.cancel()
         run?.forget()
     }
@@ -198,6 +200,7 @@ class PhotoBackupController(
             when {
                 before.enabled && !after.enabled -> {
                     pushSchedule.cancel()
+                    rerunJob?.cancel()
                     foregroundJob?.cancel()
                 }
                 !before.enabled && after.enabled -> {
@@ -205,8 +208,9 @@ class PhotoBackupController(
                     backUpNow()
                 }
                 after.enabled && (before.albumIds != after.albumIds || before.onlyNewFromMs != after.onlyNewFromMs) -> backUpNow()
-                after.enabled && after.allowsMoreOnCellularThan(before) ->
-                    scope.launch(Dispatchers.Main) { if (inForeground) runAgainInApp() }
+                // On Wi-Fi a looser rule for mobile data changes nothing.
+                after.enabled && after.allowsMoreOnCellularThan(before) && run?.isOnMobileData() == true ->
+                    withContext(Dispatchers.Main) { if (inForeground) runAgainInApp() }
             }
         }
 
