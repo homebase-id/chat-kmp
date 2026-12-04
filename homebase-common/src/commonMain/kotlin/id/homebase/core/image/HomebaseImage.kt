@@ -91,7 +91,6 @@ fun HomebaseImage(
     deferLoad: Boolean = false,
     /** The sender's own file, drawn sharp instead of the preview while the sent copy loads and if it can't. */
     standIn: String? = null,
-    /** Opaque under its viewer while they fly, for an image drawn as the viewer draws it; see fullScreenImageSharedBounds. */
     underlayInFlight: Boolean = false,
 ) {
     // Get ImageLoader with HomebaseImageFetcher from Koin DI

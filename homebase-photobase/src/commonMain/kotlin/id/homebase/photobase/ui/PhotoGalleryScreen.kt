@@ -247,7 +247,7 @@ fun PhotoGalleryScreen(
     val memory = remember(gridState) { GridMemory(gridState, columns) }
     val onAction: (PhotoGalleryUiAction) -> Unit = remember(viewModel) {
         { action ->
-            if (action is PhotoGalleryUiAction.CloseViewer) memory.returnTo = viewModel.uiState.value.openedFileId
+            if (action is PhotoGalleryUiAction.CloseViewer) memory.returnTo = memory.flying
             if (action is PhotoGalleryUiAction.Open) memory.flying = action.item.fileId
             viewModel.onAction(action)
         }
@@ -472,7 +472,7 @@ internal class GridMemory(val state: LazyListState, val columns: MutableIntState
     var returnTo: Uuid? = null
     // The viewer's day and slot when that day wasn't read yet: the open photo is still the one before it.
     var returnToSlot: Pair<Int, Int>? = null
-    // The photo the viewer opened or shows, kept through its close: its tile is the one that flies.
+    // Kept through the close, while its tile flies back.
     var flying by mutableStateOf<Uuid?>(null)
 }
 
@@ -1195,7 +1195,7 @@ private fun PhotoCell(
                 imageData = imageData,
                 // The tile says what it is, also before its thumbnail loads.
                 contentDescription = null,
-                // The viewer flies as its whole page, its photo fitted: fitted too, the tile's copy lies on it, not a cropped slice beside it.
+                // Fitted like the viewer's page, so the two flying copies line up.
                 contentScale = if (flies) ContentScale.Fit else ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().then(
                     if (scale == 1f) {

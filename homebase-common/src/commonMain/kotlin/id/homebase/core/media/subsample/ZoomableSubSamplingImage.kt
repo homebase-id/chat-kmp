@@ -1,10 +1,10 @@
 package id.homebase.core.media.subsample
 
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -355,9 +355,8 @@ fun Modifier.fullScreenImageSharedBounds(
     sharedContentStateKey: String?,
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
-    // Drawn opaque under the other end as that fades, not crossfaded with it: two half-faded copies let what's behind
-    // show through. Only for an end that draws the same picture in the same place as the other.
-    underlay: Boolean = false,
+    // Opaque under the fading other end: two half-faded copies let what's behind show through.
+    underlayInFlight: Boolean = false,
 ): Modifier {
     if (sharedContentStateKey == null || sharedTransitionScope == null || animatedVisibilityScope == null) {
         return this
@@ -372,10 +371,10 @@ fun Modifier.fullScreenImageSharedBounds(
                     easing = FastOutSlowInEasing,
                 )
             },
-            enter = if (underlay) EnterTransition.None else fadeIn(),
-            exit = if (underlay) fadeOut(snap(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)) else fadeOut(),
+            enter = if (underlayInFlight) EnterTransition.None else fadeIn(),
+            exit = if (underlayInFlight) fadeOut(snap(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)) else fadeOut(),
             resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
-            zIndexInOverlay = if (underlay) -1f else 0f,
+            zIndexInOverlay = if (underlayInFlight) -1f else 0f,
         )
     }
 }
