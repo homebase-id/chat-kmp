@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import id.homebase.core.HomebaseConstants
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.input.key.type
@@ -168,7 +170,7 @@ class GalleryViewerArrowKeysTest {
                 ) {
                     SharedTransitionLayout(Modifier.onKeyEvent { escape.onKeyEvent(it) }) {
                         // As the screen does: the grid and the viewer are one AnimatedContent.
-                        AnimatedContent(open.value, transitionSpec = { fadeIn() togetherWith fadeOut() }) { shown ->
+                        AnimatedContent(open.value, transitionSpec = { fadeIn(flightFade) togetherWith fadeOut(flightFade) }) { shown ->
                             if (shown) {
                                 Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
                                     GalleryViewer(
@@ -255,6 +257,18 @@ class GalleryViewerArrowKeysTest {
         waitForIdle()
     }
 
+    private val flightFade = tween<Float>(FLIGHT_MS)
+
+    /** With the clock held, steps until a bar shows; how long that took. */
+    private fun ComposeUiTest.untilBarsShow(): Long {
+        val start = mainClock.currentTime
+        while (onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty()) {
+            assertTrue(mainClock.currentTime - start < 2_000, "the bars never came in")
+            mainClock.advanceTimeByFrame()
+        }
+        return mainClock.currentTime - start
+    }
+
     private fun ComposeUiTest.press(key: Key) {
         onRoot().performKeyInput { pressKey(key) }
         waitForIdle()
@@ -266,10 +280,9 @@ class GalleryViewerArrowKeysTest {
         showViewer(open = open)
         mainClock.autoAdvance = false
         open.value = true
-        val start = mainClock.currentTime
         // From the open's first frame: the bars mustn't show and then fly with the photo.
-        while (onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty()) mainClock.advanceTimeByFrame()
-        assertTrue(mainClock.currentTime - start >= 300, "bars after ${mainClock.currentTime - start} ms, before the flight landed")
+        val took = untilBarsShow()
+        assertTrue(took >= FLIGHT_MS, "bars after $took ms, before the flight landed")
         mainClock.autoAdvance = true
         waitForIdle()
         // One per composed page: the open photo and its neighbour.
@@ -288,11 +301,39 @@ class GalleryViewerArrowKeysTest {
         mainClock.autoAdvance = false
         open.value = true
         // Through the flight to the frames where the bars have only begun to come in.
-        while (onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty()) mainClock.advanceTimeByFrame()
+        untilBarsShow()
         repeat(3) { mainClock.advanceTimeByFrame() }
         open.value = false
         repeat(2) { mainClock.advanceTimeByFrame() }
         onAllNodesWithContentDescription("Back").assertCountEquals(0)
+    }
+
+    @Test
+    fun aTapDuringTheFlightDoesNotHideBarsThatHaveNotComeIn() = runComposeUiTest {
+        val open = mutableStateOf(false)
+        showViewer(open = open)
+        mainClock.autoAdvance = false
+        open.value = true
+        repeat(5) { mainClock.advanceTimeByFrame() }
+        onRoot().performTouchInput { click(center) }
+        untilBarsShow()
+    }
+
+    @Test
+    fun aCloseTurnedBackIntoAnOpenKeepsTheBarsOutUntilItLands() = runComposeUiTest {
+        val open = mutableStateOf(false)
+        showViewer(open = open)
+        mainClock.autoAdvance = false
+        open.value = true
+        untilBarsShow()
+        open.value = false
+        repeat(5) { mainClock.advanceTimeByFrame() }
+        open.value = true
+        repeat(3) {
+            mainClock.advanceTimeByFrame()
+            onAllNodesWithContentDescription("Back").assertCountEquals(0)
+        }
+        untilBarsShow()
     }
 
     @Test
@@ -650,3 +691,5 @@ class GalleryViewerArrowKeysTest {
         onNodeWithContentDescription("Next item").assertExists()
     }
 }
+
+private const val FLIGHT_MS = HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION

@@ -53,6 +53,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -159,6 +160,9 @@ fun FullScreenMediaViewer(
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
     var showUI by showUIState
+    // A tap mid-flight would hide bars that haven't come in yet, and they'd never come.
+    val held by rememberUpdatedState(barsHeld)
+    val toggleUI = { if (!held) showUI = !showUI }
     var showMenu by remember { mutableStateOf(false) }
 
     val initialPage = remember(data) {
@@ -246,7 +250,7 @@ fun FullScreenMediaViewer(
                     source = source,
                     modifier = Modifier.stopsMotionOnTouch(motion),
                     contentDescription = stringResource(MR.string.chat_message_image_attachment),
-                    onTap = { showUI = !showUI },
+                    onTap = toggleUI,
                     sharedTransitionScope = if (isSettled) sharedTransitionScope else null,
                     animatedVisibilityScope = if (isSettled) animatedVisibilityScope else null,
                     sharedContentStateKey = mediaSharedKey(data.fileId, payload.key),
@@ -258,7 +262,7 @@ fun FullScreenMediaViewer(
 
                 // Payload not uploaded yet (no iv): show a spinner like the
                 // vault viewer, not a failure — and keep it tappable.
-                resolved == MediaPageSource.Pending -> MediaPendingOverlay(onTap = { showUI = !showUI })
+                resolved == MediaPageSource.Pending -> MediaPendingOverlay(onTap = toggleUI)
 
                 // iv present but undecodable (corrupt): keep the page
                 // tappable so the user can still toggle the chrome (and reach
@@ -266,7 +270,7 @@ fun FullScreenMediaViewer(
                 else -> MediaUnavailablePlaceholder(
                     message = stringResource(MR.string.chat_image_unavailable),
                     icon = Icons.Default.BrokenImage,
-                    onTap = { showUI = !showUI },
+                    onTap = toggleUI,
                     contentColor = if (showUI) MaterialTheme.colorScheme.onSurface else Color.White,
                 )
             }

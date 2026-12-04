@@ -142,7 +142,7 @@ fun FullScreenVideoPlayer(
         style = style,
         playback = playback,
         showUI = showUI,
-        onToggleUI = { showUI = !showUI },
+        onToggleUI = { if (!barsHeld) showUI = !showUI },
         barsHeld = barsHeld,
         onInteraction = { interactions++ },
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
