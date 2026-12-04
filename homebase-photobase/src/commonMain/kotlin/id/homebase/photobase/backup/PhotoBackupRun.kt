@@ -211,14 +211,19 @@ class PhotoBackupRun(
             val context = if (request.mayDownloadFromCloud) timings else timings + NoCloudDownloads
             val outcome = try {
                 coroutineScope {
-                    val work = async(context) { followingTheNetwork { runLocked(request) } }
-                    admission.withLock {
-                        activeTrigger = request.trigger
-                        activeWork = work
-                        // A "Back up now" that arrived while this one waited for the lock.
-                        if (userRequestsWaiting > 0) work.cancel(Superseded())
+                    val progress = launch { logProgress(timings) }
+                    try {
+                        val work = async(context) { followingTheNetwork { runLocked(request) } }
+                        admission.withLock {
+                            activeTrigger = request.trigger
+                            activeWork = work
+                            // A "Back up now" that arrived while this one waited for the lock.
+                            if (userRequestsWaiting > 0) work.cancel(Superseded())
+                        }
+                        work.await()
+                    } finally {
+                        progress.cancel()
                     }
-                    work.await()
                 }
             } catch (e: Superseded) {
                 currentCoroutineContext().ensureActive()
@@ -239,6 +244,20 @@ class PhotoBackupRun(
             activeJob = null
             _status.update { it.copy(isRunning = false, userRunGoing = false) }
             mutex.unlock()
+        }
+    }
+
+    private suspend fun logProgress(timings: BackupTimings) {
+        var prepared = 0L
+        var done = ledger.counts().done
+        while (true) {
+            delay(PROGRESS_LOG_GAP)
+            val preparedNow = timings.count(BackupStage.Prepare)
+            val doneNow = ledger.counts().done
+            val charging = probe.state().isCharging
+            Logger.i(tag = TAG) { "progress sending=${ledger.sendingCount()} prepared=+${preparedNow - prepared} done=+${doneNow - done} charging=$charging" }
+            prepared = preparedNow
+            done = doneNow
         }
     }
 
@@ -701,6 +720,7 @@ class PhotoBackupRun(
         private val NO_PROGRESS_LIMIT: Duration = 2.minutes
         private val STATUS_REFRESH_GAP: Duration = 1.seconds
         private val NETWORK_RECHECK: Duration = 5.seconds
+        private val PROGRESS_LOG_GAP: Duration = 30.seconds
         private val DEVICE_PAUSES = setOf(BackupPauseReason.PhoneStorageLow, BackupPauseReason.TooHot)
         private val PAUSES_MID_RUN = DEVICE_PAUSES + BackupPauseReason.WaitingForWifi
 

@@ -23,6 +23,8 @@ class BackupTimings : AbstractCoroutineContextElement(BackupTimings) {
         counts[stage.ordinal].addAndFetch(1L)
     }
 
+    fun count(stage: BackupStage): Long = counts[stage.ordinal].load()
+
     fun summary(): String = BackupStage.entries
         .filter { counts[it.ordinal].load() > 0 }
         .joinToString(" ") { "${it.name}=${millis[it.ordinal].load()}ms/${counts[it.ordinal].load()}" }
