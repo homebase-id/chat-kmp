@@ -248,6 +248,21 @@ class BackupLedger(
         changed()
     }
 
+    /** Keeps a photo that gave way out of this run's due reads. Returns the row as held, for [releaseHold]. */
+    suspend fun holdForThisRun(row: DeviceBackupAsset): DeviceBackupAsset {
+        val held = row.copy(nextAttemptAt = nowMs() + THIS_RUN_HOLD.inWholeMilliseconds)
+        store.setState(row.deviceAssetId, row.state, row.lastError, row.attempts, held.nextAttemptAt)
+        changed()
+        return held
+    }
+
+    /** Only a row exactly as [holdForThisRun] left it: one sent, failed or held for another reason since stays as it is. */
+    suspend fun releaseHold(held: DeviceBackupAsset) {
+        if (store.selectById(held.deviceAssetId) != held) return
+        store.setState(held.deviceAssetId, held.state, held.lastError, held.attempts, 0)
+        changed()
+    }
+
     /** Counts no attempt: an unreachable server says nothing about the photos. */
     suspend fun deferForOutage(rows: List<DeviceBackupAsset>, reason: String) {
         val retryAt = nowMs() + OUTAGE_RETRY.inWholeMilliseconds
@@ -387,6 +402,8 @@ class BackupLedger(
         private const val NOT_ON_DEVICE = "not on this device"
         const val CRASHED_PREPARING = "the app stopped while preparing it"
         private val NOT_ON_DEVICE_RETRY = 6.hours
+        // Outlives the run only when the process dies in it.
+        private val THIS_RUN_HOLD = 1.minutes
         private val OUTAGE_RETRY = 5.minutes
         private const val OUTBOX_RETRYING = "waiting for the Outbox to retry"
         private const val OWN_KEY_PREFIX = "photobase."

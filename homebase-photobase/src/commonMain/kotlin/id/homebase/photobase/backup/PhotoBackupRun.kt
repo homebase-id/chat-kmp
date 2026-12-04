@@ -86,9 +86,11 @@ class PhotoBackupRun(
 
     private var activeJob: Job? = null
 
-    // Runs never overlap, so one flag serves each pass.
+    // Runs never overlap, so these serve the run that's going.
     @OptIn(ExperimentalAtomicApi::class)
     private val outageThisPass = AtomicBoolean(false)
+    private val heldThisRun = mutableListOf<DeviceBackupAsset>()
+    private val heldLock = Mutex()
 
     // Guards activeJob's setting and the four fields below, which callers outside the run's lock read and change.
     private val admission = Mutex()
@@ -241,6 +243,7 @@ class PhotoBackupRun(
                     activeWork = null
                 }
             }
+            withContext(NonCancellable) { releaseHeld() }
             hasher.forgetAll()
             Logger.i(tag = TAG) { "timing trigger=${request.trigger} total=${started.elapsedNow().inWholeMilliseconds}ms ${timings.summary()}" }
             activeJob = null
@@ -330,9 +333,11 @@ class PhotoBackupRun(
         }
     }
 
+    @OptIn(ExperimentalAtomicApi::class)
     private suspend fun runLocked(request: BackupRunRequest): BackupRunOutcome = coroutineScope {
         val interactive = request.isInteractive
         Logger.i(tag = TAG) { "start trigger=${request.trigger} budget=${request.budget.remaining}" }
+        outageThisPass.store(false)
 
         // Finding and hashing photos are local, so a slow login restore mustn't hold them up in a short wake.
         val signedIn = async { timed(BackupStage.Login) { auth.awaitSignedIn() } }
@@ -461,7 +466,6 @@ class PhotoBackupRun(
         val toPrepare = Channel<Pair<DeviceBackupAsset, Uuid>>()
         val gaveWay = Channel<Pair<DeviceBackupAsset, Uuid>>(Channel.UNLIMITED)
         val stoppedEarly = AtomicBoolean(false)
-        outageThisPass.store(false)
         launch {
             try {
                 dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)
@@ -489,14 +493,21 @@ class PhotoBackupRun(
     }
 
     /** One at a time, after the pass: the video work they gave way to has ended, and none of them can give way again. */
+    @OptIn(ExperimentalAtomicApi::class)
     private suspend fun prepareOneByOne(request: BackupRunRequest, rows: List<Pair<DeviceBackupAsset, Uuid>>) {
         Logger.i(tag = TAG) { "again for the ${rows.size} photos that gave way to this run's video work" }
         withContext(BackgroundVideoWork) {
             for ((row, uniqueId) in rows) {
-                if (!mayPrepare(row, request)) return@withContext
+                if (outageThisPass.load() || !mayPrepare(row, request)) return@withContext
                 prepare(row, uniqueId)
             }
         }
+    }
+
+    /** Whatever gave way and wasn't sent is due again for the next run, however this one ended. */
+    private suspend fun releaseHeld() {
+        val held = heldLock.withLock { heldThisRun.toList().also { heldThisRun.clear() } }
+        for (row in held) ledger.releaseHold(row)
     }
 
     private suspend fun mayPrepare(row: DeviceBackupAsset, request: BackupRunRequest): Boolean =
@@ -620,6 +631,10 @@ class PhotoBackupRun(
             }
         } finally {
             results.onPrepareEnded(uniqueId)
+        }
+        if (gaveWayToThisRun) {
+            val held = ledger.holdForThisRun(row)
+            heldLock.withLock { heldThisRun += held }
         }
         return gaveWayToThisRun
     }
