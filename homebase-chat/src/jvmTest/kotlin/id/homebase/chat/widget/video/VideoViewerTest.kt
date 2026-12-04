@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -68,6 +69,35 @@ class VideoViewerTest {
         playing = true
         mainClock.advanceTimeBy(2_100)
         assertEquals(true, showUI)
+    }
+
+    @Test
+    fun heldBarsWaitForTheFlightAndLeaveAtOnce() = runDesktopComposeUiTest(390, 844) {
+        var held by mutableStateOf(true)
+        setContent {
+            val data = remember { data() }
+            VideoViewerLayout(
+                caption = data.caption,
+                style = VideoControlsStyle.Android,
+                playback = remember { VideoPlayback() },
+                showUI = true,
+                onToggleUI = {},
+                downloadProgress = null,
+                onShare = null,
+                onForward = null,
+                topBar = { FullScreenVideoTopBar(data.title, data.userDate, {}, {}, false, null, {}, emptyList(), it) },
+                video = { Box(it) },
+                barsHeld = held,
+            )
+        }
+        onAllNodesWithContentDescription("Back").assertCountEquals(0)
+        held = false
+        waitForIdle()
+        onAllNodesWithContentDescription("Back").assertCountEquals(1)
+        mainClock.autoAdvance = false
+        held = true
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        onAllNodesWithContentDescription("Back").assertCountEquals(0)
     }
 
     @Test

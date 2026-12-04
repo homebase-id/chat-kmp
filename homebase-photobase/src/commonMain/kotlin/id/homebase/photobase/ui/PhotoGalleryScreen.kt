@@ -602,7 +602,7 @@ internal fun GalleryViewer(
                     animatedVisibilityScope,
                 ).onKeyEvent { event ->
                     // On the photo alone: a text field types a letter on its typed event, so its key-down would bubble.
-                    if (!event.isPlainKeyDown() || event.key != Key.I || animatedVisibilityScope.transition.isRunning) return@onKeyEvent false
+                    if (!event.isPlainKeyDown() || event.key != Key.I || !animatedVisibilityScope.transition.landed) return@onKeyEvent false
                     val item = shown ?: lastShown.takeIf { infoPanel != null } ?: return@onKeyEvent false
                     toggleInfo?.invoke(item) != null
                 }.focusRequester(keys).focusable()
@@ -611,7 +611,7 @@ internal fun GalleryViewer(
                         pagerState,
                         pageFling,
                         canStart = {
-                            shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
+                            shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && animatedVisibilityScope.transition.landed
                         },
                         onSwipeUp = { upward ->
                             shown?.let { onInfo?.invoke(it) }
@@ -640,7 +640,7 @@ internal fun GalleryViewer(
                         animatedVisibilityScope = null,
                         showUIState = showUI,
                         // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
-                        isFocused = settled && !animatedVisibilityScope.transition.isRunning,
+                        isFocused = settled && animatedVisibilityScope.transition.landed,
                         motionReplay = if (settled) motionReplay else 0,
                         onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
                         barsHeld = !animatedVisibilityScope.transition.landed,
@@ -654,6 +654,7 @@ internal fun GalleryViewer(
                             onDismiss = close,
                             extraActions = { FavoriteAction(item, photoActions, onAction) },
                             menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay = null),
+                            barsHeld = !animatedVisibilityScope.transition.landed,
                         )
                     } else {
                         VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
@@ -1191,7 +1192,7 @@ private fun PhotoCell(
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
                 // The viewer flies as its whole page: cropped to that tall box, the tile would show a huge slice of the photo.
-                flightResize = SharedTransitionScope.ResizeMode.scaleToBounds(),
+                flightResize = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Fit),
             )
         }
         if (isVideo) {

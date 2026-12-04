@@ -2,6 +2,7 @@ package id.homebase.chat.widget
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -126,6 +127,8 @@ fun FullScreenVideoPlayer(
     // The bubble's thumbnail grows into the player, as images do.
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    // As FullScreenMediaViewer's: while a host flies the whole viewer, the bars wait for it to land.
+    barsHeld: Boolean = false,
 ) {
     var showUI by remember(data) { mutableStateOf(true) }
     val playback = remember(data) { VideoPlayback() }
@@ -141,6 +144,7 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
+        barsHeld = barsHeld,
         onInteraction = { interactions++ },
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
         onShare = onShare,
@@ -190,6 +194,7 @@ internal fun VideoViewerLayout(
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     onInteraction: () -> Unit = {},
+    barsHeld: Boolean = false,
 ) {
     val backdrop = viewerBackdrop(showUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
@@ -219,16 +224,16 @@ internal fun VideoViewerLayout(
                         .pointerInput(Unit) { detectTapGestures(onTap = { toggleUI() }) },
                 )
                 AnimatedVisibility(
-                    visible = showUI,
+                    visible = showUI && !barsHeld,
                     modifier = Modifier.align(Alignment.TopCenter),
                     enter = fadeIn() + slideInVertically(),
-                    exit = fadeOut() + slideOutVertically(),
+                    exit = if (barsHeld) ExitTransition.None else fadeOut() + slideOutVertically(),
                 ) { topBar(Modifier) }
                 AnimatedVisibility(
-                    visible = showUI,
+                    visible = showUI && !barsHeld,
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     enter = fadeIn() + slideInVertically { it },
-                    exit = fadeOut() + slideOutVertically { it },
+                    exit = if (barsHeld) ExitTransition.None else fadeOut() + slideOutVertically { it },
                 ) {
                     BottomBar(caption, onShare, onForward) { leading, trailing ->
                         VideoPlaybackControls(playback, style, compactHeight = compactHeight, leading = leading, trailing = trailing)
