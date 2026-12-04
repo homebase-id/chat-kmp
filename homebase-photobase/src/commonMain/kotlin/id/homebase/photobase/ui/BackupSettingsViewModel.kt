@@ -15,6 +15,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -75,10 +76,9 @@ class BackupSettingsViewModel(
         controller.status?.let { status ->
             viewModelScope.launch {
                 status.collect { value ->
-                    val granted = _uiState.value.locationRequestOpen && value.isLocationGrant()
-                    val ended = granted || value.libraryAccess == LibraryAccess.None
-                    _uiState.update { it.copy(status = value, locationRequestOpen = it.locationRequestOpen && !ended) }
-                    if (granted) _photoLocationsIncluded.trySend(Unit)
+                    val ends = value.isLocationGrant() || value.libraryAccess == LibraryAccess.None
+                    val before = _uiState.getAndUpdate { it.copy(status = value, locationRequestOpen = it.locationRequestOpen && !ends) }
+                    if (before.locationRequestOpen && value.isLocationGrant()) _photoLocationsIncluded.trySend(Unit)
                 }
             }
         }
@@ -132,9 +132,9 @@ class BackupSettingsViewModel(
             BackupSettingsUiAction.Resumed -> if (_uiState.value.locationRequestOpen) {
                 controller.refreshStatus { fresh -> if (fresh?.isLocationGrant() != true) closeLocationRequest() }
             }
-            BackupSettingsUiAction.IncludeLocations -> if (!_uiState.value.locationRequestOpen) {
-                _uiState.update { it.copy(locationRequestOpen = true) }
-                _photoLocationRequests.trySend(Unit)
+            BackupSettingsUiAction.IncludeLocations -> {
+                val before = _uiState.getAndUpdate { it.copy(locationRequestOpen = true) }
+                if (!before.locationRequestOpen) _photoLocationRequests.trySend(Unit)
             }
         }
     }

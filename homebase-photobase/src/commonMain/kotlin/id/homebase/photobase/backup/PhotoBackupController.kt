@@ -99,14 +99,17 @@ class PhotoBackupController(
         return status?.value
     }
 
-    /** [onRefreshed] gets the new status, or null when the refresh failed. */
+    /**
+     * [onRefreshed] runs exactly once, on the controller's scope: with the status this refresh wrote, or null when
+     * there is no run, the refresh failed or the scope was already cancelled.
+     */
     fun refreshStatus(onRefreshed: (BackupStatus?) -> Unit = {}) {
-        val run = run ?: return
-        scope.launch {
+        val run = run ?: return onRefreshed(null)
+        // ATOMIC: the body, and so the finally, runs even when the scope is cancelled before it starts.
+        scope.launch(start = CoroutineStart.ATOMIC) {
             var fresh: BackupStatus? = null
             try {
-                run.refreshStatus()
-                fresh = run.status.value
+                fresh = run.refreshStatus()
             } finally {
                 onRefreshed(fresh)
             }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -434,5 +435,30 @@ class PhotoBackupControllerTest {
         controller().onProcessStart()
 
         assertTrue(triggers.armed.isEmpty())
+    }
+
+    @Test
+    fun aRefreshReportsWhatItWroteOnce() = runTest {
+        val calls = mutableListOf<BackupStatus?>()
+        val controller = backupController(db, triggers, backgroundScope, FakeProbe(locationsWithheld = true))
+
+        controller.refreshStatus { calls += it }
+        runCurrent()
+
+        assertEquals(1, calls.size)
+        assertEquals(true, calls.single()?.photoLocationsWithheld)
+        assertEquals(controller.status?.value, calls.single())
+    }
+
+    @Test
+    fun aRefreshWithNoRunOrACancelledScopeStillReportsNull() = runTest {
+        val calls = mutableListOf<BackupStatus?>()
+        backupController(db, triggers, backgroundScope).refreshStatus { calls += it }
+
+        val cancelled = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)).apply { cancel() }
+        backupController(db, triggers, cancelled, FakeProbe()).refreshStatus { calls += it }
+        runCurrent()
+
+        assertEquals(listOf<BackupStatus?>(null, null), calls)
     }
 }
