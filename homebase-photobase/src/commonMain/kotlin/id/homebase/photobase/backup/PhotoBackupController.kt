@@ -35,7 +35,7 @@ class PhotoBackupController(
     // Set when the app first opens: every foreground run, whoever starts it, waits out what is left.
     private var runNotBefore: TimeMark? = null
     @Volatile private var runStarted = false
-    // Waits out a run under way when the key or a looser setting arrived; leaving the app, a logout or a new sign-in drops it.
+    // Leaving the app, a logout or a new sign-in drops it.
     private var rerunJob: Job? = null
 
     private var inForeground = false
@@ -205,7 +205,7 @@ class PhotoBackupController(
                     backUpNow()
                 }
                 after.enabled && (before.albumIds != after.albumIds || before.onlyNewFromMs != after.onlyNewFromMs) -> backUpNow()
-                after.enabled && ((before.wifiOnly && !after.wifiOnly) || (!before.videosOnCellular && after.videosOnCellular)) ->
+                after.enabled && after.allowsMoreOnCellularThan(before) ->
                     scope.launch(Dispatchers.Main) { if (inForeground) runAgainInApp() }
             }
         }

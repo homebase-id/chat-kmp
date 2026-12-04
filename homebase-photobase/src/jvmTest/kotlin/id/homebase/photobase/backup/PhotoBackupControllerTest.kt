@@ -250,17 +250,17 @@ class PhotoBackupControllerTest {
             controller.onAppForeground()
             runCurrent()
             assertTrue(controller.status!!.value.isRunning, "the setting must change while a run is going")
-            val during = source.checkpointsSeen.size
+            val scans = { source.checkpointsSeen.size }
+            val during = scans()
 
             controller.update { it.copy(videosOnCellular = true) }
             runCurrent()
-            assertEquals(during, source.checkpointsSeen.size, "the run going isn't interrupted")
+            assertEquals(during, scans(), "the run going isn't interrupted")
 
-            source.scanGate = null
             scan.complete(Unit)
             advanceTimeBy(30.seconds)
             runCurrent()
-            assertTrue(source.checkpointsSeen.size > during, "one more run once it ends")
+            assertTrue(scans() > during, "one more run once it ends")
         } finally {
             Dispatchers.resetMain()
         }
