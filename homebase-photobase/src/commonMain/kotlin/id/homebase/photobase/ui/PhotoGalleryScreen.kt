@@ -34,13 +34,11 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -368,8 +366,6 @@ fun PhotoGalleryScreen(
     if (!wide && item != null && source != null && item.fileId == uiState.openedFileId) {
         GalleryPhotoInfo(item, docked = false, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge)
     }
-    // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
-    val fadeSpec = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
     FileDropZone(
         enabled = drops?.isSupported == true && !dropGoing,
         wording = PhotoDropWording,
@@ -380,7 +376,7 @@ fun PhotoGalleryScreen(
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = uiState.openedFileId != null,
-                transitionSpec = { galleryViewerTransition(fadeSpec) },
+                transitionSpec = { galleryViewerTransition() },
             ) { viewing ->
                 if (viewing && layout != null) {
                     val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
@@ -705,12 +701,15 @@ private suspend fun repin(pagerState: PagerState, page: Int, why: String) {
 }
 
 /** Only the viewer fades, over a grid that stays opaque: crossfading both shows the window through them, a white flash in light mode. */
-internal fun AnimatedContentTransitionScope<Boolean>.galleryViewerTransition(fade: FiniteAnimationSpec<Float>): ContentTransform =
-    if (targetState) {
-        (fadeIn(fade) togetherWith ExitTransition.KeepUntilTransitionsFinished).apply { targetContentZIndex = 1f }
+internal fun AnimatedContentTransitionScope<Boolean>.galleryViewerTransition(): ContentTransform {
+    // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
+    val fade = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
+    return if (targetState) {
+        ContentTransform(fadeIn(fade), ExitTransition.KeepUntilTransitionsFinished, targetContentZIndex = 1f)
     } else {
-        (EnterTransition.None togetherWith fadeOut(fade)).apply { targetContentZIndex = -1f }
+        ContentTransform(EnterTransition.None, fadeOut(fade), targetContentZIndex = -1f)
     }
+}
 
 // Not isRunning: on the open's first frame it isn't running yet.
 private val Transition<EnterExitState>.landed: Boolean

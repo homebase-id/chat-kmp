@@ -2,7 +2,6 @@ package id.homebase.photobase.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import id.homebase.core.HomebaseConstants
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -167,7 +166,7 @@ class GalleryViewerArrowKeysTest {
                 ) {
                     SharedTransitionLayout(Modifier.onKeyEvent { escape.onKeyEvent(it) }) {
                         // As the screen does: the grid and the viewer are one AnimatedContent.
-                        AnimatedContent(open.value, transitionSpec = { galleryViewerTransition(flightFade) }) { shown ->
+                        AnimatedContent(open.value, transitionSpec = { galleryViewerTransition() }) { shown ->
                             if (shown) {
                                 Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
                                     GalleryViewer(
@@ -253,8 +252,6 @@ class GalleryViewerArrowKeysTest {
         onNodeWithTag(VIEWER_PHOTOS_TAG).performMouseInput { moveTo(center) }
         waitForIdle()
     }
-
-    private val flightFade = tween<Float>(FLIGHT_MS)
 
     /** With the clock held, steps until a bar shows; how long that took. */
     private fun ComposeUiTest.untilBarsShow(): Long {
