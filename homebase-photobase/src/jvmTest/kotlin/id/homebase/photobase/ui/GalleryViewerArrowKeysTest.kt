@@ -289,6 +289,22 @@ class GalleryViewerArrowKeysTest {
     }
 
     @Test
+    fun aVideoPlayerWaitsForTheFlightToLand() = runComposeUiTest {
+        val videos = List(3) { galleryItem().copy(payload = PayloadDescriptor(key = "video_main", contentType = "video/mp4", bytesWritten = 1_000_000L)) }
+        val open = mutableStateOf(false)
+        showViewer(open = open, loaded = mapOf(day to videos))
+        mainClock.autoAdvance = false
+        open.value = true
+        val start = mainClock.currentTime
+        // A native video view can't follow the flight: neither the player nor its bars until it lands.
+        while (mainClock.currentTime - start < FLIGHT_MS - 50) {
+            mainClock.advanceTimeByFrame()
+            onNodeWithTag("fullScreenVideo").assertDoesNotExist()
+            onAllNodesWithContentDescription("Back").assertCountEquals(0)
+        }
+    }
+
+    @Test
     fun barsStillComingInLeaveAtOnceOnClose() = runComposeUiTest {
         val open = mutableStateOf(false)
         showViewer(open = open)

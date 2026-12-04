@@ -143,6 +143,7 @@ import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.media.subsample.photoAspectBox
 import id.homebase.chat.widget.viewerBackdropColor
 import id.homebase.core.media.MediaPager
@@ -556,6 +557,9 @@ internal fun GalleryViewer(
     val barsHeight: Density.() -> Float = { barInsets.getTop(this) + if (showUI.value) TopAppBarDefaults.TopAppBarExpandedHeight.toPx() else 0f }
     var zoomed by remember { mutableStateOf(false) }
     val flying = !animatedVisibilityScope.transition.landed
+    // Settled at each flight's start and held through it: a zoomed, lifted or mid-swipe photo isn't where the stand-in
+    // would start, so it fades with the viewer instead of flying.
+    val standInFlies = remember(flying) { !zoomed && !infoShown() && !pagerState.isScrollInProgress }
     val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
     // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
@@ -630,7 +634,7 @@ internal fun GalleryViewer(
                     is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                         // Hidden while the flight's stand-in is over it, so the photo shows once.
                         mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) }
-                            .graphicsLayer { alpha = if (flying) 0f else 1f },
+                            .graphicsLayer { alpha = if (flying && standInFlies) 0f else 1f },
                         data = viewer,
                         onDelete = onMoveToBin,
                         extraActions = { FavoriteAction(item, photoActions, onAction) },
@@ -651,6 +655,7 @@ internal fun GalleryViewer(
                         // A playing video hides its chrome and goes black: what stands in its place in a close must too.
                         val chrome = remember(item) { mutableStateOf(true) }
                         if (flying) {
+                            ViewerPresence.Hold()
                             Box(Modifier.fillMaxSize().background(viewerBackdropColor(chrome.value)))
                         } else if (settled) {
                             // Not moved above the sheet: a native video view can't follow it.
@@ -670,7 +675,7 @@ internal fun GalleryViewer(
                 }
             }
             // At the pager's level, from inside a page the flight restarts mid-way; always there, so a close has bounds to fly from.
-            shown?.let { item -> FlightStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
+            if (standInFlies) shown?.let { item -> FlightStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
             PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && !flying }
         }
         infoPanel?.let { panel ->
@@ -695,7 +700,9 @@ private fun FlightStandIn(
     ) {
         // Cropped like the tile, in a box of the photo's shape: the whole photo, so the square tile uncrops into it. Only
         // while it flies: between flights it would fetch a screen-sized thumbnail for every photo paged to.
-        if (shows) item.rememberTileImageData()?.let { HomebaseImage(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        // Fitted, as the viewer draws it, when the photo's shape isn't known.
+        val scale = if (aspect != null) ContentScale.Crop else ContentScale.Fit
+        if (shows) item.rememberTileImageData()?.let { HomebaseImage(it, contentDescription = null, contentScale = scale, modifier = Modifier.fillMaxSize()) }
     }
 }
 
