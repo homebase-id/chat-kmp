@@ -86,6 +86,10 @@ class PhotoBackupRun(
 
     private var activeJob: Job? = null
 
+    // Runs never overlap, so one flag serves each pass.
+    @OptIn(ExperimentalAtomicApi::class)
+    private val outageThisPass = AtomicBoolean(false)
+
     // Guards activeJob's setting and the four fields below, which callers outside the run's lock read and change.
     private val admission = Mutex()
     private var stopping = 0
@@ -457,9 +461,10 @@ class PhotoBackupRun(
         val toPrepare = Channel<Pair<DeviceBackupAsset, Uuid>>()
         val gaveWay = Channel<Pair<DeviceBackupAsset, Uuid>>(Channel.UNLIMITED)
         val stoppedEarly = AtomicBoolean(false)
+        outageThisPass.store(false)
         launch {
             try {
-                if (!dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)) stoppedEarly.store(true)
+                dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)
             } finally {
                 toPrepare.close()
             }
@@ -480,7 +485,7 @@ class PhotoBackupRun(
         hashing.join()
         preparers.joinAll()
         gaveWay.close()
-        if (stoppedEarly.load()) emptyList() else gaveWay.toList()
+        if (stoppedEarly.load() || outageThisPass.load()) emptyList() else gaveWay.toList()
     }
 
     /** One at a time, after the pass: the video work they gave way to has ended, and none of them can give way again. */
@@ -540,7 +545,7 @@ class PhotoBackupRun(
         newestFirst: Boolean,
         hashing: Job,
         toPrepare: Channel<Pair<DeviceBackupAsset, Uuid>>,
-    ): Boolean {
+    ) {
         val checked = mutableSetOf<String>()
         while (!request.budget.isExpired) {
             // Read before the query: a hash landing just after it must not look like the last word.
@@ -548,7 +553,7 @@ class PhotoBackupRun(
             val seen = ledger.changes.value
             val due = ledger.dueExcept(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, checked)
             if (due.isEmpty()) {
-                if (hashingDone) return true
+                if (hashingDone) return
                 coroutineScope {
                     val waiter = launch { ledger.changes.first { it != seen } }
                     select { waiter.onJoin {}; hashing.onJoin {} }
@@ -569,8 +574,8 @@ class PhotoBackupRun(
                 Logger.w(tag = TAG, throwable = e) { "dedupe check failed" }
                 val reason = e.message ?: "dedupe check failed"
                 if (e.isOutage()) {
-                    ledger.deferForOutage(batch, reason)
-                    return false
+                    deferForOutage(batch, reason)
+                    return
                 }
                 batch.forEach { ledger.recordFailure(it, reason) }
                 continue
@@ -588,7 +593,6 @@ class PhotoBackupRun(
                 hasher.forget(row.deviceAssetId)
             }
         }
-        return false
     }
 
     /** True when the photo's clip gave way to this run's own video work, which ends within the run. */
@@ -686,10 +690,16 @@ class PhotoBackupRun(
             Logger.w(tag = TAG, throwable = e) { "asset ${row.deviceAssetId} failed in state ${row.state}" }
             val reason = e.message ?: e::class.simpleName.orEmpty()
             // The drive key is read from the server before a photo is locked: its failure says nothing about the photo.
-            if (e is NetworkException || (e is ZkKeyStore.DriveKeysNotRead && (e.cause as? Exception)?.isOutage() == true)) ledger.deferForOutage(listOf(row), reason)
+            if (e is NetworkException || (e is ZkKeyStore.DriveKeysNotRead && (e.cause as? Exception)?.isOutage() == true)) deferForOutage(listOf(row), reason)
             // A full phone fails the write, not the photo; the watcher pauses the run.
             else if (!probe.state().isPhoneStorageLow) ledger.recordFailure(row, reason)
         }
+    }
+
+    @OptIn(ExperimentalAtomicApi::class)
+    private suspend fun deferForOutage(rows: List<DeviceBackupAsset>, reason: String) {
+        outageThisPass.store(true)
+        ledger.deferForOutage(rows, reason)
     }
 
     /** Small batches, so a whole library is never encrypted up front. False: nothing is moving, so stop until a later run. */

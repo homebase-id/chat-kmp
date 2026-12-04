@@ -914,6 +914,34 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun anOutageWhilePreparingSkipsTheRetryOfThePhotosThatGaveWay() = runTest {
+        source.next = fullListing(
+            asset("first", mediaType = BackupMediaType.LivePhoto),
+            asset("second", mediaType = BackupMediaType.LivePhoto),
+            asset("late"),
+        )
+        val uploader = uploader()
+        uploader.transcodes = true
+        val firstClip = CompletableDeferred<Unit>()
+        uploader.beforeTranscode = {
+            if (it.deviceAssetId == "second") delay(1.seconds)
+            if (it.deviceAssetId == "late") throw NetworkException(IOException("no route to host"))
+        }
+        uploader.duringTranscode = { if (it.deviceAssetId == "first") firstClip.await() }
+        val (run, _) = newRun(uploader)
+
+        val going = backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
+        advanceTimeBy(3.seconds)
+        firstClip.complete(Unit)
+        going.join()
+
+        assertEquals(1, uploader.handedOff.count { it == "second" }, "offline, the one that gave way waits for a later run")
+        assertEquals(BackupState.Done.code, state("first"))
+        assertEquals(BackupState.Hashed.code, state("second"))
+        assertEquals(0L, ledger.row("late")!!.attempts)
+    }
+
+    @Test
     fun aRunThatMayDownloadFetchesWhatAShortWindowSkipped() = runTest {
         source.onlyInCloud += "cloud"
         source.next = fullListing(asset("cloud"))
