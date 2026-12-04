@@ -1,7 +1,5 @@
 package id.homebase.photobase.backup
 
-import android.app.ActivityManager
-import android.app.ForegroundServiceStartNotAllowedException
 import android.os.Build
 import android.content.Context
 import androidx.work.CoroutineWorker
@@ -21,24 +19,10 @@ class PhotoBackupWorker(appContext: Context, params: WorkerParameters) : Corouti
     override suspend fun doWork(): Result {
         val trigger = BackupTrigger.valueOf(inputData.getString(KEY_TRIGGER) ?: BackupTrigger.Periodic.name)
         val userRequested = trigger == BackupTrigger.UserRequested
-        val inForeground = userRequested && mayStartForegroundService()
-        if (inForeground) {
-            try {
-                setForeground(getForegroundInfo())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IllegalStateException) {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || e !is ForegroundServiceStartNotAllowedException) throw e
-                // The app left between the check and the call. Returning clears WorkManager's foreground state;
-                // the retry starts from the background and runs without the notification.
-                Logger.w(tag = TAG, throwable = e) { "$trigger refused the foreground; retrying without it" }
-                return Result.retry()
-            }
-        }
-        // Without a foreground service the OS stops the work at its own limit; a budget ends the run first.
+        if (userRequested) setForeground(getForegroundInfo())
         val request = BackupRunRequest(
             trigger = trigger,
-            budget = BackupBudget(if (inForeground) null else PhotoBackupRun.WORKER_BUDGET),
+            budget = BackupBudget(if (userRequested) null else PhotoBackupRun.WORKER_BUDGET),
         )
         return try {
             get<PhotoBackupController>().runFromBackground(request)
@@ -50,13 +34,6 @@ class PhotoBackupWorker(appContext: Context, params: WorkerParameters) : Corouti
             Logger.w(tag = TAG, throwable = e) { "backup run failed; $trigger will retry" }
             Result.retry()
         }
-    }
-
-    // Expedited work can start later from the background, where Android 12+ refuses a foreground service.
-    private fun mayStartForegroundService(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
-        val process = ActivityManager.RunningAppProcessInfo().also { ActivityManager.getMyMemoryState(it) }
-        return process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {

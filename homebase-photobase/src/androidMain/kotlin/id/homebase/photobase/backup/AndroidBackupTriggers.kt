@@ -17,7 +17,6 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -109,31 +108,22 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         workManager.enqueueUniqueWork(PUSH_WORK, ExistingWorkPolicy.KEEP, request)
     }
 
+    // Below Android 14 the user's run stays in the app: queued work could start hours later in the background,
+    // where Android 12+ refuses it a foreground service. Leaving the app hands over to the background workers.
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val network = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
-                .build()
-            val job = JobInfo.Builder(USER_INITIATED_JOB_ID, ComponentName(context, PhotoBackupJobService::class.java))
-                .setUserInitiated(true)
-                .setRequiredNetwork(network)
-                .build()
-            val scheduled = jobScheduler.schedule(job)
-            if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
-            return scheduled == JobScheduler.RESULT_SUCCESS
-        }
-        workManager.enqueueUniqueWork(USER_REQUESTED_WORK, ExistingWorkPolicy.KEEP, userRequestedWork(settings))
-        return true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        val network = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
+            .build()
+        val job = JobInfo.Builder(USER_INITIATED_JOB_ID, ComponentName(context, PhotoBackupJobService::class.java))
+            .setUserInitiated(true)
+            .setRequiredNetwork(network)
+            .build()
+        val scheduled = jobScheduler.schedule(job)
+        if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
+        return scheduled == JobScheduler.RESULT_SUCCESS
     }
-
-    // Expedited work takes only network and storage rules. The user's run ignores charging and battery whenever
-    // it starts, even hours later in the background, as the Android 14+ job does.
-    internal fun userRequestedWork(settings: BackupSettings) = OneTimeWorkRequestBuilder<PhotoBackupWorker>()
-        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-        .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
-        .setInputData(triggerData(BackupTrigger.UserRequested))
-        .build()
 
     override fun batteryGuidance(): BatteryGuidance? {
         val power = context.getSystemService(PowerManager::class.java)
@@ -182,9 +172,8 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         private const val ARMED_SHAPE = 1
         const val OVERNIGHT_WORK = "photobase-overnight"
         const val PUSH_WORK = "photobase-push"
-        const val USER_REQUESTED_WORK = "photobase-user-requested"
         const val CONTINUATION_WORK = "photobase-continuation"
-        val ALL_WORK = listOf(MEDIA_CHANGED_WORK, PERIODIC_WORK, OVERNIGHT_WORK, PUSH_WORK, USER_REQUESTED_WORK, CONTINUATION_WORK)
+        val ALL_WORK = listOf(MEDIA_CHANGED_WORK, PERIODIC_WORK, OVERNIGHT_WORK, PUSH_WORK, CONTINUATION_WORK)
         const val USER_INITIATED_JOB_ID = 72011
         val SAFETY_NET_PERIOD = 1.hours
         val OVERNIGHT_PERIOD = 8.hours
