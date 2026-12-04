@@ -33,6 +33,9 @@ data class BackupSettings(
     /** Set while Photos isn't installed, so only a new install asks the owner to confirm the qualities. */
     val qualityUnconfirmed: Boolean = false,
 ) {
+    fun allowsMoreOnCellularThan(before: BackupSettings): Boolean =
+        (before.wifiOnly && !wifiOnly) || (!before.videosOnCellular && videosOnCellular)
+
     companion object {
         val DEFAULT_PUSH_INTERVAL: Duration = 1.hours
         val MIN_PUSH_INTERVAL: Duration = 30.minutes

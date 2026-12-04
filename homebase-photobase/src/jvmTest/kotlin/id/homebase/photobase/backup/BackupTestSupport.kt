@@ -59,9 +59,12 @@ internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChang
     val checkpointsSeen = mutableListOf<Map<String, String>>()
     var failure: Exception? = null
     val onlyInCloud = mutableSetOf<String>()
+    /** Holds a run in its scan until completed, so a test can act while it's going. */
+    var scanGate: CompletableDeferred<Unit>? = null
 
     override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean): DeviceChanges {
         checkpointsSeen += checkpoint
+        scanGate?.await()
         failure?.let { throw it }
         return next
     }
