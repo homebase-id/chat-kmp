@@ -53,13 +53,32 @@ UPDATE DeviceBackupAsset SET albumIds = ? WHERE deviceAssetId = ?;
 selectDueOldestFirst:
 SELECT * FROM DeviceBackupAsset
 WHERE state = :state AND nextAttemptAt <= :now AND (mediaType != 1 OR size <= :maxVideoBytes)
-ORDER BY CASE WHEN mediaType = 1 THEN 1 ELSE 0 END ASC, createdAt ASC
+ORDER BY CASE WHEN mediaType = 1 THEN 1 ELSE 0 END ASC, createdAt ASC, deviceAssetId ASC
 LIMIT :limit;
 
 selectDueNewestFirst:
 SELECT * FROM DeviceBackupAsset
 WHERE state = :state AND nextAttemptAt <= :now AND (mediaType != 1 OR size <= :maxVideoBytes)
-ORDER BY CASE WHEN mediaType = 1 THEN 1 ELSE 0 END ASC, createdAt DESC
+ORDER BY CASE WHEN mediaType = 1 THEN 1 ELSE 0 END ASC, createdAt DESC, deviceAssetId ASC
+LIMIT :limit;
+
+-- The rows after a position in selectDueOldestFirst's order, so a pass doesn't read past the rows it has seen.
+selectDueOldestFirstAfter:
+SELECT * FROM DeviceBackupAsset
+WHERE state = :state AND nextAttemptAt <= :now AND (mediaType != 1 OR size <= :maxVideoBytes)
+  AND (CASE WHEN mediaType = 1 THEN 1 ELSE 0 END > :afterVideo
+    OR (CASE WHEN mediaType = 1 THEN 1 ELSE 0 END = :afterVideo
+      AND (createdAt > :afterCreatedAt OR (createdAt = :afterCreatedAt AND deviceAssetId > :afterId))))
+ORDER BY CASE WHEN mediaType = 1 THEN 1 ELSE 0 END ASC, createdAt ASC, deviceAssetId ASC
+LIMIT :limit;
+
+selectDueNewestFirstAfter:
+SELECT * FROM DeviceBackupAsset
+WHERE state = :state AND nextAttemptAt <= :now AND (mediaType != 1 OR size <= :maxVideoBytes)
+  AND (CASE WHEN mediaType = 1 THEN 1 ELSE 0 END > :afterVideo
+    OR (CASE WHEN mediaType = 1 THEN 1 ELSE 0 END = :afterVideo
+      AND (createdAt < :afterCreatedAt OR (createdAt = :afterCreatedAt AND deviceAssetId > :afterId))))
+ORDER BY CASE WHEN mediaType = 1 THEN 1 ELSE 0 END ASC, createdAt DESC, deviceAssetId ASC
 LIMIT :limit;
 
 -- :maxVideoBytes as in selectDue.

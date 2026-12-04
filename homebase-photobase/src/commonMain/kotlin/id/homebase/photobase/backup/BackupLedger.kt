@@ -15,6 +15,11 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 
+/** A row's place in the due order. */
+data class DuePosition(val isVideo: Boolean, val createdAt: Long, val deviceAssetId: String)
+
+fun DeviceBackupAsset.duePosition() = DuePosition(mediaType == BackupMediaType.Video.code, createdAt, deviceAssetId)
+
 enum class BackupState(val code: Long) {
     New(0),
     Hashed(1),
@@ -186,6 +191,13 @@ class BackupLedger(
         }
     }
 
+    /** The due rows after [after] in [due]'s order: a pass reads on from where it got to, never past what it has seen. */
+    suspend fun dueAfter(state: BackupState, maxVideoBytes: Long?, batch: Int, newestFirst: Boolean, after: DuePosition?): List<DeviceBackupAsset> {
+        if (after == null) return due(state, maxVideoBytes, batch, newestFirst)
+        val afterVideo = if (after.isVideo) 1L else 0L
+        return store.selectDueAfter(state.code, nowMs(), maxVideoBytes, batch.toLong(), newestFirst, afterVideo, after.createdAt, after.deviceAssetId)
+    }
+
     suspend fun row(id: String): DeviceBackupAsset? = store.selectById(id)
 
     suspend fun markHashed(id: String, contentHash: String, uniqueId: Uuid, sizeBytes: Long) {
@@ -245,21 +257,6 @@ class BackupLedger(
         val retryAt = nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds
         Logger.d(tag = TAG) { "held ${row.deviceAssetId}: $NOT_ON_DEVICE, until $retryAt" }
         store.setState(row.deviceAssetId, row.state, NOT_ON_DEVICE, row.attempts, retryAt)
-        changed()
-    }
-
-    /** Keeps a photo that gave way out of this run's due reads. Returns the row as held, for [releaseHold]. */
-    suspend fun holdForThisRun(row: DeviceBackupAsset): DeviceBackupAsset {
-        val held = row.copy(nextAttemptAt = nowMs() + THIS_RUN_HOLD.inWholeMilliseconds)
-        store.setState(row.deviceAssetId, row.state, row.lastError, row.attempts, held.nextAttemptAt)
-        changed()
-        return held
-    }
-
-    /** Only a row exactly as [holdForThisRun] left it: one sent, failed or held for another reason since stays as it is. */
-    suspend fun releaseHold(held: DeviceBackupAsset) {
-        if (store.selectById(held.deviceAssetId) != held) return
-        store.setState(held.deviceAssetId, held.state, held.lastError, held.attempts, 0)
         changed()
     }
 
@@ -402,8 +399,6 @@ class BackupLedger(
         private const val NOT_ON_DEVICE = "not on this device"
         const val CRASHED_PREPARING = "the app stopped while preparing it"
         private val NOT_ON_DEVICE_RETRY = 6.hours
-        // Outlives the run only when the process dies in it.
-        private val THIS_RUN_HOLD = 1.minutes
         private val OUTAGE_RETRY = 5.minutes
         private const val OUTBOX_RETRYING = "waiting for the Outbox to retry"
         private const val OWN_KEY_PREFIX = "photobase."

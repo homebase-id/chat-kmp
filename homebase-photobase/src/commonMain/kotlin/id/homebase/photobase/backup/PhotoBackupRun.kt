@@ -89,8 +89,6 @@ class PhotoBackupRun(
     // Runs never overlap, so these serve the run that's going.
     @OptIn(ExperimentalAtomicApi::class)
     private val outageThisPass = AtomicBoolean(false)
-    private val heldThisRun = mutableListOf<DeviceBackupAsset>()
-    private val heldLock = Mutex()
 
     // Guards activeJob's setting and the four fields below, which callers outside the run's lock read and change.
     private val admission = Mutex()
@@ -243,7 +241,6 @@ class PhotoBackupRun(
                     activeWork = null
                 }
             }
-            withContext(NonCancellable) { releaseHeld() }
             hasher.forgetAll()
             Logger.i(tag = TAG) { "timing trigger=${request.trigger} total=${started.elapsedNow().inWholeMilliseconds}ms ${timings.summary()}" }
             activeJob = null
@@ -504,12 +501,6 @@ class PhotoBackupRun(
         }
     }
 
-    /** Whatever gave way and wasn't sent is due again for the next run, however this one ended. */
-    private suspend fun releaseHeld() {
-        val held = heldLock.withLock { heldThisRun.toList().also { heldThisRun.clear() } }
-        for (row in held) ledger.releaseHold(row)
-    }
-
     private suspend fun mayPrepare(row: DeviceBackupAsset, request: BackupRunRequest): Boolean =
         !request.budget.isExpired && timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive) } && !isStorageFull(false)
 
@@ -558,13 +549,28 @@ class PhotoBackupRun(
         toPrepare: Channel<Pair<DeviceBackupAsset, Uuid>>,
     ) {
         val checked = mutableSetOf<String>()
+        // Reads on from where it got to while hashing adds rows, then sweeps once from the top for any added behind it.
+        var after: DuePosition? = null
+        var sweeping = false
         while (!request.budget.isExpired) {
             // Read before the query: a hash landing just after it must not look like the last word.
             val hashingDone = hashing.isCompleted
             val seen = ledger.changes.value
-            val due = ledger.dueExcept(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, checked)
+            val due = if (sweeping) {
+                ledger.dueExcept(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, checked)
+            } else {
+                val page = ledger.dueAfter(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, after)
+                after = page.lastOrNull()?.duePosition() ?: after
+                val unseen = page.filter { it.deviceAssetId !in checked }
+                if (page.isNotEmpty() && unseen.isEmpty()) continue
+                unseen
+            }
             if (due.isEmpty()) {
-                if (hashingDone) return
+                if (hashingDone) {
+                    if (sweeping) return
+                    sweeping = true
+                    continue
+                }
                 coroutineScope {
                     val waiter = launch { ledger.changes.first { it != seen } }
                     select { waiter.onJoin {}; hashing.onJoin {} }
@@ -632,10 +638,6 @@ class PhotoBackupRun(
         } finally {
             results.onPrepareEnded(uniqueId)
         }
-        if (gaveWayToThisRun) {
-            val held = ledger.holdForThisRun(row)
-            heldLock.withLock { heldThisRun += held }
-        }
         return gaveWayToThisRun
     }
 
@@ -697,7 +699,7 @@ class PhotoBackupRun(
         } catch (e: AssetNotOnDeviceException) {
             ledger.deferUntilOnDevice(row)
         } catch (e: VideoWorkYieldedException) {
-            // Not held: this run has checked it, so it waits for the end of the pass or the next run, no clock.
+            // Not held: the pass has read past it, and the retry after the pass or the next run sends it.
             Logger.d(tag = TAG) { "asset ${row.deviceAssetId} gave way to other video work" }
         } catch (e: Exception) {
             // Every other photo would fail the same way: the run stops, and the photo isn't charged.

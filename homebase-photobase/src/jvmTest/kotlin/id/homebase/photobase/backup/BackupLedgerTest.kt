@@ -277,6 +277,25 @@ class BackupLedgerTest {
     }
 
     @Test
+    fun dueAfterReadsOnFromAPositionWithoutTheRowsBeforeIt() = runTest {
+        val ids = (0 until 30).map { "p%02d".format(it) }
+        // Equal times for some, so the id breaks the tie.
+        ledger.apply(fullListing(*ids.map { asset(it, createdAtMs = 1000L + it.drop(1).toLong() / 2) }.toTypedArray()), null)
+        for (newestFirst in listOf(false, true)) {
+            val read = mutableListOf<String>()
+            var after: DuePosition? = null
+            while (true) {
+                val page = ledger.dueAfter(BackupState.New, maxVideoBytes = Long.MAX_VALUE, batch = 7, newestFirst = newestFirst, after = after)
+                if (page.isEmpty()) break
+                assertTrue(page.size <= 7, "one batch per read, however many rows before it are still due")
+                read += page.map { it.deviceAssetId }
+                after = page.last().duePosition()
+            }
+            assertEquals(ledger.due(BackupState.New, Long.MAX_VALUE, 100, newestFirst).map { it.deviceAssetId }, read, "every row once, in due order")
+        }
+    }
+
+    @Test
     fun dueExceptReadsPastOnlyTheSeenRowsStillDue() = runTest {
         val ids = (0 until 100).map { "a%03d".format(it) }
         ledger.apply(fullListing(*ids.map { asset(it, createdAtMs = 1000L + it.drop(1).toLong()) }.toTypedArray()), null)

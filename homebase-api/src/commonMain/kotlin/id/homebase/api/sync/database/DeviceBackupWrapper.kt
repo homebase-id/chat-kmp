@@ -34,6 +34,25 @@ class DeviceBackupWrapper(
             }
         }
 
+    suspend fun selectDueAfter(
+        state: Long,
+        now: Long,
+        maxVideoBytes: Long?,
+        limit: Long,
+        newestFirst: Boolean,
+        afterVideo: Long,
+        afterCreatedAt: Long,
+        afterId: String,
+    ): List<DeviceBackupAsset> =
+        databaseManager.readValue("deviceBackup.selectDueAfter") {
+            val videos = maxVideoBytes.orNoVideos()
+            if (newestFirst) {
+                assets.selectDueNewestFirstAfter(state, now, videos, afterVideo, afterCreatedAt, afterId, limit).executeAsList()
+            } else {
+                assets.selectDueOldestFirstAfter(state, now, videos, afterVideo, afterCreatedAt, afterId, limit).executeAsList()
+            }
+        }
+
     suspend fun anyPhotoDue(states: Collection<Long>, now: Long): Boolean =
         databaseManager.readValue("deviceBackup.anyPhotoDue") { assets.anyPhotoDue(states, now).executeAsOne() }
 
