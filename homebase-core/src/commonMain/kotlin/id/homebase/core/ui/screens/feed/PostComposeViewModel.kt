@@ -7,8 +7,8 @@ import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
-import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.common.OdinId
+import id.homebase.core.contacts.ContactService
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.video.VideoThumbnailService
@@ -45,7 +45,7 @@ class PostComposeViewModel(
     private val postSender: FeedPostSenderService,
     private val channelService: ChannelDefinitionService,
     private val credentialsManager: CredentialsManager,
-    private val contactInfo: ContactInfoGateway,
+    private val contactService: ContactService,
     private val ownerSession: OwnerSessionRepository,
     private val fileOperationsProvider: FileOperationsProvider,
 ) : ViewModel() {
@@ -77,8 +77,7 @@ class PostComposeViewModel(
         }
         embeddedPost?.authorOdinId?.takeIf { OdinId.isValid(it) }?.let { quoted ->
             viewModelScope.launch {
-                val name = runCatching { contactInfo.displayName(OdinId(quoted)) }.getOrNull()
-                if (!name.isNullOrBlank()) _uiState.update { it.copy(embeddedAuthorName = name) }
+                contactService.names.collect { names -> _uiState.update { it.copy(embeddedAuthorName = names[OdinId(quoted)]) } }
             }
         }
     }

@@ -12,7 +12,6 @@ import id.homebase.chat.services.calling.CallRingCoordinator
 import id.homebase.chat.services.calling.mirrorCallerNames
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.share.CallerNameStore
-import id.homebase.chat.services.calling.RING_TIMEOUT_MS
 import id.homebase.core.notifications.NotificationEntry
 import id.homebase.core.notifications.CallPushRouter
 import kotlinx.coroutines.CoroutineScope
@@ -42,8 +41,6 @@ fun startAppleCallCoordinator() {
         sink = CallKitRingSink { CallBridges.callKit },
         labelFor = { contacts.displayName(OdinId(it)) },
         scope = scope,
-        // CallKit takes a new name at any point while it rings, and a cold PushKit wake resolves contacts slowly.
-        labelTimeoutMs = RING_TIMEOUT_MS,
     ).start()
     CallBridges.callKitActions = CallKitActionsAdapter(service)
 

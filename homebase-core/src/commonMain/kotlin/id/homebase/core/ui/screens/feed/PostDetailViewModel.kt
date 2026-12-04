@@ -74,7 +74,6 @@ class PostDetailViewModel(
 ) : ViewModel() {
 
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)
-    private val _selfName = MutableStateFlow<String?>(null)
     private val _replyTarget = MutableStateFlow<ReplyTarget?>(null)
 
     // Our own posts only: the group-reactions endpoint targets our own identity, so on a followed
@@ -179,8 +178,6 @@ class PostDetailViewModel(
         viewModelScope.launch {
             val self = credentialsManager.getActiveCredentials()?.domain
             _selfOdinId.value = self
-            // You aren't in your own contacts, so without this your own posts show a raw domain.
-            if (self != null) ownerSession.ownName.collect { _selfName.value = it }
         }
     }
 
@@ -188,11 +185,9 @@ class PostDetailViewModel(
     private val _detailAux = combine(
         _selfOdinId,
         _reactors,
-        contactService.names,
-        _selfName,
+        namesWithYou(contactService, ownerSession),
         _postAux,
-    ) { self, reactors, contactNames, selfName, (liveReactions, canReact, ownReactions) ->
-        val names = if (self != null && !selfName.isNullOrBlank()) contactNames + (self to selfName) else contactNames
+    ) { self, reactors, names, (liveReactions, canReact, ownReactions) ->
         DetailAux(self, reactors, names, liveReactions, canReact, ownReactions)
     }
 
@@ -389,8 +384,8 @@ class PostDetailViewModel(
                 val reactors = reactionService.listReactors(post, null).map {
                     ReactionDisplayItem(
                         odinId = it.odinId.domainName,
-                        displayName = contactService.resolveByOdinId(it.odinId).name
-                            .ifBlank { it.odinId.domainName },
+                        // The sheet shows the name from displayNames.
+                        displayName = it.odinId.domainName,
                         emoji = it.emoji,
                     )
                 }

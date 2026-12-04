@@ -69,12 +69,8 @@ class FeedTimelineViewModel(
 
     val channels: StateFlow<Map<String, ChannelDefinition>> = channelService.channels
 
-    // You aren't in your own ContactService contacts, so your own posts need this to show a name not a domain.
-    private val _selfName = MutableStateFlow<Pair<OdinId, String>?>(null)
-
-    val displayNames: StateFlow<Map<OdinId, String>> =
-        combine(contactService.names, _selfName) { names, self -> if (self != null) names + self else names }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val displayNames: StateFlow<Map<OdinId, String>> = namesWithYou(contactService, ownerSession)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     fun channelNameFor(channelId: String): String? =
         if (isPublicChannel(channelId)) {
@@ -115,7 +111,6 @@ class FeedTimelineViewModel(
         viewModelScope.launch {
             val self = credentialsManager.getActiveCredentials()?.domain ?: return@launch
             _uiState.update { it.copy(selfOdinId = self) }
-            ownerSession.ownName.collect { name -> _selfName.value = name?.let { self to it } }
         }
         viewModelScope.launch {
             timelineService.timeline.collect { posts ->
@@ -253,7 +248,8 @@ class FeedTimelineViewModel(
                 val reactors = reactionService.listReactors(post, null).map {
                     ReactionDisplayItem(
                         odinId = it.odinId.domainName,
-                        displayName = contactService.resolveByOdinId(it.odinId).name.ifBlank { it.odinId.domainName },
+                        // The sheet shows the name from displayNames.
+                        displayName = it.odinId.domainName,
                         emoji = it.emoji,
                     )
                 }

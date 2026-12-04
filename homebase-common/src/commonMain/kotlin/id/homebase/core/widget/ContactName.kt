@@ -41,6 +41,7 @@ fun ContactName(
 /** [knownName] unless it is only the Homebase ID; else the contact's name; else the Homebase ID. */
 @Composable
 fun rememberContactName(odinId: OdinId, knownName: String? = null): String {
+    knownName?.takeIf { it != odinId.domainName }?.let { return it }
     val names by koinInject<ContactService>().names.collectAsStateWithLifecycle()
-    return knownName?.takeIf { it != odinId.domainName } ?: names[odinId] ?: odinId.domainName
+    return names[odinId] ?: odinId.domainName
 }

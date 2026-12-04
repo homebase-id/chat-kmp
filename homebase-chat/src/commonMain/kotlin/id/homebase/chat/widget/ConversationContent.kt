@@ -2070,10 +2070,11 @@ private fun ConnectIdentityRow(
             animatedVisibilityScope = null,
         )
         Spacer(modifier = Modifier.width(12.dp))
-        ContactName(
-            odinId = odinId,
-            knownName = resolvedName,
+        Text(
+            text = resolvedName,
             style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Spacer(modifier = Modifier.width(8.dp))
