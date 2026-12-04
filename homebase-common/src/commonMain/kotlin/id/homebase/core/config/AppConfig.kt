@@ -642,7 +642,11 @@ val photobaseAppRegistration = AppRegistrationParams(
             description = "People who can see the photos you share through Homebase Photos",
             emoji = "📷",
             drives = listOf(
-                photosDrive.copy(permissions = listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment), driveTypeSlug = null, grantOnly = true),
+                photosDrive.copy(
+                    permissions = listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment),
+                    driveTypeSlug = null,
+                    grantOnly = true,
+                ),
             ),
         )
     ),
