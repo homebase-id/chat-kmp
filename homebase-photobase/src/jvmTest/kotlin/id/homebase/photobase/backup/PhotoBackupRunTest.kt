@@ -354,7 +354,7 @@ class PhotoBackupRunTest {
     }
 
     @Test
-    fun aPressBeforeTheRunAndAnotherDuringItsListingAreBothAnsweredBeforeItEnds() = runTest {
+    fun aPressBeforeTheRunIsAnsweredByItAndOneDuringItsListingByTheNext() = runTest {
         val (run, _) = newRun(uploader())
         run.run(request(trigger = BackupTrigger.Foreground))
 
@@ -364,6 +364,7 @@ class PhotoBackupRunTest {
             run.recheckDrive()
         }
         run.run(request(trigger = BackupTrigger.UserRequested))
+        run.run(request(trigger = BackupTrigger.Foreground))
         run.run(request(trigger = BackupTrigger.Foreground))
         advanceUntilIdle()
 

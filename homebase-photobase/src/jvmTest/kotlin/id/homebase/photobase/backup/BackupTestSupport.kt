@@ -67,7 +67,7 @@ internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChang
         listingsAsked += wantCurrentIds
         failure?.let { throw it }
         duringChanges()
-        // Like the platforms: a delta from a stored checkpoint lists every id only when asked.
+        // A delta lists every id only when asked; a full scan (iOS album choices, a new MediaStore version) always does.
         return if (wantCurrentIds || checkpoint.isEmpty()) next else next.copy(currentIds = null)
     }
 

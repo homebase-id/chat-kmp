@@ -270,7 +270,8 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
 - Deletions aren't in the generation delta: diff the ledger's asset ids against a full id list
   of selected albums; asked for only by a run the user started or the open app, at most once a day or
   after "Check for missing backups" is pressed, never by an automatic background run. A full scan lists
-  every id anyway and counts as the check.
+  every id anyway and counts as the check: Limited access is always a full scan, and so is every iOS run
+  with an album choice that isn't the whole library (no delta there).
 - Permissions: `READ_MEDIA_IMAGES` + `READ_MEDIA_VIDEO` (13+), `ACCESS_MEDIA_LOCATION` plus
   `MediaStore.setRequireOriginal()` or GPS EXIF is redacted; handle partial access
   (`READ_MEDIA_VISUAL_USER_SELECTED`, 14+) by backing up only what's granted and saying so.
