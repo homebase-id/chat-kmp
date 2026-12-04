@@ -86,7 +86,7 @@ class PhotoBackupRun(
 
     private var activeJob: Job? = null
 
-    // Runs never overlap, so these serve the run that's going.
+    // Runs never overlap, so this serves the run that's going.
     @OptIn(ExperimentalAtomicApi::class)
     private val outageThisPass = AtomicBoolean(false)
 
@@ -549,35 +549,38 @@ class PhotoBackupRun(
         toPrepare: Channel<Pair<DeviceBackupAsset, Uuid>>,
     ) {
         val checked = mutableSetOf<String>()
-        // Reads on from where it got to while hashing adds rows, then sweeps once from the top for any added behind it.
+        // Pages on from where it got to, so rows seen and still due aren't read again each batch. Back to the top after a
+        // wait, after a video, and at the end of a scan that found rows, so a row hashed behind the page goes in order.
         var after: DuePosition? = null
-        var sweeping = false
+        var foundSinceTop = false
+        var hashingDoneAtTop = false
+        var changesAtTop = ledger.changes.value
         while (!request.budget.isExpired) {
-            // Read before the query: a hash landing just after it must not look like the last word.
-            val hashingDone = hashing.isCompleted
-            val seen = ledger.changes.value
-            val due = if (sweeping) {
-                ledger.dueExcept(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, checked)
-            } else {
-                val page = ledger.dueAfter(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, after)
-                after = page.lastOrNull()?.duePosition() ?: after
-                val unseen = page.filter { it.deviceAssetId !in checked }
-                if (page.isNotEmpty() && unseen.isEmpty()) continue
-                unseen
+            if (after == null) {
+                // Read before the query: a hash landing just after it must not look like the last word.
+                hashingDoneAtTop = hashing.isCompleted
+                changesAtTop = ledger.changes.value
+                foundSinceTop = false
             }
-            if (due.isEmpty()) {
-                if (hashingDone) {
-                    if (sweeping) return
-                    sweeping = true
-                    continue
+            val page = ledger.dueAfter(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, after)
+            if (page.isEmpty()) {
+                // A whole scan from the top found nothing new.
+                if (!foundSinceTop) {
+                    if (hashingDoneAtTop) return
+                    val since = changesAtTop
+                    coroutineScope {
+                        val waiter = launch { ledger.changes.first { it != since } }
+                        select { waiter.onJoin {}; hashing.onJoin {} }
+                        waiter.cancel()
+                    }
                 }
-                coroutineScope {
-                    val waiter = launch { ledger.changes.first { it != seen } }
-                    select { waiter.onJoin {}; hashing.onJoin {} }
-                    waiter.cancel()
-                }
+                after = null
                 continue
             }
+            after = page.last().duePosition()
+            val due = page.filter { it.deviceAssetId !in checked }
+            if (due.isEmpty()) continue
+            foundSinceTop = true
             checked += due.map { it.deviceAssetId }
             val batch = due.filter { oneVideo?.takes(it) != false }
             if (batch.isEmpty()) continue
@@ -604,6 +607,8 @@ class PhotoBackupRun(
                     in existing.deletedForGood -> ledger.markSkipped(row.deviceAssetId, DELETED_FOR_GOOD)
                     else -> {
                         toPrepare.send(row to uniqueId)
+                        // A video holds a preparer for minutes: photos hashed meanwhile go next.
+                        if (row.mediaType == BackupMediaType.Video.code) after = null
                         continue
                     }
                 }
@@ -699,7 +704,7 @@ class PhotoBackupRun(
         } catch (e: AssetNotOnDeviceException) {
             ledger.deferUntilOnDevice(row)
         } catch (e: VideoWorkYieldedException) {
-            // Not held: the pass has read past it, and the retry after the pass or the next run sends it.
+            // Left due: the retry after the pass or the next run sends it.
             Logger.d(tag = TAG) { "asset ${row.deviceAssetId} gave way to other video work" }
         } catch (e: Exception) {
             // Every other photo would fail the same way: the run stops, and the photo isn't charged.

@@ -536,6 +536,24 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aPhotoHashedBehindRowsAlreadyReadIsSentInTheSameRun() = runTest {
+        // Newest first: "late" sorts ahead of the rest but is hashed after them.
+        hashGates["late"] = CompletableDeferred()
+        source.next = fullListing(asset("late", createdAtMs = 3000), asset("b", createdAtMs = 2000), asset("c", createdAtMs = 1000))
+        val uploader = uploader()
+        val (run, _) = newRun(uploader)
+
+        val going = backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
+        advanceTimeBy(5.seconds)
+        assertEquals(setOf("b", "c"), uploader.handedOff.toSet())
+        hashGates["late"]!!.complete(Unit)
+        going.join()
+
+        assertEquals(BackupState.Done.code, state("late"))
+        assertEquals(1, uploader.handedOff.count { it == "late" })
+    }
+
+    @Test
     fun losingWifiStopsTheRunAndLeavesTheRestForLater() = runTest {
         hashGates["slow"] = CompletableDeferred()
         source.next = fullListing(asset("slow"))
