@@ -664,7 +664,7 @@ internal fun GalleryViewer(
                     else -> Unit
                 }
             }
-            PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed }
+            PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && animatedVisibilityScope.transition.landed }
         }
         infoPanel?.let { panel ->
             AnimatedVisibility(panelOpen) {
@@ -705,9 +705,10 @@ internal fun AnimatedContentTransitionScope<Boolean>.galleryViewerTransition(): 
     // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
     val fade = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
     return if (targetState) {
-        ContentTransform(fadeIn(fade), ExitTransition.KeepUntilTransitionsFinished, targetContentZIndex = 1f)
+        ContentTransform(fadeIn(fade), ExitTransition.KeepUntilTransitionsFinished, targetContentZIndex = 1f, sizeTransform = null)
     } else {
-        ContentTransform(EnterTransition.None, fadeOut(fade), targetContentZIndex = -1f)
+        // Above the viewer, so it takes touches at once; the page flying back is drawn above it, in the shared overlay.
+        ContentTransform(EnterTransition.None, fadeOut(fade), targetContentZIndex = 2f, sizeTransform = null)
     }
 }
 

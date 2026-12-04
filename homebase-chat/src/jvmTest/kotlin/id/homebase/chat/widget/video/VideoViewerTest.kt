@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
@@ -99,6 +100,36 @@ class VideoViewerTest {
         held = true
         repeat(2) { mainClock.advanceTimeByFrame() }
         onAllNodesWithContentDescription("Back").assertCountEquals(0)
+    }
+
+    @Test
+    fun aTapWhileTheBarsAreHeldDoesNotToggleThem() = runDesktopComposeUiTest(390, 844) {
+        var held by mutableStateOf(true)
+        var toggles = 0
+        setContent {
+            val data = remember { data() }
+            VideoViewerLayout(
+                caption = data.caption,
+                style = VideoControlsStyle.Android,
+                playback = remember { VideoPlayback() },
+                showUI = true,
+                onToggleUI = { toggles++ },
+                downloadProgress = null,
+                onShare = null,
+                onForward = null,
+                topBar = {},
+                video = { Box(it.testTag("video")) },
+                barsHeld = held,
+            )
+        }
+        onNodeWithTag("video").performClick()
+        waitForIdle()
+        assertEquals(0, toggles)
+        held = false
+        waitForIdle()
+        onNodeWithTag("video").performClick()
+        waitForIdle()
+        assertEquals(1, toggles)
     }
 
     @Test

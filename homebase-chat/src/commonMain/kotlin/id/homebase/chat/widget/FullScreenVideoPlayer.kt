@@ -142,7 +142,7 @@ fun FullScreenVideoPlayer(
         style = style,
         playback = playback,
         showUI = showUI,
-        onToggleUI = { if (!barsHeld) showUI = !showUI },
+        onToggleUI = { showUI = !showUI },
         barsHeld = barsHeld,
         onInteraction = { interactions++ },
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
@@ -196,7 +196,10 @@ internal fun VideoViewerLayout(
     barsHeld: Boolean = false,
 ) {
     val backdrop = viewerBackdrop(showUI)
-    val toggleUI by rememberUpdatedState(onToggleUI)
+    val toggle by rememberUpdatedState(onToggleUI)
+    val held by rememberUpdatedState(barsHeld)
+    // A tap mid-flight would hide bars that haven't come in yet, and they'd never come.
+    val toggleUI = { if (!held) toggle() }
     val interacted by rememberUpdatedState(onInteraction)
     BoxWithConstraints(
         modifier.fillMaxSize().background(backdrop).testTag("fullScreenVideo").pointerInput(Unit) {

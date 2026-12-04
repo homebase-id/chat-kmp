@@ -53,6 +53,10 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -160,9 +164,11 @@ fun FullScreenMediaViewer(
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
     var showUI by showUIState
-    // A tap mid-flight would hide bars that haven't come in yet, and they'd never come.
+    // A tap mid-flight would hide bars that haven't come in yet, and they'd never come. Judged at the press: a
+    // photo reports its tap only once a double-tap is ruled out, which can be after the flight lands.
     val held by rememberUpdatedState(barsHeld)
-    val toggleUI = { if (!held) showUI = !showUI }
+    var pressedWhileHeld by remember { mutableStateOf(false) }
+    val toggleUI = { if (!held && !pressedWhileHeld) showUI = !showUI }
     var showMenu by remember { mutableStateOf(false) }
 
     val initialPage = remember(data) {
@@ -197,6 +203,12 @@ fun FullScreenMediaViewer(
         modifier = modifier
             .fillMaxSize()
             .background(backdrop)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    pressedWhileHeld = held
+                }
+            }
             .focusRequester(focusRequester)
             .pagerArrowKeys(pagerState)
             .onKeyEvent { event ->
