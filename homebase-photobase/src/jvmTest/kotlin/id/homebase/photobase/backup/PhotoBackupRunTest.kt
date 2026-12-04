@@ -536,24 +536,6 @@ class PhotoBackupRunTest {
     }
 
     @Test
-    fun aPhotoHashedBehindRowsAlreadyReadIsSentInTheSameRun() = runTest {
-        // Newest first: "late" sorts ahead of the rest but is hashed after them.
-        hashGates["late"] = CompletableDeferred()
-        source.next = fullListing(asset("late", createdAtMs = 3000), asset("b", createdAtMs = 2000), asset("c", createdAtMs = 1000))
-        val uploader = uploader()
-        val (run, _) = newRun(uploader)
-
-        val going = backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
-        advanceTimeBy(5.seconds)
-        assertEquals(setOf("b", "c"), uploader.handedOff.toSet())
-        hashGates["late"]!!.complete(Unit)
-        going.join()
-
-        assertEquals(BackupState.Done.code, state("late"))
-        assertEquals(1, uploader.handedOff.count { it == "late" })
-    }
-
-    @Test
     fun losingWifiStopsTheRunAndLeavesTheRestForLater() = runTest {
         hashGates["slow"] = CompletableDeferred()
         source.next = fullListing(asset("slow"))
@@ -742,8 +724,11 @@ class PhotoBackupRunTest {
 
         video.complete(Unit)
         first.join()
+        now += 2.minutes.inWholeMilliseconds
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
         assertEquals(BackupState.Done.code, state("video"))
-        assertEquals(BackupState.Done.code, state("live"), "the same run sends it once the video is handed off")
+        assertEquals(BackupState.Done.code, state("live"), "it comes back once the video is done")
     }
 
     @Test
@@ -835,7 +820,7 @@ class PhotoBackupRunTest {
     }
 
     @Test
-    fun aVideoThatGaveWayToAChatSendIsSentByTheNextRunWithoutCountingAFailure() = runTest {
+    fun aVideoThatGaveWayToAChatSendIsRetriedWithoutCountingAFailure() = runTest {
         source.next = fullListing(asset("clip"))
         val uploader = uploader()
         uploader.result = { throw id.homebase.api.video.VideoWorkYieldedException() }
@@ -846,152 +831,7 @@ class PhotoBackupRunTest {
         assertTrue(uploader.markedBackground, "chat sends can only go first if backup's work is marked")
         val clip = ledger.row("clip")!!
         assertEquals(0L, clip.attempts)
-        assertTrue(clip.nextAttemptAt <= now, "no hold on a clock")
-
-        uploader.result = { HandOffResult.Queued }
-        run.run(request(trigger = BackupTrigger.Foreground))
-        advanceUntilIdle()
-        assertEquals(BackupState.Done.code, state("clip"), "the very next run sends it")
-    }
-
-    @Test
-    fun aPhotoThatGaveWayToAVideoThatGaveWayToAChatSendIsSentInTheSameRun() = runTest {
-        source.next = fullListing(asset("video", mediaType = BackupMediaType.Video), asset("live", mediaType = BackupMediaType.LivePhoto))
-        val uploader = uploader()
-        uploader.transcodes = true
-        val video = CompletableDeferred<Unit>()
-        uploader.beforeTranscode = { if (it.deviceAssetId == "live") delay(1.seconds) }
-        uploader.duringTranscode = {
-            if (it.deviceAssetId == "video") {
-                video.await()
-                throw id.homebase.api.video.VideoWorkYieldedException()
-            }
-        }
-        val (run, _) = newRun(uploader)
-
-        val first = backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
-        advanceTimeBy(2.seconds)
-        video.complete(Unit)
-        first.join()
-
-        assertEquals(BackupState.Done.code, state("live"), "sent one by one after the pass, with nothing left to give way to")
-        assertEquals(BackupState.Hashed.code, state("video"), "tried once in this run")
-        assertEquals(1, uploader.handedOff.count { it == "video" })
-
-        uploader.duringTranscode = {}
-        run.run(request(trigger = BackupTrigger.Foreground))
-        advanceUntilIdle()
-        assertEquals(BackupState.Done.code, state("video"), "the next run sends it")
-    }
-
-    @Test
-    fun aLivePhotoThatGaveWayToAnotherClipIsSentInTheSameRunWithoutAnotherPass() = runTest {
-        source.next = fullListing(asset("first", mediaType = BackupMediaType.LivePhoto), asset("second", mediaType = BackupMediaType.LivePhoto))
-        val uploader = uploader()
-        uploader.transcodes = true
-        val firstClip = CompletableDeferred<Unit>()
-        uploader.beforeTranscode = { if (it.deviceAssetId == "second") delay(1.seconds) }
-        uploader.duringTranscode = { if (it.deviceAssetId == "first") firstClip.await() }
-        val (run, _) = newRun(uploader)
-
-        val going = backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
-        advanceTimeBy(2.seconds)
-        firstClip.complete(Unit)
-        going.join()
-
-        assertEquals(listOf("first", "second", "second"), uploader.handedOff.sorted(), "the one that gave way is tried once more, and nothing else")
-        assertEquals(BackupState.Done.code, state("first"))
-        assertEquals(BackupState.Done.code, state("second"))
-    }
-
-    @Test
-    fun anOutageInThePassSkipsTheRetryOfThePhotosThatGaveWay() = runTest {
-        source.next = fullListing(
-            asset("first", mediaType = BackupMediaType.LivePhoto),
-            asset("second", mediaType = BackupMediaType.LivePhoto),
-            asset("late"),
-        )
-        hashGates["late"] = CompletableDeferred()
-        val uploader = uploader()
-        uploader.transcodes = true
-        val firstClip = CompletableDeferred<Unit>()
-        uploader.beforeTranscode = { if (it.deviceAssetId == "second") delay(1.seconds) }
-        uploader.duringTranscode = { if (it.deviceAssetId == "first") firstClip.await() }
-        val (run, _) = newRun(uploader)
-
-        val going = backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
-        advanceTimeBy(2.seconds)
-        dedupeFailure = NetworkException(IOException("no route to host"))
-        hashGates["late"]!!.complete(Unit)
-        advanceTimeBy(1.seconds)
-        firstClip.complete(Unit)
-        going.join()
-
-        assertEquals(listOf("first", "second"), uploader.handedOff.sorted(), "offline, the one that gave way waits for a later run")
-        assertEquals(BackupState.Done.code, state("first"))
-        assertEquals(BackupState.Hashed.code, state("second"))
-        assertTrue(ledger.row("second")!!.nextAttemptAt <= now, "released: the very next run can send it")
-    }
-
-    @Test
-    fun anOutageWhilePreparingSkipsTheRetryOfThePhotosThatGaveWay() = runTest {
-        source.next = fullListing(
-            asset("first", mediaType = BackupMediaType.LivePhoto),
-            asset("second", mediaType = BackupMediaType.LivePhoto),
-            asset("late"),
-        )
-        val uploader = uploader()
-        uploader.transcodes = true
-        val firstClip = CompletableDeferred<Unit>()
-        uploader.beforeTranscode = {
-            if (it.deviceAssetId == "second") delay(1.seconds)
-            if (it.deviceAssetId == "late") throw NetworkException(IOException("no route to host"))
-        }
-        uploader.duringTranscode = { if (it.deviceAssetId == "first") firstClip.await() }
-        val (run, _) = newRun(uploader)
-
-        val going = backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
-        advanceTimeBy(3.seconds)
-        firstClip.complete(Unit)
-        going.join()
-
-        assertEquals(1, uploader.handedOff.count { it == "second" }, "offline, the one that gave way waits for a later run")
-        assertEquals(BackupState.Done.code, state("first"))
-        assertEquals(BackupState.Hashed.code, state("second"))
-        assertTrue(ledger.row("second")!!.nextAttemptAt <= now, "released: the very next run can send it")
-        assertEquals(0L, ledger.row("late")!!.attempts)
-    }
-
-    @Test
-    fun anOutageDuringTheRetryStopsIt() = runTest {
-        source.next = fullListing(
-            asset("first", mediaType = BackupMediaType.LivePhoto),
-            asset("second", mediaType = BackupMediaType.LivePhoto),
-            asset("third", mediaType = BackupMediaType.LivePhoto),
-        )
-        val uploader = uploader()
-        uploader.transcodes = true
-        val firstClip = CompletableDeferred<Unit>()
-        var retrying = false
-        uploader.beforeTranscode = {
-            if (it.deviceAssetId != "first" && !retrying) delay(1.seconds)
-            if (retrying) throw NetworkException(IOException("no route to host"))
-        }
-        uploader.duringTranscode = { if (it.deviceAssetId == "first") firstClip.await() }
-        val (run, _) = newRun(uploader)
-
-        val going = backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
-        advanceTimeBy(5.seconds)
-        retrying = true
-        firstClip.complete(Unit)
-        going.join()
-
-        val retried = uploader.handedOff.drop(3)
-        assertEquals(1, retried.size, "the first retry hits the outage and the rest wait: $retried")
-        val notReached = (listOf("second", "third") - retried.single()).single()
-        assertTrue(ledger.row(retried.single())!!.nextAttemptAt > now, "held for the outage, not released")
-        assertEquals(0L, ledger.row(retried.single())!!.attempts)
-        assertTrue(ledger.row(notReached)!!.nextAttemptAt <= now, "released: the next run can send it")
+        assertTrue(clip.nextAttemptAt > now)
     }
 
     @Test

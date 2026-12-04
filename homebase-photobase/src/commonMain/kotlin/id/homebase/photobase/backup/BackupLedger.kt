@@ -15,11 +15,6 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 
-/** A row's place in the due order. */
-data class DuePosition(val isVideo: Boolean, val createdAt: Long, val deviceAssetId: String)
-
-fun DeviceBackupAsset.duePosition() = DuePosition(mediaType == BackupMediaType.Video.code, createdAt, deviceAssetId)
-
 enum class BackupState(val code: Long) {
     New(0),
     Hashed(1),
@@ -191,13 +186,6 @@ class BackupLedger(
         }
     }
 
-    /** The due rows after [after] in [due]'s order: a pass reads on from where it got to, never past what it has seen. */
-    suspend fun dueAfter(state: BackupState, maxVideoBytes: Long?, batch: Int, newestFirst: Boolean, after: DuePosition?): List<DeviceBackupAsset> {
-        if (after == null) return due(state, maxVideoBytes, batch, newestFirst)
-        val afterVideo = if (after.isVideo) 1L else 0L
-        return store.selectDueAfter(state.code, nowMs(), maxVideoBytes, batch.toLong(), newestFirst, afterVideo, after.createdAt, after.deviceAssetId)
-    }
-
     suspend fun row(id: String): DeviceBackupAsset? = store.selectById(id)
 
     suspend fun markHashed(id: String, contentHash: String, uniqueId: Uuid, sizeBytes: Long) {
@@ -254,18 +242,19 @@ class BackupLedger(
 
     /** Counts no attempt. Backed off so these photos can't use up every short window ahead of ones on the phone. */
     suspend fun deferUntilOnDevice(row: DeviceBackupAsset) {
-        val retryAt = nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds
-        Logger.d(tag = TAG) { "held ${row.deviceAssetId}: $NOT_ON_DEVICE, until $retryAt" }
-        store.setState(row.deviceAssetId, row.state, NOT_ON_DEVICE, row.attempts, retryAt)
+        store.setState(row.deviceAssetId, row.state, NOT_ON_DEVICE, row.attempts, nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds)
+        changed()
+    }
+
+    /** Counts no attempt: the video was fine, and something a person sent went first. */
+    suspend fun deferForOtherVideoWork(row: DeviceBackupAsset) {
+        store.setState(row.deviceAssetId, row.state, row.lastError, row.attempts, nowMs() + VIDEO_YIELD_RETRY.inWholeMilliseconds)
         changed()
     }
 
     /** Counts no attempt: an unreachable server says nothing about the photos. */
     suspend fun deferForOutage(rows: List<DeviceBackupAsset>, reason: String) {
         val retryAt = nowMs() + OUTAGE_RETRY.inWholeMilliseconds
-        // One row was already logged by its caller.
-        if (rows.size > 1) Logger.i(tag = TAG) { "held ${rows.size}: $reason, until $retryAt" }
-        Logger.d(tag = TAG) { "held for the outage until $retryAt: ${rows.joinToString { it.deviceAssetId }}" }
         for (row in rows) store.setState(row.deviceAssetId, row.state, reason, row.attempts, retryAt)
         changed()
     }
@@ -399,6 +388,7 @@ class BackupLedger(
         private const val NOT_ON_DEVICE = "not on this device"
         const val CRASHED_PREPARING = "the app stopped while preparing it"
         private val NOT_ON_DEVICE_RETRY = 6.hours
+        private val VIDEO_YIELD_RETRY = 1.minutes
         private val OUTAGE_RETRY = 5.minutes
         private const val OUTBOX_RETRYING = "waiting for the Outbox to retry"
         private const val OWN_KEY_PREFIX = "photobase."

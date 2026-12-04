@@ -205,19 +205,6 @@ Not tried:
   so it needs triggers and a backfill. Totals can drift, and only a recount repairs them. An index-only scan of
   40,000 entries is a few milliseconds.
 
-### 2026-12-03, the backup run's due reads (keyset), not measured
-
-The dedupe stage read due `Hashed` rows from the top on every batch (`dueExcept`), raising the limit to step past the
-rows the pass had seen. Rows seen that stay due, such as photos whose clip gave way to video work, were read again on
-every batch: about S²/20 rows for S of them. It now pages on from the last row's place in the due order
-(`selectDueOldestFirstAfter`, `selectDueNewestFirstAfter`: video last, `createdAt`, then `deviceAssetId`, which the two
-due queries now also order by). It goes back to the top only after a wait, after a video, and at the end of a scan that
-found rows, so each of those costs one read past the S rows, not every batch. Both read `idx_device_backup_due
-(state, nextAttemptAt)` and sort the matching rows, as the queries before did. Not measured.
-
-Not tried: **excluding the seen ids in SQL (`NOT IN`)**. A pass can see more ids than SQLite takes as parameters, and
-the list can't be split across reads.
-
 ### 2026-12-02, Recently added (PhotoAddedSinceBench, JVM, in-memory SQLite 3.51.2), synthetic 40K photos
 
 Recently added is the library's photos with `created` (when the file reached the Homebase) in the past day, on the

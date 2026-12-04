@@ -26,8 +26,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.channels.toList
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.ensureActive
@@ -38,7 +36,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.TimeSource
@@ -85,10 +82,6 @@ class PhotoBackupRun(
     val status: StateFlow<BackupStatus> = _status.asStateFlow()
 
     private var activeJob: Job? = null
-
-    // Runs never overlap, so this serves the run that's going.
-    @OptIn(ExperimentalAtomicApi::class)
-    private val outageThisPass = AtomicBoolean(false)
 
     // Guards activeJob's setting and the four fields below, which callers outside the run's lock read and change.
     private val admission = Mutex()
@@ -330,11 +323,9 @@ class PhotoBackupRun(
         }
     }
 
-    @OptIn(ExperimentalAtomicApi::class)
     private suspend fun runLocked(request: BackupRunRequest): BackupRunOutcome = coroutineScope {
         val interactive = request.isInteractive
         Logger.i(tag = TAG) { "start trigger=${request.trigger} budget=${request.budget.remaining}" }
-        outageThisPass.store(false)
 
         // Finding and hashing photos are local, so a slow login restore mustn't hold them up in a short wake.
         val signedIn = async { timed(BackupStage.Login) { auth.awaitSignedIn() } }
@@ -398,8 +389,7 @@ class PhotoBackupRun(
 
         val finished = try {
             withTimeoutOrNull(request.budget.remaining) {
-                val gaveWay = pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing)
-                if (gaveWay.isNotEmpty()) prepareOneByOne(request, gaveWay)
+                pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing)
                 true
             } ?: false
         } catch (e: DriveKeyLost) {
@@ -451,18 +441,14 @@ class PhotoBackupRun(
         for (uniqueId in handedOff.values - sending) ledger.onOutboxDropped(uniqueId, "no send under way", countsAttempt = false)
     }
 
-    /** The photos whose clips gave way to this run's own video work; none when the pass stopped early or the server is out. */
-    @OptIn(ExperimentalAtomicApi::class)
     private suspend fun pipeline(
         request: BackupRunRequest,
         maxVideoBytes: Long?,
         oneVideo: OneVideo?,
         newestFirst: Boolean,
         hashing: Job,
-    ): List<Pair<DeviceBackupAsset, Uuid>> = coroutineScope {
+    ) = coroutineScope {
         val toPrepare = Channel<Pair<DeviceBackupAsset, Uuid>>()
-        val gaveWay = Channel<Pair<DeviceBackupAsset, Uuid>>(Channel.UNLIMITED)
-        val stoppedEarly = AtomicBoolean(false)
         launch {
             try {
                 dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)
@@ -470,39 +456,20 @@ class PhotoBackupRun(
                 toPrepare.close()
             }
         }
-        val preparers = List(PREPARE_PARALLELISM) {
-            // Launched, not withContext: a cancel on the way out of withContext would drop prepare's gave-way answer.
+        repeat(PREPARE_PARALLELISM) {
+            // On the worker, not withContext around the hand-off: that would throw away a result if cancelled on the way out.
             launch(BackgroundVideoWork) {
                 for ((row, uniqueId) in toPrepare) {
-                    if (!mayPrepare(row, request)) {
-                        stoppedEarly.store(true)
+                    if (request.budget.isExpired || !timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive) } || isStorageFull(false)) {
                         toPrepare.cancel()
                         return@launch
                     }
-                    if (prepare(row, uniqueId)) gaveWay.trySend(row to uniqueId)
+                    prepare(row, uniqueId)
                 }
             }
         }
         hashing.join()
-        preparers.joinAll()
-        gaveWay.close()
-        if (stoppedEarly.load() || outageThisPass.load()) emptyList() else gaveWay.toList()
     }
-
-    /** One at a time, after the pass: the video work they gave way to has ended, and none of them can give way again. */
-    @OptIn(ExperimentalAtomicApi::class)
-    private suspend fun prepareOneByOne(request: BackupRunRequest, rows: List<Pair<DeviceBackupAsset, Uuid>>) {
-        Logger.i(tag = TAG) { "again for the ${rows.size} photos that gave way to this run's video work" }
-        withContext(BackgroundVideoWork) {
-            for ((row, uniqueId) in rows) {
-                if (outageThisPass.load() || !mayPrepare(row, request)) return@withContext
-                prepare(row, uniqueId)
-            }
-        }
-    }
-
-    private suspend fun mayPrepare(row: DeviceBackupAsset, request: BackupRunRequest): Boolean =
-        !request.budget.isExpired && timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive) } && !isStorageFull(false)
 
     private suspend fun hashStage(request: BackupRunRequest, maxVideoBytes: Long?, oneVideo: OneVideo?, newestFirst: Boolean) {
         val claimed = mutableSetOf<String>()
@@ -549,38 +516,20 @@ class PhotoBackupRun(
         toPrepare: Channel<Pair<DeviceBackupAsset, Uuid>>,
     ) {
         val checked = mutableSetOf<String>()
-        // Pages on from where it got to, so rows seen and still due aren't read again each batch. Back to the top after a
-        // wait, after a video, and at the end of a scan that found rows, so a row hashed behind the page goes in order.
-        var after: DuePosition? = null
-        var foundSinceTop = false
-        var hashingDoneAtTop = false
-        var changesAtTop = ledger.changes.value
         while (!request.budget.isExpired) {
-            if (after == null) {
-                // Read before the query: a hash landing just after it must not look like the last word.
-                hashingDoneAtTop = hashing.isCompleted
-                changesAtTop = ledger.changes.value
-                foundSinceTop = false
-            }
-            val page = ledger.dueAfter(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, after)
-            if (page.isEmpty()) {
-                // A whole scan from the top found nothing new.
-                if (!foundSinceTop) {
-                    if (hashingDoneAtTop) return
-                    val since = changesAtTop
-                    coroutineScope {
-                        val waiter = launch { ledger.changes.first { it != since } }
-                        select { waiter.onJoin {}; hashing.onJoin {} }
-                        waiter.cancel()
-                    }
+            // Read before the query: a hash landing just after it must not look like the last word.
+            val hashingDone = hashing.isCompleted
+            val seen = ledger.changes.value
+            val due = ledger.dueExcept(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, checked)
+            if (due.isEmpty()) {
+                if (hashingDone) return
+                coroutineScope {
+                    val waiter = launch { ledger.changes.first { it != seen } }
+                    select { waiter.onJoin {}; hashing.onJoin {} }
+                    waiter.cancel()
                 }
-                after = null
                 continue
             }
-            after = page.last().duePosition()
-            val due = page.filter { it.deviceAssetId !in checked }
-            if (due.isEmpty()) continue
-            foundSinceTop = true
             checked += due.map { it.deviceAssetId }
             val batch = due.filter { oneVideo?.takes(it) != false }
             if (batch.isEmpty()) continue
@@ -594,7 +543,7 @@ class PhotoBackupRun(
                 Logger.w(tag = TAG, throwable = e) { "dedupe check failed" }
                 val reason = e.message ?: "dedupe check failed"
                 if (e.isOutage()) {
-                    deferForOutage(batch, reason)
+                    ledger.deferForOutage(batch, reason)
                     return
                 }
                 batch.forEach { ledger.recordFailure(it, reason) }
@@ -607,8 +556,6 @@ class PhotoBackupRun(
                     in existing.deletedForGood -> ledger.markSkipped(row.deviceAssetId, DELETED_FOR_GOOD)
                     else -> {
                         toPrepare.send(row to uniqueId)
-                        // A video holds a preparer for minutes: photos hashed meanwhile go next.
-                        if (row.mediaType == BackupMediaType.Video.code) after = null
                         continue
                     }
                 }
@@ -617,11 +564,9 @@ class PhotoBackupRun(
         }
     }
 
-    /** True when the photo's clip gave way to this run's own video work, which ends within the run. */
-    private suspend fun prepare(row: DeviceBackupAsset, uniqueId: Uuid): Boolean {
+    private suspend fun prepare(row: DeviceBackupAsset, uniqueId: Uuid) {
         val isVideo = BackupMediaType.ofCode(row.mediaType) == BackupMediaType.Video
         results.onPreparing(uniqueId, isVideo)
-        var gaveWayToThisRun = false
         try {
             guarded(row) {
                 if (isVideo) {
@@ -630,10 +575,7 @@ class PhotoBackupRun(
                     var clipHeld = false
                     handOff(row, uniqueId) { transcode ->
                         // A clip doesn't wait out a video's whole hand-off: the photo comes back once the video is done.
-                        if (videoPrepare.isLocked) {
-                            gaveWayToThisRun = true
-                            throw VideoWorkYieldedException()
-                        }
+                        if (videoPrepare.isLocked) throw VideoWorkYieldedException()
                         crashGuarded(row, uniqueId, transcode).also { clipHeld = it == null }
                     }
                     // Queued without its clip: a later resend tries the clip again.
@@ -643,7 +585,6 @@ class PhotoBackupRun(
         } finally {
             results.onPrepareEnded(uniqueId)
         }
-        return gaveWayToThisRun
     }
 
     // One at a time, so a process death points at the transcode that ran and no other. Null once earlier tries never ended.
@@ -704,24 +645,17 @@ class PhotoBackupRun(
         } catch (e: AssetNotOnDeviceException) {
             ledger.deferUntilOnDevice(row)
         } catch (e: VideoWorkYieldedException) {
-            // Left due: the retry after the pass or the next run sends it.
-            Logger.d(tag = TAG) { "asset ${row.deviceAssetId} gave way to other video work" }
+            ledger.deferForOtherVideoWork(row)
         } catch (e: Exception) {
             // Every other photo would fail the same way: the run stops, and the photo isn't charged.
             if (e.isMissingDriveKey()) throw DriveKeyLost()
             Logger.w(tag = TAG, throwable = e) { "asset ${row.deviceAssetId} failed in state ${row.state}" }
             val reason = e.message ?: e::class.simpleName.orEmpty()
             // The drive key is read from the server before a photo is locked: its failure says nothing about the photo.
-            if (e is NetworkException || (e is ZkKeyStore.DriveKeysNotRead && (e.cause as? Exception)?.isOutage() == true)) deferForOutage(listOf(row), reason)
+            if (e is NetworkException || (e is ZkKeyStore.DriveKeysNotRead && (e.cause as? Exception)?.isOutage() == true)) ledger.deferForOutage(listOf(row), reason)
             // A full phone fails the write, not the photo; the watcher pauses the run.
             else if (!probe.state().isPhoneStorageLow) ledger.recordFailure(row, reason)
         }
-    }
-
-    @OptIn(ExperimentalAtomicApi::class)
-    private suspend fun deferForOutage(rows: List<DeviceBackupAsset>, reason: String) {
-        outageThisPass.store(true)
-        ledger.deferForOutage(rows, reason)
     }
 
     /** Small batches, so a whole library is never encrypted up front. False: nothing is moving, so stop until a later run. */
