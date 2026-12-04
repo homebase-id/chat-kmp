@@ -293,14 +293,14 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
 | Safety net | Periodic WorkManager, 1 h (min 15 min), `ExistingPeriodicWorkPolicy.UPDATE` | network per settings | Calls the same run |
 | Overnight catch-up | Periodic 6–12 h, requires charging + unmetered (+ idle) | charging lifts standby-bucket limits | Where the big first backup actually finishes |
 | Server hint | Existing push path → `onPushArrived` → `PhotoBackupTrigger.onWake()` enqueues a separate expedited backup worker (§3.3) | — | Expedited quota can downgrade to deferrable (already observed, #987) |
-| "Back up now" / first import | **User-initiated data transfer job** (API 34+, `setUserInitiated(true)`, `RUN_USER_INITIATED_JOBS`, notification required); on API <34 a WorkManager worker with `setForeground` (`dataSync`) | network | Must be started while the app is visible; not for automatic work |
+| "Back up now" / first import | **User-initiated data transfer job** (API 34+, `setUserInitiated(true)`, `RUN_USER_INITIATED_JOBS`, notification required); on API <34 an in-app run, and leaving the app hands over to the background workers | network | Must be started while the app is visible; not for automatic work. Below 34 queued work could start later in the background, where Android 12+ refuses a foreground service |
 | App foreground | Start `PhotoBackupRun` in the app scope | — | Full enumeration + deletions |
 
 Budget handling: WorkManager stops a worker after ~10 min; budget the run at **9 min** and
 return `Result.success()` with work remaining (next trigger continues). Use `Result.retry()` only
 for "nothing uploaded because of a transient error", with exponential backoff from 1 min.
 
-Foreground service: only inside the UIDT/`setForeground` path, type `dataSync`. Android 15 caps
+Foreground service: only inside the UIDT path, type `dataSync`. Android 15 caps
 `dataSync` at **6 h per 24 h** — handle `onTimeout()` by stopping within seconds.
 
 Battery: Doze and standby buckets (Restricted after 8 days unused on 13+) will throttle all of
