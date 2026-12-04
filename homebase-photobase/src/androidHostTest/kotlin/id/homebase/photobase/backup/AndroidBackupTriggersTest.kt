@@ -18,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.time.Duration.Companion.minutes
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -82,6 +83,14 @@ class AndroidBackupTriggersTest {
         val waiting = WorkManager.getInstance(context).getWorkInfosForUniqueWork(AndroidBackupTriggers.CONTINUATION_WORK).get()
         assertEquals(1, waiting.size)
         assertEquals(NetworkType.UNMETERED, waiting.single().constraints.requiredNetworkType)
+    }
+
+    @Test
+    fun aContinuationForAHoldWaitsUntilTheHoldEnds() {
+        triggers.continueSoon(settings, after = 1.minutes)
+
+        val waiting = WorkManager.getInstance(context).getWorkInfosForUniqueWork(AndroidBackupTriggers.CONTINUATION_WORK).get().single()
+        assertEquals(60_000L, waiting.initialDelayMillis)
     }
 
     @Test

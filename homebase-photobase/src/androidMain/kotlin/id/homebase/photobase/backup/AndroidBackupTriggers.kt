@@ -81,10 +81,11 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
     override suspend fun alertBackupStuck() = postBackupStuckNotification(context)
 
     // Appended, so a worker continuing itself queues behind its own run; KEEP would see it running and drop this.
-    override fun continueSoon(settings: BackupSettings) {
+    override fun continueSoon(settings: BackupSettings, after: Duration) {
         val waiting = workManager.getWorkInfosForUniqueWork(CONTINUATION_WORK).get().any { it.state == WorkInfo.State.ENQUEUED }
         if (waiting) return
         val request = OneTimeWorkRequestBuilder<PhotoBackupWorker>()
+            .setInitialDelay(after.toJavaDuration())
             .setConstraints(constraints(settings))
             .setInputData(triggerData(BackupTrigger.Continuation))
             .build()
