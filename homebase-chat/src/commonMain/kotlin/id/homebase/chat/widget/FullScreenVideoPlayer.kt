@@ -198,13 +198,15 @@ internal fun VideoViewerLayout(
     val backdrop = viewerBackdrop(showUI)
     val toggle by rememberUpdatedState(onToggleUI)
     val held by rememberUpdatedState(barsHeld)
-    // A tap mid-flight would hide bars that haven't come in yet, and they'd never come.
-    val toggleUI = { if (!held) toggle() }
+    // A tap mid-flight would hide bars that haven't come in yet, and they'd never come; judged at the press.
+    var pressedWhileHeld by remember { mutableStateOf(false) }
+    val toggleUI = { if (!held && !pressedWhileHeld) toggle() }
     val interacted by rememberUpdatedState(onInteraction)
     BoxWithConstraints(
         modifier.fillMaxSize().background(backdrop).testTag("fullScreenVideo").pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                pressedWhileHeld = held
                 interacted()
             }
         },

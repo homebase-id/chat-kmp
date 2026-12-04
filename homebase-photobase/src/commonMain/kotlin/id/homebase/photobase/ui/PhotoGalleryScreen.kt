@@ -244,10 +244,10 @@ fun PhotoGalleryScreen(
     val layout = remember(library, uiState.newestFirst, shown) { library?.let { GalleryLayout(it, uiState.newestFirst, shown) } }
     val gridState = rememberLazyListState()
     val columns = rememberSaveable { mutableIntStateOf(0) }
-    val memory = remember(gridState) { GridMemory(gridState, columns) }
+    val memory = remember(gridState) { GridMemory(gridState, columns).apply { flying = viewModel.uiState.value.openedFileId } }
     val onAction: (PhotoGalleryUiAction) -> Unit = remember(viewModel) {
         { action ->
-            if (action is PhotoGalleryUiAction.CloseViewer) memory.returnTo = memory.flying
+            if (action is PhotoGalleryUiAction.CloseViewer) memory.returnTo = viewModel.uiState.value.openedFileId
             if (action is PhotoGalleryUiAction.Open) memory.flying = action.item.fileId
             viewModel.onAction(action)
         }
@@ -710,8 +710,8 @@ internal fun AnimatedContentTransitionScope<Boolean>.galleryViewerTransition(): 
     return if (targetState) {
         ContentTransform(fadeIn(fade), ExitTransition.KeepUntilTransitionsFinished, targetContentZIndex = 1f, sizeTransform = null)
     } else {
-        // Above the viewer, so it takes touches at once; the page flying back is drawn above it, in the shared overlay.
-        ContentTransform(EnterTransition.None, fadeOut(fade), targetContentZIndex = 2f, sizeTransform = null)
+        // Under the viewer: a photo whose tile isn't on screen yet flies in no overlay, and an opaque grid above would cut it.
+        ContentTransform(EnterTransition.None, fadeOut(fade), targetContentZIndex = -1f, sizeTransform = null)
     }
 }
 

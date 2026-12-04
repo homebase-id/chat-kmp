@@ -311,6 +311,9 @@ class GalleryViewerArrowKeysTest {
         repeat(5) { mainClock.advanceTimeByFrame() }
         onRoot().performTouchInput { click(center) }
         untilBarsShow()
+        // Past a photo's double-tap wait, after which it would report that tap.
+        mainClock.advanceTimeBy(1_000)
+        assertTrue(onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty(), "a tap pressed mid-flight hid the bars")
     }
 
     @Test

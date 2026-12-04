@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
@@ -125,8 +126,13 @@ class VideoViewerTest {
         onNodeWithTag("video").performClick()
         waitForIdle()
         assertEquals(0, toggles)
+        // Pressed while held, released after: still the flight's tap.
+        onNodeWithTag("video").performTouchInput { down(center) }
         held = false
         waitForIdle()
+        onNodeWithTag("video").performTouchInput { up() }
+        waitForIdle()
+        assertEquals(0, toggles)
         onNodeWithTag("video").performClick()
         waitForIdle()
         assertEquals(1, toggles)
