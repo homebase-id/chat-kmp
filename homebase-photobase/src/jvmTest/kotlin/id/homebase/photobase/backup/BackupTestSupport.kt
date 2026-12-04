@@ -57,13 +57,18 @@ internal fun fullListing(vararg assets: DeviceAsset, checkpoint: Map<String, Str
 
 internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChangeSource {
     val checkpointsSeen = mutableListOf<Map<String, String>>()
+    val listingsAsked = mutableListOf<Boolean>()
+    var duringChanges: suspend () -> Unit = {}
     var failure: Exception? = null
     val onlyInCloud = mutableSetOf<String>()
 
     override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean): DeviceChanges {
         checkpointsSeen += checkpoint
+        listingsAsked += wantCurrentIds
         failure?.let { throw it }
-        return next
+        duringChanges()
+        // A delta lists every id only when asked; a full scan (iOS album choices, a new MediaStore version) always does.
+        return if (wantCurrentIds || checkpoint.isEmpty()) next else next.copy(currentIds = null)
     }
 
     override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset {

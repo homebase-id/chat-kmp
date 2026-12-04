@@ -268,7 +268,10 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   (Android docs; Immich does exactly this: `android/.../sync/MessagesImpl30.kt:44-100`.)
 - Android ≤10: always full enumeration (cheap compared with uploading).
 - Deletions aren't in the generation delta: diff the ledger's asset ids against a full id list
-  of selected albums; do this on foreground and in long runs, not in ≈25 s ones.
+  of selected albums; asked for only by a run the user started or the open app, at most once a day or
+  after "Check for missing backups" is pressed, never by an automatic background run. A full scan lists
+  every id anyway and counts as the check: Limited access is always a full scan, and so is every iOS run
+  with an album choice that isn't the whole library (no delta there).
 - Permissions: `READ_MEDIA_IMAGES` + `READ_MEDIA_VIDEO` (13+), `ACCESS_MEDIA_LOCATION` plus
   `MediaStore.setRequireOriginal()` or GPS EXIF is redacted; handle partial access
   (`READ_MEDIA_VISUAL_USER_SELECTED`, 14+) by backing up only what's granted and saying so.
@@ -294,7 +297,7 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
 | Overnight catch-up | Periodic 6–12 h, requires charging + unmetered (+ idle) | charging lifts standby-bucket limits | Where the big first backup actually finishes |
 | Server hint | Existing push path → `onPushArrived` → `PhotoBackupTrigger.onWake()` enqueues a separate expedited backup worker (§3.3) | — | Expedited quota can downgrade to deferrable (already observed, #987) |
 | "Back up now" / first import | **User-initiated data transfer job** (API 34+, `setUserInitiated(true)`, `RUN_USER_INITIATED_JOBS`, notification required); on API <34 a WorkManager worker with `setForeground` (`dataSync`) | network | Must be started while the app is visible; not for automatic work |
-| App foreground | Start `PhotoBackupRun` in the app scope | — | Full enumeration + deletions |
+| App foreground | Start `PhotoBackupRun` in the app scope | — | Delta; the full id list (deletions) at most once a day |
 
 Budget handling: WorkManager stops a worker after ~10 min; budget the run at **9 min** and
 return `Result.success()` with work remaining (next trigger continues). Use `Result.retry()` only
