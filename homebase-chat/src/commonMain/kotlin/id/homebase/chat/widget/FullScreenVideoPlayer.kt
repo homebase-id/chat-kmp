@@ -128,8 +128,11 @@ fun FullScreenVideoPlayer(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // As FullScreenMediaViewer's: while a host flies the whole viewer, the bars wait for it to land.
     barsHeld: Boolean = false,
+    // Whether the chrome shows, so a host drawing in the player's place can match its backdrop.
+    onChromeShown: ((Boolean) -> Unit)? = null,
 ) {
     var showUI by remember(data) { mutableStateOf(true) }
+    if (onChromeShown != null) LaunchedEffect(showUI) { onChromeShown(showUI) }
     val playback = remember(data) { VideoPlayback() }
     var downloadProgress by remember(data) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null

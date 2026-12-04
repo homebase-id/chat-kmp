@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.focus.focusProperties
@@ -111,6 +112,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -244,11 +246,10 @@ fun PhotoGalleryScreen(
     val layout = remember(library, uiState.newestFirst, shown) { library?.let { GalleryLayout(it, uiState.newestFirst, shown) } }
     val gridState = rememberLazyListState()
     val columns = rememberSaveable { mutableIntStateOf(0) }
-    val memory = remember(gridState) { GridMemory(gridState, columns).apply { flying = viewModel.uiState.value.openedFileId } }
+    val memory = remember(gridState) { GridMemory(gridState, columns) }
     val onAction: (PhotoGalleryUiAction) -> Unit = remember(viewModel) {
         { action ->
             if (action is PhotoGalleryUiAction.CloseViewer) memory.returnTo = viewModel.uiState.value.openedFileId
-            if (action is PhotoGalleryUiAction.Open) memory.flying = action.item.fileId
             viewModel.onAction(action)
         }
     }
@@ -472,8 +473,6 @@ internal class GridMemory(val state: LazyListState, val columns: MutableIntState
     var returnTo: Uuid? = null
     // The viewer's day and slot when that day wasn't read yet: the open photo is still the one before it.
     var returnToSlot: Pair<Int, Int>? = null
-    // Kept through the close, while its tile flies back.
-    var flying by mutableStateOf<Uuid?>(null)
 }
 
 /** Every photo of the library in the grid's order, one per page; a page whose day isn't read yet reads it. */
@@ -556,6 +555,9 @@ internal fun GalleryViewer(
     val barInsets = TopAppBarDefaults.windowInsets
     val barsHeight: Density.() -> Float = { barInsets.getTop(this) + if (showUI.value) TopAppBarDefaults.TopAppBarExpandedHeight.toPx() else 0f }
     var zoomed by remember { mutableStateOf(false) }
+    val flying = !animatedVisibilityScope.transition.landed
+    // A playing video hides its chrome and goes black: what stands in its place during a close must too.
+    var videoChromeShown by remember { mutableStateOf(true) }
     val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
     // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
@@ -599,12 +601,7 @@ internal fun GalleryViewer(
                 state = pagerState,
                 flingBehavior = pageFling,
                 key = { page -> layout.photoAt(page, loaded)?.fileId?.toString() ?: "slot-$page" },
-                // Around the pager, not inside a page: from inside a page the open animation restarts mid-flight and jumps.
-                modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
-                    shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
-                    sharedTransitionScope,
-                    animatedVisibilityScope,
-                ).onKeyEvent { event ->
+                modifier = Modifier.fillMaxSize().onKeyEvent { event ->
                     // On the photo alone: a text field types a letter on its typed event, so its key-down would bubble.
                     if (!event.isPlainKeyDown() || event.key != Key.I || !animatedVisibilityScope.transition.landed) return@onKeyEvent false
                     val item = shown ?: lastShown.takeIf { infoPanel != null } ?: return@onKeyEvent false
@@ -633,8 +630,9 @@ internal fun GalleryViewer(
                 val settled = page == pagerState.settledPage && item.fileId == openedFileId
                 when (val viewer = remember(item) { item.toViewer() }) {
                     is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
-                        // On the page, not the pager: the pager carries the shared bounds the open animation flies from.
-                        mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) },
+                        // Hidden while the flight's stand-in is over it, so the photo shows once.
+                        mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) }
+                            .graphicsLayer { alpha = if (flying) 0f else 1f },
                         data = viewer,
                         onDelete = onMoveToBin,
                         extraActions = { FavoriteAction(item, photoActions, onAction) },
@@ -644,21 +642,24 @@ internal fun GalleryViewer(
                         animatedVisibilityScope = null,
                         showUIState = showUI,
                         // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
-                        isFocused = settled && animatedVisibilityScope.transition.landed,
+                        isFocused = settled && !flying,
                         motionReplay = if (settled) motionReplay else 0,
                         onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
-                        barsHeld = !animatedVisibilityScope.transition.landed,
+                        barsHeld = flying,
                     )
                     // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
                     // The open video caches itself as it plays; preloading it too would download it twice.
-                    is FullScreenOverlay.VideoPlayerData -> if (settled) {
+                    is FullScreenOverlay.VideoPlayerData -> if (flying) {
+                        Box(Modifier.fillMaxSize().background(if (videoChromeShown) MaterialTheme.colorScheme.surface else Color.Black))
+                    } else if (settled) {
                         // Not moved above the sheet: like the open flight, a native video view can't follow it.
                         FullScreenVideoPlayer(
                             data = viewer,
                             onDismiss = close,
                             extraActions = { FavoriteAction(item, photoActions, onAction) },
                             menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay = null),
-                            barsHeld = !animatedVisibilityScope.transition.landed,
+                            barsHeld = flying,
+                            onChromeShown = { videoChromeShown = it },
                         )
                     } else {
                         VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
@@ -667,12 +668,40 @@ internal fun GalleryViewer(
                     else -> Unit
                 }
             }
-            PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && animatedVisibilityScope.transition.landed }
+            // The flight, at the pager's level (from inside a page it restarts mid-way): the photo's own rect, drawn as its tile
+            // is, cropped. A box of the photo's shape shows the whole photo, so the square tile uncrops into it. Composed
+            // while the viewer shows, so a close has its bounds to fly from.
+            shown?.let { item -> FlightStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
+            PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && !flying }
         }
         infoPanel?.let { panel ->
             AnimatedVisibility(panelOpen) {
                 (shown ?: lastShown)?.let { Box(Modifier.width(INFO_PANEL_WIDTH).onFocusChanged { panelHasFocus.value = it.hasFocus }) { panel(it) } }
             }
+        }
+    }
+}
+
+@Composable
+private fun FlightStandIn(
+    item: PhotoGalleryItem,
+    shows: Boolean,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
+) {
+    val aspect = item.payload.uprightAspect()
+    Box(
+        Modifier.fillMaxSize().wrapContentSize(Alignment.Center).then(if (aspect != null) Modifier.aspectRatio(aspect) else Modifier.fillMaxSize())
+            .fullScreenImageSharedBounds(mediaSharedKey(item.fileId, item.shown.key), sharedTransitionScope, animatedVisibilityScope),
+    ) {
+        // The tile's own image data: its thumbnail is in memory, so the stand-in matches it from the first frame.
+        remember(item.fileId, item.shown.key) { item.tileImageData()?.forGridTile() }?.let {
+            HomebaseImage(
+                it,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (shows) 1f else 0f },
+            )
         }
     }
 }
@@ -1086,8 +1115,6 @@ private fun PhotoLines(
                             null -> PlaceholderCell(tile)
                             else -> PhotoCell(
                                 photo, settled, selecting, selected, sharedTransitionScope, animatedVisibilityScope, tile,
-                                // The id first: only the one tile that flies reads the transition.
-                                flies = photo.fileId == memory.flying && !animatedVisibilityScope.transition.landed,
                                 onShown = { onAction(PhotoGalleryUiAction.ThumbnailShown) },
                                 onLongClick = {
                                     haptics.perform(HapticEvent.LongPress)
@@ -1161,7 +1188,6 @@ private fun PhotoCell(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier,
-    flies: Boolean,
     onShown: () -> Unit,
     onLongClick: () -> Unit,
     onClick: () -> Unit,
@@ -1195,8 +1221,7 @@ private fun PhotoCell(
                 imageData = imageData,
                 // The tile says what it is, also before its thumbnail loads.
                 contentDescription = null,
-                // Fitted like the viewer's page, so the two flying copies line up.
-                contentScale = if (flies) ContentScale.Fit else ContentScale.Crop,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().then(
                     if (scale == 1f) {
                         Modifier
