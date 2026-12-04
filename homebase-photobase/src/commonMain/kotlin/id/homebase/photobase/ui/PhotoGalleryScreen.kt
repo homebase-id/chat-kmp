@@ -665,7 +665,6 @@ internal fun GalleryViewer(
                                 extraActions = { FavoriteAction(item, photoActions, onAction) },
                                 menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay = null),
                                 showUIState = chrome,
-                                // The flight's own still, fitted where it landed, until the video's frames take over.
                                 poster = {
                                     item.rememberTileImageData()?.let {
                                         HomebaseImage(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())

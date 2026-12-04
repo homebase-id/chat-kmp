@@ -129,8 +129,8 @@ fun FullScreenVideoPlayer(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // A host drawing in the player's place while it flies reads it, to match the backdrop.
     showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(true) },
-    // Drawn over the video until its frames move: a remote video otherwise shows only a spinner while it downloads.
-    poster: (@Composable () -> Unit)? = null,
+    // A remote video otherwise shows only a spinner while it downloads.
+    poster: @Composable () -> Unit = {},
 ) {
     var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
@@ -140,8 +140,6 @@ fun FullScreenVideoPlayer(
     var interactions by remember(data) { mutableIntStateOf(0) }
     key(data) { AutoHideChrome(style, framesMoving, showUI, interactions) { showUI = false } }
     var framesShown by remember(data) { mutableStateOf(false) }
-    // A local file's surface reports no first frame: its frames moving stand in.
-    LaunchedEffect(framesMoving) { if (framesMoving && isLocalPlayback) framesShown = true }
 
     VideoViewerLayout(
         caption = data.caption,
@@ -180,7 +178,7 @@ fun FullScreenVideoPlayer(
                         animatedVisibilityScope,
                     ),
                 )
-                if (!framesShown) poster?.invoke()
+                if (!framesShown) poster()
             }
         },
     )
@@ -354,8 +352,8 @@ private fun VideoContent(
     data: FullScreenOverlay.VideoPlayerData,
     playback: VideoPlayback?,
     onDownloadProgress: (Float) -> Unit,
+    onFirstFrame: () -> Unit,
     modifier: Modifier,
-    onFirstFrame: () -> Unit = {},
 ) {
     val localStore = koinInject<LocalAttachmentContextStore>()
     val localCtx = data.uploadMessageId?.let { localStore.get(it, data.payloadKey) as? LocalAttachmentContext.Video }
@@ -373,15 +371,16 @@ private fun VideoContent(
             clipEndMs = localCtx.trimEndMs ?: clipDuration,
             playback = playback,
             modifier = modifier,
+            onFirstFrame = onFirstFrame,
         )
-        trimmed -> PosterTrimmedClip(data, localCtx, localPath, modifier)
-        else -> LocalVideoPlayerSurface(filePath = localPath, modifier = modifier, playback = playback)
+        trimmed -> PosterTrimmedClip(data, localCtx, localPath, modifier, onFirstFrame)
+        else -> LocalVideoPlayerSurface(filePath = localPath, modifier = modifier, onFirstFrameRendered = onFirstFrame, playback = playback)
     }
 }
 
 /** A sender-trimmed local clip, reported through [playback] relative to its own start. */
 @Composable
-private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, playback: VideoPlayback, modifier: Modifier) {
+private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, playback: VideoPlayback, modifier: Modifier, onFirstFrame: () -> Unit) {
     var isPlaying by remember(filePath) { mutableStateOf(true) }
     // iOS's player starts at the file's 0:00, before the sender's cut.
     var seekRequestMs by remember(filePath) { mutableStateOf<Long?>(clipStartMs) }
@@ -409,6 +408,7 @@ private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, pl
         seekRequestMs = seekRequestMs,
         onPositionMs = { playback.publish(it - clipStartMs, clipEndMs - clipStartMs, isPlaying, isBuffering = false) },
         modifier = modifier,
+        onFirstFrameRendered = onFirstFrame,
     )
 }
 
@@ -419,6 +419,7 @@ private fun PosterTrimmedClip(
     localCtx: LocalAttachmentContext.Video,
     localPath: String,
     modifier: Modifier,
+    onFirstFrame: () -> Unit,
 ) {
     var isPlaying by remember(data) { mutableStateOf(true) }
     val payloadIv = remember(data.payload.iv) { data.payload.iv?.bytes }
@@ -438,6 +439,7 @@ private fun PosterTrimmedClip(
             seekRequestMs = null,
             onPositionMs = {},
             modifier = Modifier.fillMaxSize(),
+            onFirstFrameRendered = onFirstFrame,
             hideWhenPaused = true,
         )
         if (!isPlaying) {
