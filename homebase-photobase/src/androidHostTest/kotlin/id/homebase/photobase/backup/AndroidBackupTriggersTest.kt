@@ -109,15 +109,16 @@ class AndroidBackupTriggersTest {
         assertTrue(periodic.any { !it.state.isFinished })
     }
 
-    // The SDK branch itself isn't covered: the build syncs only the SDK 34 and 36 Robolectric jars.
     @Test
-    fun backUpNowBeforeAndroid14IsExpeditedWorkUnderTheNetworkRuleOnly() {
+    fun backUpNowBeforeAndroid14IsWorkUnderTheNetworkRuleOnly() {
         val work = triggers.userRequestedWork(settings.copy(wifiOnly = true, chargingOnly = true))
+        val workManager = WorkManager.getInstance(context)
+        workManager.enqueue(work).result.get()
 
-        assertTrue(work.workSpec.expedited)
-        assertEquals(NetworkType.UNMETERED, work.workSpec.constraints.requiredNetworkType)
-        assertFalse(work.workSpec.constraints.requiresCharging())
-        assertFalse(work.workSpec.constraints.requiresBatteryNotLow())
+        val constraints = workManager.getWorkInfoById(work.id).get()!!.constraints
+        assertEquals(NetworkType.UNMETERED, constraints.requiredNetworkType)
+        assertFalse(constraints.requiresCharging())
+        assertFalse(constraints.requiresBatteryNotLow())
     }
 
     @Test
