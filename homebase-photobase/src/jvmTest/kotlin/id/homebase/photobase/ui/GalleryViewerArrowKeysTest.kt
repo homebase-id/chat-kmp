@@ -2,9 +2,6 @@ package id.homebase.photobase.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import id.homebase.core.HomebaseConstants
 import androidx.compose.material3.Text
@@ -170,7 +167,7 @@ class GalleryViewerArrowKeysTest {
                 ) {
                     SharedTransitionLayout(Modifier.onKeyEvent { escape.onKeyEvent(it) }) {
                         // As the screen does: the grid and the viewer are one AnimatedContent.
-                        AnimatedContent(open.value, transitionSpec = { fadeIn(flightFade) togetherWith fadeOut(flightFade) }) { shown ->
+                        AnimatedContent(open.value, transitionSpec = { galleryViewerTransition(flightFade) }) { shown ->
                             if (shown) {
                                 Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
                                     GalleryViewer(

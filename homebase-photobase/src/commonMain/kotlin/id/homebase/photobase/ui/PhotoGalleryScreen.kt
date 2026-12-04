@@ -33,6 +33,11 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -375,7 +380,7 @@ fun PhotoGalleryScreen(
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = uiState.openedFileId != null,
-                transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) },
+                transitionSpec = { galleryViewerTransition(fadeSpec) },
             ) { viewing ->
                 if (viewing && layout != null) {
                     val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
@@ -698,6 +703,14 @@ private suspend fun repin(pagerState: PagerState, page: Int, why: String) {
     }
     pagerState.scrollToPage(page)
 }
+
+/** Only the viewer fades, over a grid that stays opaque: crossfading both shows the window through them, a white flash in light mode. */
+internal fun AnimatedContentTransitionScope<Boolean>.galleryViewerTransition(fade: FiniteAnimationSpec<Float>): ContentTransform =
+    if (targetState) {
+        (fadeIn(fade) togetherWith ExitTransition.KeepUntilTransitionsFinished).apply { targetContentZIndex = 1f }
+    } else {
+        (EnterTransition.None togetherWith fadeOut(fade)).apply { targetContentZIndex = -1f }
+    }
 
 // Not isRunning: on the open's first frame it isn't running yet.
 private val Transition<EnterExitState>.landed: Boolean
