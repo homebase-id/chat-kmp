@@ -260,7 +260,7 @@ class BackupLedger(
         changed()
     }
 
-    /** Counts no attempt: the video was fine, and something a person sent went first. See [videoHoldLeft]. */
+    /** Counts no attempt: the video was fine, and something a person sent went first. */
     suspend fun deferForOtherVideoWork(row: DeviceBackupAsset) {
         val retryAt = nowMs() + VIDEO_YIELD_RETRY.inWholeMilliseconds
         Logger.i(tag = TAG) { "held ${row.deviceAssetId}: gave way to other video work, until $retryAt" }
@@ -272,9 +272,7 @@ class BackupLedger(
     /** Counts no attempt: an unreachable server says nothing about the photos. */
     suspend fun deferForOutage(rows: List<DeviceBackupAsset>, reason: String) {
         val retryAt = nowMs() + OUTAGE_RETRY.inWholeMilliseconds
-        // One row was already logged by its caller.
-        if (rows.size > 1) Logger.i(tag = TAG) { "held ${rows.size}: $reason, until $retryAt" }
-        Logger.d(tag = TAG) { "held for the outage until $retryAt: ${rows.joinToString { it.deviceAssetId }}" }
+        Logger.d(tag = TAG) { "held ${rows.size} for the outage until $retryAt: ${rows.joinToString { it.deviceAssetId }}" }
         for (row in rows) store.setState(row.deviceAssetId, row.state, reason, row.attempts, retryAt)
         changed()
     }
