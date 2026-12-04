@@ -49,6 +49,7 @@ import kotlin.uuid.Uuid
 class ChatMessageStream(
     private val credentialsManager: CredentialsManager,
     private val contactService: ContactService,
+    // Your name, or null when it is only your Homebase ID: OwnerSession.ownName.
     private val ownerDisplayName: () -> String?,
     private val dbm: DatabaseManager,
     private val eventBus: EventBus,
@@ -1054,9 +1055,7 @@ class ChatMessageStream(
         // contact/domain path until the session's site data has loaded, or when
         // it carries no displayName).
         if (author == credentialsManager.requireActiveDomain()) {
-            ownerDisplayName()
-                ?.takeIf { it != author.toString() && it.isNotBlank() }
-                ?.let { return it }
+            ownerDisplayName()?.let { return it }
         }
 
         return contactService.resolveByOdinId(author).name

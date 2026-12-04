@@ -43,6 +43,7 @@ import id.homebase.api.client.upgrade.IdentityUpgradeProvider
 import id.homebase.core.config.dataUpgradeReturnUrl
 
 import id.homebase.api.client.auth.OwnerSessionRepository
+import id.homebase.api.client.auth.ownName
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
@@ -1048,7 +1049,7 @@ val appModule = module {
         ChatMessageStream(
             credentialsManager = get(),
             contactService = get(),
-            ownerDisplayName = { ownerSession.user.value?.displayName },
+            ownerDisplayName = { ownerSession.user.value?.ownName },
             dbm = get(),
             eventBus = get(),
             scope = get(),
@@ -1479,7 +1480,7 @@ val appModule = module {
             channelService = get(),
             contactService = get(),
             credentialsManager = get(),
-            contactInfo = get(),
+            ownerSession = get(),
             senderService = get(),
             reportingUrlProvider = get(),
             feedPermissionViewModel = get(FeedPermissionQualifier),
@@ -1498,7 +1499,7 @@ val appModule = module {
             credentialsManager = get(),
             contactService = get(),
             stickerStream = get(),
-            contactInfo = get(),
+            ownerSession = get(),
             reportingUrlProvider = get(),
             permissionService = get(),
             driveSyncManager = get(),

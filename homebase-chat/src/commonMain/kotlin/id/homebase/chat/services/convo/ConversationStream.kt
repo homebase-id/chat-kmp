@@ -3,6 +3,7 @@ package id.homebase.chat.services.convo
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
+import id.homebase.api.client.auth.ownName
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
@@ -437,9 +438,7 @@ class ConversationStream(
         // contact/domain path until the session's site data has loaded, or when
         // it carries no displayName).
         if (author == credentialsManager.requireActiveDomain()) {
-            ownerSessionRepository.user.value?.displayName
-                ?.takeIf { it != author.toString() && it.isNotBlank() }
-                ?.let { return it }
+            ownerSessionRepository.user.value?.ownName?.let { return it }
         }
 
         return contactService.resolveByOdinId(author).name
@@ -1593,7 +1592,7 @@ class ConversationStream(
                 shareable,
                 domain,
                 momentsActivated,
-                ownerDisplayName = ownerSessionRepository.user.value?.displayName,
+                ownerDisplayName = ownerSessionRepository.user.value?.ownName,
             )
 
             // Pre-cache group avatar images for the iOS share extension
