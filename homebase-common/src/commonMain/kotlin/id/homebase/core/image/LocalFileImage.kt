@@ -54,7 +54,7 @@ fun Modifier.mediaGestures(
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     onDoubleTap: (() -> Unit)? = null,
-    flightResize: SharedTransitionScope.ResizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+    underlayInFlight: Boolean = false,
 ): Modifier {
     val tappable = if (onClick != null || onLongPress != null || onDoubleTap != null) {
         pointerInput(onClick, onLongPress, onDoubleTap) {
@@ -67,5 +67,5 @@ fun Modifier.mediaGestures(
     } else {
         this
     }
-    return tappable.fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope, flightResize)
+    return tappable.fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope, underlayInFlight)
 }

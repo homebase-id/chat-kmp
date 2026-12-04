@@ -248,6 +248,7 @@ fun PhotoGalleryScreen(
     val onAction: (PhotoGalleryUiAction) -> Unit = remember(viewModel) {
         { action ->
             if (action is PhotoGalleryUiAction.CloseViewer) memory.returnTo = viewModel.uiState.value.openedFileId
+            if (action is PhotoGalleryUiAction.Open) memory.flying = action.item.fileId
             viewModel.onAction(action)
         }
     }
@@ -471,6 +472,8 @@ internal class GridMemory(val state: LazyListState, val columns: MutableIntState
     var returnTo: Uuid? = null
     // The viewer's day and slot when that day wasn't read yet: the open photo is still the one before it.
     var returnToSlot: Pair<Int, Int>? = null
+    // The photo the viewer opened or shows, kept through its close: its tile is the one that flies.
+    var flying by mutableStateOf<Uuid?>(null)
 }
 
 /** Every photo of the library in the grid's order, one per page; a page whose day isn't read yet reads it. */
@@ -1083,6 +1086,8 @@ private fun PhotoLines(
                             null -> PlaceholderCell(tile)
                             else -> PhotoCell(
                                 photo, settled, selecting, selected, sharedTransitionScope, animatedVisibilityScope, tile,
+                                // The id first: only the one tile that flies reads the transition.
+                                flies = photo.fileId == memory.flying && !animatedVisibilityScope.transition.landed,
                                 onShown = { onAction(PhotoGalleryUiAction.ThumbnailShown) },
                                 onLongClick = {
                                     haptics.perform(HapticEvent.LongPress)
@@ -1156,6 +1161,7 @@ private fun PhotoCell(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier,
+    flies: Boolean,
     onShown: () -> Unit,
     onLongClick: () -> Unit,
     onClick: () -> Unit,
@@ -1189,7 +1195,8 @@ private fun PhotoCell(
                 imageData = imageData,
                 // The tile says what it is, also before its thumbnail loads.
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                // The viewer flies as its whole page, its photo fitted: fitted too, the tile's copy lies on it, not a cropped slice beside it.
+                contentScale = if (flies) ContentScale.Fit else ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().then(
                     if (scale == 1f) {
                         Modifier
@@ -1204,8 +1211,7 @@ private fun PhotoCell(
                 deferLoad = !started,
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
-                // The viewer flies as its whole page: cropped to that tall box, the tile would show a huge slice of the photo.
-                flightResize = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Fit),
+                underlayInFlight = true,
             )
         }
         if (isVideo) {
