@@ -577,7 +577,7 @@ fun AppNavHost(
     // The full-screen image editor (newly-picked images) is a state-driven overlay, not a nav
     // destination, so it folds into the same gate the gallery uses.
     val isVaultOverlayOpen = vaultUiState?.fullScreenOverlay != null || vaultUiState?.pendingEditor != null
-    // Not saved: a restored Photos tab starts with its viewer closed.
+    // Not saved: after process death the viewer starts closed.
     var isPhotosViewerShown by remember { mutableStateOf(false) }
     val chromeOwnedByScreen =
         chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen, isPhotosViewerShown)
@@ -2773,8 +2773,8 @@ internal fun navContentInsets(base: WindowInsets, paintsUnderNavigationBar: Bool
     else -> base.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
 }
 
-// A screen whose own full-screen state (open conversation, media viewer) needs the whole window,
-// read from the entry itself so it cannot outlive the screen that raised it.
+// A screen whose own full-screen state (open conversation, media viewer) needs the whole window. Vault's and
+// Photos' come from host state; Photos' is reset when its viewer leaves composition.
 @Composable
 private fun entryOwnsWindow(
     entry: NavBackStackEntry,

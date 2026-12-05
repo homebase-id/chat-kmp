@@ -1,5 +1,8 @@
 package id.homebase.photobase.ui
 
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.Dispatchers
 import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -84,6 +87,7 @@ import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.photobase.gallery.GalleryLayout
 import id.homebase.photobase.gallery.LibraryDays
+import id.homebase.photobase.gallery.PhotoMover
 import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.photobase.gallery.galleryItem
 import io.ktor.client.HttpClient
@@ -136,6 +140,49 @@ class GalleryViewerArrowKeysTest {
         koin.close()
         scope.cancel()
         cacheDir.toFile().deleteRecursively()
+    }
+
+    @Test
+    fun theScreenReportsItsViewerWhileItDrawsItAndNotAfterItLeaves() = runComposeUiTest {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        val viewModel = PhotoGalleryViewModel(
+            source = { _, _ -> mapOf(day to photos) },
+            mover = PhotoMover(NoServer, filesOf = { emptyList() }, binned = { emptyList() }, sync = {}),
+            libraryDays = kotlinx.coroutines.flow.flowOf(LibraryDays(intArrayOf(day), intArrayOf(photos.size))),
+        )
+        val viewModels = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore()
+        }
+        val backs = object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher = NavigationEventDispatcher()
+        }
+        val reports = mutableListOf<Boolean>()
+        val onScreen = mutableStateOf(true)
+        setContent {
+            KoinIsolatedContext(koin) {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides viewModels, LocalNavigationEventDispatcherOwner provides backs) {
+                    if (onScreen.value) {
+                        PhotoGalleryScreen(viewModel, onOpenSettings = null, backupIndicator = {}, haptics = object : id.homebase.core.haptics.Haptics { override fun perform(event: id.homebase.core.haptics.HapticEvent) {} }, onViewerShown = { reports += it })
+                    }
+                }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { viewModel.uiState.value.loaded.isNotEmpty() }
+        waitForIdle()
+        assertEquals(emptyList(), reports, "the grid alone reports nothing")
+
+        viewModel.onAction(PhotoGalleryUiAction.Open(photos[0]))
+        waitUntil(timeoutMillis = 5_000) { reports.lastOrNull() == true }
+        viewModel.onAction(PhotoGalleryUiAction.CloseViewer)
+        waitUntil(timeoutMillis = 5_000) { reports.lastOrNull() == false }
+        assertEquals(listOf(true, false), reports)
+
+        viewModel.onAction(PhotoGalleryUiAction.Open(photos[0]))
+        waitUntil(timeoutMillis = 5_000) { reports.lastOrNull() == true }
+        onScreen.value = false
+        waitForIdle()
+        assertEquals(false, reports.last(), "leaving with the viewer open gives the bar back")
+        Dispatchers.resetMain()
     }
 
     private fun ComposeUiTest.showViewer(

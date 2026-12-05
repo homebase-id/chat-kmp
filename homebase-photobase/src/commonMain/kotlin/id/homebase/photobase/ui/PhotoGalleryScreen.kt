@@ -241,12 +241,7 @@ fun PhotoGalleryScreen(
         }
     }
     val layout = remember(library, uiState.newestFirst, shown) { library?.let { GalleryLayout(it, uiState.newestFirst, shown) } }
-    // What draws the viewer, below. Reset on leaving, or the screen that replaces this one would have no bar.
-    val viewerShown = uiState.openedFileId != null && layout != null
-    DisposableEffect(viewerShown) {
-        onViewerShown(viewerShown)
-        onDispose { onViewerShown(false) }
-    }
+    val reportViewer by rememberUpdatedState(onViewerShown)
     val gridState = rememberLazyListState()
     val columns = rememberSaveable { mutableIntStateOf(0) }
     val memory = remember(gridState) { GridMemory(gridState, columns) }
@@ -384,6 +379,11 @@ fun PhotoGalleryScreen(
                 transitionSpec = { viewerOverScreen(opening = targetState) },
             ) { viewing ->
                 if (viewing && layout != null) {
+                    // For as long as it's drawn, its close flight included; the screen leaving takes it too.
+                    DisposableEffect(Unit) {
+                        reportViewer(true)
+                        onDispose { reportViewer(false) }
+                    }
                     val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
                     GalleryViewer(
                         uiState.openedFileId, layout, loaded.value, onAction, moveToBin,
