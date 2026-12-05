@@ -70,6 +70,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import id.homebase.api.client.KeyHeader
 import id.homebase.api.image.toImageBitmap
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.UploadStatus
@@ -172,7 +173,8 @@ fun FullScreenVideoPlayer(
             )
         },
         video = { videoModifier ->
-            Box(videoModifier) {
+            // The still flies with the player from the tile, so both sit inside the shared bounds.
+            Box(videoModifier.fullScreenImageSharedBounds(mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope)) {
                 VideoContent(
                     data = data,
                     playback = playback.takeIf { style != null },
@@ -182,11 +184,7 @@ fun FullScreenVideoPlayer(
                         posterDone = true
                         failed = true
                     },
-                    modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
-                        mediaSharedKey(data.fileId, data.payloadKey),
-                        sharedTransitionScope,
-                        animatedVisibilityScope,
-                    ),
+                    modifier = Modifier.fillMaxSize(),
                 )
                 if (!posterDone) poster()
             }
@@ -383,20 +381,26 @@ private fun DownloadProgress(progress: Float, modifier: Modifier) {
 @Composable
 private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
     remember(data) { data.stillImageData() }?.let { imageData ->
-        HomebaseImage(imageData = imageData, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        HomebaseImage(
+            imageData = imageData,
+            contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+            // Under the download ring: a still that can't load leaves the backdrop, not a warning.
+            error = {},
+        )
     }
 }
 
 // Decrypted with the payload's own IV; an encrypted payload without one has nothing to show yet.
-private fun FullScreenOverlay.VideoPlayerData.stillImageData(): HomebaseImageData? {
-    if (payload.iv == null && isEncrypted) return null
+internal fun FullScreenOverlay.VideoPlayerData.stillImageData(): HomebaseImageData? {
+    if (isEncrypted && payload.iv == null) return null
     return HomebaseImageData.from(
         driveId = driveId,
         fileId = fileId,
         descriptor = payload,
-        availableThumbSizes = emptyList(),
-        isEncrypted = payload.iv != null,
-        keyHeader = payload.keyHeaderIn(keyHeader),
+        isEncrypted = isEncrypted,
+        keyHeader = if (isEncrypted) payload.keyHeaderIn(keyHeader) else KeyHeader.empty(),
         peer = peer,
     )
 }
