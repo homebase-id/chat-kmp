@@ -119,9 +119,7 @@ actual fun VideoPlayerSurface(
     val scope = rememberCoroutineScope()
     var state by remember(data) { mutableStateOf<VpsState>(VpsState.Loading) }
     var firstFramePainted by remember(data) { mutableStateOf(false) }
-    // The first frame renders before PlayerView fits its content frame to the video's size, so it draws stretched to the
-    // whole view, past the edges of a letterboxed still. The view stays transparent, and the frame unreported, until
-    // both have happened; a TextureView at alpha 0 still renders, so the first frame still arrives.
+    // The first frame draws stretched to the whole view until PlayerView fits it: transparent and unreported until both.
     val reportFirstFrame by rememberUpdatedState(onFirstFrame)
     val firstFrame = remember(data) {
         FittedFirstFrame {
@@ -526,7 +524,6 @@ actual fun VideoPlayerSurface(
                                 // [id.homebase.core.ui.screens.moments.widget.MomentInlineVideoTile]
                                 // (controlled by the onFirstFrame callback).
                                 setAspectRatioListener { _, _, _ -> firstFrame.fitted() }
-                                alpha = if (firstFramePainted) 1f else 0f
                                 playerView = this
                             }
                     },
