@@ -2,6 +2,7 @@ package id.homebase.chat.widget.video
 
 import android.net.Uri
 import android.view.LayoutInflater
+import androidx.compose.runtime.rememberUpdatedState
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.video.videoAccess
@@ -118,6 +119,16 @@ actual fun VideoPlayerSurface(
     val scope = rememberCoroutineScope()
     var state by remember(data) { mutableStateOf<VpsState>(VpsState.Loading) }
     var firstFramePainted by remember(data) { mutableStateOf(false) }
+    // The first frame renders before PlayerView fits its content frame to the video's size, so it draws stretched to the
+    // whole view, past the edges of a letterboxed still. The view stays transparent, and the frame unreported, until
+    // both have happened; a TextureView at alpha 0 still renders, so the first frame still arrives.
+    val reportFirstFrame by rememberUpdatedState(onFirstFrame)
+    val firstFrame = remember(data) {
+        FittedFirstFrame {
+            firstFramePainted = true
+            reportFirstFrame()
+        }
+    }
     var tempDir by remember(data) { mutableStateOf<File?>(null) }
     // Streamed-to-file MP4 temp (hbvid_res_*, #845) — the surface owns deleting
     // it on dispose; the startup sweep is the backstop.
@@ -376,8 +387,7 @@ actual fun VideoPlayerSurface(
                                 override fun onRenderedFirstFrame() {
                                     Logger.d(tag = "VideoIO") { "HLS first-frame: ${clickMark.elapsedNow()}" }
                                     completeProgress("first-frame")
-                                    firstFramePainted = true
-                                    onFirstFrame()
+                                    firstFrame.rendered()
                                     player.removeListener(this)
                                     firstFrameListener = null
                                 }
@@ -425,8 +435,7 @@ actual fun VideoPlayerSurface(
                                 override fun onRenderedFirstFrame() {
                                     Logger.d(tag = "VideoIO") { "mp4 first-frame: ${clickMark.elapsedNow()}" }
                                     completeProgress("first-frame")
-                                    firstFramePainted = true
-                                    onFirstFrame()
+                                    firstFrame.rendered()
                                     player.removeListener(this)
                                     firstFrameListener = null
                                 }
@@ -516,10 +525,13 @@ actual fun VideoPlayerSurface(
                                 // overlay drawn *over* this surface in
                                 // [id.homebase.core.ui.screens.moments.widget.MomentInlineVideoTile]
                                 // (controlled by the onFirstFrame callback).
+                                setAspectRatioListener { _, _, _ -> firstFrame.fitted() }
+                                alpha = if (firstFramePainted) 1f else 0f
                                 playerView = this
                             }
                     },
                     update = { view ->
+                        view.alpha = if (firstFramePainted) 1f else 0f
                         view.useController = nativeControls
                         view.isClickable = nativeControls
                         view.isFocusable = nativeControls
@@ -627,3 +639,26 @@ private class HomebaseVideoDataSource(
 actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Android
 
 actual val playsMotionClips: Boolean = true
+
+/** Main thread only. */
+private class FittedFirstFrame(private val report: () -> Unit) {
+    private var rendered = false
+    private var fitted = false
+    private var reported = false
+
+    fun rendered() {
+        rendered = true
+        reportOnce()
+    }
+
+    fun fitted() {
+        fitted = true
+        reportOnce()
+    }
+
+    private fun reportOnce() {
+        if (!rendered || !fitted || reported) return
+        reported = true
+        report()
+    }
+}
