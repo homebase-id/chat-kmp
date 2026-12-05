@@ -6,6 +6,7 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
@@ -85,7 +86,6 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlin.time.Instant
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image as SkiaImage
@@ -359,10 +359,12 @@ class MomentsWideScreenshotTest {
 
     private val photo = moments.first { it.payloads.singleOrNull()?.contentType == "image/jpeg" }
 
-    private fun ComposeUiTest.showViewer(actions: MutableList<MomentDetailUiAction>, snackbar: SnackbarHostState) = setContent {
+    private fun ComposeUiTest.showViewer(actions: MutableList<MomentDetailUiAction>, notice: String? = null) = setContent {
         HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+            val snackbar = remember { SnackbarHostState() }
+            if (notice != null) LaunchedEffect(Unit) { snackbar.showSnackbar(notice) }
             SharedTransitionLayout {
-                AnimatedContent(targetState = Unit) { _ ->
+                AnimatedContent(targetState = Unit) {
                     MomentViewer(
                         overlay = FullScreenOverlay.ViewMessageData(
                             messageId = photo.id,
@@ -390,7 +392,7 @@ class MomentsWideScreenshotTest {
     @Test
     fun theViewersSaveSavesThePhotoAndNoDeleteIsOffered() = runDesktopComposeUiTest(390, 844) {
         val actions = mutableListOf<MomentDetailUiAction>()
-        showViewer(actions, SnackbarHostState())
+        showViewer(actions)
         onNode(hasContentDescription("Conversation options")).performClick()
         onAllNodes(hasText("Delete")).assertCountEquals(0)
         onNode(hasText("Save")).performClick()
@@ -399,9 +401,7 @@ class MomentsWideScreenshotTest {
 
     @Test
     fun aSavesMessageShowsOverTheViewer() = runDesktopComposeUiTest(390, 844) {
-        val snackbar = SnackbarHostState()
-        showViewer(mutableListOf(), snackbar)
-        runOnUiThread { CoroutineScope(Dispatchers.Unconfined).launch { snackbar.showSnackbar("Saved to Pictures") } }
+        showViewer(mutableListOf(), notice = "Saved to Pictures")
         waitForIdle()
         onAllNodes(hasText("Saved to Pictures")).assertCountEquals(1)
     }

@@ -550,12 +550,18 @@ fun MomentDetailPane(
         }
     }
 
-    val closeViewer = { viewModel.onAction(MomentDetailUiAction.CloseFullScreenOverlay) }
     ViewerHost(
         open = uiState.fullScreenOverlay,
-        onClose = closeViewer,
+        onClose = { viewModel.onAction(MomentDetailUiAction.CloseFullScreenOverlay) },
         viewer = { overlay, sharedTransitionScope, animatedVisibilityScope ->
-            MomentViewer(overlay, uiState.isSavingMedia, snackbarHostState, viewModel::onAction, sharedTransitionScope, animatedVisibilityScope)
+            MomentViewer(
+                overlay = overlay,
+                isSaving = uiState.isSavingMedia,
+                snackbarHostState = snackbarHostState,
+                onAction = viewModel::onAction,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+            )
         },
     ) { sharedTransitionScope, animatedVisibilityScope ->
         DetailContent(
@@ -601,7 +607,6 @@ internal fun MomentViewer(
                 isDownloading = isSaving,
                 onSave = { onAction(MomentDetailUiAction.SaveMedia(overlay.payloadKey)) },
                 onDismiss = close,
-                uploadStatus = null,
                 onShare = { onAction(MomentDetailUiAction.ShareMedia(overlay.payloadKey)) },
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
