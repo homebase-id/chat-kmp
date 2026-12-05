@@ -69,6 +69,9 @@ interface FileSystemHandler {
      */
     fun shareFile(file: Path, onError: (Throwable) -> Unit = {})
 
+    /** False where [shareFile] does nothing (the web), so a Share that would fetch a file for it isn't offered. */
+    val sharesFiles: Boolean get() = true
+
     /**
      * Share a file alongside a caption (e.g. a Moment's media + its
      * description). Single-file + text is the one multi-part share the OS

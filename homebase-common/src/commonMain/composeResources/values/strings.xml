@@ -3587,6 +3587,15 @@
     <string name="photobase_album_new">New album</string>
     <string name="photobase_album_name">Album name</string>
     <string name="photobase_album_add">Add to album</string>
+    <string name="photobase_action_add_to">Add to</string>
+    <string name="photobase_share_preparing">Sharing…</string>
+    <string name="photobase_share_unreachable">Couldn't reach your Homebase to get the original. Check your connection and try again.</string>
+    <string name="photobase_share_missing">Couldn't share: the original isn't on your Homebase any more.</string>
+    <string name="photobase_share_failed">Couldn't share the original: %1$s</string>
+    <string name="photobase_share_no_access">Couldn't share: Photos no longer has access to the original. Allow Photos again in your Homebase settings.</string>
+    <string name="photobase_share_sign_in">Couldn't share: sign in again to reach your Homebase.</string>
+    <string name="photobase_share_busy">Your Homebase is busy and couldn't send the original. Try again in a moment.</string>
+    <string name="photobase_share_menu_failed">Couldn't open the share menu: %1$s</string>
     <string name="photobase_album_remove">Remove from album</string>
     <string name="photobase_album_rename">Rename album</string>
     <string name="photobase_album_delete">Delete album</string>

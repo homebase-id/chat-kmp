@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -16,13 +18,24 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import co.touchlab.kermit.Logger
+import id.homebase.chat.widget.ViewerAction
+import id.homebase.core.util.getUriHandler
 import id.homebase.core.widget.PageArrow
 import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.photobase.info.PhotoInfoPanel
 import id.homebase.photobase.info.PhotoInfoSource
+import id.homebase.resources.error_unknown
 import id.homebase.resources.media_carousel_next
 import id.homebase.resources.media_carousel_previous
+import id.homebase.resources.photobase_action_add_to
+import id.homebase.resources.photobase_bin_title
+import id.homebase.resources.photobase_share_menu_failed
+import id.homebase.resources.photobase_share_preparing
+import id.homebase.resources.share
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -61,7 +74,6 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
@@ -162,7 +174,6 @@ import id.homebase.photobase.info.PhotoInfoComments
 import id.homebase.photobase.info.PhotoInfoSheet
 import id.homebase.resources.MR
 import id.homebase.resources.menu_back
-import id.homebase.resources.photobase_album_add
 import id.homebase.resources.photobase_album_delete
 import id.homebase.resources.photobase_album_delete_confirm_text
 import id.homebase.resources.photobase_album_delete_confirm_title
@@ -204,6 +215,8 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.io.files.Path
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -251,10 +264,24 @@ fun PhotoGalleryScreen(
     }
     val gallery = viewModel.gallery
     val snackbar = remember { SnackbarHostState() }
+    val files = getUriHandler()
+    val shareScope = rememberCoroutineScope()
     val leave by rememberUpdatedState(onBack)
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
-            if (event == PhotoGalleryEvent.AlbumDeleted) leave?.invoke() else snackbar.show(event, onAction)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Only while the screen is visible: a share menu opened from the background is refused, and the event would be lost.
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.events.collect { event ->
+            when (event) {
+                PhotoGalleryEvent.AlbumDeleted -> leave?.invoke()
+                is PhotoGalleryEvent.ShareReady -> files.shareFile(Path(event.path)) { e ->
+                    shareScope.launch {
+                        snackbar.showSnackbar(getString(MR.string.photobase_share_menu_failed, e.message ?: getString(MR.string.error_unknown)))
+                    }
+                }
+                    else -> snackbar.show(event, onAction)
+                }
+            }
         }
     }
     val dropOutcome = drops?.outcome?.collectAsStateWithLifecycle()?.value
@@ -398,6 +425,8 @@ fun PhotoGalleryScreen(
                         onUnreadPage = { memory.returnToSlot = it },
                         sharedTransitionScope = this@SharedTransitionLayout,
                         animatedVisibilityScope = this@AnimatedContent,
+                        sharing = uiState.sharing,
+                        onShare = { item: PhotoGalleryItem -> onAction(PhotoGalleryUiAction.Share(item)) }.takeIf { viewModel.canShare && files.sharesFiles },
                     )
                 } else {
                     GalleryGrid(
@@ -482,7 +511,7 @@ internal fun GalleryViewer(
     loaded: Map<Int, List<PhotoGalleryItem>>,
     onAction: (PhotoGalleryUiAction) -> Unit,
     onMoveToBin: ((Uuid) -> Unit)?,
-    /** Whether the heart and the album button are enabled; null shows neither. */
+    /** Whether the heart, Add to and Bin are enabled; null shows none of them. */
     photoActions: Boolean?,
     onAddToAlbum: (Uuid) -> Unit,
     onInfo: ((PhotoGalleryItem) -> Unit)?,
@@ -498,6 +527,8 @@ internal fun GalleryViewer(
     onUnreadPage: (Pair<Int, Int>?) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
+    sharing: Uuid? = null,
+    onShare: ((PhotoGalleryItem) -> Unit)? = null,
 ) {
     val opened by rememberUpdatedState(openedFileId)
     val initialPage = remember { openedFileId?.let { layout.photoOf(it, loaded) } ?: 0 }
@@ -633,9 +664,9 @@ internal fun GalleryViewer(
                         mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) }
                             .graphicsLayer { alpha = if (flying && standInFlies) 0f else 1f },
                         data = viewer,
-                        onDelete = onMoveToBin,
                         extraActions = { FavoriteAction(item, photoActions, onAction) },
-                        menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
+                        menuItems = photoMenu(item, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
+                        actions = photoActions(item, photoActions, sharing, onShare, onAddToAlbum, onMoveToBin),
                         onDismiss = close,
                         sharedTransitionScope = null,
                         animatedVisibilityScope = null,
@@ -662,7 +693,8 @@ internal fun GalleryViewer(
                                 data = viewer,
                                 onDismiss = close,
                                 extraActions = { FavoriteAction(item, photoActions, onAction) },
-                                menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay = null),
+                                menuItems = photoMenu(item, toggleInfo, onReplay = null),
+                                actions = photoActions(item, photoActions, sharing, onShare, onAddToAlbum, onMoveToBin),
                                 showUIState = chrome,
                                 poster = { VideoStillImage(item) },
                                 titledByDay = true,
@@ -741,18 +773,31 @@ private fun FavoriteAction(item: PhotoGalleryItem, enabled: Boolean?, onAction: 
 }
 
 @Composable
-private fun photoMenu(
-    item: PhotoGalleryItem,
-    enabled: Boolean?,
-    onAddToAlbum: (Uuid) -> Unit,
-    onInfo: ((PhotoGalleryItem) -> Unit)?,
-    onReplay: (() -> Unit)?,
-): List<ViewerMenuItem> =
+private fun photoMenu(item: PhotoGalleryItem, onInfo: ((PhotoGalleryItem) -> Unit)?, onReplay: (() -> Unit)?): List<ViewerMenuItem> =
     listOfNotNull(
         onInfo?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_open), Icons.Outlined.Info) { it(item) } },
-        enabled?.let { ViewerMenuItem(stringResource(MR.string.photobase_album_add), Icons.Outlined.LibraryAdd, it) { onAddToAlbum(item.fileId) } },
         onReplay?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_replay), Icons.Outlined.MotionPhotosOn, onClick = it) },
     )
+
+/** [enabled] null leaves out what changes the library; [sharing], a photo being readied, holds every Share back. */
+@Composable
+private fun photoActions(
+    item: PhotoGalleryItem,
+    enabled: Boolean?,
+    sharing: Uuid?,
+    onShare: ((PhotoGalleryItem) -> Unit)?,
+    onAddToAlbum: (Uuid) -> Unit,
+    onMoveToBin: ((Uuid) -> Unit)?,
+): List<ViewerAction> {
+    val busy = stringResource(MR.string.photobase_share_preparing).takeIf { sharing == item.fileId }
+    val share = onShare?.let { ViewerAction(stringResource(MR.string.share), Icons.Outlined.Share, sharing == null, busy) { it(item) } }
+    if (enabled == null) return listOfNotNull(share)
+    return listOfNotNull(
+        share,
+        ViewerAction(stringResource(MR.string.photobase_action_add_to), Icons.Outlined.Add, enabled) { onAddToAlbum(item.fileId) },
+        onMoveToBin?.let { ViewerAction(stringResource(MR.string.photobase_bin_title), Icons.Outlined.Delete, enabled) { it(item.fileId) } },
+    )
+}
 
 @Composable
 private fun VideoStill(item: PhotoGalleryItem) {
