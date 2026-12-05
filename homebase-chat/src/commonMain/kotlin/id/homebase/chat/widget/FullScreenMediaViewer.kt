@@ -89,6 +89,7 @@ import id.homebase.core.media.MediaRailItem
 import id.homebase.core.media.MediaUnavailablePlaceholder
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
+import id.homebase.core.media.subsample.landed
 import id.homebase.core.util.formatMomentDate
 import id.homebase.core.util.formatTime
 import id.homebase.core.util.formatTimestamp
@@ -211,6 +212,7 @@ fun FullScreenMediaViewer(
     LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
 
     val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
+    val landed = animatedVisibilityScope?.transition?.landed ?: true
     val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing)
 
     BoxWithConstraints(
@@ -250,7 +252,7 @@ fun FullScreenMediaViewer(
             }
 
             val localContext by localAttachmentStore.collectContext(data.messageId, payload.key)
-            val motion = rememberMotionState(data, data.motionClips[payload.key], isSettled && isFocused, motionReplay)
+            val motion = rememberMotionState(data, data.motionClips[payload.key], isSettled && isFocused, motionReplay, landed)
             val resolved = resolveMediaPageSource(localContext, payload.iv != null, payloadIv, data.isEncrypted)
             val source = when (resolved) {
                 is MediaPageSource.LocalFile -> remember(resolved.path) {
