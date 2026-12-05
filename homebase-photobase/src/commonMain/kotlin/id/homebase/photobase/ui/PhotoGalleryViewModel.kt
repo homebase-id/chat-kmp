@@ -23,6 +23,7 @@ import id.homebase.photobase.gallery.PhotoGallerySource
 import id.homebase.photobase.gallery.librarySynced
 import id.homebase.photobase.gallery.syncedSoFar
 import id.homebase.photobase.gallery.toGalleryItem
+import id.homebase.upload.MediaExport
 import kotlin.math.abs
 import kotlin.time.Instant
 import id.homebase.photobase.info.PhotoInfoSource
@@ -75,7 +76,7 @@ data class PhotoGalleryUiState(
     /** A move or delete is on its way to the server. */
     val busy: Boolean = false,
     val deletingComments: Set<Uuid> = emptySet(),
-    /** The photo whose original is being fetched for the share menu. */
+    /** The photo being made into the file for the share menu. */
     val sharing: Uuid? = null,
     /** The photo whose Share sheet is open, asking the size and the location. */
     val shareOffer: PhotoGalleryItem? = null,
@@ -102,6 +103,10 @@ sealed interface PhotoGalleryEvent {
     data object CommentDeleteFailed : PhotoGalleryEvent
     data class ShareReady(val path: String) : PhotoGalleryEvent
     data object ShareMissing : PhotoGalleryEvent
+    /** Location off, but this file's metadata can't be stripped: nothing went. */
+    data object ShareKeepsMetadata : PhotoGalleryEvent
+    /** Standard or HD, but no smaller copy can be made: only Original can go. */
+    data object ShareOnlyOriginal : PhotoGalleryEvent
     data class ShareFailed(val kind: FailureKind, val reason: String?) : PhotoGalleryEvent
 }
 
@@ -289,6 +294,10 @@ class PhotoGalleryViewModel(
                 _events.send(if (path != null) PhotoGalleryEvent.ShareReady(path) else PhotoGalleryEvent.ShareMissing)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: MediaExport.MetadataKept) {
+                _events.send(PhotoGalleryEvent.ShareKeepsMetadata)
+            } catch (e: MediaExport.NoSmallerCopy) {
+                _events.send(PhotoGalleryEvent.ShareOnlyOriginal)
             } catch (e: Exception) {
                 Logger.w(tag = TAG, throwable = e) { "share of ${item.fileId} not prepared" }
                 _events.send(PhotoGalleryEvent.ShareFailed(FailureKind.of(e), e.serverReason() ?: e.message))

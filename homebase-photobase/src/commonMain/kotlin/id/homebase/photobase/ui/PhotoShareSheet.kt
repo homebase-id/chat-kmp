@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import id.homebase.api.image.MediaQuality
+import id.homebase.api.video.isHlsVideo
 import id.homebase.common.util.formatBytes
 import id.homebase.core.settings.label
 import id.homebase.core.widget.AdaptiveSheet
@@ -41,10 +42,11 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun PhotoShareSheet(item: PhotoGalleryItem, onShare: (ShareChoice) -> Unit, onDismiss: () -> Unit) {
     val sizes = remember(item) { item.shareSizes() }
-    val video = remember(item) { item.payload.isVideo() }
+    // An HLS video's location lives in its header content, not the file, so its Original has none to keep.
+    val untouchedVideo = remember(item) { item.payload.isVideo() && !item.payload.isHlsVideo }
     var choice by remember(item) { mutableStateOf(DefaultShareChoice) }
-    // Only a transcode strips a video, so its original goes with whatever it carries.
-    val keepsLocation = video && choice.quality == MediaQuality.ORIGINAL
+    // Only a transcode strips a video, so its untouched original goes with whatever it carries.
+    val keepsLocation = untouchedVideo && choice.quality == MediaQuality.ORIGINAL
     // Fully open, or its Share button starts below the screen's edge.
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {

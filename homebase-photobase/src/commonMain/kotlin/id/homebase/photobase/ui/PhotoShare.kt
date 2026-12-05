@@ -6,6 +6,7 @@ import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.extensionForContentType
 import id.homebase.api.image.MediaQuality
+import id.homebase.api.video.playableContentType
 import id.homebase.core.util.stageForShare
 import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.upload.MediaExport
@@ -35,23 +36,26 @@ class PhotoShareExport(private val downloads: PayloadDownloadService, private va
 
     suspend fun export(item: PhotoGalleryItem, choice: ShareChoice): String? {
         val payload = item.payload
-        val contentType = payload.contentType.orEmpty()
-        val ext = extensionForContentType(contentType)
+        // An HLS video downloads as one MP4: the playable type names it.
+        val contentType = payload.playableContentType.orEmpty()
         val source = downloads.exportPlayable(
-            item.driveId, item.fileId, payload, payload.keyHeaderIn(item.keyHeader), ExportDestination.Scratch("share_src_", ".$ext"),
+            item.driveId, item.fileId, payload, payload.keyHeaderIn(item.keyHeader),
+            ExportDestination.Scratch("share_src_", ".${extensionForContentType(contentType)}"),
         ) ?: return null
-        val metadata = if (choice.location) MetadataPolicy.KEEP else MetadataPolicy.STRIP
-        val exported = try {
-            if (payload.isVideo()) {
-                MediaExport.video(source, contentType, choice.quality, metadata)
+        var exported: MediaExport.Exported? = null
+        try {
+            val metadata = if (choice.location) MetadataPolicy.KEEP else MetadataPolicy.STRIP
+            exported = if (payload.isVideo()) {
+                val bitrate = (payload.descriptorInfo() as? DescriptorContent.VideoFile)?.videoBitrateBps?.takeIf { it > 0 }?.toInt()
+                MediaExport.video(source, contentType, choice.quality, metadata, bitrate)
             } else {
                 MediaExport.image(source, contentType, choice.quality, metadata, fileOps)
             }
-        } catch (e: Throwable) {
+            return fileOps.stageForShare(exported.path, "share.${extensionForContentType(exported.contentType)}", giveAway = true)
+        } finally {
+            // Moved when staged, so these are no-ops then; a cancelled or failed share leaves no plaintext behind.
             fileOps.deleteTempFile(source)
-            throw e
+            exported?.path?.let { fileOps.deleteTempFile(it) }
         }
-        if (exported.path != source) fileOps.deleteTempFile(source)
-        return fileOps.stageForShare(exported.path, "share.${extensionForContentType(exported.contentType)}", giveAway = true)
     }
 }

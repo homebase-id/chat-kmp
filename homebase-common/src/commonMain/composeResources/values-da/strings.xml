@@ -3580,7 +3580,9 @@
     <string name="photobase_share_original_video_keeps">En original video beholder sin placering og sine oplysninger. Vælg HD eller Standard for at udelade dem.</string>
     <string name="photobase_share_unreachable">Kunne ikke nå din Homebase for at hente originalen. Tjek din forbindelse, og prøv igen.</string>
     <string name="photobase_share_missing">Kunne ikke dele: originalen findes ikke længere på din Homebase.</string>
-    <string name="photobase_share_failed">Kunne ikke dele originalen: %1$s</string>
+    <string name="photobase_share_failed">Kunne ikke dele den: %1$s</string>
+    <string name="photobase_share_only_original">Der kan ikke laves en mindre kopi af denne. Vælg Original for at dele den.</string>
+    <string name="photobase_share_keeps_metadata">Kunne ikke fjerne filens placering, så den blev ikke delt. Slå Medtag placering til, eller vælg HD eller Standard.</string>
     <string name="photobase_share_no_access">Kunne ikke dele: Photos har ikke længere adgang til originalen. Giv Photos adgang igen i dine Homebase-indstillinger.</string>
     <string name="photobase_share_sign_in">Kunne ikke dele: log ind igen for at nå din Homebase.</string>
     <string name="photobase_share_busy">Din Homebase har travlt og kunne ikke sende originalen. Prøv igen om lidt.</string>
