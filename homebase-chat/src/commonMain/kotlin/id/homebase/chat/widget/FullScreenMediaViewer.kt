@@ -212,6 +212,8 @@ fun FullScreenMediaViewer(
     LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
 
     val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
+    // A native video view can't follow the flight, so a Live photo's clip waits for it to land.
+    val landed = animatedVisibilityScope?.transition?.landed ?: true
     val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing)
 
     BoxWithConstraints(
@@ -251,8 +253,6 @@ fun FullScreenMediaViewer(
             }
 
             val localContext by localAttachmentStore.collectContext(data.messageId, payload.key)
-            // A native video view can't follow the flight, so a Live photo's clip waits for it to land.
-            val landed = animatedVisibilityScope?.transition?.landed ?: true
             val motion = rememberMotionState(data, data.motionClips[payload.key], isSettled && isFocused && landed, motionReplay)
             val resolved = resolveMediaPageSource(localContext, payload.iv != null, payloadIv, data.isEncrypted)
             val source = when (resolved) {
