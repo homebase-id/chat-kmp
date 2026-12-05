@@ -7,13 +7,15 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import id.homebase.core.widget.ScreenBackHandler
 
 /**
  * Swaps [screen] for the full-screen [viewer] in one shared-transition layout, so a tile can fly into it. [screen]
- * leaves composition meanwhile: hoist the state it must keep. Back closes the viewer, after any handler the viewer
- * registers itself, and is off while the viewer fades out, so a second Back reaches the screen.
+ * leaves composition meanwhile and comes back with what it saved (`rememberSaveable`: scroll positions, lists);
+ * plain `remember` state is lost. Back closes the viewer, after any handler the viewer registers itself, and is off
+ * while the viewer fades out, so a second Back reaches the screen.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -24,6 +26,7 @@ fun <T : Any> ViewerHost(
     viewer: @Composable (T, SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
     screen: @Composable (SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
 ) {
+    val screenState = rememberSaveableStateHolder()
     SharedTransitionLayout(modifier) {
         AnimatedContent(
             targetState = open,
@@ -32,7 +35,7 @@ fun <T : Any> ViewerHost(
             transitionSpec = { viewerOverScreen(opening = targetState != null) },
         ) { item ->
             if (item == null) {
-                screen(this@SharedTransitionLayout, this)
+                screenState.SaveableStateProvider("screen") { screen(this@SharedTransitionLayout, this) }
             } else {
                 ViewerPresence.TakeWindow()
                 ScreenBackHandler(enabled = transition.targetState == EnterExitState.Visible, onBack = onClose)
