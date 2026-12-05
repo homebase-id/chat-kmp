@@ -113,6 +113,7 @@ import id.homebase.resources.chat_view_once_retry
 import id.homebase.resources.chat_view_once_unmute
 import id.homebase.resources.chat_view_once_viewer_failed_body
 import id.homebase.resources.chat_view_once_viewer_failed_title
+import id.homebase.resources.video_error_generic
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -155,6 +156,7 @@ fun ViewOnceViewer(
     var mediaShown by remember(data.messageId) { mutableStateOf(false) }
     var failed by remember(data.messageId) { mutableStateOf(false) }
     var failedBecause by remember(data.messageId) { mutableStateOf<String?>(null) }
+    val genericVideoError = stringResource(MR.string.video_error_generic)
     var videoReady by remember(data.messageId) { mutableStateOf(false) }
     var attempt by remember(data.messageId) { mutableIntStateOf(0) }
     var positionMs by remember(data.messageId) { mutableLongStateOf(0L) }
@@ -270,7 +272,8 @@ fun ViewOnceViewer(
                     onFirstFrame = { mediaShown = true },
                     onPositionUpdate = { positionMs = it },
                     onError = {
-                        failedBecause = it
+                        // The generic message also stands for a failed download, which the connection hint explains better.
+                        failedBecause = it.takeIf { it != genericVideoError }
                         failed = true
                     },
                 )
