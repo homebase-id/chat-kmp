@@ -43,6 +43,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.image.toImageBitmap
 import id.homebase.api.video.VideoPlayerData
@@ -214,6 +215,8 @@ fun MediaItem(
         }
 
         payload.isImage() -> {
+            // Opaque under the viewer's flight when that flies the photo's own shape, which it does when it's known.
+            val underlay = payload.uprightAspect() != null
             val localOnly = localContext.localImageOnly(isEncrypted = true, ivPresent = payload.iv != null)
             if (localOnly != null) {
                 LocalFileImage(
@@ -221,6 +224,7 @@ fun MediaItem(
                     contentDescription = stringResource(MR.string.chat_message_image_attachment),
                     modifier = finalModifier.mediaGestures(
                         onClick, onLongPress, mediaSharedKey(fileId, payload.key), sharedTransitionScope, animatedVisibilityScope,
+                        underlayInFlight = underlay,
                     ),
                     contentScale = imageContentScale,
                 )
@@ -260,6 +264,7 @@ fun MediaItem(
                         onLongPress = onLongPress,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
+                        underlayInFlight = underlay,
                     )
                 } else {
                     // IV not yet available (placeholder during upload prep).

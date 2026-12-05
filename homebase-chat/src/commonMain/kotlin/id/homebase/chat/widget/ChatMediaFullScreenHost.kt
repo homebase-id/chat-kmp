@@ -179,6 +179,7 @@ private fun SharedMediaViewer(
     val ext = remember(item) { extensionForContentType(item.payload.contentType) }
 
     FullScreenMediaViewer(
+        uncropsTile = true,
         data = FullScreenOverlay.ViewMessageData(
             messageId = item.fileId,
             title = title,

@@ -1,17 +1,18 @@
 package id.homebase.core.media.subsample
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -30,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -67,6 +69,7 @@ import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.image.HdrPhotoOverlay
 import id.homebase.core.image.HdrWindowEffect
 import id.homebase.core.image.ImageSize
+import id.homebase.core.image.LocalFileImage
 import id.homebase.core.image.carriesGainmap
 import id.homebase.core.image.forFullScreen
 import id.homebase.core.image.fullScreenImageRequest
@@ -91,13 +94,9 @@ fun ZoomableSubSamplingImage(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     sharedContentStateKey: String? = null,
     /**
-     * Opt-in (Vault): the photo's true aspect ratio (w/h). When supplied, the
-     * shared element is a centered aspect-box drawn [ContentScale.Crop] instead
-     * of the full-screen container, so a square grid tile (also Crop) uncrops
-     * into the whole photo in one continuous motion on BOTH open and close.
-     * Chat/Moments leave this null and keep the original container-level
-     * sharedBounds path — their source bubble is already aspect-correct (Fit),
-     * so they never crop/uncrop and need no hero. See [VaultZoomableImage].
+     * The photo's aspect (w/h), for a viewer whose tiles are cropped: its flight is then a box of the photo's shape
+     * drawn cropped, so the tile uncrops into the whole photo, while the zoomable stays full screen. Null flies the
+     * whole viewer from the tile.
      */
     heroContentAspect: Float? = null,
     /** Full-screen viewers set this on the page in view, so a photo with a gain map is shown in HDR. */
@@ -187,158 +186,159 @@ fun ZoomableSubSamplingImage(
     val isRemote = source is SubSamplingImageSource.Remote
     val showPlaceholder by remember(isRemote) { derivedStateOf { isRemote && sharpAlpha.value < 1f } }
 
-    val heroAspect = heroContentAspect?.takeIf { it.isFinite() && it > 0f }
-    val hasTransition = sharedContentStateKey != null &&
-        sharedTransitionScope != null && animatedVisibilityScope != null
-    // Vault opts in with the photo's true aspect; chat/Moments leave it null.
-    val useAspectHero = hasTransition && heroAspect != null
-
-    // The placeholder bridge + the zoomable, drawn into whatever container the
-    // chosen path supplies. [contentScale] is Crop in the Vault aspect-box (a
-    // Crop box already at the photo's aspect shows the WHOLE photo) and Fit in
-    // the full-screen chat container.
-    val viewerLayers: @Composable (ContentScale) -> Unit = { contentScale ->
-        // While the full-resolution payload downloads, show a thumbnail
-        // (loadFullPayload = false) as the bridge under the cross-fade.
-        // HomebaseImage paints the already-decoded list/grid tile for this image
-        // synchronously on the first frame — its thumbnail cache key is
-        // size-independent, so the tile the user just tapped is reused as a
-        // placeholder — then sharpens to a screen-resolution server thumbnail.
-        // So the bridge is the sharp tile, not the ~20px embedded blur, and there
-        // is no low-res-to-sharp jump. A local file is already the original on
-        // disk, so the image below loads it directly with no intermediate fetch.
-        val displayedRect = { zoomState.zoomable.contentDisplayRectF }
-        // The displayed rect is empty until the photo has loaded.
-        if (imageLoaded) underPhoto?.invoke(Modifier.placedAt(displayedRect))
-        if (showPlaceholder && source is SubSamplingImageSource.Remote) {
-            val imageData = source.imageData
-            val thumbnailData = remember(imageData) {
-                imageData.copy(loadFullPayload = false)
-            }
-            HomebaseImage(
-                imageData = thumbnailData,
-                stepUpToPayload = false,
-                contentDescription = null,
-                contentScale = contentScale,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = photoAlpha() },
-            )
-        }
-        CoilZoomAsyncImage(
-            model = model,
-            contentDescription = contentDescription,
-            imageLoader = coilImageLoader,
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = (if (isRemote) sharpAlpha.value else 1f) * photoAlpha() },
-            contentScale = contentScale,
-            zoomState = zoomState,
-            scrollBar = null,
-            onSuccess = { success ->
-                // Not for a local stand-in after the server's copy failed, here or in onError.
-                if (source is SubSamplingImageSource.Remote && model !is String) {
-                    val shown = source.imageData.forFullScreen()
-                    val image = success.result.image
-                    Logger.i(tag = TAG) {
-                        "full screen ${shown.fileId}/${shown.payloadKey}: ${if (shown.loadFullPayload) "original" else "largest thumbnail"} " +
-                            "(${shown.payloadContentType}, ${shown.payloadBytes} bytes) decoded ${image.width}x${image.height} " +
-                            "for a ${windowSize.width}x${windowSize.height} window, from ${success.result.dataSource}"
-                    }
-                }
-                hasGainmap = carriesGainmap(success.result.image)
-                imageLoaded = true
-                onLoaded?.invoke()
-            },
-            onError = { error ->
-                if (source is SubSamplingImageSource.Remote && model !is String) {
-                    val shown = source.imageData.forFullScreen()
-                    Logger.w(tag = TAG, throwable = error.result.throwable) {
-                        "full screen ${shown.fileId}/${shown.payloadKey}: ${shown.payloadContentType} didn't load"
-                    }
-                }
-                if (source is SubSamplingImageSource.Remote && source.standIn != null && !remoteFailed) {
-                    remoteFailed = true
-                } else {
-                    onError?.invoke()
-                }
-            },
-            onTap = onTap?.let { callback ->
-                { _: Offset ->
-                    if (onDoubleTap == null) {
-                        callback()
-                    } else if (lastDoubleTap?.elapsedNow()?.let { it < DOUBLE_TAP_ECHO } != true) {
-                        pendingTap?.cancel()
-                        pendingTap = tapScope.launch {
-                            delay(doubleTapTimeout)
-                            callback()
-                        }
-                    }
-                }
-            },
-        )
-        // A native view can't follow the Compose fade or the shared-element flight, so it waits for both to end.
-        val settled by rememberFadeSettled(sharpAlpha, animatedVisibilityScope)
-        HdrPhotoOverlay(
-            active = showsHdr && imageLoaded && settled,
-            encoded = encodedPhoto,
-            path = localPhoto,
-            displayedRect = displayedRect,
-            modifier = Modifier.fillMaxSize(),
-        )
+    val heroAspect = heroContentAspect?.takeIf {
+        it.isFinite() && it > 0f && sharedContentStateKey != null && sharedTransitionScope != null && animatedVisibilityScope != null
+    }
+    val flying = heroAspect != null && !animatedVisibilityScope!!.transition.landed
+    // Taken at each flight's start: a zoomed photo isn't where the stand-in would start, so it fades with the viewer.
+    val standInFlies = remember(flying) {
+        Snapshot.withoutReadObservation { zoomState.zoomable.userTransform.scaleX <= USER_SCALE_EPSILON }
     }
 
-    // The shared element must BE the resting viewer (the bounds go on the
-    // container that holds the placeholder + zoomable), so the whole viewer flies
-    // as ONE piece. Putting the bounds on a separate node would leave the resting
-    // copy to fade in full-size behind the flying one — a ghost / re-expand.
-    //
-    // Both paths emit the SAME outer-Box -> inner-Box -> viewerLayers structure
-    // from a single set of call sites; only the modifiers and contentScale differ.
-    // This keeps the zoomable's composition identity (the CoilZoomAsyncImage node,
-    // its in-flight decode, the placeholder bridge, the imageLoaded flag, the
-    // user's pinch) stable even if [useAspectHero] flips while the viewer is open
-    // — e.g. a just-uploaded Vault photo whose aspect resolves only once its
-    // server thumbnail dimensions arrive. A two-call-site if/else would tear the
-    // zoomable subtree down on that flip (a flash + zoom reset).
-    //  - Vault (hero aspect): a centered aspect-box (== the photo's Fit rect)
-    //    drawn ContentScale.Crop. A Crop box already at the photo's aspect shows
-    //    the WHOLE photo, and the square grid source tile is also Crop, so
-    //    RemeasureToBounds uncrops the tile into the full photo in one continuous
-    //    motion — symmetric on open AND close, cropped grid look preserved. The
-    //    outer full-screen box keeps tap-to-toggle working on the letterbox
-    //    margins (the inner aspect-box only covers the photo).
-    //  - chat/Moments (no hero aspect): a full-screen container drawn
-    //    ContentScale.Fit — the source bubble is already aspect-correct, so the
-    //    photo simply grows (Fit -> Fit). Unchanged from before.
-    val currentOnTap by rememberUpdatedState(onTap)
     val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
-    val outerModifier = if (useAspectHero) {
-        // Keyed on Unit so the tap detector launches once; the latest onTap is
-        // read through rememberUpdatedState (callers may pass a fresh lambda each
-        // recomposition, which would otherwise restart the detector mid-gesture).
-        modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures { currentOnTap?.invoke() }
-            }
-    } else {
-        modifier.fillMaxSize()
-    }.let { base ->
+    val outerModifier = modifier.fillMaxSize().let { base ->
         if (onDoubleTap == null) base else base.passiveDoubleTap {
             pendingTap?.cancel()
             lastDoubleTap = TimeSource.Monotonic.markNow()
             currentOnDoubleTap?.invoke()
         }
     }
-    val innerSizing = if (useAspectHero) Modifier.photoAspectBox(heroAspect) else Modifier.fillMaxSize()
-    // Applied at a single call site so rememberSharedContentState stays stable
-    // across a useAspectHero flip (innerSizing carries no remembered state).
-    val innerModifier = innerSizing.fullScreenImageSharedBounds(
-        sharedContentStateKey, sharedTransitionScope, animatedVisibilityScope,
-    )
-    val imageContentScale = if (useAspectHero) ContentScale.Crop else ContentScale.Fit
-
     Box(modifier = outerModifier) {
-        Box(modifier = innerModifier) {
-            viewerLayers(imageContentScale)
+        // One call site whatever the hero, so a Vault photo whose aspect arrives late keeps its pinch and decode.
+        Box(
+            if (heroAspect != null) {
+                // Full screen, where pinches reach the margins, and hidden while the stand-in flies.
+                Modifier.fillMaxSize().graphicsLayer { alpha = if (flying && standInFlies) 0f else 1f }
+            } else {
+                // The whole viewer flies: a separate element would leave this copy fading in full size behind it.
+                Modifier.fillMaxSize().fullScreenImageSharedBounds(sharedContentStateKey, sharedTransitionScope, animatedVisibilityScope)
+            },
+        ) {
+            // While the full-resolution payload downloads, show a thumbnail
+            // (loadFullPayload = false) as the bridge under the cross-fade.
+            // HomebaseImage paints the already-decoded list/grid tile for this image
+            // synchronously on the first frame — its thumbnail cache key is
+            // size-independent, so the tile the user just tapped is reused as a
+            // placeholder — then sharpens to a screen-resolution server thumbnail.
+            // So the bridge is the sharp tile, not the ~20px embedded blur, and there
+            // is no low-res-to-sharp jump. A local file is already the original on
+            // disk, so the image below loads it directly with no intermediate fetch.
+            val displayedRect = { zoomState.zoomable.contentDisplayRectF }
+            // The displayed rect is empty until the photo has loaded.
+            if (imageLoaded) underPhoto?.invoke(Modifier.placedAt(displayedRect))
+            if (showPlaceholder && source is SubSamplingImageSource.Remote) {
+                TileThumbnail(source, ContentScale.Fit, Modifier.fillMaxSize().graphicsLayer { alpha = photoAlpha() })
+            }
+            CoilZoomAsyncImage(
+                model = model,
+                contentDescription = contentDescription,
+                imageLoader = coilImageLoader,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = (if (isRemote) sharpAlpha.value else 1f) * photoAlpha() },
+                contentScale = ContentScale.Fit,
+                zoomState = zoomState,
+                scrollBar = null,
+                onSuccess = { success ->
+                    // Not for a local stand-in after the server's copy failed, here or in onError.
+                    if (source is SubSamplingImageSource.Remote && model !is String) {
+                        val shown = source.imageData.forFullScreen()
+                        val image = success.result.image
+                        Logger.i(tag = TAG) {
+                            "full screen ${shown.fileId}/${shown.payloadKey}: ${if (shown.loadFullPayload) "original" else "largest thumbnail"} " +
+                                "(${shown.payloadContentType}, ${shown.payloadBytes} bytes) decoded ${image.width}x${image.height} " +
+                                "for a ${windowSize.width}x${windowSize.height} window, from ${success.result.dataSource}"
+                        }
+                    }
+                    hasGainmap = carriesGainmap(success.result.image)
+                    imageLoaded = true
+                    onLoaded?.invoke()
+                },
+                onError = { error ->
+                    if (source is SubSamplingImageSource.Remote && model !is String) {
+                        val shown = source.imageData.forFullScreen()
+                        Logger.w(tag = TAG, throwable = error.result.throwable) {
+                            "full screen ${shown.fileId}/${shown.payloadKey}: ${shown.payloadContentType} didn't load"
+                        }
+                    }
+                    if (source is SubSamplingImageSource.Remote && source.standIn != null && !remoteFailed) {
+                        remoteFailed = true
+                    } else {
+                        onError?.invoke()
+                    }
+                },
+                onTap = onTap?.let { callback ->
+                    { _: Offset ->
+                        if (onDoubleTap == null) {
+                            callback()
+                        } else if (lastDoubleTap?.elapsedNow()?.let { it < DOUBLE_TAP_ECHO } != true) {
+                            pendingTap?.cancel()
+                            pendingTap = tapScope.launch {
+                                delay(doubleTapTimeout)
+                                callback()
+                            }
+                        }
+                    }
+                },
+            )
+            // A native view can't follow the Compose fade or the shared-element flight, so it waits for both to end.
+            val settled by rememberFadeSettled(sharpAlpha, animatedVisibilityScope)
+            HdrPhotoOverlay(
+                active = showsHdr && imageLoaded && settled,
+                encoded = encodedPhoto,
+                path = localPhoto,
+                displayedRect = displayedRect,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
+        if (heroAspect != null && standInFlies) {
+            FlightStandIn(heroAspect, sharedContentStateKey!!, sharedTransitionScope!!, animatedVisibilityScope!!, shows = flying) {
+                FlightImage(source)
+            }
+        }
+    }
+}
+
+/** The photo the tile shows, cropped into the stand-in's box of the photo's shape, which shows it whole. */
+@Composable
+private fun FlightImage(source: SubSamplingImageSource) {
+    when (source) {
+        is SubSamplingImageSource.Remote -> TileThumbnail(source, ContentScale.Crop, Modifier.fillMaxSize())
+        is SubSamplingImageSource.LocalFile -> LocalFileImage(source.filePath, contentDescription = null, Modifier.fillMaxSize(), ContentScale.Crop)
+        is SubSamplingImageSource.Avatar -> Unit
+    }
+}
+
+// The tile's thumbnail, which the tile just drew, so it is in memory for the first frame.
+@Composable
+private fun TileThumbnail(source: SubSamplingImageSource.Remote, contentScale: ContentScale, modifier: Modifier) {
+    HomebaseImage(
+        imageData = remember(source.imageData) { source.imageData.copy(loadFullPayload = false) },
+        standIn = source.standIn,
+        stepUpToPayload = false,
+        contentDescription = null,
+        contentScale = contentScale,
+        modifier = modifier,
+    )
+}
+
+/** Whether a viewer's open or close has ended; until then its photo is in flight. Not isRunning: on an open's first frame it isn't running yet. */
+val Transition<EnterExitState>.landed: Boolean
+    get() = currentState == EnterExitState.Visible && targetState == EnterExitState.Visible
+
+/**
+ * A photo flying between its tile and a viewer that waits hidden: a box of the photo's shape, or the whole viewer
+ * when that isn't known, always there so a close has bounds to fly from, drawn by [image] only while it [shows].
+ */
+@Composable
+fun FlightStandIn(
+    aspect: Float?,
+    sharedKey: String,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
+    shows: Boolean,
+    image: @Composable () -> Unit,
+) {
+    Box((aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize()).fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope)) {
+        if (shows) image()
     }
 }
 
