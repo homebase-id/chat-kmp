@@ -135,6 +135,7 @@ actual fun VideoPlayerSurface(
     // Resolved in composable scope — stringResource can't run inside the
     // LaunchedEffect's catch block below (#959).
     val genericPlaybackError = stringResource(MR.string.video_error_generic)
+    val vlcRequired = stringResource(MR.string.vlc_required)
 
     DisposableEffect(data) {
         onDispose {
@@ -148,6 +149,12 @@ actual fun VideoPlayerSurface(
 
     LaunchedEffect(data) {
         onProgress(0f)
+        // Nothing to play it with: say so before downloading and decrypting the whole video.
+        if (withContext(Dispatchers.IO) { !nativeBackendAvailable() && !vlcAvailable() }) {
+            state = VpsState.Error(vlcRequired)
+            onError(vlcRequired)
+            return@LaunchedEffect
+        }
         withContext(Dispatchers.IO) {
             try {
                 val dir = File(System.getProperty("java.io.tmpdir"), "hbvid_${UUID.randomUUID()}")
@@ -237,6 +244,10 @@ actual fun VideoPlayerSurface(
                 muted = muted,
                 onEnded = onEnded,
                 replayToken = replayToken,
+                onVlcMissing = {
+                    state = VpsState.Error(vlcRequired)
+                    onError(vlcRequired)
+                },
             )
         }
     }
@@ -296,11 +307,13 @@ internal fun HttpServer.playlistUrl(name: String): String {
 
 // Discovery dlopens libvlccore; a broken or ABI-mismatched JNA raises UnsatisfiedLinkError,
 // an Error that would otherwise escape composition and kill the Compose render loop.
-private val vlcNativesAvailable: Boolean by lazy {
+private val vlcNativesProbe: Boolean by lazy {
     runCatching { NativeDiscovery().discover() }
         .onFailure { Logger.e(tag = "VideoIO", throwable = it) { "libvlc discovery failed" } }
         .getOrDefault(false)
 }
+
+internal var vlcAvailable: () -> Boolean = { vlcNativesProbe }
 
 @Composable
 internal fun VlcjPlayer(
@@ -317,15 +330,18 @@ internal fun VlcjPlayer(
     onEnded: () -> Unit = {},
     replayToken: Int = 0,
     playback: VideoPlayback? = null,
+    onVlcMissing: (() -> Unit)? = null,
 ) {
     val vlcFound by produceState<Boolean?>(null) {
-        value = withContext(Dispatchers.IO) { vlcNativesAvailable }
+        value = withContext(Dispatchers.IO) { vlcAvailable() }
     }
 
     if (vlcFound != true) {
         Box(modifier, contentAlignment = Alignment.Center) {
             if (vlcFound == null) {
                 if (playback == null) CircularProgressIndicator()
+            } else if (onVlcMissing != null) {
+                LaunchedEffect(Unit) { onVlcMissing() }
             } else {
                 Text(stringResource(MR.string.vlc_required))
             }

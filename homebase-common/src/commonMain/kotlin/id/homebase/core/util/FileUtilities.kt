@@ -225,7 +225,7 @@ internal class FileSaver(
  * [source] as a file called [name] in `share_outbound/`, swept when the app returns, for an app that reads it later:
  * moved there when [giveAway], copied otherwise (also when it can't be moved). A failed copy leaves nothing behind.
  */
-internal suspend fun FileOperationsProvider.stageForShare(source: String, name: String, giveAway: Boolean): String {
+suspend fun FileOperationsProvider.stageForShare(source: String, name: String, giveAway: Boolean): String {
     val target = createNamedShareOutboundPath(name)
     if (giveAway && moveFile(source, target)) return target
     try {

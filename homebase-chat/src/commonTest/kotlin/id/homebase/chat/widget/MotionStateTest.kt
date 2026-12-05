@@ -43,6 +43,8 @@ class MotionStateTest {
         assertFalse(motion.visible, "the still shows while the clip loads")
         assertFalse(motion.mounted, "nothing plays before the preload is done")
         motion.preloaded = true
+        assertFalse(motion.mounted, "nothing plays while the viewer is in flight")
+        motion.arrived = true
         assertTrue(motion.mounted)
         motion.onFirstFrame()
         assertTrue(motion.visible)
@@ -51,5 +53,14 @@ class MotionStateTest {
         motion.onFirstFrame()
         assertFalse(motion.visible, "a late first frame after a touch doesn't bring it back")
         assertFalse(MotionState(viewer.motionPlayer(clip), play = false).playing, "a neighbouring page doesn't play")
+    }
+
+    @Test
+    fun aTouchDuringTheFlightKeepsTheClipFromStartingWhenItLands() {
+        val motion = MotionState(viewer.motionPlayer(clip), play = true)
+        motion.preloaded = true
+        motion.stop()
+        motion.arrived = true
+        assertFalse(motion.mounted)
     }
 }

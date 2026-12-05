@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -34,9 +35,11 @@ internal class MotionState(val clip: FullScreenOverlay.VideoPlayerData, play: Bo
     var visible by mutableStateOf(false)
         private set
     var preloaded by mutableStateOf(false)
+    /** Whether the viewer has landed once; a native video view can't follow its flight. */
+    var arrived by mutableStateOf(false)
     val alpha = Animatable(0f)
     val shown by derivedStateOf { playing || alpha.value > 0f }
-    val mounted get() = shown && preloaded
+    val mounted get() = shown && preloaded && arrived
 
     fun onFirstFrame() {
         if (playing) visible = true
@@ -59,9 +62,10 @@ internal fun FullScreenOverlay.ViewMessageData.motionPlayer(clip: PayloadDescrip
 )
 
 @Composable
-internal fun rememberMotionState(viewer: FullScreenOverlay.ViewMessageData, clip: PayloadDescriptor?, settled: Boolean, replay: Int = 0): MotionState? {
+internal fun rememberMotionState(viewer: FullScreenOverlay.ViewMessageData, clip: PayloadDescriptor?, settled: Boolean, replay: Int = 0, landed: Boolean = true): MotionState? {
     if (clip == null || !playsMotionClips) return null
     val motion = remember(viewer, clip, settled, replay) { MotionState(viewer.motionPlayer(clip), play = settled) }
+    if (landed) SideEffect { motion.arrived = true }
     if (settled) {
         val preloader = koinInject<VideoPreloader>()
         // Played from the payload cache once this is done, so an opening downloads it once; swiping away cancels it.

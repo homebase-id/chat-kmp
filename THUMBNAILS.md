@@ -518,6 +518,7 @@ HEIC keeps its metadata in HEIF items rather than JPEG segments. Read it from th
 |---|---|
 | Photobase backup | Its photo setting (default Original) and its video setting (default HD), each Standard, HD or Original. A Live or motion photo's clip follows the photo setting |
 | Chat, share sheet, view-once | Chat's photo setting and video setting (default Standard, Standard) |
+| Photos' Share, to another app | Asked each time: Standard, HD or Original, default HD; location off unless switched on |
 | Moments posts and comments | Moments' photo setting and video setting (default HD, HD) |
 | Feed posts and comments | Feed's photo setting and video setting (default HD, HD) |
 | Group avatars and other incidental images through `MessageAttachmentBuilder` | Standard |
@@ -525,6 +526,8 @@ HEIC keeps its metadata in HEIF items rather than JPEG segments. Read it from th
 | PDF previews, audio, Vault, contacts, video posters, saved stickers | Original's rows, as thumbnails only (Vault videos are HD) |
 | Link and location previews | Tiny only, made with `createTinyPreview` |
 | Profile avatars | Their own sizes and budgets, plus the shared tiny rule |
+
+**Photos' Share** (decided 2026-12-05): sharing a photo or video from the Photos viewer to another app asks each time, in a sheet, for Standard, HD or Original, each with its size (Original's exact; Standard's and HD's estimated: a photo's from its pixels against the table's rows, a video's from its length at the transcode's bitrate), and whether to include the location. The default is HD without the location: the file leaves the owner's library for someone else, so the choice is made each time and the safe one comes first. Off is `Strip`, on is `Keep`. A photo at Standard or HD is rendered as an upload's final image; at Original it is the file, scrubbed when stripped. A video at Standard or HD is one MP4 from the transcode; an Original video is the file as it is, and since only a transcode strips a video, it always keeps its metadata: the sheet says so.
 
 **Photos' two settings** (decided 2026-11-14): photos and videos each Standard, HD or Original, defaulting to Original for photos and HD for videos. At Standard or HD the uploaded bytes aren't the library's file, so Photos checks a re-encoded photo's source against its hash and refuses the upload when it changed, and dedupe keeps keying on the source's hash: changing the setting never re-uploads what is already backed up. Under `Keep`, a re-encoded photo carries the source's EXIF but not its XMP (section [Metadata](#metadata)).
 
