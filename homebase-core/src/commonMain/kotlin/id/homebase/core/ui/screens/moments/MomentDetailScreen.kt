@@ -1684,6 +1684,7 @@ private fun MomentDetailContent(
                 userScrollEnabled = pageCount > 1 && !zoomedPageActive,
             ) { page ->
                 val payload = moment.payloads[page]
+                val settledHere = isActivePage && pagerState.settledPage == page
 
                 // Single tap anywhere on the media: on mobile it opens the
                 // comments sheet; on the desktop docked layout (comments already
@@ -1721,7 +1722,7 @@ private fun MomentDetailContent(
                             isUploading = false,
                             isPlaying = playingPayloadKey == payload.key,
                             onPlayTap = {
-                                // A swipe under way shows other pages' buttons: one started there would play on off-screen.
+                                // Mid-swipe another page's button shows: started there, its video would play off-screen.
                                 if (isActivePage && pagerState.currentPage == page) {
                                     playingPayloadKey = if (playingPayloadKey == payload.key) null else payload.key
                                 }
@@ -1747,8 +1748,8 @@ private fun MomentDetailContent(
                             keyHeader = moment.keyHeader,
                             isEncrypted = moment.isEncrypted,
                             modifier = Modifier.fillMaxSize(),
-                            stepUpToPayload = isActivePage && pagerState.settledPage == page,
-                            showsHdr = isActivePage && pagerState.settledPage == page,
+                            stepUpToPayload = settledHere,
+                            showsHdr = settledHere,
                             // Fit (not crop) — the whole post is visible,
                             // including landscape media in a portrait viewport
                             // (and vice versa). Letterbox bars take the Box's

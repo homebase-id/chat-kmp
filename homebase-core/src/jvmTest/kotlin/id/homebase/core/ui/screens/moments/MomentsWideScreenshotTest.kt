@@ -164,6 +164,7 @@ class MomentsWideScreenshotTest {
     }
 
     private val moments = (1..14).map(::moment)
+    private val video = moments.first { it.payloads.singleOrNull()?.contentType == "video/mp4" }
     private val talkFirst = moments.sortedBy { it.payloads.isNotEmpty() }
     private val tallFirst = moments.sortedByDescending {
         it.payloads.singleOrNull()?.previewThumbnail?.pixelHeight == Fixture.Tall.height
@@ -345,7 +346,6 @@ class MomentsWideScreenshotTest {
 
     @Test
     fun clickingASingleVideoCardSelectsItInThePane() = runDesktopComposeUiTest(1135, 800) {
-        val video = moments.first { it.payloads.singleOrNull()?.contentType == "video/mp4" }
         val items = listOf(moments.first { it.payloads.singleOrNull()?.contentType == "image/jpeg" }, video)
         val shown = mutableListOf<Uuid>()
         show(items, MomentsViewMode.Timeline, dark = false, onDetail = { if (shown.lastOrNull() != it) shown += it })
@@ -361,7 +361,6 @@ class MomentsWideScreenshotTest {
 
     @Test
     fun aReelPageThatIsNotTheOneShownIgnoresItsPlayButton() = runDesktopComposeUiTest(390, 844) {
-        val video = moments.first { it.payloads.singleOrNull()?.contentType == "video/mp4" }
         setContent {
             HomebaseTheme(darkTheme = false, followsSystemTheme = false) { Detail(video, isActivePage = false, commentsDocked = false) }
         }
