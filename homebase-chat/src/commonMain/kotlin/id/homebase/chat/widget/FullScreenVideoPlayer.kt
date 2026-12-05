@@ -134,7 +134,7 @@ fun FullScreenVideoPlayer(
     // A host drawing in the player's place while it flies reads it, to match the backdrop.
     showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(true) },
     // Over a remote video until its first frame or its failure: otherwise only a spinner shows while it downloads.
-    poster: @Composable () -> Unit = {},
+    poster: @Composable () -> Unit = { VideoStillOf(data) },
 ) {
     var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
@@ -379,6 +379,15 @@ private fun DownloadProgress(progress: Float, modifier: Modifier) {
             color = LocalContentColor.current,
         )
     }
+}
+
+/** The video's own still, as its tile draws it. */
+@Composable
+private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
+    val imageData = remember(data) {
+        HomebaseImageData.from(data.driveId, data.fileId, data.payload, data.keyHeader, isEncrypted = data.isEncrypted, peer = data.peer)
+    }
+    HomebaseImage(imageData = imageData, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
 }
 
 /** The surface for [data]: the local file when there is one (trimmed to the sender's range), else the drive's copy. */
