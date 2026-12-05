@@ -1,6 +1,7 @@
 package id.homebase.core.media
 
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
@@ -38,6 +39,11 @@ fun MediaPager(
     flingBehavior: TargetedFlingBehavior = if (state.pageCount > 1) rememberQueuedPageFling(state) else PagerDefaults.flingBehavior(state),
     pageContent: @Composable (page: Int) -> Unit,
 ) {
+    // A one-page pager inside another pager (Photos' viewer) restarts a shared-element flight that starts in it.
+    if (state.pageCount == 1) {
+        Box(modifier.fillMaxSize()) { pageContent(0) }
+        return
+    }
     HorizontalPager(
         state = state,
         modifier = modifier.fillMaxSize(),

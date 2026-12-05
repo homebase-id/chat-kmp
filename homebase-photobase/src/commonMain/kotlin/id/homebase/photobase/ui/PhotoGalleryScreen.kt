@@ -663,16 +663,17 @@ internal fun GalleryViewer(
                 val settled = page == pagerState.settledPage && item.fileId == openedFileId
                 when (val viewer = remember(item) { item.toViewer() }) {
                     is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
-                        // Hidden while the flight's stand-in is over it, so the photo shows once.
-                        mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) }
-                            .graphicsLayer { alpha = if (flying && standInFlies) 0f else 1f },
+                        mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) },
                         data = viewer,
                         extraActions = { FavoriteAction(item, photoActions, onAction) },
                         menuItems = photoMenu(item, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
                         actions = photoActions(item, photoActions, sharing, onShare, onAddToAlbum, onMoveToBin),
                         onDismiss = close,
-                        sharedTransitionScope = null,
-                        animatedVisibilityScope = null,
+                        // The open photo flies itself, uncropping the square tile; a zoomed, lifted or mid-swipe one fades.
+                        // By page, not the opened id: a close clears that as it starts.
+                        sharedTransitionScope = sharedTransitionScope.takeIf { page == pagerState.settledPage && standInFlies },
+                        animatedVisibilityScope = animatedVisibilityScope.takeIf { page == pagerState.settledPage && standInFlies },
+                        uncropsTile = true,
                         showUIState = showUI,
                         // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
                         isFocused = settled && !flying,
@@ -711,7 +712,7 @@ internal fun GalleryViewer(
                 }
             }
             // At the pager's level, from inside a page the flight restarts mid-way; always there, so a close has bounds to fly from.
-            if (standInFlies) shown?.let { item -> TileStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
+            if (standInFlies) shown?.takeIf { it.payload.isVideo() }?.let { item -> TileStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
             PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && !flying }
         }
         infoPanel?.let { panel ->
