@@ -1,5 +1,6 @@
 package id.homebase.core.startup
 
+import id.homebase.core.diagnostics.FrameHitchMonitor
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -18,6 +19,7 @@ class ForegroundSessionTest {
             deferred = DeferredForegroundWork(StandardTestDispatcher(testScheduler)),
             observe = { report = it },
             newWatchdog = { null },
+            newHitchMonitor = { null },
         )
         var sweeps = 0
         session.oncePerProcess("sweep") { sweeps++ }
@@ -37,6 +39,7 @@ class ForegroundSessionTest {
             deferred = DeferredForegroundWork(StandardTestDispatcher(testScheduler)),
             observe = { report = it },
             newWatchdog = { null },
+            newHitchMonitor = { null },
         )
         var sweeps = 0
         session.oncePerProcess("sweep", delay = 5.seconds) { sweeps++ }
@@ -56,6 +59,7 @@ class ForegroundSessionTest {
             deferred = DeferredForegroundWork(StandardTestDispatcher(testScheduler)),
             observe = { report = it },
             newWatchdog = { null },
+            newHitchMonitor = { null },
         )
         var sweeps = 0
         session.oncePerProcess("sweep") { sweeps++ }
@@ -65,5 +69,43 @@ class ForegroundSessionTest {
         report(true); report(true); runCurrent()
 
         assertEquals(1, sweeps)
+    }
+
+    @Test
+    fun theHitchMonitorRunsOnlyInTheForegroundAndOnceAtATime() = runTest {
+        var report: (Boolean) -> Unit = {}
+        var blockedMs = 0L
+        var created = 0
+        val lines = mutableListOf<String>()
+        val session = ForegroundSession(
+            deferred = DeferredForegroundWork(StandardTestDispatcher(testScheduler)),
+            observe = { report = it },
+            newWatchdog = { null },
+            newHitchMonitor = {
+                created++
+                FrameHitchMonitor(
+                    mainDispatcher = StandardTestDispatcher(testScheduler),
+                    nowMs = { testScheduler.currentTime + blockedMs },
+                    log = { lines += it },
+                )
+            },
+        )
+        session.start()
+        try {
+            report(true); report(true); runCurrent()
+            blockedMs += 120
+            advanceTimeBy(10.seconds); runCurrent()
+            assertEquals(1, lines.size)
+
+            report(false); runCurrent()
+            blockedMs += 120
+            advanceTimeBy(20.seconds); runCurrent()
+            assertEquals(1, lines.size)
+
+            report(true); runCurrent()
+            assertEquals(2, created)
+        } finally {
+            report(false)
+        }
     }
 }
