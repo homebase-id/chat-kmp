@@ -45,6 +45,7 @@ import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.saveFile
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.showSavedTo
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.resources.MR
 import id.homebase.resources.chat_error_downloading_file
 import kotlinx.coroutines.CancellationException
@@ -67,6 +68,8 @@ internal fun FeedMediaFullScreenHost(
 ) {
     val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val hostScope = rememberCoroutineScope()
+    // Before the nav host's: without it Back leaves the Feed tab with the viewer open.
+    ScreenBackHandler(enabled = overlay != null, onBack = onDismiss)
     SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = overlay,
