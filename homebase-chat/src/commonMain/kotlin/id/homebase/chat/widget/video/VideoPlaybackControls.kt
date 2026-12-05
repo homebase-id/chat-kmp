@@ -5,6 +5,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -82,41 +87,68 @@ import org.jetbrains.compose.resources.stringResource
 
 private val SignalAndroidEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 
-/**
- * Signal's transport under a video: elapsed and remaining time around the scrubber, then [leading] (Share),
- * the play/pause and ±15 s buttons centred, and [trailing] (Forward). With [compactHeight] and a style that
- * allows it (iOS), the transport sits beside the scrubber and [leading]/[trailing] are left out, as Signal iOS does.
- */
+/** Under a video: elapsed and remaining time around the scrubber, then [leading] (Share) and [trailing] (Forward). */
 @Composable
 fun VideoPlaybackControls(
     playback: VideoPlayback,
     style: VideoControlsStyle,
     modifier: Modifier = Modifier,
-    compactHeight: Boolean = false,
     leading: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
 ) {
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-        if (compactHeight && style.transportBesideScrubberWhenShort) {
-            Ltr {
-                Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Transport(playback, style)
-                    Spacer(Modifier.width(16.dp))
-                    ScrubberRow(playback, style, Modifier.weight(1f))
-                }
-            }
-        } else {
-            Column(modifier.fillMaxWidth()) {
-                Ltr { ScrubberRow(playback, style, Modifier.fillMaxWidth()) }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { leading() }
-                    Ltr { Transport(playback, style) }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { trailing() }
-                }
+        Column(modifier.fillMaxWidth()) {
+            Ltr { ScrubberRow(playback, style, Modifier.fillMaxWidth()) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                leading()
+                trailing()
             }
         }
     }
 }
+
+/**
+ * Over the middle of a video: play/pause between the ±15 s buttons. While the video downloads ([downloadProgress])
+ * or buffers ([waiting]) a ring around play/pause shows it.
+ */
+@Composable
+fun VideoCenterTransport(
+    playback: VideoPlayback,
+    style: VideoControlsStyle,
+    downloadProgress: Float?,
+    waiting: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    // White on a dimmed disc, as over any photo or video, whatever the theme.
+    val disc = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
+        Ltr {
+            val skips = showsSkipButtons(playback.durationMs)
+            Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CENTER_SPACING)) {
+                if (skips) SkipButton(playback, style, forward = false, modifier = disc)
+                Box(Modifier.size(CENTER_RING), contentAlignment = Alignment.Center) {
+                    PlayPauseButton(playback, style, modifier = disc.size(CENTER_BUTTON), iconSize = CENTER_ICON)
+                    when {
+                        downloadProgress != null -> CircularProgressIndicator(
+                            progress = { downloadProgress },
+                            modifier = Modifier.fillMaxSize().testTag("videoDownloading"),
+                            color = Color.White,
+                            trackColor = Color.White.copy(alpha = 0.3f),
+                        )
+                        waiting -> CircularProgressIndicator(Modifier.fillMaxSize().testTag("videoBuffering"), color = Color.White)
+                    }
+                }
+                if (skips) SkipButton(playback, style, forward = true, modifier = disc)
+            }
+        }
+    }
+}
+
+private val CENTER_BUTTON = 64.dp
+private val CENTER_ICON = 36.dp
+private val CENTER_RING = 76.dp
+private val CENTER_SPACING = 32.dp
+private val CENTER_SKIP = 48.dp
 
 // A timeline runs left to right in every language, as in both Signal apps; Share and Forward follow the locale.
 @Composable
@@ -202,26 +234,16 @@ private fun Scrubber(playback: VideoPlayback, style: VideoControlsStyle, modifie
 }
 
 @Composable
-private fun Transport(playback: VideoPlayback, style: VideoControlsStyle) {
-    val skips = showsSkipButtons(playback.durationMs)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(style.transportSpacing)) {
-        if (skips) SkipButton(playback, style, forward = false)
-        PlayPauseButton(playback, style)
-        if (skips) SkipButton(playback, style, forward = true)
-    }
-}
-
-@Composable
-private fun PlayPauseButton(playback: VideoPlayback, style: VideoControlsStyle) {
+private fun PlayPauseButton(playback: VideoPlayback, style: VideoControlsStyle, modifier: Modifier, iconSize: Dp) {
     val playing = playback.isPlaying
     val description = stringResource(if (playing) MR.string.cd_pause_video else MR.string.cd_play_video)
     IconButton(
         onClick = { if (playing) playback.pause() else playback.play() },
-        modifier = Modifier.size(48.dp).testTag("videoPlayPause").semantics { contentDescription = description },
+        modifier = modifier.testTag("videoPlayPause").semantics { contentDescription = description },
     ) {
         Box(contentAlignment = Alignment.Center) {
-            SwappingIcon(shown = !playing, hiddenRotation = 90f, style = style) { Icon(Icons.Default.PlayArrow, null) }
-            SwappingIcon(shown = playing, hiddenRotation = -90f, style = style) { Icon(Icons.Default.Pause, null) }
+            SwappingIcon(shown = !playing, hiddenRotation = 90f, style = style) { Icon(Icons.Default.PlayArrow, null, Modifier.size(iconSize)) }
+            SwappingIcon(shown = playing, hiddenRotation = -90f, style = style) { Icon(Icons.Default.Pause, null, Modifier.size(iconSize)) }
         }
     }
 }
@@ -251,7 +273,7 @@ private const val HOLD_TO_SCAN_MS = 150L
 private const val SCAN_RATE = 2f
 
 @Composable
-private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forward: Boolean) {
+private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forward: Boolean, modifier: Modifier) {
     val seconds = (SKIP_INTERVAL_MS / 1000).toInt()
     val description = stringResource(if (forward) MR.string.cd_video_skip_forward else MR.string.cd_video_skip_back, seconds)
     val delta = if (forward) SKIP_INTERVAL_MS else -SKIP_INTERVAL_MS
@@ -264,8 +286,8 @@ private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forwa
         label = "scanTurn",
     )
     Box(
-        Modifier
-            .size(style.skipButtonSize)
+        modifier
+            .size(CENTER_SKIP)
             .clip(CircleShape)
             .indication(interaction, ripple())
             .testTag(if (forward) "videoSkipForward" else "videoSkipBack")
@@ -313,7 +335,7 @@ private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forwa
         Icon(
             Icons.Default.Replay,
             contentDescription = null,
-            modifier = Modifier.size(style.skipButtonSize * 0.66f).graphicsLayer {
+            modifier = Modifier.size(CENTER_SKIP * 0.66f).graphicsLayer {
                 rotationZ = turn
                 if (forward) scaleX = -1f
             },
@@ -321,7 +343,7 @@ private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forwa
         Text(
             seconds.toString(),
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = LocalContentColor.current,
             modifier = Modifier.padding(top = 2.dp),
         )
     }

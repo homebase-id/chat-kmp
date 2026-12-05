@@ -80,7 +80,7 @@ class VideoViewerTest {
             override fun seekTo(positionMs: Long) { seeks += positionMs }
         })
         playback.publish(5_000, 30_000, isPlaying = true, isBuffering = false)
-        setContent { HomebaseTheme(darkTheme = false) { VideoPlaybackControls(playback, VideoControlsStyle.Android) } }
+        setContent { HomebaseTheme(darkTheme = false) { VideoCenterTransport(playback, VideoControlsStyle.Android, downloadProgress = null, waiting = false) } }
         onAllNodesWithTag("videoSkipForward").assertCountEquals(0)
 
         playback.publish(5_000, 120_000, isPlaying = true, isBuffering = false)
@@ -99,12 +99,14 @@ class VideoViewerTest {
         val showUI: Boolean = true,
         val buffering: Boolean = false,
         val error: Boolean = false,
+        val downloadProgress: Float? = null,
     )
 
     private val shots = listOf(
         Shot("shown"),
         Shot("hidden", showUI = false),
         Shot("buffering", buffering = true),
+        Shot("downloading", downloadProgress = 0.4f),
         Shot("error", error = true),
         Shot("short", durationMs = 12_000, positionMs = 4_000),
         Shot("long", durationMs = 75 * 60_000L, positionMs = 61 * 60_000L),
@@ -139,7 +141,7 @@ class VideoViewerTest {
                             playback = playback,
                             showUI = shot.showUI,
                             onToggleUI = {},
-                            downloadProgress = null,
+                            downloadProgress = shot.downloadProgress,
                             onShare = {},
                             onForward = {},
                             topBar = { FullScreenVideoTopBar(data.title, data.userDate, {}, {}, false, null, {}, emptyList(), it) },

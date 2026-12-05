@@ -69,7 +69,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.image.toImageBitmap
-import id.homebase.chat.calling.isCompactHeight
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.UploadStatus
 import id.homebase.chat.services.LocalAttachmentContext
@@ -78,6 +77,7 @@ import id.homebase.chat.widget.video.LocalVideoPlayerSurface
 import id.homebase.chat.widget.video.TrimmableVideoPlayerSurface
 import id.homebase.chat.widget.video.VideoControlsStyle
 import id.homebase.chat.widget.video.VideoPlayback
+import id.homebase.chat.widget.video.VideoCenterTransport
 import id.homebase.chat.widget.video.VideoPlaybackControls
 import id.homebase.chat.widget.video.VideoPlaybackDriver
 import id.homebase.chat.widget.video.VideoPlayerSurface
@@ -204,7 +204,7 @@ internal fun VideoViewerLayout(
     val backdrop = viewerBackdrop(showUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
     val interacted by rememberUpdatedState(onInteraction)
-    BoxWithConstraints(
+    Box(
         modifier.fillMaxSize().background(backdrop).testTag("fullScreenVideo").pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -212,7 +212,6 @@ internal fun VideoViewerLayout(
             }
         },
     ) {
-        val compactHeight = isCompactHeight(maxWidth, maxHeight)
         CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
             if (style == null) {
                 // The browser's <video> sits above the page, so nothing may be drawn over it.
@@ -241,14 +240,24 @@ internal fun VideoViewerLayout(
                     exit = fadeOut() + slideOutVertically { it },
                 ) {
                     BottomBar(caption, onShare, onForward) { leading, trailing ->
-                        VideoPlaybackControls(playback, style, compactHeight = compactHeight, leading = leading, trailing = trailing)
+                        VideoPlaybackControls(playback, style, leading = leading, trailing = trailing)
                     }
                 }
+                // Over the middle, where it stays put whatever the chrome does, and shown while the video loads.
+                val waiting = downloadProgress != null || playback.isBuffering
+                AnimatedVisibility(
+                    visible = showUI || waiting,
+                    modifier = Modifier.align(Alignment.Center),
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) { VideoCenterTransport(playback, style, downloadProgress, waiting = playback.isBuffering) }
             }
-            if (downloadProgress != null) {
-                DownloadProgress(downloadProgress, Modifier.align(Alignment.Center))
-            } else if (playback.isBuffering) {
-                LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
+            if (style == null) {
+                if (downloadProgress != null) {
+                    DownloadProgress(downloadProgress, Modifier.align(Alignment.Center))
+                } else if (playback.isBuffering) {
+                    LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
+                }
             }
         }
     }
