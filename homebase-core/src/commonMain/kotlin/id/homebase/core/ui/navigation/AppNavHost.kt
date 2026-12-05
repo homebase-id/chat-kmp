@@ -1,6 +1,9 @@
 package id.homebase.core.ui.navigation
 
+import androidx.lifecycle.viewmodel.compose.viewModel
 import id.homebase.core.contacts.ProvidePeopleNames
+import id.homebase.core.ui.LocalScreenViewers
+import id.homebase.core.ui.ScreenViewers
 import id.homebase.core.ui.screens.email.thunderbird.EmailThunderbirdSetupScreen
 import id.homebase.core.ui.screens.email.secrets.EmailSecretsScreen
 import id.homebase.resources.email_label
@@ -578,7 +581,7 @@ fun AppNavHost(
     // destination, so it folds into the same gate the gallery uses.
     val isVaultOverlayOpen = vaultUiState?.fullScreenOverlay != null || vaultUiState?.pendingEditor != null
     val chromeOwnedByScreen =
-        chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen)
+        chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen, chromeEntry.takeIf { isTopLevelRoute }?.screenViewers())
     val isOnTopLevelScreen = isAuthenticated && isTopLevelRoute && !chromeOwnedByScreen
 
     // Safe only because login's top-left is bare in both its layouts: brand artwork on the
@@ -605,10 +608,12 @@ fun AppNavHost(
     val chromeMotion = MaterialTheme.motionScheme
     val pendingUpgradeState = uiState.pendingUpgrade
     val tabRoot: @Composable (NavBackStackEntry, @Composable () -> Unit) -> Unit = { entry, content ->
-        val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen)
+        val viewers = entry.screenViewers()
+        val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen, viewers)
         val barPadding = if (showNavigationRail || ownsWindow) 0.dp else bottomBarPadding
-        val showUpdate = uiState.updateAvailable && !ownsWindow
-        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && !ownsWindow
+        // A viewer on a wide window keeps the rail, not the banners above it.
+        val showUpdate = uiState.updateAvailable && !ownsWindow && !viewers.open
+        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && !ownsWindow && !viewers.open
         Column(
             modifier = Modifier
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
@@ -624,7 +629,9 @@ fun AppNavHost(
                     )
                 },
             ) {
-                TopBannerHost(visible = showUpgradeRunning, banner = { modifier -> UpgradeRunningStrip(modifier = modifier) }, content = content)
+                TopBannerHost(visible = showUpgradeRunning, banner = { modifier -> UpgradeRunningStrip(modifier = modifier) }) {
+                    CompositionLocalProvider(LocalScreenViewers provides viewers, content = content)
+                }
             }
         }
     }
@@ -1244,7 +1251,6 @@ fun AppNavHost(
                                             onAuthorClick = {
                                                 navController.navigateToIdentity(it.domainName)
                                             },
-                                            onFullScreenMediaChanged = { entry.savedStateHandle[OWNS_WINDOW_KEY] = it },
                                             scrollToTop = scrollFeedToTop,
                                             onScrollToTopHandled = {
                                                 entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
@@ -2762,7 +2768,6 @@ private fun NavHostController.sendFileOnChatList(path: String, name: String): Bo
 private const val SEND_FILE_PATH_KEY = "sendFilePath"
 private const val SEND_FILE_NAME_KEY = "sendFileName"
 
-private const val OWNS_WINDOW_KEY = "ownsWindow"
 
 internal fun navContentInsets(base: WindowInsets, paintsUnderNavigationBar: Boolean, edgeToEdge: Boolean, mediaViewerOpen: Boolean): WindowInsets = when {
     edgeToEdge || mediaViewerOpen -> WindowInsets(0)
@@ -2770,16 +2775,21 @@ internal fun navContentInsets(base: WindowInsets, paintsUnderNavigationBar: Bool
     else -> base.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
 }
 
-// A screen whose own full-screen state (open conversation, media viewer) needs the whole window,
-// read from the entry itself so it cannot outlive the screen that raised it.
+// Not saved: the entry's own, so a restored tab starts with no viewer open.
+@Composable
+private fun NavBackStackEntry.screenViewers(): ScreenViewers = viewModel(viewModelStoreOwner = this) { ScreenViewers() }
+
+// A screen whose own full-screen state (open conversation, media viewer) needs the whole window. On a phone
+// an open viewer takes it, whose size the system bars don't change; a wide window keeps its rail.
 @Composable
 private fun entryOwnsWindow(
     entry: NavBackStackEntry,
     isExpanded: Boolean,
     isVaultOverlayOpen: Boolean,
+    viewers: ScreenViewers?,
 ): Boolean {
     val destination = entry.destination
-    return when {
+    val ownState = when {
         destination.hasRoute(Route.ChatList::class) -> {
             val chat: ConversationListViewModel = koinViewModel(viewModelStoreOwner = entry)
             val ui by chat.uiState.collectAsStateWithLifecycle()
@@ -2791,9 +2801,9 @@ private fun entryOwnsWindow(
         }
 
         destination.hasRoute(Route.Vault::class) -> isVaultOverlayOpen
-        else -> entry.savedStateHandle.getStateFlow(OWNS_WINDOW_KEY, false)
-            .collectAsStateWithLifecycle().value
+        else -> false
     }
+    return ownState || (!isExpanded && viewers?.open == true)
 }
 
 @Composable

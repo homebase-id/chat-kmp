@@ -4,6 +4,7 @@ package id.homebase.core.ui.screens.vault
 
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.resources.sign_in_again_failed
 import id.homebase.resources.vault_make_private
 import id.homebase.resources.vault_sign_in_again_body
@@ -68,7 +69,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.services.LocalAttachmentContextStore
@@ -212,14 +212,12 @@ fun VaultScreen(
         onDispose { viewModel.onAction(VaultUiAction.CloseOverlay) }
     }
 
-    @Suppress("DEPRECATION")
-    BackHandler(enabled = uiState.fullScreenOverlay != null) {
+    ScreenBackHandler(enabled = uiState.fullScreenOverlay != null) {
         viewModel.onAction(VaultUiAction.CloseOverlay)
     }
 
     // Editor overlay is on top of any gallery overlay — composed last so it wins back.
-    @Suppress("DEPRECATION")
-    BackHandler(enabled = uiState.pendingEditor != null) {
+    ScreenBackHandler(enabled = uiState.pendingEditor != null) {
         viewModel.onAction(VaultUiAction.DismissAddEditor)
     }
 

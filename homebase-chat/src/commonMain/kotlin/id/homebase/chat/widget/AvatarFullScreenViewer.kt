@@ -19,13 +19,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.media.subsample.sharedElementKey
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.resources.MR
 import id.homebase.resources.avatar_conversation
 import id.homebase.resources.menu_back
@@ -45,8 +45,7 @@ fun AvatarFullScreenViewer(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
-    @Suppress("DEPRECATION")
-    BackHandler(enabled = true) { onDismiss() }
+    ScreenBackHandler(onBack = onDismiss)
 
     val sharedContentStateKey = source.sharedElementKey()
 

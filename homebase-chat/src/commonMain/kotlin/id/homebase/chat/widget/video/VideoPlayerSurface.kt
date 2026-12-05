@@ -8,6 +8,7 @@ import id.homebase.chat.conversationlist.FullScreenOverlay
 /**
  * Plays [data] on a surface filling [modifier], with the platform's own player (ExoPlayer, AVPlayer, VLC, `<video>`).
  * [onProgress] reports 0..1; [muted] silences it; a source that cannot be played calls [onError] with a message and draws nothing.
+ * With [playback] the host draws the loading state, and the surface draws no spinner of its own.
  * Released when it leaves composition. All callbacks run on the main thread.
  */
 @Composable
@@ -54,7 +55,8 @@ expect fun VideoPlayerSurface(
     onPositionUpdate: (Long) -> Unit = {},
     /**
      * Fires once per mount, when the underlying player has pushed its first
-     * decoded frame to the rendering surface. Callers use this to drop a
+     * decoded frame to the rendering surface at the video's own size (Android
+     * fits the view a layout after the frame renders, and hides it until then). Callers use this to drop a
      * thumbnail overlay drawn over the player — the moments inline tile keeps
      * the thumbnail visible until this fires so the user never sees the
      * empty/garbage texture state during decoder warm-up.

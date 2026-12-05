@@ -2,6 +2,7 @@ package id.homebase.chat.widget.video
 
 import android.net.Uri
 import android.view.LayoutInflater
+import androidx.compose.runtime.rememberUpdatedState
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.video.videoAccess
@@ -118,6 +119,14 @@ actual fun VideoPlayerSurface(
     val scope = rememberCoroutineScope()
     var state by remember(data) { mutableStateOf<VpsState>(VpsState.Loading) }
     var firstFramePainted by remember(data) { mutableStateOf(false) }
+    // The first frame draws stretched to the whole view until PlayerView fits it: transparent and unreported until both.
+    val reportFirstFrame by rememberUpdatedState(onFirstFrame)
+    val firstFrame = remember(data) {
+        FittedFirstFrame {
+            firstFramePainted = true
+            reportFirstFrame()
+        }
+    }
     var tempDir by remember(data) { mutableStateOf<File?>(null) }
     // Streamed-to-file MP4 temp (hbvid_res_*, #845) — the surface owns deleting
     // it on dispose; the startup sweep is the backstop.
@@ -192,6 +201,8 @@ actual fun VideoPlayerSurface(
                 isPlayingState = isPlaying
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
+                // A pooled player's last size may have fitted the view already: it must fit this one.
+                firstFrame.resized()
                 Logger.d(tag = "VideoIO") {
                     "player video size: ${videoSize.width}x${videoSize.height} fileId=${data.fileId} key=${data.payloadKey}"
                 }
@@ -205,6 +216,8 @@ actual fun VideoPlayerSurface(
 
     DisposableEffect(data) {
         onDispose {
+            firstFrame.close()
+            playerView?.setAspectRatioListener(null)
             val p = exoPlayer
             Logger.d(tag = "VideoIO") {
                 "surface dispose: fileId=${data.fileId} key=${data.payloadKey} hadPlayer=${p != null}"
@@ -376,8 +389,7 @@ actual fun VideoPlayerSurface(
                                 override fun onRenderedFirstFrame() {
                                     Logger.d(tag = "VideoIO") { "HLS first-frame: ${clickMark.elapsedNow()}" }
                                     completeProgress("first-frame")
-                                    firstFramePainted = true
-                                    onFirstFrame()
+                                    firstFrame.rendered()
                                     player.removeListener(this)
                                     firstFrameListener = null
                                 }
@@ -425,8 +437,7 @@ actual fun VideoPlayerSurface(
                                 override fun onRenderedFirstFrame() {
                                     Logger.d(tag = "VideoIO") { "mp4 first-frame: ${clickMark.elapsedNow()}" }
                                     completeProgress("first-frame")
-                                    firstFramePainted = true
-                                    onFirstFrame()
+                                    firstFrame.rendered()
                                     player.removeListener(this)
                                     firstFrameListener = null
                                 }
@@ -453,7 +464,8 @@ actual fun VideoPlayerSurface(
 
     Box(modifier) {
         when (val s = state) {
-            VpsState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            // A viewer with its own controls rings its play button instead.
+            VpsState.Loading -> if (playback == null) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             is VpsState.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
             VpsState.Active -> {
                 AndroidView(
@@ -498,27 +510,15 @@ actual fun VideoPlayerSurface(
                                 } else {
                                     AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
-                                // Leave the underlying TextureView at its
-                                // default `isOpaque = true`. The earlier code
-                                // here flipped it to false so the thumbnail
-                                // drawn *underneath* the player could show
-                                // through during decoder warm-up — but the
-                                // pre-first-frame texture state isn't cleanly
-                                // alpha=0; some Adreno/Mali drivers hand back
-                                // uninitialized GL memory and the compositor
-                                // reads that garbage as per-pixel alpha,
-                                // bleeding thin slices of the thumbnail
-                                // *through* the decoded video frame for the
-                                // first ~1–2 frames. With an opaque texture
-                                // the slices can't happen; the empty/garbage
-                                // window is hidden instead by the thumbnail
-                                // overlay drawn *over* this surface in
-                                // [id.homebase.core.ui.screens.moments.widget.MomentInlineVideoTile]
-                                // (controlled by the onFirstFrame callback).
+                                // The TextureView stays opaque: some Adreno/Mali drivers read uninitialised warm-up memory as
+                                // alpha, bleeding what's beneath through the first frames. Its view alpha hides warm-up instead.
+                                setAspectRatioListener { _, _, _ -> firstFrame.fitted() }
                                 playerView = this
                             }
                     },
                     update = { view ->
+                        // The surface alone: PlayerView's own controls stay visible.
+                        view.videoSurfaceView?.alpha = if (firstFramePainted) 1f else 0f
                         view.useController = nativeControls
                         view.isClickable = nativeControls
                         view.isFocusable = nativeControls
@@ -534,7 +534,7 @@ actual fun VideoPlayerSurface(
                 // frame to the TextureView. Player.STATE_READY only means
                 // "enough buffered to start" — there is still a measurable gap
                 // before the first decoded pixel reaches the surface.
-                if (!firstFramePainted) {
+                if (!firstFramePainted && playback == null) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
             }

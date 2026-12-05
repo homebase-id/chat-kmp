@@ -1,5 +1,7 @@
 package id.homebase.photobase.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -178,7 +180,7 @@ class PhotoGallerySelectionTest {
     fun tearDown() = Dispatchers.resetMain()
 }
 
-private object NoServer : PhotoMoveServer {
+internal object NoServer : PhotoMoveServer {
     override suspend fun setArchivalStatus(status: ArchivalStatus, files: List<FileVersionTag>) = emptyList<PerFileResult>()
     override suspend fun softDelete(files: List<FileVersionTag>) = emptyList<PerFileResult>()
     override suspend fun setLocalTag(tag: Uuid, on: Boolean, fileIds: List<Uuid>) = emptyList<PerFileResult>()

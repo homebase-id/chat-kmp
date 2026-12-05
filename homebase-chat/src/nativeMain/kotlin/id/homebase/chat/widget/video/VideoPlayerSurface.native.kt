@@ -387,7 +387,8 @@ actual fun VideoPlayerSurface(
 
     Box(modifier) {
         when (val s = state) {
-            VpsState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            // A viewer with its own controls rings its play button instead.
+            VpsState.Loading -> if (playback == null) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             is VpsState.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
             // UIKitViewController (not UIKitView) — Compose handles the
             // addChild/didMove(toParent:) containment dance UIViewControllers
