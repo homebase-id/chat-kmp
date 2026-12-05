@@ -673,6 +673,7 @@ internal fun GalleryViewer(
                         sharedTransitionScope = sharedTransitionScope.takeIf { pageFlies },
                         animatedVisibilityScope = animatedVisibilityScope.takeIf { pageFlies },
                         uncropsTile = true,
+                        insidePager = true,
                         showUIState = showUI,
                         // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
                         isFocused = settled && !flying,
@@ -821,7 +822,7 @@ private fun VideoStillImage(item: PhotoGalleryItem) {
     }
 }
 
-/** The grid tile's image, also drawn by the viewer's flight so the two match. */
+/** The grid tile's image, also drawn by a video's flight so the two match. */
 @Composable
 internal fun PhotoGalleryItem.rememberTileImageData(): HomebaseImageData? =
     remember(fileId, payload.key, shown.key) { tileImageData()?.forGridTile() }

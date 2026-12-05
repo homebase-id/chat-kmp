@@ -38,6 +38,7 @@ fun MediaPager(
     // By default a one-page pager, which never flings, skips the queue's watcher.
     flingBehavior: TargetedFlingBehavior = if (state.pageCount > 1) rememberQueuedPageFling(state) else PagerDefaults.flingBehavior(state),
     // Inside another pager: one page is drawn without a pager of its own, which would restart a flight that starts in it.
+    // [state] then stays detached, and the pager's own arguments go unused.
     nested: Boolean = false,
     pageContent: @Composable (page: Int) -> Unit,
 ) {
