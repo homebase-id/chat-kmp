@@ -457,13 +457,7 @@ actual fun VideoPlayerSurface(
             VpsState.Active -> {
                 AndroidView(
                     factory = { ctx ->
-                        // Inflate the layout instead of constructing PlayerView()
-                        // directly so we can opt into `surface_type=texture_view`
-                        // + transparent shutter. Programmatic construction would
-                        // give us the default SurfaceView, which renders as a
-                        // black hole until the first frame paints (and ignores
-                        // the thumbnail layered beneath this composable in
-                        // MomentInlineVideoTile).
+                        // A SurfaceView would be a black hole until the first frame, hiding MomentInlineVideoTile's thumbnail.
                         fitted.inflate(ctx)
                             .apply {
                                 player = exoPlayer!!
@@ -496,8 +490,6 @@ actual fun VideoPlayerSurface(
                                 } else {
                                     AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
-                                // The TextureView stays opaque: some Adreno/Mali drivers read uninitialised warm-up memory as
-                                // alpha, bleeding what's beneath through the first frames. Its view alpha hides warm-up instead.
                                 playerView = this
                             }
                     },

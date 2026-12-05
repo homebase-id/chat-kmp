@@ -9,6 +9,7 @@ import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -70,19 +71,24 @@ actual fun LocalVideoPlayerSurface(
         }
     }
 
-    AndroidView(
-        factory = { ctx ->
-            fitted.inflate(ctx).apply {
-                this.player = player
-                useController = playback == null
-                isClickable = playback == null
-                isFocusable = playback == null
-            }
-        },
-        update = fitted::show,
-        onRelease = fitted::release,
-        modifier = modifier,
-    )
+    // Keyed so a new path gets a view bound to its own player and gate.
+    key(filePath) {
+        AndroidView(
+            // Not a SurfaceView: the compositor moves it frames after the layout, so a cover lifted on time still shows
+            // the stretched frame.
+            factory = { ctx ->
+                fitted.inflate(ctx).apply {
+                    this.player = player
+                    useController = playback == null
+                    isClickable = playback == null
+                    isFocusable = playback == null
+                }
+            },
+            update = fitted::show,
+            onRelease = fitted::release,
+            modifier = modifier,
+        )
+    }
 }
 
 @Composable

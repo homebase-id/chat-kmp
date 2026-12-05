@@ -28,6 +28,7 @@ internal class FittedSurface(onFirstFrame: () -> Unit) {
         (LayoutInflater.from(context).inflate(R.layout.homebase_video_player_view, null) as PlayerView)
             .apply { setAspectRatioListener { _, _, _ -> firstFrame.fitted() } }
 
+    // The TextureView stays opaque: some Adreno/Mali drivers read uninitialised warm-up memory as alpha.
     fun show(view: PlayerView) {
         view.videoSurfaceView?.alpha = if (painted) 1f else 0f
     }
