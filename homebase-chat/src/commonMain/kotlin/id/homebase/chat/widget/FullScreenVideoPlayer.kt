@@ -67,7 +67,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
@@ -539,10 +538,10 @@ internal fun FullScreenVideoTopBar(
             Column {
                 when {
                     title.isNotBlank() -> {
-                        Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        if (date != null) Text(text = date, style = MaterialTheme.typography.labelMedium)
+                        ViewerTitle(title)
+                        if (date != null) ViewerSubtitle(date)
                     }
-                    date != null -> Text(text = date, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    date != null -> ViewerTitle(date)
                 }
             }
         },

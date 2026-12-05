@@ -70,6 +70,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.KeyHeader
@@ -317,10 +318,10 @@ fun FullScreenMediaViewer(
                         val shownDate = if (qualityLabel != null) "$timestamp · $qualityLabel" else timestamp
                         // Without a name the date is the title, or the bar sits lopsided.
                         if (data.title.isNotBlank()) {
-                            Text(text = data.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(text = shownDate, style = MaterialTheme.typography.labelMedium)
+                            ViewerTitle(data.title)
+                            ViewerSubtitle(shownDate)
                         } else {
-                            Text(text = shownDate, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            ViewerTitle(shownDate)
                         }
                     }
 
@@ -506,3 +507,12 @@ fun FullScreenMediaViewer(
         }
     }
 }
+
+// One line: the middle goes, so a file name keeps its end and its extension.
+@Composable
+internal fun ViewerTitle(text: String) =
+    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+
+@Composable
+internal fun ViewerSubtitle(text: String) =
+    Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
