@@ -1034,7 +1034,7 @@ fun ConversationListUi(
 
             // Inside SnackbarAboveInput, whose host draws after it, so snackbars still show above it. The bubble that opened it
             // belongs to the pane's SharedTransitionLayout, out of reach of this one, so what is
-            // left here is a fade run in step with the pane's.
+            // left here is a fade over the pane, which stays opaque under it.
             if (isExpanded) {
                 SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
                     AnimatedContent(

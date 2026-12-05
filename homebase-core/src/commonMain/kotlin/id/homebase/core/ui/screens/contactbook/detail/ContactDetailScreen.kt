@@ -294,7 +294,10 @@ fun ContactDetailScreen(
         AnimatedContent(
             targetState = fullScreenAvatar,
             contentKey = { it == null },
-            transitionSpec = { viewerOverScreen(opening = targetState != null, motionScheme.defaultEffectsSpec()) },
+            transitionSpec = {
+                val opening = targetState != null
+                viewerOverScreen(opening, if (opening) motionScheme.defaultEffectsSpec() else motionScheme.fastEffectsSpec())
+            },
             label = "contactAvatarViewer",
         ) { avatar ->
             if (avatar == null) {
