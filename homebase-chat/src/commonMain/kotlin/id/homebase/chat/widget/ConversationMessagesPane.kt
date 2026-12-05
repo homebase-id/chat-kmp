@@ -234,7 +234,6 @@ internal fun ConversationMessagesPane(
                     is FullScreenOverlay.ViewOnceViewer -> "viewOnce"
                 }
             },
-            // Between two overlays too: the new one fades in over the old.
             transitionSpec = { viewerOverScreen(opening = targetState != null) },
         ) { data ->
             if (data == null) {

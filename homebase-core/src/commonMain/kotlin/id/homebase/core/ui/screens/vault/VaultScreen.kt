@@ -11,11 +11,8 @@ import id.homebase.resources.vault_sign_in_again_title
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SharedTransitionLayout
 import id.homebase.core.ui.viewerOverScreen
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import id.homebase.core.HomebaseConstants
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Spacer
@@ -365,13 +362,10 @@ fun VaultScreen(
                 .consumeWindowInsets(innerPadding)
                 .padding(innerPadding)
 
-            val transitionDuration =
-                HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION
-
             SharedTransitionLayout {
                 AnimatedContent(
                     targetState = uiState.fullScreenOverlay,
-                    transitionSpec = { viewerOverScreen(opening = targetState != null, tween(transitionDuration)) },
+                    transitionSpec = { viewerOverScreen(opening = targetState != null) },
                     contentKey = { it?.let { "gallery" } },
                 ) { overlay ->
                     if (overlay == null) {

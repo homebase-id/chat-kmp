@@ -26,6 +26,8 @@ import id.homebase.resources.media_carousel_previous
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
@@ -136,7 +138,6 @@ import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.ui.ViewerPresence
-import id.homebase.core.ui.landed
 import id.homebase.core.ui.viewerOverScreen
 import id.homebase.core.media.subsample.photoAspectBox
 import id.homebase.chat.widget.viewerBackdropColor
@@ -727,7 +728,10 @@ private suspend fun repin(pagerState: PagerState, page: Int, why: String) {
     pagerState.scrollToPage(page)
 }
 
-/** Only the viewer fades, over a grid that stays opaque: crossfading both shows the window through them, a white flash in light mode. */
+// Not isRunning: on the open's first frame it isn't running yet.
+private val Transition<EnterExitState>.landed: Boolean
+    get() = currentState == EnterExitState.Visible && targetState == EnterExitState.Visible
+
 internal const val VIEWER_LOG = "PhotoViewer"
 private val INFO_PANEL_WIDTH = 360.dp
 private const val ARROWS_IDLE_MS = 2_000L
