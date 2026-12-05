@@ -1,5 +1,6 @@
 package id.homebase.photobase.ui
 
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.NetworkException
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.api.client.KeyHeader
@@ -670,7 +671,11 @@ class PhotoGalleryViewModelTest {
             { throw NetworkException(kotlinx.io.IOException("offline")) },
             { throw IllegalStateException("disk full") },
         )
-        val expected = listOf(PhotoGalleryEvent.ShareMissing, PhotoGalleryEvent.ShareUnreachable, PhotoGalleryEvent.ShareFailed("disk full"))
+        val expected = listOf(
+            PhotoGalleryEvent.ShareMissing,
+            PhotoGalleryEvent.ShareFailed(FailureKind.Network, "Network failure: offline"),
+            PhotoGalleryEvent.ShareFailed(FailureKind.Other, "disk full"),
+        )
         causes.zip(expected).forEach { (export, failure) ->
             val viewModel = sharingViewModel(export)
             val events = mutableListOf<PhotoGalleryEvent>()

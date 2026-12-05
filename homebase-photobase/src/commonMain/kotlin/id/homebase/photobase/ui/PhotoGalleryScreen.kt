@@ -18,6 +18,9 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import co.touchlab.kermit.Logger
 import id.homebase.chat.widget.ViewerAction
 import id.homebase.core.util.getUriHandler
@@ -25,6 +28,7 @@ import id.homebase.core.widget.PageArrow
 import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.photobase.info.PhotoInfoPanel
 import id.homebase.photobase.info.PhotoInfoSource
+import id.homebase.resources.error_unknown
 import id.homebase.resources.media_carousel_next
 import id.homebase.resources.media_carousel_previous
 import id.homebase.resources.photobase_action_add_to
@@ -266,14 +270,20 @@ fun PhotoGalleryScreen(
     val files = getUriHandler()
     val shareScope = rememberCoroutineScope()
     val leave by rememberUpdatedState(onBack)
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Only while the screen is visible: a share menu opened from the background is refused, and the event would be lost.
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.events.collect { event ->
             when (event) {
                 PhotoGalleryEvent.AlbumDeleted -> leave?.invoke()
                 is PhotoGalleryEvent.ShareReady -> files.shareFile(Path(event.path)) { e ->
-                    shareScope.launch { snackbar.showSnackbar(getString(MR.string.photobase_share_menu_failed, e.message.orEmpty())) }
+                    shareScope.launch {
+                        snackbar.showSnackbar(getString(MR.string.photobase_share_menu_failed, e.message ?: getString(MR.string.error_unknown)))
+                    }
                 }
-                else -> snackbar.show(event, onAction)
+                    else -> snackbar.show(event, onAction)
+                }
             }
         }
     }
@@ -422,7 +432,7 @@ fun PhotoGalleryScreen(
                         sharedTransitionScope = this@SharedTransitionLayout,
                         animatedVisibilityScope = this@AnimatedContent,
                         sharing = uiState.sharing,
-                        onShare = { item: PhotoGalleryItem -> onAction(PhotoGalleryUiAction.Share(item)) }.takeIf { viewModel.canShare },
+                        onShare = { item: PhotoGalleryItem -> onAction(PhotoGalleryUiAction.Share(item)) }.takeIf { viewModel.canShare && files.sharesFiles },
                     )
                 } else {
                     GalleryGrid(
@@ -507,7 +517,7 @@ internal fun GalleryViewer(
     loaded: Map<Int, List<PhotoGalleryItem>>,
     onAction: (PhotoGalleryUiAction) -> Unit,
     onMoveToBin: ((Uuid) -> Unit)?,
-    /** Whether the heart and the album button are enabled; null shows neither. */
+    /** Whether the heart, Add to and Bin are enabled; null shows none of them. */
     photoActions: Boolean?,
     onAddToAlbum: (Uuid) -> Unit,
     onInfo: ((PhotoGalleryItem) -> Unit)?,

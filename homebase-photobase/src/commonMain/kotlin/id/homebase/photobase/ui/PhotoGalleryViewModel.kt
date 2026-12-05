@@ -99,9 +99,8 @@ sealed interface PhotoGalleryEvent {
     data object CommentFailed : PhotoGalleryEvent
     data object CommentDeleteFailed : PhotoGalleryEvent
     data class ShareReady(val path: String) : PhotoGalleryEvent
-    data object ShareUnreachable : PhotoGalleryEvent
     data object ShareMissing : PhotoGalleryEvent
-    data class ShareFailed(val reason: String?) : PhotoGalleryEvent
+    data class ShareFailed(val kind: FailureKind, val reason: String?) : PhotoGalleryEvent
 }
 
 sealed interface PhotoGalleryUiAction {
@@ -287,10 +286,7 @@ class PhotoGalleryViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.w(tag = TAG, throwable = e) { "share of ${item.fileId} not prepared" }
-                _events.send(
-                    if (FailureKind.of(e) == FailureKind.Network) PhotoGalleryEvent.ShareUnreachable
-                    else PhotoGalleryEvent.ShareFailed(e.serverReason() ?: e.message),
-                )
+                _events.send(PhotoGalleryEvent.ShareFailed(FailureKind.of(e), e.serverReason() ?: e.message))
             } finally {
                 _uiState.update { it.copy(sharing = null) }
             }

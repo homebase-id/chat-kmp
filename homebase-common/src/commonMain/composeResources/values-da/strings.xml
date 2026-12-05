@@ -3572,9 +3572,12 @@
     <string name="photobase_album_add">Føj til album</string>
     <string name="photobase_action_add_to">Føj til</string>
     <string name="photobase_share_preparing">Deler…</string>
-    <string name="photobase_share_unreachable">Kunne ikke nå din Homebase for at hente billedet. Tjek din forbindelse, og prøv igen.</string>
-    <string name="photobase_share_missing">Kunne ikke dele: billedets fil findes ikke længere på din Homebase.</string>
-    <string name="photobase_share_failed">Kunne ikke dele billedet: %1$s</string>
+    <string name="photobase_share_unreachable">Kunne ikke nå din Homebase for at hente originalen. Tjek din forbindelse, og prøv igen.</string>
+    <string name="photobase_share_missing">Kunne ikke dele: originalen findes ikke længere på din Homebase.</string>
+    <string name="photobase_share_failed">Kunne ikke dele originalen: %1$s</string>
+    <string name="photobase_share_no_access">Kunne ikke dele: Photos har ikke længere adgang til originalen. Giv Photos adgang igen i dine Homebase-indstillinger.</string>
+    <string name="photobase_share_sign_in">Kunne ikke dele: log ind igen for at nå din Homebase.</string>
+    <string name="photobase_share_busy">Din Homebase har travlt og kunne ikke sende originalen. Prøv igen om lidt.</string>
     <string name="photobase_share_menu_failed">Kunne ikke åbne delemenuen: %1$s</string>
     <string name="photobase_album_remove">Fjern fra album</string>
     <string name="photobase_album_rename">Omdøb album</string>
