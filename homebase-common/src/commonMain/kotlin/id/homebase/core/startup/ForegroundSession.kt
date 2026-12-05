@@ -1,6 +1,7 @@
 package id.homebase.core.startup
 
 import co.touchlab.kermit.Logger
+import id.homebase.core.diagnostics.FrameHitchMonitor
 import id.homebase.core.diagnostics.MainThreadWatchdog
 import id.homebase.core.diagnostics.ProcessHeartbeat
 import id.homebase.core.diagnostics.mainThreadWatchdogWorks
@@ -9,8 +10,8 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 
 /**
- * What only an app in the foreground needs, the same on every platform: the main-thread watchdog while it is there,
- * and start-up work nothing waits for, run off the main thread once per process ([DeferredForegroundWork]). A
+ * What only an app in the foreground needs, the same on every platform: the main-thread watchdog and the hitch
+ * monitor while it is there, and start-up work nothing waits for, run off the main thread once per process ([DeferredForegroundWork]). A
  * background wake starts none of it. Main thread only.
  */
 class ForegroundSession(
@@ -20,6 +21,7 @@ class ForegroundSession(
     private val newWatchdog: () -> MainThreadWatchdog? = {
         if (mainThreadWatchdogWorks) MainThreadWatchdog(heartbeat = heartbeat) else null
     },
+    private val newHitchMonitor: () -> FrameHitchMonitor? = { FrameHitchMonitor() },
 ) {
     private class OncePerProcess(val name: String, val delay: Duration, val job: suspend () -> Unit) {
         @Volatile var done = false
@@ -27,6 +29,7 @@ class ForegroundSession(
 
     private val oncePerProcess = mutableListOf<OncePerProcess>()
     private var watchdog: MainThreadWatchdog? = null
+    private var hitchMonitor: FrameHitchMonitor? = null
     private var foreground: Boolean? = null
 
     /** Runs [job] the first time the app comes to the foreground, or the next time if it left before [job] ran. */
@@ -52,10 +55,13 @@ class ForegroundSession(
         if (!foreground) {
             watchdog?.stop()
             watchdog = null
+            hitchMonitor?.stop()
+            hitchMonitor = null
         }
         heartbeat?.setForeground(foreground)
         if (foreground) {
             if (watchdog == null) watchdog = newWatchdog()?.also { it.start() }
+            if (hitchMonitor == null) hitchMonitor = newHitchMonitor()?.also { it.start() }
             for (work in oncePerProcess) {
                 if (!work.done) deferred.after(work.delay, work.name) {
                     // A blocking job outlives its cancellation: a quick return can queue it while it still runs.

@@ -18,6 +18,7 @@ class ForegroundSessionTest {
             deferred = DeferredForegroundWork(StandardTestDispatcher(testScheduler)),
             observe = { report = it },
             newWatchdog = { null },
+            newHitchMonitor = { null },
         )
         var sweeps = 0
         session.oncePerProcess("sweep") { sweeps++ }
@@ -37,6 +38,7 @@ class ForegroundSessionTest {
             deferred = DeferredForegroundWork(StandardTestDispatcher(testScheduler)),
             observe = { report = it },
             newWatchdog = { null },
+            newHitchMonitor = { null },
         )
         var sweeps = 0
         session.oncePerProcess("sweep", delay = 5.seconds) { sweeps++ }
@@ -56,6 +58,7 @@ class ForegroundSessionTest {
             deferred = DeferredForegroundWork(StandardTestDispatcher(testScheduler)),
             observe = { report = it },
             newWatchdog = { null },
+            newHitchMonitor = { null },
         )
         var sweeps = 0
         session.oncePerProcess("sweep") { sweeps++ }
