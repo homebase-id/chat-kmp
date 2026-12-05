@@ -155,7 +155,7 @@ internal fun feedMediaOverlay(
             fileId = post.fileId,
             driveId = source.driveId,
             payloadKey = payload.key,
-            keyHeader = post.keyHeader,
+            keyHeader = payload.keyHeaderIn(post.keyHeader),
             payload = payload,
             isEncrypted = post.isEncrypted,
             peer = source.peer,

@@ -5,6 +5,7 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.serialization.Base64Bytes
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedProtocol
@@ -14,6 +15,7 @@ import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.core.ui.screens.feed.widget.feedFilePreviewKind
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -123,6 +125,17 @@ class FeedMediaOverlayTest {
         val overlay = assertIs<FullScreenOverlay.VideoPlayerData>(feedMediaOverlay(item, 0, "Frodo"))
         assertEquals(false, overlay.isEncrypted)
         assertEquals(FeedProtocol.mediaPayloadKey(0), overlay.payloadKey)
+    }
+
+    @Test
+    fun encryptedVideo_isReadWithItsPayloadsOwnIv() {
+        val payloadIv = ByteArray(16) { 7 }
+        val video = mediaPayload(0, contentType = "video/mp4").copy(iv = Base64Bytes(payloadIv))
+        val item = post(listOf(video), isEncrypted = true)
+
+        val overlay = assertIs<FullScreenOverlay.VideoPlayerData>(feedMediaOverlay(item, 0, "Frodo"))
+        assertContentEquals(payloadIv, overlay.keyHeader.iv, "the player decrypts the payload with this header as it is")
+        assertEquals(item.keyHeader.aesKey, overlay.keyHeader.aesKey)
     }
 
     @Test
