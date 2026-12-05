@@ -67,7 +67,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -95,6 +94,7 @@ import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.ui.theme.withEmojiFont
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.quickReactions
 import id.homebase.core.util.SecureWindowEffect
 import id.homebase.core.util.formatTimestamp
@@ -218,8 +218,7 @@ fun ViewOnceViewer(
         consumeOnce()
         onDismiss()
     }
-    @Suppress("DEPRECATION")
-    BackHandler(enabled = true) { close() }
+    ScreenBackHandler { close() }
 
     var muted by remember(data.messageId) { mutableStateOf(false) }
     ViewOnceViewerFrame(

@@ -95,7 +95,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.SideEffect
@@ -240,7 +239,6 @@ fun PhotoGalleryScreen(
     onBack: (() -> Unit)? = null,
     haptics: Haptics = rememberHaptics(),
     drops: PhotoDrops? = null,
-    onViewerShown: (Boolean) -> Unit = {},
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     val uiState by state
@@ -255,7 +253,6 @@ fun PhotoGalleryScreen(
         }
     }
     val layout = remember(library, uiState.newestFirst, shown) { library?.let { GalleryLayout(it, uiState.newestFirst, shown) } }
-    val reportViewer by rememberUpdatedState(onViewerShown)
     val gridState = rememberLazyListState()
     val columns = rememberSaveable { mutableIntStateOf(0) }
     val memory = remember(gridState) { GridMemory(gridState, columns) }
@@ -410,11 +407,8 @@ fun PhotoGalleryScreen(
                 transitionSpec = { viewerOverScreen(opening = targetState) },
             ) { viewing ->
                 if (viewing && layout != null) {
-                    // For as long as it's drawn, its close flight included; the screen leaving takes it too.
-                    DisposableEffect(Unit) {
-                        reportViewer(true)
-                        onDispose { reportViewer(false) }
-                    }
+                    // Once for the viewer, not per page: a page still loading draws no backdrop.
+                    ViewerPresence.TakeWindow()
                     val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
                     GalleryViewer(
                         uiState.openedFileId, layout, loaded.value, onAction, moveToBin,

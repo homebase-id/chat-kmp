@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import id.homebase.core.ui.viewerOverScreen
@@ -145,6 +146,7 @@ import id.homebase.core.ui.screens.moments.widget.MomentVideoTapMode
 import id.homebase.core.ui.screens.moments.widget.SenderAvatarBadge
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.showSavedTo
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.rememberExpandedSheetState
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
@@ -569,6 +571,12 @@ fun MomentDetailPane(
             },
             transitionSpec = { viewerOverScreen(opening = targetState != null, tween(200)) },
         ) { overlay ->
+            // Before the nav host's, so Back closes the lightbox, not the moment; off as it fades out, so a second Back leaves.
+            if (overlay != null) {
+                ScreenBackHandler(enabled = transition.targetState == EnterExitState.Visible) {
+                    viewModel.onAction(MomentDetailUiAction.CloseFullScreenOverlay)
+                }
+            }
             when (overlay) {
                 null -> DetailContent(
                     uiState = uiState,

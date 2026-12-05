@@ -99,6 +99,7 @@ import id.homebase.core.widget.DialogButtons
 import id.homebase.core.widget.DialogCard
 import id.homebase.core.widget.DialogText
 import id.homebase.core.widget.DialogTitle
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.SnackbarAboveInput
 import id.homebase.resources.MR
 import id.homebase.resources.action_cannot_be_undone
@@ -892,7 +893,7 @@ fun ConversationListUi(
     LaunchedEffect(scaffoldValue) { scaffoldState.animateTo(scaffoldValue) }
 
     val hasOverlay = messagesUiState.fullScreenOverlay != null
-    @Suppress("DEPRECATION") BackHandler(detail is ChatDetail.Open && hasOverlay) {
+    ScreenBackHandler(detail is ChatDetail.Open && hasOverlay) {
         onUiAction(ConversationListUiAction.CloseFullScreenOverlay)
     }
     @Suppress("DEPRECATION") PredictiveBackHandler(detail is ChatDetail.Open && !hasOverlay && !isExpanded) { progress ->
