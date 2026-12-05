@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.moments.widget
 
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.chat.widget.video.VideoPreloadEffect
 import id.homebase.chat.widget.video.toVideoData
@@ -62,6 +65,7 @@ import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.widget.video.VideoPlayerSurface
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.moments.services.MomentsVideoSession
+import id.homebase.resources.moment_video_pause
 import org.koin.compose.koinInject
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.rememberHaptics
@@ -85,7 +89,8 @@ import kotlin.uuid.Uuid
  *   pause/seek when playing. Native controls swallow horizontal drag, which is
  *   fine when no parent gesture (e.g. carousel pager) is competing for it.
  * - [ButtonOnly]: the carousel-friendly mode. Only a small centred IconButton
- *   responds to taps for play; a long press pauses while playing.
+ *   responds to taps for play; pressing and holding pauses until release, and
+ *   a screen reader gets a Pause action on the tile.
  *   The rest of the surface ignores pointer events so the parent
  *   [androidx.compose.foundation.pager.HorizontalPager] gets clean access to
  *   horizontal drags. Native player controls are disabled while playing.
@@ -130,11 +135,9 @@ fun MomentInlineVideoTile(
      * after a few seconds), iOS AVPlayerViewController (same idea). Off in
      * the feed because the card-level multi-tap detector needs every touch
      * (double/triple-tap reactions) and the carousel pager needs clean
-     * horizontal drag. No caller turns it on now: the detail screen leaves the
-     * tap to its panel.
+     * horizontal drag.
      *
-     * Also flips the player surface to letterbox-fit (matching the rest of
-     * the detail screen's still-image presentation) and switches the
+     * Also flips the player surface to letterbox-fit and switches the
      * thumbnail underlay to [ContentScale.Fit] so the thumbnail → first-frame
      * transition doesn't visibly re-crop the image.
      */
@@ -143,9 +146,7 @@ fun MomentInlineVideoTile(
      * When [useNativeControls] is true, swap the default fit-with-letterbox
      * for crop-to-fill (Reels-style). Also flips the thumbnail underlay back
      * to [ContentScale.Crop] so the thumbnail → first-frame transition stays
-     * seamless. The detail screen wires this to a session-scoped toggle so
-     * the user can flip it via the corner icon below; the feed carousel
-     * ignores it (it's always crop-to-fill).
+     * seamless. The feed carousel ignores it (it's always crop-to-fill).
      */
     useZoomFill: Boolean = false,
     /**
@@ -328,10 +329,19 @@ fun MomentInlineVideoTile(
         // sits at the bottom of the stack; the thumbnail above covers it
         // until the first decoded frame is on screen.
         if (isPlaying) {
+            // Nothing drawn stops it, so a screen reader is offered the stop.
+            val pauseLabel = stringResource(MR.string.moment_video_pause)
             VideoPlayerSurface(
                 data = fullScreenData,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(
+                        if (isButtonOnly) {
+                            Modifier.semantics { customActions = listOf(CustomAccessibilityAction(pauseLabel) { onPlayTap(); true }) }
+                        } else {
+                            Modifier
+                        },
+                    )
                     // Press-and-hold pauses the playing tile *in place* and
                     // resumes on release (Instagram-style). We pause via the
                     // [heldPaused] flag passed to the surface below — NOT by

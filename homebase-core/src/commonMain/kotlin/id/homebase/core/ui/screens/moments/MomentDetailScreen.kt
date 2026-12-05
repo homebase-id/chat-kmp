@@ -1551,10 +1551,8 @@ private fun MomentDetailContent(
     //     null, which tears down the player so a swipe-away pauses cleanly
     //     and we don't have two videos playing at once.
     //
-    // Stored as state (not derived) so the user's explicit pause via the
-    // native player controls can override the autoplay — onPlayTap below
-    // sets it to null and we don't fight the user by immediately
-    // re-engaging on the next recomposition.
+    // Stored as state (not derived) so the user's stop (the tile's Pause
+    // accessibility action) overrides the autoplay until the page changes.
     var playingPayloadKey by remember(moment.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(isActivePage, pagerState, moment.id, moment.payloads) {
         // TEMP instrumentation (moments video-autoplay churn). Logs every
@@ -1702,7 +1700,7 @@ private fun MomentDetailContent(
                         ),
                 ) {
                     if (payload.isVideo()) {
-                        // ButtonOnly leaves the tap to the panel above; a long press pauses.
+                        // ButtonOnly leaves the tap to the panel above; holding pauses until release.
                         MomentInlineVideoTile(
                             payload = payload,
                             fileId = moment.fileId,
@@ -1714,8 +1712,9 @@ private fun MomentDetailContent(
                                 ?: moment.previewThumbnail,
                             isUploading = false,
                             isPlaying = playingPayloadKey == payload.key,
-                            // Only an idle tile calls it: a playing one has no pause button.
-                            onPlayTap = { playingPayloadKey = payload.key },
+                            onPlayTap = {
+                                playingPayloadKey = if (playingPayloadKey == payload.key) null else payload.key
+                            },
                             // Double-tap heart and triple-tap flame are owned by
                             // the feed card detector, not the detail screen.
                             onDoubleTap = {},
