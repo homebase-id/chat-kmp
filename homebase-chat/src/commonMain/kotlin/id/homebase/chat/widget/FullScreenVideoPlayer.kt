@@ -142,7 +142,8 @@ fun FullScreenVideoPlayer(
     val isLocalPlayback = data.localFilePath != null
     val framesMoving = playback.isPlaying && !playback.isBuffering && (isLocalPlayback || downloadProgress >= 1f)
     var interactions by remember(data) { mutableIntStateOf(0) }
-    key(data) { AutoHideChrome(style, framesMoving, showUI, interactions) { showUI = false } }
+    // Web's <video> draws its own controls.
+    if (style != null) key(data) { AutoHideChrome(framesMoving, showUI, interactions) { showUI = false } }
     var posterDone by remember(data) { mutableStateOf(isLocalPlayback) }
     var failed by remember(data) { mutableStateOf(false) }
 
@@ -291,14 +292,9 @@ internal fun clearOfBars(height: Int, topBar: Int, bottomBar: Int, transport: In
 
 private const val CHROME_REHIDE_MS = 3_000L
 
-/**
- * Hides the chrome the moment playback first starts, as Google Photos does; after a tap brings it back over the
- * playing video, it hides again [CHROME_REHIDE_MS] after the last [interactions] bump. A paused video keeps it, and
- * web, whose `<video>` draws its own controls, has none to hide.
- */
+/** Hides the chrome when playback first starts; after a tap, [CHROME_REHIDE_MS] after the last touch. */
 @Composable
-internal fun AutoHideChrome(style: VideoControlsStyle?, isPlaying: Boolean, showUI: Boolean, interactions: Int, onHide: () -> Unit) {
-    if (style == null) return
+internal fun AutoHideChrome(isPlaying: Boolean, showUI: Boolean, interactions: Int, onHide: () -> Unit) {
     val hide by rememberUpdatedState(onHide)
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(isPlaying, showUI, interactions) {
