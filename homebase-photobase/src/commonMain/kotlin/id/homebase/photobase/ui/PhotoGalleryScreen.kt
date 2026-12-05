@@ -649,7 +649,7 @@ internal fun GalleryViewer(
                     // The open video caches itself as it plays; preloading it too would download it twice.
                     is FullScreenOverlay.VideoPlayerData -> {
                         // A playing video hides its chrome and goes black: what stands in its place in a close must too.
-                        val chrome = remember(item) { mutableStateOf(true) }
+                        val chrome = remember(item) { mutableStateOf(false) }
                         if (flying) {
                             ViewerPresence.Hold()
                             Box(Modifier.fillMaxSize().background(viewerBackdropColor(chrome.value)))

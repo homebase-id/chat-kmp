@@ -321,7 +321,8 @@ internal fun ViewOnceViewerFrame(
     body: @Composable BoxScope.(fill: Modifier, toggleChrome: () -> Unit) -> Unit,
 ) {
     HomebaseTheme(darkTheme = true, followsSystemTheme = false, updatesSystemChrome = false) {
-        var topRequested by remember { mutableStateOf(true) }
+        // A playing video opens without its bar; a tap brings it.
+        var topRequested by remember { mutableStateOf(!isVideo) }
         var infoOpen by remember { mutableStateOf(false) }
         LaunchedEffect(playing) { if (!playing) topRequested = true }
         val topVisible = topRequested || !mediaShown

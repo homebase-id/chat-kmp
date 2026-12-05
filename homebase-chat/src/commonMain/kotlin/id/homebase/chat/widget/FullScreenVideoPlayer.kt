@@ -131,7 +131,7 @@ fun FullScreenVideoPlayer(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // A host drawing in the player's place while it flies reads it, to match the backdrop.
-    showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(true) },
+    showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(false) },
     // Over a remote video until its first frame or its failure: otherwise only a spinner shows while it downloads.
     poster: @Composable () -> Unit = {},
 ) {
@@ -144,12 +144,10 @@ fun FullScreenVideoPlayer(
     // Web's <video> draws its own controls.
     if (style != null) {
         key(data) {
-            AutoHideChrome(
-                framesMoving = framesMoving,
+            ChromeWhenStopped(
                 playing = playback.isPlaying,
-                touched = interactions > 0,
                 keep = isDownloading || (uploadStatus != null && uploadStatus !is UploadStatus.Completed),
-            ) { showUI = it }
+            ) { showUI = true }
         }
     }
     var posterDone by remember(data) { mutableStateOf(isLocalPlayback) }
@@ -276,13 +274,14 @@ internal fun VideoViewerLayout(
                 }
                 val clear = Modifier.align(Alignment.Center).offset { IntOffset(0, clearOfBars(height, topBarHeight, bottomBarHeight, transportHeight)) }
                 AnimatedVisibility(
-                    visible = (showUI || downloadProgress != null) && !failed,
+                    visible = showUI && !failed,
                     modifier = clear.onSizeChanged { transportHeight = it.height },
                     enter = fadeIn(),
                     exit = fadeOut(),
                 ) { VideoCenterTransport(playback, style, downloadProgress, starting = starting) }
-                if (!showUI && downloadProgress == null && (playback.isBuffering || starting) && !failed) {
-                    VideoBufferingRing(clear)
+                // Without the chrome, loading shows as the ring alone.
+                if (!showUI && !failed && (downloadProgress != null || playback.isBuffering || starting)) {
+                    VideoBufferingRing(clear, downloadProgress)
                 }
             }
         }
@@ -299,21 +298,15 @@ internal fun clearOfBars(height: Int, topBar: Int, bottomBar: Int, transport: In
 }
 
 /**
- * Hides the chrome once, when [framesMoving] first, unless the viewer was [touched] while it loaded or [keep] holds
- * it (an upload or save in progress); a tap brings it back for good. Playback stopping on its own (the end, a call)
- * brings it back too, so a still frame always has its controls.
+ * The chrome starts hidden; this brings it back when playback stops on its own (the end, a call), so a still frame
+ * has its controls, and while [keep] (an upload or save in progress) has something to show.
  */
 @Composable
-internal fun AutoHideChrome(framesMoving: Boolean, playing: Boolean, touched: Boolean, keep: Boolean, onShow: (Boolean) -> Unit) {
+internal fun ChromeWhenStopped(playing: Boolean, keep: Boolean, onShow: () -> Unit) {
     val show by rememberUpdatedState(onShow)
-    val untouched by rememberUpdatedState(!touched && !keep)
-    var started by remember { mutableStateOf(false) }
-    LaunchedEffect(framesMoving) {
-        if (!framesMoving || started) return@LaunchedEffect
-        started = true
-        if (untouched) show(false)
-    }
-    LaunchedEffect(playing) { if (!playing && started) show(true) }
+    var played by remember { mutableStateOf(false) }
+    LaunchedEffect(playing) { if (playing) played = true else if (played) show() }
+    LaunchedEffect(keep) { if (keep) show() }
 }
 
 @Composable

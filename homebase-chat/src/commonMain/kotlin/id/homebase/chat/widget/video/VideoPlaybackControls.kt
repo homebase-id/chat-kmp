@@ -116,7 +116,6 @@ fun VideoCenterTransport(
     // Ready but not yet showing its first frame.
     starting: Boolean = false,
 ) {
-    val downloaded = downloadProgress?.let { stringResource(MR.string.upload_percent, (it * 100).toInt()) }
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Ltr {
             val skips = showsSkipButtons(playback.durationMs)
@@ -127,12 +126,7 @@ fun VideoCenterTransport(
                 Box(Modifier.size(CENTER_BUTTON)) {
                     PlayPauseButton(playback, style)
                     when {
-                        downloadProgress != null -> CircularProgressIndicator(
-                            progress = { downloadProgress },
-                            modifier = Modifier.matchParentSize().testTag("videoDownloading").semantics { contentDescription = downloaded.orEmpty() },
-                            color = Color.White,
-                            trackColor = Color.White.copy(alpha = 0.3f),
-                        )
+                        downloadProgress != null -> DownloadRing(downloadProgress)
                         playback.isBuffering || starting -> BufferingRing()
                     }
                 }
@@ -142,10 +136,23 @@ fun VideoCenterTransport(
     }
 }
 
-/** Alone over a playing video whose chrome is hidden, while it buffers. */
+/** Alone over a video whose chrome is hidden, while it downloads ([downloadProgress]) or buffers. */
 @Composable
-fun VideoBufferingRing(modifier: Modifier = Modifier) {
-    Box(modifier.size(CENTER_BUTTON).overVideo()) { BufferingRing() }
+fun VideoBufferingRing(modifier: Modifier = Modifier, downloadProgress: Float? = null) {
+    Box(modifier.size(CENTER_BUTTON).overVideo()) {
+        if (downloadProgress != null) DownloadRing(downloadProgress) else BufferingRing()
+    }
+}
+
+@Composable
+private fun BoxScope.DownloadRing(progress: Float) {
+    val downloaded = stringResource(MR.string.upload_percent, (progress * 100).toInt())
+    CircularProgressIndicator(
+        progress = { progress },
+        modifier = Modifier.matchParentSize().testTag("videoDownloading").semantics { contentDescription = downloaded },
+        color = Color.White,
+        trackColor = Color.White.copy(alpha = 0.3f),
+    )
 }
 
 @Composable
