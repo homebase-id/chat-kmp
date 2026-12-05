@@ -55,7 +55,8 @@ expect fun VideoPlayerSurface(
     onPositionUpdate: (Long) -> Unit = {},
     /**
      * Fires once per mount, when the underlying player has pushed its first
-     * decoded frame to the rendering surface. Callers use this to drop a
+     * decoded frame to the rendering surface at the video's own size (Android
+     * fits the view a layout after the frame renders, and hides it until then). Callers use this to drop a
      * thumbnail overlay drawn over the player — the moments inline tile keeps
      * the thumbnail visible until this fires so the user never sees the
      * empty/garbage texture state during decoder warm-up.
