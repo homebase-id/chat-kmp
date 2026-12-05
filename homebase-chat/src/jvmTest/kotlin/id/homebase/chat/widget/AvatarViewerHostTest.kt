@@ -1,11 +1,10 @@
 package id.homebase.chat.widget
 
-import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.v2.runComposeUiTest
 import coil3.ImageLoader
 import coil3.PlatformContext
 import id.homebase.core.image.HomebaseImageLoader
@@ -22,7 +21,7 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-@OptIn(ExperimentalTestApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalTestApi::class)
 class AvatarViewerHostTest {
 
     @BeforeTest
@@ -30,7 +29,7 @@ class AvatarViewerHostTest {
         startKoin {
             modules(
                 module {
-                    single<ImageLoader> { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
+                    single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
                     // Only held by the zoom image, which has no file to load here.
                     single {
                         val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as Unsafe
