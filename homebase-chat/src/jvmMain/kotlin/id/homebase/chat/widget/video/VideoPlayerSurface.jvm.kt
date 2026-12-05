@@ -135,6 +135,7 @@ actual fun VideoPlayerSurface(
     // Resolved in composable scope — stringResource can't run inside the
     // LaunchedEffect's catch block below (#959).
     val genericPlaybackError = stringResource(MR.string.video_error_generic)
+    val vlcRequired = stringResource(MR.string.vlc_required)
 
     DisposableEffect(data) {
         onDispose {
@@ -237,6 +238,10 @@ actual fun VideoPlayerSurface(
                 muted = muted,
                 onEnded = onEnded,
                 replayToken = replayToken,
+                onVlcMissing = {
+                    state = VpsState.Error(vlcRequired)
+                    onError(vlcRequired)
+                },
             )
         }
     }
@@ -317,6 +322,7 @@ internal fun VlcjPlayer(
     onEnded: () -> Unit = {},
     replayToken: Int = 0,
     playback: VideoPlayback? = null,
+    onVlcMissing: (() -> Unit)? = null,
 ) {
     val vlcFound by produceState<Boolean?>(null) {
         value = withContext(Dispatchers.IO) { vlcNativesAvailable }
@@ -326,6 +332,8 @@ internal fun VlcjPlayer(
         Box(modifier, contentAlignment = Alignment.Center) {
             if (vlcFound == null) {
                 if (playback == null) CircularProgressIndicator()
+            } else if (onVlcMissing != null) {
+                LaunchedEffect(Unit) { onVlcMissing() }
             } else {
                 Text(stringResource(MR.string.vlc_required))
             }
