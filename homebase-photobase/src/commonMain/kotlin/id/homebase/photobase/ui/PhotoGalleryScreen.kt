@@ -561,9 +561,10 @@ internal fun GalleryViewer(
             infoShown() -> "Info open"
             pagerState.isScrollInProgress -> "mid-scroll"
             else -> null
-        }.also { if (flying && it != null) Logger.i(tag = VIEWER_LOG) { "fades instead of flying: $it" } }
+        }
     }
     val standInFlies = fadesBecause == null
+    LaunchedEffect(flying) { if (flying) fadesBecause?.let { Logger.i(tag = VIEWER_LOG) { "fades instead of flying: $it" } } }
     val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
     // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
@@ -701,11 +702,24 @@ private fun FlightStandIn(
     val aspect = item.payload.uprightAspect()
     val key = mediaSharedKey(item.fileId, item.shown.key)
     val shared = with(sharedTransitionScope) { rememberSharedContentState(key) }
-    // Without its tile the stand-in fades in place instead of flying.
+    // Without its tile the stand-in fades in place instead of flying. A close pairs a frame or two late, once the grid
+    // has scrolled to the tile, so only a match never made, made late or lost is logged, when the flight ends.
     if (shows) {
-        LaunchedEffect(Unit) {
-            withFrameNanos { }
-            if (!shared.isMatchFound) Logger.w(tag = VIEWER_LOG) { "no tile to fly from or to for $key" }
+        LaunchedEffect(shared) {
+            var frame = 0
+            var matchedAt: Int? = null
+            var lostAt: Int? = null
+            try {
+                while (true) {
+                    withFrameNanos { }
+                    frame++
+                    if (shared.isMatchFound) matchedAt = matchedAt ?: frame else if (matchedAt != null) lostAt = lostAt ?: frame
+                }
+            } finally {
+                if (matchedAt == null || matchedAt > 2 || lostAt != null) {
+                    Logger.w(tag = VIEWER_LOG) { "flight of $key: tile matched at frame ${matchedAt ?: "none"}, lost at ${lostAt ?: "none"}, of $frame" }
+                }
+            }
         }
     }
     Box(
