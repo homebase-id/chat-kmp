@@ -67,6 +67,14 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.api.image.toImageBitmap
@@ -242,8 +250,13 @@ internal fun VideoViewerLayout(
     var topBarHeight by remember { mutableIntStateOf(0) }
     var bottomBarHeight by remember { mutableIntStateOf(0) }
     var transportHeight by remember { mutableIntStateOf(0) }
+    val keys = remember { FocusRequester() }
+    // A control that had the focus leaves with the chrome, and the keys would go nowhere.
+    if (style != null) LaunchedEffect(showUI) { keys.requestFocus() }
     Box(
-        modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo"),
+        modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo")
+            // Web's <video> takes its own keys. Not focusable(): on focus it would scroll a pager around the viewer.
+            .then(if (style == null) Modifier else Modifier.focusRequester(keys).playPauseOnSpace(playback).focusTarget()),
     ) {
         CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
             if (style == null) {
@@ -297,6 +310,13 @@ internal fun VideoViewerLayout(
             }
         }
     }
+}
+
+// On the key's release, when a focused control acts on it too: that one takes it first.
+private fun Modifier.playPauseOnSpace(playback: VideoPlayback) = onKeyEvent { event ->
+    val toggles = event.key == Key.Spacebar && event.type == KeyEventType.KeyUp
+    if (toggles) if (playback.isPlaying) playback.pause() else playback.play()
+    toggles
 }
 
 /** How far the centred transport moves from the middle to stay clear of the bars, which on a short screen reach past it. */
