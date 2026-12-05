@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
@@ -554,38 +555,7 @@ fun MomentDetailPane(
         open = uiState.fullScreenOverlay,
         onClose = closeViewer,
         viewer = { overlay, sharedTransitionScope, animatedVisibilityScope ->
-            when (overlay) {
-                is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
-                    data = overlay,
-                    isDownloading = false,
-                    // TODO: wire save / delete to a moments action service.
-                    onShare = { _, key ->
-                        viewModel.onAction(MomentDetailUiAction.ShareMedia(key))
-                    },
-                    onSave = { _, _ -> },
-                    onDelete = { },
-                    onDismiss = closeViewer,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                )
-
-                is FullScreenOverlay.VideoPlayerData -> FullScreenVideoPlayer(
-                    data = overlay,
-                    isDownloading = false,
-                    // TODO: wire save once the moments action service grows a download path.
-                    onSave = { },
-                    onDismiss = closeViewer,
-                    uploadStatus = null,
-                    onShare = { viewModel.onAction(MomentDetailUiAction.ShareMedia(overlay.payloadKey)) },
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                )
-
-                // Chat-only; the moments view model never opens these.
-                is FullScreenOverlay.AttachmentData,
-                is FullScreenOverlay.FilePreviewData,
-                is FullScreenOverlay.ViewOnceViewer -> Unit
-            }
+            MomentViewer(overlay, uiState.isSavingMedia, snackbarHostState, viewModel::onAction, sharedTransitionScope, animatedVisibilityScope)
         },
     ) { sharedTransitionScope, animatedVisibilityScope ->
         DetailContent(
@@ -599,6 +569,51 @@ fun MomentDetailPane(
             openCommentsInitially = openCommentsInitially,
             commentsDocked = commentsDocked,
         )
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+internal fun MomentViewer(
+    overlay: FullScreenOverlay,
+    isSaving: Boolean,
+    snackbarHostState: SnackbarHostState,
+    onAction: (MomentDetailUiAction) -> Unit,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
+) {
+    val close = { onAction(MomentDetailUiAction.CloseFullScreenOverlay) }
+    Box(Modifier.fillMaxSize()) {
+        when (overlay) {
+            // No delete here: its confirmation lives on the detail screen, which the viewer has replaced.
+            is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
+                data = overlay,
+                isDownloading = isSaving,
+                onShare = { _, key -> onAction(MomentDetailUiAction.ShareMedia(key)) },
+                onSave = { _, key -> onAction(MomentDetailUiAction.SaveMedia(key)) },
+                onDismiss = close,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+            )
+
+            is FullScreenOverlay.VideoPlayerData -> FullScreenVideoPlayer(
+                data = overlay,
+                isDownloading = isSaving,
+                onSave = { onAction(MomentDetailUiAction.SaveMedia(overlay.payloadKey)) },
+                onDismiss = close,
+                uploadStatus = null,
+                onShare = { onAction(MomentDetailUiAction.ShareMedia(overlay.payloadKey)) },
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+            )
+
+            // Chat-only; the moments view model never opens these.
+            is FullScreenOverlay.AttachmentData,
+            is FullScreenOverlay.FilePreviewData,
+            is FullScreenOverlay.ViewOnceViewer -> Unit
+        }
+        // The detail screen's own host left with the screen; a save reports here.
+        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 }
 

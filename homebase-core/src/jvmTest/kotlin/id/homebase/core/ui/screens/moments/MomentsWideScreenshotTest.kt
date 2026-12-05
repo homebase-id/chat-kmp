@@ -29,6 +29,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -58,6 +59,7 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.Base64Bytes
+import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.core.image.HomebaseImageData
@@ -83,6 +85,8 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlin.time.Instant
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image as SkiaImage
 import sun.misc.Unsafe
@@ -351,6 +355,55 @@ class MomentsWideScreenshotTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
         assertEquals(video.id, shown.last())
+    }
+
+    private val photo = moments.first { it.payloads.singleOrNull()?.contentType == "image/jpeg" }
+
+    private fun ComposeUiTest.showViewer(actions: MutableList<MomentDetailUiAction>, snackbar: SnackbarHostState) = setContent {
+        HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+            SharedTransitionLayout {
+                AnimatedContent(targetState = Unit) { _ ->
+                    MomentViewer(
+                        overlay = FullScreenOverlay.ViewMessageData(
+                            messageId = photo.id,
+                            title = "Frodo",
+                            userDate = Instant.fromEpochMilliseconds(photo.userDateMs),
+                            content = "",
+                            fileId = photo.fileId,
+                            driveId = photo.driveId,
+                            payloads = photo.payloads,
+                            keyHeader = photo.keyHeader,
+                            selectedPayloadKey = photo.payloads.single().key,
+                            isEncrypted = false,
+                        ),
+                        isSaving = false,
+                        snackbarHostState = snackbar,
+                        onAction = { actions += it },
+                        sharedTransitionScope = this@SharedTransitionLayout,
+                        animatedVisibilityScope = this@AnimatedContent,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theViewersSaveSavesThePhotoAndNoDeleteIsOffered() = runDesktopComposeUiTest(390, 844) {
+        val actions = mutableListOf<MomentDetailUiAction>()
+        showViewer(actions, SnackbarHostState())
+        onNode(hasContentDescription("Conversation options")).performClick()
+        onAllNodes(hasText("Delete")).assertCountEquals(0)
+        onNode(hasText("Save")).performClick()
+        assertEquals<List<MomentDetailUiAction>>(listOf(MomentDetailUiAction.SaveMedia(photo.payloads.single().key)), actions)
+    }
+
+    @Test
+    fun aSavesMessageShowsOverTheViewer() = runDesktopComposeUiTest(390, 844) {
+        val snackbar = SnackbarHostState()
+        showViewer(mutableListOf(), snackbar)
+        runOnUiThread { CoroutineScope(Dispatchers.Unconfined).launch { snackbar.showSnackbar("Saved to Pictures") } }
+        waitForIdle()
+        onAllNodes(hasText("Saved to Pictures")).assertCountEquals(1)
     }
 
     @Test
