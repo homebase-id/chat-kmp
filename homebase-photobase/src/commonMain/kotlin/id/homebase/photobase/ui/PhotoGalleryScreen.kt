@@ -100,7 +100,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -702,23 +701,17 @@ private fun FlightStandIn(
     val aspect = item.payload.uprightAspect()
     val key = mediaSharedKey(item.fileId, item.shown.key)
     val shared = with(sharedTransitionScope) { rememberSharedContentState(key) }
-    // Without its tile the stand-in fades in place instead of flying. A close pairs a frame or two late, once the grid
-    // has scrolled to the tile, so only a match never made, made late or lost is logged, when the flight ends.
+    // Without its tile the stand-in fades in place instead of flying.
+    val currentShared by rememberUpdatedState(shared)
+    val currentKey by rememberUpdatedState(key)
     if (shows) {
-        LaunchedEffect(shared) {
-            var frame = 0
-            var matchedAt: Int? = null
-            var lostAt: Int? = null
+        LaunchedEffect(Unit) {
+            var matched = false
             try {
-                while (true) {
-                    withFrameNanos { }
-                    frame++
-                    if (shared.isMatchFound) matchedAt = matchedAt ?: frame else if (matchedAt != null) lostAt = lostAt ?: frame
-                }
+                snapshotFlow { currentShared.isMatchFound }.first { it }
+                matched = true
             } finally {
-                if (matchedAt == null || matchedAt > 2 || lostAt != null) {
-                    Logger.w(tag = VIEWER_LOG) { "flight of $key: tile matched at frame ${matchedAt ?: "none"}, lost at ${lostAt ?: "none"}, of $frame" }
-                }
+                if (!matched) Logger.w(tag = VIEWER_LOG) { "flight of $currentKey never found its tile" }
             }
         }
     }
