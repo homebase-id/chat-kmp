@@ -131,8 +131,8 @@ fun FullScreenVideoPlayer(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // A host drawing in the player's place while it flies reads it, to match the backdrop.
     showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(true) },
-    // Over a remote video until its first frame or its failure: otherwise only a spinner shows while it downloads.
-    poster: @Composable () -> Unit = {},
+    // Over a remote video until its first frame or its failure.
+    poster: @Composable () -> Unit = { VideoStillOf(data) },
     // Titled with the video's day and time rather than a name (Photos).
     titledByDay: Boolean = false,
 ) {
@@ -174,7 +174,8 @@ fun FullScreenVideoPlayer(
             )
         },
         video = { videoModifier ->
-            Box(videoModifier) {
+            // The still flies with the player from the tile, so both sit inside the shared bounds.
+            Box(videoModifier.fullScreenImageSharedBounds(mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope)) {
                 VideoContent(
                     data = data,
                     playback = playback.takeIf { style != null },
@@ -184,11 +185,7 @@ fun FullScreenVideoPlayer(
                         posterDone = true
                         failed = true
                     },
-                    modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
-                        mediaSharedKey(data.fileId, data.payloadKey),
-                        sharedTransitionScope,
-                        animatedVisibilityScope,
-                    ),
+                    modifier = Modifier.fillMaxSize(),
                 )
                 if (!posterDone) poster()
             }
@@ -382,6 +379,33 @@ private fun DownloadProgress(progress: Float, modifier: Modifier) {
     }
 }
 
+@Composable
+private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
+    remember(data) { data.stillImageData() }?.let { imageData ->
+        HomebaseImage(
+            imageData = imageData,
+            contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+            // Under the download ring: a still that can't load leaves the backdrop, not a warning.
+            error = {},
+        )
+    }
+}
+
+// Decrypted with the payload's own IV; an encrypted payload without one has nothing to show yet.
+internal fun FullScreenOverlay.VideoPlayerData.stillImageData(): HomebaseImageData? {
+    if (isEncrypted && payload.iv == null) return null
+    return HomebaseImageData.from(
+        driveId = driveId,
+        fileId = fileId,
+        descriptor = payload,
+        isEncrypted = isEncrypted,
+        keyHeader = if (isEncrypted) payload.keyHeaderIn(keyHeader) else KeyHeader.empty(),
+        peer = peer,
+    )
+}
+
 /** The surface for [data]: the local file when there is one (trimmed to the sender's range), else the drive's copy. */
 @Composable
 private fun VideoContent(
@@ -456,7 +480,6 @@ private fun PosterTrimmedClip(
     modifier: Modifier,
 ) {
     var isPlaying by remember(data) { mutableStateOf(true) }
-    val payloadIv = remember(data.payload.iv) { data.payload.iv?.bytes }
     val clipDuration = localCtx.durationMs ?: 0L
     val pauseDescription = stringResource(MR.string.cd_pause_video)
     Box(
@@ -486,24 +509,15 @@ private fun PosterTrimmedClip(
                     modifier = Modifier.fillMaxSize().testTag("fullScreenVideoPoster"),
                     contentScale = ContentScale.Fit,
                 )
-            } else if (payloadIv != null || !data.isEncrypted) {
-                val imageData = remember(data.driveId, data.fileId, data.payloadKey, data.payload.lastModified, data.peer, payloadIv, data.keyHeader.aesKey) {
-                    HomebaseImageData.from(
-                        driveId = data.driveId,
-                        fileId = data.fileId,
-                        descriptor = data.payload,
-                        availableThumbSizes = emptyList(),
-                        isEncrypted = payloadIv != null,
-                        keyHeader = payloadIv?.let { KeyHeader(iv = it, aesKey = data.keyHeader.aesKey) } ?: KeyHeader.empty(),
-                        peer = data.peer,
+            } else {
+                remember(data) { data.stillImageData() }?.let { imageData ->
+                    HomebaseImage(
+                        imageData = imageData,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                        contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
                     )
                 }
-                HomebaseImage(
-                    imageData = imageData,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                    contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
-                )
             }
             Icon(
                 imageVector = Icons.Default.PlayCircle,

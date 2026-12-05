@@ -12,6 +12,7 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.serialization.Base64Bytes
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
@@ -26,6 +27,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalTestApi::class)
@@ -67,6 +72,34 @@ class FullScreenVideoPlayerTest {
             durationMs = 10_000L,
         ),
     )
+
+    private fun remote(isEncrypted: Boolean, payloadIv: ByteArray?) = FullScreenOverlay.VideoPlayerData(
+        fileId = Uuid.random(),
+        driveId = Uuid.random(),
+        payloadKey = "v",
+        keyHeader = KeyHeader(iv = ByteArray(16) { 9 }, aesKey = SecureByteArray(ByteArray(16) { 7 })),
+        payload = PayloadDescriptor(key = "v", contentType = "video/mp4", iv = payloadIv?.let { Base64Bytes(it) }),
+        isEncrypted = isEncrypted,
+    )
+
+    @Test
+    fun theStillIsDecryptedWithThePayloadsOwnIvAndTheFilesKey() {
+        val still = remote(isEncrypted = true, payloadIv = ByteArray(16) { 3 }).stillImageData()!!
+        assertTrue(still.isEncrypted)
+        assertContentEquals(ByteArray(16) { 3 }, still.keyHeader.iv)
+        assertContentEquals(ByteArray(16) { 7 }, still.keyHeader.aesKey.toByteArray())
+    }
+
+    @Test
+    fun anEncryptedPayloadWithoutAnIvHasNoStillYet() {
+        assertNull(remote(isEncrypted = true, payloadIv = null).stillImageData())
+    }
+
+    @Test
+    fun aPublicPostsStillIsPlaintextEvenWithAnIv() {
+        assertFalse(remote(isEncrypted = false, payloadIv = ByteArray(16) { 3 }).stillImageData()!!.isEncrypted)
+        assertFalse(remote(isEncrypted = false, payloadIv = null).stillImageData()!!.isEncrypted)
+    }
 
     @Test
     fun trimmedLocalVideo_tapPauses_playButtonResumes() = runComposeUiTest {
