@@ -58,8 +58,10 @@ import id.homebase.resources.photobase_bin_restore
 import id.homebase.resources.photobase_bin_restored
 import id.homebase.resources.photobase_share_busy
 import id.homebase.resources.photobase_share_failed
+import id.homebase.resources.photobase_share_keeps_metadata
 import id.homebase.resources.photobase_share_missing
 import id.homebase.resources.photobase_share_no_access
+import id.homebase.resources.photobase_share_only_original
 import id.homebase.resources.photobase_share_sign_in
 import id.homebase.resources.photobase_share_unreachable
 import org.jetbrains.compose.resources.StringResource
@@ -159,6 +161,8 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
         PhotoGalleryEvent.CommentFailed -> getString(MR.string.photobase_comments_failed)
         PhotoGalleryEvent.CommentDeleteFailed -> getString(MR.string.photobase_comments_delete_failed)
         PhotoGalleryEvent.ShareMissing -> getString(MR.string.photobase_share_missing)
+        PhotoGalleryEvent.ShareKeepsMetadata -> getString(MR.string.photobase_share_keeps_metadata)
+        PhotoGalleryEvent.ShareOnlyOriginal -> getString(MR.string.photobase_share_only_original)
         is PhotoGalleryEvent.ShareFailed -> when (event.kind) {
             FailureKind.Network -> getString(MR.string.photobase_share_unreachable)
             FailureKind.Server -> getString(MR.string.photobase_share_busy)

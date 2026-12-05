@@ -26,7 +26,8 @@ sign-in) shows that it's working, every time.
     events on a `SharedFlow` or `Channel`, not `UiState`.
   - The screen never just stops spinning.
 - **Leaving mid-work.** Work the user would expect to finish (a send, an upload, a share) runs in a
-  scope that outlives the screen. Work that only feeds the screen is cancelled with it.
+  scope that outlives the screen. Work that only feeds the screen is cancelled with it. One exception: a share
+  that ends in the system share menu (Photos' Share) is cancelled with its screen, which alone can open the menu.
 
 Example: `AlbumShareScreen`'s Share button and `AlbumShareViewModel.busy`.
 

@@ -23,6 +23,7 @@ import id.homebase.photobase.gallery.PhotoGallerySource
 import id.homebase.photobase.gallery.librarySynced
 import id.homebase.photobase.gallery.syncedSoFar
 import id.homebase.photobase.gallery.toGalleryItem
+import id.homebase.upload.MediaExport
 import kotlin.math.abs
 import kotlin.time.Instant
 import id.homebase.photobase.info.PhotoInfoSource
@@ -75,8 +76,10 @@ data class PhotoGalleryUiState(
     /** A move or delete is on its way to the server. */
     val busy: Boolean = false,
     val deletingComments: Set<Uuid> = emptySet(),
-    /** The photo whose original is being fetched for the share menu. */
+    /** The photo being made into the file for the share menu. */
     val sharing: Uuid? = null,
+    /** The photo whose Share sheet is open, asking the size and the location. */
+    val shareOffer: PhotoGalleryItem? = null,
 ) {
     val isSyncing: Boolean get() = syncedSoFar != null
     val selecting: Boolean get() = selected.isNotEmpty()
@@ -100,6 +103,10 @@ sealed interface PhotoGalleryEvent {
     data object CommentDeleteFailed : PhotoGalleryEvent
     data class ShareReady(val path: String) : PhotoGalleryEvent
     data object ShareMissing : PhotoGalleryEvent
+    /** Location off, but this file's metadata can't be stripped: nothing went. */
+    data object ShareKeepsMetadata : PhotoGalleryEvent
+    /** Standard or HD, but no smaller copy can be made: only Original can go. */
+    data object ShareOnlyOriginal : PhotoGalleryEvent
     data class ShareFailed(val kind: FailureKind, val reason: String?) : PhotoGalleryEvent
 }
 
@@ -144,6 +151,8 @@ sealed interface PhotoGalleryUiAction {
     data class EditComment(val commentId: Uuid, val versionTag: Uuid, val body: String) : PhotoGalleryUiAction
     data class DeleteComment(val commentId: Uuid) : PhotoGalleryUiAction
     data class Share(val item: PhotoGalleryItem) : PhotoGalleryUiAction
+    data class ShareAs(val choice: ShareChoice) : PhotoGalleryUiAction
+    data object DismissShare : PhotoGalleryUiAction
 }
 
 /**
@@ -169,7 +178,7 @@ class PhotoGalleryViewModel(
     private val comments: PhotoCommentsService? = null,
     private val actions: PhotoActionService? = null,
     /** Null when the server has no file for the photo. */
-    private val exportForShare: (suspend (PhotoGalleryItem) -> String?)? = null,
+    private val exportForShare: (suspend (PhotoGalleryItem, ShareChoice) -> String?)? = null,
 ) : ViewModel() {
     val canShare: Boolean get() = exportForShare != null
 
@@ -274,16 +283,21 @@ class PhotoGalleryViewModel(
     }
 
     // The view model's scope, not the app's: what it ends in is a share menu only this screen can open.
-    private fun share(item: PhotoGalleryItem) {
+    private fun share(choice: ShareChoice) {
         val export = exportForShare ?: return
+        val item = _uiState.value.shareOffer ?: return
         if (_uiState.value.sharing != null) return
-        _uiState.update { it.copy(sharing = item.fileId) }
+        _uiState.update { it.copy(shareOffer = null, sharing = item.fileId) }
         viewModelScope.launch {
             try {
-                val path = export(item)
+                val path = export(item, choice)
                 _events.send(if (path != null) PhotoGalleryEvent.ShareReady(path) else PhotoGalleryEvent.ShareMissing)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: MediaExport.MetadataKept) {
+                _events.send(PhotoGalleryEvent.ShareKeepsMetadata)
+            } catch (e: MediaExport.NoSmallerCopy) {
+                _events.send(PhotoGalleryEvent.ShareOnlyOriginal)
             } catch (e: Exception) {
                 Logger.w(tag = TAG, throwable = e) { "share of ${item.fileId} not prepared" }
                 _events.send(PhotoGalleryEvent.ShareFailed(FailureKind.of(e), e.serverReason() ?: e.message))
@@ -295,7 +309,11 @@ class PhotoGalleryViewModel(
 
     fun onAction(action: PhotoGalleryUiAction) {
         when (action) {
-            is PhotoGalleryUiAction.Share -> share(action.item)
+            is PhotoGalleryUiAction.Share -> if (exportForShare != null && _uiState.value.sharing == null) {
+                _uiState.update { it.copy(shareOffer = action.item) }
+            }
+            is PhotoGalleryUiAction.ShareAs -> share(action.choice)
+            PhotoGalleryUiAction.DismissShare -> _uiState.update { it.copy(shareOffer = null) }
             PhotoGalleryUiAction.Refresh -> {
                 refresh()
                 window.value = window.value?.let { Window(it.first, it.last) }
