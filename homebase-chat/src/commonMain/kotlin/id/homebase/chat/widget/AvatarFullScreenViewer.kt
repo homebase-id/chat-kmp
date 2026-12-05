@@ -26,6 +26,7 @@ import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.media.subsample.sharedElementKey
 import id.homebase.core.ui.ViewerHost
+import id.homebase.core.ui.ViewerPresence
 import id.homebase.resources.MR
 import id.homebase.resources.avatar_conversation
 import id.homebase.resources.menu_back
@@ -63,6 +64,7 @@ private fun AvatarFullScreenViewer(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
+    ViewerPresence.Hold()
     val sharedContentStateKey = source.sharedElementKey()
 
     Box(
