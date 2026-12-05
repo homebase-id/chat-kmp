@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * How the video viewer's controls look and behaves on a platform, copied from Signal's own viewer there:
+ * How the video viewer's controls look and behave on a platform, copied from Signal's own viewer there:
  * Signal Android's `MediaPreviewPlayerControlView` and Signal iOS's `VideoPlaybackControls.swift`.
  * Desktop takes the Android style.
  */

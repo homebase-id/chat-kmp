@@ -15,9 +15,9 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -77,6 +77,7 @@ import id.homebase.resources.cd_play_video
 import id.homebase.resources.cd_video_position
 import id.homebase.resources.cd_video_skip_back
 import id.homebase.resources.cd_video_skip_forward
+import id.homebase.resources.upload_percent
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -89,15 +90,17 @@ fun VideoPlaybackControls(
     playback: VideoPlayback,
     style: VideoControlsStyle,
     modifier: Modifier = Modifier,
-    leading: @Composable () -> Unit = {},
-    trailing: @Composable () -> Unit = {},
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         Column(modifier.fillMaxWidth()) {
             Ltr { ScrubberRow(playback, style, Modifier.fillMaxWidth()) }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                leading()
-                trailing()
+            if (leading != null || trailing != null) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { leading?.invoke() }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { trailing?.invoke() }
+                }
             }
         }
     }
@@ -109,24 +112,25 @@ fun VideoCenterTransport(
     playback: VideoPlayback,
     style: VideoControlsStyle,
     downloadProgress: Float?,
-    buffering: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val downloaded = downloadProgress?.let { stringResource(MR.string.upload_percent, (it * 100).toInt()) }
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Ltr {
             val skips = showsSkipButtons(playback.durationMs)
             Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CENTER_SPACING)) {
                 if (skips) SkipButton(playback, style, forward = false)
-                Box(Modifier.size(CENTER_RING), contentAlignment = Alignment.Center) {
+                // The ring runs round the disc's edge, on the scrim, so it shows on any backdrop.
+                Box(Modifier.size(CENTER_BUTTON)) {
                     PlayPauseButton(playback, style)
                     when {
                         downloadProgress != null -> CircularProgressIndicator(
                             progress = { downloadProgress },
-                            modifier = Modifier.fillMaxSize().testTag("videoDownloading"),
+                            modifier = Modifier.matchParentSize().testTag("videoDownloading").semantics { contentDescription = downloaded.orEmpty() },
                             color = Color.White,
                             trackColor = Color.White.copy(alpha = 0.3f),
                         )
-                        buffering -> CircularProgressIndicator(Modifier.fillMaxSize().testTag("videoBuffering"), color = Color.White)
+                        playback.isBuffering -> BufferingRing()
                     }
                 }
                 if (skips) SkipButton(playback, style, forward = true)
@@ -134,6 +138,15 @@ fun VideoCenterTransport(
         }
     }
 }
+
+/** Alone over a playing video whose chrome is hidden, while it buffers. */
+@Composable
+fun VideoBufferingRing(modifier: Modifier = Modifier) {
+    Box(modifier.size(CENTER_BUTTON).overVideo()) { BufferingRing() }
+}
+
+@Composable
+private fun BoxScope.BufferingRing() = CircularProgressIndicator(Modifier.matchParentSize().testTag("videoBuffering"), color = Color.White)
 
 /** The play glyph [VideoCenterTransport] draws, for a video that isn't playing here yet. */
 @Composable
@@ -149,7 +162,6 @@ private fun Modifier.overVideo(): Modifier = clip(CircleShape).background(Materi
 
 private val CENTER_BUTTON = 64.dp
 private val CENTER_ICON = 36.dp
-private val CENTER_RING = 76.dp
 private val CENTER_SPACING = 32.dp
 private val CENTER_SKIP = 48.dp
 
