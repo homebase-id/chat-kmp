@@ -1722,8 +1722,8 @@ private fun MomentDetailContent(
                             isUploading = false,
                             isPlaying = playingPayloadKey == payload.key,
                             onPlayTap = {
-                                // Mid-swipe another page's button shows: started there, its video would play off-screen.
-                                if (isActivePage && pagerState.currentPage == page) {
+                                // Mid-swipe the next page's button shows: started there, its video would play off-screen.
+                                if (pagerState.currentPage == page) {
                                     playingPayloadKey = if (playingPayloadKey == payload.key) null else payload.key
                                 }
                             },

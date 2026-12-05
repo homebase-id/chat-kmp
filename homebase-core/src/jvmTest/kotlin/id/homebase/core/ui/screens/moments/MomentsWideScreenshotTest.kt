@@ -11,6 +11,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasScrollAction
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -58,6 +60,7 @@ import id.homebase.api.video.VideoPreloader
 import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
+import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.chat.services.LocalAttachmentContextStore
@@ -196,6 +199,9 @@ class MomentsWideScreenshotTest {
                     single { unwiredImageLoader() }
                     single { VideoPreloader({ unreachable<VideoPrefetchDriveAccess>() }, unreachable<FileOperationsProvider>()) }
                     single { VideoPreloadService(get()) }
+                    // A started tile mounts the player, which fails to its message without a drive.
+                    single<FileOperationsProvider> { unreachable() }
+                    single { unwired<PayloadReader>() }
                 },
             )
          }
@@ -269,9 +275,11 @@ class MomentsWideScreenshotTest {
     ) { _, _, _ -> throw UnsupportedOperationException("no drive in this test") } as T
 
     // Only held by the zoom image; the base image comes through the fixture Coil loader.
-    private fun unwiredImageLoader(): HomebaseImageLoader {
+    private fun unwiredImageLoader(): HomebaseImageLoader = unwired()
+
+    private inline fun <reified T : Any> unwired(): T {
         val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as Unsafe
-        return unsafe.allocateInstance(HomebaseImageLoader::class.java) as HomebaseImageLoader
+        return unsafe.allocateInstance(T::class.java) as T
     }
 
     private fun ComposeUiTest.save(name: String) {
@@ -359,15 +367,33 @@ class MomentsWideScreenshotTest {
         assertEquals(video.id, shown.last())
     }
 
+    private val playButton = hasContentDescription("Play video") and hasClickAction()
+
+    private fun ComposeUiTest.showReel(moment: MomentFeedItem) = setContent {
+        // Not the active page: nothing autoplays, as in the desktop pane.
+        HomebaseTheme(darkTheme = false, followsSystemTheme = false) { Detail(moment, isActivePage = false, commentsDocked = false) }
+    }
+
     @Test
-    fun aReelPageThatIsNotTheOneShownIgnoresItsPlayButton() = runDesktopComposeUiTest(390, 844) {
-        setContent {
-            HomebaseTheme(darkTheme = false, followsSystemTheme = false) { Detail(video, isActivePage = false, commentsDocked = false) }
+    fun aCarouselPageThatIsNotTheCurrentOneIgnoresItsPlayButton() = runDesktopComposeUiTest(390, 844) {
+        showReel(video.copy(payloads = List(2) { payload(Fixture.Video, 20, it) }))
+        onRoot().performTouchInput {
+            down(center)
+            moveBy(Offset(-width * 0.3f, 0f))
         }
-        val play = hasContentDescription("Play video") and hasClickAction()
-        onNode(play).performClick()
         waitForIdle()
-        onAllNodes(play).assertCountEquals(1)
+        onAllNodes(playButton).assertCountEquals(2)
+        onAllNodes(playButton)[1].performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        onAllNodes(playButton).assertCountEquals(2)
+    }
+
+    @Test
+    fun thePageShowingStartsOnItsPlayButtonWithAutoplayOff() = runDesktopComposeUiTest(390, 844) {
+        showReel(video)
+        onNode(playButton).performClick()
+        waitForIdle()
+        onAllNodes(playButton).assertCountEquals(0)
     }
 
     @Test
