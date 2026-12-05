@@ -4,11 +4,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -94,7 +91,6 @@ import id.homebase.chat.widget.ChatMediaFullScreenHost
 import id.homebase.chat.widget.SharedMediaHero
 import id.homebase.chat.widget.ErrorInfoItem
 import id.homebase.chat.widget.LoadingListItem
-import id.homebase.core.HomebaseConstants
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
@@ -304,10 +300,7 @@ fun GroupSettingsScreen(
         AnimatedContent(
             targetState = fullScreenAvatar,
             contentKey = { it == null },
-            transitionSpec = {
-                fadeIn(tween(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)) togetherWith
-                        fadeOut(tween(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION))
-            },
+            transitionSpec = { viewerOverScreen(opening = targetState != null) },
             label = "groupAvatarViewer",
         ) { avatar ->
             if (avatar == null) {

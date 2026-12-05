@@ -3,11 +3,9 @@ package id.homebase.core.ui.screens.feed.widget
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -82,7 +80,7 @@ internal fun FeedMediaFullScreenHost(
                     is FullScreenOverlay.ViewOnceViewer -> "viewOnce"
                 }
             },
-            transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) },
+            transitionSpec = { viewerOverScreen(opening = targetState != null, fadeSpec) },
         ) { target ->
             when (target) {
                 null -> CompositionLocalProvider(LocalFeedSnackbar provides snackbarHostState) {

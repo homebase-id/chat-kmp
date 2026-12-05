@@ -3,9 +3,7 @@ package id.homebase.chat.conversationsettings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -129,7 +127,7 @@ fun ConversationSettingsUi(
         AnimatedContent(
             targetState = fullScreenAvatar,
             contentKey = { it == null },
-            transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) },
+            transitionSpec = { viewerOverScreen(opening = targetState != null, fadeSpec) },
             label = "contactAvatarViewer",
         ) { avatar ->
             if (avatar != null) {

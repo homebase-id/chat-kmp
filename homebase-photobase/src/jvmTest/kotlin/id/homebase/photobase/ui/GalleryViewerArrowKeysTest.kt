@@ -1,5 +1,6 @@
 package id.homebase.photobase.ui
 
+import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import id.homebase.core.HomebaseConstants
@@ -166,7 +167,7 @@ class GalleryViewerArrowKeysTest {
                 ) {
                     SharedTransitionLayout(Modifier.onKeyEvent { escape.onKeyEvent(it) }) {
                         // As the screen does: the grid and the viewer are one AnimatedContent.
-                        AnimatedContent(open.value, transitionSpec = { galleryViewerTransition() }) { shown ->
+                        AnimatedContent(open.value, transitionSpec = { viewerOverScreen(opening = targetState) }) { shown ->
                             if (shown) {
                                 Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
                                     GalleryViewer(
