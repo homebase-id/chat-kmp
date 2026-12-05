@@ -125,6 +125,11 @@ internal fun viewerBackdrop(showUI: Boolean, barsMayHide: Boolean = true, system
     return viewerBackdropColor(showUI)
 }
 
+/** The viewers' top bar: the surface, see-through over the media under it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun viewerTopBarColors() = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
+
 /** The viewer's backdrop alone, for what stands in its place. */
 @Composable
 fun viewerBackdropColor(showUI: Boolean): Color {
@@ -400,9 +405,7 @@ fun FullScreenMediaViewer(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                ),
+                colors = viewerTopBarColors(),
             )
         }
 
