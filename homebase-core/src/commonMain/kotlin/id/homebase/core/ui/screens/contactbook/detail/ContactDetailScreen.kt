@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -294,8 +295,8 @@ fun ContactDetailScreen(
             targetState = fullScreenAvatar,
             contentKey = { it == null },
             transitionSpec = {
-                fadeIn(motionScheme.defaultEffectsSpec()) togetherWith
-                    fadeOut(motionScheme.fastEffectsSpec())
+                val opening = targetState != null
+                viewerOverScreen(opening, if (opening) motionScheme.defaultEffectsSpec() else motionScheme.fastEffectsSpec())
             },
             label = "contactAvatarViewer",
         ) { avatar ->

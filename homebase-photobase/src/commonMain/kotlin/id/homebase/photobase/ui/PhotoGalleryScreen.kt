@@ -26,17 +26,12 @@ import id.homebase.resources.media_carousel_previous
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Transition
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -135,7 +130,6 @@ import id.homebase.chat.widget.ViewerMenuItem
 import id.homebase.chat.widget.video.VideoPreloadEffect
 import id.homebase.chat.widget.video.playsMotionClips
 import id.homebase.chat.widget.video.toVideoData
-import id.homebase.core.HomebaseConstants
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.Haptics
 import id.homebase.core.haptics.rememberHaptics
@@ -144,6 +138,7 @@ import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.ui.ViewerPresence
+import id.homebase.core.ui.viewerOverScreen
 import id.homebase.core.media.subsample.photoAspectBox
 import id.homebase.chat.widget.viewerBackdropColor
 import id.homebase.core.media.MediaPager
@@ -379,7 +374,7 @@ fun PhotoGalleryScreen(
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = uiState.openedFileId != null,
-                transitionSpec = { galleryViewerTransition() },
+                transitionSpec = { viewerOverScreen(opening = targetState) },
             ) { viewing ->
                 if (viewing && layout != null) {
                     val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
@@ -731,18 +726,6 @@ private suspend fun repin(pagerState: PagerState, page: Int, why: String) {
             "scrolling ${pagerState.isScrollInProgress}"
     }
     pagerState.scrollToPage(page)
-}
-
-/** Only the viewer fades, over a grid that stays opaque: crossfading both shows the window through them, a white flash in light mode. */
-internal fun AnimatedContentTransitionScope<Boolean>.galleryViewerTransition(): ContentTransform {
-    // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
-    val fade = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
-    return if (targetState) {
-        ContentTransform(fadeIn(fade), ExitTransition.KeepUntilTransitionsFinished, targetContentZIndex = 1f, sizeTransform = null)
-    } else {
-        // Under the viewer: a photo whose tile isn't on screen yet flies in no overlay, and an opaque grid above would cut it.
-        ContentTransform(EnterTransition.None, fadeOut(fade), targetContentZIndex = -1f, sizeTransform = null)
-    }
 }
 
 // Not isRunning: on the open's first frame it isn't running yet.

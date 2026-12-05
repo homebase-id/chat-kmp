@@ -6,6 +6,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -566,9 +567,7 @@ fun MomentDetailPane(
                     is FullScreenOverlay.ViewOnceViewer -> "viewOnce"
                 }
             },
-            transitionSpec = {
-                fadeIn(tween(200)) togetherWith fadeOut(tween(200))
-            },
+            transitionSpec = { viewerOverScreen(opening = targetState != null, tween(200)) },
         ) { overlay ->
             when (overlay) {
                 null -> DetailContent(
