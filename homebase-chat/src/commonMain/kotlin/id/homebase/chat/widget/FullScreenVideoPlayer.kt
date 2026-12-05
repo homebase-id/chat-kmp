@@ -51,9 +51,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -79,7 +76,7 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.widget.video.LocalVideoPlayerSurface
 import id.homebase.chat.widget.video.TrimmableVideoPlayerSurface
 import id.homebase.chat.widget.video.VideoCenterTransport
-import id.homebase.chat.widget.video.VideoBufferingRing
+import id.homebase.chat.widget.video.VideoLoadingRing
 import id.homebase.chat.widget.video.VideoControlsStyle
 import id.homebase.chat.widget.video.VideoPlayback
 import id.homebase.chat.widget.video.VideoPlaybackControls
@@ -139,8 +136,6 @@ fun FullScreenVideoPlayer(
     val playback = remember(data) { VideoPlayback() }
     var downloadProgress by remember(data) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null
-    val framesMoving = playback.isPlaying && !playback.isBuffering && (isLocalPlayback || downloadProgress >= 1f)
-    var interactions by remember(data) { mutableIntStateOf(0) }
     // Web's <video> draws its own controls.
     if (style != null) {
         key(data) {
@@ -159,7 +154,6 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
-        onInteraction = { interactions++ },
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
         failed = failed,
         starting = !posterDone && !failed,
@@ -219,22 +213,15 @@ internal fun VideoViewerLayout(
     modifier: Modifier = Modifier,
     failed: Boolean = false,
     starting: Boolean = false,
-    onInteraction: () -> Unit = {},
 ) {
     val backdrop = viewerBackdrop(showUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
-    val interacted by rememberUpdatedState(onInteraction)
     var height by remember { mutableIntStateOf(0) }
     var topBarHeight by remember { mutableIntStateOf(0) }
     var bottomBarHeight by remember { mutableIntStateOf(0) }
     var transportHeight by remember { mutableIntStateOf(0) }
     Box(
-        modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo").pointerInput(Unit) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                interacted()
-            }
-        },
+        modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo"),
     ) {
         CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
             if (style == null) {
@@ -281,7 +268,7 @@ internal fun VideoViewerLayout(
                 ) { VideoCenterTransport(playback, style, downloadProgress, starting = starting) }
                 // Without the chrome, loading shows as the ring alone.
                 if (!showUI && !failed && (downloadProgress != null || playback.isBuffering || starting)) {
-                    VideoBufferingRing(clear, downloadProgress)
+                    VideoLoadingRing(clear, downloadProgress)
                 }
             }
         }
@@ -297,10 +284,7 @@ internal fun clearOfBars(height: Int, topBar: Int, bottomBar: Int, transport: In
     return centre - middle
 }
 
-/**
- * The chrome starts hidden; this brings it back when playback stops on its own (the end, a call), so a still frame
- * has its controls, and while [keep] (an upload or save in progress) has something to show.
- */
+/** The chrome starts hidden: back when playback stops after playing, so a still frame has controls, or while [keep]. */
 @Composable
 internal fun ChromeWhenStopped(playing: Boolean, keep: Boolean, onShow: () -> Unit) {
     val show by rememberUpdatedState(onShow)

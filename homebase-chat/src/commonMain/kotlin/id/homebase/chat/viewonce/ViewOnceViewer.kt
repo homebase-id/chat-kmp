@@ -87,6 +87,7 @@ import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.util.markdownToPlainPreview
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.widget.ChromeWhenStopped
 import id.homebase.chat.widget.video.VideoPlayerSurface
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.media.subsample.SubSamplingImageSource
@@ -324,7 +325,7 @@ internal fun ViewOnceViewerFrame(
         // A playing video opens without its bar; a tap brings it.
         var topRequested by remember { mutableStateOf(!isVideo) }
         var infoOpen by remember { mutableStateOf(false) }
-        LaunchedEffect(playing) { if (!playing) topRequested = true }
+        ChromeWhenStopped(playing, keep = false) { topRequested = true }
         val topVisible = topRequested || !mediaShown
         val toggleChrome = { if (mediaShown) topRequested = !topRequested }
         Box(
