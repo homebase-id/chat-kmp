@@ -19,14 +19,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.media.subsample.sharedElementKey
 import id.homebase.core.ui.ViewerHost
-import id.homebase.core.ui.ViewerPresence
 import id.homebase.resources.MR
 import id.homebase.resources.avatar_conversation
 import id.homebase.resources.menu_back
@@ -64,13 +62,13 @@ private fun AvatarFullScreenViewer(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
-    ViewerPresence.Hold()
     val sharedContentStateKey = source.sharedElementKey()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            // Its bar always shows: the photo viewer's backdrop for shown chrome, on which the system's bars read.
+            .background(viewerBackdrop(showUI = true)),
         contentAlignment = Alignment.Center,
     ) {
         ZoomableSubSamplingImage(
@@ -101,11 +99,7 @@ private fun AvatarFullScreenViewer(
                     )
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Black.copy(alpha = 0.4f),
-                titleContentColor = Color.White,
-                navigationIconContentColor = Color.White,
-            ),
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)),
         )
     }
 }

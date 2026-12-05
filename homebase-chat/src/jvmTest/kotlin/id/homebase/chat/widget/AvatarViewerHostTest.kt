@@ -26,6 +26,7 @@ class AvatarViewerHostTest {
 
     @BeforeTest
     fun startDi() {
+        stopKoin()
         startKoin {
             modules(
                 module {
