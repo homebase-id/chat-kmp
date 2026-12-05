@@ -70,7 +70,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import id.homebase.api.client.KeyHeader
 import id.homebase.api.image.toImageBitmap
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.UploadStatus
@@ -133,7 +132,7 @@ fun FullScreenVideoPlayer(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // A host drawing in the player's place while it flies reads it, to match the backdrop.
     showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(true) },
-    // Over a remote video until its first frame or its failure: otherwise only a spinner shows while it downloads.
+    // Over a remote video until its first frame or its failure.
     poster: @Composable () -> Unit = { VideoStillOf(data) },
 ) {
     var showUI by showUIState
@@ -381,13 +380,25 @@ private fun DownloadProgress(progress: Float, modifier: Modifier) {
     }
 }
 
-/** The video's own still, as its tile draws it. */
 @Composable
 private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
-    val imageData = remember(data) {
-        HomebaseImageData.from(data.driveId, data.fileId, data.payload, data.keyHeader, isEncrypted = data.isEncrypted, peer = data.peer)
+    remember(data) { data.stillImageData() }?.let { imageData ->
+        HomebaseImage(imageData = imageData, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
     }
-    HomebaseImage(imageData = imageData, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+}
+
+// Decrypted with the payload's own IV; an encrypted payload without one has nothing to show yet.
+private fun FullScreenOverlay.VideoPlayerData.stillImageData(): HomebaseImageData? {
+    if (payload.iv == null && isEncrypted) return null
+    return HomebaseImageData.from(
+        driveId = driveId,
+        fileId = fileId,
+        descriptor = payload,
+        availableThumbSizes = emptyList(),
+        isEncrypted = payload.iv != null,
+        keyHeader = payload.keyHeaderIn(keyHeader),
+        peer = peer,
+    )
 }
 
 /** The surface for [data]: the local file when there is one (trimmed to the sender's range), else the drive's copy. */
@@ -464,7 +475,6 @@ private fun PosterTrimmedClip(
     modifier: Modifier,
 ) {
     var isPlaying by remember(data) { mutableStateOf(true) }
-    val payloadIv = remember(data.payload.iv) { data.payload.iv?.bytes }
     val clipDuration = localCtx.durationMs ?: 0L
     val pauseDescription = stringResource(MR.string.cd_pause_video)
     Box(
@@ -494,24 +504,15 @@ private fun PosterTrimmedClip(
                     modifier = Modifier.fillMaxSize().testTag("fullScreenVideoPoster"),
                     contentScale = ContentScale.Fit,
                 )
-            } else if (payloadIv != null || !data.isEncrypted) {
-                val imageData = remember(data.driveId, data.fileId, data.payloadKey, data.payload.lastModified, data.peer, payloadIv, data.keyHeader.aesKey) {
-                    HomebaseImageData.from(
-                        driveId = data.driveId,
-                        fileId = data.fileId,
-                        descriptor = data.payload,
-                        availableThumbSizes = emptyList(),
-                        isEncrypted = payloadIv != null,
-                        keyHeader = payloadIv?.let { KeyHeader(iv = it, aesKey = data.keyHeader.aesKey) } ?: KeyHeader.empty(),
-                        peer = data.peer,
+            } else {
+                remember(data) { data.stillImageData() }?.let { imageData ->
+                    HomebaseImage(
+                        imageData = imageData,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                        contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
                     )
                 }
-                HomebaseImage(
-                    imageData = imageData,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                    contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
-                )
             }
             Icon(
                 imageVector = Icons.Default.PlayCircle,
