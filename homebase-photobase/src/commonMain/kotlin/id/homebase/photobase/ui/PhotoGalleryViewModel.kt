@@ -566,7 +566,8 @@ internal fun PhotoGalleryItem.toViewer(): FullScreenOverlay =
     } else {
         FullScreenOverlay.ViewMessageData(
             messageId = fileId,
-            title = payload.filename().orEmpty(),
+            // No name: the viewer titles a photo with its day and time.
+            title = "",
             userDate = Instant.fromEpochMilliseconds(capturedAtMs),
             content = "",
             fileId = fileId,
