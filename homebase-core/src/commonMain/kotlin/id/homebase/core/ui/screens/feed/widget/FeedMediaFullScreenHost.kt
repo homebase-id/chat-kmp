@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.feed.widget
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -83,9 +84,12 @@ internal fun FeedMediaFullScreenHost(
             },
             transitionSpec = { viewerOverScreen(opening = targetState != null, fadeSpec) },
         ) { target ->
-            // Registered as the viewer opens, so it outranks the screen's own; otherwise Back leaves the screen with
-            // the viewer open.
-            if (target != null) ScreenBackHandler(onBack = onDismiss)
+            // Every overlay takes the window, its file previews too, not only what draws a viewer's backdrop.
+            // Back is registered as the viewer opens, so it outranks the screen's own handlers.
+            if (target != null) {
+                ViewerPresence.TakeWindow()
+                ScreenBackHandler(onBack = onDismiss)
+            }
             when (target) {
                 null -> CompositionLocalProvider(LocalFeedSnackbar provides snackbarHostState) {
                     content(this@SharedTransitionLayout, this@AnimatedContent)
