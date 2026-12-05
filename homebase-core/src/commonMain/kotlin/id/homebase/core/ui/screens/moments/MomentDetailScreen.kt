@@ -125,6 +125,7 @@ import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.chat.widget.FullScreenMediaViewer
 import id.homebase.chat.widget.FullScreenVideoPlayer
+import id.homebase.core.media.subsample.landed
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.moments.MomentsPreferences
@@ -589,6 +590,8 @@ internal fun MomentViewer(
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
     val close = { onAction(MomentDetailUiAction.CloseFullScreenOverlay) }
+    // Not offered while one runs: the view model drops a second save.
+    val save = { key: String -> onAction(MomentDetailUiAction.SaveMedia(key)) }.takeIf { !isSaving }
     Box(Modifier.fillMaxSize()) {
         when (overlay) {
             // No delete here: its confirmation lives on the detail screen, which the viewer has replaced.
@@ -596,7 +599,7 @@ internal fun MomentViewer(
                 data = overlay,
                 isDownloading = isSaving,
                 onShare = { _, key -> onAction(MomentDetailUiAction.ShareMedia(key)) },
-                onSave = { _, key -> onAction(MomentDetailUiAction.SaveMedia(key)) },
+                onSave = save?.let { { _, key -> it(key) } },
                 onDismiss = close,
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
@@ -605,7 +608,7 @@ internal fun MomentViewer(
             is FullScreenOverlay.VideoPlayerData -> FullScreenVideoPlayer(
                 data = overlay,
                 isDownloading = isSaving,
-                onSave = { onAction(MomentDetailUiAction.SaveMedia(overlay.payloadKey)) },
+                onSave = save?.let { { it(overlay.payloadKey) } },
                 onDismiss = close,
                 onShare = { onAction(MomentDetailUiAction.ShareMedia(overlay.payloadKey)) },
                 sharedTransitionScope = sharedTransitionScope,
@@ -617,8 +620,10 @@ internal fun MomentViewer(
             is FullScreenOverlay.FilePreviewData,
             is FullScreenOverlay.ViewOnceViewer -> Unit
         }
-        // The detail screen's own host left with the screen; a save reports here.
-        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        // The detail screen's host leaves with the screen. While both are composed, in the fade, that one draws it.
+        if (animatedVisibilityScope.transition.landed) {
+            SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        }
     }
 }
 

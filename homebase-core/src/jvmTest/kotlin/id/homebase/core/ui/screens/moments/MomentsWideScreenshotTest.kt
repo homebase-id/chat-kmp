@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +31,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -69,6 +72,7 @@ import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.core.settings.UserPreferences
+import id.homebase.core.ui.ViewerHost
 import id.homebase.core.ui.theme.HomebaseTheme
 import java.awt.GradientPaint
 import java.awt.image.BufferedImage
@@ -358,27 +362,32 @@ class MomentsWideScreenshotTest {
     }
 
     private val photo = moments.first { it.payloads.singleOrNull()?.contentType == "image/jpeg" }
+    private val photoOverlay = FullScreenOverlay.ViewMessageData(
+        messageId = photo.id,
+        title = "Frodo",
+        userDate = Instant.fromEpochMilliseconds(photo.userDateMs),
+        content = "",
+        fileId = photo.fileId,
+        driveId = photo.driveId,
+        payloads = photo.payloads,
+        keyHeader = photo.keyHeader,
+        selectedPayloadKey = photo.payloads.single().key,
+        isEncrypted = false,
+    )
 
-    private fun ComposeUiTest.showViewer(actions: MutableList<MomentDetailUiAction>, notice: String? = null) = setContent {
+    private fun ComposeUiTest.showViewer(
+        actions: MutableList<MomentDetailUiAction>,
+        notice: String? = null,
+        isSaving: Boolean = false,
+    ) = setContent {
         HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
             val snackbar = remember { SnackbarHostState() }
             if (notice != null) LaunchedEffect(Unit) { snackbar.showSnackbar(notice) }
             SharedTransitionLayout {
                 AnimatedContent(targetState = Unit) {
                     MomentViewer(
-                        overlay = FullScreenOverlay.ViewMessageData(
-                            messageId = photo.id,
-                            title = "Frodo",
-                            userDate = Instant.fromEpochMilliseconds(photo.userDateMs),
-                            content = "",
-                            fileId = photo.fileId,
-                            driveId = photo.driveId,
-                            payloads = photo.payloads,
-                            keyHeader = photo.keyHeader,
-                            selectedPayloadKey = photo.payloads.single().key,
-                            isEncrypted = false,
-                        ),
-                        isSaving = false,
+                        overlay = photoOverlay,
+                        isSaving = isSaving,
                         snackbarHostState = snackbar,
                         onAction = { actions += it },
                         sharedTransitionScope = this@SharedTransitionLayout,
@@ -400,9 +409,42 @@ class MomentsWideScreenshotTest {
     }
 
     @Test
-    fun aSavesMessageShowsOverTheViewer() = runDesktopComposeUiTest(390, 844) {
+    fun whileASaveRunsTheViewerOffersNoSecondOne() = runDesktopComposeUiTest(390, 844) {
+        showViewer(mutableListOf(), isSaving = true)
+        // Save was the menu's one item.
+        onAllNodes(hasContentDescription("Conversation options")).assertCountEquals(0)
+    }
+
+    @Test
+    fun aSavesMessageIsDrawnOverTheViewer() = runDesktopComposeUiTest(390, 844) {
         showViewer(mutableListOf(), notice = "Saved to Pictures")
         waitForIdle()
+        val text = onNode(hasText("Saved to Pictures")).fetchSemanticsNode().boundsInRoot
+        val drawn = onRoot().captureToImage().toAwtImage()
+        // In the light theme the viewer's surface is near white and the snackbar's container dark.
+        val beside = java.awt.Color(drawn.getRGB((text.left - 4).toInt(), text.center.y.toInt()))
+        assertTrue(beside.red < 128, "the snackbar's container, not the viewer's backdrop: $beside")
+    }
+
+    @Test
+    fun whileTheViewerFadesOutTheMessageIsDrawnOnce() = runDesktopComposeUiTest(390, 844) {
+        val open = mutableStateOf<FullScreenOverlay?>(photoOverlay)
+        mainClock.autoAdvance = false
+        setContent {
+            HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+                val snackbar = remember { SnackbarHostState() }
+                LaunchedEffect(Unit) { snackbar.showSnackbar("Saved to Pictures", duration = SnackbarDuration.Indefinite) }
+                ViewerHost(
+                    open = open.value,
+                    onClose = {},
+                    viewer = { overlay, shared, animated -> MomentViewer(overlay, false, snackbar, {}, shared, animated) },
+                ) { _, _ -> SnackbarHost(snackbar) }
+            }
+        }
+        mainClock.advanceTimeBy(1_000)
+        onAllNodes(hasText("Saved to Pictures")).assertCountEquals(1)
+        open.value = null
+        mainClock.advanceTimeBy(100)
         onAllNodes(hasText("Saved to Pictures")).assertCountEquals(1)
     }
 
