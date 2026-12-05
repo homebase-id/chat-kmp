@@ -35,7 +35,19 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,14 +79,27 @@ class ProfileCardPhotosTest {
     // One thread, as in the app: an unconfined Main let a stale card render race a fresh one across threads.
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
+    // Every ViewModel and collector a test starts, stopped before Main is reset: work still dispatching to Main as it's
+    // reset fails that test's tearDown or the next test's setUp.
+    private val viewModels = ViewModelStore()
+    private val viewModelJobs = mutableListOf<Job>()
+    private val collectors = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
     @BeforeTest
     fun setUp() = Dispatchers.setMain(main)
 
     @AfterTest
     fun tearDown() {
+        collectors.cancel()
+        viewModels.clear()
+        runBlocking { withTimeout(5_000) { viewModelJobs.joinAll() } }
         Dispatchers.resetMain()
         main.close()
     }
+
+    private inline fun <reified T : ViewModel> owned(viewModel: T): T =
+        ViewModelProvider.create(viewModels, viewModelFactory { initializer { viewModel } })["vm${viewModelJobs.size}", T::class]
+            .also { viewModelJobs += it.viewModelScope.coroutineContext.job }
 
     private fun png(): ByteArray = ByteArrayOutputStream().also {
         ImageIO.write(BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB), "png", it)
@@ -89,13 +114,13 @@ class ProfileCardPhotosTest {
         }
 
     private suspend fun viewModel(harness: CardWireHarness, bus: CropResultBus = CropResultBus(), circlePhotosSupported: Boolean = true): ProfileAvatarEditViewModel {
-        val vm = testAvatarViewModel(harness.profileRepository(), circles, circlePhotosSupported, bus)
+        val vm = owned(testAvatarViewModel(harness.profileRepository(), circles, circlePhotosSupported, bus))
         withTimeout(5_000) { vm.state.first { !it.isLoading } }
         return vm
     }
 
     private suspend fun productionDefaultViewModel(harness: CardWireHarness, bus: CropResultBus): ProfileAvatarEditViewModel {
-        val vm = testAvatarViewModel(harness.profileRepository(), circles, bus = bus)
+        val vm = owned(testAvatarViewModel(harness.profileRepository(), circles, bus = bus))
         withTimeout(5_000) { vm.state.first { !it.isLoading } }
         return vm
     }
@@ -104,9 +129,7 @@ class ProfileCardPhotosTest {
         val source = File.createTempFile("K11-source", ".png").also { it.writeBytes(png()); it.deleteOnExit() }
         val requested = vm.events
         val request = kotlinx.coroutines.CompletableDeferred<Uuid>()
-        val collector = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined).let { scope ->
-            scope.launchCollect(requested, request)
-        }
+        val collector = collectors.launchCollect(requested, request)
         vm.onAction(ProfileAvatarEditAction.PhotoPicked(ProfileVisibility.CONNECTED, PlatformFile(source), circleId, saveOnCrop))
         val requestId = withTimeout(5_000) { request.await() }
         collector.cancel()
@@ -262,7 +285,7 @@ class ProfileCardPhotosTest {
             circleList = circles
         }
         val host = ProfileCardViewModelTest.FakeHost()
-        val cardVm = ProfileCardViewModel(source) { host }.also { it.startHost() }
+        val cardVm = owned(ProfileCardViewModel(source) { host }).also { it.startHost() }
 
         withContext(Dispatchers.Default) {
             withTimeout(10_000) { while (cardVm.uiState.value.cards.none { it.audience == family }) delay(10) }
@@ -282,11 +305,11 @@ class ProfileCardPhotosTest {
             circleList = circles
         }
         val host = ProfileCardViewModelTest.FakeHost()
-        val cardVm = ProfileCardViewModel(source) { host }.also { it.startHost() }
+        val cardVm = owned(ProfileCardViewModel(source) { host }).also { it.startHost() }
         withContext(Dispatchers.Default) {
             withTimeout(10_000) { while (cardVm.uiState.value.cards.none { it.audience == friends }) delay(10) }
         }
-        kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined).launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+        collectors.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             avatar.events.collect { if (it is ProfileAvatarEditEvent.PhotoSaved) cardVm.onPhotoChanged() }
         }
         return cardVm to host
