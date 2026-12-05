@@ -673,7 +673,7 @@ internal fun DetailContent(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     isActivePage: Boolean,
-    isShownPage: Boolean = true,
+    isShownPage: Boolean,
     openCommentsInitially: Boolean = false,
     commentsDocked: Boolean = false,
 ) {
