@@ -20,7 +20,7 @@ class FrameHitchMonitor(
     private val windowMs: Long = 10_000,
     mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
     private val nowMs: () -> Long = monotonicMsClock(),
-    private val log: (String) -> Unit = { Logger.w(tag = "FrameHitch") { it } },
+    private val log: (String) -> Unit = { Logger.i(tag = "FrameHitch") { it } },
 ) {
     private val scope = CoroutineScope(Job() + mainDispatcher)
 

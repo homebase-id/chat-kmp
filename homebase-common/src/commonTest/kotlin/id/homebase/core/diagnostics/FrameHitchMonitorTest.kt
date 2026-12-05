@@ -36,19 +36,22 @@ class FrameHitchMonitorTest {
             nowMs = { testScheduler.currentTime + blockedMs },
             log = { lines += it },
         )
-        monitor.start()
-        runCurrent()
+        try {
+            monitor.start()
+            runCurrent()
 
-        advanceTimeBy(1_000)
-        blockedMs += 120
-        advanceTimeBy(1_000)
-        assertEquals(emptyList(), lines)
+            advanceTimeBy(1_000)
+            blockedMs += 120
+            advanceTimeBy(1_000)
+            assertEquals(emptyList(), lines)
 
-        advanceTimeBy(8_100)
-        assertEquals(listOf("hitches=1 worst=120ms total=120ms"), lines)
+            advanceTimeBy(8_100)
+            assertEquals(listOf("hitches=1 worst=120ms total=120ms"), lines)
 
-        advanceTimeBy(10_100)
-        assertEquals(1, lines.size)
-        monitor.stop()
+            advanceTimeBy(10_100)
+            assertEquals(1, lines.size)
+        } finally {
+            monitor.stop()
+        }
     }
 }

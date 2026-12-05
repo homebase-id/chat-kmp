@@ -5,6 +5,7 @@ import id.homebase.core.diagnostics.FrameHitchMonitor
 import id.homebase.core.diagnostics.MainThreadWatchdog
 import id.homebase.core.diagnostics.ProcessHeartbeat
 import id.homebase.core.diagnostics.mainThreadWatchdogWorks
+import id.homebase.core.location.tracking.appBackgroundIsReported
 import id.homebase.core.location.tracking.observeAppForeground
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
@@ -21,7 +22,8 @@ class ForegroundSession(
     private val newWatchdog: () -> MainThreadWatchdog? = {
         if (mainThreadWatchdogWorks) MainThreadWatchdog(heartbeat = heartbeat) else null
     },
-    private val newHitchMonitor: () -> FrameHitchMonitor? = { FrameHitchMonitor() },
+    // Where hiding the app isn't reported, a throttled timer would read as hitches.
+    private val newHitchMonitor: () -> FrameHitchMonitor? = { if (appBackgroundIsReported) FrameHitchMonitor() else null },
 ) {
     private class OncePerProcess(val name: String, val delay: Duration, val job: suspend () -> Unit) {
         @Volatile var done = false
