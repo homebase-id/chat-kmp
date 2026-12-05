@@ -226,7 +226,6 @@ fun PhotoGalleryScreen(
     onBack: (() -> Unit)? = null,
     haptics: Haptics = rememberHaptics(),
     drops: PhotoDrops? = null,
-    // The host hides its navigation bar: the viewer takes the whole window, which keeps its size as the system bars hide.
     onViewerChanged: (Boolean) -> Unit = {},
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle()
