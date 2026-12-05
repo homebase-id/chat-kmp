@@ -283,8 +283,7 @@ fun GroupSettingsScreen(
         onSheetClosed = viewModel::bottomSheetDismissed
     )
 
-    // Group photo opened full-screen (zoomable). Held here in the outer Box so
-    // the viewer covers the whole screen, including the top bar. Null = closed.
+    // The group photo opened full-screen; null while closed.
     var fullScreenAvatar by remember { mutableStateOf<SubSamplingImageSource?>(null) }
 
     // A shared-media tile opened full-screen. Separate from [fullScreenAvatar]:

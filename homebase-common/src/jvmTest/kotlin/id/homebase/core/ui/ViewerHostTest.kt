@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
@@ -21,8 +22,10 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class, ExperimentalSharedTransitionApi::class)
 class ViewerHostTest {
 
-    private var open by mutableStateOf<String?>(null)
+    private var open by mutableStateOf<Any?>(null)
     private var screenBacks = 0
+    private var viewerBacks = 0
+    private var viewerHandlesBack by mutableStateOf(false)
     private val screenViewers = ScreenViewers()
 
     private val back = SystemBack()
@@ -36,7 +39,11 @@ class ViewerHostTest {
                 ViewerHost(
                     open = open,
                     onClose = { open = null },
-                    viewer = { item, _, _ -> BasicText("viewer $item") },
+                    viewer = { item, _, _ ->
+                        val first = remember { item }
+                        BasicText("viewer $item, first $first")
+                        if (viewerHandlesBack) ScreenBackHandler { viewerBacks++ }
+                    },
                 ) { _, _ -> BasicText("screen") }
             }
         }
@@ -54,7 +61,7 @@ class ViewerHostTest {
         onAllNodesWithText("screen").assertCountEquals(1)
         assertEquals(false, screenViewers.open)
         openViewer()
-        onAllNodesWithText("viewer photo").assertCountEquals(1)
+        onAllNodesWithText("viewer photo, first photo").assertCountEquals(1)
         onAllNodesWithText("screen").assertCountEquals(0)
         assertEquals(true, screenViewers.open)
     }
@@ -71,11 +78,32 @@ class ViewerHostTest {
     }
 
     @Test
+    fun theViewersOwnBackHandlerComesBeforeTheHosts() = run {
+        viewerHandlesBack = true
+        openViewer()
+        back.press()
+        mainClock.advanceTimeBy(1_000)
+        assertEquals(1, viewerBacks)
+        assertEquals("photo", open)
+    }
+
+    @Test
+    fun oneViewerStaysComposedAcrossItemsOfAKindAndANewOneOpensForAnotherKind() = run {
+        openViewer()
+        open = "next photo"
+        mainClock.advanceTimeBy(1_000)
+        onAllNodesWithText("viewer next photo, first photo").assertCountEquals(1)
+        open = 7
+        mainClock.advanceTimeBy(1_000)
+        onAllNodesWithText("viewer 7, first 7").assertCountEquals(1)
+    }
+
+    @Test
     fun aSecondBackWhileTheViewerFadesOutReachesTheScreen() = run {
         openViewer()
         back.press()
         mainClock.advanceTimeBy(64)
-        onAllNodesWithText("viewer photo").assertCountEquals(1)
+        onAllNodesWithText("viewer photo, first photo").assertCountEquals(1)
         back.press()
         assertEquals(1, screenBacks)
     }
