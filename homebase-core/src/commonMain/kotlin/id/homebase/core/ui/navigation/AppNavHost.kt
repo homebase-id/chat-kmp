@@ -581,7 +581,7 @@ fun AppNavHost(
     // destination, so it folds into the same gate the gallery uses.
     val isVaultOverlayOpen = vaultUiState?.fullScreenOverlay != null || vaultUiState?.pendingEditor != null
     val chromeOwnedByScreen =
-        chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen, chromeEntry.screenViewers())
+        chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen, chromeEntry.takeIf { isTopLevelRoute }?.screenViewers())
     val isOnTopLevelScreen = isAuthenticated && isTopLevelRoute && !chromeOwnedByScreen
 
     // Safe only because login's top-left is bare in both its layouts: brand artwork on the
@@ -611,8 +611,9 @@ fun AppNavHost(
         val viewers = entry.screenViewers()
         val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen, viewers)
         val barPadding = if (showNavigationRail || ownsWindow) 0.dp else bottomBarPadding
-        val showUpdate = uiState.updateAvailable && !ownsWindow
-        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && !ownsWindow
+        // A viewer on a wide window keeps the rail, not the banners above it.
+        val showUpdate = uiState.updateAvailable && !ownsWindow && !viewers.open
+        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && !ownsWindow && !viewers.open
         Column(
             modifier = Modifier
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
@@ -2785,7 +2786,7 @@ private fun entryOwnsWindow(
     entry: NavBackStackEntry,
     isExpanded: Boolean,
     isVaultOverlayOpen: Boolean,
-    viewers: ScreenViewers,
+    viewers: ScreenViewers?,
 ): Boolean {
     val destination = entry.destination
     val ownState = when {
@@ -2802,7 +2803,7 @@ private fun entryOwnsWindow(
         destination.hasRoute(Route.Vault::class) -> isVaultOverlayOpen
         else -> false
     }
-    return ownState || (!isExpanded && viewers.open)
+    return ownState || (!isExpanded && viewers?.open == true)
 }
 
 @Composable
