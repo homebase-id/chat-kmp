@@ -1,12 +1,11 @@
 package id.homebase.chat.widget.video
 
 import android.net.Uri
-import android.view.LayoutInflater
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.video.videoAccess
-import id.homebase.chat.R
 import kotlin.time.measureTimedValue
 import kotlinx.coroutines.CancellationException
 import androidx.annotation.OptIn
@@ -16,11 +15,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -64,7 +61,6 @@ import org.koin.compose.koinInject
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.util.UUID
 import kotlin.uuid.Uuid
 
 private sealed interface VpsState {
@@ -118,15 +114,7 @@ actual fun VideoPlayerSurface(
     val playerPool = koinInject<ExoPlayerPool>()
     val scope = rememberCoroutineScope()
     var state by remember(data) { mutableStateOf<VpsState>(VpsState.Loading) }
-    var firstFramePainted by remember(data) { mutableStateOf(false) }
-    // The first frame draws stretched to the whole view until PlayerView fits it: transparent and unreported until both.
-    val reportFirstFrame by rememberUpdatedState(onFirstFrame)
-    val firstFrame = remember(data) {
-        FittedFirstFrame {
-            firstFramePainted = true
-            reportFirstFrame()
-        }
-    }
+    val fitted = rememberFittedSurface(data, onFirstFrame)
     var tempDir by remember(data) { mutableStateOf<File?>(null) }
     // Streamed-to-file MP4 temp (hbvid_res_*, #845) — the surface owns deleting
     // it on dispose; the startup sweep is the backstop.
@@ -202,7 +190,7 @@ actual fun VideoPlayerSurface(
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 // A pooled player's last size may have fitted the view already: it must fit this one.
-                firstFrame.resized()
+                fitted.firstFrame.resized()
                 Logger.d(tag = "VideoIO") {
                     "player video size: ${videoSize.width}x${videoSize.height} fileId=${data.fileId} key=${data.payloadKey}"
                 }
@@ -216,8 +204,7 @@ actual fun VideoPlayerSurface(
 
     DisposableEffect(data) {
         onDispose {
-            firstFrame.close()
-            playerView?.setAspectRatioListener(null)
+            fitted.release(playerView)
             val p = exoPlayer
             Logger.d(tag = "VideoIO") {
                 "surface dispose: fileId=${data.fileId} key=${data.payloadKey} hadPlayer=${p != null}"
@@ -389,7 +376,7 @@ actual fun VideoPlayerSurface(
                                 override fun onRenderedFirstFrame() {
                                     Logger.d(tag = "VideoIO") { "HLS first-frame: ${clickMark.elapsedNow()}" }
                                     completeProgress("first-frame")
-                                    firstFrame.rendered()
+                                    fitted.firstFrame.rendered()
                                     player.removeListener(this)
                                     firstFrameListener = null
                                 }
@@ -437,7 +424,7 @@ actual fun VideoPlayerSurface(
                                 override fun onRenderedFirstFrame() {
                                     Logger.d(tag = "VideoIO") { "mp4 first-frame: ${clickMark.elapsedNow()}" }
                                     completeProgress("first-frame")
-                                    firstFrame.rendered()
+                                    fitted.firstFrame.rendered()
                                     player.removeListener(this)
                                     firstFrameListener = null
                                 }
@@ -477,8 +464,7 @@ actual fun VideoPlayerSurface(
                         // black hole until the first frame paints (and ignores
                         // the thumbnail layered beneath this composable in
                         // MomentInlineVideoTile).
-                        (LayoutInflater.from(ctx)
-                            .inflate(R.layout.homebase_video_player_view, null) as PlayerView)
+                        fitted.inflate(ctx)
                             .apply {
                                 player = exoPlayer!!
                                 // Native PlayerView's tap-to-show-controls captures
@@ -512,13 +498,12 @@ actual fun VideoPlayerSurface(
                                 }
                                 // The TextureView stays opaque: some Adreno/Mali drivers read uninitialised warm-up memory as
                                 // alpha, bleeding what's beneath through the first frames. Its view alpha hides warm-up instead.
-                                setAspectRatioListener { _, _, _ -> firstFrame.fitted() }
                                 playerView = this
                             }
                     },
                     update = { view ->
                         // The surface alone: PlayerView's own controls stay visible.
-                        view.videoSurfaceView?.alpha = if (firstFramePainted) 1f else 0f
+                        fitted.show(view)
                         view.useController = nativeControls
                         view.isClickable = nativeControls
                         view.isFocusable = nativeControls
@@ -534,7 +519,7 @@ actual fun VideoPlayerSurface(
                 // frame to the TextureView. Player.STATE_READY only means
                 // "enough buffered to start" — there is still a measurable gap
                 // before the first decoded pixel reaches the surface.
-                if (!firstFramePainted && playback == null) {
+                if (!fitted.painted && playback == null) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
             }

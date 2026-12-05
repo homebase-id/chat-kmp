@@ -2,20 +2,16 @@ package id.homebase.chat.widget.video
 
 import android.os.Handler
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.SurfaceView
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import android.os.Looper
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -26,7 +22,6 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import id.homebase.chat.R
 import id.homebase.core.util.KeepScreenOn
 
 @Composable
@@ -45,15 +40,7 @@ actual fun LocalVideoPlayerSurface(
         }
     }
 
-    // The first frame draws stretched to the whole view until PlayerView fits it: transparent and unreported until both.
-    val reportFirstFrame by rememberUpdatedState(onFirstFrameRendered)
-    var firstFramePainted by remember(filePath) { mutableStateOf(false) }
-    val firstFrame = remember(filePath) {
-        FittedFirstFrame {
-            firstFramePainted = true
-            reportFirstFrame?.invoke()
-        }
-    }
+    val fitted = rememberFittedSurface(filePath, onFirstFrameRendered)
 
     // Keep the screen awake only while actually playing (#1025).
     val playing = remember(filePath) { mutableStateOf(false) }
@@ -62,8 +49,8 @@ actual fun LocalVideoPlayerSurface(
 
     DisposableEffect(filePath) {
         val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() = firstFrame.rendered()
-            override fun onVideoSizeChanged(videoSize: VideoSize) = firstFrame.resized()
+            override fun onRenderedFirstFrame() = fitted.firstFrame.rendered()
+            override fun onVideoSizeChanged(videoSize: VideoSize) = fitted.firstFrame.resized()
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     player.seekTo(0)
@@ -76,7 +63,7 @@ actual fun LocalVideoPlayerSurface(
         }
         player.addListener(listener)
         onDispose {
-            firstFrame.close()
+            fitted.firstFrame.close()
             player.removeListener(listener)
             playing.value = false
             player.release()
@@ -85,17 +72,15 @@ actual fun LocalVideoPlayerSurface(
 
     AndroidView(
         factory = { ctx ->
-            // The TextureView layout, as the remote surface's: a SurfaceView ignores the alpha that hides the first frame.
-            (LayoutInflater.from(ctx).inflate(R.layout.homebase_video_player_view, null) as PlayerView).apply {
+            fitted.inflate(ctx).apply {
                 this.player = player
                 useController = playback == null
                 isClickable = playback == null
                 isFocusable = playback == null
-                setAspectRatioListener { _, _, _ -> firstFrame.fitted() }
             }
         },
-        update = { view -> view.videoSurfaceView?.alpha = if (firstFramePainted) 1f else 0f },
-        onRelease = { it.setAspectRatioListener(null) },
+        update = fitted::show,
+        onRelease = fitted::release,
         modifier = modifier,
     )
 }
