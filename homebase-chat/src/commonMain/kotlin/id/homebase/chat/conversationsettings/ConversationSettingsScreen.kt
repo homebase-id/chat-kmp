@@ -1,9 +1,6 @@
 package id.homebase.chat.conversationsettings
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +63,7 @@ import id.homebase.resources.error_no_group_loaded
 import id.homebase.resources.menu_back
 import org.jetbrains.compose.resources.stringResource
 import kotlin.uuid.Uuid
+import id.homebase.core.ui.ViewerHost
 
 @Composable
 fun ConversationSettingsScreen(
@@ -122,125 +120,120 @@ fun ConversationSettingsUi(
         if (isWithSelf) uiState.ownerSession?.displayName ?: it.name else uiState.contactName ?: it.name
     }.orEmpty()
 
-    val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = fullScreenAvatar,
-            contentKey = { it == null },
-            transitionSpec = { viewerOverScreen(opening = targetState != null, fadeSpec) },
-            label = "contactAvatarViewer",
-        ) { avatar ->
-            if (avatar != null) {
-                AvatarFullScreenViewer(
-                    source = avatar,
-                    title = displayName,
-                    onDismiss = { fullScreenAvatar = null },
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
-                )
-                return@AnimatedContent
-            }
-            ChatMediaFullScreenHost(
-                item = fullScreenItem,
-                driveId = chatTargetDrive.alias,
-                title = uiState.conversation?.name.orEmpty(),
-                snackbarHostState = snackbarHostState,
-                onDismiss = { fullScreenItem = null },
-            ) { hero ->
-                Scaffold(
-                    topBar = {
-                        TopAppBar(
-                            title = {},
-                            navigationIcon = {
-                                IconButton(onClick = { onUiAction(ConversationSettingsUiAction.BackClicked)  }) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = stringResource(MR.string.menu_back)
-                                    )
-                                }
-                            },
-                            actions = {
-                                // Same unified live-location pin as the list / in-chat top bars (#1012).
-                                LiveShareIndicator(
-                                    untilMs = uiState.liveShareUntilMs,
-                                    onClick = onNavigateToLiveLocationMap,
+    ViewerHost(
+        open = fullScreenAvatar,
+        onClose = { fullScreenAvatar = null },
+        modifier = Modifier.fillMaxSize(),
+        viewer = { avatar, sharedTransitionScope, animatedVisibilityScope ->
+            AvatarFullScreenViewer(
+                source = avatar,
+                title = displayName,
+                onDismiss = { fullScreenAvatar = null },
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+            )
+        },
+    ) { sharedTransitionScope, animatedVisibilityScope ->
+        ChatMediaFullScreenHost(
+            item = fullScreenItem,
+            driveId = chatTargetDrive.alias,
+            title = uiState.conversation?.name.orEmpty(),
+            snackbarHostState = snackbarHostState,
+            onDismiss = { fullScreenItem = null },
+        ) { hero ->
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = {},
+                        navigationIcon = {
+                            IconButton(onClick = { onUiAction(ConversationSettingsUiAction.BackClicked)  }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(MR.string.menu_back)
                                 )
-                            },
-                        )
-                    },
-                ) { padding ->
-                    Box(modifier = Modifier.padding(padding)) {
-                        Column(
-                            modifier = Modifier.verticalScroll(rememberScrollState())
-                        ) {
-                            if (uiState.conversation == null) {
-                                if (uiState.isLoading) {
-                                    LoadingListItem()
-                                } else {
-                                    ErrorInfoItem(stringResource(MR.string.error_no_group_loaded))
-                                }
                             }
+                        },
+                        actions = {
+                            // Same unified live-location pin as the list / in-chat top bars (#1012).
+                            LiveShareIndicator(
+                                untilMs = uiState.liveShareUntilMs,
+                                onClick = onNavigateToLiveLocationMap,
+                            )
+                        },
+                    )
+                },
+            ) { padding ->
+                Box(modifier = Modifier.padding(padding)) {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState())
+                    ) {
+                        if (uiState.conversation == null) {
+                            if (uiState.isLoading) {
+                                LoadingListItem()
+                            } else {
+                                ErrorInfoItem(stringResource(MR.string.error_no_group_loaded))
+                            }
+                        }
 
-                            uiState.conversation?.let { conversation ->
-                                // Suppress the subtitle when it would duplicate the name
-                                // (unresolved contact, self, or group).
-                                val subtitle = (if (isWithSelf) {
-                                    uiState.ownerSession?.odinId?.domainName
-                                } else {
-                                    conversation.name
-                                })?.takeIf { it.isNotBlank() && it != displayName }
-                                AvatarNameDisplay(
+                        uiState.conversation?.let { conversation ->
+                            // Suppress the subtitle when it would duplicate the name
+                            // (unresolved contact, self, or group).
+                            val subtitle = (if (isWithSelf) {
+                                uiState.ownerSession?.odinId?.domainName
+                            } else {
+                                conversation.name
+                            })?.takeIf { it.isNotBlank() && it != displayName }
+                            AvatarNameDisplay(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .padding(bottom = 16.dp),
+                                displayName = displayName,
+                                subtitle = subtitle,
+                                avatarModel = conversation.avatarModel,
+                                // No drill-in: the overview below already shows everything
+                                // ContactInfo would, for this conversation.
+                                onClick = null,
+                                onAvatarClick = { fullScreenAvatar = it },
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                            )
+
+                            // Server-stamped conversation creation date — accurate and
+                            // sync-independent. Hidden for note-to-self and when unknown.
+                            if (!isWithSelf && conversation.fileCreated.toEpochMilliseconds() > 0) {
+                                Text(
+                                    text = stringResource(
+                                        MR.string.conversation_chatting_since,
+                                        formatMediumDate(conversation.fileCreated),
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp)
                                         .padding(bottom = 16.dp),
-                                    displayName = displayName,
-                                    subtitle = subtitle,
-                                    avatarModel = conversation.avatarModel,
-                                    // No drill-in: the overview below already shows everything
-                                    // ContactInfo would, for this conversation.
-                                    onClick = null,
-                                    onAvatarClick = { fullScreenAvatar = it },
-                                    sharedTransitionScope = this@SharedTransitionLayout,
-                                    animatedVisibilityScope = this@AnimatedContent,
+                                    textAlign = TextAlign.Center,
                                 )
-
-                                // Server-stamped conversation creation date — accurate and
-                                // sync-independent. Hidden for note-to-self and when unknown.
-                                if (!isWithSelf && conversation.fileCreated.toEpochMilliseconds() > 0) {
-                                    Text(
-                                        text = stringResource(
-                                            MR.string.conversation_chatting_since,
-                                            formatMediumDate(conversation.fileCreated),
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .padding(bottom = 16.dp),
-                                        textAlign = TextAlign.Center,
-                                    )
-                                }
-
-                                uiState.overview?.let { overview ->
-                                    ConversationOverviewSection(
-                                        overview = overview,
-                                        hero = hero,
-                                        onMediaClick = { fullScreenItem = it },
-                                        onSeeAll = { onSeeAllMedia(conversationId) },
-                                    )
-                                }
-
-                                if (uiState.groupsInCommon.isNotEmpty()) {
-                                    GroupsInCommonSection(
-                                        groups = uiState.groupsInCommon,
-                                        onOpenConversation = onOpenConversation,
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(24.dp))
                             }
+
+                            uiState.overview?.let { overview ->
+                                ConversationOverviewSection(
+                                    overview = overview,
+                                    hero = hero,
+                                    onMediaClick = { fullScreenItem = it },
+                                    onSeeAll = { onSeeAllMedia(conversationId) },
+                                )
+                            }
+
+                            if (uiState.groupsInCommon.isNotEmpty()) {
+                                GroupsInCommonSection(
+                                    groups = uiState.groupsInCommon,
+                                    onOpenConversation = onOpenConversation,
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(24.dp))
                         }
                     }
                 }

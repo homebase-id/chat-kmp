@@ -25,7 +25,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.media.subsample.sharedElementKey
-import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.resources.MR
 import id.homebase.resources.avatar_conversation
 import id.homebase.resources.menu_back
@@ -45,8 +44,6 @@ fun AvatarFullScreenViewer(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
-    ScreenBackHandler(onBack = onDismiss)
-
     val sharedContentStateKey = source.sharedElementKey()
 
     Box(

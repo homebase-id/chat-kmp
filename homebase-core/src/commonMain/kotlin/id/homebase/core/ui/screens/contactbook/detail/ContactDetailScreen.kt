@@ -10,8 +10,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -171,6 +169,7 @@ import id.homebase.resources.contactbook_error_photo
 import id.homebase.resources.contactbook_error_save
 import id.homebase.resources.menu_back
 import id.homebase.core.ui.screens.contactbook.components.ReviewConnectionSheet
+import id.homebase.core.ui.ViewerHost
 import id.homebase.resources.contact_review_failed
 import id.homebase.resources.contact_unreview_action
 import id.homebase.resources.contact_unreview_blocked
@@ -289,51 +288,43 @@ fun ContactDetailScreen(
     // The viewer replaces the screen rather than drawing inside the Scaffold's content slot: it
     // brings its own top bar, which would otherwise take the status-bar inset a second time.
     // Sharing one transition layout with the screen is also what lets the avatar morph into it.
-    val motionScheme = MaterialTheme.motionScheme
-    SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = fullScreenAvatar,
-            contentKey = { it == null },
-            transitionSpec = {
-                val opening = targetState != null
-                viewerOverScreen(opening, if (opening) motionScheme.defaultEffectsSpec() else motionScheme.fastEffectsSpec())
+    ViewerHost(
+        open = fullScreenAvatar,
+        onClose = { fullScreenAvatar = null },
+        modifier = Modifier.fillMaxSize(),
+        viewer = { avatar, sharedTransitionScope, animatedVisibilityScope ->
+            AvatarFullScreenViewer(
+                source = avatar,
+                title = uiState.entry?.displayName.orEmpty(),
+                onDismiss = { fullScreenAvatar = null },
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+            )
+        },
+    ) { sharedTransitionScope, animatedVisibilityScope ->
+        ContactDetailContent(
+            uiState = uiState,
+            snackbarHostState = snackbarHostState,
+            onAction = viewModel::onAction,
+            onAvatarClick = { fullScreenAvatar = it },
+            onStartCall = onStartCall,
+            onConnect = {
+                uiState.entry?.odinId?.let { domain ->
+                    runCatching { OdinId(domain) }.getOrNull()?.let {
+                        connectRequestViewModel.onAction(
+                            ConnectRequestAction.OpenDialogWithRecipient(it)
+                        )
+                    }
+                }
             },
-            label = "contactAvatarViewer",
-        ) { avatar ->
-            if (avatar == null) {
-                ContactDetailContent(
-                    uiState = uiState,
-                    snackbarHostState = snackbarHostState,
-                    onAction = viewModel::onAction,
-                    onAvatarClick = { fullScreenAvatar = it },
-                    onStartCall = onStartCall,
-                    onConnect = {
-                        uiState.entry?.odinId?.let { domain ->
-                            runCatching { OdinId(domain) }.getOrNull()?.let {
-                                connectRequestViewModel.onAction(
-                                    ConnectRequestAction.OpenDialogWithRecipient(it)
-                                )
-                            }
-                        }
-                    },
-                    currentTab = currentTab,
-                    onSelectTab = { selectedTab = it },
-                    detailsExpanded = detailsExpanded,
-                    onToggleDetails = { detailsExpanded = !detailsExpanded },
-                    tabScroll = tabScroll,
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
-                )
-            } else {
-                AvatarFullScreenViewer(
-                    source = avatar,
-                    title = uiState.entry?.displayName.orEmpty(),
-                    onDismiss = { fullScreenAvatar = null },
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
-                )
-            }
-        }
+            currentTab = currentTab,
+            onSelectTab = { selectedTab = it },
+            detailsExpanded = detailsExpanded,
+            onToggleDetails = { detailsExpanded = !detailsExpanded },
+            tabScroll = tabScroll,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+        )
     }
 
     if (uiState.editOpen) {
