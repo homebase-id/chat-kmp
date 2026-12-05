@@ -155,7 +155,8 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
-        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
+        // Held full until the first frame, so the ring doesn't turn into a spinner in between.
+        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) },
         failed = failed,
         starting = !posterDone && !failed,
         onShare = onShare,
@@ -269,11 +270,10 @@ internal fun VideoViewerLayout(
                 ) { VideoCenterTransport(playback, style, downloadProgress, starting = starting) }
                 AnimatedVisibility(
                     visible = !showUI && !failed && (downloadProgress != null || playback.isBuffering || starting),
-                    modifier = clear,
+                    modifier = Modifier.align(Alignment.Center),
                     enter = fadeIn(),
                     exit = fadeOut(),
-                    // Full once the download is done, so the ring doesn't turn into a spinner as it fades out.
-                ) { VideoLoadingRing(Modifier, downloadProgress ?: 1f.takeIf { !playback.isBuffering && !starting }) }
+                ) { VideoLoadingRing(downloadProgress ?: 1f.takeIf { !playback.isBuffering }) }
             }
         }
     }

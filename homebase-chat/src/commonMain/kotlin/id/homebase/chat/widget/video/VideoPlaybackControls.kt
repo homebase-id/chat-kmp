@@ -138,7 +138,7 @@ fun VideoCenterTransport(
 
 /** Alone over a video whose chrome is hidden, while it downloads ([downloadProgress]) or buffers. */
 @Composable
-fun VideoLoadingRing(modifier: Modifier, downloadProgress: Float?) {
+fun VideoLoadingRing(downloadProgress: Float?, modifier: Modifier = Modifier) {
     Box(modifier.size(CENTER_BUTTON).overVideo()) {
         if (downloadProgress != null) DownloadRing(downloadProgress) else BufferingRing()
     }

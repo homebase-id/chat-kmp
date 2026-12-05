@@ -323,7 +323,7 @@ internal fun ViewOnceViewerFrame(
     body: @Composable BoxScope.(fill: Modifier, toggleChrome: () -> Unit) -> Unit,
 ) {
     HomebaseTheme(darkTheme = true, followsSystemTheme = false, updatesSystemChrome = false) {
-        // A video opens without its bar and a tap brings it; on web the <video> above the page takes the taps.
+        // A video plays without its bar and a tap brings it; on web the <video> above the page takes the taps.
         var topRequested by remember { mutableStateOf(!isVideo || platformVideoControlsStyle == null) }
         var infoOpen by remember { mutableStateOf(false) }
         ChromeWhenStopped(playing, failed = false, busy = false) { topRequested = true }
