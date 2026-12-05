@@ -1,5 +1,6 @@
 package id.homebase.photobase.ui
 
+import id.homebase.api.client.NetworkException
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.HomebaseFile
@@ -633,6 +634,53 @@ class PhotoGalleryViewModelTest {
         viewModel.onAction(PhotoGalleryUiAction.ToggleDay(3))
         assertEquals(emptySet(), viewModel.uiState.value.selected, "and a day picked whole is let go")
         screen.cancel()
+    }
+
+    private fun TestScope.sharingViewModel(export: suspend (PhotoGalleryItem) -> String?): PhotoGalleryViewModel {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        return PhotoGalleryViewModel({ _, _ -> emptyMap() }, noMover(), reading = StandardTestDispatcher(testScheduler), exportForShare = export)
+    }
+
+    @Test
+    fun shareHandsTheOriginalToTheShareMenuOnceAndHoldsEverySecondShareBackWhileItRuns() = runTest {
+        val photo = item(1)
+        val release = CompletableDeferred<Unit>()
+        val exported = mutableListOf<Uuid>()
+        val viewModel = sharingViewModel { exported += it.fileId; release.await(); "/tmp/share.jpg" }
+        val events = mutableListOf<PhotoGalleryEvent>()
+        val listening = launch { viewModel.events.collect { events += it } }
+
+        viewModel.onAction(PhotoGalleryUiAction.Share(photo))
+        viewModel.onAction(PhotoGalleryUiAction.Share(item(2)))
+        advanceUntilIdle()
+        assertEquals(photo.fileId, viewModel.uiState.value.sharing, "busy until the file is ready")
+        assertEquals(listOf(photo.fileId), exported, "the second tap started nothing")
+
+        release.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf<PhotoGalleryEvent>(PhotoGalleryEvent.ShareReady("/tmp/share.jpg")), events)
+        assertNull(viewModel.uiState.value.sharing)
+        listening.cancel()
+    }
+
+    @Test
+    fun aShareThatFailsSaysWhyAndLetsGo() = runTest {
+        val causes = listOf<suspend (PhotoGalleryItem) -> String?>(
+            { null },
+            { throw NetworkException(kotlinx.io.IOException("offline")) },
+            { throw IllegalStateException("disk full") },
+        )
+        val expected = listOf(ShareFailure.Missing, ShareFailure.Unreachable, ShareFailure.Other("disk full"))
+        causes.zip(expected).forEach { (export, failure) ->
+            val viewModel = sharingViewModel(export)
+            val events = mutableListOf<PhotoGalleryEvent>()
+            val listening = launch { viewModel.events.collect { events += it } }
+            viewModel.onAction(PhotoGalleryUiAction.Share(item(1)))
+            advanceUntilIdle()
+            assertEquals(listOf<PhotoGalleryEvent>(PhotoGalleryEvent.ShareFailed(failure)), events)
+            assertNull(viewModel.uiState.value.sharing, "the button comes back")
+            listening.cancel()
+        }
     }
 
     @Test

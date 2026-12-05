@@ -3,6 +3,7 @@ package id.homebase.photobase.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.NetworkException
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.sync.DriveState
@@ -73,6 +74,8 @@ data class PhotoGalleryUiState(
     /** A move or delete is on its way to the server. */
     val busy: Boolean = false,
     val deletingComments: Set<Uuid> = emptySet(),
+    /** The photo whose original is being fetched for the share menu. */
+    val sharing: Uuid? = null,
 ) {
     val isSyncing: Boolean get() = syncedSoFar != null
     val selecting: Boolean get() = selected.isNotEmpty()
@@ -94,6 +97,16 @@ sealed interface PhotoGalleryEvent {
     data object AlbumWriteFailed : PhotoGalleryEvent
     data object CommentFailed : PhotoGalleryEvent
     data object CommentDeleteFailed : PhotoGalleryEvent
+    /** The original, decrypted to [path], for the share menu. */
+    data class ShareReady(val path: String) : PhotoGalleryEvent
+    data class ShareFailed(val failure: ShareFailure) : PhotoGalleryEvent
+}
+
+sealed interface ShareFailure {
+    data object Unreachable : ShareFailure
+    /** The server had no file for the photo. */
+    data object Missing : ShareFailure
+    data class Other(val reason: String?) : ShareFailure
 }
 
 sealed interface PhotoGalleryUiAction {
@@ -136,6 +149,7 @@ sealed interface PhotoGalleryUiAction {
     data class PostComment(val photoId: Uuid, val body: String) : PhotoGalleryUiAction
     data class EditComment(val commentId: Uuid, val versionTag: Uuid, val body: String) : PhotoGalleryUiAction
     data class DeleteComment(val commentId: Uuid) : PhotoGalleryUiAction
+    data class Share(val item: PhotoGalleryItem) : PhotoGalleryUiAction
 }
 
 /**
@@ -160,7 +174,11 @@ class PhotoGalleryViewModel(
     val photoInfo: PhotoInfoSource? = null,
     private val comments: PhotoCommentsService? = null,
     private val actions: PhotoActionService? = null,
+    /** The photo's original as a file for the share menu, or null when the server has none. No Share without it. */
+    private val exportForShare: (suspend (PhotoGalleryItem) -> String?)? = null,
 ) : ViewModel() {
+    val canShare: Boolean get() = exportForShare != null
+
     private val shelf = gallery.shelf
     private val album = gallery as? PhotoGallery.Album
 
@@ -261,8 +279,30 @@ class PhotoGalleryViewModel(
         }
     }
 
+    // On the view model's scope: the outcome is a share menu, which only this screen can open.
+    private fun share(item: PhotoGalleryItem) {
+        val export = exportForShare ?: return
+        if (_uiState.value.sharing != null) return
+        _uiState.update { it.copy(sharing = item.fileId) }
+        viewModelScope.launch {
+            try {
+                val path = export(item)
+                _events.send(if (path != null) PhotoGalleryEvent.ShareReady(path) else PhotoGalleryEvent.ShareFailed(ShareFailure.Missing))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(tag = TAG, throwable = e) { "share of ${item.fileId} not prepared" }
+                val unreachable = generateSequence<Throwable>(e) { it.cause }.any { it is NetworkException }
+                _events.send(PhotoGalleryEvent.ShareFailed(if (unreachable) ShareFailure.Unreachable else ShareFailure.Other(e.message)))
+            } finally {
+                _uiState.update { it.copy(sharing = null) }
+            }
+        }
+    }
+
     fun onAction(action: PhotoGalleryUiAction) {
         when (action) {
+            is PhotoGalleryUiAction.Share -> share(action.item)
             PhotoGalleryUiAction.Refresh -> {
                 refresh()
                 window.value = window.value?.let { Window(it.first, it.last) }

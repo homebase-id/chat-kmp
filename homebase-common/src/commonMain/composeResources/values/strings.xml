@@ -3587,6 +3587,12 @@
     <string name="photobase_album_new">New album</string>
     <string name="photobase_album_name">Album name</string>
     <string name="photobase_album_add">Add to album</string>
+    <string name="photobase_action_add_to">Add to</string>
+    <string name="photobase_share_preparing">Sharing…</string>
+    <string name="photobase_share_unreachable">Couldn't reach your Homebase to get this photo. Check your connection and try again.</string>
+    <string name="photobase_share_missing">Couldn't share: this photo's file isn't on your Homebase any more.</string>
+    <string name="photobase_share_failed">Couldn't share the photo: %1$s</string>
+    <string name="photobase_share_menu_failed">Couldn't open the share menu: %1$s</string>
     <string name="photobase_album_remove">Remove from album</string>
     <string name="photobase_album_rename">Rename album</string>
     <string name="photobase_album_delete">Delete album</string>

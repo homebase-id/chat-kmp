@@ -30,6 +30,7 @@ import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.gallery.PhotoShelf
 import id.homebase.resources.MR
 import id.homebase.resources.action_undo
+import id.homebase.resources.error_unknown
 import id.homebase.resources.photobase_album_add
 import id.homebase.resources.photobase_album_failed
 import id.homebase.resources.photobase_comments_delete_failed
@@ -54,6 +55,9 @@ import id.homebase.resources.photobase_bin_moved
 import id.homebase.resources.photobase_bin_refused
 import id.homebase.resources.photobase_bin_restore
 import id.homebase.resources.photobase_bin_restored
+import id.homebase.resources.photobase_share_failed
+import id.homebase.resources.photobase_share_missing
+import id.homebase.resources.photobase_share_unreachable
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
@@ -150,6 +154,13 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
         PhotoGalleryEvent.AlbumWriteFailed -> getString(MR.string.photobase_album_failed)
         PhotoGalleryEvent.CommentFailed -> getString(MR.string.photobase_comments_failed)
         PhotoGalleryEvent.CommentDeleteFailed -> getString(MR.string.photobase_comments_delete_failed)
+        is PhotoGalleryEvent.ShareFailed -> when (val failure = event.failure) {
+            ShareFailure.Unreachable -> getString(MR.string.photobase_share_unreachable)
+            ShareFailure.Missing -> getString(MR.string.photobase_share_missing)
+            is ShareFailure.Other -> getString(MR.string.photobase_share_failed, failure.reason ?: getString(MR.string.error_unknown))
+        }
+        // The screen opens the share menu.
+        is PhotoGalleryEvent.ShareReady -> return
         // The screen leaves the album.
         PhotoGalleryEvent.AlbumDeleted -> return
         is PhotoGalleryEvent.Moved -> buildList {

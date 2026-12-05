@@ -121,6 +121,7 @@ fun FullScreenVideoPlayer(
     menuItems: List<ViewerMenuItem> = emptyList(),
     onShare: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
+    actions: List<ViewerAction> = emptyList(),
     style: VideoControlsStyle? = platformVideoControlsStyle,
     // The bubble's thumbnail grows into the player, as images do.
     sharedTransitionScope: SharedTransitionScope? = null,
@@ -161,6 +162,7 @@ fun FullScreenVideoPlayer(
         starting = !posterDone && !failed,
         onShare = onShare,
         onForward = onForward,
+        actions = actions,
         modifier = modifier,
         topBar = { barModifier ->
             FullScreenVideoTopBar(
@@ -209,6 +211,7 @@ internal fun VideoViewerLayout(
     onShare: (() -> Unit)?,
     onForward: (() -> Unit)?,
     topBar: @Composable (Modifier) -> Unit,
+    actions: List<ViewerAction> = emptyList(),
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     failed: Boolean = false,
@@ -229,7 +232,7 @@ internal fun VideoViewerLayout(
                 Column(Modifier.fillMaxSize()) {
                     topBar(Modifier)
                     video(Modifier.weight(1f).fillMaxWidth())
-                    BottomBar(caption, onShare, onForward, controls = null)
+                    BottomBar(caption, onShare, onForward, actions, controls = null)
                 }
                 if (downloadProgress != null) {
                     DownloadProgress(downloadProgress, Modifier.align(Alignment.Center))
@@ -255,7 +258,7 @@ internal fun VideoViewerLayout(
                     enter = fadeIn() + slideInVertically { it },
                     exit = fadeOut() + slideOutVertically { it },
                 ) {
-                    BottomBar(caption, onShare, onForward) { leading, trailing ->
+                    BottomBar(caption, onShare, onForward, actions) { leading, trailing ->
                         VideoPlaybackControls(playback, style, leading = leading, trailing = trailing)
                     }
                 }
@@ -304,6 +307,7 @@ private fun BottomBar(
     caption: String,
     onShare: (() -> Unit)?,
     onForward: (() -> Unit)?,
+    actions: List<ViewerAction>,
     controls: (@Composable (leading: (@Composable () -> Unit)?, trailing: (@Composable () -> Unit)?) -> Unit)?,
 ) {
     val share = @Composable {
@@ -320,7 +324,7 @@ private fun BottomBar(
             }
         }
     }
-    if (controls == null && caption.isBlank() && onShare == null && onForward == null) return
+    if (controls == null && caption.isBlank() && onShare == null && onForward == null && actions.isEmpty()) return
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val maxCaptionHeight = (maxHeight * 0.15f).coerceAtLeast(60.dp)
         Column(
@@ -356,6 +360,7 @@ private fun BottomBar(
                     forward()
                 }
             }
+            if (actions.isNotEmpty()) ViewerActionBar(actions, Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
         }
     }
 }

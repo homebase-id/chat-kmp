@@ -3570,6 +3570,12 @@
     <string name="photobase_album_new">Nyt album</string>
     <string name="photobase_album_name">Albummets navn</string>
     <string name="photobase_album_add">Føj til album</string>
+    <string name="photobase_action_add_to">Føj til</string>
+    <string name="photobase_share_preparing">Deler…</string>
+    <string name="photobase_share_unreachable">Kunne ikke nå din Homebase for at hente billedet. Tjek din forbindelse, og prøv igen.</string>
+    <string name="photobase_share_missing">Kunne ikke dele: billedets fil findes ikke længere på din Homebase.</string>
+    <string name="photobase_share_failed">Kunne ikke dele billedet: %1$s</string>
+    <string name="photobase_share_menu_failed">Kunne ikke åbne delemenuen: %1$s</string>
     <string name="photobase_album_remove">Fjern fra album</string>
     <string name="photobase_album_rename">Omdøb album</string>
     <string name="photobase_album_delete">Slet album</string>

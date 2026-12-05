@@ -133,8 +133,8 @@ fun viewerBackdropColor(showUI: Boolean): Color {
 }
 
 // An empty bar still paints its translucent surface, padding and home-indicator inset: a light strip.
-internal fun hasBottomChrome(caption: String, payloadCount: Int, canShare: Boolean): Boolean =
-    caption.isNotBlank() || payloadCount > 1 || canShare
+internal fun hasBottomChrome(caption: String, payloadCount: Int, canShare: Boolean, hasActions: Boolean = false): Boolean =
+    caption.isNotBlank() || payloadCount > 1 || canShare || hasActions
 
 internal fun imageOnlyAction(contentType: String?, action: (() -> Unit)?): (() -> Unit)? =
     action.takeIf { contentType?.startsWith("image/") == true }
@@ -159,6 +159,7 @@ fun FullScreenMediaViewer(
     onNavigateToMessage: (() -> Unit)? = null,
     extraActions: @Composable () -> Unit = {},
     menuItems: List<ViewerMenuItem> = emptyList(),
+    actions: List<ViewerAction> = emptyList(),
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     // A host paging several viewers shares one, so hidden chrome stays hidden across a swipe.
@@ -401,7 +402,7 @@ fun FullScreenMediaViewer(
         }
 
         AnimatedVisibility(
-            visible = barsShown && hasBottomChrome(data.content, data.payloads.size, onShare != null),
+            visible = barsShown && hasBottomChrome(data.content, data.payloads.size, onShare != null, actions.isNotEmpty()),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
@@ -499,6 +500,7 @@ fun FullScreenMediaViewer(
                         }
                     }
                 }
+                if (actions.isNotEmpty()) ViewerActionBar(actions)
             }
         }
     }
