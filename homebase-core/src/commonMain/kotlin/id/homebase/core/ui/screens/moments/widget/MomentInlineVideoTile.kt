@@ -85,7 +85,7 @@ import kotlin.uuid.Uuid
  *   pause/seek when playing. Native controls swallow horizontal drag, which is
  *   fine when no parent gesture (e.g. carousel pager) is competing for it.
  * - [ButtonOnly]: the carousel-friendly mode. Only a small centred IconButton
- *   responds to taps for play (and a centred Pause IconButton when playing).
+ *   responds to taps for play; a long press pauses while playing.
  *   The rest of the surface ignores pointer events so the parent
  *   [androidx.compose.foundation.pager.HorizontalPager] gets clean access to
  *   horizontal drags. Native player controls are disabled while playing.
@@ -130,8 +130,8 @@ fun MomentInlineVideoTile(
      * after a few seconds), iOS AVPlayerViewController (same idea). Off in
      * the feed because the card-level multi-tap detector needs every touch
      * (double/triple-tap reactions) and the carousel pager needs clean
-     * horizontal drag. On in the detail screen, where neither of those
-     * constraints applies and the user wants to scrub.
+     * horizontal drag. No caller turns it on now: the detail screen leaves the
+     * tap to its panel.
      *
      * Also flips the player surface to letterbox-fit (matching the rest of
      * the detail screen's still-image presentation) and switches the
@@ -385,8 +385,6 @@ fun MomentInlineVideoTile(
                 // AVPlayerViewController's transport UI does the equivalent —
                 // so the moments feed keeps this off so MomentPostCard's outer
                 // multi-tap detector can see double/triple taps for reactions.
-                // The detail screen opts in via [useNativeControls] above
-                // because it wants the auto-hiding play/pause + scrubber.
                 useNativeControls = useNativeControls,
                 // Dark-launch flag for the iOS inline optimizations (warm
                 // AVPlayer pool, audio-track disable when muted, first-frame
@@ -548,7 +546,7 @@ fun MomentInlineVideoTile(
                 )
             }
             // Aspect-ratio toggle. Only meaningful when the host owns the
-            // resize choice (useNativeControls = true on the detail screen);
+            // resize choice (useNativeControls = true);
             // the feed carousel always crops to fill its locked aspect, so
             // there's nothing to toggle there. The icon shows the action the
             // tap will take, not the current state: Fullscreen ↔ "tap to

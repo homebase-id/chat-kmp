@@ -1682,9 +1682,8 @@ private fun MomentDetailContent(
                 // Single tap anywhere on the media: on mobile it opens the
                 // comments sheet; on the desktop docked layout (comments already
                 // visible in the rail) it opens the full-screen lightbox for the
-                // payload under the tap instead. The reaction column, mute
-                // button and the video's centred play/pause affordance are
-                // children drawn over this surface, so they intercept their
+                // payload under the tap instead. The reaction column and mute
+                // button are children drawn over this surface, so they intercept their
                 // own taps first; everything else falls through to here.
                 // `clickable` doesn't consume horizontal drags, so the parent
                 // HorizontalPager still swipes between carousel items cleanly.
@@ -1715,13 +1714,8 @@ private fun MomentDetailContent(
                                 ?: moment.previewThumbnail,
                             isUploading = false,
                             isPlaying = playingPayloadKey == payload.key,
-                            onPlayTap = {
-                                playingPayloadKey = if (playingPayloadKey == payload.key) {
-                                    null
-                                } else {
-                                    payload.key
-                                }
-                            },
+                            // Only an idle tile calls it: a playing one has no pause button.
+                            onPlayTap = { playingPayloadKey = payload.key },
                             // Double-tap heart and triple-tap flame are owned by
                             // the feed card detector, not the detail screen.
                             onDoubleTap = {},
@@ -1731,7 +1725,6 @@ private fun MomentDetailContent(
                             animatedVisibilityScope = animatedVisibilityScope,
                             modifier = Modifier.fillMaxSize(),
                             tapMode = MomentVideoTapMode.ButtonOnly,
-                            useNativeControls = false,
                             fitToContent = fitVideoToBand,
                         )
                     } else {
