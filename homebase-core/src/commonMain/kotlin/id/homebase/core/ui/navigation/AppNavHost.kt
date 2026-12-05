@@ -1,7 +1,6 @@
 package id.homebase.core.ui.navigation
 
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.lifecycle.viewmodel.compose.viewModel
 import id.homebase.core.contacts.ProvidePeopleNames
 import id.homebase.core.ui.LocalScreenViewers
 import id.homebase.core.ui.ScreenViewers
@@ -581,10 +580,8 @@ fun AppNavHost(
     // The full-screen image editor (newly-picked images) is a state-driven overlay, not a nav
     // destination, so it folds into the same gate the gallery uses.
     val isVaultOverlayOpen = vaultUiState?.fullScreenOverlay != null || vaultUiState?.pendingEditor != null
-    // Per tab: the viewers its screen has open. In memory, so a restored tab starts with none.
-    val screenViewers = remember { mutableStateMapOf<String, ScreenViewers>() }
     val chromeOwnedByScreen =
-        chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen, screenViewers[chromeEntry.id])
+        chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen, chromeEntry.screenViewers())
     val isOnTopLevelScreen = isAuthenticated && isTopLevelRoute && !chromeOwnedByScreen
 
     // Safe only because login's top-left is bare in both its layouts: brand artwork on the
@@ -611,11 +608,7 @@ fun AppNavHost(
     val chromeMotion = MaterialTheme.motionScheme
     val pendingUpgradeState = uiState.pendingUpgrade
     val tabRoot: @Composable (NavBackStackEntry, @Composable () -> Unit) -> Unit = { entry, content ->
-        val viewers = remember(entry.id) { ScreenViewers() }
-        DisposableEffect(entry.id) {
-            screenViewers[entry.id] = viewers
-            onDispose { screenViewers.remove(entry.id) }
-        }
+        val viewers = entry.screenViewers()
         val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen, viewers)
         val barPadding = if (showNavigationRail || ownsWindow) 0.dp else bottomBarPadding
         val showUpdate = uiState.updateAvailable && !ownsWindow
@@ -2781,6 +2774,10 @@ internal fun navContentInsets(base: WindowInsets, paintsUnderNavigationBar: Bool
     else -> base.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
 }
 
+// Not saved: the entry's own, so a restored tab starts with no viewer open.
+@Composable
+private fun NavBackStackEntry.screenViewers(): ScreenViewers = viewModel(viewModelStoreOwner = this) { ScreenViewers() }
+
 // A screen whose own full-screen state (open conversation, media viewer) needs the whole window. On a phone
 // an open viewer takes it, whose size the system bars don't change; a wide window keeps its rail.
 @Composable
@@ -2788,11 +2785,10 @@ private fun entryOwnsWindow(
     entry: NavBackStackEntry,
     isExpanded: Boolean,
     isVaultOverlayOpen: Boolean,
-    viewers: ScreenViewers?,
+    viewers: ScreenViewers,
 ): Boolean {
-    if (!isExpanded && (viewers?.count ?: 0) > 0) return true
     val destination = entry.destination
-    return when {
+    val ownState = when {
         destination.hasRoute(Route.ChatList::class) -> {
             val chat: ConversationListViewModel = koinViewModel(viewModelStoreOwner = entry)
             val ui by chat.uiState.collectAsStateWithLifecycle()
@@ -2806,6 +2802,7 @@ private fun entryOwnsWindow(
         destination.hasRoute(Route.Vault::class) -> isVaultOverlayOpen
         else -> false
     }
+    return ownState || (!isExpanded && viewers.open)
 }
 
 @Composable

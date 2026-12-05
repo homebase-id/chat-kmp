@@ -377,6 +377,8 @@ fun PhotoGalleryScreen(
                 transitionSpec = { viewerOverScreen(opening = targetState) },
             ) { viewing ->
                 if (viewing && layout != null) {
+                    // Once for the viewer, not per page: a page still loading draws no backdrop.
+                    ViewerPresence.TakeWindow()
                     val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
                     GalleryViewer(
                         uiState.openedFileId, layout, loaded.value, onAction, moveToBin,
