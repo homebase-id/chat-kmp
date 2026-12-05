@@ -1,5 +1,6 @@
 package id.homebase.api.coroutines
 
+import kotlinx.cinterop.autoreleasepool
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Runnable
 import platform.Foundation.NSProcessInfo
@@ -17,6 +18,6 @@ private object UtilityQosDispatcher : CoroutineDispatcher() {
     private val queue = dispatch_get_global_queue(QOS_CLASS_UTILITY.toLong(), 0u)
 
     override fun dispatch(context: CoroutineContext, block: Runnable) {
-        dispatch_async(queue) { block.run() }
+        dispatch_async(queue) { autoreleasepool { block.run() } }
     }
 }

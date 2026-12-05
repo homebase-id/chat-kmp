@@ -7,8 +7,9 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 /**
- * CPU work the user isn't waiting on, like photo backup. Runs below the UI's priority so the UI keeps the fast
- * cores and the phone stays cooler, on at most one thread per core, and never blocks the main thread.
+ * CPU work that must not slow the UI, like photo backup, even when the user started it. Runs below the UI's
+ * priority so the UI keeps the fast cores and the phone stays cooler, on at most one thread per core, and never
+ * on the main thread.
  *
  * - iOS: utility QoS. Android: background thread priority. Desktop and web: `Dispatchers.Default`.
  */
