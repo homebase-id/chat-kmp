@@ -723,7 +723,6 @@ private suspend fun repin(pagerState: PagerState, page: Int, why: String) {
     pagerState.scrollToPage(page)
 }
 
-
 internal const val VIEWER_LOG = "PhotoViewer"
 private val INFO_PANEL_WIDTH = 360.dp
 private const val ARROWS_IDLE_MS = 2_000L

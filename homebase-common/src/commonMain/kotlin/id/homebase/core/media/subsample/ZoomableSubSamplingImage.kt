@@ -312,6 +312,7 @@ private fun FlightImage(source: SubSamplingImageSource) {
 private fun TileThumbnail(source: SubSamplingImageSource.Remote, contentScale: ContentScale, modifier: Modifier) {
     HomebaseImage(
         imageData = remember(source.imageData) { source.imageData.copy(loadFullPayload = false) },
+        standIn = source.standIn,
         stepUpToPayload = false,
         contentDescription = null,
         contentScale = contentScale,
