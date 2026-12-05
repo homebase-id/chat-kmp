@@ -68,8 +68,6 @@ internal fun FeedMediaFullScreenHost(
 ) {
     val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val hostScope = rememberCoroutineScope()
-    // Otherwise Back pops the Feed tab with the viewer open.
-    ScreenBackHandler(enabled = overlay != null, onBack = onDismiss)
     SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = overlay,
@@ -85,6 +83,9 @@ internal fun FeedMediaFullScreenHost(
             },
             transitionSpec = { viewerOverScreen(opening = targetState != null, fadeSpec) },
         ) { target ->
+            // Registered as the viewer opens, so it outranks the screen's own; otherwise Back leaves the screen with
+            // the viewer open.
+            if (target != null) ScreenBackHandler(onBack = onDismiss)
             when (target) {
                 null -> CompositionLocalProvider(LocalFeedSnackbar provides snackbarHostState) {
                     content(this@SharedTransitionLayout, this@AnimatedContent)
