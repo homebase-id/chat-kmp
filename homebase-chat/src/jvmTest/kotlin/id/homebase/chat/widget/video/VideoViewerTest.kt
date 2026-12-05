@@ -38,36 +38,47 @@ import kotlin.uuid.Uuid
 class VideoViewerTest {
 
     @Test
-    fun androidHidesTheChromeTwoSecondsAfterPlayStartsAndIosNever() {
+    fun theChromeHidesTheMomentPlaybackFirstStartsOnBothStyles() {
         for (style in listOf(VideoControlsStyle.Android, VideoControlsStyle.Ios)) runDesktopComposeUiTest(390, 844) {
             var showUI by mutableStateOf(true)
+            var playing by mutableStateOf(false)
             mainClock.autoAdvance = false
-            setContent { AutoHideChrome(style, isPlaying = true, showUI = showUI, interactions = 0) { showUI = false } }
-            mainClock.advanceTimeBy(1_900)
-            assertEquals(true, showUI)
-            mainClock.advanceTimeBy(200)
-            assertEquals(style == VideoControlsStyle.Ios, showUI, "style ${style.remainingPrefix}")
+            setContent { AutoHideChrome(style, isPlaying = playing, showUI = showUI, interactions = 0) { showUI = false } }
+            mainClock.advanceTimeBy(5_000)
+            assertEquals(true, showUI, "still loading: the chrome and its ring stay")
+            playing = true
+            mainClock.advanceTimeBy(32)
+            assertEquals(false, showUI, "style ${style.remainingPrefix}")
         }
     }
 
     @Test
-    fun theChromeHidesOnlyOnceSoARebufferDoesNotHideItAgain() = runDesktopComposeUiTest(390, 844) {
+    fun aTapBringsTheChromeBackUntilThreeSecondsWithoutATouch() = runDesktopComposeUiTest(390, 844) {
+        var showUI by mutableStateOf(true)
+        var interactions by mutableStateOf(0)
+        mainClock.autoAdvance = false
+        setContent { AutoHideChrome(VideoControlsStyle.Android, isPlaying = true, showUI = showUI, interactions = interactions) { showUI = false } }
+        mainClock.advanceTimeBy(32)
+        assertEquals(false, showUI)
+        showUI = true
+        mainClock.advanceTimeBy(2_000)
+        interactions++
+        mainClock.advanceTimeBy(2_900)
+        assertEquals(true, showUI, "a touch restarts the wait")
+        mainClock.advanceTimeBy(200)
+        assertEquals(false, showUI)
+    }
+
+    @Test
+    fun aPausedVideoKeepsItsChrome() = runDesktopComposeUiTest(390, 844) {
         var showUI by mutableStateOf(true)
         var playing by mutableStateOf(true)
         mainClock.autoAdvance = false
-        var interactions by mutableStateOf(0)
-        setContent { AutoHideChrome(VideoControlsStyle.Android, isPlaying = playing, showUI = showUI, interactions = interactions) { showUI = false } }
-        mainClock.advanceTimeBy(1_500)
-        interactions++
-        mainClock.advanceTimeBy(1_500)
-        assertEquals(true, showUI, "a tap on the chrome restarts the timer")
-        mainClock.advanceTimeBy(600)
-        assertEquals(false, showUI)
+        setContent { AutoHideChrome(VideoControlsStyle.Ios, isPlaying = playing, showUI = showUI, interactions = 0) { showUI = false } }
+        mainClock.advanceTimeBy(32)
         showUI = true
         playing = false
-        mainClock.advanceTimeBy(100)
-        playing = true
-        mainClock.advanceTimeBy(2_100)
+        mainClock.advanceTimeBy(10_000)
         assertEquals(true, showUI)
     }
 

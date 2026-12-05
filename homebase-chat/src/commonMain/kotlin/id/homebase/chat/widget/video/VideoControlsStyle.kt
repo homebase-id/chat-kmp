@@ -21,8 +21,6 @@ data class VideoControlsStyle(
     val scrubberThumbDraggedRadius: Dp?,
     val scrubberRowHeight: Dp,
     val playPauseSwap: PlayPauseSwap,
-    /** Null keeps the chrome until tapped. */
-    val autoHideAfterPlayMs: Long?,
     /** Holding a skip button scans at ±2× instead of skipping. */
     val holdToScan: Boolean,
 ) {
@@ -39,7 +37,6 @@ data class VideoControlsStyle(
             scrubberThumbDraggedRadius = 8.dp,
             scrubberRowHeight = 55.dp,
             playPauseSwap = PlayPauseSwap.Rotate,
-            autoHideAfterPlayMs = 2_000,
             holdToScan = false,
         )
 
@@ -53,7 +50,6 @@ data class VideoControlsStyle(
             scrubberThumbDraggedRadius = null,
             scrubberRowHeight = 36.dp,
             playPauseSwap = PlayPauseSwap.Crossfade,
-            autoHideAfterPlayMs = null,
             holdToScan = true,
         )
     }

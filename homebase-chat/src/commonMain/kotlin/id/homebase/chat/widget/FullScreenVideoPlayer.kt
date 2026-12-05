@@ -289,21 +289,23 @@ internal fun clearOfBars(height: Int, topBar: Int, bottomBar: Int, transport: In
     return centre - middle
 }
 
+private const val CHROME_REHIDE_MS = 3_000L
+
 /**
- * Hides the chrome once, [VideoControlsStyle.autoHideAfterPlayMs] after playback first starts or the last
- * [interactions] bump; a tap brings it back for good.
+ * Hides the chrome the moment playback first starts, as Google Photos does; after a tap brings it back over the
+ * playing video, it hides again [CHROME_REHIDE_MS] after the last [interactions] bump. A paused video keeps it, and
+ * web, whose `<video>` draws its own controls, has none to hide.
  */
 @Composable
 internal fun AutoHideChrome(style: VideoControlsStyle?, isPlaying: Boolean, showUI: Boolean, interactions: Int, onHide: () -> Unit) {
-    val delayMs = style?.autoHideAfterPlayMs ?: return
+    if (style == null) return
     val hide by rememberUpdatedState(onHide)
-    val shown by rememberUpdatedState(showUI)
-    var done by remember { mutableStateOf(false) }
-    LaunchedEffect(isPlaying, interactions) {
-        if (!isPlaying || done) return@LaunchedEffect
-        delay(delayMs)
-        done = true
-        if (shown) hide()
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(isPlaying, showUI, interactions) {
+        if (!isPlaying || !showUI) return@LaunchedEffect
+        if (started) delay(CHROME_REHIDE_MS)
+        started = true
+        hide()
     }
 }
 
