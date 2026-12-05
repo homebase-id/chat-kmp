@@ -1,6 +1,7 @@
 package id.homebase.core.media
 
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
@@ -36,8 +37,15 @@ fun MediaPager(
     key: ((page: Int) -> Any)? = null,
     // By default a one-page pager, which never flings, skips the queue's watcher.
     flingBehavior: TargetedFlingBehavior = if (state.pageCount > 1) rememberQueuedPageFling(state) else PagerDefaults.flingBehavior(state),
+    // Inside another pager: one page is drawn without a pager of its own, which would restart a flight that starts in it.
+    // [state] then stays detached, and the pager's own arguments go unused.
+    nested: Boolean = false,
     pageContent: @Composable (page: Int) -> Unit,
 ) {
+    if (nested && state.pageCount == 1) {
+        Box(modifier.fillMaxSize()) { pageContent(0) }
+        return
+    }
     HorizontalPager(
         state = state,
         modifier = modifier.fillMaxSize(),
