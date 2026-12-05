@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.moments.widget
 
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.chat.widget.video.VideoPreloadEffect
 import id.homebase.chat.widget.video.toVideoData
@@ -26,7 +29,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +65,7 @@ import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.widget.video.VideoPlayerSurface
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.moments.services.MomentsVideoSession
+import id.homebase.resources.moment_video_pause
 import org.koin.compose.koinInject
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.rememberHaptics
@@ -73,11 +76,9 @@ import id.homebase.resources.chat_message_video_thumbnail
 import id.homebase.resources.moment_video_fill_screen
 import id.homebase.resources.moment_video_fit_screen
 import id.homebase.resources.moment_video_mute
-import id.homebase.resources.moment_video_pause
 import id.homebase.resources.moment_video_unmute
 import id.homebase.resources.moment_video_watch_again
 import org.jetbrains.compose.resources.stringResource
-import kotlinx.coroutines.delay
 import kotlin.uuid.Uuid
 
 /**
@@ -88,7 +89,8 @@ import kotlin.uuid.Uuid
  *   pause/seek when playing. Native controls swallow horizontal drag, which is
  *   fine when no parent gesture (e.g. carousel pager) is competing for it.
  * - [ButtonOnly]: the carousel-friendly mode. Only a small centred IconButton
- *   responds to taps for play (and a centred Pause IconButton when playing).
+ *   responds to taps for play; pressing and holding pauses until release, and
+ *   a screen reader gets a Pause action on the tile.
  *   The rest of the surface ignores pointer events so the parent
  *   [androidx.compose.foundation.pager.HorizontalPager] gets clean access to
  *   horizontal drags. Native player controls are disabled while playing.
@@ -128,26 +130,14 @@ fun MomentInlineVideoTile(
     modifier: Modifier = Modifier,
     tapMode: MomentVideoTapMode = MomentVideoTapMode.FullTile,
     /**
-     * When true AND [isPlaying] AND [tapMode] == [MomentVideoTapMode.ButtonOnly]
-     * AND [useNativeControls] is false, render a centred Pause IconButton over
-     * the player surface so the user can stop playback with a tap. Off by
-     * default — the moments feed's autoplay flow deliberately omits any
-     * play/pause overlay during playback (scroll-away handles pause). The
-     * detail screen has no scroll-away; it gets pause + a scrub bar from
-     * [useNativeControls] instead.
-     */
-    showPauseAffordance: Boolean = false,
-    /**
      * Hand playback UI to the platform's native player view — Android
      * PlayerView (with its play/pause + scrubber + time labels that auto-hide
      * after a few seconds), iOS AVPlayerViewController (same idea). Off in
      * the feed because the card-level multi-tap detector needs every touch
      * (double/triple-tap reactions) and the carousel pager needs clean
-     * horizontal drag. On in the detail screen, where neither of those
-     * constraints applies and the user wants to scrub.
+     * horizontal drag.
      *
-     * Also flips the player surface to letterbox-fit (matching the rest of
-     * the detail screen's still-image presentation) and switches the
+     * Also flips the player surface to letterbox-fit and switches the
      * thumbnail underlay to [ContentScale.Fit] so the thumbnail → first-frame
      * transition doesn't visibly re-crop the image.
      */
@@ -156,9 +146,7 @@ fun MomentInlineVideoTile(
      * When [useNativeControls] is true, swap the default fit-with-letterbox
      * for crop-to-fill (Reels-style). Also flips the thumbnail underlay back
      * to [ContentScale.Crop] so the thumbnail → first-frame transition stays
-     * seamless. The detail screen wires this to a session-scoped toggle so
-     * the user can flip it via the corner icon below; the feed carousel
-     * ignores it (it's always crop-to-fill).
+     * seamless. The feed carousel ignores it (it's always crop-to-fill).
      */
     useZoomFill: Boolean = false,
     /**
@@ -319,21 +307,6 @@ fun MomentInlineVideoTile(
     // so a retry starts from a clean state.
     var playbackError by remember(payload.key, isPlaying) { mutableStateOf<String?>(null) }
 
-    // Auto-hide the centred pause affordance ~2.5 s into playback so it doesn't
-    // sit over the video the whole time — long-press still pauses (see the
-    // surface's pointerInput below). Re-shown briefly on each fresh play and on
-    // replay (replayToken in the key restarts the timer). Only consulted in
-    // ButtonOnly + showPauseAffordance mode (the reels detail screen); the feed
-    // never renders a pause button at all.
-    var controlsVisible by remember(payload.key, isPlaying) { mutableStateOf(true) }
-    LaunchedEffect(payload.key, isPlaying, replayToken) {
-        if (isPlaying) {
-            controlsVisible = true
-            delay(2500)
-            controlsVisible = false
-        }
-    }
-
     // UI-side intent log. Brackets the lifetime of a single tap/autoplay
     // session, so VideoIO surface logs that follow can be attributed to a
     // tile-level intent (tap vs autoplay). Fires on every isPlaying flip.
@@ -356,10 +329,19 @@ fun MomentInlineVideoTile(
         // sits at the bottom of the stack; the thumbnail above covers it
         // until the first decoded frame is on screen.
         if (isPlaying) {
+            // Nothing drawn stops it, so a screen reader is offered the stop.
+            val pauseLabel = stringResource(MR.string.moment_video_pause)
             VideoPlayerSurface(
                 data = fullScreenData,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(
+                        if (isButtonOnly) {
+                            Modifier.semantics { customActions = listOf(CustomAccessibilityAction(pauseLabel) { onPlayTap(); true }) }
+                        } else {
+                            Modifier
+                        },
+                    )
                     // Press-and-hold pauses the playing tile *in place* and
                     // resumes on release (Instagram-style). We pause via the
                     // [heldPaused] flag passed to the surface below — NOT by
@@ -413,8 +395,6 @@ fun MomentInlineVideoTile(
                 // AVPlayerViewController's transport UI does the equivalent —
                 // so the moments feed keeps this off so MomentPostCard's outer
                 // multi-tap detector can see double/triple taps for reactions.
-                // The detail screen opts in via [useNativeControls] above
-                // because it wants the auto-hiding play/pause + scrubber.
                 useNativeControls = useNativeControls,
                 // Dark-launch flag for the iOS inline optimizations (warm
                 // AVPlayer pool, audio-track disable when muted, first-frame
@@ -553,22 +533,6 @@ fun MomentInlineVideoTile(
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
-            } else if (showPauseAffordance && isButtonOnly && controlsVisible) {
-                // Centred pause affordance for the reels detail screen (the feed
-                // never sets [showPauseAffordance]). Auto-hides ~2.5 s into
-                // playback via [controlsVisible]; long-press on the surface
-                // still pauses after it's gone.
-                IconButton(
-                    onClick = onPlayTap,
-                    modifier = Modifier.align(Alignment.Center).size(56.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PauseCircle,
-                        contentDescription = stringResource(MR.string.moment_video_pause),
-                        modifier = Modifier.size(48.dp),
-                        tint = Color.White.copy(alpha = 0.85f),
-                    )
-                }
             }
             val muteLabel = stringResource(
                 if (isMuted) MR.string.moment_video_unmute else MR.string.moment_video_mute,
@@ -592,7 +556,7 @@ fun MomentInlineVideoTile(
                 )
             }
             // Aspect-ratio toggle. Only meaningful when the host owns the
-            // resize choice (useNativeControls = true on the detail screen);
+            // resize choice (useNativeControls = true);
             // the feed carousel always crops to fill its locked aspect, so
             // there's nothing to toggle there. The icon shows the action the
             // tap will take, not the current state: Fullscreen ↔ "tap to

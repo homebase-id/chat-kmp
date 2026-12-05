@@ -1551,10 +1551,8 @@ private fun MomentDetailContent(
     //     null, which tears down the player so a swipe-away pauses cleanly
     //     and we don't have two videos playing at once.
     //
-    // Stored as state (not derived) so the user's explicit pause via the
-    // native player controls can override the autoplay — onPlayTap below
-    // sets it to null and we don't fight the user by immediately
-    // re-engaging on the next recomposition.
+    // Stored as state (not derived) so the user's stop (the tile's Pause
+    // accessibility action) overrides the autoplay until the page changes.
     var playingPayloadKey by remember(moment.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(isActivePage, pagerState, moment.id, moment.payloads) {
         // TEMP instrumentation (moments video-autoplay churn). Logs every
@@ -1682,9 +1680,8 @@ private fun MomentDetailContent(
                 // Single tap anywhere on the media: on mobile it opens the
                 // comments sheet; on the desktop docked layout (comments already
                 // visible in the rail) it opens the full-screen lightbox for the
-                // payload under the tap instead. The reaction column, mute
-                // button and the video's centred play/pause affordance are
-                // children drawn over this surface, so they intercept their
+                // payload under the tap instead. The reaction column and mute
+                // button are children drawn over this surface, so they intercept their
                 // own taps first; everything else falls through to here.
                 // `clickable` doesn't consume horizontal drags, so the parent
                 // HorizontalPager still swipes between carousel items cleanly.
@@ -1703,12 +1700,7 @@ private fun MomentDetailContent(
                         ),
                 ) {
                     if (payload.isVideo()) {
-                        // Inline-playable video tile. ButtonOnly tapMode skips
-                        // the full-surface tap detector so the tap above opens
-                        // the panel; a centred play/pause affordance
-                        // ([showPauseAffordance]) keeps manual playback control
-                        // without a native-controls layer that would swallow
-                        // the panel tap. Autoplay + the mute button remain.
+                        // ButtonOnly leaves the tap to the panel above; holding pauses until release.
                         MomentInlineVideoTile(
                             payload = payload,
                             fileId = moment.fileId,
@@ -1721,11 +1713,7 @@ private fun MomentDetailContent(
                             isUploading = false,
                             isPlaying = playingPayloadKey == payload.key,
                             onPlayTap = {
-                                playingPayloadKey = if (playingPayloadKey == payload.key) {
-                                    null
-                                } else {
-                                    payload.key
-                                }
+                                playingPayloadKey = if (playingPayloadKey == payload.key) null else payload.key
                             },
                             // Double-tap heart and triple-tap flame are owned by
                             // the feed card detector, not the detail screen.
@@ -1736,8 +1724,6 @@ private fun MomentDetailContent(
                             animatedVisibilityScope = animatedVisibilityScope,
                             modifier = Modifier.fillMaxSize(),
                             tapMode = MomentVideoTapMode.ButtonOnly,
-                            showPauseAffordance = true,
-                            useNativeControls = false,
                             fitToContent = fitVideoToBand,
                         )
                     } else {

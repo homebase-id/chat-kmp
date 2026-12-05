@@ -87,7 +87,9 @@ import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.util.markdownToPlainPreview
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.widget.ChromeWhenStopped
 import id.homebase.chat.widget.video.VideoPlayerSurface
+import id.homebase.chat.widget.video.platformVideoControlsStyle
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
@@ -321,9 +323,10 @@ internal fun ViewOnceViewerFrame(
     body: @Composable BoxScope.(fill: Modifier, toggleChrome: () -> Unit) -> Unit,
 ) {
     HomebaseTheme(darkTheme = true, followsSystemTheme = false, updatesSystemChrome = false) {
-        var topRequested by remember { mutableStateOf(true) }
+        // A video plays without its bar and a tap brings it; on web the <video> above the page takes the taps.
+        var topRequested by remember { mutableStateOf(!isVideo || platformVideoControlsStyle == null) }
         var infoOpen by remember { mutableStateOf(false) }
-        LaunchedEffect(playing) { if (!playing) topRequested = true }
+        ChromeWhenStopped(playing, failed = false, busy = false) { topRequested = true }
         val topVisible = topRequested || !mediaShown
         val toggleChrome = { if (mediaShown) topRequested = !topRequested }
         Box(

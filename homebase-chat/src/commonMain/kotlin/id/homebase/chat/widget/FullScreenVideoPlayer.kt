@@ -51,9 +51,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -78,7 +75,7 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.widget.video.LocalVideoPlayerSurface
 import id.homebase.chat.widget.video.TrimmableVideoPlayerSurface
 import id.homebase.chat.widget.video.VideoCenterTransport
-import id.homebase.chat.widget.video.VideoBufferingRing
+import id.homebase.chat.widget.video.VideoLoadingRing
 import id.homebase.chat.widget.video.VideoControlsStyle
 import id.homebase.chat.widget.video.VideoPlayback
 import id.homebase.chat.widget.video.VideoPlaybackControls
@@ -104,7 +101,6 @@ import id.homebase.resources.upload_preparing
 import id.homebase.resources.upload_sending
 import id.homebase.resources.upload_step_percent
 import id.homebase.resources.upload_uploading
-import kotlinx.coroutines.delay
 import id.homebase.resources.upload_percent
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -130,7 +126,8 @@ fun FullScreenVideoPlayer(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // A host drawing in the player's place while it flies reads it, to match the backdrop.
-    showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(true) },
+    // Starts hidden, except on web, whose <video> draws its own controls and has no tap to show ours.
+    showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(style == null) },
     // Over a remote video until its first frame or its failure.
     poster: @Composable () -> Unit = { VideoStillOf(data) },
     // Titled with the video's day and time rather than a name (Photos).
@@ -140,11 +137,17 @@ fun FullScreenVideoPlayer(
     val playback = remember(data) { VideoPlayback() }
     var downloadProgress by remember(data) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null
-    val framesMoving = playback.isPlaying && !playback.isBuffering && (isLocalPlayback || downloadProgress >= 1f)
-    var interactions by remember(data) { mutableIntStateOf(0) }
-    key(data) { AutoHideChrome(style, framesMoving, showUI, interactions) { showUI = false } }
     var posterDone by remember(data) { mutableStateOf(isLocalPlayback) }
     var failed by remember(data) { mutableStateOf(false) }
+    if (style != null) {
+        key(data) {
+            ChromeWhenStopped(
+                playing = playback.isPlaying,
+                failed = failed,
+                busy = isDownloading || (uploadStatus != null && uploadStatus !is UploadStatus.Completed),
+            ) { showUI = true }
+        }
+    }
 
     VideoViewerLayout(
         caption = data.caption,
@@ -152,8 +155,8 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
-        onInteraction = { interactions++ },
-        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
+        // Held full until the first frame, so the ring doesn't turn into a spinner in between.
+        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) },
         failed = failed,
         starting = !posterDone && !failed,
         onShare = onShare,
@@ -210,22 +213,15 @@ internal fun VideoViewerLayout(
     modifier: Modifier = Modifier,
     failed: Boolean = false,
     starting: Boolean = false,
-    onInteraction: () -> Unit = {},
 ) {
     val backdrop = viewerBackdrop(showUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
-    val interacted by rememberUpdatedState(onInteraction)
     var height by remember { mutableIntStateOf(0) }
     var topBarHeight by remember { mutableIntStateOf(0) }
     var bottomBarHeight by remember { mutableIntStateOf(0) }
     var transportHeight by remember { mutableIntStateOf(0) }
     Box(
-        modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo").pointerInput(Unit) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                interacted()
-            }
-        },
+        modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo"),
     ) {
         CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
             if (style == null) {
@@ -265,14 +261,17 @@ internal fun VideoViewerLayout(
                 }
                 val clear = Modifier.align(Alignment.Center).offset { IntOffset(0, clearOfBars(height, topBarHeight, bottomBarHeight, transportHeight)) }
                 AnimatedVisibility(
-                    visible = (showUI || downloadProgress != null) && !failed,
+                    visible = showUI && !failed,
                     modifier = clear.onSizeChanged { transportHeight = it.height },
                     enter = fadeIn(),
                     exit = fadeOut(),
                 ) { VideoCenterTransport(playback, style, downloadProgress, starting = starting) }
-                if (!showUI && downloadProgress == null && (playback.isBuffering || starting) && !failed) {
-                    VideoBufferingRing(clear)
-                }
+                AnimatedVisibility(
+                    visible = !showUI && !failed && (downloadProgress != null || playback.isBuffering || starting),
+                    modifier = Modifier.align(Alignment.Center),
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) { VideoLoadingRing(downloadProgress ?: 1f.takeIf { !playback.isBuffering }) }
             }
         }
     }
@@ -288,21 +287,16 @@ internal fun clearOfBars(height: Int, topBar: Int, bottomBar: Int, transport: In
 }
 
 /**
- * Hides the chrome once, [VideoControlsStyle.autoHideAfterPlayMs] after playback first starts or the last
- * [interactions] bump; a tap brings it back for good.
+ * The chrome starts hidden. It comes back when playback stops after playing, so a still frame has controls; on a
+ * failure, which needs its way back; and when an upload or save starts ([busy]), whose progress it shows.
  */
 @Composable
-internal fun AutoHideChrome(style: VideoControlsStyle?, isPlaying: Boolean, showUI: Boolean, interactions: Int, onHide: () -> Unit) {
-    val delayMs = style?.autoHideAfterPlayMs ?: return
-    val hide by rememberUpdatedState(onHide)
-    val shown by rememberUpdatedState(showUI)
-    var done by remember { mutableStateOf(false) }
-    LaunchedEffect(isPlaying, interactions) {
-        if (!isPlaying || done) return@LaunchedEffect
-        delay(delayMs)
-        done = true
-        if (shown) hide()
-    }
+internal fun ChromeWhenStopped(playing: Boolean, failed: Boolean, busy: Boolean, onShow: () -> Unit) {
+    val show by rememberUpdatedState(onShow)
+    var played by remember { mutableStateOf(false) }
+    LaunchedEffect(playing) { if (playing) played = true else if (played) show() }
+    LaunchedEffect(failed) { if (failed) show() }
+    LaunchedEffect(busy) { if (busy) show() }
 }
 
 @Composable

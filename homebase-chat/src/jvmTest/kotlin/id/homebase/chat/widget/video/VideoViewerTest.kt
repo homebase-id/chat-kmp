@@ -24,7 +24,7 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.SecureByteArray
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.chat.widget.AutoHideChrome
+import id.homebase.chat.widget.ChromeWhenStopped
 import id.homebase.chat.widget.FullScreenVideoTopBar
 import id.homebase.chat.widget.VideoViewerLayout
 import id.homebase.chat.widget.clearOfBars
@@ -40,36 +40,73 @@ import kotlin.uuid.Uuid
 class VideoViewerTest {
 
     @Test
-    fun androidHidesTheChromeTwoSecondsAfterPlayStartsAndIosNever() {
-        for (style in listOf(VideoControlsStyle.Android, VideoControlsStyle.Ios)) runDesktopComposeUiTest(390, 844) {
-            var showUI by mutableStateOf(true)
-            mainClock.autoAdvance = false
-            setContent { AutoHideChrome(style, isPlaying = true, showUI = showUI, interactions = 0) { showUI = false } }
-            mainClock.advanceTimeBy(1_900)
-            assertEquals(true, showUI)
-            mainClock.advanceTimeBy(200)
-            assertEquals(style == VideoControlsStyle.Ios, showUI, "style ${style.remainingPrefix}")
-        }
+    fun playbackStoppingOnItsOwnBringsTheChromeBack() = runDesktopComposeUiTest(390, 844) {
+        var showUI by mutableStateOf(false)
+        var playing by mutableStateOf(false)
+        mainClock.autoAdvance = false
+        setContent { ChromeWhenStopped(playing, failed = false, busy = false) { showUI = true } }
+        mainClock.advanceTimeBy(5_000)
+        assertEquals(false, showUI, "loading, before it ever played: the chrome stays hidden")
+        playing = true
+        mainClock.advanceTimeBy(32)
+        assertEquals(false, showUI)
+        playing = false
+        mainClock.advanceTimeBy(32)
+        assertEquals(true, showUI)
     }
 
     @Test
-    fun theChromeHidesOnlyOnceSoARebufferDoesNotHideItAgain() = runDesktopComposeUiTest(390, 844) {
-        var showUI by mutableStateOf(true)
-        var playing by mutableStateOf(true)
+    fun aRebufferDoesNotBringTheChromeBack() = runDesktopComposeUiTest(390, 844) {
+        var showUI by mutableStateOf(false)
+        val playback = VideoPlayback()
         mainClock.autoAdvance = false
-        var interactions by mutableStateOf(0)
-        setContent { AutoHideChrome(VideoControlsStyle.Android, isPlaying = playing, showUI = showUI, interactions = interactions) { showUI = false } }
-        mainClock.advanceTimeBy(1_500)
-        interactions++
-        mainClock.advanceTimeBy(1_500)
-        assertEquals(true, showUI, "a tap on the chrome restarts the timer")
-        mainClock.advanceTimeBy(600)
+        setContent { ChromeWhenStopped(playback.isPlaying, failed = false, busy = false) { showUI = true } }
+        playback.publish(1_000, 60_000, isPlaying = true, isBuffering = false)
+        mainClock.advanceTimeBy(32)
+        playback.publish(1_000, 60_000, isPlaying = true, isBuffering = true)
+        mainClock.advanceTimeBy(2_000)
+        playback.publish(1_200, 60_000, isPlaying = true, isBuffering = false)
+        mainClock.advanceTimeBy(32)
         assertEquals(false, showUI)
-        showUI = true
-        playing = false
-        mainClock.advanceTimeBy(100)
-        playing = true
-        mainClock.advanceTimeBy(2_100)
+    }
+
+    @Test
+    fun aFailureBringsTheChromeBackEvenAfterASaveShowedIt() = runDesktopComposeUiTest(390, 844) {
+        var showUI by mutableStateOf(false)
+        var busy by mutableStateOf(false)
+        var failed by mutableStateOf(false)
+        mainClock.autoAdvance = false
+        setContent { ChromeWhenStopped(playing = true, failed = failed, busy = busy) { showUI = true } }
+        busy = true
+        mainClock.advanceTimeBy(32)
+        assertEquals(true, showUI, "a save starting shows its progress")
+        showUI = false
+        failed = true
+        mainClock.advanceTimeBy(32)
+        assertEquals(true, showUI)
+    }
+
+    @Test
+    fun aHiddenChromeShowsTheDownloadAsTheRingAlone() = runDesktopComposeUiTest(390, 844) {
+        val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) }
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                VideoViewerLayout(
+                    caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = false, onToggleUI = {},
+                    downloadProgress = 0.4f, onShare = null, onForward = null, topBar = {}, video = { Box(it) },
+                )
+            }
+        }
+        onAllNodesWithTag("videoDownloading").assertCountEquals(1)
+        onAllNodesWithTag("videoPlayPause").assertCountEquals(0)
+    }
+
+    @Test
+    fun anUploadOrSaveInProgressShowsTheChrome() = runDesktopComposeUiTest(390, 844) {
+        var showUI by mutableStateOf(false)
+        mainClock.autoAdvance = false
+        setContent { ChromeWhenStopped(playing = true, failed = false, busy = true) { showUI = true } }
+        mainClock.advanceTimeBy(32)
         assertEquals(true, showUI)
     }
 
