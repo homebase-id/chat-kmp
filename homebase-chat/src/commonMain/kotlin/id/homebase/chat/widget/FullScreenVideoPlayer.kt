@@ -57,7 +57,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -67,14 +74,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusTarget
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.api.image.toImageBitmap
@@ -99,6 +98,7 @@ import id.homebase.chat.widget.video.platformVideoControlsStyle
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.isPlainKeyUp
 import id.homebase.core.media.subsample.FlightStandIn
 import id.homebase.core.media.subsample.landed
 import id.homebase.resources.MR
@@ -250,13 +250,11 @@ internal fun VideoViewerLayout(
     var topBarHeight by remember { mutableIntStateOf(0) }
     var bottomBarHeight by remember { mutableIntStateOf(0) }
     var transportHeight by remember { mutableIntStateOf(0) }
-    val keys = remember { FocusRequester() }
-    // A control that had the focus leaves with the chrome, and the keys would go nowhere.
-    if (style != null) LaunchedEffect(showUI) { keys.requestFocus() }
+    val keys = remember { ViewerKeys() }
     Box(
         modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo")
-            // Web's <video> takes its own keys. Not focusable(): on focus it would scroll a pager around the viewer.
-            .then(if (style == null) Modifier else Modifier.focusRequester(keys).playPauseOnSpace(playback).focusTarget()),
+            // Web's <video> takes its own keys.
+            .then(if (style == null) Modifier else Modifier.viewerKeys(keys, playback)),
     ) {
         CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
             if (style == null) {
@@ -272,6 +270,9 @@ internal fun VideoViewerLayout(
                     LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
                 }
             } else {
+                // On opening, and back from a control that leaves with the chrome; never from a field elsewhere that has them.
+                val takesKeys = remember(showUI) { keys.held }
+                LaunchedEffect(showUI) { if (takesKeys) keys.requester.requestFocus() }
                 val toggleLabel = stringResource(MR.string.cd_toggle_video_controls)
                 video(
                     Modifier.fillMaxSize()
@@ -312,12 +313,23 @@ internal fun VideoViewerLayout(
     }
 }
 
-// On the key's release, when a focused control acts on it too: that one takes it first.
-private fun Modifier.playPauseOnSpace(playback: VideoPlayback) = onKeyEvent { event ->
-    val toggles = event.key == Key.Spacebar && event.type == KeyEventType.KeyUp
-    if (toggles) if (playback.isPlaying) playback.pause() else playback.play()
-    toggles
+/** Whether the viewer, or a control in it, has the keyboard focus; true before it first asks, so opening takes it. */
+private class ViewerKeys {
+    val requester = FocusRequester()
+    var held = true
 }
+
+// Arrows are left to a pager around the viewer. Not focusable(): on focus that would scroll the pager.
+private fun Modifier.viewerKeys(keys: ViewerKeys, playback: VideoPlayback) = this
+    .onFocusChanged { keys.held = it.hasFocus }
+    .focusRequester(keys.requester)
+    .onKeyEvent { event ->
+        // KeyUp: a focused button acts on Space itself and consumes it first.
+        if (event.key != Key.Spacebar || !event.isPlainKeyUp()) return@onKeyEvent false
+        playback.togglePlay()
+        true
+    }
+    .focusTarget()
 
 /** How far the centred transport moves from the middle to stay clear of the bars, which on a short screen reach past it. */
 internal fun clearOfBars(height: Int, topBar: Int, bottomBar: Int, transport: Int): Int {

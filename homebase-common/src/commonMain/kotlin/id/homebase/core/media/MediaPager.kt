@@ -59,8 +59,11 @@ fun MediaPager(
     )
 }
 
-fun KeyEvent.isPlainKeyDown(): Boolean =
-    type == KeyEventType.KeyDown && !isCtrlPressed && !isMetaPressed && !isAltPressed && !isShiftPressed
+fun KeyEvent.isPlainKeyDown(): Boolean = isPlain(KeyEventType.KeyDown)
+
+fun KeyEvent.isPlainKeyUp(): Boolean = isPlain(KeyEventType.KeyUp)
+
+private fun KeyEvent.isPlain(of: KeyEventType) = type == of && !isCtrlPressed && !isMetaPressed && !isAltPressed && !isShiftPressed
 
 internal fun KeyEvent.pagerArrowStep(layoutDirection: LayoutDirection): Int {
     if (!isPlainKeyDown()) return 0

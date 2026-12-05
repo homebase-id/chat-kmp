@@ -87,6 +87,8 @@ class VideoPlayback {
         d.pause()
     }
 
+    fun togglePlay() = if (isPlaying) pause() else play()
+
     fun seekTo(positionMs: Long) {
         val d = driver ?: return
         val target = positionMs.coerceIn(0L, durationMs)

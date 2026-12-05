@@ -263,7 +263,7 @@ private fun PlayPauseButton(playback: VideoPlayback, style: VideoControlsStyle) 
     val playing = playback.isPlaying
     val description = stringResource(if (playing) MR.string.cd_pause_video else MR.string.cd_play_video)
     IconButton(
-        onClick = { if (playing) playback.pause() else playback.play() },
+        onClick = playback::togglePlay,
         modifier = Modifier.size(CENTER_BUTTON).overVideo().testTag("videoPlayPause").semantics { contentDescription = description },
     ) {
         Box(contentAlignment = Alignment.Center) {
