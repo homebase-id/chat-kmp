@@ -563,7 +563,9 @@ internal fun GalleryViewer(
         }
     }
     val standInFlies = fadesBecause == null
-    LaunchedEffect(flying) { if (flying) fadesBecause?.let { Logger.i(tag = VIEWER_LOG) { "fades instead of flying: $it" } } }
+    LaunchedEffect(flying) {
+        if (flying) (fadesBecause ?: "page not loaded".takeIf { shown == null })?.let { Logger.i(tag = VIEWER_LOG) { "fades instead of flying: $it" } }
+    }
     val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
     // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
@@ -704,14 +706,17 @@ private fun FlightStandIn(
     // Without its tile the stand-in fades in place instead of flying.
     val currentShared by rememberUpdatedState(shared)
     val currentKey by rememberUpdatedState(key)
+    val currentShows by rememberUpdatedState(shows)
     if (shows) {
-        LaunchedEffect(Unit) {
+        // Per direction: a close that turns back an open needs its own match.
+        LaunchedEffect(animatedVisibilityScope.transition.targetState) {
             var matched = false
             try {
                 snapshotFlow { currentShared.isMatchFound }.first { it }
                 matched = true
             } finally {
-                if (!matched) Logger.w(tag = VIEWER_LOG) { "flight of $currentKey never found its tile" }
+                // Not when the stand-in left for another reason, such as its photo's day going.
+                if (!matched && !currentShows) Logger.w(tag = VIEWER_LOG) { "flight of $currentKey never found its tile" }
             }
         }
     }
