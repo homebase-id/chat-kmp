@@ -2,6 +2,10 @@ package id.homebase.core.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -17,13 +21,24 @@ object ViewerPresence {
 
     @Composable
     fun Hold() {
-        DisposableEffect(Unit) {
+        val screen = LocalScreenViewers.current
+        DisposableEffect(screen) {
             viewers++
             _open.value = true
+            screen?.let { it.count++ }
             onDispose {
                 viewers--
                 _open.value = viewers > 0
+                screen?.let { it.count-- }
             }
         }
     }
 }
+
+/** The viewers open on one screen: the shell gives that screen the window, its navigation bar hidden. */
+class ScreenViewers {
+    var count by mutableIntStateOf(0)
+        internal set
+}
+
+val LocalScreenViewers = staticCompositionLocalOf<ScreenViewers?> { null }
