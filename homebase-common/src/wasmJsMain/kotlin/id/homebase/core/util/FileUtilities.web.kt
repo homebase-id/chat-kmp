@@ -53,6 +53,7 @@ actual fun getUriHandler(): FileSystemHandler {
         }
         override fun openFileBrowser(file: Path, onError: (Throwable) -> Unit) {}
         override fun shareFile(file: Path, onError: (Throwable) -> Unit) {}
+        override val sharesFiles: Boolean get() = false
         override fun shareText(text: String, onError: (Throwable) -> Unit, onCopied: () -> Unit) {
             // Both browser calls start inside the tap: clipboard writes need its user activation.
             val native = canNativeShare()

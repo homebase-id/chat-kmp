@@ -69,11 +69,14 @@ import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.DescriptorContent
+import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.core.image.HomebaseImage
@@ -86,6 +89,8 @@ import id.homebase.core.media.MediaRailItem
 import id.homebase.core.media.MediaUnavailablePlaceholder
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
+import id.homebase.core.util.formatMomentDate
+import id.homebase.core.util.formatTime
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.isCopyChord
 import id.homebase.core.settings.label
@@ -106,6 +111,7 @@ import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 import id.homebase.chat.services.collectContext
 import id.homebase.core.image.mediaSharedKey
+import kotlin.time.Instant
 
 /**
  * Black and no system bars while the chrome is hidden, the theme surface and bars otherwise (see [HideSystemBars]).
@@ -127,8 +133,8 @@ fun viewerBackdropColor(showUI: Boolean): Color {
 }
 
 // An empty bar still paints its translucent surface, padding and home-indicator inset: a light strip.
-internal fun hasBottomChrome(caption: String, payloadCount: Int, canShare: Boolean): Boolean =
-    caption.isNotBlank() || payloadCount > 1 || canShare
+internal fun hasBottomChrome(caption: String, payloadCount: Int, canShare: Boolean, hasActions: Boolean = false): Boolean =
+    caption.isNotBlank() || payloadCount > 1 || canShare || hasActions
 
 internal fun imageOnlyAction(contentType: String?, action: (() -> Unit)?): (() -> Unit)? =
     action.takeIf { contentType?.startsWith("image/") == true }
@@ -153,6 +159,7 @@ fun FullScreenMediaViewer(
     onNavigateToMessage: (() -> Unit)? = null,
     extraActions: @Composable () -> Unit = {},
     menuItems: List<ViewerMenuItem> = emptyList(),
+    actions: List<ViewerAction> = emptyList(),
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     // A host paging several viewers shares one, so hidden chrome stays hidden across a swipe.
@@ -166,6 +173,10 @@ fun FullScreenMediaViewer(
     mediaModifier: Modifier = Modifier,
     // Hidden while a host's open or close flight runs, so they come in once the photo has landed.
     barsHeld: Boolean = false,
+    // Titled with the photo's day and time rather than a name (Photos).
+    titledByDay: Boolean = false,
+    // The tiles it opens from are cropped (chat's): the photo's own shape flies, so they uncrop into it.
+    uncropsTile: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -272,6 +283,7 @@ fun FullScreenMediaViewer(
                     sharedTransitionScope = if (isSettled) sharedTransitionScope else null,
                     animatedVisibilityScope = if (isSettled) animatedVisibilityScope else null,
                     sharedContentStateKey = mediaSharedKey(data.fileId, payload.key),
+                    heroContentAspect = payload.uprightAspect().takeIf { uncropsTile },
                     onZoomedChanged = onZoomedChanged.takeIf { isSettled },
                     showsHdr = isSettled && isFocused && motion?.shown != true,
                     underPhoto = motion?.takeIf { it.mounted }?.let { m -> { placed -> MotionClipUnderPhoto(m, placed) } },
@@ -310,21 +322,7 @@ fun FullScreenMediaViewer(
             if (barsHeld) return@AnimatedVisibility
             TopAppBar(
                 modifier = Modifier.align(Alignment.TopCenter),
-                title = {
-                    Column {
-                        val qualityLabel = currentPayload?.badgedQuality()?.let { stringResource(it.label) }
-                        val timestamp = formatTimestamp(data.userDate)
-                        val shownDate = if (qualityLabel != null) "$timestamp · $qualityLabel" else timestamp
-                        // Without a name the date is the title, or the bar sits lopsided.
-                        if (data.title.isNotBlank()) {
-                            Text(text = data.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(text = shownDate, style = MaterialTheme.typography.labelMedium)
-                        } else {
-                            Text(text = shownDate, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                },
+                title = { ViewerTitle(data.title, data.userDate, currentPayload?.badgedQuality()?.let { stringResource(it.label) }, titledByDay) },
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
                         Icon(
@@ -404,7 +402,7 @@ fun FullScreenMediaViewer(
         }
 
         AnimatedVisibility(
-            visible = barsShown && hasBottomChrome(data.content, data.payloads.size, onShare != null),
+            visible = barsShown && hasBottomChrome(data.content, data.payloads.size, onShare != null, actions.isNotEmpty()),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
@@ -502,7 +500,42 @@ fun FullScreenMediaViewer(
                         }
                     }
                 }
+                if (actions.isNotEmpty()) ViewerActionBar(actions)
             }
         }
     }
 }
+
+// A photo app's title is its day over its time; a sender's, their name over when they sent it.
+@Composable
+internal fun ViewerTitle(name: String, at: Instant?, detail: String? = null, titledByDay: Boolean = false) {
+    Column {
+        when {
+            titledByDay && at != null -> {
+                OneLine(formatMomentDate(at), MaterialTheme.typography.titleMedium, FontWeight.SemiBold)
+                DateLine(formatTime(at), detail)
+            }
+            name.isNotBlank() -> {
+                OneLine(name, MaterialTheme.typography.titleMedium, FontWeight.SemiBold)
+                if (at != null || detail != null) DateLine(at?.let { formatTimestamp(it) }, detail)
+            }
+            // Without a name the date is the title, or the bar sits lopsided.
+            else -> DateLine(at?.let { formatTimestamp(it) }, detail, MaterialTheme.typography.titleMedium, FontWeight.SemiBold)
+        }
+    }
+}
+
+// The date gives way before the quality does.
+@Composable
+private fun DateLine(date: String?, detail: String?, style: TextStyle = MaterialTheme.typography.labelMedium, weight: FontWeight? = null) {
+    Row {
+        if (date != null) {
+            Text(date, Modifier.weight(1f, fill = false), style = style, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (detail != null) Text(if (date != null) " · $detail" else detail, style = style, fontWeight = weight, maxLines = 1)
+    }
+}
+
+@Composable
+private fun OneLine(text: String, style: TextStyle, weight: FontWeight? = null) =
+    Text(text, style = style, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)

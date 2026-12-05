@@ -28,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.FileOperationsProvider
@@ -47,6 +46,7 @@ import id.homebase.core.util.saveReceived
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.showSavedTo
 import id.homebase.core.vault.VaultFileSaver
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.resources.MR
 import id.homebase.resources.chat_error_copy_image
 import id.homebase.resources.chat_image_copied
@@ -113,8 +113,7 @@ internal fun SharedMediaOverlay(
         val hero = remember(transition) { SharedMediaHero(this, transition) }
         content(hero)
         // After [content] so it outranks the screen's own handlers while the viewer is open.
-        @Suppress("DEPRECATION")
-        BackHandler(enabled = item != null, onBack = onDismiss)
+        ScreenBackHandler(enabled = item != null, onBack = onDismiss)
         transition.AnimatedVisibility(
             visible = { it != null },
             enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
@@ -179,6 +178,7 @@ private fun SharedMediaViewer(
     val ext = remember(item) { extensionForContentType(item.payload.contentType) }
 
     FullScreenMediaViewer(
+        uncropsTile = true,
         data = FullScreenOverlay.ViewMessageData(
             messageId = item.fileId,
             title = title,

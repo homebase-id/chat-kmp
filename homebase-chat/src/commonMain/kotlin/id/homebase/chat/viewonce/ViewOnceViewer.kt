@@ -67,7 +67,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -87,12 +86,15 @@ import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.util.markdownToPlainPreview
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.widget.ChromeWhenStopped
 import id.homebase.chat.widget.video.VideoPlayerSurface
+import id.homebase.chat.widget.video.platformVideoControlsStyle
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.ui.theme.withEmojiFont
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.quickReactions
 import id.homebase.core.util.SecureWindowEffect
 import id.homebase.core.util.formatTimestamp
@@ -216,8 +218,7 @@ fun ViewOnceViewer(
         consumeOnce()
         onDismiss()
     }
-    @Suppress("DEPRECATION")
-    BackHandler(enabled = true) { close() }
+    ScreenBackHandler { close() }
 
     var muted by remember(data.messageId) { mutableStateOf(false) }
     ViewOnceViewerFrame(
@@ -321,9 +322,10 @@ internal fun ViewOnceViewerFrame(
     body: @Composable BoxScope.(fill: Modifier, toggleChrome: () -> Unit) -> Unit,
 ) {
     HomebaseTheme(darkTheme = true, followsSystemTheme = false, updatesSystemChrome = false) {
-        var topRequested by remember { mutableStateOf(true) }
+        // A video plays without its bar and a tap brings it; on web the <video> above the page takes the taps.
+        var topRequested by remember { mutableStateOf(!isVideo || platformVideoControlsStyle == null) }
         var infoOpen by remember { mutableStateOf(false) }
-        LaunchedEffect(playing) { if (!playing) topRequested = true }
+        ChromeWhenStopped(playing, failed = false, busy = false) { topRequested = true }
         val topVisible = topRequested || !mediaShown
         val toggleChrome = { if (mediaShown) topRequested = !topRequested }
         Box(

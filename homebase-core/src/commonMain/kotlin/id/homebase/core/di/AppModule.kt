@@ -2,8 +2,11 @@
 
 package id.homebase.core.di
 
+import id.homebase.api.client.drives.files.ExportDestination
+import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
+import id.homebase.api.file.extensionForContentType
 import id.homebase.core.startup.ForegroundSession
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
@@ -1933,6 +1936,7 @@ private fun Scope.syncPhotos() {
 /** Each gallery has its own store and day index. */
 private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryViewModel {
     val drives = get<DriveSyncManager>()
+    val downloads = get<PayloadDownloadService>()
     val opened = get<PhotoGalleries>().of(gallery)
     val index = opened.days
     return PhotoGalleryViewModel(
@@ -1950,5 +1954,9 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         comments = get(),
         actions = get(),
         photoInfo = get(),
+        exportForShare = { item ->
+            val ext = extensionForContentType(item.payload.contentType)
+            downloads.exportPlayable(item.driveId, item.fileId, item.payload, item.payload.keyHeaderIn(item.keyHeader), ExportDestination.ShareOutbound(".$ext"))
+        },
     )
 }
