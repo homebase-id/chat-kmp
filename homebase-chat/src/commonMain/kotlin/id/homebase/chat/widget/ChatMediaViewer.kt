@@ -40,6 +40,7 @@ internal fun ChatMediaViewer(
             val viewed = uiState.messageById(data.messageId)
             FullScreenMediaViewer(
                 data = data,
+                uncropsTile = true,
                 isDownloading = "${data.messageId}_${data.selectedPayloadKey}" in uiState.downloadingFiles,
                 onShare = { id, key -> onUiAction(ShareMedia(id, key)) },
                 onSave = { message, key -> onUiAction(DownloadMedia(message, key)) },

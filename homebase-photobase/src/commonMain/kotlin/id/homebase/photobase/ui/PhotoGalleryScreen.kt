@@ -26,8 +26,6 @@ import id.homebase.resources.media_carousel_previous
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.core.Transition
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
@@ -140,13 +138,13 @@ import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.viewerOverScreen
-import id.homebase.core.media.subsample.photoAspectBox
+import id.homebase.core.media.subsample.FlightStandIn
+import id.homebase.core.media.subsample.landed
 import id.homebase.chat.widget.viewerBackdropColor
 import id.homebase.core.media.MediaPager
 import id.homebase.core.media.isPlainKeyDown
 import id.homebase.core.media.pagerArrowKeys
 import id.homebase.core.media.rememberQueuedPageFling
-import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 import id.homebase.core.util.formatMomentDate
 import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.core.widget.AdaptiveSheetEdge
@@ -672,7 +670,7 @@ internal fun GalleryViewer(
                 }
             }
             // At the pager's level, from inside a page the flight restarts mid-way; always there, so a close has bounds to fly from.
-            if (standInFlies) shown?.let { item -> FlightStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
+            if (standInFlies) shown?.let { item -> TileStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
             PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && !flying }
         }
         infoPanel?.let { panel ->
@@ -684,22 +682,19 @@ internal fun GalleryViewer(
 }
 
 @Composable
-private fun FlightStandIn(
+private fun TileStandIn(
     item: PhotoGalleryItem,
     shows: Boolean,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
     val aspect = item.payload.uprightAspect()
-    Box(
-        (aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize())
-            .fullScreenImageSharedBounds(mediaSharedKey(item.fileId, item.shown.key), sharedTransitionScope, animatedVisibilityScope),
-    ) {
+    FlightStandIn(aspect, mediaSharedKey(item.fileId, item.shown.key), sharedTransitionScope, animatedVisibilityScope, shows) {
         // Cropped like the tile, in a box of the photo's shape: the whole photo, so the square tile uncrops into it. Only
         // while it flies: between flights it would fetch a screen-sized thumbnail for every photo paged to.
         // Fitted, as the viewer draws it, when the photo's shape isn't known.
         val scale = if (aspect != null) ContentScale.Crop else ContentScale.Fit
-        if (shows) item.rememberTileImageData()?.let { HomebaseImage(it, contentDescription = null, contentScale = scale, modifier = Modifier.fillMaxSize()) }
+        item.rememberTileImageData()?.let { HomebaseImage(it, contentDescription = null, contentScale = scale, modifier = Modifier.fillMaxSize()) }
     }
 }
 
@@ -728,10 +723,6 @@ private suspend fun repin(pagerState: PagerState, page: Int, why: String) {
     }
     pagerState.scrollToPage(page)
 }
-
-// Not isRunning: on the open's first frame it isn't running yet.
-private val Transition<EnterExitState>.landed: Boolean
-    get() = currentState == EnterExitState.Visible && targetState == EnterExitState.Visible
 
 internal const val VIEWER_LOG = "PhotoViewer"
 private val INFO_PANEL_WIDTH = 360.dp

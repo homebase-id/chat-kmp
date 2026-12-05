@@ -28,6 +28,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.homebase.core.HomebaseConstants
+import id.homebase.core.image.LocalFileImage
 import id.homebase.core.image.decodeBitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -41,7 +42,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.core.ui.screens.vault.components.fileTypeIcon
@@ -281,8 +281,9 @@ private fun VaultCardThumbnail(
     // uncrop is handled entirely at the destination ([VaultZoomableImage] passes
     // the photo aspect to [ZoomableSubSamplingImage]'s aspect-box hero).
     if ((file.isImage || file.isPdf) && localImage != null) {
-        AsyncImage(
-            model = localImage.localFilePath,
+        // Keyed by its path, as the viewer's flight draws it, so the flight finds it in memory.
+        LocalFileImage(
+            path = localImage.localFilePath,
             contentDescription = description,
             modifier = Modifier
                 .fillMaxSize()
