@@ -1721,7 +1721,10 @@ private fun MomentDetailContent(
                             isUploading = false,
                             isPlaying = playingPayloadKey == payload.key,
                             onPlayTap = {
-                                playingPayloadKey = if (playingPayloadKey == payload.key) null else payload.key
+                                // A swipe under way shows other pages' buttons: one started there would play on off-screen.
+                                if (isActivePage && pagerState.currentPage == page) {
+                                    playingPayloadKey = if (playingPayloadKey == payload.key) null else payload.key
+                                }
                             },
                             // Double-tap heart and triple-tap flame are owned by
                             // the feed card detector, not the detail screen.

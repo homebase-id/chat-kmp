@@ -6,6 +6,7 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -234,22 +236,26 @@ class MomentsWideScreenshotTest {
                     onFeedPaneWidthChange = onFeedPaneWidthChange,
                     detailPane = { id ->
                         onDetail(id)
-                        val moment = items.first { it.id == id }
-                        SharedTransitionLayout {
-                            AnimatedContent(targetState = Unit) { _ ->
-                                DetailContent(
-                                    uiState = MomentDetailUiState(moment = moment, isLoading = false),
-                                    onAction = {},
-                                    onNavigateBack = null,
-                                    snackbarHostState = remember { SnackbarHostState() },
-                                    sharedTransitionScope = this@SharedTransitionLayout,
-                                    animatedVisibilityScope = this@AnimatedContent,
-                                    isActivePage = false,
-                                    commentsDocked = true,
-                                )
-                            }
-                        }
+                        Detail(items.first { it.id == id }, isActivePage = false, commentsDocked = true)
                     },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun Detail(moment: MomentFeedItem, isActivePage: Boolean, commentsDocked: Boolean) {
+        SharedTransitionLayout {
+            AnimatedContent(targetState = Unit) { _ ->
+                DetailContent(
+                    uiState = MomentDetailUiState(moment = moment, isLoading = false),
+                    onAction = {},
+                    onNavigateBack = null,
+                    snackbarHostState = remember { SnackbarHostState() },
+                    sharedTransitionScope = this@SharedTransitionLayout,
+                    animatedVisibilityScope = this@AnimatedContent,
+                    isActivePage = isActivePage,
+                    commentsDocked = commentsDocked,
                 )
             }
         }
@@ -351,6 +357,18 @@ class MomentsWideScreenshotTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
         assertEquals(video.id, shown.last())
+    }
+
+    @Test
+    fun aReelPageThatIsNotTheOneShownIgnoresItsPlayButton() = runDesktopComposeUiTest(390, 844) {
+        val video = moments.first { it.payloads.singleOrNull()?.contentType == "video/mp4" }
+        setContent {
+            HomebaseTheme(darkTheme = false, followsSystemTheme = false) { Detail(video, isActivePage = false, commentsDocked = false) }
+        }
+        val play = hasContentDescription("Play video") and hasClickAction()
+        onNode(play).performClick()
+        waitForIdle()
+        onAllNodes(play).assertCountEquals(1)
     }
 
     @Test
