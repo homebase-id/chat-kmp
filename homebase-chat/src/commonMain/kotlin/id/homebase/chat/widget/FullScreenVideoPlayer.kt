@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.api.image.toImageBitmap
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.UploadStatus
@@ -85,7 +86,8 @@ import id.homebase.chat.widget.video.platformVideoControlsStyle
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.mediaSharedKey
-import id.homebase.core.media.subsample.fullScreenImageSharedBounds
+import id.homebase.core.media.subsample.FlightStandIn
+import id.homebase.core.media.subsample.landed
 import id.homebase.resources.MR
 import id.homebase.resources.cd_pause_video
 import id.homebase.resources.cd_toggle_video_controls
@@ -179,20 +181,28 @@ fun FullScreenVideoPlayer(
             )
         },
         video = { videoModifier ->
-            // The still flies with the player from the tile, so both sit inside the shared bounds.
-            Box(videoModifier.fullScreenImageSharedBounds(mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope)) {
-                VideoContent(
-                    data = data,
-                    playback = playback.takeIf { style != null },
-                    onDownloadProgress = { downloadProgress = it },
-                    onPlayerDone = { posterDone = true },
-                    onFailed = {
-                        posterDone = true
-                        failed = true
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (!posterDone) poster()
+            // A native video view can't follow a flight: a box of the video's shape flies with its still, always there
+            // so a close has bounds to fly from, and the player waits for it to land.
+            val landed = animatedVisibilityScope?.transition?.landed ?: true
+            Box(videoModifier) {
+                if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                    val aspect = remember(data) { data.payload.uprightAspect() }
+                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { poster() }
+                }
+                if (landed) {
+                    VideoContent(
+                        data = data,
+                        playback = playback.takeIf { style != null },
+                        onDownloadProgress = { downloadProgress = it },
+                        onPlayerDone = { posterDone = true },
+                        onFailed = {
+                            posterDone = true
+                            failed = true
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (!posterDone) poster()
+                }
             }
         },
     )
