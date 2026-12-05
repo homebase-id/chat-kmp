@@ -1,9 +1,9 @@
 package id.homebase.api.image
 
+import id.homebase.api.util.cpuDispatcher
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.media.MediaLocation
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalDate
@@ -107,7 +107,7 @@ expect fun readImageMetadata(srcBytes: ByteArray): ImageMetadata?
 
 /** [readImageMetadata] for the file at [path], reading only its header where the platform can. */
 internal suspend fun readImageMetadata(path: String, fileOps: FileOperationsProvider): ImageMetadata? =
-    withContext(Dispatchers.Default) {
+    withContext(cpuDispatcher()) {
         val file = openImageFile(path, fileOps) ?: return@withContext readImageMetadata(fileOps.readFileBytes(path))
         file.use { it.metadata() }
     }
@@ -117,7 +117,7 @@ internal suspend fun readImageMetadata(path: String, fileOps: FileOperationsProv
  * file's header wherever the format allows. Throws on a file no decoder can read.
  */
 suspend fun readImageSize(path: String, fileOps: FileOperationsProvider): ImageSize =
-    withContext(Dispatchers.Default) {
+    withContext(cpuDispatcher()) {
         openImageFile(path, fileOps)?.use { return@withContext it.displayedSize }
         val header = fileOps.readFileHeaderBytes(path)
         // Only a JPEG's turn is read here; decoders also turn other formats (WebP) by their EXIF.

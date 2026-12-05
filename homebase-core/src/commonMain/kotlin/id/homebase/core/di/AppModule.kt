@@ -1866,6 +1866,7 @@ private fun Scope.photoBackupController(): PhotoBackupController {
                 storageQuota.state.value.isFull
             },
             drive = PhotosDrive,
+            workDispatcher = backup.workDispatcher,
         )
     }
     val configFile = PhotobaseConfigFile(get())

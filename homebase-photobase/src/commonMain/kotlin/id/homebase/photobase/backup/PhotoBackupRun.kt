@@ -1,5 +1,6 @@
 package id.homebase.photobase.backup
 
+import id.homebase.api.util.CpuWork
 import id.homebase.api.video.BackgroundVideoWork
 import id.homebase.api.video.VideoWorkYieldedException
 import co.touchlab.kermit.Logger
@@ -9,6 +10,7 @@ import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.sync.database.DeviceBackupAsset
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -74,6 +76,7 @@ class PhotoBackupRun(
     private val scheduler: BackupScheduler,
     private val isStorageFull: suspend (interactive: Boolean) -> Boolean,
     private val drive: BackupDrive = BackupDrive.Ready,
+    private val workDispatcher: CoroutineDispatcher? = null,
 ) {
     private val mutex = Mutex()
     private val videoPrepare = Mutex()
@@ -208,7 +211,8 @@ class PhotoBackupRun(
         val timings = BackupTimings()
         val started = TimeSource.Monotonic.markNow()
         return try {
-            val context = if (request.mayDownloadFromCloud) timings else timings + NoCloudDownloads
+            val downloads = if (request.mayDownloadFromCloud) timings else timings + NoCloudDownloads
+            val context = workDispatcher?.let { downloads + it + CpuWork(it) } ?: downloads
             val outcome = try {
                 coroutineScope {
                     val progress = launch { logProgress(timings) }

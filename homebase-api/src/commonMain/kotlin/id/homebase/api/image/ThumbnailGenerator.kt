@@ -1,5 +1,6 @@
 package id.homebase.api.image
 
+import id.homebase.api.util.cpuDispatcher
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.api.client.drives.files.ThumbnailFile
@@ -8,7 +9,6 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.FileRanges
 import id.homebase.api.lib.image.ImageFormatDetector
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 val tinyThumbSize = ThumbnailInstruction(quality = 76, maxPixelDimension = 20, maxBytes = MAX_TINY_BYTES)
@@ -44,7 +44,7 @@ suspend fun createMediaImages(
     setting: MediaQuality = MediaQuality.ORIGINAL,
     allowFinalImage: Boolean = true,
     hdr: Boolean = false,
-): MediaImages = withContext(Dispatchers.Default) {
+): MediaImages = withContext(cpuDispatcher()) {
     if (isSvg(imageBytes)) return@withContext createSvgImages(imageBytes, payloadKey, setting)
     openImageSource(imageBytes).use {
         mediaImagesFrom(it, imageBytes, imageBytes.size.toLong(), payloadKey, setting, allowFinalImage, hdr) { range ->
@@ -62,7 +62,7 @@ suspend fun createMediaImages(
     setting: MediaQuality = MediaQuality.ORIGINAL,
     allowFinalImage: Boolean = true,
     hdr: Boolean = false,
-): MediaImages = withContext(Dispatchers.Default) {
+): MediaImages = withContext(cpuDispatcher()) {
     suspend fun fromBytes() = createMediaImages(fileOps.readFileBytes(path), payloadKey, setting, allowFinalImage, hdr)
     // Opened first: where it can't be, the header read would cost a whole read of its own (a Photos-library asset).
     val file = openImageFile(path, fileOps) ?: return@withContext fromBytes()
@@ -170,7 +170,7 @@ suspend fun createThumbnails(imageBytes: ByteArray, payloadKey: String): Triple<
     createMediaImages(imageBytes, payloadKey).let { Triple(it.displayedSize, it.tiny, it.thumbnails) }
 
 /** Only the file's embedded preview, sized as the tiny itself. Throws if it can't be made. */
-suspend fun createTinyPreview(imageBytes: ByteArray): EmbeddedThumb = withContext(Dispatchers.Default) {
+suspend fun createTinyPreview(imageBytes: ByteArray): EmbeddedThumb = withContext(cpuDispatcher()) {
     val source = if (isSvg(imageBytes)) {
         ImageUtils.rasterizeSvg(imageBytes, tinyThumbSize.maxPixelDimension, ImageFormat.PNG, 100).bytes
     } else {

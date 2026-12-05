@@ -1,5 +1,6 @@
 package id.homebase.api.video.hls
 
+import id.homebase.api.util.cpuDispatcher
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadHashAlgorithm
 import id.homebase.api.crypto.AesCbc
@@ -17,7 +18,6 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -118,7 +118,7 @@ internal object HlsSegmenter {
                 check(emitted == total) { "only $emitted of $total samples were due" }
                 finish(movie.end90k)
                 // Cut, encrypt and hash the plaintext off the IO thread, which writes and hashes the segment before.
-            }.buffer(WRITE_AHEAD).flowOn(Dispatchers.Default).hashedBy(storedHasher))
+            }.buffer(WRITE_AHEAD).flowOn(cpuDispatcher()).hashedBy(storedHasher))
         } catch (e: Throwable) {
             // A partial index.ts can run to hundreds of MB; ffmpeg's fallback writes its own.
             fileOps.deleteTempFile(segmentsPath)

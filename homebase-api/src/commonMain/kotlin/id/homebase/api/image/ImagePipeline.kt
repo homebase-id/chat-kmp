@@ -1,9 +1,9 @@
 package id.homebase.api.image
 
+import id.homebase.api.util.cpuDispatcher
 import id.homebase.api.file.FileOperationsProvider
 import kotlinx.coroutines.CancellationException
 import co.touchlab.kermit.Logger
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -125,7 +125,7 @@ internal expect fun openImageFile(path: String, fileOps: FileOperationsProvider)
  * keeps the plan's order.
  */
 suspend fun renderImages(bytes: ByteArray, plan: (ImageSize) -> List<ImageOutput>): RenderedImages =
-    withContext(Dispatchers.Default) { openImageSource(bytes).use { renderImages(it, plan = plan) } }
+    withContext(cpuDispatcher()) { openImageSource(bytes).use { renderImages(it, plan = plan) } }
 
 internal suspend fun renderImages(source: ImageSource, gainmap: HdrGainmap? = null, plan: (ImageSize) -> List<ImageOutput>): RenderedImages {
     val context = currentCoroutineContext()

@@ -1,10 +1,10 @@
 package id.homebase.api.file
 
+import id.homebase.api.util.cpuDispatcher
 import io.ktor.client.request.forms.InputProvider
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -184,7 +184,7 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
 
     override suspend fun resolveToFilePath(path: String): String {
         if (!isPhotoLibraryPath(path)) return path
-        return withContext(Dispatchers.Default) {
+        return withContext(cpuDispatcher()) {
             val asset = phAssetOrNull(path) ?: throw SourceUnavailableException(path)
             // requestImageDataForAsset is image-only (a video gets its poster frame), so a video streams its own resource.
             if (asset.mediaType == PHAssetMediaTypeVideo) {

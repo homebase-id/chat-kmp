@@ -1,10 +1,10 @@
 package id.homebase.api.media
 
+import id.homebase.api.util.cpuDispatcher
 import co.touchlab.kermit.Logger
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.image.ImageMetadataScrubber
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
@@ -25,7 +25,7 @@ class MediaMetadataStripper(private val fileOps: FileOperationsProvider) {
         /** [bytes] without their metadata when they're an image that has some, else [bytes] themselves. */
         suspend fun imageBytes(bytes: ByteArray, contentType: String): ByteArray {
             if (!contentType.startsWith("image/")) return bytes
-            val why = when (val outcome = withContext(Dispatchers.Default) { ImageMetadataScrubber.scrubWithOutcome(bytes) }) {
+            val why = when (val outcome = withContext(cpuDispatcher()) { ImageMetadataScrubber.scrubWithOutcome(bytes) }) {
                 is ImageMetadataScrubber.Outcome.Scrubbed -> return outcome.bytes
                 ImageMetadataScrubber.Outcome.NothingToStrip -> return bytes
                 ImageMetadataScrubber.Outcome.UnsupportedFormat -> "isn't a format the scrubber handles"
