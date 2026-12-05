@@ -2,6 +2,7 @@ package id.homebase.chat.widget
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -82,6 +83,8 @@ import id.homebase.chat.widget.video.VideoPlayback
 import id.homebase.chat.widget.video.VideoPlaybackControls
 import id.homebase.chat.widget.video.VideoPlaybackDriver
 import id.homebase.chat.widget.video.VideoPlayerSurface
+import id.homebase.chat.widget.video.VideoPreloadEffect
+import id.homebase.chat.widget.video.toVideoData
 import id.homebase.chat.widget.video.platformVideoControlsStyle
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
@@ -181,9 +184,10 @@ fun FullScreenVideoPlayer(
             )
         },
         video = { videoModifier ->
-            // A native video view can't follow a flight: a box of the video's shape flies with its still, always there
-            // so a close has bounds to fly from, and the player waits for it to land.
+            // A native video view can't follow a flight, so the player mounts once the stand-in lands.
             val landed = animatedVisibilityScope?.transition?.landed ?: true
+            val opening = animatedVisibilityScope?.transition?.targetState == EnterExitState.Visible
+            if (!landed && opening && !isLocalPlayback) VideoPreloadEffect(remember(data) { data.toVideoData() })
             Box(videoModifier) {
                 if (sharedTransitionScope != null && animatedVisibilityScope != null) {
                     val aspect = remember(data) { data.payload.uprightAspect() }
