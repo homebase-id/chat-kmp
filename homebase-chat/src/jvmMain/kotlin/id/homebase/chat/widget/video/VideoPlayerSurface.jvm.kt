@@ -149,13 +149,13 @@ actual fun VideoPlayerSurface(
 
     LaunchedEffect(data) {
         onProgress(0f)
+        // Nothing to play it with: say so before downloading and decrypting the whole video.
+        if (withContext(Dispatchers.IO) { !nativeBackendAvailable() && !vlcAvailable() }) {
+            state = VpsState.Error(vlcRequired)
+            onError(vlcRequired)
+            return@LaunchedEffect
+        }
         withContext(Dispatchers.IO) {
-            // Nothing to play it with: say so before downloading and decrypting the whole video.
-            if (!nativeBackendAvailable() && !vlcNativesAvailable) {
-                state = VpsState.Error(vlcRequired)
-                onError(vlcRequired)
-                return@withContext
-            }
             try {
                 val dir = File(System.getProperty("java.io.tmpdir"), "hbvid_${UUID.randomUUID()}")
                     .also { it.mkdirs() }
@@ -307,11 +307,13 @@ internal fun HttpServer.playlistUrl(name: String): String {
 
 // Discovery dlopens libvlccore; a broken or ABI-mismatched JNA raises UnsatisfiedLinkError,
 // an Error that would otherwise escape composition and kill the Compose render loop.
-private val vlcNativesAvailable: Boolean by lazy {
+private val vlcNativesProbe: Boolean by lazy {
     runCatching { NativeDiscovery().discover() }
         .onFailure { Logger.e(tag = "VideoIO", throwable = it) { "libvlc discovery failed" } }
         .getOrDefault(false)
 }
+
+internal var vlcAvailable: () -> Boolean = { vlcNativesProbe }
 
 @Composable
 internal fun VlcjPlayer(
@@ -331,7 +333,7 @@ internal fun VlcjPlayer(
     onVlcMissing: (() -> Unit)? = null,
 ) {
     val vlcFound by produceState<Boolean?>(null) {
-        value = withContext(Dispatchers.IO) { vlcNativesAvailable }
+        value = withContext(Dispatchers.IO) { vlcAvailable() }
     }
 
     if (vlcFound != true) {
