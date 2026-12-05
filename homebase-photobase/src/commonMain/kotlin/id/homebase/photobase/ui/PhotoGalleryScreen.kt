@@ -86,7 +86,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
@@ -101,6 +100,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -555,13 +555,15 @@ internal fun GalleryViewer(
     val flying = !animatedVisibilityScope.transition.landed
     // Settled at each flight's start and held through it: a zoomed, lifted or mid-swipe photo isn't where the stand-in
     // would start, so it fades with the viewer instead of flying.
-    val standInFlies = remember(flying) { !zoomed && !infoShown() && !pagerState.isScrollInProgress }
-    // A flight that fades in place says why.
-    LaunchedEffect(flying) {
-        if (flying && !standInFlies) {
-            Logger.i(tag = VIEWER_LOG) { "fades instead of flying: zoomed $zoomed, info ${infoShown()}, scrolling ${pagerState.isScrollInProgress}" }
-        }
+    val fadesBecause = remember(flying) {
+        when {
+            zoomed -> "zoomed"
+            infoShown() -> "Info open"
+            pagerState.isScrollInProgress -> "mid-scroll"
+            else -> null
+        }.also { if (flying && it != null) Logger.i(tag = VIEWER_LOG) { "fades instead of flying: $it" } }
     }
+    val standInFlies = fadesBecause == null
     val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
     // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
@@ -700,10 +702,11 @@ private fun FlightStandIn(
     val key = mediaSharedKey(item.fileId, item.shown.key)
     val shared = with(sharedTransitionScope) { rememberSharedContentState(key) }
     // Without its tile the stand-in fades in place instead of flying.
-    LaunchedEffect(shows) {
-        if (!shows) return@LaunchedEffect
-        withFrameNanos { }
-        if (!shared.isMatchFound) Logger.w(tag = VIEWER_LOG) { "no tile to fly from or to for $key" }
+    if (shows) {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            if (!shared.isMatchFound) Logger.w(tag = VIEWER_LOG) { "no tile to fly from or to for $key" }
+        }
     }
     Box(
         (aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize())
