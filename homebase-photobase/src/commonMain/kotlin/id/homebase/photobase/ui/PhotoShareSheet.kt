@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.image.MediaQuality
 import id.homebase.common.util.formatBytes
 import id.homebase.core.settings.label
@@ -42,7 +41,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun PhotoShareSheet(item: PhotoGalleryItem, onShare: (ShareChoice) -> Unit, onDismiss: () -> Unit) {
     val sizes = remember(item) { item.shareSizes() }
-    val video = remember(item) { item.payload.descriptorInfo() is DescriptorContent.VideoFile }
+    val video = remember(item) { item.payload.isVideo() }
     var choice by remember(item) { mutableStateOf(DefaultShareChoice) }
     // Only a transcode strips a video, so its original goes with whatever it carries.
     val keepsLocation = video && choice.quality == MediaQuality.ORIGINAL
