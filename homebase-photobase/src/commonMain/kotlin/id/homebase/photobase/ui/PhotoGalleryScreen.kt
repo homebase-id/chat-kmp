@@ -310,6 +310,9 @@ fun PhotoGalleryScreen(
             onDismiss = { picking = null },
         )
     }
+    uiState.shareOffer?.let { item ->
+        PhotoShareSheet(item, onShare = { onAction(PhotoGalleryUiAction.ShareAs(it)) }, onDismiss = { onAction(PhotoGalleryUiAction.DismissShare) })
+    }
     when (val name = naming) {
         is AlbumNaming.New -> NewAlbumDialog(
             onCreate = { naming = null; onAction(PhotoGalleryUiAction.AddSelectedToNewAlbum(it, name.fileId)) },

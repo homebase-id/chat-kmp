@@ -3572,6 +3572,12 @@
     <string name="photobase_album_add">Føj til album</string>
     <string name="photobase_action_add_to">Føj til</string>
     <string name="photobase_share_preparing">Deler…</string>
+    <string name="photobase_share_title">Del</string>
+    <string name="photobase_share_size_about">Cirka %1$s</string>
+    <string name="photobase_share_location">Medtag placering</string>
+    <string name="photobase_share_location_off">Hvor og hvornår det blev taget, og kameraets oplysninger, bliver hos dig.</string>
+    <string name="photobase_share_location_on">Hvor og hvornår det blev taget, følger med.</string>
+    <string name="photobase_share_original_video_keeps">En original video beholder sin placering og sine oplysninger. Vælg HD eller Standard for at udelade dem.</string>
     <string name="photobase_share_unreachable">Kunne ikke nå din Homebase for at hente originalen. Tjek din forbindelse, og prøv igen.</string>
     <string name="photobase_share_missing">Kunne ikke dele: originalen findes ikke længere på din Homebase.</string>
     <string name="photobase_share_failed">Kunne ikke dele originalen: %1$s</string>

@@ -3589,6 +3589,12 @@
     <string name="photobase_album_add">Add to album</string>
     <string name="photobase_action_add_to">Add to</string>
     <string name="photobase_share_preparing">Sharing…</string>
+    <string name="photobase_share_title">Share</string>
+    <string name="photobase_share_size_about">About %1$s</string>
+    <string name="photobase_share_location">Include location</string>
+    <string name="photobase_share_location_off">Where and when it was taken, and the camera's details, stay with you.</string>
+    <string name="photobase_share_location_on">Where and when it was taken go with it.</string>
+    <string name="photobase_share_original_video_keeps">An original video keeps its location and details. Choose HD or Standard to leave them out.</string>
     <string name="photobase_share_unreachable">Couldn't reach your Homebase to get the original. Check your connection and try again.</string>
     <string name="photobase_share_missing">Couldn't share: the original isn't on your Homebase any more.</string>
     <string name="photobase_share_failed">Couldn't share the original: %1$s</string>

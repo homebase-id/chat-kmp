@@ -2,12 +2,11 @@
 
 package id.homebase.core.di
 
-import id.homebase.api.client.drives.files.ExportDestination
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
-import id.homebase.api.file.extensionForContentType
 import id.homebase.core.startup.ForegroundSession
+import id.homebase.photobase.ui.PhotoShareExport
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.common.time.UnixTimeUtc
@@ -1954,9 +1953,6 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         comments = get(),
         actions = get(),
         photoInfo = get(),
-        exportForShare = { item ->
-            val ext = extensionForContentType(item.payload.contentType)
-            downloads.exportPlayable(item.driveId, item.fileId, item.payload, item.payload.keyHeaderIn(item.keyHeader), ExportDestination.ShareOutbound(".$ext"))
-        },
+        exportForShare = PhotoShareExport(downloads, get())::export,
     )
 }

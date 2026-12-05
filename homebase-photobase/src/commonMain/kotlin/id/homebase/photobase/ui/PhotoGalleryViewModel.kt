@@ -77,6 +77,8 @@ data class PhotoGalleryUiState(
     val deletingComments: Set<Uuid> = emptySet(),
     /** The photo whose original is being fetched for the share menu. */
     val sharing: Uuid? = null,
+    /** The photo whose Share sheet is open, asking the size and the location. */
+    val shareOffer: PhotoGalleryItem? = null,
 ) {
     val isSyncing: Boolean get() = syncedSoFar != null
     val selecting: Boolean get() = selected.isNotEmpty()
@@ -144,6 +146,8 @@ sealed interface PhotoGalleryUiAction {
     data class EditComment(val commentId: Uuid, val versionTag: Uuid, val body: String) : PhotoGalleryUiAction
     data class DeleteComment(val commentId: Uuid) : PhotoGalleryUiAction
     data class Share(val item: PhotoGalleryItem) : PhotoGalleryUiAction
+    data class ShareAs(val choice: ShareChoice) : PhotoGalleryUiAction
+    data object DismissShare : PhotoGalleryUiAction
 }
 
 /**
@@ -169,7 +173,7 @@ class PhotoGalleryViewModel(
     private val comments: PhotoCommentsService? = null,
     private val actions: PhotoActionService? = null,
     /** Null when the server has no file for the photo. */
-    private val exportForShare: (suspend (PhotoGalleryItem) -> String?)? = null,
+    private val exportForShare: (suspend (PhotoGalleryItem, ShareChoice) -> String?)? = null,
 ) : ViewModel() {
     val canShare: Boolean get() = exportForShare != null
 
@@ -274,13 +278,14 @@ class PhotoGalleryViewModel(
     }
 
     // The view model's scope, not the app's: what it ends in is a share menu only this screen can open.
-    private fun share(item: PhotoGalleryItem) {
+    private fun share(choice: ShareChoice) {
         val export = exportForShare ?: return
+        val item = _uiState.value.shareOffer ?: return
         if (_uiState.value.sharing != null) return
-        _uiState.update { it.copy(sharing = item.fileId) }
+        _uiState.update { it.copy(shareOffer = null, sharing = item.fileId) }
         viewModelScope.launch {
             try {
-                val path = export(item)
+                val path = export(item, choice)
                 _events.send(if (path != null) PhotoGalleryEvent.ShareReady(path) else PhotoGalleryEvent.ShareMissing)
             } catch (e: CancellationException) {
                 throw e
@@ -295,7 +300,11 @@ class PhotoGalleryViewModel(
 
     fun onAction(action: PhotoGalleryUiAction) {
         when (action) {
-            is PhotoGalleryUiAction.Share -> share(action.item)
+            is PhotoGalleryUiAction.Share -> if (exportForShare != null && _uiState.value.sharing == null) {
+                _uiState.update { it.copy(shareOffer = action.item) }
+            }
+            is PhotoGalleryUiAction.ShareAs -> share(action.choice)
+            PhotoGalleryUiAction.DismissShare -> _uiState.update { it.copy(shareOffer = null) }
             PhotoGalleryUiAction.Refresh -> {
                 refresh()
                 window.value = window.value?.let { Window(it.first, it.last) }
