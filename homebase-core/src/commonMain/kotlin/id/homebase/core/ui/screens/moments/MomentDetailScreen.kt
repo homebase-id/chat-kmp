@@ -145,6 +145,7 @@ import id.homebase.core.ui.screens.moments.widget.MomentVideoTapMode
 import id.homebase.core.ui.screens.moments.widget.SenderAvatarBadge
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.showSavedTo
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.rememberExpandedSheetState
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
@@ -569,6 +570,8 @@ fun MomentDetailPane(
             },
             transitionSpec = { viewerOverScreen(opening = targetState != null, tween(200)) },
         ) { overlay ->
+            // Registered as the lightbox opens, so it outranks the screen's own; otherwise Back leaves the moment.
+            if (overlay != null) ScreenBackHandler { viewModel.onAction(MomentDetailUiAction.CloseFullScreenOverlay) }
             when (overlay) {
                 null -> DetailContent(
                     uiState = uiState,
