@@ -987,7 +987,6 @@
     <string name="chat_message_play_video">Afspil video</string>
     <string name="moment_video_mute">Slå videolyd fra</string>
     <string name="moment_video_unmute">Slå videolyd til</string>
-    <string name="moment_video_pause">Sæt video på pause</string>
     <string name="moment_video_watch_again">Se igen</string>
     <string name="moment_video_fill_screen">Fyld skærmen</string>
     <string name="moment_video_fit_screen">Tilpas til skærmen</string>

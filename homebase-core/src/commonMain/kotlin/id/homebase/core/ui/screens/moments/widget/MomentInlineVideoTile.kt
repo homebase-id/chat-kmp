@@ -26,7 +26,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.CircularProgressIndicator
@@ -73,11 +72,9 @@ import id.homebase.resources.chat_message_video_thumbnail
 import id.homebase.resources.moment_video_fill_screen
 import id.homebase.resources.moment_video_fit_screen
 import id.homebase.resources.moment_video_mute
-import id.homebase.resources.moment_video_pause
 import id.homebase.resources.moment_video_unmute
 import id.homebase.resources.moment_video_watch_again
 import org.jetbrains.compose.resources.stringResource
-import kotlinx.coroutines.delay
 import kotlin.uuid.Uuid
 
 /**
@@ -127,16 +124,6 @@ fun MomentInlineVideoTile(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     modifier: Modifier = Modifier,
     tapMode: MomentVideoTapMode = MomentVideoTapMode.FullTile,
-    /**
-     * When true AND [isPlaying] AND [tapMode] == [MomentVideoTapMode.ButtonOnly]
-     * AND [useNativeControls] is false, render a centred Pause IconButton over
-     * the player surface so the user can stop playback with a tap. Off by
-     * default — the moments feed's autoplay flow deliberately omits any
-     * play/pause overlay during playback (scroll-away handles pause). The
-     * detail screen has no scroll-away; it gets pause + a scrub bar from
-     * [useNativeControls] instead.
-     */
-    showPauseAffordance: Boolean = false,
     /**
      * Hand playback UI to the platform's native player view — Android
      * PlayerView (with its play/pause + scrubber + time labels that auto-hide
@@ -318,21 +305,6 @@ fun MomentInlineVideoTile(
     // it above the thumbnail ourselves (#959). Cleared on every isPlaying flip
     // so a retry starts from a clean state.
     var playbackError by remember(payload.key, isPlaying) { mutableStateOf<String?>(null) }
-
-    // Auto-hide the centred pause affordance ~2.5 s into playback so it doesn't
-    // sit over the video the whole time — long-press still pauses (see the
-    // surface's pointerInput below). Re-shown briefly on each fresh play and on
-    // replay (replayToken in the key restarts the timer). Only consulted in
-    // ButtonOnly + showPauseAffordance mode (the reels detail screen); the feed
-    // never renders a pause button at all.
-    var controlsVisible by remember(payload.key, isPlaying) { mutableStateOf(true) }
-    LaunchedEffect(payload.key, isPlaying, replayToken) {
-        if (isPlaying) {
-            controlsVisible = true
-            delay(2500)
-            controlsVisible = false
-        }
-    }
 
     // UI-side intent log. Brackets the lifetime of a single tap/autoplay
     // session, so VideoIO surface logs that follow can be attributed to a
@@ -551,22 +523,6 @@ fun MomentInlineVideoTile(
                         text = watchAgainLabel,
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            } else if (showPauseAffordance && isButtonOnly && controlsVisible) {
-                // Centred pause affordance for the reels detail screen (the feed
-                // never sets [showPauseAffordance]). Auto-hides ~2.5 s into
-                // playback via [controlsVisible]; long-press on the surface
-                // still pauses after it's gone.
-                IconButton(
-                    onClick = onPlayTap,
-                    modifier = Modifier.align(Alignment.Center).size(56.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PauseCircle,
-                        contentDescription = stringResource(MR.string.moment_video_pause),
-                        modifier = Modifier.size(48.dp),
-                        tint = Color.White.copy(alpha = 0.85f),
                     )
                 }
             }

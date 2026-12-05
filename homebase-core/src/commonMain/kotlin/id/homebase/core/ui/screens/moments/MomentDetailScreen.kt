@@ -1703,12 +1703,7 @@ private fun MomentDetailContent(
                         ),
                 ) {
                     if (payload.isVideo()) {
-                        // Inline-playable video tile. ButtonOnly tapMode skips
-                        // the full-surface tap detector so the tap above opens
-                        // the panel; a centred play/pause affordance
-                        // ([showPauseAffordance]) keeps manual playback control
-                        // without a native-controls layer that would swallow
-                        // the panel tap. Autoplay + the mute button remain.
+                        // ButtonOnly leaves the tap to the panel above; a long press pauses.
                         MomentInlineVideoTile(
                             payload = payload,
                             fileId = moment.fileId,
@@ -1736,7 +1731,6 @@ private fun MomentDetailContent(
                             animatedVisibilityScope = animatedVisibilityScope,
                             modifier = Modifier.fillMaxSize(),
                             tapMode = MomentVideoTapMode.ButtonOnly,
-                            showPauseAffordance = true,
                             useNativeControls = false,
                             fitToContent = fitVideoToBand,
                         )
