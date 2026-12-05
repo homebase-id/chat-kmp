@@ -154,7 +154,6 @@ fun ViewOnceViewer(
     var imagePath by remember(data.messageId) { mutableStateOf<String?>(null) }
     var mediaShown by remember(data.messageId) { mutableStateOf(false) }
     var failed by remember(data.messageId) { mutableStateOf(false) }
-    // The player's own reason, such as a missing VLC; a failed download keeps the connection hint.
     var failedBecause by remember(data.messageId) { mutableStateOf<String?>(null) }
     var videoReady by remember(data.messageId) { mutableStateOf(false) }
     var attempt by remember(data.messageId) { mutableIntStateOf(0) }
