@@ -14,6 +14,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -115,6 +117,23 @@ class VideoViewerTest {
         assertEquals(-100, clearOfBars(height = 400, topBar = 100, bottomBar = 300, transport = 100))
     }
 
+    @Test
+    fun photosTitleADayOverItsTimeAndOthersKeepTheirRecencyLine() = runDesktopComposeUiTest(390, 844) {
+        val now = kotlin.time.Clock.System.now()
+        var titledByDay by mutableStateOf(true)
+        var name by mutableStateOf("")
+        setContent { HomebaseTheme(darkTheme = false) { id.homebase.chat.widget.ViewerTitle(name, now, "Original", titledByDay) } }
+        onNodeWithText("Today").assertExists()
+        onNodeWithText("Original", substring = true).assertExists()
+        titledByDay = false
+        waitForIdle()
+        onAllNodesWithText("Today").assertCountEquals(0)
+        onNodeWithText("Just now").assertExists()
+        name = "Samwise Gamgee"
+        waitForIdle()
+        onNodeWithText("Samwise Gamgee").assertExists()
+    }
+
     private enum class Size(val width: Int, val height: Int) { Phone(390, 844), Wide(1280, 800) }
 
     private class Shot(
@@ -170,7 +189,7 @@ class VideoViewerTest {
                             failed = shot.error,
                             onShare = {},
                             onForward = {},
-                            topBar = { FullScreenVideoTopBar(data.title, data.userDate, {}, {}, false, null, {}, emptyList(), it) },
+                            topBar = { FullScreenVideoTopBar(data.title, data.userDate, false, {}, {}, false, null, {}, emptyList(), it) },
                             video = { modifier ->
                                 Box(modifier, contentAlignment = Alignment.Center) {
                                     if (shot.error) {

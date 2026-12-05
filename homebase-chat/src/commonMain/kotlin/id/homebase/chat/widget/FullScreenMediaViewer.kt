@@ -69,7 +69,9 @@ import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.KeyHeader
@@ -87,6 +89,8 @@ import id.homebase.core.media.MediaRailItem
 import id.homebase.core.media.MediaUnavailablePlaceholder
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
+import id.homebase.core.util.formatMomentDate
+import id.homebase.core.util.formatTime
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.isCopyChord
 import id.homebase.core.settings.label
@@ -107,6 +111,7 @@ import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 import id.homebase.chat.services.collectContext
 import id.homebase.core.image.mediaSharedKey
+import kotlin.time.Instant
 
 /**
  * Black and no system bars while the chrome is hidden, the theme surface and bars otherwise (see [HideSystemBars]).
@@ -167,6 +172,8 @@ fun FullScreenMediaViewer(
     mediaModifier: Modifier = Modifier,
     // Hidden while a host's open or close flight runs, so they come in once the photo has landed.
     barsHeld: Boolean = false,
+    // Titled with the photo's day and time rather than a name (Photos).
+    titledByDay: Boolean = false,
     // The tiles it opens from are cropped (chat's): the photo's own shape flies, so they uncrop into it.
     uncropsTile: Boolean = false,
 ) {
@@ -314,21 +321,7 @@ fun FullScreenMediaViewer(
             if (barsHeld) return@AnimatedVisibility
             TopAppBar(
                 modifier = Modifier.align(Alignment.TopCenter),
-                title = {
-                    Column {
-                        val qualityLabel = currentPayload?.badgedQuality()?.let { stringResource(it.label) }
-                        val timestamp = formatTimestamp(data.userDate)
-                        val shownDate = if (qualityLabel != null) "$timestamp · $qualityLabel" else timestamp
-                        // Without a name the date is the title, or the bar sits lopsided.
-                        if (data.title.isNotBlank()) {
-                            Text(text = data.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(text = shownDate, style = MaterialTheme.typography.labelMedium)
-                        } else {
-                            Text(text = shownDate, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                },
+                title = { ViewerTitle(data.title, data.userDate, currentPayload?.badgedQuality()?.let { stringResource(it.label) }, titledByDay) },
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
                         Icon(
@@ -510,3 +503,37 @@ fun FullScreenMediaViewer(
         }
     }
 }
+
+// A photo app's title is its day over its time; a sender's, their name over when they sent it.
+@Composable
+internal fun ViewerTitle(name: String, at: Instant?, detail: String? = null, titledByDay: Boolean = false) {
+    Column {
+        when {
+            titledByDay && at != null -> {
+                OneLine(formatMomentDate(at), MaterialTheme.typography.titleMedium, FontWeight.SemiBold)
+                DateLine(formatTime(at), detail)
+            }
+            name.isNotBlank() -> {
+                OneLine(name, MaterialTheme.typography.titleMedium, FontWeight.SemiBold)
+                if (at != null || detail != null) DateLine(at?.let { formatTimestamp(it) }, detail)
+            }
+            // Without a name the date is the title, or the bar sits lopsided.
+            else -> DateLine(at?.let { formatTimestamp(it) }, detail, MaterialTheme.typography.titleMedium, FontWeight.SemiBold)
+        }
+    }
+}
+
+// The date gives way before the quality does.
+@Composable
+private fun DateLine(date: String?, detail: String?, style: TextStyle = MaterialTheme.typography.labelMedium, weight: FontWeight? = null) {
+    Row {
+        if (date != null) {
+            Text(date, Modifier.weight(1f, fill = false), style = style, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (detail != null) Text(if (date != null) " · $detail" else detail, style = style, fontWeight = weight, maxLines = 1)
+    }
+}
+
+@Composable
+private fun OneLine(text: String, style: TextStyle, weight: FontWeight? = null) =
+    Text(text, style = style, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)

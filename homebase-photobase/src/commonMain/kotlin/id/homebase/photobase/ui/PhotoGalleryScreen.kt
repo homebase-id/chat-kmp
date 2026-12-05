@@ -650,6 +650,7 @@ internal fun GalleryViewer(
                         motionReplay = if (settled) motionReplay else 0,
                         onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
                         barsHeld = flying,
+                        titledByDay = true,
                     )
                     // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
                     // The open video caches itself as it plays; preloading it too would download it twice.
@@ -668,6 +669,7 @@ internal fun GalleryViewer(
                                 menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay = null),
                                 showUIState = chrome,
                                 poster = { VideoStillImage(item) },
+                                titledByDay = true,
                             )
                         } else {
                             VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })

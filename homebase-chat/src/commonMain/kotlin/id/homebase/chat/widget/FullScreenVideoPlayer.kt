@@ -67,7 +67,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
@@ -90,7 +89,6 @@ import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.media.subsample.fullScreenImageSharedBounds
-import id.homebase.core.util.formatTimestamp
 import id.homebase.resources.MR
 import id.homebase.resources.cd_pause_video
 import id.homebase.resources.cd_toggle_video_controls
@@ -135,6 +133,8 @@ fun FullScreenVideoPlayer(
     showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(true) },
     // Over a remote video until its first frame or its failure.
     poster: @Composable () -> Unit = { VideoStillOf(data) },
+    // Titled with the video's day and time rather than a name (Photos).
+    titledByDay: Boolean = false,
 ) {
     var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
@@ -163,6 +163,7 @@ fun FullScreenVideoPlayer(
             FullScreenVideoTopBar(
                 title = data.title,
                 userDate = data.userDate,
+                titledByDay = titledByDay,
                 onDismiss = onDismiss,
                 onSave = onSave.takeIf { !isLocalPlayback },
                 isDownloading = isDownloading,
@@ -537,6 +538,7 @@ private fun PosterTrimmedClip(
 internal fun FullScreenVideoTopBar(
     title: String,
     userDate: Instant?,
+    titledByDay: Boolean,
     onDismiss: () -> Unit,
     onSave: (() -> Unit)?,
     isDownloading: Boolean,
@@ -548,18 +550,7 @@ internal fun FullScreenVideoTopBar(
     var showMenu by remember { mutableStateOf(false) }
     TopAppBar(
         modifier = modifier,
-        title = {
-            val date = userDate?.let { formatTimestamp(it) }
-            Column {
-                when {
-                    title.isNotBlank() -> {
-                        Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        if (date != null) Text(text = date, style = MaterialTheme.typography.labelMedium)
-                    }
-                    date != null -> Text(text = date, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        },
+        title = { ViewerTitle(title, userDate, titledByDay = titledByDay) },
         navigationIcon = {
             IconButton(onClick = onDismiss) {
                 Icon(

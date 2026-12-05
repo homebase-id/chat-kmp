@@ -496,7 +496,8 @@ class PhotoGalleryViewModelTest {
         assertEquals(photo.fileId, viewer.messageId)
         assertEquals(photo.fileId, viewer.fileId)
         assertEquals(photo.payload.key, viewer.selectedPayloadKey)
-        assertEquals("IMG.jpg", viewer.title, "the name comes from the payload's descriptor")
+        assertEquals("", viewer.title, "a photo is titled by its day and time, not its file name")
+        assertEquals(photo.capturedAtMs, viewer.userDate.toEpochMilliseconds())
 
         viewModel.onAction(PhotoGalleryUiAction.CloseViewer)
         assertNull(viewModel.uiState.value.openedFileId)
