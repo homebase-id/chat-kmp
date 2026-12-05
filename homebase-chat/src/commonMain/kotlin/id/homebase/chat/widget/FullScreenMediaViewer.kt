@@ -115,6 +115,12 @@ import id.homebase.core.image.mediaSharedKey
 internal fun viewerBackdrop(showUI: Boolean, barsMayHide: Boolean = true, systemBars: SystemBarsRegistry = SystemBars): Color {
     ViewerPresence.Hold()
     HideSystemBars(hidden = !showUI && barsMayHide, registry = systemBars)
+    return viewerBackdropColor(showUI)
+}
+
+/** The viewer's backdrop alone, for what stands in its place. */
+@Composable
+fun viewerBackdropColor(showUI: Boolean): Color {
     // Immersive media sits on black in light and dark alike, like Google Photos and iOS Photos.
     val target = if (showUI) MaterialTheme.colorScheme.surface else Color.Black
     return animateColorAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "viewerBackdrop").value
@@ -158,7 +164,7 @@ fun FullScreenMediaViewer(
     onZoomedChanged: ((Boolean) -> Unit)? = null,
     // On the media alone, under the bars.
     mediaModifier: Modifier = Modifier,
-    // While a host flies the whole viewer open or shut, the bars would fly with it: they wait for it to land.
+    // Hidden while a host's open or close flight runs, so they come in once the photo has landed.
     barsHeld: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
