@@ -129,6 +129,8 @@ fun FullScreenVideoPlayer(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // A host drawing in the player's place while it flies reads it, to match the backdrop.
     showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(true) },
+    // Over a remote video until its first frame or its failure: otherwise only a spinner shows while it downloads.
+    poster: @Composable () -> Unit = {},
 ) {
     var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
@@ -137,6 +139,7 @@ fun FullScreenVideoPlayer(
     val framesMoving = playback.isPlaying && !playback.isBuffering && (isLocalPlayback || downloadProgress >= 1f)
     var interactions by remember(data) { mutableIntStateOf(0) }
     key(data) { AutoHideChrome(style, framesMoving, showUI, interactions) { showUI = false } }
+    var posterDone by remember(data) { mutableStateOf(isLocalPlayback) }
 
     VideoViewerLayout(
         caption = data.caption,
@@ -163,16 +166,20 @@ fun FullScreenVideoPlayer(
             )
         },
         video = { videoModifier ->
-            VideoContent(
-                data = data,
-                playback = playback.takeIf { style != null },
-                onDownloadProgress = { downloadProgress = it },
-                modifier = videoModifier.fullScreenImageSharedBounds(
-                    mediaSharedKey(data.fileId, data.payloadKey),
-                    sharedTransitionScope,
-                    animatedVisibilityScope,
-                ),
-            )
+            Box(videoModifier) {
+                VideoContent(
+                    data = data,
+                    playback = playback.takeIf { style != null },
+                    onDownloadProgress = { downloadProgress = it },
+                    onPlayerDone = { posterDone = true },
+                    modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
+                        mediaSharedKey(data.fileId, data.payloadKey),
+                        sharedTransitionScope,
+                        animatedVisibilityScope,
+                    ),
+                )
+                if (!posterDone) poster()
+            }
         },
     )
 }
@@ -345,6 +352,7 @@ private fun VideoContent(
     data: FullScreenOverlay.VideoPlayerData,
     playback: VideoPlayback?,
     onDownloadProgress: (Float) -> Unit,
+    onPlayerDone: () -> Unit,
     modifier: Modifier,
 ) {
     val localStore = koinInject<LocalAttachmentContextStore>()
@@ -355,7 +363,7 @@ private fun VideoContent(
     when {
         localPath == null -> VideoPlayerSurface(
             data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
-            onError = { onDownloadProgress(1f) },
+            onError = { onDownloadProgress(1f); onPlayerDone() }, onFirstFrame = onPlayerDone,
         )
         trimmed && playback != null -> TrimmedClip(
             filePath = localPath,
