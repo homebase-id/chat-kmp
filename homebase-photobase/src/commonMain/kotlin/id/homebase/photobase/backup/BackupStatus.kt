@@ -146,6 +146,8 @@ data class DeviceState(
     val freeStorageBytes: Long? = null,
     /** iOS `serious` or worse, Android `SEVERE` or worse: the OS is already throttling. */
     val isOverheated: Boolean = false,
+    /** iOS `fair` or worse, Android `LIGHT` or worse: warm, not yet throttled. */
+    val isWarm: Boolean = false,
 )
 
 /**

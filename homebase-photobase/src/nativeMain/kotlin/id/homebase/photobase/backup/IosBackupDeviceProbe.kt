@@ -40,6 +40,7 @@ class IosBackupDeviceProbe : BackupDeviceProbe {
             device.batteryMonitoringEnabled = true
             device.batteryState to device.batteryLevel
         }
+        val thermal = NSProcessInfo.processInfo.thermalState.value
         return DeviceState(
             hasNetwork = hasNetwork,
             isUnmetered = isUnmetered,
@@ -48,7 +49,8 @@ class IosBackupDeviceProbe : BackupDeviceProbe {
             isBatteryLow = level in 0f..LOW_BATTERY,
             isLowPowerMode = NSProcessInfo.processInfo.isLowPowerModeEnabled(),
             freeStorageBytes = freeStorageBytes(),
-            isOverheated = NSProcessInfo.processInfo.thermalState.value >= NSProcessInfoThermalState.NSProcessInfoThermalStateSerious.value,
+            isOverheated = thermal >= NSProcessInfoThermalState.NSProcessInfoThermalStateSerious.value,
+            isWarm = thermal >= NSProcessInfoThermalState.NSProcessInfoThermalStateFair.value,
         )
     }
 

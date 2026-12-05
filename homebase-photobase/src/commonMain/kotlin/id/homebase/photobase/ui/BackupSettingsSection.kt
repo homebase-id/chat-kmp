@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.DeviceThermostat
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
@@ -44,6 +45,8 @@ import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.photobase_backup_charging_only
+import id.homebase.resources.photobase_backup_keep_cool
+import id.homebase.resources.photobase_backup_keep_cool_desc
 import id.homebase.resources.photobase_backup_quality_confirm_body
 import id.homebase.resources.photobase_quality_confirm_start
 import id.homebase.resources.photobase_quality_confirm_title
@@ -151,6 +154,13 @@ fun BackupSettingsSection(
             title = stringResource(MR.string.photobase_backup_charging_only),
             containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.chargingOnly) { onAction(BackupSettingsUiAction.SetChargingOnly(it)) },
+        )
+        SettingsRow(
+            icon = Icons.Outlined.DeviceThermostat,
+            title = stringResource(MR.string.photobase_backup_keep_cool),
+            supportingText = stringResource(MR.string.photobase_backup_keep_cool_desc),
+            containerColor = rowColor,
+            action = SettingsRowAction.Toggle(settings.keepPhoneCool) { onAction(BackupSettingsUiAction.SetKeepPhoneCool(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.NewReleases,

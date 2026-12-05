@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -80,6 +81,9 @@ class PhotoBackupRun(
 ) {
     private val mutex = Mutex()
     private val videoPrepare = Mutex()
+    private val pace = MutableStateFlow(BackupPace.Full)
+    private val hashSlots = PacedSlots(pace) { it.hash }
+    private val prepareSlots = PacedSlots(pace) { it.prepare }
 
     private val _status = MutableStateFlow(BackupStatus())
     val status: StateFlow<BackupStatus> = _status.asStateFlow()
@@ -303,7 +307,7 @@ class PhotoBackupRun(
     }
 
     /**
-     * The network settings, free space and heat hold for the whole run, not just its start. Turning backup off, losing
+     * The network settings, free space and heat hold for the whole run, not just its start, and set its [pace]. Turning backup off, losing
      * Wi-Fi under Wi-Fi only, running low on space or getting too hot pauses it. Losing what videos need starts it over, which
      * leaves videos out and carries on with photos. A send already under way isn't recalled.
      */
@@ -339,6 +343,7 @@ class PhotoBackupRun(
             delay(NETWORK_RECHECK)
             val current = settings()
             val state = probe.state()
+            setPace(backupPace(current, state))
             if (!current.enabled) return BackupPauseReason.BackupOff
             val reason = backupPauseReason(current, state, interactive = true)
             if (reason in PAUSES_MID_RUN) return reason
@@ -354,6 +359,7 @@ class PhotoBackupRun(
         val signedIn = async { timed(BackupStage.Login) { auth.awaitSignedIn() } }
         val current = settings()
         val deviceState = probe.state()
+        setPace(backupPace(current, deviceState))
         val localPause = when {
             !current.enabled -> BackupPauseReason.BackupOff
             probe.libraryAccess() == LibraryAccess.None -> BackupPauseReason.NoLibraryAccess
@@ -479,7 +485,7 @@ class PhotoBackupRun(
                 toPrepare.close()
             }
         }
-        repeat(PREPARE_PARALLELISM) {
+        repeat(BackupPace.Full.prepare) {
             // On the worker, not withContext around the hand-off: that would throw away a result if cancelled on the way out.
             launch(BackgroundVideoWork) {
                 for ((row, uniqueId) in toPrepare) {
@@ -487,7 +493,7 @@ class PhotoBackupRun(
                         toPrepare.cancel()
                         return@launch
                     }
-                    prepare(row, uniqueId)
+                    prepareSlots.run { prepare(row, uniqueId) }
                 }
             }
         }
@@ -499,9 +505,9 @@ class PhotoBackupRun(
         var waitForExportRoom = true
         coroutineScope {
             val slots = Channel<DeviceBackupAsset>()
-            repeat(HASH_PARALLELISM) {
+            repeat(BackupPace.Full.hash) {
                 launch {
-                    for (row in slots) hash(row)
+                    for (row in slots) hashSlots.run { hash(row) }
                 }
             }
             while (!request.budget.isExpired) {
@@ -707,6 +713,10 @@ class PhotoBackupRun(
         } ?: false
     }
 
+    private fun setPace(next: BackupPace) {
+        if (pace.getAndUpdate { next } != next) Logger.i(tag = TAG) { "pace hash=${next.hash} prepare=${next.prepare}" }
+    }
+
     private suspend fun awaitActivity(): Boolean = withTimeoutOrNull(NO_PROGRESS_LIMIT) {
         combine(results.progress, results.unsettled, ledger.changes) { _, _, _ -> Unit }.drop(1).first()
         true
@@ -715,9 +725,7 @@ class PhotoBackupRun(
     companion object {
         private const val TAG = "PhotoBackupRun"
         private const val DELETED_FOR_GOOD = "deleted for good from the bin"
-        private const val HASH_PARALLELISM = 3
         private const val HASH_BATCH = 16
-        private const val PREPARE_PARALLELISM = 2
         private val DRIVE_CHECK_LIMIT = 15.seconds
         private const val MAX_UNFINISHED_PREPARES = 2
         private const val MAX_FAILURES_SHOWN = 20
