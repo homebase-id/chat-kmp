@@ -80,7 +80,7 @@ class VideoViewerTest {
             override fun seekTo(positionMs: Long) { seeks += positionMs }
         })
         playback.publish(5_000, 30_000, isPlaying = true, isBuffering = false)
-        setContent { HomebaseTheme(darkTheme = false) { VideoCenterTransport(playback, VideoControlsStyle.Android, downloadProgress = null, waiting = false) } }
+        setContent { HomebaseTheme(darkTheme = false) { VideoCenterTransport(playback, VideoControlsStyle.Android, downloadProgress = null, buffering = false) } }
         onAllNodesWithTag("videoSkipForward").assertCountEquals(0)
 
         playback.publish(5_000, 120_000, isPlaying = true, isBuffering = false)

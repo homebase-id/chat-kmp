@@ -75,9 +75,9 @@ import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.widget.video.LocalVideoPlayerSurface
 import id.homebase.chat.widget.video.TrimmableVideoPlayerSurface
+import id.homebase.chat.widget.video.VideoCenterTransport
 import id.homebase.chat.widget.video.VideoControlsStyle
 import id.homebase.chat.widget.video.VideoPlayback
-import id.homebase.chat.widget.video.VideoCenterTransport
 import id.homebase.chat.widget.video.VideoPlaybackControls
 import id.homebase.chat.widget.video.VideoPlaybackDriver
 import id.homebase.chat.widget.video.VideoPlayerSurface
@@ -220,6 +220,11 @@ internal fun VideoViewerLayout(
                     video(Modifier.weight(1f).fillMaxWidth())
                     BottomBar(caption, onShare, onForward, controls = null)
                 }
+                if (downloadProgress != null) {
+                    DownloadProgress(downloadProgress, Modifier.align(Alignment.Center))
+                } else if (playback.isBuffering) {
+                    LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
+                }
             } else {
                 val toggleLabel = stringResource(MR.string.cd_toggle_video_controls)
                 video(
@@ -243,21 +248,12 @@ internal fun VideoViewerLayout(
                         VideoPlaybackControls(playback, style, leading = leading, trailing = trailing)
                     }
                 }
-                // Over the middle, where it stays put whatever the chrome does, and shown while the video loads.
-                val waiting = downloadProgress != null || playback.isBuffering
                 AnimatedVisibility(
-                    visible = showUI || waiting,
+                    visible = showUI || downloadProgress != null || playback.isBuffering,
                     modifier = Modifier.align(Alignment.Center),
                     enter = fadeIn(),
                     exit = fadeOut(),
-                ) { VideoCenterTransport(playback, style, downloadProgress, waiting = playback.isBuffering) }
-            }
-            if (style == null) {
-                if (downloadProgress != null) {
-                    DownloadProgress(downloadProgress, Modifier.align(Alignment.Center))
-                } else if (playback.isBuffering) {
-                    LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
-                }
+                ) { VideoCenterTransport(playback, style, downloadProgress, buffering = playback.isBuffering) }
             }
         }
     }

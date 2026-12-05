@@ -127,6 +127,7 @@ import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.widget.FullScreenMediaViewer
 import id.homebase.chat.widget.FullScreenVideoPlayer
 import id.homebase.chat.widget.ViewerMenuItem
+import id.homebase.chat.widget.video.VideoPlayDisc
 import id.homebase.chat.widget.video.VideoPreloadEffect
 import id.homebase.chat.widget.video.playsMotionClips
 import id.homebase.chat.widget.video.toVideoData
@@ -760,12 +761,7 @@ private fun photoMenu(
 private fun VideoStill(item: PhotoGalleryItem) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
         VideoStillImage(item)
-        Icon(
-            imageVector = Icons.Filled.PlayCircle,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.inverseOnSurface,
-            modifier = Modifier.size(64.dp),
-        )
+        VideoPlayDisc()
     }
 }
 

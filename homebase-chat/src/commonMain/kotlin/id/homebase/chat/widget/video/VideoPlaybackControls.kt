@@ -5,10 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -21,18 +17,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -54,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -87,7 +84,6 @@ import org.jetbrains.compose.resources.stringResource
 
 private val SignalAndroidEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 
-/** Under a video: elapsed and remaining time around the scrubber, then [leading] (Share) and [trailing] (Forward). */
 @Composable
 fun VideoPlaybackControls(
     playback: VideoPlayback,
@@ -107,27 +103,22 @@ fun VideoPlaybackControls(
     }
 }
 
-/**
- * Over the middle of a video: play/pause between the ±15 s buttons. While the video downloads ([downloadProgress])
- * or buffers ([waiting]) a ring around play/pause shows it.
- */
+/** Over the middle of a video: play/pause between the ±15 s buttons, ringed while the video downloads or buffers. */
 @Composable
 fun VideoCenterTransport(
     playback: VideoPlayback,
     style: VideoControlsStyle,
     downloadProgress: Float?,
-    waiting: Boolean,
+    buffering: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    // White on a dimmed disc, as over any photo or video, whatever the theme.
-    val disc = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Ltr {
             val skips = showsSkipButtons(playback.durationMs)
             Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CENTER_SPACING)) {
-                if (skips) SkipButton(playback, style, forward = false, modifier = disc)
+                if (skips) SkipButton(playback, style, forward = false)
                 Box(Modifier.size(CENTER_RING), contentAlignment = Alignment.Center) {
-                    PlayPauseButton(playback, style, modifier = disc.size(CENTER_BUTTON), iconSize = CENTER_ICON)
+                    PlayPauseButton(playback, style)
                     when {
                         downloadProgress != null -> CircularProgressIndicator(
                             progress = { downloadProgress },
@@ -135,14 +126,26 @@ fun VideoCenterTransport(
                             color = Color.White,
                             trackColor = Color.White.copy(alpha = 0.3f),
                         )
-                        waiting -> CircularProgressIndicator(Modifier.fillMaxSize().testTag("videoBuffering"), color = Color.White)
+                        buffering -> CircularProgressIndicator(Modifier.fillMaxSize().testTag("videoBuffering"), color = Color.White)
                     }
                 }
-                if (skips) SkipButton(playback, style, forward = true, modifier = disc)
+                if (skips) SkipButton(playback, style, forward = true)
             }
         }
     }
 }
+
+/** The play glyph [VideoCenterTransport] draws, for a video that isn't playing here yet. */
+@Composable
+fun VideoPlayDisc(modifier: Modifier = Modifier) {
+    Box(modifier.size(CENTER_BUTTON).overVideo(), contentAlignment = Alignment.Center) {
+        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(CENTER_ICON))
+    }
+}
+
+// White on a dimmed disc whatever the theme: it sits over a photo or video.
+@Composable
+private fun Modifier.overVideo(): Modifier = clip(CircleShape).background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
 
 private val CENTER_BUTTON = 64.dp
 private val CENTER_ICON = 36.dp
@@ -234,16 +237,16 @@ private fun Scrubber(playback: VideoPlayback, style: VideoControlsStyle, modifie
 }
 
 @Composable
-private fun PlayPauseButton(playback: VideoPlayback, style: VideoControlsStyle, modifier: Modifier, iconSize: Dp) {
+private fun PlayPauseButton(playback: VideoPlayback, style: VideoControlsStyle) {
     val playing = playback.isPlaying
     val description = stringResource(if (playing) MR.string.cd_pause_video else MR.string.cd_play_video)
     IconButton(
         onClick = { if (playing) playback.pause() else playback.play() },
-        modifier = modifier.testTag("videoPlayPause").semantics { contentDescription = description },
+        modifier = Modifier.size(CENTER_BUTTON).overVideo().testTag("videoPlayPause").semantics { contentDescription = description },
     ) {
         Box(contentAlignment = Alignment.Center) {
-            SwappingIcon(shown = !playing, hiddenRotation = 90f, style = style) { Icon(Icons.Default.PlayArrow, null, Modifier.size(iconSize)) }
-            SwappingIcon(shown = playing, hiddenRotation = -90f, style = style) { Icon(Icons.Default.Pause, null, Modifier.size(iconSize)) }
+            SwappingIcon(shown = !playing, hiddenRotation = 90f, style = style) { Icon(Icons.Default.PlayArrow, null, Modifier.size(CENTER_ICON)) }
+            SwappingIcon(shown = playing, hiddenRotation = -90f, style = style) { Icon(Icons.Default.Pause, null, Modifier.size(CENTER_ICON)) }
         }
     }
 }
@@ -273,7 +276,7 @@ private const val HOLD_TO_SCAN_MS = 150L
 private const val SCAN_RATE = 2f
 
 @Composable
-private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forward: Boolean, modifier: Modifier) {
+private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forward: Boolean) {
     val seconds = (SKIP_INTERVAL_MS / 1000).toInt()
     val description = stringResource(if (forward) MR.string.cd_video_skip_forward else MR.string.cd_video_skip_back, seconds)
     val delta = if (forward) SKIP_INTERVAL_MS else -SKIP_INTERVAL_MS
@@ -286,9 +289,9 @@ private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forwa
         label = "scanTurn",
     )
     Box(
-        modifier
+        Modifier
             .size(CENTER_SKIP)
-            .clip(CircleShape)
+            .overVideo()
             .indication(interaction, ripple())
             .testTag(if (forward) "videoSkipForward" else "videoSkipBack")
             .semantics {
@@ -343,7 +346,6 @@ private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forwa
         Text(
             seconds.toString(),
             style = MaterialTheme.typography.labelSmall,
-            color = LocalContentColor.current,
             modifier = Modifier.padding(top = 2.dp),
         )
     }
