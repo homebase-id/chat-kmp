@@ -33,7 +33,6 @@ sealed interface BackupSettingsUiAction {
     data class SetWifiOnly(val wifiOnly: Boolean) : BackupSettingsUiAction
     data class SetVideosOnCellular(val allowed: Boolean) : BackupSettingsUiAction
     data class SetChargingOnly(val chargingOnly: Boolean) : BackupSettingsUiAction
-
     data class SetKeepPhoneCool(val keepPhoneCool: Boolean) : BackupSettingsUiAction
     data class SetNewestFirst(val newestFirst: Boolean) : BackupSettingsUiAction
     data class SetOnlyNewFromNow(val onlyNew: Boolean) : BackupSettingsUiAction

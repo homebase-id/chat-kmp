@@ -1,5 +1,8 @@
 package id.homebase.photobase.backup
 
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+
 enum class BackupPauseReason {
     BackupOff,
     NoLibraryAccess,
@@ -189,6 +192,27 @@ fun backupPauseReason(settings: BackupSettings, state: DeviceState, interactive:
     state.isLowPowerMode && !state.isCharging -> BackupPauseReason.LowPowerMode
     state.isBatteryLow && !state.isCharging -> BackupPauseReason.LowBattery
     else -> null
+}
+
+/** How many photos are hashed and prepared at once; [Full] is the most. It only slows backup: [backupPauseReason] still pauses it. */
+data class BackupPace(val hash: Int, val prepare: Int) {
+    companion object {
+        val Full = BackupPace(hash = 3, prepare = 2)
+        val OnBattery = BackupPace(hash = 2, prepare = 1)
+        val Gentle = BackupPace(hash = 1, prepare = 1)
+    }
+}
+
+fun backupPace(settings: BackupSettings, state: DeviceState): BackupPace = when {
+    !settings.keepPhoneCool -> BackupPace.Full
+    state.isWarm || state.isLowPowerMode || state.isBatteryLow -> BackupPace.Gentle
+    !state.isCharging -> BackupPace.OnBattery
+    else -> BackupPace.Full
+}
+
+/** Worker [index] of a fixed set takes its next item only while the pace allows that many; work already started finishes. */
+internal suspend fun StateFlow<BackupPace>.awaitTurn(index: Int, allowed: (BackupPace) -> Int) {
+    first { index < allowed(it) }
 }
 
 // Room for one large export and its encrypted copy. A guess, until a real run on a full phone says otherwise.

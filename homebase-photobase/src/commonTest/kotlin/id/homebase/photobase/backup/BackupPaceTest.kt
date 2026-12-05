@@ -1,6 +1,5 @@
 package id.homebase.photobase.backup
 
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -30,25 +29,20 @@ class BackupPaceTest {
     }
 
     @Test
-    fun aLowerPaceHoldsNewWorkUntilRunningWorkEnds() = runTest {
-        val pace = MutableStateFlow(BackupPace.Full)
-        val slots = PacedSlots(pace) { it.prepare }
-        val release = List(3) { CompletableDeferred<Unit>() }
-        var running = 0
-        val jobs = release.map { gate -> launch { slots.run { running++; gate.await(); running-- } } }
+    fun aLowerPaceHoldsTheWorkersAboveItUntilItRisesAgain() = runTest {
+        val pace = MutableStateFlow(BackupPace.Gentle)
+        val turns = mutableListOf<Int>()
+        val workers = List(BackupPace.Full.prepare) { worker ->
+            launch {
+                pace.awaitTurn(worker) { it.prepare }
+                turns += worker
+            }
+        }
         runCurrent()
-        assertEquals(2, running)
+        assertEquals(listOf(0), turns)
 
-        pace.value = BackupPace.Gentle
-        release[0].complete(Unit)
-        runCurrent()
-        assertEquals(1, running)
-        release[1].complete(Unit)
-        runCurrent()
-        assertEquals(1, running)
-
-        release[2].complete(Unit)
-        jobs.forEach { it.join() }
-        assertEquals(0, running)
+        pace.value = BackupPace.Full
+        workers.forEach { it.join() }
+        assertEquals(listOf(0, 1), turns)
     }
 }
