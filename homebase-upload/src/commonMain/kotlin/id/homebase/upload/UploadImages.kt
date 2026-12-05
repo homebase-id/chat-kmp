@@ -1,6 +1,6 @@
 package id.homebase.upload
 
-import id.homebase.api.util.cpuDispatcher
+import id.homebase.api.coroutines.cpuDispatcher
 import id.homebase.api.image.withSourceMetadata
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.file.extensionForContentType

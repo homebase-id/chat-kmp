@@ -1,6 +1,6 @@
 package id.homebase.api.media
 
-import id.homebase.api.util.cpuDispatcher
+import id.homebase.api.coroutines.cpuDispatcher
 import co.touchlab.kermit.Logger
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.contentTypeFromBytes

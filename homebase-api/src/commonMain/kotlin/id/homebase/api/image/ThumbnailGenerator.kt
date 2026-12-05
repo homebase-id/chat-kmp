@@ -1,6 +1,6 @@
 package id.homebase.api.image
 
-import id.homebase.api.util.cpuDispatcher
+import id.homebase.api.coroutines.cpuDispatcher
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.api.client.drives.files.ThumbnailFile

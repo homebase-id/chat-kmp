@@ -1,6 +1,6 @@
 package id.homebase.api.image
 
-import id.homebase.api.util.cpuDispatcher
+import id.homebase.api.coroutines.cpuDispatcher
 import id.homebase.api.file.FileOperationsProvider
 import kotlinx.coroutines.CancellationException
 import co.touchlab.kermit.Logger

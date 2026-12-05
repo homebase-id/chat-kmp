@@ -1,6 +1,6 @@
 package id.homebase.api.file
 
-import id.homebase.api.util.cpuDispatcher
+import id.homebase.api.coroutines.cpuDispatcher
 import io.ktor.client.request.forms.InputProvider
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf

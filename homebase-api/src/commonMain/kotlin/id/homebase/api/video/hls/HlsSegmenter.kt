@@ -1,6 +1,6 @@
 package id.homebase.api.video.hls
 
-import id.homebase.api.util.cpuDispatcher
+import id.homebase.api.coroutines.cpuDispatcher
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadHashAlgorithm
 import id.homebase.api.crypto.AesCbc
