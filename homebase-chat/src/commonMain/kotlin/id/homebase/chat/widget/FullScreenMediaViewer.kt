@@ -178,6 +178,8 @@ fun FullScreenMediaViewer(
     titledByDay: Boolean = false,
     // The tiles it opens from are cropped (chat's): the photo's own shape flies, so they uncrop into it.
     uncropsTile: Boolean = false,
+    // Paged inside a host's own pager (Photos), whose flight would restart in a nested one.
+    insidePager: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -244,6 +246,7 @@ fun FullScreenMediaViewer(
             pageCount = data.payloads.size,
             modifier = Modifier.fillMaxSize().then(mediaModifier),
             state = pagerState,
+            nested = insidePager,
         ) { page ->
             val payload = data.payloads[page]
             val isSettled = page == pagerState.settledPage
