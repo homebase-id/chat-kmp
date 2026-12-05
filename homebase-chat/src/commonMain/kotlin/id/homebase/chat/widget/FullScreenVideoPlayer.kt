@@ -106,7 +106,6 @@ import id.homebase.resources.upload_preparing
 import id.homebase.resources.upload_sending
 import id.homebase.resources.upload_step_percent
 import id.homebase.resources.upload_uploading
-import kotlinx.coroutines.delay
 import id.homebase.resources.upload_percent
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -143,7 +142,16 @@ fun FullScreenVideoPlayer(
     val framesMoving = playback.isPlaying && !playback.isBuffering && (isLocalPlayback || downloadProgress >= 1f)
     var interactions by remember(data) { mutableIntStateOf(0) }
     // Web's <video> draws its own controls.
-    if (style != null) key(data) { AutoHideChrome(framesMoving, showUI, interactions) { showUI = false } }
+    if (style != null) {
+        key(data) {
+            AutoHideChrome(
+                framesMoving = framesMoving,
+                playing = playback.isPlaying,
+                touched = interactions > 0,
+                keep = isDownloading || (uploadStatus != null && uploadStatus !is UploadStatus.Completed),
+            ) { showUI = it }
+        }
+    }
     var posterDone by remember(data) { mutableStateOf(isLocalPlayback) }
     var failed by remember(data) { mutableStateOf(false) }
 
@@ -290,19 +298,22 @@ internal fun clearOfBars(height: Int, topBar: Int, bottomBar: Int, transport: In
     return centre - middle
 }
 
-private const val CHROME_REHIDE_MS = 3_000L
-
-/** Hides the chrome when playback first starts; after a tap, [CHROME_REHIDE_MS] after the last touch. */
+/**
+ * Hides the chrome once, when [framesMoving] first, unless the viewer was [touched] while it loaded or [keep] holds
+ * it (an upload or save in progress); a tap brings it back for good. Playback stopping on its own (the end, a call)
+ * brings it back too, so a still frame always has its controls.
+ */
 @Composable
-internal fun AutoHideChrome(isPlaying: Boolean, showUI: Boolean, interactions: Int, onHide: () -> Unit) {
-    val hide by rememberUpdatedState(onHide)
+internal fun AutoHideChrome(framesMoving: Boolean, playing: Boolean, touched: Boolean, keep: Boolean, onShow: (Boolean) -> Unit) {
+    val show by rememberUpdatedState(onShow)
+    val untouched by rememberUpdatedState(!touched && !keep)
     var started by remember { mutableStateOf(false) }
-    LaunchedEffect(isPlaying, showUI, interactions) {
-        if (!isPlaying || !showUI) return@LaunchedEffect
-        if (started) delay(CHROME_REHIDE_MS)
+    LaunchedEffect(framesMoving) {
+        if (!framesMoving || started) return@LaunchedEffect
         started = true
-        hide()
+        if (untouched) show(false)
     }
+    LaunchedEffect(playing) { if (!playing && started) show(true) }
 }
 
 @Composable

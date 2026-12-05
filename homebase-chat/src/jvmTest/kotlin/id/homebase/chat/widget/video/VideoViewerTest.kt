@@ -37,47 +37,59 @@ import kotlin.uuid.Uuid
 @OptIn(ExperimentalTestApi::class)
 class VideoViewerTest {
 
-    @Test
-    fun theChromeHidesTheMomentPlaybackFirstStarts() = runDesktopComposeUiTest(390, 844) {
+    private class Chrome {
         var showUI by mutableStateOf(true)
+        var framesMoving by mutableStateOf(false)
         var playing by mutableStateOf(false)
+        var touched by mutableStateOf(false)
+        var keep by mutableStateOf(false)
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.chrome(): Chrome = Chrome().also { c ->
         mainClock.autoAdvance = false
-        setContent { AutoHideChrome(isPlaying = playing, showUI = showUI, interactions = 0) { showUI = false } }
-        mainClock.advanceTimeBy(5_000)
-        assertEquals(true, showUI, "still loading: the chrome and its ring stay")
+        setContent { AutoHideChrome(c.framesMoving, c.playing, c.touched, c.keep) { c.showUI = it } }
+    }
+
+    private fun Chrome.start() {
         playing = true
-        mainClock.advanceTimeBy(32)
-        assertEquals(false, showUI)
+        framesMoving = true
     }
 
     @Test
-    fun aTapBringsTheChromeBackUntilThreeSecondsWithoutATouch() = runDesktopComposeUiTest(390, 844) {
-        var showUI by mutableStateOf(true)
-        var interactions by mutableStateOf(0)
-        mainClock.autoAdvance = false
-        setContent { AutoHideChrome(isPlaying = true, showUI = showUI, interactions = interactions) { showUI = false } }
+    fun theChromeHidesTheMomentPlaybackFirstStartsAndATapBringsItBackForGood() = runDesktopComposeUiTest(390, 844) {
+        val c = chrome()
+        mainClock.advanceTimeBy(5_000)
+        assertEquals(true, c.showUI, "still loading: the chrome and its ring stay")
+        c.start()
         mainClock.advanceTimeBy(32)
-        assertEquals(false, showUI)
-        showUI = true
-        mainClock.advanceTimeBy(2_000)
-        interactions++
-        mainClock.advanceTimeBy(2_900)
-        assertEquals(true, showUI, "a touch restarts the wait")
-        mainClock.advanceTimeBy(200)
-        assertEquals(false, showUI)
-    }
-
-    @Test
-    fun aPausedVideoKeepsItsChrome() = runDesktopComposeUiTest(390, 844) {
-        var showUI by mutableStateOf(true)
-        var playing by mutableStateOf(true)
-        mainClock.autoAdvance = false
-        setContent { AutoHideChrome(isPlaying = playing, showUI = showUI, interactions = 0) { showUI = false } }
+        assertEquals(false, c.showUI)
+        c.showUI = true
+        c.framesMoving = false
         mainClock.advanceTimeBy(32)
-        showUI = true
-        playing = false
+        c.framesMoving = true
         mainClock.advanceTimeBy(10_000)
-        assertEquals(true, showUI)
+        assertEquals(true, c.showUI, "a rebuffer doesn't hide it again")
+    }
+
+    @Test
+    fun aViewerTouchedWhileLoadingOrSavingKeepsItsChrome() = runDesktopComposeUiTest(390, 844) {
+        val touched = chrome().apply { touched = true }
+        mainClock.advanceTimeBy(32)
+        touched.start()
+        mainClock.advanceTimeBy(32)
+        assertEquals(true, touched.showUI)
+    }
+
+    @Test
+    fun playbackStoppingOnItsOwnBringsTheChromeBack() = runDesktopComposeUiTest(390, 844) {
+        val c = chrome()
+        c.start()
+        mainClock.advanceTimeBy(32)
+        assertEquals(false, c.showUI)
+        c.playing = false
+        c.framesMoving = false
+        mainClock.advanceTimeBy(32)
+        assertEquals(true, c.showUI)
     }
 
     @Test
