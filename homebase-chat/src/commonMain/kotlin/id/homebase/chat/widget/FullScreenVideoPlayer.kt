@@ -70,10 +70,12 @@ import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.api.image.toImageBitmap
+import id.homebase.api.video.isHlsVideo
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.UploadStatus
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
+import id.homebase.chat.services.collectContext
 import id.homebase.chat.widget.video.LocalVideoPlayerSurface
 import id.homebase.chat.widget.video.TrimmableVideoPlayerSurface
 import id.homebase.chat.widget.video.VideoCenterTransport
@@ -187,11 +189,14 @@ fun FullScreenVideoPlayer(
             // A native video view can't follow a flight, so the player mounts once the stand-in lands.
             val landed = animatedVisibilityScope?.transition?.landed ?: true
             val opening = animatedVisibilityScope?.transition?.targetState == EnterExitState.Visible
-            if (!landed && opening && !isLocalPlayback) VideoPreloadEffect(remember(data) { data.toVideoData() })
+            // HLS only: the player waits on the preloader's segments, but would stream a preloading MP4 a second time.
+            if (!landed && opening && !isLocalPlayback && data.payload.isHlsVideo) {
+                VideoPreloadEffect(remember(data) { data.toVideoData() }, onProgress = { downloadProgress = it })
+            }
             Box(videoModifier) {
                 if (sharedTransitionScope != null && animatedVisibilityScope != null) {
                     val aspect = remember(data) { data.payload.uprightAspect() }
-                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { poster() }
+                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { VideoFlightStill(data) }
                 }
                 if (landed) {
                     VideoContent(
@@ -403,6 +408,21 @@ private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
             // Under the download ring: a still that can't load leaves the backdrop, not a warning.
             error = {},
         )
+    }
+}
+
+/** Cropped like its tile, which the stand-in starts as; a just-sent video's own thumbnail, having no uploaded one yet. */
+@Composable
+private fun VideoFlightStill(data: FullScreenOverlay.VideoPlayerData) {
+    val localId = (data.uploadMessageId ?: data.messageId).takeIf { data.localFilePath != null }
+    val local = localId?.let { koinInject<LocalAttachmentContextStore>().collectContext(it, data.payloadKey).value as? LocalAttachmentContext.Video }
+    val bitmap = remember(local?.thumbnailBytes) { local?.thumbnailBytes?.toImageBitmap() }
+    if (bitmap != null) {
+        Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        return
+    }
+    remember(data) { data.stillImageData() }?.let {
+        HomebaseImage(imageData = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), error = {})
     }
 }
 
