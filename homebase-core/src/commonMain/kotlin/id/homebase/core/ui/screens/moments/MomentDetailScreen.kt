@@ -464,6 +464,7 @@ private fun MomentDetailLoadedPager(
             viewModel = pageVm,
             onNavigateBack = onNavigateBack,
             isActivePage = isActivePage,
+            isShownPage = isActivePage,
             // Only the deep-linked initial page opens straight into comments;
             // swiped-into neighbours start collapsed.
             openCommentsInitially = isInitialPage && openCommentsInitially,
@@ -510,6 +511,8 @@ fun MomentDetailPane(
      * [MomentsScreen]) behave the same as they did before.
      */
     isActivePage: Boolean = true,
+    /** False for a pager's neighbour page, which a swipe shows before it is the page: nothing starts there. */
+    isShownPage: Boolean = true,
     /**
      * When true the comments sheet is expanded on first composition — used by
      * the timeline card's comment button (which navigates here with
@@ -586,6 +589,7 @@ fun MomentDetailPane(
                     sharedTransitionScope = this@SharedTransitionLayout,
                     animatedVisibilityScope = this@AnimatedContent,
                     isActivePage = isActivePage,
+                    isShownPage = isShownPage,
                     openCommentsInitially = openCommentsInitially,
                     commentsDocked = commentsDocked,
                 )
@@ -669,6 +673,7 @@ internal fun DetailContent(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     isActivePage: Boolean,
+    isShownPage: Boolean = true,
     openCommentsInitially: Boolean = false,
     commentsDocked: Boolean = false,
 ) {
@@ -717,6 +722,7 @@ internal fun DetailContent(
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                     isActivePage = isActivePage,
+                    isShownPage = isShownPage,
                     // Docked: never shrink the media for comments — the rail beside
                     // it already bounds the width.
                     commentsOpen = false,
@@ -762,6 +768,7 @@ internal fun DetailContent(
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
             isActivePage = isActivePage,
+            isShownPage = isShownPage,
             commentsOpen = commentsShrinkActive,
             commentsDocked = false,
             onOpenComments = { showCommentsSheet = true },
@@ -1197,6 +1204,7 @@ private fun MomentMediaScaffold(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     isActivePage: Boolean,
+    isShownPage: Boolean,
     commentsOpen: Boolean,
     commentsDocked: Boolean,
     onOpenComments: () -> Unit,
@@ -1362,6 +1370,7 @@ private fun MomentMediaScaffold(
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                     isActivePage = isActivePage,
+                    isShownPage = isShownPage,
                     bottomContentInset = bottomInset,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -1463,6 +1472,7 @@ private fun MomentDetailContent(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     isActivePage: Boolean,
+    isShownPage: Boolean,
     // System nav-bar inset, applied to the bottom metadata text so it clears
     // the nav bar while the media + scrim still extend to the true bottom edge.
     bottomContentInset: Dp = 0.dp,
@@ -1722,9 +1732,11 @@ private fun MomentDetailContent(
                             isUploading = false,
                             isPlaying = playingPayloadKey == payload.key,
                             onPlayTap = {
-                                // Mid-swipe the next page's button shows: started there, its video would play off-screen.
-                                if (pagerState.currentPage == page) {
-                                    playingPayloadKey = if (playingPayloadKey == payload.key) null else payload.key
+                                playingPayloadKey = when {
+                                    playingPayloadKey == payload.key -> null
+                                    // A swipe shows other pages' buttons: a neighbour moment started there plays on off-screen.
+                                    isShownPage && pagerState.currentPage == page -> payload.key
+                                    else -> playingPayloadKey
                                 }
                             },
                             // Double-tap heart and triple-tap flame are owned by

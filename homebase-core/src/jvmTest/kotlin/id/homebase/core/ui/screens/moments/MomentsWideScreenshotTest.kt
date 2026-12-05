@@ -251,7 +251,7 @@ class MomentsWideScreenshotTest {
     }
 
     @Composable
-    private fun Detail(moment: MomentFeedItem, isActivePage: Boolean, commentsDocked: Boolean) {
+    private fun Detail(moment: MomentFeedItem, isActivePage: Boolean, commentsDocked: Boolean, isShownPage: Boolean = true) {
         SharedTransitionLayout {
             AnimatedContent(targetState = Unit) { _ ->
                 DetailContent(
@@ -262,6 +262,7 @@ class MomentsWideScreenshotTest {
                     sharedTransitionScope = this@SharedTransitionLayout,
                     animatedVisibilityScope = this@AnimatedContent,
                     isActivePage = isActivePage,
+                    isShownPage = isShownPage,
                     commentsDocked = commentsDocked,
                 )
             }
@@ -369,30 +370,45 @@ class MomentsWideScreenshotTest {
 
     private val playButton = hasContentDescription("Play video") and hasClickAction()
 
-    private fun ComposeUiTest.showReel(moment: MomentFeedItem) = setContent {
-        // Not the active page: nothing autoplays, as in the desktop pane.
-        HomebaseTheme(darkTheme = false, followsSystemTheme = false) { Detail(moment, isActivePage = false, commentsDocked = false) }
+    private fun ComposeUiTest.showReel(moment: MomentFeedItem, autoplays: Boolean, isShownPage: Boolean = true) = setContent {
+        HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+            Detail(moment, isActivePage = autoplays, commentsDocked = false, isShownPage = isShownPage)
+        }
+    }
+
+    // The player has no drive here: waiting for its message lets it finish its setup before the test disposes it.
+    private fun ComposeUiTest.awaitPlayerFailure() = waitUntil(timeoutMillis = 10_000) {
+        onAllNodes(hasText("Unable to play", substring = true) or hasText("VLC", substring = true)).fetchSemanticsNodes().isNotEmpty()
     }
 
     @Test
-    fun aCarouselPageThatIsNotTheCurrentOneIgnoresItsPlayButton() = runDesktopComposeUiTest(390, 844) {
-        showReel(video.copy(payloads = List(2) { payload(Fixture.Video, 20, it) }))
+    fun aNeighbourMomentIgnoresItsPlayButton() = runDesktopComposeUiTest(390, 844) {
+        showReel(video, autoplays = false, isShownPage = false)
+        onNode(playButton).performClick()
+        waitForIdle()
+        onAllNodes(playButton).assertCountEquals(1)
+    }
+
+    @Test
+    fun aCarouselPageNotYetCurrentIgnoresItsPlayButton() = runDesktopComposeUiTest(390, 844) {
+        showReel(video.copy(payloads = List(2) { payload(Fixture.Video, 20, it) }), autoplays = false)
         onRoot().performTouchInput {
             down(center)
             moveBy(Offset(-width * 0.3f, 0f))
         }
         waitForIdle()
-        onAllNodes(playButton).assertCountEquals(2)
-        onAllNodes(playButton)[1].performSemanticsAction(SemanticsActions.OnClick)
+        val nextPages = playButton and SemanticsMatcher("on the next page") { it.positionInRoot.x > 195f }
+        onNode(nextPages).performSemanticsAction(SemanticsActions.OnClick)
         waitForIdle()
-        onAllNodes(playButton).assertCountEquals(2)
+        onNode(nextPages).assertExists()
+        onRoot().performTouchInput { cancel() }
     }
 
     @Test
-    fun thePageShowingStartsOnItsPlayButtonWithAutoplayOff() = runDesktopComposeUiTest(390, 844) {
-        showReel(video)
+    fun theDesktopPanesPlayButtonStartsItsVideo() = runDesktopComposeUiTest(390, 844) {
+        showReel(video, autoplays = false)
         onNode(playButton).performClick()
-        waitForIdle()
+        awaitPlayerFailure()
         onAllNodes(playButton).assertCountEquals(0)
     }
 
