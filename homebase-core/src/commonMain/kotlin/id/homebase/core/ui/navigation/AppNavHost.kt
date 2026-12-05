@@ -242,6 +242,7 @@ import id.homebase.core.photobase.PhotobasePreferences
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.ui.PhotoLibraryScreen
 import id.homebase.photobase.ui.PhotoGalleryScreen
+import id.homebase.photobase.ui.PhotoGalleryViewModel
 import id.homebase.resources.photobase_label
 import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.ui.BackupIndicatorButton
@@ -2376,7 +2377,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            tab<Route.Photobase>(tabRoot) { entry ->
+                            tab<Route.Photobase>(tabRoot) {
                                 if (isAuthenticated) {
                                     PhotobaseSetupGate(onDismiss = { navController.popBackStack() }) {
                                         PhotoGalleryScreen(
@@ -2385,7 +2386,6 @@ fun AppNavHost(
                                             backupIndicator = { PhotobaseBackupIndicator { navController.navigate(Route.PhotoBackupStatus) } },
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
                                             drops = koinInject(),
-                                            onViewerChanged = { entry.savedStateHandle[OWNS_WINDOW_KEY] = it },
                                         )
                                     }
                                 }
@@ -2792,6 +2792,13 @@ private fun entryOwnsWindow(
         }
 
         destination.hasRoute(Route.Vault::class) -> isVaultOverlayOpen
+        // A phone's viewer takes the window, whose size the system bars don't change; a wide one keeps its rail.
+        destination.hasRoute(Route.Photobase::class) -> {
+            val photos: PhotoGalleryViewModel = koinViewModel(viewModelStoreOwner = entry)
+            val ui by photos.uiState.collectAsStateWithLifecycle()
+            val owns by remember(photos, isExpanded) { derivedStateOf { !isExpanded && ui.openedFileId != null } }
+            owns
+        }
         else -> entry.savedStateHandle.getStateFlow(OWNS_WINDOW_KEY, false)
             .collectAsStateWithLifecycle().value
     }

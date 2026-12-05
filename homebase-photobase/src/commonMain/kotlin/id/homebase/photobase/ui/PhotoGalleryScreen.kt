@@ -83,7 +83,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.SideEffect
@@ -226,16 +225,9 @@ fun PhotoGalleryScreen(
     onBack: (() -> Unit)? = null,
     haptics: Haptics = rememberHaptics(),
     drops: PhotoDrops? = null,
-    onViewerChanged: (Boolean) -> Unit = {},
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     val uiState by state
-    val viewerOpen = uiState.openedFileId != null
-    // Reset on leaving, or a screen reached with the viewer open would have no bar.
-    DisposableEffect(viewerOpen) {
-        onViewerChanged(viewerOpen)
-        onDispose { onViewerChanged(false) }
-    }
     val library by viewModel.library.collectAsStateWithLifecycle()
     val loaded = remember(state) { derivedStateOf { state.value.loaded } }
     val selected = remember(state) { derivedStateOf { state.value.selected } }
