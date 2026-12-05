@@ -97,6 +97,7 @@ internal fun DesktopVideoPlayer(
     replayToken: Int = 0,
     onBackendChosen: (DesktopVideoBackend) -> Unit = {},
     playback: VideoPlayback? = null,
+    onVlcMissing: (() -> Unit)? = null,
 ) {
     val nativeOk by produceState<Boolean?>(null) { value = withContext(Dispatchers.IO) { nativeBackendAvailable() } }
     var useVlc by remember(videoPath) { mutableStateOf(false) }
@@ -111,7 +112,7 @@ internal fun DesktopVideoPlayer(
         null -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         DesktopVideoBackend.VLC -> VlcjPlayer(
             videoPath, modifier, onFirstFrameRendered, showControls, clipStartMs, clipEndMs,
-            externalIsPlaying, seekRequestMs, onPositionMs, muted, onEnded, replayToken, playback,
+            externalIsPlaying, seekRequestMs, onPositionMs, muted, onEnded, replayToken, playback, onVlcMissing,
         )
         DesktopVideoBackend.NATIVE -> NativeAvPlayer(
             videoPath, aspectRatio, modifier, onFirstFrameRendered, showControls, clipStartMs, clipEndMs,
