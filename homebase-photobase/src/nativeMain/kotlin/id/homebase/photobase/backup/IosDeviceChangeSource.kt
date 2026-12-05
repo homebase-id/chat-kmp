@@ -1,5 +1,6 @@
 package id.homebase.photobase.backup
 
+import id.homebase.api.coroutines.cpuDispatcher
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.PhotoLibraryResources
 import kotlinx.cinterop.ObjCObjectVar
@@ -55,7 +56,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     override val cameraCoversAllAlbums: Boolean get() = true
 
     override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean): DeviceChanges =
-        withContext(Dispatchers.Default) {
+        withContext(cpuDispatcher()) {
             val newToken = encode(library.currentChangeToken)
             val delta = if (AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)) checkpoint[TOKEN_KEY]?.let(::decode)?.let(::deltaSince) else null
             if (delta != null) {
@@ -69,7 +70,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
             }
         }
 
-    override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset = withContext(Dispatchers.Default) {
+    override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset = withContext(cpuDispatcher()) {
         val asset = PHAsset.fetchAssetsWithLocalIdentifiers(listOf(assetId), null).firstObject as? PHAsset
             ?: throw AssetPermanentlyUnavailableException("asset gone")
         val resources = PHAssetResource.assetResourcesForAsset(asset).filterIsInstance<PHAssetResource>()
