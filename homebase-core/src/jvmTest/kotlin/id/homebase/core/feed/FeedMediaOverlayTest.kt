@@ -134,7 +134,7 @@ class FeedMediaOverlayTest {
         val item = post(listOf(video), isEncrypted = true)
 
         val overlay = assertIs<FullScreenOverlay.VideoPlayerData>(feedMediaOverlay(item, 0, "Frodo"))
-        assertContentEquals(payloadIv, overlay.keyHeader.iv, "the player decrypts the payload with this header as it is")
+        assertContentEquals(payloadIv, overlay.keyHeader.iv)
         assertEquals(item.keyHeader.aesKey, overlay.keyHeader.aesKey)
     }
 
