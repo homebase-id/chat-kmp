@@ -453,7 +453,8 @@ actual fun VideoPlayerSurface(
 
     Box(modifier) {
         when (val s = state) {
-            VpsState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            // A viewer with its own controls rings its play button instead.
+            VpsState.Loading -> if (playback == null) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             is VpsState.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
             VpsState.Active -> {
                 AndroidView(
@@ -534,7 +535,7 @@ actual fun VideoPlayerSurface(
                 // frame to the TextureView. Player.STATE_READY only means
                 // "enough buffered to start" — there is still a measurable gap
                 // before the first decoded pixel reaches the surface.
-                if (!firstFramePainted) {
+                if (!firstFramePainted && playback == null) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
             }

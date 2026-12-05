@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -61,21 +62,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.image.toImageBitmap
-import id.homebase.chat.calling.isCompactHeight
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.UploadStatus
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.widget.video.LocalVideoPlayerSurface
 import id.homebase.chat.widget.video.TrimmableVideoPlayerSurface
+import id.homebase.chat.widget.video.VideoCenterTransport
+import id.homebase.chat.widget.video.VideoBufferingRing
 import id.homebase.chat.widget.video.VideoControlsStyle
 import id.homebase.chat.widget.video.VideoPlayback
 import id.homebase.chat.widget.video.VideoPlaybackControls
@@ -140,6 +144,7 @@ fun FullScreenVideoPlayer(
     var interactions by remember(data) { mutableIntStateOf(0) }
     key(data) { AutoHideChrome(style, framesMoving, showUI, interactions) { showUI = false } }
     var posterDone by remember(data) { mutableStateOf(isLocalPlayback) }
+    var failed by remember(data) { mutableStateOf(false) }
 
     VideoViewerLayout(
         caption = data.caption,
@@ -149,6 +154,8 @@ fun FullScreenVideoPlayer(
         onToggleUI = { showUI = !showUI },
         onInteraction = { interactions++ },
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
+        failed = failed,
+        starting = !posterDone && !failed,
         onShare = onShare,
         onForward = onForward,
         modifier = modifier,
@@ -172,6 +179,10 @@ fun FullScreenVideoPlayer(
                     playback = playback.takeIf { style != null },
                     onDownloadProgress = { downloadProgress = it },
                     onPlayerDone = { posterDone = true },
+                    onFailed = {
+                        posterDone = true
+                        failed = true
+                    },
                     modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
                         mediaSharedKey(data.fileId, data.payloadKey),
                         sharedTransitionScope,
@@ -199,20 +210,25 @@ internal fun VideoViewerLayout(
     topBar: @Composable (Modifier) -> Unit,
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
+    failed: Boolean = false,
+    starting: Boolean = false,
     onInteraction: () -> Unit = {},
 ) {
     val backdrop = viewerBackdrop(showUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
     val interacted by rememberUpdatedState(onInteraction)
-    BoxWithConstraints(
-        modifier.fillMaxSize().background(backdrop).testTag("fullScreenVideo").pointerInput(Unit) {
+    var height by remember { mutableIntStateOf(0) }
+    var topBarHeight by remember { mutableIntStateOf(0) }
+    var bottomBarHeight by remember { mutableIntStateOf(0) }
+    var transportHeight by remember { mutableIntStateOf(0) }
+    Box(
+        modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo").pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 interacted()
             }
         },
     ) {
-        val compactHeight = isCompactHeight(maxWidth, maxHeight)
         CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
             if (style == null) {
                 // The browser's <video> sits above the page, so nothing may be drawn over it.
@@ -220,6 +236,11 @@ internal fun VideoViewerLayout(
                     topBar(Modifier)
                     video(Modifier.weight(1f).fillMaxWidth())
                     BottomBar(caption, onShare, onForward, controls = null)
+                }
+                if (downloadProgress != null) {
+                    DownloadProgress(downloadProgress, Modifier.align(Alignment.Center))
+                } else if (playback.isBuffering) {
+                    LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
                 }
             } else {
                 val toggleLabel = stringResource(MR.string.cd_toggle_video_controls)
@@ -230,28 +251,42 @@ internal fun VideoViewerLayout(
                 )
                 AnimatedVisibility(
                     visible = showUI,
-                    modifier = Modifier.align(Alignment.TopCenter),
+                    modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { topBarHeight = it.height },
                     enter = fadeIn() + slideInVertically(),
                     exit = fadeOut() + slideOutVertically(),
                 ) { topBar(Modifier) }
                 AnimatedVisibility(
                     visible = showUI,
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomBarHeight = it.height },
                     enter = fadeIn() + slideInVertically { it },
                     exit = fadeOut() + slideOutVertically { it },
                 ) {
                     BottomBar(caption, onShare, onForward) { leading, trailing ->
-                        VideoPlaybackControls(playback, style, compactHeight = compactHeight, leading = leading, trailing = trailing)
+                        VideoPlaybackControls(playback, style, leading = leading, trailing = trailing)
                     }
                 }
-            }
-            if (downloadProgress != null) {
-                DownloadProgress(downloadProgress, Modifier.align(Alignment.Center))
-            } else if (playback.isBuffering) {
-                LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
+                val clear = Modifier.align(Alignment.Center).offset { IntOffset(0, clearOfBars(height, topBarHeight, bottomBarHeight, transportHeight)) }
+                AnimatedVisibility(
+                    visible = (showUI || downloadProgress != null) && !failed,
+                    modifier = clear.onSizeChanged { transportHeight = it.height },
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) { VideoCenterTransport(playback, style, downloadProgress, starting = starting) }
+                if (!showUI && downloadProgress == null && (playback.isBuffering || starting) && !failed) {
+                    VideoBufferingRing(clear)
+                }
             }
         }
     }
+}
+
+/** How far the centred transport moves from the middle to stay clear of the bars, which on a short screen reach past it. */
+internal fun clearOfBars(height: Int, topBar: Int, bottomBar: Int, transport: Int): Int {
+    val middle = height / 2
+    val highest = topBar + transport / 2
+    val lowest = height - bottomBar - transport / 2
+    val centre = if (highest > lowest) (highest + lowest) / 2 else middle.coerceIn(highest, lowest)
+    return centre - middle
 }
 
 /**
@@ -277,7 +312,7 @@ private fun BottomBar(
     caption: String,
     onShare: (() -> Unit)?,
     onForward: (() -> Unit)?,
-    controls: (@Composable (leading: @Composable () -> Unit, trailing: @Composable () -> Unit) -> Unit)?,
+    controls: (@Composable (leading: (@Composable () -> Unit)?, trailing: (@Composable () -> Unit)?) -> Unit)?,
 ) {
     val share = @Composable {
         if (onShare != null) {
@@ -319,7 +354,7 @@ private fun BottomBar(
                 )
             }
             if (controls != null) {
-                controls(share, forward)
+                controls(share.takeIf { onShare != null }, forward.takeIf { onForward != null })
             } else {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -353,6 +388,7 @@ private fun VideoContent(
     playback: VideoPlayback?,
     onDownloadProgress: (Float) -> Unit,
     onPlayerDone: () -> Unit,
+    onFailed: () -> Unit,
     modifier: Modifier,
 ) {
     val localStore = koinInject<LocalAttachmentContextStore>()
@@ -363,7 +399,7 @@ private fun VideoContent(
     when {
         localPath == null -> VideoPlayerSurface(
             data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
-            onError = { onDownloadProgress(1f); onPlayerDone() }, onFirstFrame = onPlayerDone,
+            onError = { onDownloadProgress(1f); onFailed() }, onFirstFrame = onPlayerDone,
         )
         trimmed && playback != null -> TrimmedClip(
             filePath = localPath,

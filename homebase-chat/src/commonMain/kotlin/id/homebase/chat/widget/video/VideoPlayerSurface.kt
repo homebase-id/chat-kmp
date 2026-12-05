@@ -8,6 +8,7 @@ import id.homebase.chat.conversationlist.FullScreenOverlay
 /**
  * Plays [data] on a surface filling [modifier], with the platform's own player (ExoPlayer, AVPlayer, VLC, `<video>`).
  * [onProgress] reports 0..1; [muted] silences it; a source that cannot be played calls [onError] with a message and draws nothing.
+ * With [playback] the host draws the loading state, and the surface draws no spinner of its own.
  * Released when it leaves composition. All callbacks run on the main thread.
  */
 @Composable

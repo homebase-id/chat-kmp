@@ -25,6 +25,7 @@ import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.widget.AutoHideChrome
 import id.homebase.chat.widget.FullScreenVideoTopBar
 import id.homebase.chat.widget.VideoViewerLayout
+import id.homebase.chat.widget.clearOfBars
 import id.homebase.core.ui.theme.HomebaseTheme
 import java.io.File
 import javax.imageio.ImageIO
@@ -80,7 +81,7 @@ class VideoViewerTest {
             override fun seekTo(positionMs: Long) { seeks += positionMs }
         })
         playback.publish(5_000, 30_000, isPlaying = true, isBuffering = false)
-        setContent { HomebaseTheme(darkTheme = false) { VideoPlaybackControls(playback, VideoControlsStyle.Android) } }
+        setContent { HomebaseTheme(darkTheme = false) { VideoCenterTransport(playback, VideoControlsStyle.Android, downloadProgress = null) } }
         onAllNodesWithTag("videoSkipForward").assertCountEquals(0)
 
         playback.publish(5_000, 120_000, isPlaying = true, isBuffering = false)
@@ -88,6 +89,30 @@ class VideoViewerTest {
         onNodeWithTag("videoSkipForward").performClick()
         onNodeWithTag("videoSkipBack").performClick()
         assertEquals(listOf(20_000L, 5_000L), seeks)
+    }
+
+    @Test
+    fun aFailedVideoShowsNoPlayButtonOverItsError() = runDesktopComposeUiTest(390, 844) {
+        val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) }
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                VideoViewerLayout(
+                    caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = true, onToggleUI = {},
+                    downloadProgress = null, onShare = null, onForward = null, topBar = {},
+                    video = { Box(it) { VideoErrorMessage("This video can't be played.") } }, failed = true,
+                )
+            }
+        }
+        onAllNodesWithTag("videoPlayPause").assertCountEquals(0)
+    }
+
+    @Test
+    fun theCentredTransportKeepsTheMiddleUnlessTheBarsReachIt() {
+        assertEquals(0, clearOfBars(height = 2000, topBar = 200, bottomBar = 400, transport = 200))
+        // A short screen whose bottom bar reaches past the middle: it moves up into the space left.
+        assertEquals(-100, clearOfBars(height = 800, topBar = 100, bottomBar = 430, transport = 140))
+        // No room at all: midway between the bars.
+        assertEquals(-100, clearOfBars(height = 400, topBar = 100, bottomBar = 300, transport = 100))
     }
 
     private enum class Size(val width: Int, val height: Int) { Phone(390, 844), Wide(1280, 800) }
@@ -99,12 +124,14 @@ class VideoViewerTest {
         val showUI: Boolean = true,
         val buffering: Boolean = false,
         val error: Boolean = false,
+        val downloadProgress: Float? = null,
     )
 
     private val shots = listOf(
         Shot("shown"),
         Shot("hidden", showUI = false),
         Shot("buffering", buffering = true),
+        Shot("downloading", downloadProgress = 0.4f),
         Shot("error", error = true),
         Shot("short", durationMs = 12_000, positionMs = 4_000),
         Shot("long", durationMs = 75 * 60_000L, positionMs = 61 * 60_000L),
@@ -139,7 +166,8 @@ class VideoViewerTest {
                             playback = playback,
                             showUI = shot.showUI,
                             onToggleUI = {},
-                            downloadProgress = null,
+                            downloadProgress = shot.downloadProgress,
+                            failed = shot.error,
                             onShare = {},
                             onForward = {},
                             topBar = { FullScreenVideoTopBar(data.title, data.userDate, {}, {}, false, null, {}, emptyList(), it) },
