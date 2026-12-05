@@ -64,7 +64,6 @@ internal fun FeedMediaFullScreenHost(
         open = overlay,
         onClose = onDismiss,
         modifier = Modifier.fillMaxSize(),
-        viewerKey = { it::class },
         viewer = { target, sharedTransitionScope, animatedVisibilityScope ->
             when (target) {
                 // Share / save / delete need a feed-side action service to decrypt a payload to a file; until
@@ -84,11 +83,11 @@ internal fun FeedMediaFullScreenHost(
                     animatedVisibilityScope = animatedVisibilityScope,
                 )
 
-                // Chat-composer overlay; [feedMediaOverlay] never produces it.
-                is FullScreenOverlay.AttachmentData -> Unit
                 is FullScreenOverlay.FilePreviewData ->
                     filePost?.let { FeedFilePreview(target, it, snackbarHostState, hostScope, onDismiss) }
 
+                // Chat-only; [feedMediaOverlay] never produces them.
+                is FullScreenOverlay.AttachmentData,
                 is FullScreenOverlay.ViewOnceViewer -> Unit
             }
         },

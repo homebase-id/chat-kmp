@@ -41,7 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.chat.widget.AvatarFullScreenViewer
+import id.homebase.chat.widget.AvatarViewerHost
 import id.homebase.chat.widget.AvatarNameDisplay
 import id.homebase.chat.widget.ChatMediaFullScreenHost
 import id.homebase.chat.widget.ErrorInfoItem
@@ -63,7 +63,6 @@ import id.homebase.resources.error_no_group_loaded
 import id.homebase.resources.menu_back
 import org.jetbrains.compose.resources.stringResource
 import kotlin.uuid.Uuid
-import id.homebase.core.ui.ViewerHost
 
 @Composable
 fun ConversationSettingsScreen(
@@ -120,20 +119,7 @@ fun ConversationSettingsUi(
         if (isWithSelf) uiState.ownerSession?.displayName ?: it.name else uiState.contactName ?: it.name
     }.orEmpty()
 
-    ViewerHost(
-        open = fullScreenAvatar,
-        onClose = { fullScreenAvatar = null },
-        modifier = Modifier.fillMaxSize(),
-        viewer = { avatar, sharedTransitionScope, animatedVisibilityScope ->
-            AvatarFullScreenViewer(
-                source = avatar,
-                title = displayName,
-                onDismiss = { fullScreenAvatar = null },
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-            )
-        },
-    ) { sharedTransitionScope, animatedVisibilityScope ->
+    AvatarViewerHost(fullScreenAvatar, title = displayName, onClose = { fullScreenAvatar = null }) { sharedTransitionScope, animatedVisibilityScope ->
         ChatMediaFullScreenHost(
             item = fullScreenItem,
             driveId = chatTargetDrive.alias,

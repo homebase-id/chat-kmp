@@ -82,7 +82,7 @@ import id.homebase.chat.conversationsettings.ConversationOverviewSection
 import id.homebase.chat.conversationsettings.SharedMediaItem
 import id.homebase.chat.createconversation.ContactItem
 import id.homebase.core.contacts.ContactConnectionState
-import id.homebase.chat.widget.AvatarFullScreenViewer
+import id.homebase.chat.widget.AvatarViewerHost
 import id.homebase.chat.widget.AvatarNameDisplay
 import id.homebase.chat.widget.ChatMediaFullScreenHost
 import id.homebase.chat.widget.SharedMediaHero
@@ -179,7 +179,6 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
-import id.homebase.core.ui.ViewerHost
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
@@ -294,20 +293,7 @@ fun GroupSettingsScreen(
     // 1:1 settings screen uses (save/share/jump-to-message actions).
     var fullScreenItem by remember { mutableStateOf<SharedMediaItem?>(null) }
 
-    ViewerHost(
-        open = fullScreenAvatar,
-        onClose = { fullScreenAvatar = null },
-        modifier = Modifier.fillMaxSize(),
-        viewer = { avatar, sharedTransitionScope, animatedVisibilityScope ->
-            AvatarFullScreenViewer(
-                source = avatar,
-                title = uiState.conversation?.name.orEmpty(),
-                onDismiss = { fullScreenAvatar = null },
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-            )
-        },
-    ) { sharedTransitionScope, animatedVisibilityScope ->
+    AvatarViewerHost(fullScreenAvatar, title = uiState.conversation?.name.orEmpty(), onClose = { fullScreenAvatar = null }) { sharedTransitionScope, animatedVisibilityScope ->
         ChatMediaFullScreenHost(
             item = fullScreenItem,
             driveId = chatTargetDrive.alias,

@@ -553,7 +553,6 @@ fun MomentDetailPane(
     ViewerHost(
         open = uiState.fullScreenOverlay,
         onClose = closeViewer,
-        viewerKey = { it::class },
         viewer = { overlay, sharedTransitionScope, animatedVisibilityScope ->
             when (overlay) {
                 is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(

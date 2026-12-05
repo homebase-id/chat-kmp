@@ -3,7 +3,6 @@ package id.homebase.core.ui
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,9 +13,8 @@ import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
-import androidx.navigationevent.NavigationEventInput
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.homebase.core.widget.ScreenBackHandler
+import id.homebase.core.widget.SystemBack
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -27,19 +25,12 @@ class ViewerHostTest {
     private var screenBacks = 0
     private val screenViewers = ScreenViewers()
 
-    private val back = object : NavigationEventInput() {
-        fun press() = dispatchOnBackCompleted()
-    }
+    private val back = SystemBack()
 
     private fun run(block: SkikoComposeUiTest.() -> Unit) = runSkikoComposeUiTest {
         mainClock.autoAdvance = false
         setContent {
-            @Suppress("DEPRECATION")
-            val dispatcher = LocalNavigationEventDispatcherOwner.current!!.navigationEventDispatcher
-            DisposableEffect(dispatcher) {
-                dispatcher.addInput(back)
-                onDispose { dispatcher.removeInput(back) }
-            }
+            back.Attach()
             ScreenBackHandler { screenBacks++ }
             CompositionLocalProvider(LocalScreenViewers provides screenViewers) {
                 ViewerHost(

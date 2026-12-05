@@ -93,7 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.common.OdinId
-import id.homebase.chat.widget.AvatarFullScreenViewer
+import id.homebase.chat.widget.AvatarViewerHost
 import id.homebase.chat.widget.ChatMediaFullScreenHost
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.connections.ConnectRequestAction
@@ -169,7 +169,6 @@ import id.homebase.resources.contactbook_error_photo
 import id.homebase.resources.contactbook_error_save
 import id.homebase.resources.menu_back
 import id.homebase.core.ui.screens.contactbook.components.ReviewConnectionSheet
-import id.homebase.core.ui.ViewerHost
 import id.homebase.resources.contact_review_failed
 import id.homebase.resources.contact_unreview_action
 import id.homebase.resources.contact_unreview_blocked
@@ -276,8 +275,7 @@ fun ContactDetailScreen(
     // that one is a chat attachment, this is a profile image. Null = closed.
     var fullScreenAvatar by remember { mutableStateOf<SubSamplingImageSource?>(null) }
 
-    // Hoisted above the AnimatedContent below, which disposes the screen branch while the
-    // viewer is open — neither rememberSaveable nor remember survives that dispose.
+    // Above the viewer host, which disposes the screen while the viewer is open.
     val entryId = uiState.entry?.uniqueId
     var detailsExpanded by rememberSaveable(entryId) { mutableStateOf(false) }
     var selectedTab by rememberSaveable(entryId) { mutableStateOf(ContactDetailTab.DETAILS) }
@@ -287,21 +285,7 @@ fun ContactDetailScreen(
 
     // The viewer replaces the screen rather than drawing inside the Scaffold's content slot: it
     // brings its own top bar, which would otherwise take the status-bar inset a second time.
-    // Sharing one transition layout with the screen is also what lets the avatar morph into it.
-    ViewerHost(
-        open = fullScreenAvatar,
-        onClose = { fullScreenAvatar = null },
-        modifier = Modifier.fillMaxSize(),
-        viewer = { avatar, sharedTransitionScope, animatedVisibilityScope ->
-            AvatarFullScreenViewer(
-                source = avatar,
-                title = uiState.entry?.displayName.orEmpty(),
-                onDismiss = { fullScreenAvatar = null },
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-            )
-        },
-    ) { sharedTransitionScope, animatedVisibilityScope ->
+    AvatarViewerHost(fullScreenAvatar, title = uiState.entry?.displayName.orEmpty(), onClose = { fullScreenAvatar = null }) { sharedTransitionScope, animatedVisibilityScope ->
         ContactDetailContent(
             uiState = uiState,
             snackbarHostState = snackbarHostState,

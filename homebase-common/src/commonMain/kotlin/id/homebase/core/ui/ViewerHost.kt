@@ -11,10 +11,9 @@ import androidx.compose.ui.Modifier
 import id.homebase.core.widget.ScreenBackHandler
 
 /**
- * A screen and the full-screen viewer that opens over it, in one shared-transition layout so a tile can fly into
- * the viewer. The viewer replaces [screen], which leaves composition: state the screen must keep across a close is
- * hoisted above this. The viewer takes the window. Back closes it, and is off while it fades out, so a second Back
- * reaches the screen.
+ * Swaps [screen] for the full-screen [viewer] in one shared-transition layout, so a tile can fly into it. [screen]
+ * leaves composition meanwhile: hoist the state it must keep. Back closes the viewer, after any handler the viewer
+ * registers itself, and is off while the viewer fades out, so a second Back reaches the screen.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -22,15 +21,14 @@ fun <T : Any> ViewerHost(
     open: T?,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    // Items with the same key share one viewer, which stays composed as they change.
-    viewerKey: (T) -> Any = { Unit },
     viewer: @Composable (T, SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
     screen: @Composable (SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
 ) {
     SharedTransitionLayout(modifier) {
         AnimatedContent(
             targetState = open,
-            contentKey = { it?.let(viewerKey) },
+            // One viewer per kind of item: it stays composed as the item changes.
+            contentKey = { it?.let { item -> item::class } },
             transitionSpec = { viewerOverScreen(opening = targetState != null) },
         ) { item ->
             if (item == null) {
