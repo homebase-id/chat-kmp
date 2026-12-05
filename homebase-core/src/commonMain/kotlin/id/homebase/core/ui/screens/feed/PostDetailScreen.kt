@@ -125,8 +125,8 @@ fun PostDetailScreen(
     // Pure view state; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
     var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
-    // Above [FeedMediaFullScreenHost]: its swap would lose the thread state, which isn't saved.
     val postListState = rememberLazyListState()
+    // Above [FeedMediaFullScreenHost]: it isn't saved, so the swap would lose it.
     val threadState = rememberCommentThreadState()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
     val composerFocus = remember { ComposerFocusRequest() }

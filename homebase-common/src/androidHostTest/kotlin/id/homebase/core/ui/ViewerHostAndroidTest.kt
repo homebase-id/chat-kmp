@@ -1,4 +1,4 @@
-package id.homebase.chat.widget
+package id.homebase.core.ui
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.foundation.clickable
@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import id.homebase.core.ui.ViewerHost
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +40,7 @@ class ViewerHostAndroidTest {
         rule.onNodeWithText("screen 0").performClick()
         open = "photo"
         rule.onNodeWithText("viewer photo").assertExists()
+        rule.onNodeWithText("screen 1").assertDoesNotExist()
         open = null
         rule.onNodeWithText("screen 1").assertExists()
     }
