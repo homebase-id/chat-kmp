@@ -16,16 +16,15 @@ class FrameHitchMonitorTest {
         val tally = HitchTally(hitchMs = 50)
         tally.record(0)
         tally.record(49)
-        assertNull(tally.drain(10_000))
+        assertNull(tally.line())
     }
 
     @Test
-    fun aWindowReportsCountWorstAndTotalThenStartsAgain() {
+    fun aWindowReportsCountWorstAndTotal() {
         val tally = HitchTally(hitchMs = 50)
         tally.record(60)
         tally.record(200)
-        assertEquals("hitches=2 worst=200ms total=260ms in 10s (main thread 50ms+ late)", tally.drain(10_000))
-        assertNull(tally.drain(10_000))
+        assertEquals("hitches=2 worst=200ms total=260ms", tally.line())
     }
 
     @Test
@@ -46,7 +45,7 @@ class FrameHitchMonitorTest {
         assertEquals(emptyList(), lines)
 
         advanceTimeBy(8_100)
-        assertEquals(listOf("hitches=1 worst=120ms total=120ms in 10s (main thread 50ms+ late)"), lines)
+        assertEquals(listOf("hitches=1 worst=120ms total=120ms"), lines)
 
         advanceTimeBy(10_100)
         assertEquals(1, lines.size)

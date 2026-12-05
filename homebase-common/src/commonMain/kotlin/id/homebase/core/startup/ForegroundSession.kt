@@ -11,8 +11,8 @@ import kotlin.time.Duration
 
 /**
  * What only an app in the foreground needs, the same on every platform: the main-thread watchdog and the hitch
- * monitor while it is there, and start-up work nothing waits for, run off the main thread once per process ([DeferredForegroundWork]). A
- * background wake starts none of it. Main thread only.
+ * monitor while it is there, and start-up work nothing waits for, run off the main thread once per process
+ * ([DeferredForegroundWork]). A background wake starts none of it. Main thread only.
  */
 class ForegroundSession(
     private val heartbeat: ProcessHeartbeat? = null,
@@ -60,8 +60,8 @@ class ForegroundSession(
         }
         heartbeat?.setForeground(foreground)
         if (foreground) {
-            if (watchdog == null) watchdog = newWatchdog()?.also { it.start() }
-            if (hitchMonitor == null) hitchMonitor = newHitchMonitor()?.also { it.start() }
+            watchdog = newWatchdog()?.also { it.start() }
+            hitchMonitor = newHitchMonitor()?.also { it.start() }
             for (work in oncePerProcess) {
                 if (!work.done) deferred.after(work.delay, work.name) {
                     // A blocking job outlives its cancellation: a quick return can queue it while it still runs.
