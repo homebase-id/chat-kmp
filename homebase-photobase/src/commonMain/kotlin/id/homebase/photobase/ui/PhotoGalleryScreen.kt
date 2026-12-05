@@ -86,6 +86,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
@@ -555,6 +556,12 @@ internal fun GalleryViewer(
     // Settled at each flight's start and held through it: a zoomed, lifted or mid-swipe photo isn't where the stand-in
     // would start, so it fades with the viewer instead of flying.
     val standInFlies = remember(flying) { !zoomed && !infoShown() && !pagerState.isScrollInProgress }
+    // A flight that fades in place says why.
+    LaunchedEffect(flying) {
+        if (flying && !standInFlies) {
+            Logger.i(tag = VIEWER_LOG) { "fades instead of flying: zoomed $zoomed, info ${infoShown()}, scrolling ${pagerState.isScrollInProgress}" }
+        }
+    }
     val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
     // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
@@ -690,9 +697,17 @@ private fun FlightStandIn(
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
     val aspect = item.payload.uprightAspect()
+    val key = mediaSharedKey(item.fileId, item.shown.key)
+    val shared = with(sharedTransitionScope) { rememberSharedContentState(key) }
+    // Without its tile the stand-in fades in place instead of flying.
+    LaunchedEffect(shows) {
+        if (!shows) return@LaunchedEffect
+        withFrameNanos { }
+        if (!shared.isMatchFound) Logger.w(tag = VIEWER_LOG) { "no tile to fly from or to for $key" }
+    }
     Box(
         (aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize())
-            .fullScreenImageSharedBounds(mediaSharedKey(item.fileId, item.shown.key), sharedTransitionScope, animatedVisibilityScope),
+            .fullScreenImageSharedBounds(key, sharedTransitionScope, animatedVisibilityScope, sharedContentState = shared),
     ) {
         // Cropped like the tile, in a box of the photo's shape: the whole photo, so the square tile uncrops into it. Only
         // while it flies: between flights it would fetch a screen-sized thumbnail for every photo paged to.

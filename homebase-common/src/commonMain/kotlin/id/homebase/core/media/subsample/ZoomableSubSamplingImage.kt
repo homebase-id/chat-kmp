@@ -353,13 +353,15 @@ fun Modifier.fullScreenImageSharedBounds(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     // Opaque under the fading other end: two half-faded copies let what's behind show through.
     underlayInFlight: Boolean = false,
+    // The caller's own, to ask whether the other end was found.
+    sharedContentState: SharedTransitionScope.SharedContentState? = null,
 ): Modifier {
     if (sharedContentStateKey == null || sharedTransitionScope == null || animatedVisibilityScope == null) {
         return this
     }
     return with(sharedTransitionScope) {
         this@fullScreenImageSharedBounds.sharedBounds(
-            rememberSharedContentState(key = sharedContentStateKey),
+            sharedContentState ?: rememberSharedContentState(key = sharedContentStateKey),
             animatedVisibilityScope = animatedVisibilityScope,
             boundsTransform = { _, _ ->
                 tween(
