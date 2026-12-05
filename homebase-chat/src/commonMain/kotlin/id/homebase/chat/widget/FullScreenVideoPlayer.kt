@@ -143,8 +143,8 @@ fun FullScreenVideoPlayer(
         key(data) {
             ChromeWhenStopped(
                 playing = playback.isPlaying,
-                // A failure needs its way back; an upload or save its progress.
-                keep = failed || isDownloading || (uploadStatus != null && uploadStatus !is UploadStatus.Completed),
+                failed = failed,
+                busy = isDownloading || (uploadStatus != null && uploadStatus !is UploadStatus.Completed),
             ) { showUI = true }
         }
     }
@@ -272,7 +272,8 @@ internal fun VideoViewerLayout(
                     modifier = clear,
                     enter = fadeIn(),
                     exit = fadeOut(),
-                ) { VideoLoadingRing(Modifier, downloadProgress) }
+                    // Full once the download is done, so the ring doesn't turn into a spinner as it fades out.
+                ) { VideoLoadingRing(Modifier, downloadProgress ?: 1f.takeIf { !playback.isBuffering && !starting }) }
             }
         }
     }
@@ -287,13 +288,17 @@ internal fun clearOfBars(height: Int, topBar: Int, bottomBar: Int, transport: In
     return centre - middle
 }
 
-/** The chrome starts hidden: back when playback stops after playing, so a still frame has controls, or when [keep] turns on. */
+/**
+ * The chrome starts hidden. It comes back when playback stops after playing, so a still frame has controls; on a
+ * failure, which needs its way back; and when an upload or save starts ([busy]), whose progress it shows.
+ */
 @Composable
-internal fun ChromeWhenStopped(playing: Boolean, keep: Boolean, onShow: () -> Unit) {
+internal fun ChromeWhenStopped(playing: Boolean, failed: Boolean, busy: Boolean, onShow: () -> Unit) {
     val show by rememberUpdatedState(onShow)
     var played by remember { mutableStateOf(false) }
     LaunchedEffect(playing) { if (playing) played = true else if (played) show() }
-    LaunchedEffect(keep) { if (keep) show() }
+    LaunchedEffect(failed) { if (failed) show() }
+    LaunchedEffect(busy) { if (busy) show() }
 }
 
 @Composable

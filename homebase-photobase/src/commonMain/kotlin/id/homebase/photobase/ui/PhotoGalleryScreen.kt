@@ -130,6 +130,7 @@ import id.homebase.chat.widget.ViewerMenuItem
 import id.homebase.chat.widget.video.VideoPlayDisc
 import id.homebase.chat.widget.video.VideoPreloadEffect
 import id.homebase.chat.widget.video.playsMotionClips
+import id.homebase.chat.widget.video.platformVideoControlsStyle
 import id.homebase.chat.widget.video.toVideoData
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.Haptics
@@ -649,7 +650,8 @@ internal fun GalleryViewer(
                     // The open video caches itself as it plays; preloading it too would download it twice.
                     is FullScreenOverlay.VideoPlayerData -> {
                         // A video opens with its chrome hidden, on black: what stands in its place in a flight must match.
-                        val chrome = remember(item) { mutableStateOf(false) }
+                        // Shown from the start on web only, as the player's own default.
+                        val chrome = remember(item) { mutableStateOf(platformVideoControlsStyle == null) }
                         if (flying) {
                             ViewerPresence.Hold()
                             Box(Modifier.fillMaxSize().background(viewerBackdropColor(chrome.value)))

@@ -42,7 +42,7 @@ class VideoViewerTest {
         var showUI by mutableStateOf(false)
         var playing by mutableStateOf(false)
         mainClock.autoAdvance = false
-        setContent { ChromeWhenStopped(playing, keep = false) { showUI = true } }
+        setContent { ChromeWhenStopped(playing, failed = false, busy = false) { showUI = true } }
         mainClock.advanceTimeBy(5_000)
         assertEquals(false, showUI, "loading, before it ever played: the chrome stays hidden")
         playing = true
@@ -56,11 +56,32 @@ class VideoViewerTest {
     @Test
     fun aRebufferDoesNotBringTheChromeBack() = runDesktopComposeUiTest(390, 844) {
         var showUI by mutableStateOf(false)
+        val playback = VideoPlayback()
         mainClock.autoAdvance = false
-        // The player stays playing while it buffers; only frames stop.
-        setContent { ChromeWhenStopped(playing = true, keep = false) { showUI = true } }
-        mainClock.advanceTimeBy(5_000)
+        setContent { ChromeWhenStopped(playback.isPlaying, failed = false, busy = false) { showUI = true } }
+        playback.publish(1_000, 60_000, isPlaying = true, isBuffering = false)
+        mainClock.advanceTimeBy(32)
+        playback.publish(1_000, 60_000, isPlaying = true, isBuffering = true)
+        mainClock.advanceTimeBy(2_000)
+        playback.publish(1_200, 60_000, isPlaying = true, isBuffering = false)
+        mainClock.advanceTimeBy(32)
         assertEquals(false, showUI)
+    }
+
+    @Test
+    fun aFailureBringsTheChromeBackEvenAfterASaveShowedIt() = runDesktopComposeUiTest(390, 844) {
+        var showUI by mutableStateOf(false)
+        var busy by mutableStateOf(false)
+        var failed by mutableStateOf(false)
+        mainClock.autoAdvance = false
+        setContent { ChromeWhenStopped(playing = true, failed = failed, busy = busy) { showUI = true } }
+        busy = true
+        mainClock.advanceTimeBy(32)
+        assertEquals(true, showUI, "a save starting shows its progress")
+        showUI = false
+        failed = true
+        mainClock.advanceTimeBy(32)
+        assertEquals(true, showUI)
     }
 
     @Test
@@ -82,7 +103,7 @@ class VideoViewerTest {
     fun anUploadOrSaveInProgressShowsTheChrome() = runDesktopComposeUiTest(390, 844) {
         var showUI by mutableStateOf(false)
         mainClock.autoAdvance = false
-        setContent { ChromeWhenStopped(playing = true, keep = true) { showUI = true } }
+        setContent { ChromeWhenStopped(playing = true, failed = false, busy = true) { showUI = true } }
         mainClock.advanceTimeBy(32)
         assertEquals(true, showUI)
     }
