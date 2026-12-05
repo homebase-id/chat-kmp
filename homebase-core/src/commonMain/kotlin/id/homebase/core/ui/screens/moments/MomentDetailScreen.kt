@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import id.homebase.core.ui.viewerOverScreen
@@ -570,8 +571,12 @@ fun MomentDetailPane(
             },
             transitionSpec = { viewerOverScreen(opening = targetState != null, tween(200)) },
         ) { overlay ->
-            // Registered as the lightbox opens, so it outranks the screen's own; otherwise Back leaves the moment.
-            if (overlay != null) ScreenBackHandler { viewModel.onAction(MomentDetailUiAction.CloseFullScreenOverlay) }
+            // Before the nav host's, so Back closes the lightbox, not the moment; off as it fades out, so a second Back leaves.
+            if (overlay != null) {
+                ScreenBackHandler(enabled = transition.targetState == EnterExitState.Visible) {
+                    viewModel.onAction(MomentDetailUiAction.CloseFullScreenOverlay)
+                }
+            }
             when (overlay) {
                 null -> DetailContent(
                     uiState = uiState,
