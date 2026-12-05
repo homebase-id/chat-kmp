@@ -54,6 +54,31 @@ class VideoViewerTest {
     }
 
     @Test
+    fun aRebufferDoesNotBringTheChromeBack() = runDesktopComposeUiTest(390, 844) {
+        var showUI by mutableStateOf(false)
+        mainClock.autoAdvance = false
+        // The player stays playing while it buffers; only frames stop.
+        setContent { ChromeWhenStopped(playing = true, keep = false) { showUI = true } }
+        mainClock.advanceTimeBy(5_000)
+        assertEquals(false, showUI)
+    }
+
+    @Test
+    fun aHiddenChromeShowsTheDownloadAsTheRingAlone() = runDesktopComposeUiTest(390, 844) {
+        val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) }
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                VideoViewerLayout(
+                    caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = false, onToggleUI = {},
+                    downloadProgress = 0.4f, onShare = null, onForward = null, topBar = {}, video = { Box(it) },
+                )
+            }
+        }
+        onAllNodesWithTag("videoDownloading").assertCountEquals(1)
+        onAllNodesWithTag("videoPlayPause").assertCountEquals(0)
+    }
+
+    @Test
     fun anUploadOrSaveInProgressShowsTheChrome() = runDesktopComposeUiTest(390, 844) {
         var showUI by mutableStateOf(false)
         mainClock.autoAdvance = false

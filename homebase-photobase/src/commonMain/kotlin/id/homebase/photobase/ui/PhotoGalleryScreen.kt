@@ -648,7 +648,7 @@ internal fun GalleryViewer(
                     // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
                     // The open video caches itself as it plays; preloading it too would download it twice.
                     is FullScreenOverlay.VideoPlayerData -> {
-                        // A playing video hides its chrome and goes black: what stands in its place in a close must too.
+                        // A video opens with its chrome hidden, on black: what stands in its place in a flight must match.
                         val chrome = remember(item) { mutableStateOf(false) }
                         if (flying) {
                             ViewerPresence.Hold()
