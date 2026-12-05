@@ -113,12 +113,15 @@ fun VideoCenterTransport(
     style: VideoControlsStyle,
     downloadProgress: Float?,
     modifier: Modifier = Modifier,
+    // Ready but not yet showing its first frame.
+    starting: Boolean = false,
 ) {
     val downloaded = downloadProgress?.let { stringResource(MR.string.upload_percent, (it * 100).toInt()) }
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Ltr {
             val skips = showsSkipButtons(playback.durationMs)
-            Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CENTER_SPACING)) {
+            // A tap between the buttons must not reach the video and hide the chrome.
+            Row(modifier.pointerInput(Unit) { detectTapGestures { } }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CENTER_SPACING)) {
                 if (skips) SkipButton(playback, style, forward = false)
                 // The ring runs round the disc's edge, on the scrim, so it shows on any backdrop.
                 Box(Modifier.size(CENTER_BUTTON)) {
@@ -130,7 +133,7 @@ fun VideoCenterTransport(
                             color = Color.White,
                             trackColor = Color.White.copy(alpha = 0.3f),
                         )
-                        playback.isBuffering -> BufferingRing()
+                        playback.isBuffering || starting -> BufferingRing()
                     }
                 }
                 if (skips) SkipButton(playback, style, forward = true)

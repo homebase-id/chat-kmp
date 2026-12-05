@@ -155,6 +155,7 @@ fun FullScreenVideoPlayer(
         onInteraction = { interactions++ },
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && it < 1f },
         failed = failed,
+        starting = !posterDone && !failed,
         onShare = onShare,
         onForward = onForward,
         modifier = modifier,
@@ -210,6 +211,7 @@ internal fun VideoViewerLayout(
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     failed: Boolean = false,
+    starting: Boolean = false,
     onInteraction: () -> Unit = {},
 ) {
     val backdrop = viewerBackdrop(showUI)
@@ -263,16 +265,15 @@ internal fun VideoViewerLayout(
                         VideoPlaybackControls(playback, style, leading = leading, trailing = trailing)
                     }
                 }
+                val clear = Modifier.align(Alignment.Center).offset { IntOffset(0, clearOfBars(height, topBarHeight, bottomBarHeight, transportHeight)) }
                 AnimatedVisibility(
                     visible = (showUI || downloadProgress != null) && !failed,
-                    modifier = Modifier.align(Alignment.Center)
-                        .offset { IntOffset(0, clearOfBars(height, topBarHeight, bottomBarHeight, transportHeight)) }
-                        .onSizeChanged { transportHeight = it.height },
+                    modifier = clear.onSizeChanged { transportHeight = it.height },
                     enter = fadeIn(),
                     exit = fadeOut(),
-                ) { VideoCenterTransport(playback, style, downloadProgress) }
-                if (!showUI && downloadProgress == null && playback.isBuffering && !failed) {
-                    VideoBufferingRing(Modifier.align(Alignment.Center))
+                ) { VideoCenterTransport(playback, style, downloadProgress, starting = starting) }
+                if (!showUI && downloadProgress == null && (playback.isBuffering || starting) && !failed) {
+                    VideoBufferingRing(clear)
                 }
             }
         }

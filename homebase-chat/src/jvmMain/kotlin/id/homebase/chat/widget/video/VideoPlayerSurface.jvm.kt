@@ -325,7 +325,7 @@ internal fun VlcjPlayer(
     if (vlcFound != true) {
         Box(modifier, contentAlignment = Alignment.Center) {
             if (vlcFound == null) {
-                CircularProgressIndicator()
+                if (playback == null) CircularProgressIndicator()
             } else {
                 Text(stringResource(MR.string.vlc_required))
             }
@@ -561,7 +561,7 @@ internal fun VlcjPlayer(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
-        } else {
+        } else if (playback == null) {
             CircularProgressIndicator()
         }
 
