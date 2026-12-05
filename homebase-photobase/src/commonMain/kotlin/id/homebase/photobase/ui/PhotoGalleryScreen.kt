@@ -26,14 +26,19 @@ import id.homebase.resources.media_carousel_previous
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -239,10 +244,11 @@ fun PhotoGalleryScreen(
     val layout = remember(library, uiState.newestFirst, shown) { library?.let { GalleryLayout(it, uiState.newestFirst, shown) } }
     val gridState = rememberLazyListState()
     val columns = rememberSaveable { mutableIntStateOf(0) }
-    val memory = remember(gridState) { GridMemory(gridState, columns) }
+    val memory = remember(gridState) { GridMemory(gridState, columns).apply { flying = viewModel.uiState.value.openedFileId } }
     val onAction: (PhotoGalleryUiAction) -> Unit = remember(viewModel) {
         { action ->
             if (action is PhotoGalleryUiAction.CloseViewer) memory.returnTo = viewModel.uiState.value.openedFileId
+            if (action is PhotoGalleryUiAction.Open) memory.flying = action.item.fileId
             viewModel.onAction(action)
         }
     }
@@ -361,8 +367,6 @@ fun PhotoGalleryScreen(
     if (!wide && item != null && source != null && item.fileId == uiState.openedFileId) {
         GalleryPhotoInfo(item, docked = false, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge)
     }
-    // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
-    val fadeSpec = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
     FileDropZone(
         enabled = drops?.isSupported == true && !dropGoing,
         wording = PhotoDropWording,
@@ -373,7 +377,7 @@ fun PhotoGalleryScreen(
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = uiState.openedFileId != null,
-                transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) },
+                transitionSpec = { galleryViewerTransition() },
             ) { viewing ->
                 if (viewing && layout != null) {
                     val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
@@ -468,6 +472,8 @@ internal class GridMemory(val state: LazyListState, val columns: MutableIntState
     var returnTo: Uuid? = null
     // The viewer's day and slot when that day wasn't read yet: the open photo is still the one before it.
     var returnToSlot: Pair<Int, Int>? = null
+    // Kept through the close, while its tile flies back.
+    var flying by mutableStateOf<Uuid?>(null)
 }
 
 /** Every photo of the library in the grid's order, one per page; a page whose day isn't read yet reads it. */
@@ -600,7 +606,7 @@ internal fun GalleryViewer(
                     animatedVisibilityScope,
                 ).onKeyEvent { event ->
                     // On the photo alone: a text field types a letter on its typed event, so its key-down would bubble.
-                    if (!event.isPlainKeyDown() || event.key != Key.I || animatedVisibilityScope.transition.isRunning) return@onKeyEvent false
+                    if (!event.isPlainKeyDown() || event.key != Key.I || !animatedVisibilityScope.transition.landed) return@onKeyEvent false
                     val item = shown ?: lastShown.takeIf { infoPanel != null } ?: return@onKeyEvent false
                     toggleInfo?.invoke(item) != null
                 }.focusRequester(keys).focusable()
@@ -609,7 +615,7 @@ internal fun GalleryViewer(
                         pagerState,
                         pageFling,
                         canStart = {
-                            shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
+                            shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && animatedVisibilityScope.transition.landed
                         },
                         onSwipeUp = { upward ->
                             shown?.let { onInfo?.invoke(it) }
@@ -638,9 +644,10 @@ internal fun GalleryViewer(
                         animatedVisibilityScope = null,
                         showUIState = showUI,
                         // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
-                        isFocused = settled && !animatedVisibilityScope.transition.isRunning,
+                        isFocused = settled && animatedVisibilityScope.transition.landed,
                         motionReplay = if (settled) motionReplay else 0,
                         onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
+                        barsHeld = !animatedVisibilityScope.transition.landed,
                     )
                     // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
                     // The open video caches itself as it plays; preloading it too would download it twice.
@@ -651,6 +658,7 @@ internal fun GalleryViewer(
                             onDismiss = close,
                             extraActions = { FavoriteAction(item, photoActions, onAction) },
                             menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay = null),
+                            barsHeld = !animatedVisibilityScope.transition.landed,
                         )
                     } else {
                         VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
@@ -659,7 +667,7 @@ internal fun GalleryViewer(
                     else -> Unit
                 }
             }
-            PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed }
+            PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && animatedVisibilityScope.transition.landed }
         }
         infoPanel?.let { panel ->
             AnimatedVisibility(panelOpen) {
@@ -694,6 +702,22 @@ private suspend fun repin(pagerState: PagerState, page: Int, why: String) {
     }
     pagerState.scrollToPage(page)
 }
+
+/** Only the viewer fades, over a grid that stays opaque: crossfading both shows the window through them, a white flash in light mode. */
+internal fun AnimatedContentTransitionScope<Boolean>.galleryViewerTransition(): ContentTransform {
+    // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
+    val fade = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
+    return if (targetState) {
+        ContentTransform(fadeIn(fade), ExitTransition.KeepUntilTransitionsFinished, targetContentZIndex = 1f, sizeTransform = null)
+    } else {
+        // Under the viewer: a photo whose tile isn't on screen yet flies in no overlay, and an opaque grid above would cut it.
+        ContentTransform(EnterTransition.None, fadeOut(fade), targetContentZIndex = -1f, sizeTransform = null)
+    }
+}
+
+// Not isRunning: on the open's first frame it isn't running yet.
+private val Transition<EnterExitState>.landed: Boolean
+    get() = currentState == EnterExitState.Visible && targetState == EnterExitState.Visible
 
 internal const val VIEWER_LOG = "PhotoViewer"
 private val INFO_PANEL_WIDTH = 360.dp
@@ -1062,6 +1086,8 @@ private fun PhotoLines(
                             null -> PlaceholderCell(tile)
                             else -> PhotoCell(
                                 photo, settled, selecting, selected, sharedTransitionScope, animatedVisibilityScope, tile,
+                                // The id first: only the one tile that flies reads the transition.
+                                flies = photo.fileId == memory.flying && !animatedVisibilityScope.transition.landed,
                                 onShown = { onAction(PhotoGalleryUiAction.ThumbnailShown) },
                                 onLongClick = {
                                     haptics.perform(HapticEvent.LongPress)
@@ -1135,6 +1161,7 @@ private fun PhotoCell(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier,
+    flies: Boolean,
     onShown: () -> Unit,
     onLongClick: () -> Unit,
     onClick: () -> Unit,
@@ -1168,7 +1195,8 @@ private fun PhotoCell(
                 imageData = imageData,
                 // The tile says what it is, also before its thumbnail loads.
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                // Fitted like the viewer's page, so the two flying copies line up.
+                contentScale = if (flies) ContentScale.Fit else ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().then(
                     if (scale == 1f) {
                         Modifier
@@ -1183,6 +1211,7 @@ private fun PhotoCell(
                 deferLoad = !started,
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
+                underlayInFlight = true,
             )
         }
         if (isVideo) {

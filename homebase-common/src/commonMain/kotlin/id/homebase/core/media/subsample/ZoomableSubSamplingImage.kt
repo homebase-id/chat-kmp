@@ -1,9 +1,13 @@
 package id.homebase.core.media.subsample
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -345,17 +349,14 @@ fun ZoomableSubSamplingImage(
     }
 }
 
-/**
- * Applies the full-screen image hero [SharedTransitionScope.sharedBounds] with
- * the canonical key/transform shared by the chat ([id.homebase.chat.widget])
- * and Vault destinations, so a node pairs up with the matching grid/bubble
- * source. No-op when the key or either scope is absent.
- */
+/** Both ends of the image hero, the tile or bubble and the viewer, so they pair up. No-op without the key or a scope. */
 @Composable
 fun Modifier.fullScreenImageSharedBounds(
     sharedContentStateKey: String?,
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
+    // Opaque under the fading other end: two half-faded copies let what's behind show through.
+    underlayInFlight: Boolean = false,
 ): Modifier {
     if (sharedContentStateKey == null || sharedTransitionScope == null || animatedVisibilityScope == null) {
         return this
@@ -370,7 +371,10 @@ fun Modifier.fullScreenImageSharedBounds(
                     easing = FastOutSlowInEasing,
                 )
             },
+            enter = if (underlayInFlight) EnterTransition.None else fadeIn(),
+            exit = if (underlayInFlight) fadeOut(snap(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)) else fadeOut(),
             resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+            zIndexInOverlay = if (underlayInFlight) -1f else 0f,
         )
     }
 }

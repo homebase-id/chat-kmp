@@ -53,6 +53,11 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -153,10 +158,17 @@ fun FullScreenMediaViewer(
     onZoomedChanged: ((Boolean) -> Unit)? = null,
     // On the media alone, under the bars.
     mediaModifier: Modifier = Modifier,
+    // While a host flies the whole viewer open or shut, the bars would fly with it: they wait for it to land.
+    barsHeld: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
     var showUI by showUIState
+    // A tap mid-flight would hide bars that haven't come in yet, and they'd never come. Judged at the press: a
+    // photo reports its tap only once a double-tap is ruled out, which can be after the flight lands.
+    val held by rememberUpdatedState(barsHeld)
+    var pressedWhileHeld by remember { mutableStateOf(false) }
+    val toggleUI = { if (!held && !pressedWhileHeld) showUI = !showUI }
     var showMenu by remember { mutableStateOf(false) }
 
     val initialPage = remember(data) {
@@ -191,6 +203,12 @@ fun FullScreenMediaViewer(
         modifier = modifier
             .fillMaxSize()
             .background(backdrop)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    pressedWhileHeld = held
+                }
+            }
             .focusRequester(focusRequester)
             .pagerArrowKeys(pagerState)
             .onKeyEvent { event ->
@@ -244,7 +262,7 @@ fun FullScreenMediaViewer(
                     source = source,
                     modifier = Modifier.stopsMotionOnTouch(motion),
                     contentDescription = stringResource(MR.string.chat_message_image_attachment),
-                    onTap = { showUI = !showUI },
+                    onTap = toggleUI,
                     sharedTransitionScope = if (isSettled) sharedTransitionScope else null,
                     animatedVisibilityScope = if (isSettled) animatedVisibilityScope else null,
                     sharedContentStateKey = mediaSharedKey(data.fileId, payload.key),
@@ -256,7 +274,7 @@ fun FullScreenMediaViewer(
 
                 // Payload not uploaded yet (no iv): show a spinner like the
                 // vault viewer, not a failure — and keep it tappable.
-                resolved == MediaPageSource.Pending -> MediaPendingOverlay(onTap = { showUI = !showUI })
+                resolved == MediaPageSource.Pending -> MediaPendingOverlay(onTap = toggleUI)
 
                 // iv present but undecodable (corrupt): keep the page
                 // tappable so the user can still toggle the chrome (and reach
@@ -264,7 +282,7 @@ fun FullScreenMediaViewer(
                 else -> MediaUnavailablePlaceholder(
                     message = stringResource(MR.string.chat_image_unavailable),
                     icon = Icons.Default.BrokenImage,
-                    onTap = { showUI = !showUI },
+                    onTap = toggleUI,
                     contentColor = if (showUI) MaterialTheme.colorScheme.onSurface else Color.White,
                 )
             }
@@ -274,12 +292,16 @@ fun FullScreenMediaViewer(
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
 
+        val barsShown = showUI && !barsHeld
+
         AnimatedVisibility(
-            visible = showUI,
+            visible = barsShown,
             modifier = Modifier.align(Alignment.TopCenter),
             enter = fadeIn() + slideInVertically(),
             exit = fadeOut() + slideOutVertically()
         ) {
+            // Gone at once, not fading: a close can start while they're still coming in, and they'd fly with it.
+            if (barsHeld) return@AnimatedVisibility
             TopAppBar(
                 modifier = Modifier.align(Alignment.TopCenter),
                 title = {
@@ -376,13 +398,14 @@ fun FullScreenMediaViewer(
         }
 
         AnimatedVisibility(
-            visible = showUI && hasBottomChrome(data.content, data.payloads.size, onShare != null),
+            visible = barsShown && hasBottomChrome(data.content, data.payloads.size, onShare != null),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
             enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it }
         ) {
+            if (barsHeld) return@AnimatedVisibility
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

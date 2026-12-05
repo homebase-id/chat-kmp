@@ -2,8 +2,6 @@ package id.homebase.core.image
 
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -16,7 +14,7 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
-import id.homebase.core.HomebaseConstants
+import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 
 /** An image file on this device, keyed by its path so a rebuilt row draws Coil's in-memory copy on its first frame. */
 @Composable
@@ -56,6 +54,7 @@ fun Modifier.mediaGestures(
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     onDoubleTap: (() -> Unit)? = null,
+    underlayInFlight: Boolean = false,
 ): Modifier {
     val tappable = if (onClick != null || onLongPress != null || onDoubleTap != null) {
         pointerInput(onClick, onLongPress, onDoubleTap) {
@@ -68,15 +67,5 @@ fun Modifier.mediaGestures(
     } else {
         this
     }
-    if (sharedTransitionScope == null || animatedVisibilityScope == null) return tappable
-    return with(sharedTransitionScope) {
-        tappable.sharedBounds(
-            rememberSharedContentState(key = sharedKey),
-            animatedVisibilityScope = animatedVisibilityScope,
-            boundsTransform = { _, _ ->
-                tween(durationMillis = HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION, easing = FastOutSlowInEasing)
-            },
-            resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
-        )
-    }
+    return tappable.fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope, underlayInFlight)
 }
