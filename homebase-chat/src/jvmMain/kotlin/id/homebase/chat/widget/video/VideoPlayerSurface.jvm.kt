@@ -150,6 +150,12 @@ actual fun VideoPlayerSurface(
     LaunchedEffect(data) {
         onProgress(0f)
         withContext(Dispatchers.IO) {
+            // Nothing to play it with: say so before downloading and decrypting the whole video.
+            if (!nativeBackendAvailable() && !vlcNativesAvailable) {
+                state = VpsState.Error(vlcRequired)
+                onError(vlcRequired)
+                return@withContext
+            }
             try {
                 val dir = File(System.getProperty("java.io.tmpdir"), "hbvid_${UUID.randomUUID()}")
                     .also { it.mkdirs() }
