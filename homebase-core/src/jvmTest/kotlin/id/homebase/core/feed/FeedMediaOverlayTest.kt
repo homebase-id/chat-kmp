@@ -48,7 +48,7 @@ class FeedMediaOverlayTest {
         fileId = Uuid.random(),
         globalTransitId = globalTransitId,
         driveId = Uuid.random(),
-        keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16))),
+        keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16) { 5 })),
         payloads = payloads,
         caption = "a caption",
         type = PostType.Media,
@@ -136,6 +136,15 @@ class FeedMediaOverlayTest {
         val overlay = assertIs<FullScreenOverlay.VideoPlayerData>(feedMediaOverlay(item, 0, "Frodo"))
         assertContentEquals(payloadIv, overlay.keyHeader.iv)
         assertEquals(item.keyHeader.aesKey, overlay.keyHeader.aesKey)
+    }
+
+    @Test
+    fun publicVideo_isReadAsPlaintextEvenWithAnIv() {
+        val video = mediaPayload(0, contentType = "video/mp4").copy(iv = Base64Bytes(ByteArray(16) { 7 }))
+        val item = post(listOf(video), isEncrypted = false)
+
+        val overlay = assertIs<FullScreenOverlay.VideoPlayerData>(feedMediaOverlay(item, 0, "Frodo"))
+        assertEquals(KeyHeader.empty(), overlay.keyHeader)
     }
 
     @Test
