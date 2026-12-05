@@ -68,7 +68,7 @@ internal fun FeedMediaFullScreenHost(
 ) {
     val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val hostScope = rememberCoroutineScope()
-    // Before the nav host's: without it Back leaves the Feed tab with the viewer open.
+    // Otherwise Back pops the Feed tab with the viewer open.
     ScreenBackHandler(enabled = overlay != null, onBack = onDismiss)
     SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
