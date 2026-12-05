@@ -242,7 +242,6 @@ import id.homebase.core.photobase.PhotobasePreferences
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.ui.PhotoLibraryScreen
 import id.homebase.photobase.ui.PhotoGalleryScreen
-import id.homebase.photobase.ui.PhotoGalleryViewModel
 import id.homebase.resources.photobase_label
 import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.ui.BackupIndicatorButton
@@ -578,8 +577,10 @@ fun AppNavHost(
     // The full-screen image editor (newly-picked images) is a state-driven overlay, not a nav
     // destination, so it folds into the same gate the gallery uses.
     val isVaultOverlayOpen = vaultUiState?.fullScreenOverlay != null || vaultUiState?.pendingEditor != null
+    // Not saved: a restored Photos tab starts with its viewer closed.
+    var isPhotosViewerShown by remember { mutableStateOf(false) }
     val chromeOwnedByScreen =
-        chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen)
+        chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen, isPhotosViewerShown)
     val isOnTopLevelScreen = isAuthenticated && isTopLevelRoute && !chromeOwnedByScreen
 
     // Safe only because login's top-left is bare in both its layouts: brand artwork on the
@@ -606,7 +607,7 @@ fun AppNavHost(
     val chromeMotion = MaterialTheme.motionScheme
     val pendingUpgradeState = uiState.pendingUpgrade
     val tabRoot: @Composable (NavBackStackEntry, @Composable () -> Unit) -> Unit = { entry, content ->
-        val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen)
+        val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen, isPhotosViewerShown)
         val barPadding = if (showNavigationRail || ownsWindow) 0.dp else bottomBarPadding
         val showUpdate = uiState.updateAvailable && !ownsWindow
         val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && !ownsWindow
@@ -2386,6 +2387,7 @@ fun AppNavHost(
                                             backupIndicator = { PhotobaseBackupIndicator { navController.navigate(Route.PhotoBackupStatus) } },
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
                                             drops = koinInject(),
+                                            onViewerShown = { isPhotosViewerShown = it },
                                         )
                                     }
                                 }
@@ -2778,6 +2780,7 @@ private fun entryOwnsWindow(
     entry: NavBackStackEntry,
     isExpanded: Boolean,
     isVaultOverlayOpen: Boolean,
+    isPhotosViewerShown: Boolean,
 ): Boolean {
     val destination = entry.destination
     return when {
@@ -2793,12 +2796,7 @@ private fun entryOwnsWindow(
 
         destination.hasRoute(Route.Vault::class) -> isVaultOverlayOpen
         // A phone's viewer takes the window, whose size the system bars don't change; a wide one keeps its rail.
-        destination.hasRoute(Route.Photobase::class) -> {
-            val photos: PhotoGalleryViewModel = koinViewModel(viewModelStoreOwner = entry)
-            val ui by photos.uiState.collectAsStateWithLifecycle()
-            val owns by remember(photos, isExpanded) { derivedStateOf { !isExpanded && ui.openedFileId != null } }
-            owns
-        }
+        destination.hasRoute(Route.Photobase::class) -> isPhotosViewerShown && !isExpanded
         else -> entry.savedStateHandle.getStateFlow(OWNS_WINDOW_KEY, false)
             .collectAsStateWithLifecycle().value
     }
