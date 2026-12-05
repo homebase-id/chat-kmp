@@ -2376,7 +2376,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            tab<Route.Photobase>(tabRoot) {
+                            tab<Route.Photobase>(tabRoot) { entry ->
                                 if (isAuthenticated) {
                                     PhotobaseSetupGate(onDismiss = { navController.popBackStack() }) {
                                         PhotoGalleryScreen(
@@ -2385,6 +2385,7 @@ fun AppNavHost(
                                             backupIndicator = { PhotobaseBackupIndicator { navController.navigate(Route.PhotoBackupStatus) } },
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
                                             drops = koinInject(),
+                                            onViewerChanged = { entry.savedStateHandle[OWNS_WINDOW_KEY] = it },
                                         )
                                     }
                                 }
