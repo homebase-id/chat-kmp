@@ -178,8 +178,7 @@ fun MomentInlineVideoTile(
     }
 
     val perPayloadKeyHeader = remember(payloadIv, keyHeader.aesKey, isEncrypted) {
-        if (!isEncrypted) KeyHeader.empty()
-        else KeyHeader(iv = payloadIv!!, aesKey = keyHeader.aesKey)
+        if (!isEncrypted) KeyHeader.empty() else payload.keyHeaderIn(keyHeader)
     }
     val fullScreenData = remember(fileId, driveId, perPayloadKeyHeader, payload, peer) {
         FullScreenOverlay.VideoPlayerData(
