@@ -1,6 +1,7 @@
 package id.homebase.core.media.subsample
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
@@ -11,7 +12,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -53,6 +53,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import androidx.compose.ui.platform.LocalViewConfiguration
 import coil3.ImageLoader
+import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.size.Size
 import com.github.panpf.zoomimage.CoilZoomAsyncImage
@@ -91,13 +92,9 @@ fun ZoomableSubSamplingImage(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     sharedContentStateKey: String? = null,
     /**
-     * Opt-in (Vault): the photo's true aspect ratio (w/h). When supplied, the
-     * shared element is a centered aspect-box drawn [ContentScale.Crop] instead
-     * of the full-screen container, so a square grid tile (also Crop) uncrops
-     * into the whole photo in one continuous motion on BOTH open and close.
-     * Chat/Moments leave this null and keep the original container-level
-     * sharedBounds path — their source bubble is already aspect-correct (Fit),
-     * so they never crop/uncrop and need no hero. See [VaultZoomableImage].
+     * The photo's aspect (w/h), for a viewer whose tiles are cropped: its flight is then a box of the photo's shape
+     * drawn cropped, so the tile uncrops into the whole photo, while the zoomable stays full screen. Null flies the
+     * whole viewer from the tile.
      */
     heroContentAspect: Float? = null,
     /** Full-screen viewers set this on the page in view, so a photo with a gain map is shown in HDR. */
@@ -192,12 +189,15 @@ fun ZoomableSubSamplingImage(
         sharedTransitionScope != null && animatedVisibilityScope != null
     // Vault opts in with the photo's true aspect; chat/Moments leave it null.
     val useAspectHero = hasTransition && heroAspect != null
+    val flying = useAspectHero && animatedVisibilityScope!!.transition.let {
+        it.currentState != EnterExitState.Visible || it.targetState != EnterExitState.Visible
+    }
+    // Taken at each flight's start: a zoomed photo isn't where the stand-in would start, so it fades with the viewer.
+    val standInFlies = remember(flying) { zoomState.zoomable.userTransform.scaleX <= USER_SCALE_EPSILON }
+    val contentScale = ContentScale.Fit
 
-    // The placeholder bridge + the zoomable, drawn into whatever container the
-    // chosen path supplies. [contentScale] is Crop in the Vault aspect-box (a
-    // Crop box already at the photo's aspect shows the WHOLE photo) and Fit in
-    // the full-screen chat container.
-    val viewerLayers: @Composable (ContentScale) -> Unit = { contentScale ->
+    // The placeholder bridge + the zoomable.
+    val viewerLayers: @Composable () -> Unit = {
         // While the full-resolution payload downloads, show a thumbnail
         // (loadFullPayload = false) as the bridge under the cross-fade.
         // HomebaseImage paints the already-decoded list/grid tile for this image
@@ -284,61 +284,57 @@ fun ZoomableSubSamplingImage(
         )
     }
 
-    // The shared element must BE the resting viewer (the bounds go on the
-    // container that holds the placeholder + zoomable), so the whole viewer flies
-    // as ONE piece. Putting the bounds on a separate node would leave the resting
-    // copy to fade in full-size behind the flying one — a ghost / re-expand.
-    //
-    // Both paths emit the SAME outer-Box -> inner-Box -> viewerLayers structure
-    // from a single set of call sites; only the modifiers and contentScale differ.
-    // This keeps the zoomable's composition identity (the CoilZoomAsyncImage node,
-    // its in-flight decode, the placeholder bridge, the imageLoaded flag, the
-    // user's pinch) stable even if [useAspectHero] flips while the viewer is open
-    // — e.g. a just-uploaded Vault photo whose aspect resolves only once its
-    // server thumbnail dimensions arrive. A two-call-site if/else would tear the
-    // zoomable subtree down on that flip (a flash + zoom reset).
-    //  - Vault (hero aspect): a centered aspect-box (== the photo's Fit rect)
-    //    drawn ContentScale.Crop. A Crop box already at the photo's aspect shows
-    //    the WHOLE photo, and the square grid source tile is also Crop, so
-    //    RemeasureToBounds uncrops the tile into the full photo in one continuous
-    //    motion — symmetric on open AND close, cropped grid look preserved. The
-    //    outer full-screen box keeps tap-to-toggle working on the letterbox
-    //    margins (the inner aspect-box only covers the photo).
-    //  - chat/Moments (no hero aspect): a full-screen container drawn
-    //    ContentScale.Fit — the source bubble is already aspect-correct, so the
-    //    photo simply grows (Fit -> Fit). Unchanged from before.
-    val currentOnTap by rememberUpdatedState(onTap)
+    // Without a hero aspect the whole viewer flies, so it must be the shared element itself: a separate one would
+    // leave the resting copy to fade in full size behind it. With one, the zoomable stays full screen, where pinches
+    // and double-taps reach the margins too, and hides while a stand-in of the photo's shape flies; at rest the two
+    // look the same, a cropped box of the photo's shape being its fitted rect. One call site for the zoomable keeps
+    // its pinch and decode when the aspect arrives late (a just-uploaded Vault photo).
     val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
-    val outerModifier = if (useAspectHero) {
-        // Keyed on Unit so the tap detector launches once; the latest onTap is
-        // read through rememberUpdatedState (callers may pass a fresh lambda each
-        // recomposition, which would otherwise restart the detector mid-gesture).
-        modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures { currentOnTap?.invoke() }
-            }
-    } else {
-        modifier.fillMaxSize()
-    }.let { base ->
+    val outerModifier = modifier.fillMaxSize().let { base ->
         if (onDoubleTap == null) base else base.passiveDoubleTap {
             pendingTap?.cancel()
             lastDoubleTap = TimeSource.Monotonic.markNow()
             currentOnDoubleTap?.invoke()
         }
     }
-    val innerSizing = if (useAspectHero) Modifier.photoAspectBox(heroAspect) else Modifier.fillMaxSize()
-    // Applied at a single call site so rememberSharedContentState stays stable
-    // across a useAspectHero flip (innerSizing carries no remembered state).
-    val innerModifier = innerSizing.fullScreenImageSharedBounds(
-        sharedContentStateKey, sharedTransitionScope, animatedVisibilityScope,
-    )
-    val imageContentScale = if (useAspectHero) ContentScale.Crop else ContentScale.Fit
-
     Box(modifier = outerModifier) {
-        Box(modifier = innerModifier) {
-            viewerLayers(imageContentScale)
+        Box(
+            if (useAspectHero) {
+                Modifier.fillMaxSize().graphicsLayer { alpha = if (flying && standInFlies) 0f else 1f }
+            } else {
+                Modifier.fillMaxSize().fullScreenImageSharedBounds(sharedContentStateKey, sharedTransitionScope, animatedVisibilityScope)
+            },
+        ) {
+            viewerLayers()
         }
+        if (useAspectHero && standInFlies) {
+            // Always there, so a close has bounds to fly from; drawn only in flight.
+            Box(Modifier.photoAspectBox(heroAspect).fullScreenImageSharedBounds(sharedContentStateKey, sharedTransitionScope, animatedVisibilityScope)) {
+                if (flying) FlightImage(source, coilImageLoader)
+            }
+        }
+    }
+}
+
+/** The photo the tile shows, cropped into the stand-in's box of the photo's shape, which shows it whole. */
+@Composable
+private fun FlightImage(source: SubSamplingImageSource, imageLoader: ImageLoader) {
+    when (source) {
+        is SubSamplingImageSource.Remote -> HomebaseImage(
+            imageData = remember(source.imageData) { source.imageData.copy(loadFullPayload = false) },
+            stepUpToPayload = false,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        is SubSamplingImageSource.LocalFile -> AsyncImage(
+            model = source.filePath,
+            imageLoader = imageLoader,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        is SubSamplingImageSource.Avatar -> Unit
     }
 }
 
