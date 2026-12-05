@@ -588,9 +588,8 @@ internal fun GalleryViewer(
     val barsHeight: Density.() -> Float = { barInsets.getTop(this) + if (showUI.value) TopAppBarDefaults.TopAppBarExpandedHeight.toPx() else 0f }
     var zoomed by remember { mutableStateOf(false) }
     val flying = !animatedVisibilityScope.transition.landed
-    // Settled at each flight's start and held through it: a zoomed, lifted or mid-swipe photo isn't where the stand-in
-    // would start, so it fades with the viewer instead of flying.
-    val standInFlies = remember(flying) { !zoomed && !infoShown() && !pagerState.isScrollInProgress }
+    // Taken at each flight's start: a zoomed, lifted or mid-swipe photo isn't where a flight would start, so it fades.
+    val flies = remember(flying) { !zoomed && !infoShown() && !pagerState.isScrollInProgress }
     val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
     // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
@@ -661,6 +660,7 @@ internal fun GalleryViewer(
                 }
                 // And the open photo: when photos change places, the settled page briefly shows another, whose focus would scroll back to it.
                 val settled = page == pagerState.settledPage && item.fileId == openedFileId
+                val pageFlies = page == pagerState.settledPage && flies
                 when (val viewer = remember(item) { item.toViewer() }) {
                     is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                         mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) },
@@ -669,10 +669,9 @@ internal fun GalleryViewer(
                         menuItems = photoMenu(item, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
                         actions = photoActions(item, photoActions, sharing, onShare, onAddToAlbum, onMoveToBin),
                         onDismiss = close,
-                        // The open photo flies itself, uncropping the square tile; a zoomed, lifted or mid-swipe one fades.
                         // By page, not the opened id: a close clears that as it starts.
-                        sharedTransitionScope = sharedTransitionScope.takeIf { page == pagerState.settledPage && standInFlies },
-                        animatedVisibilityScope = animatedVisibilityScope.takeIf { page == pagerState.settledPage && standInFlies },
+                        sharedTransitionScope = sharedTransitionScope.takeIf { pageFlies },
+                        animatedVisibilityScope = animatedVisibilityScope.takeIf { pageFlies },
                         uncropsTile = true,
                         showUIState = showUI,
                         // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
@@ -711,8 +710,8 @@ internal fun GalleryViewer(
                     else -> Unit
                 }
             }
-            // At the pager's level, from inside a page the flight restarts mid-way; always there, so a close has bounds to fly from.
-            if (standInFlies) shown?.takeIf { it.payload.isVideo() }?.let { item -> TileStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
+            // A video's native view can't fly: its still does, always there so a close has bounds to fly from.
+            shown?.takeIf { flies && it.payload.isVideo() }?.let { item -> TileStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
             PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && !flying }
         }
         infoPanel?.let { panel ->
@@ -732,9 +731,7 @@ private fun TileStandIn(
 ) {
     val aspect = item.payload.uprightAspect()
     FlightStandIn(aspect, mediaSharedKey(item.fileId, item.shown.key), sharedTransitionScope, animatedVisibilityScope, shows) {
-        // Cropped like the tile, in a box of the photo's shape: the whole photo, so the square tile uncrops into it. Only
-        // while it flies: between flights it would fetch a screen-sized thumbnail for every photo paged to.
-        // Fitted, as the viewer draws it, when the photo's shape isn't known.
+        // Cropped like the tile in a box of the video's shape, so the square tile uncrops; fitted when the shape isn't known.
         val scale = if (aspect != null) ContentScale.Crop else ContentScale.Fit
         item.rememberTileImageData()?.let { HomebaseImage(it, contentDescription = null, contentScale = scale, modifier = Modifier.fillMaxSize()) }
     }

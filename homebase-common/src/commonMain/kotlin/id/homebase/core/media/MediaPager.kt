@@ -37,10 +37,11 @@ fun MediaPager(
     key: ((page: Int) -> Any)? = null,
     // By default a one-page pager, which never flings, skips the queue's watcher.
     flingBehavior: TargetedFlingBehavior = if (state.pageCount > 1) rememberQueuedPageFling(state) else PagerDefaults.flingBehavior(state),
+    // Inside another pager: one page is drawn without a pager of its own, which would restart a flight that starts in it.
+    nested: Boolean = false,
     pageContent: @Composable (page: Int) -> Unit,
 ) {
-    // A one-page pager inside another pager (Photos' viewer) restarts a shared-element flight that starts in it.
-    if (state.pageCount == 1) {
+    if (nested && state.pageCount == 1) {
         Box(modifier.fillMaxSize()) { pageContent(0) }
         return
     }

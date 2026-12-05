@@ -244,6 +244,8 @@ fun FullScreenMediaViewer(
             pageCount = data.payloads.size,
             modifier = Modifier.fillMaxSize().then(mediaModifier),
             state = pagerState,
+            // Photos' viewer pages inside the gallery's pager; a message's payload count never changes.
+            nested = true,
         ) { page ->
             val payload = data.payloads[page]
             val isSettled = page == pagerState.settledPage
