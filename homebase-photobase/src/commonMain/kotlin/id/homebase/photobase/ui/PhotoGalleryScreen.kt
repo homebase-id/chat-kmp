@@ -422,7 +422,7 @@ fun PhotoGalleryScreen(
                         sharedTransitionScope = this@SharedTransitionLayout,
                         animatedVisibilityScope = this@AnimatedContent,
                         sharing = uiState.sharing,
-                        canShare = viewModel.canShare,
+                        onShare = { item: PhotoGalleryItem -> onAction(PhotoGalleryUiAction.Share(item)) }.takeIf { viewModel.canShare },
                     )
                 } else {
                     GalleryGrid(
@@ -523,9 +523,8 @@ internal fun GalleryViewer(
     onUnreadPage: (Pair<Int, Int>?) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
-    /** The photo being readied for the share menu, which holds every Share back. */
     sharing: Uuid? = null,
-    canShare: Boolean = false,
+    onShare: ((PhotoGalleryItem) -> Unit)? = null,
 ) {
     val opened by rememberUpdatedState(openedFileId)
     val initialPage = remember { openedFileId?.let { layout.photoOf(it, loaded) } ?: 0 }
@@ -663,7 +662,7 @@ internal fun GalleryViewer(
                         data = viewer,
                         extraActions = { FavoriteAction(item, photoActions, onAction) },
                         menuItems = photoMenu(item, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
-                        actions = photoActions(item, photoActions, sharing, canShare, onAction, onAddToAlbum, onMoveToBin),
+                        actions = photoActions(item, photoActions, sharing, onShare, onAddToAlbum, onMoveToBin),
                         onDismiss = close,
                         sharedTransitionScope = null,
                         animatedVisibilityScope = null,
@@ -691,7 +690,7 @@ internal fun GalleryViewer(
                                 onDismiss = close,
                                 extraActions = { FavoriteAction(item, photoActions, onAction) },
                                 menuItems = photoMenu(item, toggleInfo, onReplay = null),
-                                actions = photoActions(item, photoActions, sharing, canShare, onAction, onAddToAlbum, onMoveToBin),
+                                actions = photoActions(item, photoActions, sharing, onShare, onAddToAlbum, onMoveToBin),
                                 showUIState = chrome,
                                 poster = { VideoStillImage(item) },
                                 titledByDay = true,
@@ -776,31 +775,24 @@ private fun photoMenu(item: PhotoGalleryItem, onInfo: ((PhotoGalleryItem) -> Uni
         onReplay?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_replay), Icons.Outlined.MotionPhotosOn, onClick = it) },
     )
 
-/** Along the viewer's bottom, as Google Photos has them. [enabled] null leaves out what changes the library. */
+/** [enabled] null leaves out what changes the library; [sharing], a photo being readied, holds every Share back. */
 @Composable
 private fun photoActions(
     item: PhotoGalleryItem,
     enabled: Boolean?,
     sharing: Uuid?,
-    canShare: Boolean,
-    onAction: (PhotoGalleryUiAction) -> Unit,
+    onShare: ((PhotoGalleryItem) -> Unit)?,
     onAddToAlbum: (Uuid) -> Unit,
     onMoveToBin: ((Uuid) -> Unit)?,
 ): List<ViewerAction> {
-    val share = ViewerAction(
-        label = stringResource(MR.string.share),
-        icon = Icons.Outlined.Share,
-        enabled = sharing == null,
-        busyLabel = stringResource(MR.string.photobase_share_preparing).takeIf { sharing == item.fileId },
-        testTag = "photoShare",
-    ) { onAction(PhotoGalleryUiAction.Share(item)) }
-    val addTo = enabled?.let {
-        ViewerAction(stringResource(MR.string.photobase_action_add_to), Icons.Outlined.Add, it, testTag = "photoAddTo") { onAddToAlbum(item.fileId) }
-    }
-    val bin = onMoveToBin?.takeIf { enabled != null }?.let { moveToBin ->
-        ViewerAction(stringResource(MR.string.photobase_bin_title), Icons.Outlined.Delete, enabled == true, testTag = "photoBin") { moveToBin(item.fileId) }
-    }
-    return listOfNotNull(share.takeIf { canShare }, addTo, bin)
+    val busy = stringResource(MR.string.photobase_share_preparing).takeIf { sharing == item.fileId }
+    val share = onShare?.let { ViewerAction(stringResource(MR.string.share), Icons.Outlined.Share, sharing == null, busy) { it(item) } }
+    if (enabled == null) return listOfNotNull(share)
+    return listOfNotNull(
+        share,
+        ViewerAction(stringResource(MR.string.photobase_action_add_to), Icons.Outlined.Add, enabled) { onAddToAlbum(item.fileId) },
+        onMoveToBin?.let { ViewerAction(stringResource(MR.string.photobase_bin_title), Icons.Outlined.Delete, enabled) { it(item.fileId) } },
+    )
 }
 
 @Composable

@@ -3,9 +3,10 @@ package id.homebase.photobase.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.NetworkException
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.serverReason
 import id.homebase.api.sync.DriveState
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.core.photobase.PhotobaseProtocol
@@ -97,16 +98,10 @@ sealed interface PhotoGalleryEvent {
     data object AlbumWriteFailed : PhotoGalleryEvent
     data object CommentFailed : PhotoGalleryEvent
     data object CommentDeleteFailed : PhotoGalleryEvent
-    /** The original, decrypted to [path], for the share menu. */
     data class ShareReady(val path: String) : PhotoGalleryEvent
-    data class ShareFailed(val failure: ShareFailure) : PhotoGalleryEvent
-}
-
-sealed interface ShareFailure {
-    data object Unreachable : ShareFailure
-    /** The server had no file for the photo. */
-    data object Missing : ShareFailure
-    data class Other(val reason: String?) : ShareFailure
+    data object ShareUnreachable : PhotoGalleryEvent
+    data object ShareMissing : PhotoGalleryEvent
+    data class ShareFailed(val reason: String?) : PhotoGalleryEvent
 }
 
 sealed interface PhotoGalleryUiAction {
@@ -174,7 +169,7 @@ class PhotoGalleryViewModel(
     val photoInfo: PhotoInfoSource? = null,
     private val comments: PhotoCommentsService? = null,
     private val actions: PhotoActionService? = null,
-    /** The photo's original as a file for the share menu, or null when the server has none. No Share without it. */
+    /** Null when the server has no file for the photo. */
     private val exportForShare: (suspend (PhotoGalleryItem) -> String?)? = null,
 ) : ViewModel() {
     val canShare: Boolean get() = exportForShare != null
@@ -279,7 +274,7 @@ class PhotoGalleryViewModel(
         }
     }
 
-    // On the view model's scope: the outcome is a share menu, which only this screen can open.
+    // The view model's scope, not the app's: what it ends in is a share menu only this screen can open.
     private fun share(item: PhotoGalleryItem) {
         val export = exportForShare ?: return
         if (_uiState.value.sharing != null) return
@@ -287,13 +282,15 @@ class PhotoGalleryViewModel(
         viewModelScope.launch {
             try {
                 val path = export(item)
-                _events.send(if (path != null) PhotoGalleryEvent.ShareReady(path) else PhotoGalleryEvent.ShareFailed(ShareFailure.Missing))
+                _events.send(if (path != null) PhotoGalleryEvent.ShareReady(path) else PhotoGalleryEvent.ShareMissing)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.w(tag = TAG, throwable = e) { "share of ${item.fileId} not prepared" }
-                val unreachable = generateSequence<Throwable>(e) { it.cause }.any { it is NetworkException }
-                _events.send(PhotoGalleryEvent.ShareFailed(if (unreachable) ShareFailure.Unreachable else ShareFailure.Other(e.message)))
+                _events.send(
+                    if (FailureKind.of(e) == FailureKind.Network) PhotoGalleryEvent.ShareUnreachable
+                    else PhotoGalleryEvent.ShareFailed(e.serverReason() ?: e.message),
+                )
             } finally {
                 _uiState.update { it.copy(sharing = null) }
             }

@@ -154,11 +154,9 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
         PhotoGalleryEvent.AlbumWriteFailed -> getString(MR.string.photobase_album_failed)
         PhotoGalleryEvent.CommentFailed -> getString(MR.string.photobase_comments_failed)
         PhotoGalleryEvent.CommentDeleteFailed -> getString(MR.string.photobase_comments_delete_failed)
-        is PhotoGalleryEvent.ShareFailed -> when (val failure = event.failure) {
-            ShareFailure.Unreachable -> getString(MR.string.photobase_share_unreachable)
-            ShareFailure.Missing -> getString(MR.string.photobase_share_missing)
-            is ShareFailure.Other -> getString(MR.string.photobase_share_failed, failure.reason ?: getString(MR.string.error_unknown))
-        }
+        PhotoGalleryEvent.ShareUnreachable -> getString(MR.string.photobase_share_unreachable)
+        PhotoGalleryEvent.ShareMissing -> getString(MR.string.photobase_share_missing)
+        is PhotoGalleryEvent.ShareFailed -> getString(MR.string.photobase_share_failed, event.reason ?: getString(MR.string.error_unknown))
         // The screen opens the share menu.
         is PhotoGalleryEvent.ShareReady -> return
         // The screen leaves the album.

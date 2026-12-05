@@ -670,14 +670,14 @@ class PhotoGalleryViewModelTest {
             { throw NetworkException(kotlinx.io.IOException("offline")) },
             { throw IllegalStateException("disk full") },
         )
-        val expected = listOf(ShareFailure.Missing, ShareFailure.Unreachable, ShareFailure.Other("disk full"))
+        val expected = listOf(PhotoGalleryEvent.ShareMissing, PhotoGalleryEvent.ShareUnreachable, PhotoGalleryEvent.ShareFailed("disk full"))
         causes.zip(expected).forEach { (export, failure) ->
             val viewModel = sharingViewModel(export)
             val events = mutableListOf<PhotoGalleryEvent>()
             val listening = launch { viewModel.events.collect { events += it } }
             viewModel.onAction(PhotoGalleryUiAction.Share(item(1)))
             advanceUntilIdle()
-            assertEquals(listOf<PhotoGalleryEvent>(PhotoGalleryEvent.ShareFailed(failure)), events)
+            assertEquals(listOf(failure), events)
             assertNull(viewModel.uiState.value.sharing, "the button comes back")
             listening.cancel()
         }

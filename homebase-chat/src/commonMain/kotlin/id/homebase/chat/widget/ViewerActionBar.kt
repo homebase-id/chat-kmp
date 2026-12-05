@@ -1,13 +1,13 @@
 package id.homebase.chat.widget
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -20,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,28 +31,28 @@ data class ViewerAction(
     val icon: ImageVector,
     val enabled: Boolean = true,
     val busyLabel: String? = null,
-    val testTag: String? = null,
     val onClick: () -> Unit,
 )
 
 @Composable
 internal fun ViewerActionBar(actions: List<ViewerAction>, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        actions.forEach { action -> ViewerActionItem(action, Modifier.weight(1f)) }
+    // A wide window would spread them across it.
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
+            actions.forEach { action -> ViewerActionItem(action, Modifier.weight(1f)) }
+        }
     }
 }
 
 @Composable
 private fun ViewerActionItem(action: ViewerAction, modifier: Modifier) {
     val busy = action.busyLabel != null
-    val enabled = action.enabled && !busy
-    val color = LocalContentColor.current.let { if (enabled || busy) it else it.copy(alpha = 0.38f) }
+    val color = LocalContentColor.current.let { if (action.enabled || busy) it else it.copy(alpha = 0.38f) }
     CompositionLocalProvider(LocalContentColor provides color) {
         Column(
             modifier
                 .clip(MaterialTheme.shapes.medium)
-                .clickable(enabled = enabled, role = Role.Button, onClick = action.onClick)
-                .then(action.testTag?.let { Modifier.testTag(it) } ?: Modifier)
+                .clickable(enabled = action.enabled && !busy, role = Role.Button, onClick = action.onClick)
                 .padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
