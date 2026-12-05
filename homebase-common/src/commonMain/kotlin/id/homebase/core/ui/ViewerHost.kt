@@ -13,9 +13,8 @@ import id.homebase.core.widget.ScreenBackHandler
 
 /**
  * Swaps [screen] for the full-screen [viewer] in one shared-transition layout, so a tile can fly into it. [screen]
- * leaves composition meanwhile and comes back with what it saved (`rememberSaveable`: scroll positions, lists);
- * plain `remember` state is lost. Back closes the viewer, after any handler the viewer registers itself, and is off
- * while the viewer fades out, so a second Back reaches the screen.
+ * leaves composition meanwhile: only its `rememberSaveable` state survives. Back closes the viewer, after any
+ * handler the viewer registers itself, and is off while the viewer fades out, so a second Back reaches the screen.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -35,6 +34,7 @@ fun <T : Any> ViewerHost(
             transitionSpec = { viewerOverScreen(opening = targetState != null) },
         ) { item ->
             if (item == null) {
+                // The key must be a type an Android Bundle can hold: Android alone crashes on any other.
                 screenState.SaveableStateProvider("screen") { screen(this@SharedTransitionLayout, this) }
             } else {
                 ViewerPresence.TakeWindow()

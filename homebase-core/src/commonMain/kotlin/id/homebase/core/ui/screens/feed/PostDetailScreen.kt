@@ -125,8 +125,7 @@ fun PostDetailScreen(
     // Pure view state; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
     var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
-    // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps this screen out of the composition, so
-    // a state remembered inside it would come back scrolled to the top.
+    // Above [FeedMediaFullScreenHost]: its swap would lose the thread state, which isn't saved.
     val postListState = rememberLazyListState()
     val threadState = rememberCommentThreadState()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)

@@ -50,8 +50,8 @@ class ViewerHostTest {
                         if (viewerHandlesBack) ScreenBackHandler { viewerBacks++ }
                     },
                 ) { _, _ ->
-                    val saved = rememberSaveable { mutableStateOf(0) }
-                    BasicText("screen ${saved.value}", Modifier.clickable { saved.value++ })
+                    var taps by rememberSaveable { mutableStateOf(0) }
+                    BasicText("screen $taps", Modifier.clickable { taps++ })
                 }
             }
         }

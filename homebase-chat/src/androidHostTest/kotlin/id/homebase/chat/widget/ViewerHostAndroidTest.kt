@@ -18,7 +18,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-// Here, not beside ViewerHost: homebase-common's Android host tests have no Compose test rule.
 @OptIn(ExperimentalSharedTransitionApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -26,7 +25,6 @@ class ViewerHostAndroidTest {
     @get:Rule
     val rule = createComposeRule()
 
-    // Android alone refuses a saved-state key that a Bundle can't hold, and crashes the screen on it.
     @Test
     fun theScreenComesBackWithWhatItSaved() {
         var open by mutableStateOf<String?>(null)
