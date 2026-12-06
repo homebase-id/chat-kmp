@@ -138,10 +138,9 @@ actual fun VideoPlayerSurface(
     // can detach it alongside the diagnostics listener.
     var firstFrameListener by remember(data) { mutableStateOf<Player.Listener?>(null) }
 
-    // Resolved once in composable scope (stringResource can't run inside the remembered
-    // listener) and captured by the diagnostics listener's onPlayerError below (#959).
+    // Read in composition: stringResource can't run inside the remembered listeners.
     val failures = rememberVideoFailures()
-    val tenBitPlaybackError = stringResource(MR.string.video_error_ten_bit)
+    val playbackFailure = rememberPlaybackFailure()
 
     // Persistent diagnostics listener — fires for the entire lifetime of the
     // player in this composition. The per-content-type listeners below remove
@@ -155,11 +154,8 @@ actual fun VideoPlayerSurface(
                 Logger.e(tag = "VideoIO", throwable = error) {
                     "player error: fileId=${data.fileId} key=${data.payloadKey} code=${error.errorCodeName} message=${error.message}"
                 }
-                // Surface a visible message instead of a dead/black player (#959). A 10-bit source
-                // this device can't decode (e.g. a 10-bit HLG capture from a sender that shipped it
-                // un-downconverted) gets a specific message.
-                val format = (error as? ExoPlaybackException)?.rendererFormat
-                val failure = if (isTenBitFormat(format)) VideoFailure(tenBitPlaybackError) else failures.of(error)
+                // A visible message instead of a dead, black player.
+                val failure = playbackFailure(error)
                 state = VpsState.Error(failure)
                 // Callers that cover this surface with a thumbnail render the
                 // message themselves — ours is invisible under it (#959).
@@ -604,3 +600,16 @@ private class HomebaseVideoDataSource(
 actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Android
 
 actual val playsMotionClips: Boolean = true
+
+/**
+ * What a player error is reported as. A 10-bit source this device can't decode (a 10-bit HLG capture a sender shipped
+ * un-downconverted, or a just-sent one played from the sender's own file) gets its own message.
+ */
+@Composable
+internal fun rememberPlaybackFailure(): (PlaybackException) -> VideoFailure {
+    val failures = rememberVideoFailures()
+    val tenBit = stringResource(MR.string.video_error_ten_bit)
+    return remember(failures, tenBit) {
+        { error -> if (isTenBitFormat((error as? ExoPlaybackException)?.rendererFormat)) VideoFailure(tenBit) else failures.of(error) }
+    }
+}
