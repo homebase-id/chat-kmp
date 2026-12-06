@@ -80,13 +80,38 @@ class ImageFlightTest {
         assertEquals(0, count(viewer))
     }
 
+    @Test
+    fun `a photo flying from a round tile starts round and lands square, both ways`() = runDesktopComposeUiTest(200, 400) {
+        var open by mutableStateOf(false)
+        var round by mutableStateOf(true)
+        mainClock.autoAdvance = false
+        setContent { Screens(open, roundTile = round) }
+        mainClock.advanceTimeBy(64)
+
+        open = true
+        mainClock.advanceTimeBy(32)
+        assertTrue(viewerFill() < 0.85f, "leaving the tile it is round: ${viewerFill()}")
+        mainClock.advanceTimeBy(FLIGHT_MS * 3)
+        assertTrue(viewerFill() > 0.97f, "landed it is square: ${viewerFill()}")
+
+        open = false
+        mainClock.advanceTimeBy(FLIGHT_MS - 32)
+        assertTrue(viewerFill() < 0.85f, "reaching the tile it is round again: ${viewerFill()}")
+        mainClock.advanceTimeBy(FLIGHT_MS * 3)
+
+        round = false
+        open = true
+        mainClock.advanceTimeBy(32)
+        assertTrue(viewerFill() > 0.97f, "from a square tile it stays square: ${viewerFill()}")
+    }
+
     @Composable
-    private fun Screens(open: Boolean) {
+    private fun Screens(open: Boolean, roundTile: Boolean = false) {
         SharedTransitionLayout {
             AnimatedContent(open, transitionSpec = { viewerOverScreen(opening = targetState) }) { viewing ->
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     if (viewing) {
-                        FlightStandIn(aspect = 1f, "photo", this@SharedTransitionLayout, this@AnimatedContent, shows = true) {
+                        FlightStandIn(aspect = 1f, "photo", this@SharedTransitionLayout, this@AnimatedContent, shows = true, roundTile = roundTile) {
                             Box(Modifier.fillMaxSize().background(viewer))
                         }
                     } else {
@@ -99,6 +124,18 @@ class ImageFlightTest {
                 }
             }
         }
+    }
+
+    // The viewer's copy over its bounding box: a circle fills about 0.79 of it, a square all of it.
+    private fun ComposeUiTest.viewerFill(): Float {
+        val pixels = onRoot().captureToImage().toPixelMap()
+        var n = 0
+        var minX = Int.MAX_VALUE; var maxX = -1; var minY = Int.MAX_VALUE; var maxY = -1
+        for (y in 0 until pixels.height) for (x in 0 until pixels.width) if (pixels[x, y].blue > 0.5f && pixels[x, y].red < 0.2f) {
+            n++
+            minX = minOf(minX, x); maxX = maxOf(maxX, x); minY = minOf(minY, y); maxY = maxOf(maxY, y)
+        }
+        return if (n == 0) 0f else n.toFloat() / ((maxX - minX + 1) * (maxY - minY + 1))
     }
 
     private fun ComposeUiTest.count(color: Color) = pixels { it == color }

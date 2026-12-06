@@ -138,6 +138,14 @@ data class HomebaseImageData(
 }
 
 /** Represents image dimensions */
+/** Width over height of the largest thumbnail, else the embedded preview: upright, as `PayloadDescriptor.uprightAspect`. */
+fun HomebaseImageData.uprightAspect(): Float? {
+    fun aspect(width: Int, height: Int) = if (width > 0 && height > 0) width.toFloat() / height else null
+    return availableThumbSizes.filter { aspect(it.pixelWidth, it.pixelHeight) != null }.maxByOrNull { it.pixelWidth }
+        ?.let { aspect(it.pixelWidth, it.pixelHeight) }
+        ?: previewThumbnail?.let { aspect(it.pixelWidth, it.pixelHeight) }
+}
+
 data class ImageSize(val pixelWidth: Int, val pixelHeight: Int) {
     /** Total pixel count for comparison */
     val pixelCount: Int

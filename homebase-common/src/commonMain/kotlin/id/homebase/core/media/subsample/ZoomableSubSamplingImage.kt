@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -40,6 +41,8 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -101,6 +104,8 @@ fun ZoomableSubSamplingImage(
     heroContentAspect: Float? = null,
     /** Which end of its flight this photo is: a screen's own zoomable photo is its viewer's tile. */
     flightEnd: FlightEnd = FlightEnd.Viewer,
+    /** Its tile is round (an avatar): the photo's corners round into it as it flies there. */
+    roundTile: Boolean = false,
     /** Full-screen viewers set this on the page in view, so a photo with a gain map is shown in HDR. */
     showsHdr: Boolean = false,
     /**
@@ -301,7 +306,7 @@ fun ZoomableSubSamplingImage(
             )
         }
         if (heroAspect != null && standInFlies) {
-            FlightStandIn(heroAspect, sharedContentStateKey!!, sharedTransitionScope!!, animatedVisibilityScope!!, shows = flying, end = flightEnd) {
+            FlightStandIn(heroAspect, sharedContentStateKey!!, sharedTransitionScope!!, animatedVisibilityScope!!, shows = flying, end = flightEnd, roundTile = roundTile) {
                 FlightImage(source)
             }
         }
@@ -347,10 +352,26 @@ fun FlightStandIn(
     animatedVisibilityScope: AnimatedVisibilityScope,
     shows: Boolean,
     end: FlightEnd = FlightEnd.Viewer,
+    roundTile: Boolean = false,
     image: @Composable () -> Unit,
 ) {
+    val cornerPercent = if (roundTile) {
+        animatedVisibilityScope.transition.animateFloat(
+            transitionSpec = { tween(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION, easing = FastOutSlowInEasing) },
+            label = "tileCorners",
+        ) { if (it == EnterExitState.Visible) 0f else 50f }
+    } else {
+        null
+    }
     Box((aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize()).fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope, end)) {
-        if (shows) image()
+        if (shows) {
+            Box(
+                if (cornerPercent == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().graphicsLayer {
+                    shape = RoundedCornerShape(CornerSize(cornerPercent.value))
+                    clip = true
+                },
+            ) { image() }
+        }
     }
 }
 
