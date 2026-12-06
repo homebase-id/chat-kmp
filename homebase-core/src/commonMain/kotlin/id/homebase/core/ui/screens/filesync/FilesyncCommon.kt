@@ -92,6 +92,7 @@ import id.homebase.core.util.formatTime
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
+import id.homebase.resources.filesync_desktops_description
 import id.homebase.resources.filesync_root
 import id.homebase.resources.filesync_archive_cancel
 import id.homebase.resources.filesync_archive_damaged
@@ -450,7 +451,8 @@ internal fun FileTypeTile(node: FilesyncNode, modifier: Modifier = Modifier, siz
                 node.isDesktops -> Icons.Outlined.DesktopWindows
                 else -> node.kind?.let(::fileKindIcon) ?: Icons.Outlined.Folder
             },
-            contentDescription = null,
+            // A plain folder may share its name: only the icon tells the computers' one apart.
+            contentDescription = if (node.isDesktops) stringResource(MR.string.filesync_desktops_description) else null,
             tint = content,
             modifier = Modifier.size(size * 0.55f),
         )
