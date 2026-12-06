@@ -149,6 +149,7 @@ import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.ui.ViewerHost
 import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.viewerOverScreen
 import id.homebase.core.media.subsample.FlightStandIn
@@ -401,43 +402,42 @@ fun PhotoGalleryScreen(
         modifier = Modifier.fillMaxSize(),
         acceptFolders = true,
     ) {
-        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-            AnimatedContent(
-                targetState = uiState.openedFileId != null,
-                transitionSpec = { viewerOverScreen(opening = targetState) },
-            ) { viewing ->
-                if (viewing && layout != null) {
-                    // Once for the viewer, not per page: a page still loading draws no backdrop.
-                    ViewerPresence.TakeWindow()
-                    val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
-                    GalleryViewer(
-                        uiState.openedFileId, layout, loaded.value, onAction, moveToBin,
-                        // A tap waits for the one before it, so a second can't send the same again.
-                        photoActions = if (gallery == PhotoGallery.Bin) null else !uiState.busy,
-                        onAddToAlbum = { picking = AlbumPick(it) },
-                        onInfo = { item: PhotoGalleryItem -> infoOn = item }.takeIf { source != null },
-                        infoEdge = infoEdge,
-                        infoShown = { infoOn != null },
-                        wide = wide,
-                        infoPanel = source?.takeIf { wide }?.let { source ->
-                            { shown -> GalleryPhotoInfo(shown, docked = true, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge) }
-                        },
-                        onCloseInfo = { infoOn = null },
-                        motionReplay = motionReplay,
-                        onReplay = { motionReplay += 1 },
-                        onUnreadPage = { memory.returnToSlot = it },
-                        sharedTransitionScope = this@SharedTransitionLayout,
-                        animatedVisibilityScope = this@AnimatedContent,
-                        sharing = uiState.sharing,
-                        onShare = { item: PhotoGalleryItem -> onAction(PhotoGalleryUiAction.Share(item)) }.takeIf { viewModel.canShare && files.sharesFiles },
-                    )
-                } else {
-                    GalleryGrid(
-                        uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
-                        { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { albumName != null }, memory, haptics, this@SharedTransitionLayout, this@AnimatedContent,
-                    )
-                }
-            }
+        ViewerHost(
+            // The viewer needs the layout its pages are counted from.
+            open = uiState.openedFileId.takeIf { layout != null },
+            onClose = { onAction(PhotoGalleryUiAction.CloseViewer) },
+            modifier = Modifier.fillMaxSize(),
+            viewer = { _, sharedTransitionScope, animatedVisibilityScope ->
+                if (layout == null) return@ViewerHost
+                val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
+                GalleryViewer(
+                    // The live id, null once closing, not the one the viewer opened on: the pages tell them apart.
+                    uiState.openedFileId, layout, loaded.value, onAction, moveToBin,
+                    // A tap waits for the one before it, so a second can't send the same again.
+                    photoActions = if (gallery == PhotoGallery.Bin) null else !uiState.busy,
+                    onAddToAlbum = { picking = AlbumPick(it) },
+                    onInfo = { item: PhotoGalleryItem -> infoOn = item }.takeIf { source != null },
+                    infoEdge = infoEdge,
+                    infoShown = { infoOn != null },
+                    wide = wide,
+                    infoPanel = source?.takeIf { wide }?.let { source ->
+                        { shown -> GalleryPhotoInfo(shown, docked = true, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge) }
+                    },
+                    onCloseInfo = { infoOn = null },
+                    motionReplay = motionReplay,
+                    onReplay = { motionReplay += 1 },
+                    onUnreadPage = { memory.returnToSlot = it },
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    sharing = uiState.sharing,
+                    onShare = { item: PhotoGalleryItem -> onAction(PhotoGalleryUiAction.Share(item)) }.takeIf { viewModel.canShare && files.sharesFiles },
+                )
+            },
+        ) { sharedTransitionScope, animatedVisibilityScope ->
+            GalleryGrid(
+                uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
+                { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { albumName != null }, memory, haptics, sharedTransitionScope, animatedVisibilityScope,
+            )
         }
         // Above the selection's toolbar when a failed action gives the selection back.
         Column(
@@ -537,7 +537,6 @@ internal fun GalleryViewer(
     val initialPage = remember { openedFileId?.let { layout.photoOf(it, loaded) } ?: 0 }
     val pagerState = rememberPagerState(initialPage) { layout.photoCount }
     val close = { onAction(PhotoGalleryUiAction.CloseViewer) }
-    ScreenBackHandler(onBack = close)
     val showUI = remember { mutableStateOf(true) }
     val keys = remember { FocusRequester() }
     // Over the viewer and its panel: the panel's comment field keeps the keys while it's typed in.
