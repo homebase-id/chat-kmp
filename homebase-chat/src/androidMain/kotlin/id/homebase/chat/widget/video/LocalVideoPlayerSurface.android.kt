@@ -7,6 +7,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import android.os.Looper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -19,6 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -31,8 +33,11 @@ actual fun LocalVideoPlayerSurface(
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
     playback: VideoPlayback?,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
     val context = LocalContext.current
+    val unplayable = rememberVideoFailures().of(null)
+    val currentOnError by rememberUpdatedState(onError)
     val player = remember(filePath) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(filePath.toUri()))
@@ -60,6 +65,9 @@ actual fun LocalVideoPlayerSurface(
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing.value = isPlaying
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                currentOnError?.invoke(unplayable)
             }
         }
         player.addListener(listener)
@@ -101,9 +109,12 @@ actual fun TrimmableVideoPlayerSurface(
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
     hideWhenPaused: Boolean,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
     val context = LocalContext.current
     val onPositionMsState = rememberUpdatedState(onPositionMs)
+    val unplayable = rememberVideoFailures().of(null)
+    val currentOnError by rememberUpdatedState(onError)
 
     val player = remember(filePath) {
         ExoPlayer.Builder(context).build().apply {
@@ -141,6 +152,10 @@ actual fun TrimmableVideoPlayerSurface(
                     player.seekTo(0)
                     player.playWhenReady = true
                 }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                currentOnError?.invoke(unplayable)
             }
         }
         player.addListener(listener)

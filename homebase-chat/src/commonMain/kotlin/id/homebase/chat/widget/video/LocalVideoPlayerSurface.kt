@@ -8,6 +8,9 @@ import androidx.compose.ui.Modifier
  * Nothing of the video shows until its first frame is painted at the video's own shape, never stretched to the view;
  * [onFirstFrameRendered] fires then, once, on the main thread. An unreadable file draws nothing.
  * A non-null [playback] replaces the platform's controls with the caller's; see [VideoPlayback].
+ * [onError] is called, on the main thread, when the file can't be played, and the caller then shows the failure:
+ * every platform reports a file it can't open (desktop: no player installed); Android also one failing during playback.
+ * Without [onError], desktop says itself that VLC is needed.
  */
 @Composable
 expect fun LocalVideoPlayerSurface(
@@ -15,6 +18,7 @@ expect fun LocalVideoPlayerSurface(
     modifier: Modifier = Modifier,
     onFirstFrameRendered: (() -> Unit)? = null,
     playback: VideoPlayback? = null,
+    onError: ((VideoFailure) -> Unit)? = null,
 )
 
 /**
@@ -27,7 +31,8 @@ expect fun LocalVideoPlayerSurface(
  *
  * [onFirstFrameRendered] fires once per [filePath] when the first frame is on screen. A missing or
  * unreadable [filePath] renders nothing and never throws. [hideWhenPaused] hides the video while
- * [isPlaying] is false; only web honours it today, the other targets ignore it.
+ * [isPlaying] is false; only web honours it today, the other targets ignore it. [onError] as for
+ * [LocalVideoPlayerSurface].
  */
 @Composable
 expect fun TrimmableVideoPlayerSurface(
@@ -40,4 +45,5 @@ expect fun TrimmableVideoPlayerSurface(
     modifier: Modifier = Modifier,
     onFirstFrameRendered: (() -> Unit)? = null,
     hideWhenPaused: Boolean = false,
+    onError: ((VideoFailure) -> Unit)? = null,
 )

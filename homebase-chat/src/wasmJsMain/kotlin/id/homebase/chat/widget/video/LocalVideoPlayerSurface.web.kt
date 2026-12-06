@@ -63,8 +63,11 @@ actual fun LocalVideoPlayerSurface(
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
     @Suppress("UNUSED_PARAMETER") playback: VideoPlayback?,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
     val density = LocalDensity.current.density
+    val unplayable = rememberVideoFailures().of(null)
+    val currentOnError by rememberUpdatedState(onError)
     var element by remember(filePath) { mutableStateOf<JsAny?>(null) }
     // Only set when WE created the URL (okio fallback) — a blob: URL passed in is owned elsewhere.
     var createdUrl by remember(filePath) { mutableStateOf<String?>(null) }
@@ -72,7 +75,10 @@ actual fun LocalVideoPlayerSurface(
     var started by remember(filePath) { mutableStateOf(false) }
 
     LaunchedEffect(filePath) {
-        val src = resolvePlayerSrc(filePath) ?: return@LaunchedEffect
+        val src = resolvePlayerSrc(filePath) ?: run {
+            currentOnError?.invoke(unplayable)
+            return@LaunchedEffect
+        }
         if (src.createdByUs) createdUrl = src.url
         val el = createVideoOverlay(muted = false, controls = true)
         setVideoOverlaySrc(el, src.url)
@@ -116,8 +122,11 @@ actual fun TrimmableVideoPlayerSurface(
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
     hideWhenPaused: Boolean,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
     val density = LocalDensity.current.density
+    val unplayable = rememberVideoFailures().of(null)
+    val currentOnError by rememberUpdatedState(onError)
     var element by remember(filePath) { mutableStateOf<JsAny?>(null) }
     // Only set when WE created the URL (okio fallback) — a blob: URL passed in is owned elsewhere.
     var createdUrl by remember(filePath) { mutableStateOf<String?>(null) }
@@ -132,7 +141,10 @@ actual fun TrimmableVideoPlayerSurface(
     val onPositionState = rememberUpdatedState(onPositionMs)
 
     LaunchedEffect(filePath) {
-        val src = resolvePlayerSrc(filePath) ?: return@LaunchedEffect
+        val src = resolvePlayerSrc(filePath) ?: run {
+            currentOnError?.invoke(unplayable)
+            return@LaunchedEffect
+        }
         if (src.createdByUs) createdUrl = src.url
         // No native controls — the trim screen draws its own scrubber.
         val el = createVideoOverlay(muted = false, controls = false)
