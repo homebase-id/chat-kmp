@@ -1,6 +1,7 @@
 package id.homebase.core.diagnostics
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -32,6 +33,7 @@ class FrameHitchMonitorTest {
         var blockedMs = 0L
         val lines = mutableListOf<String>()
         val monitor = FrameHitchMonitor(
+            enabled = MutableStateFlow(true),
             mainDispatcher = StandardTestDispatcher(testScheduler),
             nowMs = { testScheduler.currentTime + blockedMs },
             log = { lines += it },
@@ -48,6 +50,42 @@ class FrameHitchMonitorTest {
             advanceTimeBy(8_100)
             assertEquals(listOf("hitches=1 worst=120ms total=120ms"), lines)
 
+            advanceTimeBy(10_100)
+            assertEquals(1, lines.size)
+        } finally {
+            monitor.stop()
+        }
+    }
+
+    @Test
+    fun itMeasuresOnlyWhileTurnedOnAndIsOffByDefault() = runTest {
+        assertEquals(false, frameHitchLogging.value)
+        val enabled = MutableStateFlow(false)
+        var blockedMs = 0L
+        val lines = mutableListOf<String>()
+        val monitor = FrameHitchMonitor(
+            enabled = enabled,
+            mainDispatcher = StandardTestDispatcher(testScheduler),
+            nowMs = { testScheduler.currentTime + blockedMs },
+            log = { lines += it },
+        )
+        try {
+            monitor.start()
+            runCurrent()
+            blockedMs += 120
+            advanceTimeBy(10_100)
+            assertEquals(emptyList(), lines)
+
+            enabled.value = true
+            runCurrent()
+            advanceTimeBy(1_000)
+            blockedMs += 120
+            advanceTimeBy(9_100)
+            assertEquals(1, lines.size)
+
+            enabled.value = false
+            runCurrent()
+            blockedMs += 120
             advanceTimeBy(10_100)
             assertEquals(1, lines.size)
         } finally {

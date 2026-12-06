@@ -18,17 +18,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ContactPage
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.PhotoCamera
-import id.homebase.resources.call_lab_title
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Warning
+import id.homebase.resources.call_lab_title
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,6 +93,8 @@ import id.homebase.resources.dev_menu_crash_confirm_action
 import id.homebase.resources.dev_menu_crash_confirm_message
 import id.homebase.resources.dev_menu_crash_confirm_title
 import id.homebase.resources.dev_menu_force_sync
+import id.homebase.resources.dev_menu_frame_hitch_logging
+import id.homebase.resources.dev_menu_frame_hitch_logging_desc
 import id.homebase.resources.dev_menu_profile_card
 import id.homebase.resources.dev_menu_profile_card_desc
 import id.homebase.resources.dev_menu_network_captive_portal
@@ -293,6 +296,17 @@ fun DeveloperMenuUi(
                     checked = uiState.profileCardEnabled,
                     onCheckedChange = {
                         onAction(DeveloperMenuUiAction.SetProfileCardEnabled(it))
+                    },
+                ),
+            )
+            SettingsRow(
+                icon = Icons.Outlined.Speed,
+                title = stringResource(MR.string.dev_menu_frame_hitch_logging),
+                supportingText = stringResource(MR.string.dev_menu_frame_hitch_logging_desc),
+                action = SettingsRowAction.Toggle(
+                    checked = uiState.frameHitchLoggingEnabled,
+                    onCheckedChange = {
+                        onAction(DeveloperMenuUiAction.SetFrameHitchLoggingEnabled(it))
                     },
                 ),
             )

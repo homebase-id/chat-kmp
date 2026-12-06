@@ -2,6 +2,7 @@ package id.homebase.core.startup
 
 import id.homebase.core.diagnostics.FrameHitchMonitor
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -84,6 +85,7 @@ class ForegroundSessionTest {
             newHitchMonitor = {
                 created++
                 FrameHitchMonitor(
+                    enabled = MutableStateFlow(true),
                     mainDispatcher = StandardTestDispatcher(testScheduler),
                     nowMs = { testScheduler.currentTime + blockedMs },
                     log = { lines += it },
