@@ -2,9 +2,6 @@ package id.homebase.chat.widget.video
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import id.homebase.resources.MR
-import id.homebase.resources.vlc_required
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 actual fun LocalVideoPlayerSurface(
@@ -25,7 +22,7 @@ actual fun LocalVideoPlayerSurface(
 
 @Composable
 private fun vlcMissingReport(onError: ((VideoFailure) -> Unit)?): (() -> Unit)? {
-    val vlcRequired = VideoFailure(stringResource(MR.string.vlc_required))
+    val vlcRequired = rememberVlcRequired()
     return onError?.let { report -> { report(vlcRequired) } }
 }
 

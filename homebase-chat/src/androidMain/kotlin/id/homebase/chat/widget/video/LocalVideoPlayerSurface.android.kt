@@ -36,7 +36,7 @@ actual fun LocalVideoPlayerSurface(
     onError: ((VideoFailure) -> Unit)?,
 ) {
     val context = LocalContext.current
-    val unplayable = rememberVideoFailures().of(null)
+    val playbackFailure = rememberPlaybackFailure()
     val currentOnError by rememberUpdatedState(onError)
     val player = remember(filePath) {
         ExoPlayer.Builder(context).build().apply {
@@ -67,7 +67,7 @@ actual fun LocalVideoPlayerSurface(
                 playing.value = isPlaying
             }
             override fun onPlayerError(error: PlaybackException) {
-                currentOnError?.invoke(unplayable)
+                currentOnError?.invoke(playbackFailure(error))
             }
         }
         player.addListener(listener)
@@ -113,7 +113,7 @@ actual fun TrimmableVideoPlayerSurface(
 ) {
     val context = LocalContext.current
     val onPositionMsState = rememberUpdatedState(onPositionMs)
-    val unplayable = rememberVideoFailures().of(null)
+    val playbackFailure = rememberPlaybackFailure()
     val currentOnError by rememberUpdatedState(onError)
 
     val player = remember(filePath) {
@@ -155,7 +155,7 @@ actual fun TrimmableVideoPlayerSurface(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                currentOnError?.invoke(unplayable)
+                currentOnError?.invoke(playbackFailure(error))
             }
         }
         player.addListener(listener)

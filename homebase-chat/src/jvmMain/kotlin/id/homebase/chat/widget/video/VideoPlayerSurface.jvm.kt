@@ -135,7 +135,7 @@ actual fun VideoPlayerSurface(
     // Resolved in composable scope — stringResource can't run inside the
     // LaunchedEffect's catch block below (#959).
     val failures = rememberVideoFailures()
-    val vlcRequired = VideoFailure(stringResource(MR.string.vlc_required))
+    val vlcRequired = rememberVlcRequired()
 
     DisposableEffect(data) {
         onDispose {
@@ -716,3 +716,9 @@ private fun formatMs(ms: Long): String {
 actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Android
 
 actual val playsMotionClips: Boolean = false
+
+@Composable
+internal fun rememberVlcRequired(): VideoFailure {
+    val message = stringResource(MR.string.vlc_required)
+    return remember(message) { VideoFailure(message) }
+}

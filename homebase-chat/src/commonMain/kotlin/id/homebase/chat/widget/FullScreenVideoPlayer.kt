@@ -142,7 +142,7 @@ fun FullScreenVideoPlayer(
     // Starts hidden, except on web, whose <video> draws its own controls and has no tap to show ours.
     showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(style == null) },
     // Over the video until its first frame or its failure.
-    poster: @Composable () -> Unit = { VideoStillOf(data) },
+    poster: (@Composable () -> Unit)? = null,
     // Titled with the video's day and time rather than a name (Photos).
     titledByDay: Boolean = false,
 ) {
@@ -153,7 +153,8 @@ fun FullScreenVideoPlayer(
     var downloadProgress by remember(data, attempt) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null
     var posterDone by remember(data, attempt) { mutableStateOf(false) }
-    var failed by remember(data, attempt) { mutableStateOf(false) }
+    var failure by remember(data, attempt) { mutableStateOf<VideoFailure?>(null) }
+    val failed = failure != null
     val landed = animatedVisibilityScope?.transition?.landed ?: true
     if (style != null) {
         key(data) {
@@ -201,10 +202,13 @@ fun FullScreenVideoPlayer(
             }
             Box(videoModifier) {
                 val still = remember(data) { data.stillImageData() }
+                val localThumbnail = localVideoThumbnail(data)
                 // Without a still the stand-in would fly empty with the tile hidden: the tile stays, and the viewer fades in.
                 if (sharedTransitionScope != null && animatedVisibilityScope != null && (still != null || data.localFilePath != null)) {
                     val aspect = remember(data) { data.payload.uprightAspect() }
-                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { VideoFlightStill(data, still) }
+                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) {
+                        VideoFlightStill(still, localThumbnail)
+                    }
                 }
                 if (landed) {
                     // A retry is a fresh surface: no player starts over in place.
@@ -216,7 +220,7 @@ fun FullScreenVideoPlayer(
                             onPlayerDone = { posterDone = true },
                             onFailed = {
                                 posterDone = true
-                                failed = true
+                                failure = it
                             },
                             onRetry = {
                                 resumeAtMs = playback.positionMs
@@ -226,7 +230,11 @@ fun FullScreenVideoPlayer(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    if (!posterDone) poster()
+                    if (!posterDone) {
+                        if (poster != null) poster() else VideoStillOf(still, localThumbnail)
+                    }
+                    // A remote surface draws its own failure; a local one leaves it to its caller.
+                    if (isLocalPlayback) failure?.let { VideoErrorMessage(it, Modifier.align(Alignment.Center)) }
                 }
             }
         },
@@ -435,13 +443,13 @@ private fun DownloadProgress(progress: Float, modifier: Modifier) {
 }
 
 @Composable
-private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
+private fun VideoStillOf(still: HomebaseImageData?, localThumbnail: ImageBitmap?) {
     val description = stringResource(MR.string.chat_message_video_thumbnail)
-    localVideoThumbnail(data)?.let {
-        Image(it, contentDescription = description, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+    if (localThumbnail != null) {
+        Image(localThumbnail, contentDescription = description, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         return
     }
-    remember(data) { data.stillImageData() }?.let { imageData ->
+    still?.let { imageData ->
         HomebaseImage(
             imageData = imageData,
             contentDescription = description,
@@ -455,9 +463,9 @@ private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
 
 /** Cropped like its tile, which the stand-in starts as. */
 @Composable
-private fun VideoFlightStill(data: FullScreenOverlay.VideoPlayerData, still: HomebaseImageData?) {
-    localVideoThumbnail(data)?.let {
-        Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+private fun VideoFlightStill(still: HomebaseImageData?, localThumbnail: ImageBitmap?) {
+    if (localThumbnail != null) {
+        Image(localThumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         return
     }
     still?.let {
@@ -493,7 +501,7 @@ private fun VideoContent(
     playback: VideoPlayback?,
     onDownloadProgress: (Float) -> Unit,
     onPlayerDone: () -> Unit,
-    onFailed: () -> Unit,
+    onFailed: (VideoFailure) -> Unit,
     onRetry: () -> Unit,
     startPositionMs: Long,
     modifier: Modifier,
@@ -503,35 +511,26 @@ private fun VideoContent(
     val localPath = data.localFilePath
     val clipDuration = localCtx?.durationMs ?: 0L
     val trimmed = localCtx != null && (localCtx.trimStartMs != null || localCtx.trimEndMs != null) && clipDuration > 0L
-    if (localPath == null) {
-        VideoPlayerSurface(
+    when {
+        localPath == null -> VideoPlayerSurface(
             data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
-            onError = { onDownloadProgress(1f); onFailed() }, onFirstFrame = onPlayerDone, onRetry = onRetry,
+            onError = { onDownloadProgress(1f); onFailed(it) }, onFirstFrame = onPlayerDone, onRetry = onRetry,
             startPositionMs = startPositionMs,
         )
-        return
-    }
-    // A remote surface draws its own failure; a local one leaves it to its caller.
-    var localFailure by remember(localPath) { mutableStateOf<VideoFailure?>(null) }
-    val onLocalError: (VideoFailure) -> Unit = { localFailure = it; onFailed() }
-    Box(modifier) {
-        when {
-            trimmed && playback != null -> TrimmedClip(
-                filePath = localPath,
-                clipStartMs = localCtx.trimStartMs ?: 0L,
-                clipEndMs = localCtx.trimEndMs ?: clipDuration,
-                playback = playback,
-                onFirstFrame = onPlayerDone,
-                onError = onLocalError,
-                modifier = Modifier.fillMaxSize(),
-            )
-            trimmed -> PosterTrimmedClip(data, localCtx, localPath, onPlayerDone, onLocalError, Modifier.fillMaxSize())
-            else -> LocalVideoPlayerSurface(
-                filePath = localPath, modifier = Modifier.fillMaxSize(), onFirstFrameRendered = onPlayerDone, playback = playback,
-                onError = onLocalError,
-            )
-        }
-        localFailure?.let { VideoErrorMessage(it, Modifier.align(Alignment.Center)) }
+        trimmed && playback != null -> TrimmedClip(
+            filePath = localPath,
+            clipStartMs = localCtx.trimStartMs ?: 0L,
+            clipEndMs = localCtx.trimEndMs ?: clipDuration,
+            playback = playback,
+            onFirstFrame = onPlayerDone,
+            onError = onFailed,
+            modifier = modifier,
+        )
+        trimmed -> PosterTrimmedClip(data, localCtx, localPath, onPlayerDone, onFailed, modifier)
+        else -> LocalVideoPlayerSurface(
+            filePath = localPath, modifier = modifier, onFirstFrameRendered = onPlayerDone, playback = playback,
+            onError = onFailed,
+        )
     }
 }
 
@@ -610,25 +609,8 @@ private fun PosterTrimmedClip(
             onError = onError,
         )
         if (!isPlaying) {
-            val localBitmap = localCtx.thumbnailBytes.takeIf { it.isNotEmpty() }?.let { bytes ->
-                remember(bytes) { bytes.toImageBitmap() }
-            }
-            if (localBitmap != null) {
-                Image(
-                    bitmap = localBitmap,
-                    contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
-                    modifier = Modifier.fillMaxSize().testTag("fullScreenVideoPoster"),
-                    contentScale = ContentScale.Fit,
-                )
-            } else {
-                remember(data) { data.stillImageData() }?.let { imageData ->
-                    HomebaseImage(
-                        imageData = imageData,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit,
-                        contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
-                    )
-                }
+            Box(Modifier.fillMaxSize().testTag("fullScreenVideoPoster")) {
+                VideoStillOf(remember(data) { data.stillImageData() }, localVideoThumbnail(data))
             }
             Icon(
                 imageVector = Icons.Default.PlayCircle,

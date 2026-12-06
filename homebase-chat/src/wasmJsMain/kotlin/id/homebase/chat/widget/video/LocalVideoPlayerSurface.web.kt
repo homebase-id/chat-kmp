@@ -66,8 +66,7 @@ actual fun LocalVideoPlayerSurface(
     onError: ((VideoFailure) -> Unit)?,
 ) {
     val density = LocalDensity.current.density
-    val unplayable = rememberVideoFailures().of(null)
-    val currentOnError by rememberUpdatedState(onError)
+    val reportUnplayable = rememberUnplayableReport(onError)
     var element by remember(filePath) { mutableStateOf<JsAny?>(null) }
     // Only set when WE created the URL (okio fallback) — a blob: URL passed in is owned elsewhere.
     var createdUrl by remember(filePath) { mutableStateOf<String?>(null) }
@@ -76,7 +75,7 @@ actual fun LocalVideoPlayerSurface(
 
     LaunchedEffect(filePath) {
         val src = resolvePlayerSrc(filePath) ?: run {
-            currentOnError?.invoke(unplayable)
+            reportUnplayable()
             return@LaunchedEffect
         }
         if (src.createdByUs) createdUrl = src.url
@@ -125,8 +124,7 @@ actual fun TrimmableVideoPlayerSurface(
     onError: ((VideoFailure) -> Unit)?,
 ) {
     val density = LocalDensity.current.density
-    val unplayable = rememberVideoFailures().of(null)
-    val currentOnError by rememberUpdatedState(onError)
+    val reportUnplayable = rememberUnplayableReport(onError)
     var element by remember(filePath) { mutableStateOf<JsAny?>(null) }
     // Only set when WE created the URL (okio fallback) — a blob: URL passed in is owned elsewhere.
     var createdUrl by remember(filePath) { mutableStateOf<String?>(null) }
@@ -142,7 +140,7 @@ actual fun TrimmableVideoPlayerSurface(
 
     LaunchedEffect(filePath) {
         val src = resolvePlayerSrc(filePath) ?: run {
-            currentOnError?.invoke(unplayable)
+            reportUnplayable()
             return@LaunchedEffect
         }
         if (src.createdByUs) createdUrl = src.url

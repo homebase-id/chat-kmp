@@ -186,13 +186,12 @@ private fun AwaitReadyForDisplay(
 ) {
     if (onReady == null && onError == null) return
     val currentOnReady by rememberUpdatedState(onReady)
-    val currentOnError by rememberUpdatedState(onError)
-    val unplayable = rememberVideoFailures().of(null)
+    val reportUnplayable = rememberUnplayableReport(onError)
     LaunchedEffect(controller, filePath) {
         val c = controller ?: return@LaunchedEffect
         while (!c.readyForDisplay) {
             if (c.player?.currentItem?.status == AVPlayerItemStatusFailed) {
-                currentOnError?.invoke(unplayable)
+                reportUnplayable()
                 return@LaunchedEffect
             }
             delay(16)

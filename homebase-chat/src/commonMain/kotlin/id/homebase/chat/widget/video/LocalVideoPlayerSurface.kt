@@ -8,9 +8,7 @@ import androidx.compose.ui.Modifier
  * Nothing of the video shows until its first frame is painted at the video's own shape, never stretched to the view;
  * [onFirstFrameRendered] fires then, once, on the main thread. An unreadable file draws nothing.
  * A non-null [playback] replaces the platform's controls with the caller's; see [VideoPlayback].
- * [onError] is called, on the main thread, when the file can't be played, and the caller then shows the failure:
- * every platform reports a file it can't open (desktop: no player installed); Android also one failing during playback.
- * Without [onError], desktop says itself that VLC is needed.
+ * [onError] is called on the main thread when the file can't be played (see [VideoFailure]); the caller then shows it.
  */
 @Composable
 expect fun LocalVideoPlayerSurface(

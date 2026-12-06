@@ -4,6 +4,7 @@ import id.homebase.api.client.FailureKind
 import id.homebase.api.video.VideoPlayerData
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import id.homebase.api.client.lostConnection
 import id.homebase.chat.conversationlist.FullScreenOverlay
@@ -153,6 +154,14 @@ class VideoFailures internal constructor(private val unreachable: String, privat
         FailureKind.of(cause) == FailureKind.Server -> VideoFailure(busy, retryable = true)
         else -> VideoFailure(unplayable)
     }
+}
+
+/** Calls [onError] with "can't be played", the one way a local file fails. */
+@Composable
+internal fun rememberUnplayableReport(onError: ((VideoFailure) -> Unit)?): () -> Unit {
+    val failures = rememberVideoFailures()
+    val current = rememberUpdatedState(onError)
+    return remember(failures) { { current.value?.invoke(failures.of(null)) } }
 }
 
 @Composable
