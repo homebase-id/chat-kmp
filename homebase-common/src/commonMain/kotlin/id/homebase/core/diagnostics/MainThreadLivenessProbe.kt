@@ -50,7 +50,7 @@ internal fun runLivenessProbeLoop(
     postToMainThread: (() -> Unit) -> Unit,
     onStalled: (stalledMs: Long) -> Unit,
     pollStepMs: Long = 50,
-    nowMs: () -> Long = TimeSource.Monotonic.markNow().let { start -> { start.elapsedNow().inWholeMilliseconds } },
+    nowMs: () -> Long = monotonicMsClock(),
 ) {
     while (isRunning()) {
         val acked = atomic(false)
@@ -81,6 +81,9 @@ private inline fun sleepOrStop(ms: Long, sleepMs: (Long) -> Unit, isRunning: () 
         if (isRunning()) throw e
         false
     }
+
+/** Milliseconds since the call, on a clock that never goes back. */
+internal fun monotonicMsClock(): () -> Long = TimeSource.Monotonic.markNow().let { start -> { start.elapsedNow().inWholeMilliseconds } }
 
 /**
  * Registers this platform's [MainThreadLivenessProbe.Probe], if it has one. Called once from
