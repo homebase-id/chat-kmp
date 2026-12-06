@@ -3,6 +3,7 @@
 package id.homebase.core.di
 
 import id.homebase.api.client.drives.files.PayloadDownloadService
+import id.homebase.api.coroutines.backgroundCpuDispatcher
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.core.startup.ForegroundSession
@@ -1868,6 +1869,7 @@ private fun Scope.photoBackupController(): PhotoBackupController {
                 storageQuota.state.value.isFull
             },
             drive = PhotosDrive,
+            workDispatcher = backgroundCpuDispatcher,
         )
     }
     val configFile = PhotobaseConfigFile(get())
