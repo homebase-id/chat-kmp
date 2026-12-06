@@ -135,7 +135,7 @@ actual fun VideoPlayerSurface(
     // Resolved in composable scope — stringResource can't run inside the
     // LaunchedEffect's catch block below (#959).
     val failures = rememberVideoFailures()
-    val vlcRequired = stringResource(MR.string.vlc_required)
+    val vlcRequired = VideoFailure(stringResource(MR.string.vlc_required))
 
     DisposableEffect(data) {
         onDispose {
@@ -151,8 +151,8 @@ actual fun VideoPlayerSurface(
         onProgress(0f)
         // Nothing to play it with: say so before downloading and decrypting the whole video.
         if (withContext(Dispatchers.IO) { !nativeBackendAvailable() && !vlcAvailable() }) {
-            state = VpsState.Error(VideoFailure(vlcRequired))
-            onError(VideoFailure(vlcRequired))
+            state = VpsState.Error(vlcRequired)
+            onError(vlcRequired)
             return@LaunchedEffect
         }
         withContext(Dispatchers.IO) {
@@ -246,8 +246,8 @@ actual fun VideoPlayerSurface(
                 onEnded = onEnded,
                 replayToken = replayToken,
                 onVlcMissing = {
-                    state = VpsState.Error(VideoFailure(vlcRequired))
-                    onError(VideoFailure(vlcRequired))
+                    state = VpsState.Error(vlcRequired)
+                    onError(vlcRequired)
                 },
             )
         }

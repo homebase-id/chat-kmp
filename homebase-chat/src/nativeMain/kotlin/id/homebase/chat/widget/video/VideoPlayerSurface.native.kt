@@ -28,7 +28,6 @@ import id.homebase.api.video.videoAccess
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.core.audio.AudioSession
 import id.homebase.core.util.KeepScreenOn
-import org.jetbrains.compose.resources.stringResource
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -153,8 +152,6 @@ actual fun VideoPlayerSurface(
     // paused=false, so the keep-awake below needs this to release on finish.
     var ended by remember(data) { mutableStateOf(false) }
 
-    // Resolved in composable scope — stringResource can't run inside the
-    // LaunchedEffect's catch block below (#959).
     val failures = rememberVideoFailures()
 
     DisposableEffect(data) {

@@ -4,7 +4,7 @@ import id.homebase.api.video.VideoPlayerData
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import id.homebase.api.client.isTransientNetworkFailure
+import id.homebase.api.client.lostConnection
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.resources.MR
 import id.homebase.resources.video_error_generic
@@ -112,18 +112,11 @@ expect fun VideoPlayerSurface(
      */
     paused: Boolean = false,
     /**
-     * Fires when playback fails, with what to tell the user and whether trying again can help; see [VideoFailure]
-     * for what all four platforms report. The surface also draws the failure centred in its own bounds, but a
-     * caller that draws a thumbnail *over* the surface (the moments inline tile keeps its poster up until
-     * [onFirstFrame], which a failed playback never reaches) hides it and has to raise it above that itself.
-     *
-     * May fire more than once for a single mount if the player reports successive errors; the latest wins.
+     * Playback failed; see [VideoFailure]. The surface draws the failure itself, but a caller that keeps a thumbnail
+     * over it (the moments tile, until [onFirstFrame]) hides that and has to show it. The latest of several wins.
      */
     onError: (VideoFailure) -> Unit = {},
-    /**
-     * Non-null: a failure the surface draws that is [VideoFailure.retryable] offers "Try again", which calls this.
-     * The surface doesn't retry by itself: the caller mounts it afresh.
-     */
+    /** Non-null: a failure the surface draws that is [VideoFailure.retryable] offers "Try again", which calls this. */
     onRetry: (() -> Unit)? = null,
     /** Non-null: the caller draws the controls; see [VideoPlayback] for what the surface owes it. Overrides [useNativeControls]. */
     playback: VideoPlayback? = null,
@@ -144,17 +137,15 @@ fun FullScreenOverlay.VideoPlayerData.toVideoData() = VideoPlayerData(
 )
 
 /**
- * A playback failure, as the surfaces of all four platforms report it. [retryable] is true only when trying again can
- * help: the video couldn't be fetched (no connection, a timeout, a transfer cut off). A video this device can't
- * play, or one that isn't there, is not.
+ * A playback failure: what to tell the user, and whether trying again can help ([retryable]: a lost connection only).
+ * Every platform reports a failure to fetch or set up the video; only Android also reports one during playback.
  */
 data class VideoFailure(val message: String, val retryable: Boolean = false)
 
-/** The two messages a failed fetch or setup ends in, read in composition so a failure can be named outside it. */
+/** The messages a failure ends in, read in composition so a failure can be named outside it. */
 class VideoFailures internal constructor(private val unreachable: String, private val unplayable: String) {
-    /** The failure [cause] is: a lost connection anywhere in its chain can be retried, anything else can't. */
     fun of(cause: Throwable?): VideoFailure =
-        if (cause?.isTransientNetworkFailure() == true) VideoFailure(unreachable, retryable = true) else VideoFailure(unplayable)
+        if (cause?.lostConnection() == true) VideoFailure(unreachable, retryable = true) else VideoFailure(unplayable)
 }
 
 @Composable

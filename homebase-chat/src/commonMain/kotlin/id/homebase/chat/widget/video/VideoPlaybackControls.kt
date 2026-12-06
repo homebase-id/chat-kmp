@@ -375,7 +375,7 @@ private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forwa
     }
 }
 
-/** What every video surface draws when playback fails; [onRetry] is offered only for a failure that can be retried. */
+/** What every video surface draws when playback fails. */
 @Composable
 fun VideoErrorMessage(failure: VideoFailure, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
     // Its own container, so it reads over black video, a thumbnail or the viewer's surface alike.

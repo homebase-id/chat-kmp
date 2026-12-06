@@ -310,7 +310,7 @@ fun MomentInlineVideoTile(
     // Box — under the thumbnail, which never drops because a failed playback
     // never reaches onFirstFrame — so the message is invisible unless we raise
     // it above the thumbnail ourselves (#959). Cleared on every isPlaying flip
-    // so a retry starts from a clean state.
+    // so the next play starts from a clean state.
     var playbackError by remember(payload.key, isPlaying) { mutableStateOf<VideoFailure?>(null) }
     var attempt by remember(payload.key, isPlaying) { mutableIntStateOf(0) }
 
@@ -338,7 +338,6 @@ fun MomentInlineVideoTile(
         if (isPlaying) {
             // Nothing drawn stops it, so a screen reader is offered the stop.
             val pauseLabel = stringResource(MR.string.moment_video_pause)
-            // A retry is a fresh surface.
             key(attempt) {
                 VideoPlayerSurface(
                     data = fullScreenData,

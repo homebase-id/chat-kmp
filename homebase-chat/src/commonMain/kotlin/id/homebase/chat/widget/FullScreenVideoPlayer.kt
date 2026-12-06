@@ -143,10 +143,11 @@ fun FullScreenVideoPlayer(
 ) {
     var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
-    var downloadProgress by remember(data) { mutableStateOf(0f) }
+    var attempt by remember(data) { mutableIntStateOf(0) }
+    var downloadProgress by remember(data, attempt) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null
-    var posterDone by remember(data) { mutableStateOf(isLocalPlayback) }
-    var failed by remember(data) { mutableStateOf(false) }
+    var posterDone by remember(data, attempt) { mutableStateOf(isLocalPlayback) }
+    var failed by remember(data, attempt) { mutableStateOf(false) }
     if (style != null) {
         key(data) {
             ChromeWhenStopped(
@@ -199,22 +200,21 @@ fun FullScreenVideoPlayer(
                     FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { VideoFlightStill(data) }
                 }
                 if (landed) {
-                    VideoContent(
-                        data = data,
-                        playback = playback.takeIf { style != null },
-                        onDownloadProgress = { downloadProgress = it },
-                        onPlayerDone = { posterDone = true },
-                        onFailed = {
-                            posterDone = true
-                            failed = true
-                        },
-                        onRetry = {
-                            posterDone = false
-                            failed = false
-                            downloadProgress = 0f
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    // A retry is a fresh surface: no player starts over in place.
+                    key(attempt) {
+                        VideoContent(
+                            data = data,
+                            playback = playback.takeIf { style != null },
+                            onDownloadProgress = { downloadProgress = it },
+                            onPlayerDone = { posterDone = true },
+                            onFailed = {
+                                posterDone = true
+                                failed = true
+                            },
+                            onRetry = { attempt++ },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                     if (!posterDone) poster()
                 }
             }
@@ -461,17 +461,10 @@ private fun VideoContent(
     val clipDuration = localCtx?.durationMs ?: 0L
     val trimmed = localCtx != null && (localCtx.trimStartMs != null || localCtx.trimEndMs != null) && clipDuration > 0L
     when {
-        localPath == null -> {
-            // A retry is a fresh surface: none of the four players can start over in place.
-            var attempt by remember(data) { mutableIntStateOf(0) }
-            key(attempt) {
-                VideoPlayerSurface(
-                    data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
-                    onError = { onDownloadProgress(1f); onFailed() }, onFirstFrame = onPlayerDone,
-                    onRetry = { attempt++; onRetry() },
-                )
-            }
-        }
+        localPath == null -> VideoPlayerSurface(
+            data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
+            onError = { onDownloadProgress(1f); onFailed() }, onFirstFrame = onPlayerDone, onRetry = onRetry,
+        )
         trimmed && playback != null -> TrimmedClip(
             filePath = localPath,
             clipStartMs = localCtx.trimStartMs ?: 0L,

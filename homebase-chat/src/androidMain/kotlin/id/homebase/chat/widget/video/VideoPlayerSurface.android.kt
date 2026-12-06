@@ -45,7 +45,7 @@ import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.video.VideoContent
 import id.homebase.api.video.VideoPrefetchDriveAccess
 import id.homebase.api.video.hls.HlsSegments
-import id.homebase.api.video.hls.readHls
+import id.homebase.api.video.hls.readHlsOrThrow
 import id.homebase.api.video.VideoPreloader
 import id.homebase.api.video.resolveVideoContent
 import id.homebase.chat.conversationlist.FullScreenOverlay
@@ -157,7 +157,7 @@ actual fun VideoPlayerSurface(
                 }
                 // Surface a visible message instead of a dead/black player (#959). A 10-bit source
                 // this device can't decode (e.g. a 10-bit HLG capture from a sender that shipped it
-                // un-downconverted) gets a specific message; everything else a generic one.
+                // un-downconverted) gets a specific message.
                 val format = (error as? ExoPlaybackException)?.rendererFormat
                 val failure = if (isTenBitFormat(format)) VideoFailure(tenBitPlaybackError) else failures.of(error)
                 state = VpsState.Error(failure)
@@ -572,12 +572,15 @@ private class HomebaseVideoDataSource(
             Logger.d(tag = "VideoHLS") { "exo chunk request: fileId=$fileId key=$payloadKey chunkStart=$chunkStart chunkLength=$chunkLength path=$path" }
             // Media3 cancels a load (a seek, a release) by interrupting this thread: a cancel, not a failure.
             val read = try {
-                runBlocking(Dispatchers.IO) { videoAccess.readHls(segments, driveId, fileId, payloadKey, keyHeader, chunkStart, chunkLength) }
+                runBlocking(Dispatchers.IO) { videoAccess.readHlsOrThrow(segments, driveId, fileId, payloadKey, keyHeader, chunkStart, chunkLength) }
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
             } catch (_: CancellationException) {
                 throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
+            } catch (e: Exception) {
+                // The cause tells a lost connection from a segment that can't be read.
+                throw IOException("Failed to fetch video chunk at position=$chunkStart", e)
             }
             read ?: throw IOException("Failed to fetch video chunk at position=$chunkStart")
         }

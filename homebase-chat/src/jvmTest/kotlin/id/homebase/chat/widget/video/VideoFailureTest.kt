@@ -15,18 +15,25 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class VideoFailureTest {
-    private val failures = VideoFailures(unreachable = "Couldn't reach your Homebase.", unplayable = "Unable to play this video.")
+    private val unreachable = VideoFailure("Couldn't reach your Homebase.", retryable = true)
+    private val unplayable = VideoFailure("Unable to play this video.")
+    private val failures = VideoFailures(unreachable.message, unplayable.message)
 
     @Test
     fun aLostConnectionAnywhereInTheCauseChainCanBeRetried() {
-        val unreachable = VideoFailure("Couldn't reach your Homebase.", retryable = true)
         assertEquals(unreachable, failures.of(NetworkException(IOException("timeout"))))
-        assertEquals(unreachable, failures.of(IllegalStateException("player", RuntimeException(IOException("reset")))))
+        // As Android's player reports a segment it couldn't fetch.
+        assertEquals(unreachable, failures.of(IllegalStateException("player", IOException("chunk", NetworkException(IOException("reset"))))))
     }
 
     @Test
-    fun anythingElseCannot() {
-        val unplayable = VideoFailure("Unable to play this video.", retryable = false)
+    fun aFailureOnTheDeviceNeverBlamesTheConnection() {
+        assertEquals(unplayable, failures.of(IOException("No space left on device")))
+        assertEquals(unplayable, failures.of(IllegalStateException("player", IOException("not an MP4"))))
+    }
+
+    @Test
+    fun anythingElseCannotBeRetried() {
         assertEquals(unplayable, failures.of(IllegalStateException("Failed to download video")))
         assertEquals(unplayable, failures.of(null))
     }
@@ -34,21 +41,21 @@ class VideoFailureTest {
     @Test
     fun tryAgainIsOfferedForAFailureThatCanBeRetried() = runDesktopComposeUiTest(390, 844) {
         var retries = 0
-        setContent { HomebaseTheme(darkTheme = false) { VideoErrorMessage(VideoFailure("Couldn't reach your Homebase.", retryable = true), onRetry = { retries++ }) } }
-        onNodeWithText("Couldn't reach your Homebase.").assertExists()
+        setContent { HomebaseTheme(darkTheme = false) { VideoErrorMessage(unreachable, onRetry = { retries++ }) } }
+        onNodeWithText(unreachable.message).assertExists()
         onNodeWithTag("videoRetry").performClick()
         assertEquals(1, retries)
     }
 
     @Test
     fun noTryAgainUnderAFailureThatWouldRepeat() = runDesktopComposeUiTest(390, 844) {
-        setContent { HomebaseTheme(darkTheme = false) { VideoErrorMessage(VideoFailure("Unable to play this video."), onRetry = {}) } }
+        setContent { HomebaseTheme(darkTheme = false) { VideoErrorMessage(unplayable, onRetry = {}) } }
         onAllNodesWithTag("videoRetry").assertCountEquals(0)
     }
 
     @Test
     fun noTryAgainWhereTheCallerCannotRetry() = runDesktopComposeUiTest(390, 844) {
-        setContent { HomebaseTheme(darkTheme = false) { VideoErrorMessage(VideoFailure("Couldn't reach your Homebase.", retryable = true)) } }
+        setContent { HomebaseTheme(darkTheme = false) { VideoErrorMessage(unreachable) } }
         onAllNodesWithTag("videoRetry").assertCountEquals(0)
     }
 }
