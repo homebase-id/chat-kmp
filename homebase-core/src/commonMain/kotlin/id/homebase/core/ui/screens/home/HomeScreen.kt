@@ -1,6 +1,6 @@
 package id.homebase.core.ui.screens.home
 
-import id.homebase.core.ui.assets.RssFeed
+import id.homebase.core.ui.assets.RssFeedOutlined
 import id.homebase.resources.nav_feed
 import id.homebase.resources.settings_feed_desc
 import androidx.compose.foundation.background
@@ -52,7 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.touchlab.kermit.Logger
-import id.homebase.core.ui.assets.Filesync
+import id.homebase.core.ui.assets.FilesyncOutlined
 import id.homebase.core.ui.assets.Homebase
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.theme.HomebaseTheme
@@ -224,7 +224,7 @@ fun HomeUi(
             Spacer(modifier = Modifier.height(12.dp))
 
             FeatureCard(
-                icon = HomebaseIcons.Filesync,
+                icon = HomebaseIcons.FilesyncOutlined,
                 label = stringResource(MR.string.filesync_label),
                 subtitle = stringResource(MR.string.filesync_home_subtitle),
                 onClick = onNavigateToFilesync,
@@ -242,7 +242,7 @@ fun HomeUi(
             Spacer(modifier = Modifier.height(12.dp))
 
             FeatureCard(
-                icon = HomebaseIcons.RssFeed,
+                icon = HomebaseIcons.RssFeedOutlined,
                 label = stringResource(MR.string.nav_feed),
                 subtitle = stringResource(MR.string.settings_feed_desc),
                 onClick = onNavigateToFeed,
