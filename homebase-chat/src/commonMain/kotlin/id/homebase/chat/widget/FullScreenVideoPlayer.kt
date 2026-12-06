@@ -208,6 +208,11 @@ fun FullScreenVideoPlayer(
                             posterDone = true
                             failed = true
                         },
+                        onRetry = {
+                            posterDone = false
+                            failed = false
+                            downloadProgress = 0f
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (!posterDone) poster()
@@ -447,6 +452,7 @@ private fun VideoContent(
     onDownloadProgress: (Float) -> Unit,
     onPlayerDone: () -> Unit,
     onFailed: () -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier,
 ) {
     val localStore = koinInject<LocalAttachmentContextStore>()
@@ -455,10 +461,17 @@ private fun VideoContent(
     val clipDuration = localCtx?.durationMs ?: 0L
     val trimmed = localCtx != null && (localCtx.trimStartMs != null || localCtx.trimEndMs != null) && clipDuration > 0L
     when {
-        localPath == null -> VideoPlayerSurface(
-            data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
-            onError = { onDownloadProgress(1f); onFailed() }, onFirstFrame = onPlayerDone,
-        )
+        localPath == null -> {
+            // A retry is a fresh surface: none of the four players can start over in place.
+            var attempt by remember(data) { mutableIntStateOf(0) }
+            key(attempt) {
+                VideoPlayerSurface(
+                    data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
+                    onError = { onDownloadProgress(1f); onFailed() }, onFirstFrame = onPlayerDone,
+                    onRetry = { attempt++; onRetry() },
+                )
+            }
+        }
         trimmed && playback != null -> TrimmedClip(
             filePath = localPath,
             clipStartMs = localCtx.trimStartMs ?: 0L,

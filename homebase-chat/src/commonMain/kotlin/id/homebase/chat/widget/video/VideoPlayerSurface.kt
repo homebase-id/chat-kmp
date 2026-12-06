@@ -2,8 +2,14 @@ package id.homebase.chat.widget.video
 
 import id.homebase.api.video.VideoPlayerData
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.resources.MR
+import id.homebase.resources.video_error_generic
+import id.homebase.resources.video_error_unreachable
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Plays [data] on a surface filling [modifier], with the platform's own player (ExoPlayer, AVPlayer, VLC, `<video>`).
@@ -106,18 +112,19 @@ expect fun VideoPlayerSurface(
      */
     paused: Boolean = false,
     /**
-     * Fires with a localized, user-facing message when playback fails (decode
-     * error, unsupported codec, content-resolution failure). The surface also
-     * renders that message centred in its own bounds — but a caller that draws
-     * a thumbnail *over* the surface (the moments inline tile keeps its poster
-     * up until [onFirstFrame], which a failed playback never reaches) would
-     * hide it completely, so the error has to be re-raised above that overlay
-     * by the caller (#959).
+     * Fires when playback fails, with what to tell the user and whether trying again can help; see [VideoFailure]
+     * for what all four platforms report. The surface also draws the failure centred in its own bounds, but a
+     * caller that draws a thumbnail *over* the surface (the moments inline tile keeps its poster up until
+     * [onFirstFrame], which a failed playback never reaches) hides it and has to raise it above that itself.
      *
-     * May fire more than once for a single mount if the player reports
-     * successive errors; the latest message wins.
+     * May fire more than once for a single mount if the player reports successive errors; the latest wins.
      */
-    onError: (String) -> Unit = {},
+    onError: (VideoFailure) -> Unit = {},
+    /**
+     * Non-null: a failure the surface draws that is [VideoFailure.retryable] offers "Try again", which calls this.
+     * The surface doesn't retry by itself: the caller mounts it afresh.
+     */
+    onRetry: (() -> Unit)? = null,
     /** Non-null: the caller draws the controls; see [VideoPlayback] for what the surface owes it. Overrides [useNativeControls]. */
     playback: VideoPlayback? = null,
 )
@@ -135,3 +142,24 @@ fun FullScreenOverlay.VideoPlayerData.toVideoData() = VideoPlayerData(
     scratchSub = scratchSub,
     contentType = payload.contentType,
 )
+
+/**
+ * A playback failure, as the surfaces of all four platforms report it. [retryable] is true only when trying again can
+ * help: the video couldn't be fetched (no connection, a timeout, a transfer cut off). A video this device can't
+ * play, or one that isn't there, is not.
+ */
+data class VideoFailure(val message: String, val retryable: Boolean = false)
+
+/** The two messages a failed fetch or setup ends in, read in composition so a failure can be named outside it. */
+class VideoFailures internal constructor(private val unreachable: String, private val unplayable: String) {
+    /** The failure [cause] is: a lost connection anywhere in its chain can be retried, anything else can't. */
+    fun of(cause: Throwable?): VideoFailure =
+        if (cause?.isTransientNetworkFailure() == true) VideoFailure(unreachable, retryable = true) else VideoFailure(unplayable)
+}
+
+@Composable
+fun rememberVideoFailures(): VideoFailures {
+    val unreachable = stringResource(MR.string.video_error_unreachable)
+    val unplayable = stringResource(MR.string.video_error_generic)
+    return remember(unreachable, unplayable) { VideoFailures(unreachable, unplayable) }
+}

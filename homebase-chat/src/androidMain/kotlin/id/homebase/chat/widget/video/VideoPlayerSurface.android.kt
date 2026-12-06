@@ -35,7 +35,6 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import id.homebase.resources.MR
-import id.homebase.resources.video_error_generic
 import id.homebase.resources.video_error_ten_bit
 import org.jetbrains.compose.resources.stringResource
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -79,7 +78,7 @@ private sealed interface VpsState {
      * stays the visible content until a real video pixel exists.
      */
     data object Active : VpsState
-    data class Error(val message: String) : VpsState
+    data class Error(val failure: VideoFailure) : VpsState
 }
 
 @OptIn(UnstableApi::class)
@@ -98,7 +97,8 @@ actual fun VideoPlayerSurface(
     onEnded: () -> Unit,
     replayToken: Int,
     paused: Boolean,
-    onError: (String) -> Unit,
+    onError: (VideoFailure) -> Unit,
+    onRetry: (() -> Unit)?,
     playback: VideoPlayback?,
 ) {
     val nativeControls = useNativeControls && playback == null
@@ -140,7 +140,7 @@ actual fun VideoPlayerSurface(
 
     // Resolved once in composable scope (stringResource can't run inside the remembered
     // listener) and captured by the diagnostics listener's onPlayerError below (#959).
-    val genericPlaybackError = stringResource(MR.string.video_error_generic)
+    val failures = rememberVideoFailures()
     val tenBitPlaybackError = stringResource(MR.string.video_error_ten_bit)
 
     // Persistent diagnostics listener — fires for the entire lifetime of the
@@ -159,12 +159,11 @@ actual fun VideoPlayerSurface(
                 // this device can't decode (e.g. a 10-bit HLG capture from a sender that shipped it
                 // un-downconverted) gets a specific message; everything else a generic one.
                 val format = (error as? ExoPlaybackException)?.rendererFormat
-                val message =
-                    if (isTenBitFormat(format)) tenBitPlaybackError else genericPlaybackError
-                state = VpsState.Error(message)
+                val failure = if (isTenBitFormat(format)) VideoFailure(tenBitPlaybackError) else failures.of(error)
+                state = VpsState.Error(failure)
                 // Callers that cover this surface with a thumbnail render the
                 // message themselves — ours is invisible under it (#959).
-                onError(message)
+                onError(failure)
             }
             override fun onPlayerErrorChanged(error: PlaybackException?) {
                 if (error == null) {
@@ -443,8 +442,9 @@ actual fun VideoPlayerSurface(
                 Logger.e(tag = "VideoIO", throwable = e) {
                     "playback setup error: fileId=${data.fileId} key=${data.payloadKey} message=${e.message}"
                 }
-                state = VpsState.Error(genericPlaybackError)
-                onError(genericPlaybackError)
+                val failure = failures.of(e)
+                state = VpsState.Error(failure)
+                onError(failure)
             }
         }
     }
@@ -453,7 +453,7 @@ actual fun VideoPlayerSurface(
         when (val s = state) {
             // A viewer with its own controls rings its play button instead.
             VpsState.Loading -> if (playback == null) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            is VpsState.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
+            is VpsState.Error -> VideoErrorMessage(s.failure, Modifier.align(Alignment.Center), onRetry)
             VpsState.Active -> {
                 AndroidView(
                     factory = { ctx ->
