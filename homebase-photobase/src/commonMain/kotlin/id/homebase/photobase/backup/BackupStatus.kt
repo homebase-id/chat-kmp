@@ -162,7 +162,7 @@ data class DeviceState(
  * Contract for every implementation: [state] answers for the moment of the call and [libraryAccess]
  * never raises the system permission dialog. Neither one suspends for longer than a few seconds.
  * [state] fills in `freeStorageBytes`, `isOverheated` and `isWarm` on every platform that backs up; it's
- * polled every few seconds during a run, so both must be cheap. [state] and [isUnmetered] may be called from any
+ * polled every few seconds during a run, so each must be cheap. [state] and [isUnmetered] may be called from any
  * thread. [isUnmetered] reads only the network, as chat's outbox asks it on every bulk checkout; it is false with no network.
  */
 interface BackupDeviceProbe {
@@ -215,14 +215,20 @@ fun backupPace(settings: BackupSettings, state: DeviceState): BackupPace = when 
 }
 
 /**
- * One of a fixed set of workers on a channel: worker [index] takes its next item only while [pace] allows more than
- * [index] workers, and gets null once the channel is closed or cancelled. Work already started finishes.
+ * One of a fixed set of workers on a channel: worker [index] waits for an item only while [pace], plus [exempt] workers
+ * busy with work the pace doesn't count, allows more than [index], and gets null once the channel is closed or
+ * cancelled. Work already started finishes, and a worker already waiting when the pace drops takes one more item.
  */
-internal class PacedChannel<T>(val channel: Channel<T>, private val pace: StateFlow<BackupPace>, private val allowed: (BackupPace) -> Int) {
+internal class PacedChannel<T>(
+    val channel: Channel<T>,
+    private val pace: StateFlow<BackupPace>,
+    private val exempt: StateFlow<Int> = MutableStateFlow(0),
+    private val allowed: (BackupPace) -> Int,
+) {
     private val closed = MutableStateFlow(false).also { flag -> channel.invokeOnClose { flag.value = true } }
 
     suspend fun receive(index: Int): T? {
-        combine(pace, closed) { pace, closed -> closed || index < allowed(pace) }.first { it }
+        combine(pace, exempt, closed) { pace, exempt, closed -> closed || index < allowed(pace) + exempt }.first { it }
         return channel.receiveCatching().getOrNull()
     }
 }

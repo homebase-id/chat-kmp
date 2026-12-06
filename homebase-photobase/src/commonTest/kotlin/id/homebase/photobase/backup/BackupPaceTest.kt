@@ -67,4 +67,19 @@ class BackupPaceTest {
         paced.channel.close()
         workers.forEach { it.join() }
     }
+
+    @Test
+    fun aWorkerBusyWithExemptWorkLetsTheNextOneTakeItsTurn() = runTest {
+        val videos = MutableStateFlow(0)
+        val paced = PacedChannel(Channel<Int>(), MutableStateFlow(BackupPace.Gentle), videos) { it.prepare }
+        val taken = mutableListOf<Int>()
+        val second = launch { taken += paced.receive(1) ?: return@launch }
+        runCurrent()
+        videos.value = 1
+        runCurrent()
+        paced.channel.send(7)
+        runCurrent()
+        assertEquals(listOf(7), taken)
+        second.join()
+    }
 }

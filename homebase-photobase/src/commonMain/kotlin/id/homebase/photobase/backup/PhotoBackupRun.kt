@@ -81,6 +81,7 @@ class PhotoBackupRun(
     private val mutex = Mutex()
     private val videoPrepare = Mutex()
     private val pace = MutableStateFlow(BackupPace.Full)
+    private val videosPreparing = MutableStateFlow(0)
 
     private val _status = MutableStateFlow(BackupStatus())
     val status: StateFlow<BackupStatus> = _status.asStateFlow()
@@ -475,7 +476,8 @@ class PhotoBackupRun(
         hashing: Job,
     ) = coroutineScope {
         val toPrepare = Channel<Pair<DeviceBackupAsset, Uuid>>()
-        val paced = PacedChannel(toPrepare, pace) { it.prepare }
+        // A video's transcode doesn't take a photo's turn: photos would wait minutes behind it.
+        val paced = PacedChannel(toPrepare, pace, videosPreparing) { it.prepare }
         launch {
             try {
                 dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)
@@ -599,7 +601,12 @@ class PhotoBackupRun(
         try {
             guarded(row) {
                 if (isVideo) {
-                    crashGuarded(row, uniqueId) { handOff(row, uniqueId, Unguarded) } ?: ledger.markCrashedPreparing(row.deviceAssetId)
+                    videosPreparing.update { it + 1 }
+                    try {
+                        crashGuarded(row, uniqueId) { handOff(row, uniqueId, Unguarded) } ?: ledger.markCrashedPreparing(row.deviceAssetId)
+                    } finally {
+                        videosPreparing.update { it - 1 }
+                    }
                 } else {
                     var clipHeld = false
                     handOff(row, uniqueId) { transcode ->
