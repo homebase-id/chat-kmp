@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,12 +29,21 @@ internal val FeedContentMaxWidth = 632.dp
 // Wider than the web's 308 so a handle fits beside the follow toggle without truncating mid-domain.
 internal val FeedSuggestionsWidth = 336.dp
 
-// Wide mode floats the posts as rounded cards on the page with the column gap around them, like the side cards.
-internal fun feedListPadding(wide: Boolean) = PaddingValues(top = if (wide) FeedColumnGap else 10.dp, bottom = 88.dp)
-internal fun feedPostGap(wide: Boolean) = if (wide) FeedColumnGap else 10.dp
+// Wide mode floats the posts as rounded cards on the page with the column gap around them, like the side cards;
+// a phone runs them edge to edge with a hairline under each, as X does.
+internal fun feedListPadding(wide: Boolean) = PaddingValues(top = if (wide) FeedColumnGap else 0.dp, bottom = 88.dp)
+internal fun feedPostGap(wide: Boolean) = if (wide) FeedColumnGap else 0.dp
 
 @Composable
-internal fun Modifier.feedPostCard(wide: Boolean): Modifier = if (wide) clip(MaterialTheme.shapes.large) else this
+internal fun Modifier.feedPostCard(wide: Boolean): Modifier {
+    if (wide) return clip(MaterialTheme.shapes.large)
+    val line = MaterialTheme.colorScheme.outlineVariant
+    return drawWithContent {
+        drawContent()
+        val thickness = 1.dp.toPx()
+        drawRect(line, topLeft = Offset(0f, size.height - thickness), size = Size(size.width, thickness))
+    }
+}
 
 // The content slot sits at the same tree position in both modes, so the list keeps its composition across the gate.
 @Composable

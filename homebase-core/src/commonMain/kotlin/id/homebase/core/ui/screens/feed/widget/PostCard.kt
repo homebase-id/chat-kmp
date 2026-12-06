@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import androidx.compose.ui.draw.clip
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.chat.services.builder.linkPreviews
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -95,8 +96,7 @@ internal const val FeedMinMediaAspect = MaxFeedMediaAspect
 // Which part of a post a card draws: the post dialog's wide layout puts the media and the rest in separate panes.
 enum class PostCardPart { Whole, MediaOnly, WithoutMedia }
 
-// Deliberately NOT a Material Card: each post is a flat full-bleed band on `surface`, with the list painting
-// the gap between posts.
+// Deliberately NOT a Material Card: each post is a flat full-bleed band on `surface`, and the list separates them.
 @Composable
 fun PostCard(
     post: FeedPostItem,
@@ -125,114 +125,143 @@ fun PostCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     showCommentPreview: Boolean = true,
-    // Text, links and the action row; media always spans the card.
+    // The avatar's from the start edge, and everything's from the end edge.
     textInset: Dp = 16.dp,
     part: PostCardPart = PostCardPart.Whole,
+    // X's list layout: the avatar in a column of its own and everything else to its right, so the avatars down the
+    // left mark where each post begins. An opened post keeps the avatar in its header and the text full width.
+    avatarBeside: Boolean = true,
 ) {
     val showsMedia = part != PostCardPart.WithoutMedia
-    val showsRest = part != PostCardPart.MediaOnly
-    Column(
+    if (part == PostCardPart.MediaOnly) {
+        PostMedia(
+            post = post,
+            onMediaClick = onMediaClick,
+            onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+            modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
+        )
+        return
+    }
+    val authorOdinId = post.authorOdinId
+    val beside = avatarBeside && authorOdinId != null
+    val gap = if (beside) 12.dp else textInset
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(bottom = 4.dp),
+            .padding(start = if (beside) textInset else 0.dp, bottom = 4.dp),
     ) {
-        val authorOdinId = post.authorOdinId
-        if (authorOdinId != null && showsRest) {
-            PostAuthorHeader(
-                authorOdinId = authorOdinId,
+        if (beside && authorOdinId != null) {
+            IdentityAvatar(
+                odinId = authorOdinId,
                 displayName = displayName,
-                channelName = channelName,
-                // userDate (the author's post time), not createdMs — createdMs is the local aggregation time
-                // for followed posts and renders wrong dates. createdMs still drives the timeline sort.
-                timestampMs = post.userDateMs,
-                onAuthorClick = onAuthorClick,
-                // Leaves the overflow button's own 12dp, so its glyph (when it has one) sits on the text line.
-                modifier = Modifier.padding(start = textInset, end = textInset - 12.dp, top = 8.dp),
-                isPublic = isPublic,
-                isOwnPost = isOwnPost,
-                // Only the author sees the audience: on someone else's post the ACL we hold is just our copy's.
-                audience = post.acl.toPostAudience().takeIf { isOwnPost },
-                onEditPost = onEditPost,
-                onDeletePost = onDeletePost,
-                onReportPost = onReportPost,
-                onBlockAuthor = onBlockAuthor,
+                options = AvatarOptions(size = 40.dp, onClick = onAuthorClick),
+                modifier = Modifier.padding(top = 10.dp),
             )
         }
-
-        if (post.type == PostType.Article) {
-            ArticleCardBody(
-                post = post,
-                onClick = onPostClick,
-                textInset = textInset,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            )
-        } else {
-            // Drop a caption that is nothing but the URL the link card already shows; a URL embedded in real
-            // caption text is kept — we don't silently edit the author's words.
-            val hasLinkCard = post.payloads.any { it.key == FeedProtocol.LinksPayloadKey }
-            val captionIsLoneUrl = post.caption.trim().let { c ->
-                c.startsWith("http", ignoreCase = true) && c.none { it.isWhitespace() }
-            }
-            if (showsRest && post.caption.isNotBlank() && !(hasLinkCard && captionIsLoneUrl)) {
-                PostBody(
-                    caption = post.caption,
-                    onExpandFetchFullText = onExpandFetchFullText,
-                    modifier = Modifier.padding(horizontal = textInset, vertical = 8.dp),
+        Column(modifier = Modifier.weight(1f)) {
+            if (authorOdinId != null) {
+                PostAuthorHeader(
+                    authorOdinId = authorOdinId,
+                    displayName = displayName,
+                    channelName = channelName,
+                    // userDate (the author's post time), not createdMs — createdMs is the local aggregation time
+                    // for followed posts and renders wrong dates. createdMs still drives the timeline sort.
+                    timestampMs = post.userDateMs,
+                    onAuthorClick = onAuthorClick,
+                    // Leaves the overflow button's own 12dp, so its glyph (when it has one) sits on the text line.
+                    modifier = Modifier.padding(start = gap, end = textInset - 12.dp, top = 8.dp),
+                    isPublic = isPublic,
+                    isOwnPost = isOwnPost,
+                    // Only the author sees the audience: on someone else's post the ACL we hold is just our copy's.
+                    audience = post.acl.toPostAudience().takeIf { isOwnPost },
+                    onEditPost = onEditPost,
+                    onDeletePost = onDeletePost,
+                    onReportPost = onReportPost,
+                    onBlockAuthor = onBlockAuthor,
+                    showAvatar = !beside,
                 )
             }
 
-            post.embeddedPost?.takeIf { showsRest }?.let { embedded ->
-                QuotedPost(
-                    embedded = embedded,
-                    authorName = embeddedAuthorName,
-                    selfOdinId = selfOdinId,
-                    modifier = Modifier.padding(horizontal = textInset, vertical = 4.dp),
+            if (post.type == PostType.Article) {
+                ArticleCardBody(
+                    post = post,
+                    onClick = onPostClick,
+                    textInset = if (beside) 0.dp else textInset,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                        .then(if (beside) Modifier.padding(start = gap, end = textInset) else Modifier),
                 )
-            }
+            } else {
+                // Drop a caption that is nothing but the URL the link card already shows; a URL embedded in real
+                // caption text is kept — we don't silently edit the author's words.
+                val hasLinkCard = post.payloads.any { it.key == FeedProtocol.LinksPayloadKey }
+                val captionIsLoneUrl = post.caption.trim().let { c ->
+                    c.startsWith("http", ignoreCase = true) && c.none { it.isWhitespace() }
+                }
+                if (post.caption.isNotBlank() && !(hasLinkCard && captionIsLoneUrl)) {
+                    PostBody(
+                        caption = post.caption,
+                        onExpandFetchFullText = onExpandFetchFullText,
+                        modifier = Modifier.padding(start = gap, end = textInset, top = 4.dp, bottom = 8.dp),
+                    )
+                }
 
-            // Mutually exclusive with media: the sender saves one or the other.
-            if (showsRest) {
+                post.embeddedPost?.let { embedded ->
+                    QuotedPost(
+                        embedded = embedded,
+                        authorName = embeddedAuthorName,
+                        selfOdinId = selfOdinId,
+                        modifier = Modifier.padding(start = gap, end = textInset, top = 4.dp, bottom = 4.dp),
+                    )
+                }
+
+                // Mutually exclusive with media: the sender saves one or the other.
                 PostLinkPreview(
                     post = post,
-                    modifier = Modifier.padding(horizontal = textInset, vertical = 4.dp),
+                    modifier = Modifier.padding(start = gap, end = textInset, top = 4.dp, bottom = 4.dp),
                 )
+
+                if (showsMedia) {
+                    PostMedia(
+                        post = post,
+                        onMediaClick = onMediaClick,
+                        onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        modifier = if (beside) {
+                            Modifier.fillMaxWidth().padding(start = gap, end = textInset, top = 4.dp).clip(MaterialTheme.shapes.medium)
+                        } else {
+                            Modifier.fillMaxWidth().padding(top = 4.dp)
+                        },
+                    )
+                }
             }
 
-            if (showsMedia) {
-                PostMedia(
-                    post = post,
-                    onMediaClick = onMediaClick,
-                    onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                )
-            }
-        }
-
-        if (showsRest) PostInteracts(
-            reactionSummary = post.reactionPreview,
-            ownReactions = post.ownReactions,
-            commentCount = post.commentCount,
-            reactAccess = post.reactAccess,
-            onToggleReaction = onToggleReaction,
-            onOpenComments = onOpenComments,
-            onShowReactors = onShowReactors,
-            onRepost = onRepost,
-            onShare = onShare,
-            permission = permission,
-            // The icon buttons' own 8dp puts their glyphs on the text line.
-            modifier = Modifier.padding(horizontal = textInset - 8.dp, vertical = 2.dp),
-        )
-
-        if (showsRest && showCommentPreview) {
-            PostCommentPreview(
-                summary = post.reactionPreview,
-                displayNames = displayNames,
-                onViewAll = onOpenComments,
-                modifier = Modifier.padding(start = textInset, end = textInset, bottom = 6.dp),
+            PostInteracts(
+                reactionSummary = post.reactionPreview,
+                ownReactions = post.ownReactions,
+                commentCount = post.commentCount,
+                reactAccess = post.reactAccess,
+                onToggleReaction = onToggleReaction,
+                onOpenComments = onOpenComments,
+                onShowReactors = onShowReactors,
+                onRepost = onRepost,
+                onShare = onShare,
+                permission = permission,
+                // The icon buttons' own 8dp puts their glyphs on the text line.
+                modifier = Modifier.padding(start = gap - 8.dp, end = textInset - 8.dp, top = 2.dp, bottom = 2.dp),
             )
+
+            if (showCommentPreview) {
+                PostCommentPreview(
+                    summary = post.reactionPreview,
+                    displayNames = displayNames,
+                    onViewAll = onOpenComments,
+                    modifier = Modifier.padding(start = gap, end = textInset, bottom = 6.dp),
+                )
+            }
         }
     }
 }

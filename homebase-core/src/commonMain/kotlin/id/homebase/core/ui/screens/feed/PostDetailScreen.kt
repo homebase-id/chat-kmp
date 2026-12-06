@@ -404,6 +404,7 @@ internal fun PostDetailBody(
                             .takeUnless { isPublicChannel }
                             ?.let { channels[it]?.name }
                         PostCard(
+                            avatarBeside = false,
                             post = post,
                             displayName = displayNameFor(authorOdinId),
                             channelName = channelName,

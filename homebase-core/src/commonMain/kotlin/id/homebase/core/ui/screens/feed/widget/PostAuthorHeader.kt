@@ -79,18 +79,22 @@ fun PostAuthorHeader(
     onDeletePost: (() -> Unit)? = null,
     onReportPost: (() -> Unit)? = null,
     onBlockAuthor: (() -> Unit)? = null,
+    // The feed draws the avatar in its own column beside the whole post.
+    showAvatar: Boolean = true,
 ) {
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IdentityAvatar(
-            odinId = authorOdinId,
-            displayName = displayName,
-            options = AvatarOptions(size = 40.dp, onClick = onAuthorClick),
-        )
+        if (showAvatar) {
+            IdentityAvatar(
+                odinId = authorOdinId,
+                displayName = displayName,
+                options = AvatarOptions(size = 40.dp, onClick = onAuthorClick),
+            )
 
-        Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(12.dp))
+        }
 
         Column(
             modifier = Modifier
