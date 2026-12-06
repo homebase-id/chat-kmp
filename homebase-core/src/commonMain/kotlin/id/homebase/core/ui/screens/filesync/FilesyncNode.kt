@@ -58,7 +58,6 @@ data class FilesyncNode(
     internal val kind: FileKind? = if (isFolder) null else fileKindOf(null, name)
     internal val role: FilesyncRoleFolder? = if (isFolder) FilesyncRoleFolder.of(nodeId) else null
     internal val isDesktops: Boolean = isFolder && nodeId == FilesyncProtocol.DesktopsNodeId
-    /** The role folders' order at the top of a list, Desktops after them; null for every other item. */
     internal val topRank: Int? = role?.ordinal ?: if (isDesktops) FilesyncRoleFolder.entries.size else null
     /** Role folders stay at the top, where computers sync them in place; Recovered files is only moved out of. */
     internal val movable: Boolean get() = role == null && nodeId != FilesyncProtocol.RecoveredFilesNodeId

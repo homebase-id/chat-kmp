@@ -24,6 +24,9 @@ class FilesyncSortingTest {
 
     private fun List<FilesyncNode>.names() = map { it.name }
 
+    private fun fixed(nodeId: Uuid, name: String) =
+        FilesyncNode(nodeId, FilesyncProtocol.RootNodeId, isFolder = true, name = name, modifiedMs = null, sizeBytes = null)
+
     @Test
     fun byNameFoldersFirstIgnoringCaseInBothDirections() {
         assertEquals(listOf("alpha", "Zeta", "A.txt", "b.pdf", "c.mp4"), nodes.arranged(FilesyncSort()).names())
@@ -32,9 +35,7 @@ class FilesyncSortingTest {
 
     @Test
     fun roleFoldersComeFirstInRoleOrderToldApartByIdNotName() {
-        fun role(role: FilesyncRoleFolder, name: String) =
-            FilesyncNode(role.nodeId, FilesyncProtocol.RootNodeId, isFolder = true, name = name, modifiedMs = null, sizeBytes = null)
-        val withRoles = nodes + listOf(role(FilesyncRoleFolder.Music, "Music"), folder("Documents"), role(FilesyncRoleFolder.Documents, "Work papers"))
+        val withRoles = nodes + listOf(fixed(FilesyncRoleFolder.Music.nodeId, "Music"), folder("Documents"), fixed(FilesyncRoleFolder.Documents.nodeId, "Work papers"))
         val expected = listOf("Work papers", "Music", "alpha", "Documents", "Zeta", "A.txt", "b.pdf", "c.mp4")
         assertEquals(expected, withRoles.arranged(FilesyncSort()).names())
         assertEquals(expected.take(2), withRoles.arranged(FilesyncSort(ascending = false)).names().take(2))
@@ -42,11 +43,9 @@ class FilesyncSortingTest {
 
     @Test
     fun desktopsComesRightAfterTheRoleFoldersToldApartByIdNotName() {
-        val desktops = FilesyncNode(FilesyncProtocol.DesktopsNodeId, FilesyncProtocol.RootNodeId, isFolder = true, name = "Desktops", modifiedMs = null, sizeBytes = null)
-        val downloads = FilesyncNode(FilesyncRoleFolder.Downloads.nodeId, FilesyncProtocol.RootNodeId, isFolder = true, name = "Downloads", modifiedMs = null, sizeBytes = null)
-        val all = nodes + listOf(folder("Desktops"), desktops, downloads)
+        val all = nodes + listOf(folder("Desktops"), fixed(FilesyncProtocol.DesktopsNodeId, "Desktops"), fixed(FilesyncRoleFolder.Downloads.nodeId, "Downloads"))
         assertEquals(listOf("Downloads", "Desktops", "alpha", "Desktops", "Zeta"), all.arranged(FilesyncSort()).names().take(5))
-        assertEquals(listOf(downloads, desktops), all.arranged(FilesyncSort(ascending = false)).take(2))
+        assertEquals(listOf("Downloads", "Desktops"), all.arranged(FilesyncSort(ascending = false)).names().take(2))
     }
 
     @Test

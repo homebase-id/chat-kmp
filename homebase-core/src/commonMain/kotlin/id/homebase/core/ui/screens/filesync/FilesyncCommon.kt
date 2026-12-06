@@ -445,10 +445,11 @@ internal fun FileTypeTile(node: FilesyncNode, modifier: Modifier = Modifier, siz
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = node.role?.let(::roleFolderIcon)
-                ?: Icons.Outlined.DesktopWindows.takeIf { node.isDesktops }
-                ?: node.kind?.let(::fileKindIcon)
-                ?: Icons.Outlined.Folder,
+            imageVector = when {
+                node.role != null -> roleFolderIcon(node.role)
+                node.isDesktops -> Icons.Outlined.DesktopWindows
+                else -> node.kind?.let(::fileKindIcon) ?: Icons.Outlined.Folder
+            },
             contentDescription = null,
             tint = content,
             modifier = Modifier.size(size * 0.55f),
