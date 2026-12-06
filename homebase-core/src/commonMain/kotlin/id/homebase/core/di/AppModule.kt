@@ -15,6 +15,7 @@ import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
@@ -1282,7 +1283,12 @@ val appModule = module {
         )
     }
 
-    single { ForegroundSession(heartbeat = getOrNull(), hitchLogging = get<UserPreferences>().frameHitchLogging) }
+    single {
+        val prefs = get<UserPreferences>()
+        // Hiding the developer menu hides the switch, so it turns the logging off too.
+        val hitchLogging = combine(prefs.frameHitchLogging, prefs.preferenceState) { on, state -> on && state.showDeveloperMenu }
+        ForegroundSession(heartbeat = getOrNull(), hitchLogging = hitchLogging)
+    }
     viewModelOf(::AppViewModel)
     viewModelOf(::AppLoadingViewModel)
     viewModel { CallViewModel(get<CallService>()) }

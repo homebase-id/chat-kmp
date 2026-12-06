@@ -7,8 +7,8 @@ import id.homebase.core.diagnostics.ProcessHeartbeat
 import id.homebase.core.diagnostics.mainThreadWatchdogWorks
 import id.homebase.core.location.tracking.appBackgroundIsReported
 import id.homebase.core.location.tracking.observeAppForeground
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 
@@ -19,7 +19,7 @@ import kotlin.time.Duration
  */
 class ForegroundSession(
     private val heartbeat: ProcessHeartbeat? = null,
-    hitchLogging: StateFlow<Boolean> = MutableStateFlow(false),
+    hitchLogging: Flow<Boolean> = flowOf(false),
     private val deferred: DeferredForegroundWork = DeferredForegroundWork(),
     private val observe: (onChange: (Boolean) -> Unit) -> Unit = ::observeAppForeground,
     private val newWatchdog: () -> MainThreadWatchdog? = {

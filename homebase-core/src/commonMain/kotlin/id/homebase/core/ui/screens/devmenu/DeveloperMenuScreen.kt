@@ -93,6 +93,7 @@ import id.homebase.resources.dev_menu_crash_confirm_action
 import id.homebase.resources.dev_menu_crash_confirm_message
 import id.homebase.resources.dev_menu_crash_confirm_title
 import id.homebase.resources.dev_menu_force_sync
+import id.homebase.core.location.tracking.appBackgroundIsReported
 import id.homebase.resources.dev_menu_frame_hitch_logging
 import id.homebase.resources.dev_menu_frame_hitch_logging_desc
 import id.homebase.resources.dev_menu_profile_card
@@ -299,7 +300,8 @@ fun DeveloperMenuUi(
                     },
                 ),
             )
-            SettingsRow(
+            // Off where hiding the app isn't reported (desktop, web), so the switch would do nothing there.
+            if (appBackgroundIsReported) SettingsRow(
                 icon = Icons.Outlined.Speed,
                 title = stringResource(MR.string.dev_menu_frame_hitch_logging),
                 supportingText = stringResource(MR.string.dev_menu_frame_hitch_logging_desc),

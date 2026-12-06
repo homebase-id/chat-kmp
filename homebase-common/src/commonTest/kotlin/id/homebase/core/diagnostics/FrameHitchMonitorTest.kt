@@ -87,6 +87,15 @@ class FrameHitchMonitorTest {
             blockedMs += 120
             advanceTimeBy(10_100)
             assertEquals(1, lines.size)
+
+            enabled.value = true
+            runCurrent()
+            advanceTimeBy(1_000)
+            blockedMs += 90
+            advanceTimeBy(1_000)
+            enabled.value = false
+            runCurrent()
+            assertEquals("hitches=1 worst=90ms total=90ms", lines.last())
         } finally {
             monitor.stop()
         }

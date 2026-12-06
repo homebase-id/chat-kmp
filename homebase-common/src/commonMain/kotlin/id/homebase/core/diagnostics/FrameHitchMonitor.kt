@@ -7,7 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -19,7 +19,7 @@ class FrameHitchMonitor(
     private val tickMs: Long = 16,
     private val hitchMs: Long = 50,
     private val windowMs: Long = 10_000,
-    private val enabled: StateFlow<Boolean>,
+    private val enabled: Flow<Boolean>,
     mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
     private val nowMs: () -> Long = monotonicMsClock(),
     private val log: (String) -> Unit = { Logger.i(tag = "FrameHitch") { it } },
@@ -36,16 +36,21 @@ class FrameHitchMonitor(
         var tally = HitchTally(hitchMs)
         var windowStart = nowMs()
         var before = windowStart
-        while (true) {
-            delay(tickMs)
-            val now = nowMs()
-            tally.record(now - before - tickMs)
-            before = now
-            if (now - windowStart >= windowMs) {
-                tally.line()?.let(log)
-                tally = HitchTally(hitchMs)
-                windowStart = now
+        try {
+            while (true) {
+                delay(tickMs)
+                val now = nowMs()
+                tally.record(now - before - tickMs)
+                before = now
+                if (now - windowStart >= windowMs) {
+                    tally.line()?.let(log)
+                    tally = HitchTally(hitchMs)
+                    windowStart = now
+                }
             }
+        } finally {
+            // Switched off or sent to the background mid-window: the hitches so far still count.
+            tally.line()?.let(log)
         }
     }
 
