@@ -19,3 +19,5 @@ actual fun observeAppForeground(onChange: (Boolean) -> Unit) {
         })
     }
 }
+
+actual val appBackgroundIsReported: Boolean = true
