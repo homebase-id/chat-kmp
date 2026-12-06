@@ -1,5 +1,6 @@
 package id.homebase.core.settings
 
+import id.homebase.core.widget.settingsRowColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -111,7 +112,7 @@ fun MediaQualityRow(
 fun SendQualityRows(
     quality: SendQuality,
     onChange: (SendQuality) -> Unit,
-    rowColor: Color = MaterialTheme.colorScheme.surface,
+    rowColor: Color = settingsRowColor(),
     note: StringResource = MR.string.settings_media_quality_footer,
     // Only Photos keeps an Original video as recorded, and describes what it keeps rather than what it sends.
     videoChoices: List<MediaQuality> = SendQuality.VideoChoices,

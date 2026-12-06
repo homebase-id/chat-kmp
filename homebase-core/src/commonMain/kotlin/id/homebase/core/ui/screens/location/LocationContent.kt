@@ -33,10 +33,10 @@ import androidx.compose.ui.unit.dp
 import id.homebase.core.location.LocationMapProvider
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.SettingsSectionHeader
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.ui.platform.testTag
+import id.homebase.core.widget.SettingsGroup
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.resources.location_settings_open
@@ -78,31 +78,25 @@ fun LocationContent(
             .consumeWindowInsets(innerPadding)
             .padding(innerPadding)
             .padding(horizontal = 16.dp)
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .padding(top = 16.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        Spacer(modifier = Modifier.height(0.dp))
-
-        onOpenLocation?.let { open ->
-            Card(modifier = Modifier.fillMaxWidth()) {
+        SettingsGroup {
+            onOpenLocation?.let { open ->
                 SettingsRow(
                     modifier = Modifier.testTag("locationOpenButton"),
                     icon = Icons.Outlined.LocationOn,
                     title = stringResource(MR.string.location_settings_open),
-                    containerColor = CardDefaults.cardColors().containerColor,
                     action = SettingsRowAction.Navigate(open),
                 )
             }
-        }
-
-        // ── Display ──
-        Card(modifier = Modifier.fillMaxWidth()) {
             NavigationBarSwitchRow(
                 modifier = Modifier.testTag("locationIconToggle"),
                 title = stringResource(MR.string.location_settings_show_icon),
                 checked = uiState.iconVisible,
                 onCheckedChange = { onAction(LocationUiAction.SetIconVisible(it)) },
-                containerColor = CardDefaults.cardColors().containerColor,
+                icon = Icons.Outlined.LocationOn,
             )
         }
 
