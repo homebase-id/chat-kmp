@@ -1,18 +1,23 @@
 package id.homebase.core.ui
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.SystemBack
@@ -44,7 +49,10 @@ class ViewerHostTest {
                         BasicText("viewer $item, first $first")
                         if (viewerHandlesBack) ScreenBackHandler { viewerBacks++ }
                     },
-                ) { _, _ -> BasicText("screen") }
+                ) { _, _ ->
+                    var taps by rememberSaveable { mutableStateOf(0) }
+                    BasicText("screen $taps", Modifier.clickable { taps++ })
+                }
             }
         }
         mainClock.advanceTimeBy(1_000)
@@ -58,11 +66,11 @@ class ViewerHostTest {
 
     @Test
     fun theViewerReplacesTheScreenAndTakesTheWindow() = run {
-        onAllNodesWithText("screen").assertCountEquals(1)
+        onAllNodesWithText("screen 0").assertCountEquals(1)
         assertEquals(false, screenViewers.open)
         openViewer()
         onAllNodesWithText("viewer photo, first photo").assertCountEquals(1)
-        onAllNodesWithText("screen").assertCountEquals(0)
+        onAllNodesWithText("screen 0").assertCountEquals(0)
         assertEquals(true, screenViewers.open)
     }
 
@@ -73,8 +81,19 @@ class ViewerHostTest {
         mainClock.advanceTimeBy(1_000)
         assertEquals(null, open)
         assertEquals(0, screenBacks)
-        onAllNodesWithText("screen").assertCountEquals(1)
+        onAllNodesWithText("screen 0").assertCountEquals(1)
         assertEquals(false, screenViewers.open)
+    }
+
+    @Test
+    fun theScreenComesBackWithWhatItSaved() = run {
+        onNodeWithText("screen 0").performClick()
+        mainClock.advanceTimeBy(100)
+        openViewer()
+        onAllNodesWithText("screen 1").assertCountEquals(0)
+        open = null
+        mainClock.advanceTimeBy(1_000)
+        onAllNodesWithText("screen 1").assertCountEquals(1)
     }
 
     @Test
@@ -102,10 +121,10 @@ class ViewerHostTest {
     fun anItemThatChangesMidFlightKeepsTheScreenUnderTheViewer() = run {
         open = "photo"
         mainClock.advanceTimeBy(64)
-        onAllNodesWithText("screen").assertCountEquals(1)
+        onAllNodesWithText("screen 0").assertCountEquals(1)
         open = "next photo"
         mainClock.advanceTimeBy(64)
-        onAllNodesWithText("screen").assertCountEquals(1)
+        onAllNodesWithText("screen 0").assertCountEquals(1)
         onAllNodesWithText("viewer next photo, first photo").assertCountEquals(1)
     }
 

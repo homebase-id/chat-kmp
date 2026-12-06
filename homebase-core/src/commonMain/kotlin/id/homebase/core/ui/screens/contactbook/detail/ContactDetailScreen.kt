@@ -275,12 +275,11 @@ fun ContactDetailScreen(
     // that one is a chat attachment, this is a profile image. Null = closed.
     var fullScreenAvatar by remember { mutableStateOf<SubSamplingImageSource?>(null) }
 
-    // Above the viewer host, which disposes the screen while the viewer is open.
     val entryId = uiState.entry?.uniqueId
     var detailsExpanded by rememberSaveable(entryId) { mutableStateOf(false) }
     var selectedTab by rememberSaveable(entryId) { mutableStateOf(ContactDetailTab.DETAILS) }
     val currentTab = if (selectedTab in contactDetailTabs) selectedTab else ContactDetailTab.DETAILS
-    // Fresh scroll position per tab.
+    // Fresh scroll position per tab. Above the viewer host: it isn't saved, so the swap would lose it.
     val tabScroll = remember(currentTab) { ScrollState(0) }
 
     // The viewer replaces the screen rather than drawing inside the Scaffold's content slot: it
