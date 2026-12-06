@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -109,6 +110,7 @@ import id.homebase.resources.upload_sending
 import id.homebase.resources.upload_step_percent
 import id.homebase.resources.upload_uploading
 import id.homebase.resources.upload_percent
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import kotlin.time.Instant
@@ -149,6 +151,7 @@ fun FullScreenVideoPlayer(
     val isLocalPlayback = data.localFilePath != null
     var posterDone by remember(data, attempt) { mutableStateOf(isLocalPlayback) }
     var failed by remember(data, attempt) { mutableStateOf(false) }
+    val landed = animatedVisibilityScope?.transition?.landed ?: true
     if (style != null) {
         key(data) {
             ChromeWhenStopped(
@@ -166,10 +169,9 @@ fun FullScreenVideoPlayer(
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
         onShowUI = { showUI = true },
-        // Held full until the first frame, so the ring doesn't turn into a spinner in between.
-        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) },
+        // Held full until the first frame. Not while the viewer flies: the player mounts as it lands, and the ring's wait starts there.
+        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) && (landed || style == null) },
         failed = failed,
-        starting = !posterDone && !failed,
         onShare = onShare,
         onForward = onForward,
         actions = actions,
@@ -190,16 +192,17 @@ fun FullScreenVideoPlayer(
         },
         video = { videoModifier ->
             // A native video view can't follow a flight, so the player mounts once the stand-in lands.
-            val landed = animatedVisibilityScope?.transition?.landed ?: true
             val opening = animatedVisibilityScope?.transition?.targetState == EnterExitState.Visible
             // HLS only: the player waits on the preloader's segments, but would stream a preloading MP4 a second time.
             if (!landed && opening && !isLocalPlayback && data.payload.isHlsVideo) {
                 VideoPreloadEffect(remember(data) { data.toVideoData() }, onProgress = { downloadProgress = it })
             }
             Box(videoModifier) {
-                if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                val still = remember(data) { data.stillImageData() }
+                // Without a still the stand-in would fly empty with the tile hidden: the tile stays, and the viewer fades in.
+                if (sharedTransitionScope != null && animatedVisibilityScope != null && (still != null || data.localFilePath != null)) {
                     val aspect = remember(data) { data.payload.uprightAspect() }
-                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { VideoFlightStill(data) }
+                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { VideoFlightStill(data, still) }
                 }
                 if (landed) {
                     // A retry is a fresh surface: no player starts over in place.
@@ -246,7 +249,6 @@ internal fun VideoViewerLayout(
     modifier: Modifier = Modifier,
     failed: Boolean = false,
     onShowUI: () -> Unit = {},
-    starting: Boolean = false,
 ) {
     val backdrop = viewerBackdrop(showUI, onBarsRevealed = onShowUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
@@ -258,6 +260,9 @@ internal fun VideoViewerLayout(
         modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo"),
     ) {
         CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
+            // A ring only for a wait worth showing: a cached video starts, and a short stall ends, before it would appear.
+            val ringProgress = if (waitedLong(playback, downloadProgress != null)) downloadProgress else null
+            val stalled = waitedLong(playback, downloadProgress == null && playback.isBuffering)
             if (style == null) {
                 // The browser's <video> sits above the page, so nothing may be drawn over it.
                 Column(Modifier.fillMaxSize()) {
@@ -265,9 +270,9 @@ internal fun VideoViewerLayout(
                     video(Modifier.weight(1f).fillMaxWidth())
                     BottomBar(caption, onShare, onForward, actions, controls = null)
                 }
-                if (downloadProgress != null) {
-                    DownloadProgress(downloadProgress, Modifier.align(Alignment.Center))
-                } else if (playback.isBuffering) {
+                if (ringProgress != null) {
+                    DownloadProgress(ringProgress, Modifier.align(Alignment.Center))
+                } else if (stalled) {
                     LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
                 }
             } else {
@@ -299,16 +304,35 @@ internal fun VideoViewerLayout(
                     modifier = clear.onSizeChanged { transportHeight = it.height },
                     enter = fadeIn(),
                     exit = fadeOut(),
-                ) { VideoCenterTransport(playback, style, downloadProgress, starting = starting) }
+                ) { VideoCenterTransport(playback, style, ringProgress, buffering = stalled) }
+                val loading = !showUI && !failed && (ringProgress != null || stalled)
+                // What the ring showed last: it fades out as it was, not as the other ring.
+                val lastRing = remember { mutableStateOf<Float?>(null) }
+                if (loading) SideEffect { lastRing.value = ringProgress }
                 AnimatedVisibility(
-                    visible = !showUI && !failed && (downloadProgress != null || playback.isBuffering || starting),
+                    visible = loading,
                     modifier = Modifier.align(Alignment.Center),
                     enter = fadeIn(),
                     exit = fadeOut(),
-                ) { VideoLoadingRing(downloadProgress ?: 1f.takeIf { !playback.isBuffering }) }
+                ) { VideoLoadingRing(if (loading) ringProgress else lastRing.value) }
             }
         }
     }
+}
+
+private const val RING_AFTER_MS = 500L
+
+/** True once [waiting] has lasted [RING_AFTER_MS] without a break, counted anew for each [video]. */
+@Composable
+private fun waitedLong(video: Any, waiting: Boolean): Boolean {
+    var long by remember(video, waiting) { mutableStateOf(false) }
+    LaunchedEffect(video, waiting) {
+        if (waiting) {
+            delay(RING_AFTER_MS)
+            long = true
+        }
+    }
+    return long
 }
 
 /** How far the centred transport moves from the middle to stay clear of the bars, which on a short screen reach past it. */
@@ -425,7 +449,7 @@ private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
 
 /** Cropped like its tile, which the stand-in starts as; a just-sent video's own thumbnail, having no uploaded one yet. */
 @Composable
-private fun VideoFlightStill(data: FullScreenOverlay.VideoPlayerData) {
+private fun VideoFlightStill(data: FullScreenOverlay.VideoPlayerData, still: HomebaseImageData?) {
     val localId = (data.uploadMessageId ?: data.messageId).takeIf { data.localFilePath != null }
     val local = localId?.let { koinInject<LocalAttachmentContextStore>().collectContext(it, data.payloadKey).value as? LocalAttachmentContext.Video }
     val bitmap = remember(local?.thumbnailBytes) { local?.thumbnailBytes?.toImageBitmap() }
@@ -433,7 +457,7 @@ private fun VideoFlightStill(data: FullScreenOverlay.VideoPlayerData) {
         Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         return
     }
-    remember(data) { data.stillImageData() }?.let {
+    still?.let {
         HomebaseImage(imageData = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), error = {})
     }
 }

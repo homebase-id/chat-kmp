@@ -87,6 +87,7 @@ import id.homebase.core.media.MediaPendingOverlay
 import id.homebase.core.media.MediaRail
 import id.homebase.core.media.MediaRailItem
 import id.homebase.core.media.MediaUnavailablePlaceholder
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.media.subsample.landed
@@ -300,6 +301,8 @@ fun FullScreenMediaViewer(
                     animatedVisibilityScope = if (isSettled) animatedVisibilityScope else null,
                     sharedContentStateKey = mediaSharedKey(data.fileId, payload.key),
                     heroContentAspect = payload.uprightAspect().takeIf { uncropsTile },
+                    // A video's tile always hides: the player's stand-in draws its crop whatever its shape.
+                    flightEnd = if (uncropsTile && !payload.isVideo()) FlightEnd.ofViewer(payload.uprightAspect()) else FlightEnd.Viewer,
                     onZoomedChanged = onZoomedChanged.takeIf { isSettled },
                     showsHdr = isSettled && isFocused && motion?.shown != true,
                     underPhoto = motion?.takeIf { it.mounted }?.let { m -> { placed -> MotionClipUnderPhoto(m, placed) } },

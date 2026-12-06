@@ -84,8 +84,7 @@ actual fun LocalVideoPlayerSurface(
                     isFocusable = playback == null
                 }
             },
-            update = fitted::show,
-            onRelease = fitted::release,
+            onRelease = { fitted.release() },
             modifier = modifier,
         )
     }

@@ -42,6 +42,7 @@ import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.ui.theme.ExtendedColors
 import id.homebase.core.util.ifTrue
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.resources.MR
 import id.homebase.resources.avatar_owner
 import org.jetbrains.compose.resources.ExperimentalResourceApi
@@ -117,6 +118,7 @@ fun OwnerAvatar(
                 contentScale = options.contentScale,
                 onClick = options.onClick,
                 sharedTransitionScope = sharedTransitionScope,
+                flightEnd = FlightEnd.CrossFade,
                 animatedVisibilityScope = animatedVisibilityScope
             )
         } else {

@@ -55,7 +55,6 @@ import coil3.intercept.Interceptor
 import coil3.request.ErrorResult
 import coil3.request.SuccessResult
 import com.russhwolf.settings.PreferencesSettings
-import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.video.VideoPrefetchDriveAccess
 import id.homebase.api.video.VideoPreloadService
@@ -64,7 +63,6 @@ import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
 import id.homebase.api.client.payload.PayloadReader
-import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.LocalAttachmentContextStore
@@ -150,25 +148,10 @@ class MomentsWideScreenshotTest {
     private fun moment(index: Int): MomentFeedItem {
         val fixture = Fixture.entries[(index - 1) % Fixture.entries.size]
         val atMs = 1_790_000_000_000L - index * 20 * 3_600_000L
-        return MomentFeedItem(
-            id = Uuid.random(),
-            fileId = Uuid.random(),
-            driveId = Uuid.random(),
-            keyHeader = KeyHeader.empty(),
-            isEncrypted = false,
+        return testMoment(
             payloads = if (fixture.type == null) emptyList() else List(fixture.pages) { payload(fixture, index, it) },
             description = "Moment $index on the ridge at first light",
-            userDateMs = atMs,
-            createdMs = atMs,
-            previewThumbnail = null,
-            reactionPreview = null,
-            senderOdinId = null,
-            originalAuthor = OdinId("frodo.baggins.demo.rocks"),
-            source = null,
-            recipients = emptyList(),
-            commentsEnabled = true,
-            versionTag = null,
-            ownReactions = emptyList(),
+            atMs = atMs,
         )
     }
 

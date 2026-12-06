@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import id.homebase.core.media.subsample.SubSamplingImageSource
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.media.subsample.sharedElementKey
 import id.homebase.core.ui.ViewerHost
@@ -77,6 +78,8 @@ private fun AvatarFullScreenViewer(
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
             sharedContentStateKey = sharedContentStateKey,
+            // A round, cropped tile and a square viewer can't draw the same picture.
+            flightEnd = FlightEnd.CrossFade,
         )
 
         TopAppBar(
