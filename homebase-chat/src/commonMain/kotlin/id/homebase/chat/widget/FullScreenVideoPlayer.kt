@@ -270,7 +270,7 @@ internal fun VideoViewerLayout(
                 }
             } else {
                 // A ring only for a wait worth showing: a cached video starts, and a short stall ends, before it would appear.
-                val ringProgress = downloadProgress.takeIf { waitedLong(downloadProgress != null) }
+                val ringProgress = if (waitedLong(downloadProgress != null)) downloadProgress else null
                 val stalled = waitedLong(downloadProgress == null && playback.isBuffering)
                 val toggleLabel = stringResource(MR.string.cd_toggle_video_controls)
                 video(
@@ -321,15 +321,14 @@ private const val RING_AFTER_MS = 500L
 /** True once [waiting] has lasted [RING_AFTER_MS] without a break. */
 @Composable
 private fun waitedLong(waiting: Boolean): Boolean {
-    var long by remember { mutableStateOf(false) }
+    var long by remember(waiting) { mutableStateOf(false) }
     LaunchedEffect(waiting) {
-        long = false
         if (waiting) {
             delay(RING_AFTER_MS)
             long = true
         }
     }
-    return waiting && long
+    return long
 }
 
 /** How far the centred transport moves from the middle to stay clear of the bars, which on a short screen reach past it. */

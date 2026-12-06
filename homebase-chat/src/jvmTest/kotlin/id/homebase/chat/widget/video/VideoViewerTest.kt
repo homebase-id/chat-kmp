@@ -87,12 +87,12 @@ class VideoViewerTest {
         assertEquals(true, showUI)
     }
 
-    private fun ComposeUiTest.showHiddenChrome(playback: VideoPlayback, downloadProgress: () -> Float?) {
+    private fun ComposeUiTest.showLayout(playback: VideoPlayback, showUI: Boolean = false, downloadProgress: () -> Float?) {
         mainClock.autoAdvance = false
         setContent {
             HomebaseTheme(darkTheme = false) {
                 VideoViewerLayout(
-                    caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = false, onToggleUI = {},
+                    caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = showUI, onToggleUI = {},
                     downloadProgress = downloadProgress(), onShare = null, onForward = null, topBar = {}, video = { Box(it) },
                 )
             }
@@ -101,7 +101,7 @@ class VideoViewerTest {
 
     @Test
     fun aHiddenChromeShowsALongDownloadAsTheRingAlone() = runDesktopComposeUiTest(390, 844) {
-        showHiddenChrome(VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) }) { 0.4f }
+        showLayout(VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) }) { 0.4f }
         mainClock.advanceTimeBy(400)
         onAllNodesWithTag("videoDownloading").assertCountEquals(0)
         mainClock.advanceTimeBy(200)
@@ -113,7 +113,7 @@ class VideoViewerTest {
     fun aVideoThatStartsWithinHalfASecondShowsNoRing() = runDesktopComposeUiTest(390, 844) {
         val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = true, isBuffering = true) }
         var progress by mutableStateOf<Float?>(1f)
-        showHiddenChrome(playback) { progress }
+        showLayout(playback) { progress }
         repeat(25) {
             mainClock.advanceTimeBy(16)
             onAllNodesWithTag("videoDownloading").assertCountEquals(0)
@@ -134,7 +134,7 @@ class VideoViewerTest {
     fun aRingFadesOutAsTheRingItWas() = runDesktopComposeUiTest(390, 844) {
         val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = true, isBuffering = true) }
         var progress by mutableStateOf<Float?>(null)
-        showHiddenChrome(playback) { progress }
+        showLayout(playback) { progress }
         mainClock.advanceTimeBy(1_000)
         onAllNodesWithTag("videoBuffering").assertCountEquals(1)
 
