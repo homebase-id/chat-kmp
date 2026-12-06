@@ -15,7 +15,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.ui.assets.HomebaseIcons
-import id.homebase.core.ui.assets.RssFeed
+import id.homebase.core.ui.assets.RssFeedOutlined
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.ui.screens.settings.SettingsDetailScaffold
@@ -51,7 +51,7 @@ fun FeedSettingsUi(
         onOpenFeed?.let { open ->
             SettingsRow(
                 modifier = Modifier.testTag("feedOpenButton"),
-                icon = HomebaseIcons.RssFeed,
+                icon = HomebaseIcons.RssFeedOutlined,
                 title = stringResource(MR.string.feed_settings_open),
                 action = SettingsRowAction.Navigate(open),
             )
