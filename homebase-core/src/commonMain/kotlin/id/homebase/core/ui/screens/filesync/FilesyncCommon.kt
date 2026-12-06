@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -444,7 +445,10 @@ internal fun FileTypeTile(node: FilesyncNode, modifier: Modifier = Modifier, siz
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = node.role?.let(::roleFolderIcon) ?: node.kind?.let(::fileKindIcon) ?: Icons.Outlined.Folder,
+            imageVector = node.role?.let(::roleFolderIcon)
+                ?: Icons.Outlined.DesktopWindows.takeIf { node.isDesktops }
+                ?: node.kind?.let(::fileKindIcon)
+                ?: Icons.Outlined.Folder,
             contentDescription = null,
             tint = content,
             modifier = Modifier.size(size * 0.55f),

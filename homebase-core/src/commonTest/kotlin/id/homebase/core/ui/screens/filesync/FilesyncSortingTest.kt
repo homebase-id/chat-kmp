@@ -41,6 +41,15 @@ class FilesyncSortingTest {
     }
 
     @Test
+    fun desktopsComesRightAfterTheRoleFoldersToldApartByIdNotName() {
+        val desktops = FilesyncNode(FilesyncProtocol.DesktopsNodeId, FilesyncProtocol.RootNodeId, isFolder = true, name = "Desktops", modifiedMs = null, sizeBytes = null)
+        val downloads = FilesyncNode(FilesyncRoleFolder.Downloads.nodeId, FilesyncProtocol.RootNodeId, isFolder = true, name = "Downloads", modifiedMs = null, sizeBytes = null)
+        val all = nodes + listOf(folder("Desktops"), desktops, downloads)
+        assertEquals(listOf("Downloads", "Desktops", "alpha", "Desktops", "Zeta"), all.arranged(FilesyncSort()).names().take(5))
+        assertEquals(listOf(downloads, desktops), all.arranged(FilesyncSort(ascending = false)).take(2))
+    }
+
+    @Test
     fun byModifiedAMissingDateIsLastEitherWay() {
         assertEquals(listOf("alpha", "Zeta", "b.pdf", "A.txt", "c.mp4"), nodes.arranged(FilesyncSort(FilesyncSortKey.Modified, false)).names())
         assertEquals(listOf("alpha", "Zeta", "A.txt", "b.pdf", "c.mp4"), nodes.arranged(FilesyncSort(FilesyncSortKey.Modified, true)).names())
