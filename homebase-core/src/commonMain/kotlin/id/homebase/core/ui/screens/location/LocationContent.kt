@@ -87,7 +87,7 @@ fun LocationContent(
             .widthIn(max = AppsContentMaxWidth)
             .padding(horizontal = 16.dp)
             .padding(top = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         SettingsGroup {
             onOpenLocation?.let { open ->
