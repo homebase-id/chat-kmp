@@ -217,6 +217,23 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aSlowerPaceStillBacksEverythingUpAndEnds() = runTest {
+        for (state in listOf(probe.state.copy(isCharging = false), probe.state.copy(isWarm = true))) {
+            probe.state = state
+            val names = List(6) { "${state.isWarm}-$it" }
+            source.next = fullListing(*names.map { asset(it) }.toTypedArray())
+            val uploader = uploader()
+            val (run, _) = newRun(uploader)
+
+            val outcome = run.run(request())
+            advanceUntilIdle()
+
+            assertEquals(BackupRunOutcome.Finished, outcome, "$state")
+            assertEquals(names.toSet(), uploader.handedOff.toSet(), "$state")
+        }
+    }
+
+    @Test
     fun aPhotoDeletedForGoodFromTheBinIsSkippedNotSentNorCountedBackedUp() = runTest {
         source.next = fullListing(asset("kept"), asset("binned"))
         deletedForGood += idOf("binned")

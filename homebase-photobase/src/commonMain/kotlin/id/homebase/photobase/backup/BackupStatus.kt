@@ -1,5 +1,11 @@
 package id.homebase.photobase.backup
 
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+
 enum class BackupPauseReason {
     BackupOff,
     NoLibraryAccess,
@@ -146,6 +152,8 @@ data class DeviceState(
     val freeStorageBytes: Long? = null,
     /** iOS `serious` or worse, Android `SEVERE` or worse: the OS is already throttling. */
     val isOverheated: Boolean = false,
+    /** iOS `fair` or worse, Android `LIGHT` or worse: warm, not yet throttled. */
+    val isWarm: Boolean = false,
 )
 
 /**
@@ -153,8 +161,8 @@ data class DeviceState(
  *
  * Contract for every implementation: [state] answers for the moment of the call and [libraryAccess]
  * never raises the system permission dialog. Neither one suspends for longer than a few seconds.
- * [state] fills in `freeStorageBytes` and `isOverheated` on every platform that backs up; it's
- * polled every few seconds during a run, so both must be cheap. [state] and [isUnmetered] may be called from any
+ * [state] fills in `freeStorageBytes`, `isOverheated` and `isWarm` on every platform that backs up; it's
+ * polled every few seconds during a run, so each must be cheap. [state] and [isUnmetered] may be called from any
  * thread. [isUnmetered] reads only the network, as chat's outbox asks it on every bulk checkout; it is false with no network.
  */
 interface BackupDeviceProbe {
@@ -187,6 +195,42 @@ fun backupPauseReason(settings: BackupSettings, state: DeviceState, interactive:
     state.isLowPowerMode && !state.isCharging -> BackupPauseReason.LowPowerMode
     state.isBatteryLow && !state.isCharging -> BackupPauseReason.LowBattery
     else -> null
+}
+
+/** How many photos are hashed and prepared at once; [Full] is the most. It only slows backup: [backupPauseReason] still pauses it. */
+data class BackupPace(val hash: Int, val prepare: Int) {
+    companion object {
+        val Full = BackupPace(hash = 3, prepare = 2)
+        val OnBattery = BackupPace(hash = 2, prepare = 1)
+        val Gentle = BackupPace(hash = 1, prepare = 1)
+    }
+}
+
+fun backupPace(settings: BackupSettings, state: DeviceState): BackupPace = when {
+    !settings.keepPhoneCool -> BackupPace.Full
+    state.isWarm -> BackupPace.Gentle
+    state.isCharging -> BackupPace.Full
+    state.isLowPowerMode || state.isBatteryLow -> BackupPace.Gentle
+    else -> BackupPace.OnBattery
+}
+
+/**
+ * One of a fixed set of workers on a channel: worker [index] waits for an item only while [pace], plus [exempt] workers
+ * busy with work the pace doesn't count, allows more than [index], and gets null once the channel is closed or
+ * cancelled. Work already started finishes, and a worker already waiting when the pace drops takes one more item.
+ */
+internal class PacedChannel<T>(
+    val channel: Channel<T>,
+    private val pace: StateFlow<BackupPace>,
+    private val exempt: StateFlow<Int> = MutableStateFlow(0),
+    private val allowed: (BackupPace) -> Int,
+) {
+    private val closed = MutableStateFlow(false).also { flag -> channel.invokeOnClose { flag.value = true } }
+
+    suspend fun receive(index: Int): T? {
+        combine(pace, exempt, closed) { pace, exempt, closed -> closed || index < allowed(pace) + exempt }.first { it }
+        return channel.receiveCatching().getOrNull()
+    }
 }
 
 // Room for one large export and its encrypted copy. A guess, until a real run on a full phone says otherwise.
