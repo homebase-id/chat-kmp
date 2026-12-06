@@ -125,44 +125,40 @@ fun PostCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     showCommentPreview: Boolean = true,
-    // The avatar's from the start edge, and everything's from the end edge.
+    // Beside: the avatar's start inset and the end inset; otherwise the text's inset on both sides.
     textInset: Dp = 16.dp,
     part: PostCardPart = PostCardPart.Whole,
-    // X's list layout: the avatar in a column of its own and everything else to its right, so the avatars down the
-    // left mark where each post begins. An opened post keeps the avatar in its header and the text full width.
+    // X's list layout; an opened post keeps the avatar in its header.
     avatarBeside: Boolean = true,
 ) {
-    val showsMedia = part != PostCardPart.WithoutMedia
+    @Composable
+    fun media(mediaModifier: Modifier) = PostMedia(
+        post = post,
+        onMediaClick = onMediaClick,
+        onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
+        sharedTransitionScope = sharedTransitionScope,
+        animatedVisibilityScope = animatedVisibilityScope,
+        modifier = mediaModifier,
+    )
     if (part == PostCardPart.MediaOnly) {
-        PostMedia(
-            post = post,
-            onMediaClick = onMediaClick,
-            onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
-            sharedTransitionScope = sharedTransitionScope,
-            animatedVisibilityScope = animatedVisibilityScope,
-            modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
-        )
+        media(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 4.dp))
         return
     }
-    val authorOdinId = post.authorOdinId
-    val beside = avatarBeside && authorOdinId != null
-    val gap = if (beside) 12.dp else textInset
+    val besideAvatarOf = post.authorOdinId?.takeIf { avatarBeside }
+    val beside = besideAvatarOf != null
+    val textStart = if (beside) PostAvatarGap else textInset
+    val textEdges = Modifier.padding(start = textStart, end = textInset)
+    // Media and an article's header run edge to edge in the opened post, and sit rounded in the text's column beside.
+    val mediaEdges = if (beside) textEdges.clip(MaterialTheme.shapes.medium) else Modifier
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(start = if (beside) textInset else 0.dp, bottom = 4.dp),
+            .padding(bottom = 4.dp),
     ) {
-        if (beside && authorOdinId != null) {
-            IdentityAvatar(
-                odinId = authorOdinId,
-                displayName = displayName,
-                options = AvatarOptions(size = 40.dp, onClick = onAuthorClick),
-                modifier = Modifier.padding(top = 10.dp),
-            )
-        }
+        besideAvatarOf?.let { PostAuthorAvatar(it, displayName, onAuthorClick, Modifier.padding(start = textInset, top = 10.dp)) }
         Column(modifier = Modifier.weight(1f)) {
-            if (authorOdinId != null) {
+            post.authorOdinId?.let { authorOdinId ->
                 PostAuthorHeader(
                     authorOdinId = authorOdinId,
                     displayName = displayName,
@@ -172,11 +168,11 @@ fun PostCard(
                     timestampMs = post.userDateMs,
                     onAuthorClick = onAuthorClick,
                     // Leaves the overflow button's own 12dp, so its glyph (when it has one) sits on the text line.
-                    modifier = Modifier.padding(start = gap, end = textInset - 12.dp, top = 8.dp),
+                    modifier = Modifier.padding(start = textStart, end = textInset - 12.dp, top = 8.dp),
                     isPublic = isPublic,
                     isOwnPost = isOwnPost,
                     // Only the author sees the audience: on someone else's post the ACL we hold is just our copy's.
-                    audience = post.acl.toPostAudience().takeIf { isOwnPost },
+                    audience = if (isOwnPost) post.acl.toPostAudience() else null,
                     onEditPost = onEditPost,
                     onDeletePost = onDeletePost,
                     onReportPost = onReportPost,
@@ -190,8 +186,7 @@ fun PostCard(
                     post = post,
                     onClick = onPostClick,
                     textInset = if (beside) 0.dp else textInset,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                        .then(if (beside) Modifier.padding(start = gap, end = textInset) else Modifier),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges),
                 )
             } else {
                 // Drop a caption that is nothing but the URL the link card already shows; a URL embedded in real
@@ -204,7 +199,7 @@ fun PostCard(
                     PostBody(
                         caption = post.caption,
                         onExpandFetchFullText = onExpandFetchFullText,
-                        modifier = Modifier.padding(start = gap, end = textInset, top = 4.dp, bottom = 8.dp),
+                        modifier = textEdges.padding(top = 4.dp, bottom = 8.dp),
                     )
                 }
 
@@ -213,30 +208,14 @@ fun PostCard(
                         embedded = embedded,
                         authorName = embeddedAuthorName,
                         selfOdinId = selfOdinId,
-                        modifier = Modifier.padding(start = gap, end = textInset, top = 4.dp, bottom = 4.dp),
+                        modifier = textEdges.padding(vertical = 4.dp),
                     )
                 }
 
                 // Mutually exclusive with media: the sender saves one or the other.
-                PostLinkPreview(
-                    post = post,
-                    modifier = Modifier.padding(start = gap, end = textInset, top = 4.dp, bottom = 4.dp),
-                )
+                PostLinkPreview(post = post, modifier = textEdges.padding(vertical = 4.dp))
 
-                if (showsMedia) {
-                    PostMedia(
-                        post = post,
-                        onMediaClick = onMediaClick,
-                        onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope,
-                        modifier = if (beside) {
-                            Modifier.fillMaxWidth().padding(start = gap, end = textInset, top = 4.dp).clip(MaterialTheme.shapes.medium)
-                        } else {
-                            Modifier.fillMaxWidth().padding(top = 4.dp)
-                        },
-                    )
-                }
+                if (part == PostCardPart.Whole) media(Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges))
             }
 
             PostInteracts(
@@ -251,7 +230,7 @@ fun PostCard(
                 onShare = onShare,
                 permission = permission,
                 // The icon buttons' own 8dp puts their glyphs on the text line.
-                modifier = Modifier.padding(start = gap - 8.dp, end = textInset - 8.dp, top = 2.dp, bottom = 2.dp),
+                modifier = Modifier.padding(start = textStart - 8.dp, end = textInset - 8.dp, top = 2.dp, bottom = 2.dp),
             )
 
             if (showCommentPreview) {
@@ -259,7 +238,7 @@ fun PostCard(
                     summary = post.reactionPreview,
                     displayNames = displayNames,
                     onViewAll = onOpenComments,
-                    modifier = Modifier.padding(start = gap, end = textInset, bottom = 6.dp),
+                    modifier = textEdges.padding(bottom = 6.dp),
                 )
             }
         }

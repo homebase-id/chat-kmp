@@ -64,6 +64,18 @@ import kotlin.time.Instant
 
 // [timestampMs] is the post's userDate, NOT the drive file's `created` — on a followed post that is the
 // aggregation time onto the local feed drive, not when the author posted.
+internal val PostAvatarSize = 40.dp
+internal val PostAvatarGap = 12.dp
+
+@Composable
+internal fun PostAuthorAvatar(authorOdinId: OdinId, displayName: String, onAuthorClick: () -> Unit, modifier: Modifier = Modifier) =
+    IdentityAvatar(
+        odinId = authorOdinId,
+        displayName = displayName,
+        options = AvatarOptions(size = PostAvatarSize, onClick = onAuthorClick),
+        modifier = modifier,
+    )
+
 @Composable
 fun PostAuthorHeader(
     authorOdinId: OdinId,
@@ -79,7 +91,6 @@ fun PostAuthorHeader(
     onDeletePost: (() -> Unit)? = null,
     onReportPost: (() -> Unit)? = null,
     onBlockAuthor: (() -> Unit)? = null,
-    // The feed draws the avatar in its own column beside the whole post.
     showAvatar: Boolean = true,
 ) {
     Row(
@@ -87,13 +98,8 @@ fun PostAuthorHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showAvatar) {
-            IdentityAvatar(
-                odinId = authorOdinId,
-                displayName = displayName,
-                options = AvatarOptions(size = 40.dp, onClick = onAuthorClick),
-            )
-
-            Spacer(modifier = Modifier.width(12.dp))
+            PostAuthorAvatar(authorOdinId, displayName, onAuthorClick)
+            Spacer(modifier = Modifier.width(PostAvatarGap))
         }
 
         Column(

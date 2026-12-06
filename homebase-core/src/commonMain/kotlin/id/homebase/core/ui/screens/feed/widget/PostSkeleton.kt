@@ -40,48 +40,40 @@ const val FEED_SKELETON_COUNT = 4
 fun PostSkeleton(modifier: Modifier = Modifier) {
     val brush = rememberShimmerBrush()
 
-    Column(
+    // The feed post's layout: the avatar in its own column, everything else to its right.
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(bottom = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
     ) {
-        Row(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-            ShimmerBlock(brush = brush, shape = CircleShape, modifier = Modifier.size(40.dp))
-            Spacer(Modifier.size(12.dp))
-            Column {
-                ShimmerBar(brush = brush, widthFraction = 0.45f, height = 14.dp)
-                Spacer(Modifier.height(8.dp))
-                ShimmerBar(brush = brush, widthFraction = 0.30f, height = 10.dp)
-            }
-        }
+        ShimmerBlock(brush = brush, shape = CircleShape, modifier = Modifier.size(PostAvatarSize))
+        Spacer(Modifier.size(PostAvatarGap))
+        Column {
+            ShimmerBar(brush = brush, widthFraction = 0.45f, height = 14.dp)
+            Spacer(Modifier.height(8.dp))
+            ShimmerBar(brush = brush, widthFraction = 0.30f, height = 10.dp)
 
-        Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(14.dp))
 
-        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
             ShimmerBar(brush = brush, widthFraction = 1f, height = 12.dp)
             Spacer(Modifier.height(8.dp))
             ShimmerBar(brush = brush, widthFraction = 0.7f, height = 12.dp)
+
+            Spacer(Modifier.height(14.dp))
+
+            ShimmerBlock(
+                brush = brush,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp),
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            ShimmerBar(brush = brush, widthFraction = 0.35f, height = 12.dp)
         }
-
-        Spacer(Modifier.height(14.dp))
-
-        ShimmerBlock(
-            brush = brush,
-            shape = RoundedCornerShape(0.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp),
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        ShimmerBar(
-            brush = brush,
-            widthFraction = 0.35f,
-            height = 12.dp,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
     }
 }
 

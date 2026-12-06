@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import id.homebase.api.common.OdinId
 import kotlin.io.encoding.Base64
 import id.homebase.api.serialization.Base64Bytes
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +58,7 @@ class PostCardLinkPreviewSizeTest {
         )
     }
 
-    private fun post(thumbWidth: Int, thumbHeight: Int) = FeedPostItem(
+    private fun post(thumbWidth: Int, thumbHeight: Int, author: OdinId? = null) = FeedPostItem(
         id = Uuid.random(),
         fileId = Uuid.random(),
         globalTransitId = null,
@@ -98,7 +99,7 @@ class PostCardLinkPreviewSizeTest {
         previewThumbnail = null,
         reactionPreview = null,
         senderOdinId = null,
-        originalAuthor = null,
+        originalAuthor = author,
         versionTag = null,
         ownReactions = emptyList(),
         commentCount = 0,
@@ -106,18 +107,20 @@ class PostCardLinkPreviewSizeTest {
         acl = null,
     )
 
-    // A 1000-tall window caps feed media at 700; the card's 16dp insets leave the image 32dp narrower than the card.
+    // A 1000-tall window caps feed media at 700; the card's 16dp insets leave the image 32dp narrower than the card,
+    // and an author's avatar column (40 + 12) another 52.
     private fun assertImageSize(
         cardWidth: Dp,
         thumbWidth: Int,
         thumbHeight: Int,
         expectedHeight: Dp,
+        author: OdinId? = null,
     ) = runDesktopComposeUiTest(width = 1200, height = 1000) {
         setContent {
             KoinIsolatedContext(koin) {
                 MaterialTheme {
                     PostCard(
-                        post = post(thumbWidth, thumbHeight),
+                        post = post(thumbWidth, thumbHeight, author),
                         displayName = "",
                         channelName = null,
                         onPostClick = {},
@@ -132,12 +135,16 @@ class PostCardLinkPreviewSizeTest {
             }
         }
         onAllNodesWithContentDescription(title, useUnmergedTree = true).onFirst()
-            .assertWidthIsEqualTo(cardWidth - 32.dp)
+            .assertWidthIsEqualTo(cardWidth - if (author == null) 32.dp else 84.dp)
             .assertHeightIsEqualTo(expectedHeight)
     }
 
     @Test
     fun wideCard_followsImageAspectRatioPastChatCap() = assertImageSize(900.dp, 1200, 630, 456.dp)
+
+    @Test
+    fun withAnAuthor_theCardSitsInTheTextColumnRightOfTheAvatar() =
+        assertImageSize(900.dp, 1200, 630, 428.4.dp, author = OdinId("frodo.example"))
 
     @Test
     fun squareImage_isCappedToFeedMediaHeight() = assertImageSize(900.dp, 600, 600, 700.dp)

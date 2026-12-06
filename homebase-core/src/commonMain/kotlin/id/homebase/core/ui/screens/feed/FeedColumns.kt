@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,10 +38,10 @@ internal fun feedPostGap(wide: Boolean) = if (wide) FeedColumnGap else 0.dp
 @Composable
 internal fun Modifier.feedPostCard(wide: Boolean): Modifier {
     if (wide) return clip(MaterialTheme.shapes.large)
-    val line = MaterialTheme.colorScheme.outlineVariant
+    val line = DividerDefaults.color
     return drawWithContent {
         drawContent()
-        val thickness = 1.dp.toPx()
+        val thickness = DividerDefaults.Thickness.toPx()
         drawRect(line, topLeft = Offset(0f, size.height - thickness), size = Size(size.width, thickness))
     }
 }
