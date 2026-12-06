@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
+import id.homebase.core.image.uprightAspect
 import id.homebase.core.media.subsample.sharedElementKey
 import id.homebase.core.ui.ViewerHost
 import id.homebase.resources.MR
@@ -63,6 +65,13 @@ private fun AvatarFullScreenViewer(
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
     val sharedContentStateKey = source.sharedElementKey()
+    val aspect = remember(source) {
+        when (source) {
+            is SubSamplingImageSource.Remote -> source.imageData.uprightAspect()
+            is SubSamplingImageSource.Avatar -> source.aspect
+            is SubSamplingImageSource.LocalFile -> null
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -78,8 +87,9 @@ private fun AvatarFullScreenViewer(
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
             sharedContentStateKey = sharedContentStateKey,
-            // A round, cropped tile and a square viewer can't draw the same picture.
-            flightEnd = FlightEnd.CrossFade,
+            heroContentAspect = aspect,
+            flightEnd = FlightEnd.ofViewer(aspect),
+            roundTile = true,
         )
 
         TopAppBar(
