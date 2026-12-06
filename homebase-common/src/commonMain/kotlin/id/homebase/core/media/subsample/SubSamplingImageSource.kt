@@ -22,6 +22,8 @@ sealed interface SubSamplingImageSource {
     /** An identity's published `/pub/image`, keyed on the identity so no caller handles its URL. */
     class Avatar(
         val odinId: OdinId,
+        /** Width over height, from the tile that opened it once it had loaded. */
+        val aspect: Float? = null,
     ) : SubSamplingImageSource
 }
 
