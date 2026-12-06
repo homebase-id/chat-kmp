@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -55,7 +56,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -110,9 +110,9 @@ import id.homebase.resources.upload_sending
 import id.homebase.resources.upload_step_percent
 import id.homebase.resources.upload_uploading
 import id.homebase.resources.upload_percent
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
-import kotlinx.coroutines.flow.first
 import kotlin.time.Instant
 
 /** On web the browser's `<video>` draws its own controls, so the chrome sits around it rather than over it. */
@@ -151,12 +151,7 @@ fun FullScreenVideoPlayer(
     val isLocalPlayback = data.localFilePath != null
     var posterDone by remember(data, attempt) { mutableStateOf(isLocalPlayback) }
     var failed by remember(data, attempt) { mutableStateOf(false) }
-    // A player still reports buffering for some frames after its first one: the start lasts until both are over.
-    var started by remember(data, attempt) { mutableStateOf(false) }
-    LaunchedEffect(data, attempt) {
-        snapshotFlow { posterDone && !playback.isBuffering }.first { it }
-        started = true
-    }
+    val landed = animatedVisibilityScope?.transition?.landed ?: true
     if (style != null) {
         key(data) {
             ChromeWhenStopped(
@@ -173,10 +168,9 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
-        // Held full until the start is over, so the ring doesn't turn into a spinner in between.
-        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !started) },
+        // Held full until the first frame; and not before the flight has landed, where the wait for a ring begins.
+        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) && (landed || style == null) },
         failed = failed,
-        starting = !started && !failed,
         onShare = onShare,
         onForward = onForward,
         actions = actions,
@@ -197,7 +191,6 @@ fun FullScreenVideoPlayer(
         },
         video = { videoModifier ->
             // A native video view can't follow a flight, so the player mounts once the stand-in lands.
-            val landed = animatedVisibilityScope?.transition?.landed ?: true
             val opening = animatedVisibilityScope?.transition?.targetState == EnterExitState.Visible
             // HLS only: the player waits on the preloader's segments, but would stream a preloading MP4 a second time.
             if (!landed && opening && !isLocalPlayback && data.payload.isHlsVideo) {
@@ -252,7 +245,6 @@ internal fun VideoViewerLayout(
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     failed: Boolean = false,
-    starting: Boolean = false,
 ) {
     val backdrop = viewerBackdrop(showUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
@@ -277,6 +269,9 @@ internal fun VideoViewerLayout(
                     LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
                 }
             } else {
+                // A ring only for a wait worth showing: a cached video starts, and a short stall ends, before it would appear.
+                val ringProgress = downloadProgress.takeIf { waitedLong(downloadProgress != null) }
+                val stalled = waitedLong(downloadProgress == null && playback.isBuffering)
                 val toggleLabel = stringResource(MR.string.cd_toggle_video_controls)
                 video(
                     Modifier.fillMaxSize()
@@ -305,20 +300,36 @@ internal fun VideoViewerLayout(
                     modifier = clear.onSizeChanged { transportHeight = it.height },
                     enter = fadeIn(),
                     exit = fadeOut(),
-                ) { VideoCenterTransport(playback, style, downloadProgress, starting = starting) }
-                val loading = !showUI && !failed && (downloadProgress != null || playback.isBuffering || starting)
+                ) { VideoCenterTransport(playback, style, ringProgress, buffering = stalled) }
+                val loading = !showUI && !failed && (ringProgress != null || stalled)
                 // What the ring showed last: it fades out as it was, not as the other ring.
-                val ring = remember { mutableStateOf<Float?>(null) }
-                if (loading) ring.value = downloadProgress ?: 1f.takeIf { !playback.isBuffering }
+                val lastRing = remember { mutableStateOf<Float?>(null) }
+                if (loading) SideEffect { lastRing.value = ringProgress }
                 AnimatedVisibility(
                     visible = loading,
                     modifier = Modifier.align(Alignment.Center),
                     enter = fadeIn(),
                     exit = fadeOut(),
-                ) { VideoLoadingRing(ring.value) }
+                ) { VideoLoadingRing(if (loading) ringProgress else lastRing.value) }
             }
         }
     }
+}
+
+private const val RING_AFTER_MS = 500L
+
+/** True once [waiting] has lasted [RING_AFTER_MS] without a break. */
+@Composable
+private fun waitedLong(waiting: Boolean): Boolean {
+    var long by remember { mutableStateOf(false) }
+    LaunchedEffect(waiting) {
+        long = false
+        if (waiting) {
+            delay(RING_AFTER_MS)
+            long = true
+        }
+    }
+    return waiting && long
 }
 
 /** How far the centred transport moves from the middle to stay clear of the bars, which on a short screen reach past it. */
