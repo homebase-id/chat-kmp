@@ -7,8 +7,12 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import id.homebase.core.widget.ScreenBackHandler
+import kotlin.reflect.KClass
 
 /**
  * Swaps [screen] for the full-screen [viewer] in one shared-transition layout, so a tile can fly into it. [screen]
@@ -24,19 +28,23 @@ fun <T : Any> ViewerHost(
     viewer: @Composable (T, SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
     screen: @Composable (SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
 ) {
+    // On the item's kind alone: an item that changed mid-flight would restart the transition and drop the screen.
+    val kind = open?.let { it::class }
+    val last = remember { mutableMapOf<KClass<*>, T>() }
+    SideEffect { if (open != null) last[open::class] = open }
     SharedTransitionLayout(modifier) {
         AnimatedContent(
-            targetState = open,
-            // One viewer per kind of item: it stays composed as the item changes.
-            contentKey = { it?.let { item -> item::class } },
+            targetState = kind,
             transitionSpec = { viewerOverScreen(opening = targetState != null) },
-        ) { item ->
-            if (item == null) {
+        ) { shownKind ->
+            if (shownKind == null) {
                 screen(this@SharedTransitionLayout, this)
             } else {
                 ViewerPresence.TakeWindow()
                 ScreenBackHandler(enabled = transition.targetState == EnterExitState.Visible, onBack = onClose)
-                viewer(item, this@SharedTransitionLayout, this)
+                // Fading out, it keeps the last item of its kind.
+                viewer(open?.takeIf { it::class == shownKind } ?: last.getValue(shownKind), this@SharedTransitionLayout, this)
+                DisposableEffect(shownKind) { onDispose { last -= shownKind } }
             }
         }
     }
