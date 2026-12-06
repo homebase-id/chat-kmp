@@ -203,7 +203,7 @@ actual fun VideoPlayerSurface(
 
     DisposableEffect(data) {
         onDispose {
-            fitted.release(playerView)
+            fitted.release()
             val p = exoPlayer
             Logger.d(tag = "VideoIO") {
                 "surface dispose: fileId=${data.fileId} key=${data.payloadKey} hadPlayer=${p != null}"
@@ -494,8 +494,6 @@ actual fun VideoPlayerSurface(
                             }
                     },
                     update = { view ->
-                        // The surface alone: PlayerView's own controls stay visible.
-                        fitted.show(view)
                         view.useController = nativeControls
                         view.isClickable = nativeControls
                         view.isFocusable = nativeControls

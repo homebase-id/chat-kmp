@@ -18,24 +18,29 @@ import id.homebase.chat.R
 internal class FittedSurface(onFirstFrame: () -> Unit) {
     var painted by mutableStateOf(false)
         private set
+    private var view: PlayerView? = null
     val firstFrame = FittedFirstFrame {
         painted = true
+        // Here, not in an AndroidView's update: that is posted, a frame after the caller has dropped its still.
+        view?.videoSurfaceView?.alpha = 1f
         onFirstFrame()
     }
 
-    /** The TextureView layout: a SurfaceView ignores the alpha that hides the first frame. */
+    /**
+     * The TextureView layout: a SurfaceView ignores the alpha that hides the first frame. Only its alpha goes to 0:
+     * the TextureView stays opaque, as some Adreno/Mali drivers read uninitialised warm-up memory as alpha.
+     */
     fun inflate(context: Context): PlayerView =
-        (LayoutInflater.from(context).inflate(R.layout.homebase_video_player_view, null) as PlayerView)
-            .apply { setAspectRatioListener { _, _, _ -> firstFrame.fitted() } }
+        (LayoutInflater.from(context).inflate(R.layout.homebase_video_player_view, null) as PlayerView).apply {
+            setAspectRatioListener { _, _, _ -> firstFrame.fitted() }
+            videoSurfaceView?.alpha = if (painted) 1f else 0f
+            view = this
+        }
 
-    // The TextureView stays opaque: some Adreno/Mali drivers read uninitialised warm-up memory as alpha.
-    fun show(view: PlayerView) {
-        view.videoSurfaceView?.alpha = if (painted) 1f else 0f
-    }
-
-    fun release(view: PlayerView?) {
+    fun release() {
         firstFrame.close()
         view?.setAspectRatioListener(null)
+        view = null
     }
 }
 
