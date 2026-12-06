@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +30,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
@@ -98,7 +98,11 @@ class VideoViewerTest {
         assertEquals(true, showUI)
     }
 
-    private fun ComposeUiTest.showPlaying(showUI: State<Boolean> = mutableStateOf(false), beside: @Composable () -> Unit = {}): FakeDriver {
+    private fun ComposeUiTest.showPlaying(
+        showUI: State<Boolean> = mutableStateOf(false),
+        holdsKeys: Boolean = true,
+        failed: Boolean = false,
+    ): FakeDriver {
         val driver = FakeDriver()
         val playback = VideoPlayback().apply {
             attach(driver)
@@ -106,10 +110,11 @@ class VideoViewerTest {
         }
         setContent {
             HomebaseTheme(darkTheme = false) {
-                beside()
+                Box(Modifier.size(40.dp).testTag("beside").focusable())
                 VideoViewerLayout(
                     caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = showUI.value, onToggleUI = {},
                     downloadProgress = null, onShare = null, onForward = null, topBar = {}, video = { Box(it) },
+                    failed = failed, holdsKeys = holdsKeys,
                 )
             }
         }
@@ -117,11 +122,13 @@ class VideoViewerTest {
         return driver
     }
 
+    private fun ComposeUiTest.pressSpace() = onRoot().performKeyInput { pressKey(Key.Spacebar) }
+
     @Test
     fun spacePausesAndResumesWithNoControlFocused() = runDesktopComposeUiTest(390, 844) {
         val driver = showPlaying()
-        onRoot().performKeyInput { pressKey(Key.Spacebar) }
-        onRoot().performKeyInput { pressKey(Key.Spacebar) }
+        pressSpace()
+        pressSpace()
         assertEquals(listOf("pause", "play"), driver.calls)
     }
 
@@ -129,7 +136,7 @@ class VideoViewerTest {
     fun spaceOnAFocusedControlActsOnce() = runDesktopComposeUiTest(390, 844) {
         val driver = showPlaying(mutableStateOf(true))
         onNodeWithTag("videoPlayPause").requestFocus()
-        onRoot().performKeyInput { pressKey(Key.Spacebar) }
+        pressSpace()
         assertEquals(listOf("pause"), driver.calls)
     }
 
@@ -140,19 +147,42 @@ class VideoViewerTest {
         onNodeWithTag("videoPlayPause").requestFocus()
         showUI.value = false
         waitForIdle()
-        onRoot().performKeyInput { pressKey(Key.Spacebar) }
+        pressSpace()
         assertEquals(listOf("pause"), driver.calls)
     }
 
     @Test
-    fun theChromeComingBackTakesNoKeysFromAFieldElsewhere() = runDesktopComposeUiTest(390, 844) {
+    fun theKeysComeBackWhenAHostTakesTheFocus() = runDesktopComposeUiTest(390, 844) {
+        val driver = showPlaying()
+        onNodeWithTag("beside").requestFocus()
+        waitForIdle()
+        pressSpace()
+        assertEquals(listOf("pause"), driver.calls)
+    }
+
+    @Test
+    fun aFieldBesideTheViewerKeepsTheKeysWhileTheHostSaysSo() = runDesktopComposeUiTest(390, 844) {
         val showUI = mutableStateOf(false)
-        val driver = showPlaying(showUI) { Box(Modifier.size(40.dp).testTag("elsewhere").focusable()) }
-        onNodeWithTag("elsewhere").requestFocus()
+        val driver = showPlaying(showUI, holdsKeys = false)
+        onNodeWithTag("beside").requestFocus()
         showUI.value = true
         waitForIdle()
-        onNodeWithTag("elsewhere").assertIsFocused()
-        onRoot().performKeyInput { pressKey(Key.Spacebar) }
+        onNodeWithTag("beside").assertIsFocused()
+        pressSpace()
+        assertEquals(emptyList(), driver.calls)
+    }
+
+    @Test
+    fun spaceInAChordIsNotThePlayKey() = runDesktopComposeUiTest(390, 844) {
+        val driver = showPlaying()
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Spacebar) } }
+        assertEquals(emptyList(), driver.calls)
+    }
+
+    @Test
+    fun spaceDoesNothingOnAFailedVideo() = runDesktopComposeUiTest(390, 844) {
+        val driver = showPlaying(failed = true)
+        pressSpace()
         assertEquals(emptyList(), driver.calls)
     }
 

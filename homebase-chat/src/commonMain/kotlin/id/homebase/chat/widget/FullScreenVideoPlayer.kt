@@ -148,6 +148,8 @@ fun FullScreenVideoPlayer(
     poster: @Composable () -> Unit = { VideoStillOf(data) },
     // Titled with the video's day and time rather than a name (Photos).
     titledByDay: Boolean = false,
+    // False while something beside the viewer has the keys, as a text field in Photos' info panel does.
+    holdsKeys: Boolean = true,
 ) {
     var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
@@ -175,6 +177,7 @@ fun FullScreenVideoPlayer(
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) },
         failed = failed,
         starting = !posterDone && !failed,
+        holdsKeys = holdsKeys,
         onShare = onShare,
         onForward = onForward,
         actions = actions,
@@ -243,6 +246,7 @@ internal fun VideoViewerLayout(
     modifier: Modifier = Modifier,
     failed: Boolean = false,
     starting: Boolean = false,
+    holdsKeys: Boolean = true,
 ) {
     val backdrop = viewerBackdrop(showUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
@@ -250,11 +254,15 @@ internal fun VideoViewerLayout(
     var topBarHeight by remember { mutableIntStateOf(0) }
     var bottomBarHeight by remember { mutableIntStateOf(0) }
     var transportHeight by remember { mutableIntStateOf(0) }
-    val keys = remember { ViewerKeys() }
+    val keys = remember { FocusRequester() }
+    var hasKeys by remember { mutableStateOf(false) }
     Box(
         modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo")
             // Web's <video> takes its own keys.
-            .then(if (style == null) Modifier else Modifier.viewerKeys(keys, playback)),
+            .then(
+                if (style == null) Modifier
+                else Modifier.onFocusChanged { hasKeys = it.hasFocus }.focusRequester(keys).playPauseOnSpace(playback, failed).focusTarget(),
+            ),
     ) {
         CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
             if (style == null) {
@@ -270,9 +278,8 @@ internal fun VideoViewerLayout(
                     LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
                 }
             } else {
-                // On opening, and back from a control that leaves with the chrome; never from a field elsewhere that has them.
-                val takesKeys = remember(showUI) { keys.held }
-                LaunchedEffect(showUI) { if (takesKeys) keys.requester.requestFocus() }
+                // Back whenever they are lost: a focused control leaves with the chrome, a host hands them to its pager.
+                LaunchedEffect(hasKeys, holdsKeys) { if (holdsKeys && !hasKeys) keys.requestFocus() }
                 val toggleLabel = stringResource(MR.string.cd_toggle_video_controls)
                 video(
                     Modifier.fillMaxSize()
@@ -313,23 +320,13 @@ internal fun VideoViewerLayout(
     }
 }
 
-/** Whether the viewer, or a control in it, has the keyboard focus; true before it first asks, so opening takes it. */
-private class ViewerKeys {
-    val requester = FocusRequester()
-    var held = true
-}
-
 // Arrows are left to a pager around the viewer. Not focusable(): on focus that would scroll the pager.
-private fun Modifier.viewerKeys(keys: ViewerKeys, playback: VideoPlayback) = this
-    .onFocusChanged { keys.held = it.hasFocus }
-    .focusRequester(keys.requester)
-    .onKeyEvent { event ->
-        // KeyUp: a focused button acts on Space itself and consumes it first.
-        if (event.key != Key.Spacebar || !event.isPlainKeyUp()) return@onKeyEvent false
-        playback.togglePlay()
-        true
-    }
-    .focusTarget()
+private fun Modifier.playPauseOnSpace(playback: VideoPlayback, failed: Boolean) = onKeyEvent { event ->
+    // KeyUp: a focused button acts on Space itself and consumes it first.
+    if (failed || event.key != Key.Spacebar || !event.isPlainKeyUp()) return@onKeyEvent false
+    playback.togglePlay()
+    true
+}
 
 /** How far the centred transport moves from the middle to stay clear of the bars, which on a short screen reach past it. */
 internal fun clearOfBars(height: Int, topBar: Int, bottomBar: Int, transport: Int): Int {
