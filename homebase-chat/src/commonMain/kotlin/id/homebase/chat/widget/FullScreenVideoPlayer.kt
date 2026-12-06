@@ -168,6 +168,7 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
+        onShowUI = { showUI = true },
         // Held full until the first frame. Not while the viewer flies: the player mounts as it lands, and the ring's wait starts there.
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) && (landed || style == null) },
         failed = failed,
@@ -247,8 +248,9 @@ internal fun VideoViewerLayout(
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     failed: Boolean = false,
+    onShowUI: () -> Unit = {},
 ) {
-    val backdrop = viewerBackdrop(showUI)
+    val backdrop = viewerBackdrop(showUI, onBarsRevealed = onShowUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
     var height by remember { mutableIntStateOf(0) }
     var topBarHeight by remember { mutableIntStateOf(0) }
