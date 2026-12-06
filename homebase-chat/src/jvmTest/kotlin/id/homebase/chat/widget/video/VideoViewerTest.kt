@@ -87,12 +87,17 @@ class VideoViewerTest {
         assertEquals(true, showUI)
     }
 
-    private fun ComposeUiTest.showLayout(playback: VideoPlayback, showUI: Boolean = false, downloadProgress: () -> Float?) {
+    private fun ComposeUiTest.showLayout(
+        playback: VideoPlayback,
+        showUI: Boolean = false,
+        style: VideoControlsStyle? = VideoControlsStyle.Android,
+        downloadProgress: () -> Float?,
+    ) {
         mainClock.autoAdvance = false
         setContent {
             HomebaseTheme(darkTheme = false) {
                 VideoViewerLayout(
-                    caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = showUI, onToggleUI = {},
+                    caption = "", style = style, playback = playback, showUI = showUI, onToggleUI = {},
                     downloadProgress = downloadProgress(), onShare = null, onForward = null, topBar = {}, video = { Box(it) },
                 )
             }
@@ -151,6 +156,15 @@ class VideoViewerTest {
     }
 
     @Test
+    fun webWaitsTheSameHalfSecondForItsDownloadIndicator() = runDesktopComposeUiTest(390, 844) {
+        showLayout(VideoPlayback(), style = null) { 0.4f }
+        mainClock.advanceTimeBy(400)
+        onAllNodesWithText("40%").assertCountEquals(0)
+        mainClock.advanceTimeBy(200)
+        onAllNodesWithText("40%").assertCountEquals(1)
+    }
+
+    @Test
     fun aVideoReplacingAnotherWaitsItsOwnHalfSecond() = runDesktopComposeUiTest(390, 844) {
         var playback by mutableStateOf(VideoPlayback())
         mainClock.autoAdvance = false
@@ -165,7 +179,10 @@ class VideoViewerTest {
         mainClock.advanceTimeBy(600)
         onAllNodesWithTag("videoDownloading").assertCountEquals(1)
         playback = VideoPlayback()
-        mainClock.advanceTimeBy(400)
+        // The first video's ring leaves as the ring it was.
+        mainClock.advanceTimeBy(32)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(0)
+        mainClock.advanceTimeBy(368)
         onAllNodesWithTag("videoDownloading").assertCountEquals(0)
         mainClock.advanceTimeBy(200)
         onAllNodesWithTag("videoDownloading").assertCountEquals(1)

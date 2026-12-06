@@ -151,6 +151,7 @@ fun FullScreenVideoPlayer(
     val isLocalPlayback = data.localFilePath != null
     var posterDone by remember(data, attempt) { mutableStateOf(isLocalPlayback) }
     var failed by remember(data, attempt) { mutableStateOf(false) }
+    val landed = animatedVisibilityScope?.transition?.landed ?: true
     if (style != null) {
         key(data) {
             ChromeWhenStopped(
@@ -167,8 +168,8 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
-        // Held full until the first frame, so the ring doesn't turn into a spinner in between.
-        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) },
+        // Held full until the first frame. Not while the viewer flies: the player mounts as it lands, and the ring's wait starts there.
+        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) && (landed || style == null) },
         failed = failed,
         onShare = onShare,
         onForward = onForward,
@@ -190,7 +191,6 @@ fun FullScreenVideoPlayer(
         },
         video = { videoModifier ->
             // A native video view can't follow a flight, so the player mounts once the stand-in lands.
-            val landed = animatedVisibilityScope?.transition?.landed ?: true
             val opening = animatedVisibilityScope?.transition?.targetState == EnterExitState.Visible
             // HLS only: the player waits on the preloader's segments, but would stream a preloading MP4 a second time.
             if (!landed && opening && !isLocalPlayback && data.payload.isHlsVideo) {
@@ -303,7 +303,7 @@ internal fun VideoViewerLayout(
                 ) { VideoCenterTransport(playback, style, ringProgress, buffering = stalled) }
                 val loading = !showUI && !failed && (ringProgress != null || stalled)
                 // What the ring showed last: it fades out as it was, not as the other ring.
-                val lastRing = remember(playback) { mutableStateOf<Float?>(null) }
+                val lastRing = remember { mutableStateOf<Float?>(null) }
                 if (loading) SideEffect { lastRing.value = ringProgress }
                 AnimatedVisibility(
                     visible = loading,
