@@ -20,6 +20,8 @@ import id.homebase.core.avatars.FallbackAvatar
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.rememberOpenStoredImage
 import id.homebase.core.image.HomebaseImage
+import id.homebase.core.image.uprightAspect
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.ui.navigation.navSharedElement
 import id.homebase.core.ui.screens.contactbook.model.ContactBookEntry
@@ -85,6 +87,7 @@ private fun ContactBookAvatarContent(
             onClick = openPhoto,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
+            flightEnd = FlightEnd.ofTile(imageData.uprightAspect()),
         )
         return
     }

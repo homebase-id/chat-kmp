@@ -1,5 +1,7 @@
 package id.homebase.core.image
 
+import id.homebase.api.image.ImageSize as ApiImageSize
+import id.homebase.api.image.aspectRatio
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.lib.image.ImageFormatDetector
@@ -137,15 +139,12 @@ data class HomebaseImageData(
         get() = payloadContentType ?: contentTypeHint
 }
 
-/** Represents image dimensions */
-/** Width over height of the largest thumbnail, else the embedded preview: upright, as `PayloadDescriptor.uprightAspect`. */
-fun HomebaseImageData.uprightAspect(): Float? {
-    fun aspect(width: Int, height: Int) = if (width > 0 && height > 0) width.toFloat() / height else null
-    return availableThumbSizes.filter { aspect(it.pixelWidth, it.pixelHeight) != null }.maxByOrNull { it.pixelWidth }
-        ?.let { aspect(it.pixelWidth, it.pixelHeight) }
-        ?: previewThumbnail?.let { aspect(it.pixelWidth, it.pixelHeight) }
-}
+/** Upright width over height, as `PayloadDescriptor.uprightAspect`: the largest thumbnail, else the embedded preview. */
+fun HomebaseImageData.uprightAspect(): Float? =
+    availableThumbSizes.maxByOrNull { it.pixelWidth }?.let { ApiImageSize(it.pixelWidth, it.pixelHeight).aspectRatio }
+        ?: previewThumbnail?.let { ApiImageSize(it.pixelWidth, it.pixelHeight).aspectRatio }
 
+/** Represents image dimensions */
 data class ImageSize(val pixelWidth: Int, val pixelHeight: Int) {
     /** Total pixel count for comparison */
     val pixelCount: Int

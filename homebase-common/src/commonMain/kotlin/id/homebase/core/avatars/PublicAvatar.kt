@@ -24,6 +24,8 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import id.homebase.api.common.OdinId
+import id.homebase.api.image.ImageSize
+import id.homebase.api.image.aspectRatio
 import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.avatarSharedElementKey
@@ -90,8 +92,10 @@ internal fun PublicAvatar(
     ) {
 
         val state by painter.state.collectAsStateWithLifecycle()
-        (state as? AsyncImagePainter.State.Success)?.result?.image?.let { image ->
-            if (image.width > 0 && image.height > 0) SideEffect { loadedAspect = image.width.toFloat() / image.height }
+        if (onOpenImage != null) {
+            (state as? AsyncImagePainter.State.Success)?.result?.image
+                ?.let { ImageSize(it.width, it.height).aspectRatio }
+                ?.let { SideEffect { loadedAspect = it } }
         }
 
         Crossfade(

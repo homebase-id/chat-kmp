@@ -307,7 +307,7 @@ fun ZoomableSubSamplingImage(
         }
         if (heroAspect != null && standInFlies) {
             FlightStandIn(heroAspect, sharedContentStateKey!!, sharedTransitionScope!!, animatedVisibilityScope!!, shows = flying, end = flightEnd, roundTile = roundTile) {
-                FlightImage(source)
+                FlightImage(source, model, coilImageLoader)
             }
         }
     }
@@ -315,13 +315,13 @@ fun ZoomableSubSamplingImage(
 
 /** The photo the tile shows, cropped into the stand-in's box of the photo's shape, which shows it whole. */
 @Composable
-private fun FlightImage(source: SubSamplingImageSource) {
+private fun FlightImage(source: SubSamplingImageSource, model: Any?, imageLoader: ImageLoader) {
     when (source) {
         is SubSamplingImageSource.Remote -> TileThumbnail(source, ContentScale.Crop, Modifier.fillMaxSize())
         is SubSamplingImageSource.LocalFile -> LocalFileImage(source.filePath, contentDescription = null, Modifier.fillMaxSize(), ContentScale.Crop)
         is SubSamplingImageSource.Avatar -> AsyncImage(
-            model = rememberPublicAvatarUrl(source.odinId),
-            imageLoader = koinInject(),
+            model = model,
+            imageLoader = imageLoader,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -341,6 +341,9 @@ private fun TileThumbnail(source: SubSamplingImageSource.Remote, contentScale: C
         modifier = modifier,
     )
 }
+
+// The flying box and its corners share it, so the corners round in step with the box.
+private fun <T> flightSpec() = tween<T>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION, easing = FastOutSlowInEasing)
 
 /** Whether a viewer's open or close has ended; until then its photo is in flight. Not isRunning: on an open's first frame it isn't running yet. */
 val Transition<EnterExitState>.landed: Boolean
@@ -364,21 +367,23 @@ fun FlightStandIn(
     // Corner radius over the box's short side: half is round.
     val roundness = if (roundTile) {
         animatedVisibilityScope.transition.animateFloat(
-            transitionSpec = { tween(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION, easing = FastOutSlowInEasing) },
+            transitionSpec = { flightSpec() },
             label = "tileCorners",
         ) { if (it == EnterExitState.Visible) 0f else 0.5f }
     } else {
         null
     }
-    Box((aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize()).fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope, end)) {
-        if (shows) {
-            Box(
-                if (roundness == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().graphicsLayer {
+    Box(
+        (aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize())
+            .fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope, end)
+            .then(
+                if (roundness == null) Modifier else Modifier.graphicsLayer {
                     shape = RoundedCornerShape(size.minDimension * roundness.value)
                     clip = true
                 },
-            ) { image() }
-        }
+            ),
+    ) {
+        if (shows) image()
     }
 }
 
@@ -425,9 +430,7 @@ fun Modifier.fullScreenImageSharedBounds(
         this@fullScreenImageSharedBounds.sharedBounds(
             state,
             animatedVisibilityScope = animatedVisibilityScope,
-            boundsTransform = { _, _ ->
-                tween(durationMillis = HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION, easing = FastOutSlowInEasing)
-            },
+            boundsTransform = { _, _ -> flightSpec() },
             enter = if (fades) fadeIn() else EnterTransition.None,
             exit = if (fades) fadeOut() else ExitTransition.None,
             resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
