@@ -1,5 +1,6 @@
 package id.homebase.chat.widget.video
 
+import id.homebase.api.client.FailureKind
 import id.homebase.api.video.VideoPlayerData
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -7,6 +8,7 @@ import androidx.compose.ui.Modifier
 import id.homebase.api.client.lostConnection
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.resources.MR
+import id.homebase.resources.video_error_busy
 import id.homebase.resources.video_error_generic
 import id.homebase.resources.video_error_unreachable
 import org.jetbrains.compose.resources.stringResource
@@ -137,20 +139,26 @@ fun FullScreenOverlay.VideoPlayerData.toVideoData() = VideoPlayerData(
 )
 
 /**
- * A playback failure: what to tell the user, and whether trying again can help ([retryable]: a lost connection only).
+ * A playback failure: what to tell the user, and whether trying again can help ([retryable]: a lost connection or a
+ * busy server).
  * Every platform reports a failure to fetch or set up the video; only Android also reports one during playback.
  */
 data class VideoFailure(val message: String, val retryable: Boolean = false)
 
 /** The messages a failure ends in, read in composition so a failure can be named outside it. */
-class VideoFailures internal constructor(private val unreachable: String, private val unplayable: String) {
-    fun of(cause: Throwable?): VideoFailure =
-        if (cause?.lostConnection() == true) VideoFailure(unreachable, retryable = true) else VideoFailure(unplayable)
+class VideoFailures internal constructor(private val unreachable: String, private val busy: String, private val unplayable: String) {
+    fun of(cause: Throwable?): VideoFailure = when {
+        cause == null -> VideoFailure(unplayable)
+        cause.lostConnection() -> VideoFailure(unreachable, retryable = true)
+        FailureKind.of(cause) == FailureKind.Server -> VideoFailure(busy, retryable = true)
+        else -> VideoFailure(unplayable)
+    }
 }
 
 @Composable
 fun rememberVideoFailures(): VideoFailures {
     val unreachable = stringResource(MR.string.video_error_unreachable)
+    val busy = stringResource(MR.string.video_error_busy)
     val unplayable = stringResource(MR.string.video_error_generic)
-    return remember(unreachable, unplayable) { VideoFailures(unreachable, unplayable) }
+    return remember(unreachable, busy, unplayable) { VideoFailures(unreachable, busy, unplayable) }
 }

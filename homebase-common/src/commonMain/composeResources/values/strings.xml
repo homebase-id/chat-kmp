@@ -1148,6 +1148,7 @@
     <string name="video_error_generic">Unable to play this video on this device</string>
     <string name="video_error_ten_bit">Unable to play 10-bit video on this device</string>
     <string name="video_error_unreachable">Couldn't reach your Homebase. Check your connection and try again.</string>
+    <string name="video_error_busy">Your Homebase is busy and couldn't send the video. Try again in a moment.</string>
     <string name="video_error_try_again">Try again</string>
     <string name="chat_message_download_file">Download file</string>
     <string name="chat_message_file_type_icon">File type icon</string>

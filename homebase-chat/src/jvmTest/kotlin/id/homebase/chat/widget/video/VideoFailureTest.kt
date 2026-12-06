@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import id.homebase.api.client.NetworkException
+import id.homebase.api.client.NotFoundException
+import id.homebase.api.client.ServerException
 import id.homebase.core.ui.theme.HomebaseTheme
 import kotlinx.io.IOException
 import kotlin.test.Test
@@ -16,8 +18,9 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class VideoFailureTest {
     private val unreachable = VideoFailure("Couldn't reach your Homebase.", retryable = true)
+    private val busy = VideoFailure("Your Homebase is busy.", retryable = true)
     private val unplayable = VideoFailure("Unable to play this video.")
-    private val failures = VideoFailures(unreachable.message, unplayable.message)
+    private val failures = VideoFailures(unreachable.message, busy.message, unplayable.message)
 
     @Test
     fun aLostConnectionAnywhereInTheCauseChainCanBeRetried() {
@@ -25,6 +28,15 @@ class VideoFailureTest {
         // As Android's player reports a segment it couldn't fetch.
         assertEquals(unreachable, failures.of(IllegalStateException("player", IOException("chunk", NetworkException(IOException("reset"))))))
     }
+
+    @Test
+    fun aBusyServerCanBeRetriedAndIsNotCalledALostConnection() {
+        assertEquals(busy, failures.of(ServerException(503, null, null)))
+        assertEquals(busy, failures.of(IllegalStateException("player", ServerException(429, null, null))))
+    }
+
+    @Test
+    fun aFileThatIsNotThereCannotBeRetried() = assertEquals(unplayable, failures.of(NotFoundException()))
 
     @Test
     fun aFailureOnTheDeviceNeverBlamesTheConnection() {

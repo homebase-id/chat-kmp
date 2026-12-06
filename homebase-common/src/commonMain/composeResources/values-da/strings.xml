@@ -2622,6 +2622,7 @@
     <string name="video_error_generic">Kan ikke afspille denne video på denne enhed</string>
     <string name="video_error_ten_bit">Kan ikke afspille 10-bit-video på denne enhed</string>
     <string name="video_error_unreachable">Kunne ikke nå din Homebase. Tjek din forbindelse og prøv igen.</string>
+    <string name="video_error_busy">Din Homebase har travlt og kunne ikke sende videoen. Prøv igen om lidt.</string>
     <string name="video_error_try_again">Prøv igen</string>
     <string name="chat_pin_message">Fastgør</string>
     <string name="chat_unpin_message">Frigør</string>

@@ -51,6 +51,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -144,6 +145,7 @@ fun FullScreenVideoPlayer(
     var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
     var attempt by remember(data) { mutableIntStateOf(0) }
+    var resumeAtMs by remember(data) { mutableLongStateOf(0L) }
     var downloadProgress by remember(data, attempt) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null
     var posterDone by remember(data, attempt) { mutableStateOf(isLocalPlayback) }
@@ -211,7 +213,11 @@ fun FullScreenVideoPlayer(
                                 posterDone = true
                                 failed = true
                             },
-                            onRetry = { attempt++ },
+                            onRetry = {
+                                resumeAtMs = playback.positionMs
+                                attempt++
+                            },
+                            startPositionMs = resumeAtMs,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -453,6 +459,7 @@ private fun VideoContent(
     onPlayerDone: () -> Unit,
     onFailed: () -> Unit,
     onRetry: () -> Unit,
+    startPositionMs: Long,
     modifier: Modifier,
 ) {
     val localStore = koinInject<LocalAttachmentContextStore>()
@@ -464,6 +471,7 @@ private fun VideoContent(
         localPath == null -> VideoPlayerSurface(
             data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
             onError = { onDownloadProgress(1f); onFailed() }, onFirstFrame = onPlayerDone, onRetry = onRetry,
+            startPositionMs = startPositionMs,
         )
         trimmed && playback != null -> TrimmedClip(
             filePath = localPath,

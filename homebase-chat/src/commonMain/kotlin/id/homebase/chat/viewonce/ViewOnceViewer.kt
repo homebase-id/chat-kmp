@@ -270,8 +270,7 @@ fun ViewOnceViewer(
                     onFirstFrame = { mediaShown = true },
                     onPositionUpdate = { positionMs = it },
                     onError = { failure ->
-                        // A failed fetch is what the screen's own text is about; anything else it names.
-                        failedBecause = failure.message.takeIf { !failure.retryable }
+                        failedBecause = failure.message
                         failed = true
                     },
                 )

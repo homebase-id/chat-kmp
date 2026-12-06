@@ -283,11 +283,14 @@ fun MomentInlineVideoTile(
         Modifier.fillMaxSize()
     }
 
+    // A retry is a fresh player: what follows starts over with it.
+    var attempt by remember(payload.key, isPlaying) { mutableIntStateOf(0) }
+
     // Tracks whether the underlying player has pushed its first decoded
     // frame to the surface. Drives the thumbnail-overlay drop below. Reset
     // on every isPlaying transition so a swipe-away-and-back lands on a
     // fresh "no frame yet → thumbnail covers player" state.
-    var firstFramePainted by remember(payload.key, isPlaying) { mutableStateOf(false) }
+    var firstFramePainted by remember(payload.key, isPlaying, attempt) { mutableStateOf(false) }
 
     // End-of-clip "Watch again" state. We don't loop; when the player reports
     // [VideoPlayerSurface]'s onEnded we pause-at-last-frame and raise a centred
@@ -295,8 +298,8 @@ fun MomentInlineVideoTile(
     // back to 0 in place (no remount, no thumbnail flash). Both reset on every
     // isPlaying flip so a fresh play (autoplay re-engaging, swipe-back) starts
     // clean.
-    var ended by remember(payload.key, isPlaying) { mutableStateOf(false) }
-    var replayToken by remember(payload.key, isPlaying) { mutableIntStateOf(0) }
+    var ended by remember(payload.key, isPlaying, attempt) { mutableStateOf(false) }
+    var replayToken by remember(payload.key, isPlaying, attempt) { mutableIntStateOf(0) }
 
     // Press-and-hold-to-pause: true while the user holds a finger down on the
     // playing tile. Pauses [VideoPlayerSurface] in place (the current frame
@@ -312,7 +315,6 @@ fun MomentInlineVideoTile(
     // it above the thumbnail ourselves (#959). Cleared on every isPlaying flip
     // so the next play starts from a clean state.
     var playbackError by remember(payload.key, isPlaying) { mutableStateOf<VideoFailure?>(null) }
-    var attempt by remember(payload.key, isPlaying) { mutableIntStateOf(0) }
 
     // UI-side intent log. Brackets the lifetime of a single tap/autoplay
     // session, so VideoIO surface logs that follow can be attributed to a
