@@ -380,7 +380,7 @@ private fun BottomBar(
             }
             if (controls != null) {
                 controls(share.takeIf { onShare != null }, forward.takeIf { onForward != null })
-            } else {
+            } else if (onShare != null || onForward != null) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -389,7 +389,7 @@ private fun BottomBar(
                     forward()
                 }
             }
-            if (actions.isNotEmpty()) ViewerActionBar(actions, Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+            if (actions.isNotEmpty()) ViewerActionBar(actions)
         }
     }
 }
