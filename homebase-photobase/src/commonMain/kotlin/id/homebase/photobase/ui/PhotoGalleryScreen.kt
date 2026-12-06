@@ -702,7 +702,8 @@ internal fun GalleryViewer(
                                 showUIState = chrome,
                                 poster = { VideoStillImage(item) },
                                 titledByDay = true,
-                                holdsKeys = !panelHasFocus.value,
+                                // The gallery's keys, wherever it last put them, are the video's; the panel's are not.
+                                takesKeys = hasKeys.value && !panelHasFocus.value,
                             )
                         } else {
                             VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })

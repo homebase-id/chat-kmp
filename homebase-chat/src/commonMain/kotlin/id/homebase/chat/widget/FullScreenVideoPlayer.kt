@@ -148,8 +148,8 @@ fun FullScreenVideoPlayer(
     poster: @Composable () -> Unit = { VideoStillOf(data) },
     // Titled with the video's day and time rather than a name (Photos).
     titledByDay: Boolean = false,
-    // False while something beside the viewer has the keys, as a text field in Photos' info panel does.
-    holdsKeys: Boolean = true,
+    // False while the keys belong elsewhere, as to a text field in Photos' info panel; turning true hands them over.
+    takesKeys: Boolean = true,
 ) {
     var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
@@ -177,7 +177,8 @@ fun FullScreenVideoPlayer(
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) },
         failed = failed,
         starting = !posterDone && !failed,
-        holdsKeys = holdsKeys,
+        // Not while it closes: the screen coming back asks for the focus under the fading viewer.
+        takesKeys = takesKeys && animatedVisibilityScope?.transition?.targetState != EnterExitState.PostExit,
         onShare = onShare,
         onForward = onForward,
         actions = actions,
@@ -246,7 +247,7 @@ internal fun VideoViewerLayout(
     modifier: Modifier = Modifier,
     failed: Boolean = false,
     starting: Boolean = false,
-    holdsKeys: Boolean = true,
+    takesKeys: Boolean = true,
 ) {
     val backdrop = viewerBackdrop(showUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
@@ -254,15 +255,11 @@ internal fun VideoViewerLayout(
     var topBarHeight by remember { mutableIntStateOf(0) }
     var bottomBarHeight by remember { mutableIntStateOf(0) }
     var transportHeight by remember { mutableIntStateOf(0) }
-    val keys = remember { FocusRequester() }
-    var hasKeys by remember { mutableStateOf(false) }
+    val keys = remember { ViewerKeys() }
     Box(
         modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo")
             // Web's <video> takes its own keys.
-            .then(
-                if (style == null) Modifier
-                else Modifier.onFocusChanged { hasKeys = it.hasFocus }.focusRequester(keys).playPauseOnSpace(playback, failed).focusTarget(),
-            ),
+            .then(if (style == null) Modifier else Modifier.viewerKeys(keys, playback, failed)),
     ) {
         CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
             if (style == null) {
@@ -278,8 +275,11 @@ internal fun VideoViewerLayout(
                     LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
                 }
             } else {
-                // Back whenever they are lost: a focused control leaves with the chrome, a host hands them to its pager.
-                LaunchedEffect(hasKeys, holdsKeys) { if (holdsKeys && !hasKeys) keys.requestFocus() }
+                // On opening, and when the host hands them over. Never taken from whatever else has them: a call screen may.
+                LaunchedEffect(takesKeys) { if (takesKeys) keys.requester.requestFocus() }
+                // And back from a control of its own that held them and leaves with the chrome or a failure.
+                val controlLeaves = remember(showUI, failed) { keys.held }
+                LaunchedEffect(showUI, failed) { if (controlLeaves) keys.requester.requestFocus() }
                 val toggleLabel = stringResource(MR.string.cd_toggle_video_controls)
                 video(
                     Modifier.fillMaxSize()
@@ -320,13 +320,23 @@ internal fun VideoViewerLayout(
     }
 }
 
-// Arrows are left to a pager around the viewer. Not focusable(): on focus that would scroll the pager.
-private fun Modifier.playPauseOnSpace(playback: VideoPlayback, failed: Boolean) = onKeyEvent { event ->
-    // KeyUp: a focused button acts on Space itself and consumes it first.
-    if (failed || event.key != Key.Spacebar || !event.isPlainKeyUp()) return@onKeyEvent false
-    playback.togglePlay()
-    true
+/** Whether the viewer or a control in it has the keyboard focus. Not state: only the effects above read it, once each. */
+private class ViewerKeys {
+    val requester = FocusRequester()
+    var held = false
 }
+
+// Arrows are left to a pager around the viewer. Not focusable(): on focus that would scroll the pager.
+private fun Modifier.viewerKeys(keys: ViewerKeys, playback: VideoPlayback, failed: Boolean) = this
+    .onFocusChanged { keys.held = it.hasFocus }
+    .focusRequester(keys.requester)
+    .onKeyEvent { event ->
+        // KeyUp: a focused button acts on Space itself and consumes it first.
+        if (failed || event.key != Key.Spacebar || !event.isPlainKeyUp()) return@onKeyEvent false
+        playback.togglePlay()
+        true
+    }
+    .focusTarget()
 
 /** How far the centred transport moves from the middle to stay clear of the bars, which on a short screen reach past it. */
 internal fun clearOfBars(height: Int, topBar: Int, bottomBar: Int, transport: Int): Int {

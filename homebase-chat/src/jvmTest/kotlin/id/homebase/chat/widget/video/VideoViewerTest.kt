@@ -100,7 +100,7 @@ class VideoViewerTest {
 
     private fun ComposeUiTest.showPlaying(
         showUI: State<Boolean> = mutableStateOf(false),
-        holdsKeys: Boolean = true,
+        takesKeys: State<Boolean> = mutableStateOf(true),
         failed: Boolean = false,
     ): FakeDriver {
         val driver = FakeDriver()
@@ -114,7 +114,7 @@ class VideoViewerTest {
                 VideoViewerLayout(
                     caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = showUI.value, onToggleUI = {},
                     downloadProgress = null, onShare = null, onForward = null, topBar = {}, video = { Box(it) },
-                    failed = failed, holdsKeys = holdsKeys,
+                    failed = failed, takesKeys = takesKeys.value,
                 )
             }
         }
@@ -152,22 +152,36 @@ class VideoViewerTest {
     }
 
     @Test
-    fun theKeysComeBackWhenAHostTakesTheFocus() = runDesktopComposeUiTest(390, 844) {
-        val driver = showPlaying()
+    fun whateverElseTakesTheFocusKeepsIt() = runDesktopComposeUiTest(390, 844) {
+        val showUI = mutableStateOf(false)
+        val driver = showPlaying(showUI)
         onNodeWithTag("beside").requestFocus()
+        showUI.value = true
+        waitForIdle()
+        onNodeWithTag("beside").assertIsFocused()
+        pressSpace()
+        assertEquals(emptyList(), driver.calls)
+    }
+
+    @Test
+    fun theHostTakesTheKeysAwayAndHandsThemBack() = runDesktopComposeUiTest(390, 844) {
+        val takesKeys = mutableStateOf(true)
+        val driver = showPlaying(takesKeys = takesKeys)
+        takesKeys.value = false
+        onNodeWithTag("beside").requestFocus()
+        waitForIdle()
+        pressSpace()
+        assertEquals(emptyList(), driver.calls)
+
+        takesKeys.value = true
         waitForIdle()
         pressSpace()
         assertEquals(listOf("pause"), driver.calls)
     }
 
     @Test
-    fun aFieldBesideTheViewerKeepsTheKeysWhileTheHostSaysSo() = runDesktopComposeUiTest(390, 844) {
-        val showUI = mutableStateOf(false)
-        val driver = showPlaying(showUI, holdsKeys = false)
-        onNodeWithTag("beside").requestFocus()
-        showUI.value = true
-        waitForIdle()
-        onNodeWithTag("beside").assertIsFocused()
+    fun aViewerThatOpensWhileTheKeysAreElsewhereLeavesThem() = runDesktopComposeUiTest(390, 844) {
+        val driver = showPlaying(takesKeys = mutableStateOf(false))
         pressSpace()
         assertEquals(emptyList(), driver.calls)
     }
