@@ -151,7 +151,6 @@ fun BackupSettingsSection(
             icon = Icons.Outlined.DeviceThermostat,
             title = stringResource(MR.string.photobase_backup_keep_cool),
             supportingText = stringResource(MR.string.photobase_backup_keep_cool_desc),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.keepPhoneCool) { onAction(BackupSettingsUiAction.SetKeepPhoneCool(it)) },
         )
         SettingsRow(
