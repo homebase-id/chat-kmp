@@ -117,11 +117,17 @@ import kotlin.time.Instant
 /**
  * Black and no system bars while the chrome is hidden, the theme surface and bars otherwise (see [HideSystemBars]).
  * [barsMayHide] is false for a neighbouring page or a closing viewer, which must not keep the bars hidden.
+ * [onBarsRevealed]: the user pulled the system bars back out, so the chrome belongs with them.
  */
 @Composable
-internal fun viewerBackdrop(showUI: Boolean, barsMayHide: Boolean = true, systemBars: SystemBarsRegistry = SystemBars): Color {
+internal fun viewerBackdrop(
+    showUI: Boolean,
+    barsMayHide: Boolean = true,
+    systemBars: SystemBarsRegistry = SystemBars,
+    onBarsRevealed: () -> Unit = {},
+): Color {
     ViewerPresence.Hold()
-    HideSystemBars(hidden = !showUI && barsMayHide, registry = systemBars)
+    HideSystemBars(hidden = !showUI && barsMayHide, registry = systemBars, onRevealed = onBarsRevealed)
     return viewerBackdropColor(showUI)
 }
 
@@ -220,7 +226,7 @@ fun FullScreenMediaViewer(
 
     val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
     val landed = animatedVisibilityScope?.transition?.landed ?: true
-    val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing)
+    val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing, onBarsRevealed = { showUI = true })
 
     BoxWithConstraints(
         // Deliberate divergence from the chat bubble: the bubble renders stickers transparently,

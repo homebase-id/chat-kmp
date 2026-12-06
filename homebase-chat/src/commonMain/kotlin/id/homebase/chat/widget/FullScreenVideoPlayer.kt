@@ -246,8 +246,8 @@ internal fun VideoViewerLayout(
     failed: Boolean = false,
     starting: Boolean = false,
 ) {
-    val backdrop = viewerBackdrop(showUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
+    val backdrop = viewerBackdrop(showUI, onBarsRevealed = { if (!showUI) toggleUI() })
     var height by remember { mutableIntStateOf(0) }
     var topBarHeight by remember { mutableIntStateOf(0) }
     var bottomBarHeight by remember { mutableIntStateOf(0) }
