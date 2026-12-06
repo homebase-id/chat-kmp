@@ -151,7 +151,6 @@ fun FullScreenVideoPlayer(
     val isLocalPlayback = data.localFilePath != null
     var posterDone by remember(data, attempt) { mutableStateOf(isLocalPlayback) }
     var failed by remember(data, attempt) { mutableStateOf(false) }
-    val landed = animatedVisibilityScope?.transition?.landed ?: true
     if (style != null) {
         key(data) {
             ChromeWhenStopped(
@@ -168,8 +167,8 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
-        // Held full until the first frame; and not before the flight has landed, where the wait for a ring begins.
-        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) && (landed || style == null) },
+        // Held full until the first frame, so the ring doesn't turn into a spinner in between.
+        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) },
         failed = failed,
         onShare = onShare,
         onForward = onForward,
@@ -191,6 +190,7 @@ fun FullScreenVideoPlayer(
         },
         video = { videoModifier ->
             // A native video view can't follow a flight, so the player mounts once the stand-in lands.
+            val landed = animatedVisibilityScope?.transition?.landed ?: true
             val opening = animatedVisibilityScope?.transition?.targetState == EnterExitState.Visible
             // HLS only: the player waits on the preloader's segments, but would stream a preloading MP4 a second time.
             if (!landed && opening && !isLocalPlayback && data.payload.isHlsVideo) {
@@ -256,6 +256,9 @@ internal fun VideoViewerLayout(
         modifier.fillMaxSize().onSizeChanged { height = it.height }.background(backdrop).testTag("fullScreenVideo"),
     ) {
         CompositionLocalProvider(LocalContentColor provides if (showUI) MaterialTheme.colorScheme.onSurface else Color.White) {
+            // A ring only for a wait worth showing: a cached video starts, and a short stall ends, before it would appear.
+            val ringProgress = if (waitedLong(playback, downloadProgress != null)) downloadProgress else null
+            val stalled = waitedLong(playback, downloadProgress == null && playback.isBuffering)
             if (style == null) {
                 // The browser's <video> sits above the page, so nothing may be drawn over it.
                 Column(Modifier.fillMaxSize()) {
@@ -263,15 +266,12 @@ internal fun VideoViewerLayout(
                     video(Modifier.weight(1f).fillMaxWidth())
                     BottomBar(caption, onShare, onForward, actions, controls = null)
                 }
-                if (downloadProgress != null) {
-                    DownloadProgress(downloadProgress, Modifier.align(Alignment.Center))
-                } else if (playback.isBuffering) {
+                if (ringProgress != null) {
+                    DownloadProgress(ringProgress, Modifier.align(Alignment.Center))
+                } else if (stalled) {
                     LoadingIndicator(Modifier.align(Alignment.Center).testTag("videoBuffering"))
                 }
             } else {
-                // A ring only for a wait worth showing: a cached video starts, and a short stall ends, before it would appear.
-                val ringProgress = if (waitedLong(downloadProgress != null)) downloadProgress else null
-                val stalled = waitedLong(downloadProgress == null && playback.isBuffering)
                 val toggleLabel = stringResource(MR.string.cd_toggle_video_controls)
                 video(
                     Modifier.fillMaxSize()
@@ -303,7 +303,7 @@ internal fun VideoViewerLayout(
                 ) { VideoCenterTransport(playback, style, ringProgress, buffering = stalled) }
                 val loading = !showUI && !failed && (ringProgress != null || stalled)
                 // What the ring showed last: it fades out as it was, not as the other ring.
-                val lastRing = remember { mutableStateOf<Float?>(null) }
+                val lastRing = remember(playback) { mutableStateOf<Float?>(null) }
                 if (loading) SideEffect { lastRing.value = ringProgress }
                 AnimatedVisibility(
                     visible = loading,
@@ -318,11 +318,11 @@ internal fun VideoViewerLayout(
 
 private const val RING_AFTER_MS = 500L
 
-/** True once [waiting] has lasted [RING_AFTER_MS] without a break. */
+/** True once [waiting] has lasted [RING_AFTER_MS] without a break, counted anew for each [video]. */
 @Composable
-private fun waitedLong(waiting: Boolean): Boolean {
-    var long by remember(waiting) { mutableStateOf(false) }
-    LaunchedEffect(waiting) {
+private fun waitedLong(video: Any, waiting: Boolean): Boolean {
+    var long by remember(video, waiting) { mutableStateOf(false) }
+    LaunchedEffect(video, waiting) {
         if (waiting) {
             delay(RING_AFTER_MS)
             long = true

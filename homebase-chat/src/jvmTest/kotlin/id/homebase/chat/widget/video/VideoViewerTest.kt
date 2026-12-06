@@ -131,6 +131,47 @@ class VideoViewerTest {
     }
 
     @Test
+    fun withTheChromeShownTheTransportWaitsTheSameHalfSecond() = runDesktopComposeUiTest(390, 844) {
+        val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = true, isBuffering = false) }
+        var progress by mutableStateOf<Float?>(0.4f)
+        showLayout(playback, showUI = true) { progress }
+        mainClock.advanceTimeBy(400)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(0)
+        mainClock.advanceTimeBy(200)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(1)
+
+        // Playing, then a stall: the spinner after half a second of it, not before.
+        progress = null
+        mainClock.advanceTimeBy(100)
+        playback.publish(5_000, 60_000, isPlaying = true, isBuffering = true)
+        mainClock.advanceTimeBy(400)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(0)
+        mainClock.advanceTimeBy(200)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(1)
+    }
+
+    @Test
+    fun aVideoReplacingAnotherWaitsItsOwnHalfSecond() = runDesktopComposeUiTest(390, 844) {
+        var playback by mutableStateOf(VideoPlayback())
+        mainClock.autoAdvance = false
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                VideoViewerLayout(
+                    caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = false, onToggleUI = {},
+                    downloadProgress = 0.4f, onShare = null, onForward = null, topBar = {}, video = { Box(it) },
+                )
+            }
+        }
+        mainClock.advanceTimeBy(600)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(1)
+        playback = VideoPlayback()
+        mainClock.advanceTimeBy(400)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(0)
+        mainClock.advanceTimeBy(200)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(1)
+    }
+
+    @Test
     fun aRingFadesOutAsTheRingItWas() = runDesktopComposeUiTest(390, 844) {
         val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = true, isBuffering = true) }
         var progress by mutableStateOf<Float?>(null)
@@ -298,6 +339,8 @@ class VideoViewerTest {
                         )
                     }
                 }
+                // Past the half second a ring waits before it shows.
+                mainClock.advanceTimeBy(600)
                 waitForIdle()
                 val image = onRoot().captureToImage().toAwtImage()
                 val styleName = if (style == VideoControlsStyle.Ios) "ios" else "android"
