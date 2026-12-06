@@ -18,8 +18,11 @@ import id.homebase.chat.R
 internal class FittedSurface(onFirstFrame: () -> Unit) {
     var painted by mutableStateOf(false)
         private set
+    private var view: PlayerView? = null
     val firstFrame = FittedFirstFrame {
         painted = true
+        // Here, not in the AndroidView's update: that is posted, a frame after the caller has dropped its still.
+        view?.let(::show)
         onFirstFrame()
     }
 
@@ -27,6 +30,7 @@ internal class FittedSurface(onFirstFrame: () -> Unit) {
     fun inflate(context: Context): PlayerView =
         (LayoutInflater.from(context).inflate(R.layout.homebase_video_player_view, null) as PlayerView)
             .apply { setAspectRatioListener { _, _, _ -> firstFrame.fitted() } }
+            .also { view = it }
 
     // The TextureView stays opaque: some Adreno/Mali drivers read uninitialised warm-up memory as alpha.
     fun show(view: PlayerView) {
@@ -36,6 +40,7 @@ internal class FittedSurface(onFirstFrame: () -> Unit) {
     fun release(view: PlayerView?) {
         firstFrame.close()
         view?.setAspectRatioListener(null)
+        this.view = null
     }
 }
 

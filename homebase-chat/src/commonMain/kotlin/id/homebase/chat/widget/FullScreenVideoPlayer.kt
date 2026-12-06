@@ -136,7 +136,7 @@ fun FullScreenVideoPlayer(
     // A host drawing in the player's place while it flies reads it, to match the backdrop.
     // Starts hidden, except on web, whose <video> draws its own controls and has no tap to show ours.
     showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(style == null) },
-    // Over a remote video until its first frame or its failure.
+    // Over the video until its first frame or its failure.
     poster: @Composable () -> Unit = { VideoStillOf(data) },
     // Titled with the video's day and time rather than a name (Photos).
     titledByDay: Boolean = false,
@@ -147,7 +147,7 @@ fun FullScreenVideoPlayer(
     var resumeAtMs by remember(data) { mutableLongStateOf(0L) }
     var downloadProgress by remember(data, attempt) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null
-    var posterDone by remember(data, attempt) { mutableStateOf(isLocalPlayback) }
+    var posterDone by remember(data, attempt) { mutableStateOf(false) }
     var failed by remember(data, attempt) { mutableStateOf(false) }
     if (style != null) {
         key(data) {
@@ -168,7 +168,8 @@ fun FullScreenVideoPlayer(
         // Held full until the first frame, so the ring doesn't turn into a spinner in between.
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) },
         failed = failed,
-        starting = !posterDone && !failed,
+        // A local file starts at once: no ring for it.
+        starting = !posterDone && !failed && !isLocalPlayback,
         onShare = onShare,
         onForward = onForward,
         actions = actions,
@@ -477,16 +478,21 @@ private fun VideoContent(
             clipStartMs = localCtx.trimStartMs ?: 0L,
             clipEndMs = localCtx.trimEndMs ?: clipDuration,
             playback = playback,
+            onFirstFrame = onPlayerDone,
             modifier = modifier,
         )
-        trimmed -> PosterTrimmedClip(data, localCtx, localPath, modifier)
-        else -> LocalVideoPlayerSurface(filePath = localPath, modifier = modifier, playback = playback)
+        trimmed -> {
+            // Draws its own poster.
+            LaunchedEffect(Unit) { onPlayerDone() }
+            PosterTrimmedClip(data, localCtx, localPath, modifier)
+        }
+        else -> LocalVideoPlayerSurface(filePath = localPath, modifier = modifier, onFirstFrameRendered = onPlayerDone, playback = playback)
     }
 }
 
 /** A sender-trimmed local clip, reported through [playback] relative to its own start. */
 @Composable
-private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, playback: VideoPlayback, modifier: Modifier) {
+private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, playback: VideoPlayback, onFirstFrame: () -> Unit, modifier: Modifier) {
     var isPlaying by remember(filePath) { mutableStateOf(true) }
     // iOS's player starts at the file's 0:00, before the sender's cut.
     var seekRequestMs by remember(filePath) { mutableStateOf<Long?>(clipStartMs) }
@@ -514,6 +520,7 @@ private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, pl
         seekRequestMs = seekRequestMs,
         onPositionMs = { playback.publish(it - clipStartMs, clipEndMs - clipStartMs, isPlaying, isBuffering = false) },
         modifier = modifier,
+        onFirstFrameRendered = onFirstFrame,
     )
 }
 
