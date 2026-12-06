@@ -10,7 +10,7 @@ import java.util.WeakHashMap
 
 /**
  * A window setting several composables can hold at once: the first hold applies it and keeps what [set] returns
- * (the state before), and the last release hands that to [restore].
+ * (the state before), and the last release hands that to [restore], unless a new hold arrives in the same frame.
  */
 internal class WindowHolds<T>(private val set: Window.() -> T, private val restore: Window.(T) -> Unit) {
     private class Hold<T>(val before: T) {
@@ -26,10 +26,16 @@ internal class WindowHolds<T>(private val set: Window.() -> T, private val resto
 
     fun release(window: Window) {
         val hold = holds[window] ?: return
-        if (--hold.holders == 0) {
-            holds.remove(window)
-            window.restore(hold.before)
+        if (--hold.holders > 0) return
+        // A pager's pages hand over in one frame, release first: restoring in between would undo the setting for a moment.
+        val restoreUnlessHeld = Runnable {
+            if (hold.holders == 0 && holds[window] === hold) {
+                holds.remove(window)
+                window.restore(hold.before)
+            }
         }
+        // A dismissed dialog's view is detached, and a message posted to it would never run.
+        if (window.decorView.isAttachedToWindow) window.decorView.post(restoreUnlessHeld) else restoreUnlessHeld.run()
     }
 }
 

@@ -1,7 +1,6 @@
 package id.homebase.core.ui.screens.settings
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,10 +17,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.core.widget.SettingsGroup
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsTopBar
@@ -115,7 +114,6 @@ internal fun PhotobaseSettingsUi(
     Scaffold(
         topBar = { SettingsTopBar(title = stringResource(MR.string.photobase_label), onBack = onBack) },
     ) { innerPadding ->
-        val rowColor = MaterialTheme.colorScheme.surfaceContainer
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -124,20 +122,12 @@ internal fun PhotobaseSettingsUi(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = AppsContentMaxWidth)
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .clip(MaterialTheme.shapes.large),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+            SettingsGroup(Modifier.widthIn(max = AppsContentMaxWidth).padding(16.dp)) {
                 onOpenPhotos?.let { open ->
                     SettingsRow(
                         modifier = Modifier.testTag("photobaseOpenButton"),
                         icon = HomebaseIcons.PhotosOutlined,
                         title = stringResource(MR.string.photobase_settings_open),
-                        containerColor = rowColor,
                         action = SettingsRowAction.Navigate(open),
                     )
                 }
@@ -147,7 +137,6 @@ internal fun PhotobaseSettingsUi(
                     checked = uiState.photobaseIconVisible,
                     onCheckedChange = { onAction(SettingsUiAction.SetPhotobaseIconVisible(it)) },
                     icon = HomebaseIcons.PhotosOutlined,
-                    containerColor = rowColor,
                 )
                 intervalRow?.invoke()
             }

@@ -2621,6 +2621,9 @@
     <string name="chat_contact_card_merge_body">Føj oplysningerne på dette kort til %1$s. Alt, hvad %1$s allerede har, bevares.</string>
     <string name="video_error_generic">Kan ikke afspille denne video på denne enhed</string>
     <string name="video_error_ten_bit">Kan ikke afspille 10-bit-video på denne enhed</string>
+    <string name="video_error_unreachable">Kunne ikke nå din Homebase. Tjek din forbindelse og prøv igen.</string>
+    <string name="video_error_busy">Din Homebase har travlt og kunne ikke sende videoen. Prøv igen om lidt.</string>
+    <string name="video_error_try_again">Prøv igen</string>
     <string name="chat_pin_message">Fastgør</string>
     <string name="chat_unpin_message">Frigør</string>
     <string name="chat_pinned_messages_title">Fastgjorte beskeder</string>
@@ -3615,4 +3618,5 @@
     <string name="photobase_keep_open_body">Tager backup. Lad denne skærm være åben, og sæt din telefon til opladning: skærmen forbliver tændt og mørk.</string>
     <string name="photobase_keep_open_progress">%1$s af %2$s</string>
     <string name="photobase_keep_open_done">Færdig</string>
+    <string name="filesync_desktops_description">Dine computeres skriveborde</string>
 </resources>

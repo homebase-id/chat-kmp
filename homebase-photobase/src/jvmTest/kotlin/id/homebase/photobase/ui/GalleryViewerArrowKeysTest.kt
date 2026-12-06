@@ -5,8 +5,6 @@ import id.homebase.core.ui.LocalScreenViewers
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.Dispatchers
-import id.homebase.core.ui.viewerOverScreen
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import id.homebase.core.HomebaseConstants
 import androidx.compose.material3.Text
@@ -23,6 +21,7 @@ import androidx.navigationevent.NavigationEventInput
 import kotlin.test.assertTrue
 import kotlin.test.assertNotNull
 import kotlin.test.assertFalse
+import id.homebase.core.ui.ViewerHost
 import id.homebase.photobase.info.PhotoInfoSource
 import id.homebase.photobase.info.PhotoInfoPanel
 import id.homebase.photobase.info.PhotoInfoComments
@@ -217,42 +216,43 @@ class GalleryViewerArrowKeysTest {
                     LocalViewModelStoreOwner provides viewModels,
                     LocalNavigationEventDispatcherOwner provides backs,
                 ) {
-                    SharedTransitionLayout(Modifier.onKeyEvent { escape.onKeyEvent(it) }) {
-                        // As the screen does: the grid and the viewer are one AnimatedContent.
-                        AnimatedContent(open.value, transitionSpec = { viewerOverScreen(opening = targetState) }) { shown ->
-                            if (shown) {
-                                Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
-                                    GalleryViewer(
-                                        openedFileId = opened.value,
-                                        layout = layout,
-                                        loaded = loaded,
-                                        onAction = {
-                                            when (it) {
-                                                is PhotoGalleryUiAction.Open -> opened.value = it.item.fileId
-                                                PhotoGalleryUiAction.CloseViewer -> docked?.viewerClosed = true
-                                                else -> Unit
-                                            }
-                                        },
-                                        onMoveToBin = null,
-                                        photoActions = null,
-                                        onAddToAlbum = {},
-                                        onInfo = docked?.let { d -> { item: PhotoGalleryItem -> d.info.value = item } } ?: onInfo,
-                                        infoEdge = remember { AdaptiveSheetEdge() },
-                                        infoShown = { docked?.info?.value != null },
-                                        wide = wideWindow,
-                                        infoPanel = docked?.let { d -> { item -> d.Panel(item) } },
-                                        onCloseInfo = { docked?.info?.value = null },
-                                        motionReplay = 0,
-                                        onReplay = {},
-                                        onUnreadPage = { unread.value = it },
-                                        sharedTransitionScope = this@SharedTransitionLayout,
-                                        animatedVisibilityScope = this@AnimatedContent,
-                                    )
-                                    if (asking.value) ConfirmDialog(text = "Move to bin?", confirmLabel = "Move", onConfirm = {}, onDismiss = {})
-                                }
+                    // As the screen does.
+                    ViewerHost(
+                        open = layout.takeIf { open.value },
+                        onClose = { docked?.viewerClosed = true },
+                        modifier = Modifier.onKeyEvent { escape.onKeyEvent(it) },
+                        viewer = { shownLayout, sharedTransitionScope, animatedVisibilityScope ->
+                            Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
+                                GalleryViewer(
+                                    openedFileId = opened.value.takeIf { open.value },
+                                    layout = shownLayout,
+                                    loaded = loaded,
+                                    onAction = {
+                                        when (it) {
+                                            is PhotoGalleryUiAction.Open -> opened.value = it.item.fileId
+                                            PhotoGalleryUiAction.CloseViewer -> docked?.viewerClosed = true
+                                            else -> Unit
+                                        }
+                                    },
+                                    onMoveToBin = null,
+                                    photoActions = null,
+                                    onAddToAlbum = {},
+                                    onInfo = docked?.let { d -> { item: PhotoGalleryItem -> d.info.value = item } } ?: onInfo,
+                                    infoEdge = remember { AdaptiveSheetEdge() },
+                                    infoShown = { docked?.info?.value != null },
+                                    wide = wideWindow,
+                                    infoPanel = docked?.let { d -> { item -> d.Panel(item) } },
+                                    onCloseInfo = { docked?.info?.value = null },
+                                    motionReplay = 0,
+                                    onReplay = {},
+                                    onUnreadPage = { unread.value = it },
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                )
+                                if (asking.value) ConfirmDialog(text = "Move to bin?", confirmLabel = "Move", onConfirm = {}, onDismiss = {})
                             }
-                        }
-                    }
+                        },
+                    ) { _, _ -> }
                 }
             }
         }

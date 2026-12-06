@@ -1,0 +1,115 @@
+package id.homebase.chat.widget
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import coil3.PlatformContext
+import com.russhwolf.settings.PreferencesSettings
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.contacts.AvatarResolver
+import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.services.LocalAttachmentContextStore
+import id.homebase.chat.widget.video.VideoControlsStyle
+import id.homebase.chat.widget.video.VideoPlayback
+import id.homebase.core.settings.UserPreferences
+import id.homebase.core.ui.theme.HomebaseTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.koin.compose.KoinIsolatedContext
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+import java.util.prefs.Preferences
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+// Google Photos on a Pixel 5: actions 52 dp tall, ending 6.5 dp above the navigation inset.
+@OptIn(ExperimentalTestApi::class, ExperimentalSharedTransitionApi::class)
+class ViewerActionBarTest {
+
+    private val actions = listOf("Share", "Add to", "Bin").map { ViewerAction(it, Icons.Outlined.Share) {} }
+
+    @Test
+    fun `the bar is no taller than Google Photos' bar`() = runComposeUiTest {
+        setContent { HomebaseTheme(darkTheme = true) { Box(Modifier.width(393.dp).testTag("bar")) { ViewerActionBar(actions) } } }
+        onNodeWithText("Add to").assertHeightIsEqualTo(52.dp)
+        onNodeWithTag("bar").assertHeightIsEqualTo(58.dp)
+    }
+
+    @Test
+    fun `the photo viewer adds nothing around the bar`() = runDesktopComposeUiTest(390, 844) {
+        val koin = koinApplication {
+            modules(module {
+                single { AvatarResolver(MutableStateFlow(emptyList())) }
+                single { UserPreferences(PreferencesSettings(Preferences.userRoot().node("/id/homebase/test"))) }
+                single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
+                single { LocalAttachmentContextStore(EventBus(), CoroutineScope(SupervisorJob())) }
+            })
+        }
+        setContent {
+            KoinIsolatedContext(koin) {
+                HomebaseTheme(darkTheme = true) {
+                    SharedTransitionLayout {
+                        AnimatedVisibility(visible = true) {
+                            FullScreenMediaViewer(
+                                data = FullScreenOverlay.ViewMessageData(
+                                    messageId = Uuid.random(), title = "Nov 23", userDate = Instant.fromEpochMilliseconds(0), content = "",
+                                    fileId = Uuid.random(), driveId = Uuid.random(),
+                                    payloads = listOf(PayloadDescriptor(key = "photo_main", contentType = "image/jpeg")),
+                                    keyHeader = KeyHeader.empty(), selectedPayloadKey = "photo_main",
+                                ),
+                                actions = actions,
+                                onDismiss = {},
+                                sharedTransitionScope = this@SharedTransitionLayout,
+                                animatedVisibilityScope = this,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        assertActionsEndSixAboveTheBottom()
+    }
+
+    @Test
+    fun `the video viewer adds nothing under the bar`() = runDesktopComposeUiTest(390, 844) {
+        val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) }
+        setContent {
+            HomebaseTheme(darkTheme = true) {
+                VideoViewerLayout(
+                    caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = true, onToggleUI = {},
+                    downloadProgress = null, onShare = null, onForward = null, actions = actions, topBar = {}, video = { Box(it) },
+                )
+            }
+        }
+        assertActionsEndSixAboveTheBottom()
+    }
+
+    private fun ComposeUiTest.assertActionsEndSixAboveTheBottom() {
+        waitForIdle()
+        val action = onNodeWithText("Add to").getBoundsInRoot()
+        assertEquals(52.dp, action.bottom - action.top)
+        assertEquals(onRoot().getBoundsInRoot().bottom - 6.dp, action.bottom)
+    }
+}

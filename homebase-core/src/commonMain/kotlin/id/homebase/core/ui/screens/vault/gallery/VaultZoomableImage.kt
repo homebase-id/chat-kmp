@@ -16,6 +16,7 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.services.collectContext
 import id.homebase.core.media.MediaPendingOverlay
 import id.homebase.core.media.MediaUnavailablePlaceholder
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.ui.screens.vault.model.VaultEntry
@@ -73,6 +74,8 @@ fun VaultZoomableImage(
                 animatedVisibilityScope = animatedVisibilityScope,
                 sharedContentStateKey = mediaSharedKey(file.fileId, descriptor.key),
                 heroContentAspect = heroAspect,
+                // The card can't tell the photo's shape as this viewer does, so the two still fade.
+                flightEnd = FlightEnd.CrossFade,
                 showsHdr = showsHdr,
             )
             if (isPending) {
@@ -101,6 +104,8 @@ fun VaultZoomableImage(
                 animatedVisibilityScope = animatedVisibilityScope,
                 sharedContentStateKey = mediaSharedKey(file.fileId, descriptor.key),
                 heroContentAspect = heroAspect,
+                // The card can't tell the photo's shape as this viewer does, so the two still fade.
+                flightEnd = FlightEnd.CrossFade,
                 showsHdr = showsHdr,
             )
         } else {

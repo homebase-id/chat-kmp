@@ -137,8 +137,7 @@ fun FeedTimelineScreen(
     // Pure view state, so it lives here rather than in the VM; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
     var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
-    // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps the list out of the composition, so a
-    // state remembered inside it would come back scrolled to the top.
+    // Above [FeedMediaFullScreenHost]: the scroll-to-top effect, outside it, drives the list.
     val listState = rememberLazyListState()
 
     LaunchedEffect(scrollToTop) {

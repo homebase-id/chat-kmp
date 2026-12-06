@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -91,6 +92,7 @@ import id.homebase.core.util.formatTime
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
+import id.homebase.resources.filesync_desktops_description
 import id.homebase.resources.filesync_root
 import id.homebase.resources.filesync_archive_cancel
 import id.homebase.resources.filesync_archive_damaged
@@ -444,8 +446,13 @@ internal fun FileTypeTile(node: FilesyncNode, modifier: Modifier = Modifier, siz
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = node.role?.let(::roleFolderIcon) ?: node.kind?.let(::fileKindIcon) ?: Icons.Outlined.Folder,
-            contentDescription = null,
+            imageVector = when {
+                node.role != null -> roleFolderIcon(node.role)
+                node.isDesktops -> Icons.Outlined.DesktopWindows
+                else -> node.kind?.let(::fileKindIcon) ?: Icons.Outlined.Folder
+            },
+            // A plain folder may share its name: only the icon tells the computers' one apart.
+            contentDescription = if (node.isDesktops) stringResource(MR.string.filesync_desktops_description) else null,
             tint = content,
             modifier = Modifier.size(size * 0.55f),
         )

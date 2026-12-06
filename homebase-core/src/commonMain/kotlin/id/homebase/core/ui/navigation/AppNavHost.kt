@@ -2905,11 +2905,11 @@ internal fun topLevelRoutesFor(
     // The order of Settings → Apps (AppsPage), then Apps.
     add(TopLevelRoute.Chat)
     if (shown(photobaseVisible)) add(TopLevelRoute.Photobase)
-    if (emailAvailable && shown(emailVisible)) add(TopLevelRoute.Email)
     if (shown(feedVisible)) add(TopLevelRoute.Feed)
     if (shown(vaultVisible)) add(TopLevelRoute.Vault)
     if (shown(filesyncVisible)) add(TopLevelRoute.Filesync)
     if (shown(locationVisible)) add(TopLevelRoute.Location)
+    if (emailAvailable && shown(emailVisible)) add(TopLevelRoute.Email)
     if (shown(momentsVisible)) add(TopLevelRoute.Moments)
     if (shown(contactBookVisible)) add(TopLevelRoute.ContactBook)
     add(TopLevelRoute.Apps)
