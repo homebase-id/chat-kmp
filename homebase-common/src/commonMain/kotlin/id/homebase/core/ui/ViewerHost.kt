@@ -7,9 +7,11 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import id.homebase.core.widget.ScreenBackHandler
+import kotlin.reflect.KClass
 
 /**
  * Swaps [screen] for the full-screen [viewer] in one shared-transition layout, so a tile can fly into it. [screen]
@@ -26,13 +28,17 @@ fun <T : Any> ViewerHost(
     screen: @Composable (SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
 ) {
     val screenState = rememberSaveableStateHolder()
+    // The transition runs on the kind of item alone: an item that changes mid-flight would restart it and drop the screen.
+    val kind = open?.let { it::class }
+    val last = remember { mutableMapOf<KClass<*>, T>() }
+    if (open != null) last[open::class] = open
     SharedTransitionLayout(modifier) {
         AnimatedContent(
-            targetState = open,
-            // One viewer per kind of item: it stays composed as the item changes.
-            contentKey = { it?.let { item -> item::class } },
+            targetState = kind,
             transitionSpec = { viewerOverScreen(opening = targetState != null) },
-        ) { item ->
+        ) { shownKind ->
+            // The item itself while it is open; a viewer on its way out keeps the last of its kind.
+            val item = open?.takeIf { it::class == shownKind } ?: shownKind?.let { last[it] }
             if (item == null) {
                 // The key must be a type an Android Bundle can hold: Android alone crashes on any other.
                 screenState.SaveableStateProvider("screen") { screen(this@SharedTransitionLayout, this) }

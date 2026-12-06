@@ -118,6 +118,24 @@ class ViewerHostTest {
     }
 
     @Test
+    fun anItemThatChangesMidFlightKeepsTheScreenUnderTheViewer() = run {
+        open = "photo"
+        mainClock.advanceTimeBy(64)
+        onAllNodesWithText("screen 0").assertCountEquals(1)
+        open = "next photo"
+        mainClock.advanceTimeBy(64)
+        onAllNodesWithText("screen 0").assertCountEquals(1)
+    }
+
+    @Test
+    fun aClosingViewerKeepsItsItemWhileItFades() = run {
+        openViewer()
+        open = null
+        mainClock.advanceTimeBy(64)
+        onAllNodesWithText("viewer photo, first photo").assertCountEquals(1)
+    }
+
+    @Test
     fun aSecondBackWhileTheViewerFadesOutReachesTheScreen() = run {
         openViewer()
         back.press()
