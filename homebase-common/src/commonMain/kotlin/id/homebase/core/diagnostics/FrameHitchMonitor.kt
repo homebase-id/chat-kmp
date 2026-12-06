@@ -7,13 +7,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-
-/** The developer menu's "Log UI hitches"; off by default, as the timer wakes the main thread ~60 times a second. */
-internal val frameHitchLogging = MutableStateFlow(false)
 
 /**
  * Logs main-thread hitches, a timer tick on the main dispatcher [hitchMs] or more late, one line per [windowMs] that
@@ -23,7 +19,7 @@ class FrameHitchMonitor(
     private val tickMs: Long = 16,
     private val hitchMs: Long = 50,
     private val windowMs: Long = 10_000,
-    private val enabled: StateFlow<Boolean> = frameHitchLogging,
+    private val enabled: StateFlow<Boolean>,
     mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
     private val nowMs: () -> Long = monotonicMsClock(),
     private val log: (String) -> Unit = { Logger.i(tag = "FrameHitch") { it } },

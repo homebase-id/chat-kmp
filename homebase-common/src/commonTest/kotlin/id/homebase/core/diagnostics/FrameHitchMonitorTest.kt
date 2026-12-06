@@ -58,8 +58,7 @@ class FrameHitchMonitorTest {
     }
 
     @Test
-    fun itMeasuresOnlyWhileTurnedOnAndIsOffByDefault() = runTest {
-        assertEquals(false, frameHitchLogging.value)
+    fun itMeasuresOnlyWhileTurnedOn() = runTest {
         val enabled = MutableStateFlow(false)
         var blockedMs = 0L
         val lines = mutableListOf<String>()

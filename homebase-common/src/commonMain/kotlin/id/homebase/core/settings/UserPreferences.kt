@@ -67,6 +67,14 @@ class UserPreferences(private val settings: Settings) {
             _preferenceState.value = _preferenceState.value.copy(showDeveloperMenu = value)
         }
 
+    private val _frameHitchLogging = MutableStateFlow(settings.getBoolean("frame_hitch_logging", false))
+    val frameHitchLogging: StateFlow<Boolean> = _frameHitchLogging
+
+    fun setFrameHitchLogging(value: Boolean) {
+        settings.putBoolean("frame_hitch_logging", value)
+        _frameHitchLogging.value = value
+    }
+
     /**
      * Feed tab mode: the native KMP feed (default) vs the legacy WebView feed. Lets users opt back
      * to the WebView while the native feed is being polished. Read by AppNavHost's Feed route.

@@ -1,7 +1,6 @@
 package id.homebase.core.settings
 
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.core.diagnostics.frameHitchLogging
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,22 +26,8 @@ class DeveloperPreferences(private val databaseManager: DatabaseManager) {
         _profileCardEnabled.value = value
     }
 
-    // The monitor starts before sign-in, so it reads a process-wide flag that this keeps in step.
-    val frameHitchLoggingEnabled: StateFlow<Boolean> = frameHitchLogging.asStateFlow()
-
-    init {
-        frameHitchLogging.value = readBoolean(FRAME_HITCH_LOGGING_KEY, default = false)
-    }
-
-    suspend fun setFrameHitchLoggingEnabled(value: Boolean) {
-        if (frameHitchLogging.value == value) return
-        keyValue.upsertValue(FRAME_HITCH_LOGGING_KEY, encode(value))
-        frameHitchLogging.value = value
-    }
-
     fun reload() {
         _profileCardEnabled.value = readBoolean(PROFILE_CARD_KEY, default = false)
-        frameHitchLogging.value = readBoolean(FRAME_HITCH_LOGGING_KEY, default = false)
     }
 
     private fun readBoolean(key: Uuid, default: Boolean): Boolean {
@@ -62,6 +47,5 @@ class DeveloperPreferences(private val databaseManager: DatabaseManager) {
         val PROFILE_CARD_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0901")
         // 0a0902 was Photos' dark launch; installs may still hold it, so don't reuse it.
         // 0a0903 was Filesync's "Sync shared files to computers"; installs may still hold it, so don't reuse it.
-        val FRAME_HITCH_LOGGING_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0904")
     }
 }

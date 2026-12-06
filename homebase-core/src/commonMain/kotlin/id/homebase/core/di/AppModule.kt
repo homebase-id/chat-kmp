@@ -1282,7 +1282,7 @@ val appModule = module {
         )
     }
 
-    single { ForegroundSession(heartbeat = getOrNull()) }
+    single { ForegroundSession(heartbeat = getOrNull(), hitchLogging = get<UserPreferences>().frameHitchLogging) }
     viewModelOf(::AppViewModel)
     viewModelOf(::AppLoadingViewModel)
     viewModel { CallViewModel(get<CallService>()) }

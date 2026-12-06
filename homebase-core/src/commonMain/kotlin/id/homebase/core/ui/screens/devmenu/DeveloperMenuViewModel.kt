@@ -28,6 +28,7 @@ import id.homebase.core.ui.screens.location.model.LOCATION_TRACK_FILE_TYPE
 import id.homebase.core.ui.screens.location.model.LocationTrackCodec
 import id.homebase.core.util.isWeb
 import id.homebase.core.settings.DeveloperPreferences
+import id.homebase.core.settings.UserPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +44,7 @@ class DeveloperMenuViewModel(
     private val serverIpStore: ServerIpStore,
     private val youAuthFlowManager: YouAuthFlowManager,
     private val developerPreferences: DeveloperPreferences,
+    private val userPreferences: UserPreferences,
 ) : ViewModel() {
 
     companion object {
@@ -67,22 +69,20 @@ class DeveloperMenuViewModel(
             }
         }
         viewModelScope.launch {
-            developerPreferences.frameHitchLoggingEnabled.collect { enabled ->
+            userPreferences.frameHitchLogging.collect { enabled ->
                 _uiState.update { it.copy(frameHitchLoggingEnabled = enabled) }
             }
         }
     }
 
     fun onUiAction(action: DeveloperMenuUiAction) {
-        if (action is DeveloperMenuUiAction.SetProfileCardEnabled) {
-            viewModelScope.launch { developerPreferences.setProfileCardEnabled(action.enabled) }
-            return
-        }
-        if (action is DeveloperMenuUiAction.SetFrameHitchLoggingEnabled) {
-            viewModelScope.launch { developerPreferences.setFrameHitchLoggingEnabled(action.enabled) }
-            return
-        }
         when (action) {
+            is DeveloperMenuUiAction.SetProfileCardEnabled -> {
+                viewModelScope.launch { developerPreferences.setProfileCardEnabled(action.enabled) }
+            }
+
+            is DeveloperMenuUiAction.SetFrameHitchLoggingEnabled -> userPreferences.setFrameHitchLogging(action.enabled)
+
             is DeveloperMenuUiAction.BackClicked -> {
                 sendEvent(DeveloperMenuUiEvent.Back)
             }
