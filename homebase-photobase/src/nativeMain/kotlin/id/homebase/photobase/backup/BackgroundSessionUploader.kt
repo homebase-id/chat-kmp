@@ -99,7 +99,7 @@ class BackgroundSessionUploader(
     override suspend fun kick() = outbox.kick()
 
     private companion object {
-        const val SESSION_BATCH = 50
+        const val SESSION_BATCH = 2
     }
 }
 

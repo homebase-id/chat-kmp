@@ -3469,6 +3469,8 @@
     <string name="photobase_backup_wifi_only">Kun Wi-Fi</string>
     <string name="photobase_backup_videos_cellular">Videoer over mobildata</string>
     <string name="photobase_backup_charging_only">Kun under opladning</string>
+    <string name="photobase_backup_keep_cool">Hold telefonen kølig</string>
+    <string name="photobase_backup_keep_cool_desc">Tager backup langsommere, når telefonen er varm eller kører på batteri</string>
     <string name="photobase_backup_newest_first">Nyeste billeder først</string>
     <string name="photobase_backup_newest_first_desc">Rækkefølgen for din første backup. Derefter kommer nye billeder altid først.</string>
     <string name="photobase_backup_only_new">Kun nye elementer fra nu af</string>
