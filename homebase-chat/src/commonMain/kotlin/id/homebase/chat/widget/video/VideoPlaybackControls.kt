@@ -115,8 +115,8 @@ fun VideoCenterTransport(
     style: VideoControlsStyle,
     downloadProgress: Float?,
     modifier: Modifier = Modifier,
-    // Ready but not yet showing its first frame.
-    starting: Boolean = false,
+    // The player has been buffering long enough to say so.
+    buffering: Boolean = false,
 ) {
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Ltr {
@@ -129,7 +129,7 @@ fun VideoCenterTransport(
                     PlayPauseButton(playback, style)
                     when {
                         downloadProgress != null -> DownloadRing(downloadProgress)
-                        playback.isBuffering || starting -> BufferingRing()
+                        buffering -> BufferingRing()
                     }
                 }
                 if (skips) SkipButton(playback, style, forward = true)
