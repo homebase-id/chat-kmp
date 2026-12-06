@@ -4,14 +4,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -146,7 +142,6 @@ import id.homebase.core.ui.screens.moments.widget.MomentVideoTapMode
 import id.homebase.core.ui.screens.moments.widget.SenderAvatarBadge
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.showSavedTo
-import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.rememberExpandedSheetState
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
@@ -222,6 +217,7 @@ import id.homebase.resources.read_by
 import id.homebase.resources.sending_to
 import id.homebase.resources.uploaded
 import id.homebase.core.ui.theme.withEmojiFont
+import id.homebase.core.ui.ViewerHost
 import kotlin.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -553,43 +549,12 @@ fun MomentDetailPane(
         }
     }
 
-    // SharedTransitionLayout + AnimatedContent mirrors `ConversationMessagesPane`:
-    // when fullScreenOverlay is null we render the regular detail screen;
-    // otherwise the appropriate full-screen viewer fades in over it.
-    SharedTransitionLayout {
-        AnimatedContent(
-            targetState = uiState.fullScreenOverlay,
-            contentKey = { overlay ->
-                when (overlay) {
-                    null -> "detail"
-                    is FullScreenOverlay.ViewMessageData -> "image"
-                    is FullScreenOverlay.VideoPlayerData -> "video"
-                    is FullScreenOverlay.AttachmentData -> "attachment"
-                    is FullScreenOverlay.FilePreviewData -> "pdf"
-                    is FullScreenOverlay.ViewOnceViewer -> "viewOnce"
-                }
-            },
-            transitionSpec = { viewerOverScreen(opening = targetState != null, tween(200)) },
-        ) { overlay ->
-            // Before the nav host's, so Back closes the lightbox, not the moment; off as it fades out, so a second Back leaves.
-            if (overlay != null) {
-                ScreenBackHandler(enabled = transition.targetState == EnterExitState.Visible) {
-                    viewModel.onAction(MomentDetailUiAction.CloseFullScreenOverlay)
-                }
-            }
+    val closeViewer = { viewModel.onAction(MomentDetailUiAction.CloseFullScreenOverlay) }
+    ViewerHost(
+        open = uiState.fullScreenOverlay,
+        onClose = closeViewer,
+        viewer = { overlay, sharedTransitionScope, animatedVisibilityScope ->
             when (overlay) {
-                null -> DetailContent(
-                    uiState = uiState,
-                    onAction = viewModel::onAction,
-                    onNavigateBack = onNavigateBack,
-                    snackbarHostState = snackbarHostState,
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
-                    isActivePage = isActivePage,
-                    openCommentsInitially = openCommentsInitially,
-                    commentsDocked = commentsDocked,
-                )
-
                 is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                     data = overlay,
                     isDownloading = false,
@@ -599,11 +564,9 @@ fun MomentDetailPane(
                     },
                     onSave = { _, _ -> },
                     onDelete = { },
-                    onDismiss = {
-                        viewModel.onAction(MomentDetailUiAction.CloseFullScreenOverlay)
-                    },
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
+                    onDismiss = closeViewer,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
                 )
 
                 is FullScreenOverlay.VideoPlayerData -> FullScreenVideoPlayer(
@@ -611,29 +574,31 @@ fun MomentDetailPane(
                     isDownloading = false,
                     // TODO: wire save once the moments action service grows a download path.
                     onSave = { },
-                    onDismiss = {
-                        viewModel.onAction(MomentDetailUiAction.CloseFullScreenOverlay)
-                    },
+                    onDismiss = closeViewer,
                     uploadStatus = null,
                     onShare = { viewModel.onAction(MomentDetailUiAction.ShareMedia(overlay.payloadKey)) },
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
                 )
 
-                is FullScreenOverlay.AttachmentData -> {
-                    // Not used by moments — that overlay is the chat composer's
-                    // attachment editor. The VM never emits this variant.
-                }
-
-                is FullScreenOverlay.FilePreviewData -> {
-                    // Not used by moments — PDFs are chat-only.
-                }
-
-                is FullScreenOverlay.ViewOnceViewer -> {
-                    // Chat-only; the moments VM never emits this variant.
-                }
+                // Chat-only; the moments view model never opens these.
+                is FullScreenOverlay.AttachmentData,
+                is FullScreenOverlay.FilePreviewData,
+                is FullScreenOverlay.ViewOnceViewer -> Unit
             }
-        }
+        },
+    ) { sharedTransitionScope, animatedVisibilityScope ->
+        DetailContent(
+            uiState = uiState,
+            onAction = viewModel::onAction,
+            onNavigateBack = onNavigateBack,
+            snackbarHostState = snackbarHostState,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+            isActivePage = isActivePage,
+            openCommentsInitially = openCommentsInitially,
+            commentsDocked = commentsDocked,
+        )
     }
 }
 

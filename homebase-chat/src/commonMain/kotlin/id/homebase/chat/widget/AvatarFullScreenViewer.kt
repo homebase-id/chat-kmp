@@ -25,11 +25,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.media.subsample.sharedElementKey
-import id.homebase.core.widget.ScreenBackHandler
+import id.homebase.core.ui.ViewerHost
 import id.homebase.resources.MR
 import id.homebase.resources.avatar_conversation
 import id.homebase.resources.menu_back
 import org.jetbrains.compose.resources.stringResource
+
+/** A screen whose profile photo opens full-screen: [avatar] is the open photo, null while closed. */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun AvatarViewerHost(
+    avatar: SubSamplingImageSource?,
+    title: String,
+    onClose: () -> Unit,
+    screen: @Composable (SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
+) = ViewerHost(
+    open = avatar,
+    onClose = onClose,
+    modifier = Modifier.fillMaxSize(),
+    viewer = { source, sharedTransitionScope, animatedVisibilityScope ->
+        AvatarFullScreenViewer(source, title, onClose, sharedTransitionScope, animatedVisibilityScope)
+    },
+    screen = screen,
+)
 
 /**
  * Full-screen, pinch-zoomable viewer for a conversation's profile photo — the group photo in group
@@ -38,15 +56,13 @@ import org.jetbrains.compose.resources.stringResource
  */
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
-fun AvatarFullScreenViewer(
+private fun AvatarFullScreenViewer(
     source: SubSamplingImageSource,
     title: String,
     onDismiss: () -> Unit,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
-    ScreenBackHandler(onBack = onDismiss)
-
     val sharedContentStateKey = source.sharedElementKey()
 
     Box(
