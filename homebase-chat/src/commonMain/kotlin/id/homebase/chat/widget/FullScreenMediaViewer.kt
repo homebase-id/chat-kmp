@@ -428,7 +428,7 @@ fun FullScreenMediaViewer(
                             .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                     )
             ) {
-                if (hasBottomChrome(data.content, data.payloads.size, onShare != null)) Column(Modifier.padding(16.dp)) {
+                if (hasBottomChrome(data.content, data.payloads.size, onShare != null)) Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = if (actions.isEmpty()) 16.dp else 4.dp)) {
                     if (data.content.isNotBlank()) {
                         ChatMarkdown(
                             content = data.content,
