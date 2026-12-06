@@ -57,6 +57,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -410,10 +411,15 @@ private fun DownloadProgress(progress: Float, modifier: Modifier) {
 
 @Composable
 private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
+    val description = stringResource(MR.string.chat_message_video_thumbnail)
+    localVideoThumbnail(data)?.let {
+        Image(it, contentDescription = description, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        return
+    }
     remember(data) { data.stillImageData() }?.let { imageData ->
         HomebaseImage(
             imageData = imageData,
-            contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
+            contentDescription = description,
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
             // Under the download ring: a still that can't load leaves the backdrop, not a warning.
@@ -422,19 +428,24 @@ private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
     }
 }
 
-/** Cropped like its tile, which the stand-in starts as; a just-sent video's own thumbnail, having no uploaded one yet. */
+/** Cropped like its tile, which the stand-in starts as. */
 @Composable
 private fun VideoFlightStill(data: FullScreenOverlay.VideoPlayerData) {
-    val localId = (data.uploadMessageId ?: data.messageId).takeIf { data.localFilePath != null }
-    val local = localId?.let { koinInject<LocalAttachmentContextStore>().collectContext(it, data.payloadKey).value as? LocalAttachmentContext.Video }
-    val bitmap = remember(local?.thumbnailBytes) { local?.thumbnailBytes?.toImageBitmap() }
-    if (bitmap != null) {
-        Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    localVideoThumbnail(data)?.let {
+        Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         return
     }
     remember(data) { data.stillImageData() }?.let {
         HomebaseImage(imageData = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), error = {})
     }
+}
+
+/** A just-sent video's own thumbnail: it has no uploaded one yet. */
+@Composable
+private fun localVideoThumbnail(data: FullScreenOverlay.VideoPlayerData): ImageBitmap? {
+    val localId = (data.uploadMessageId ?: data.messageId).takeIf { data.localFilePath != null }
+    val local = localId?.let { koinInject<LocalAttachmentContextStore>().collectContext(it, data.payloadKey).value as? LocalAttachmentContext.Video }
+    return remember(local?.thumbnailBytes) { local?.thumbnailBytes?.toImageBitmap() }
 }
 
 // Decrypted with the payload's own IV; an encrypted payload without one has nothing to show yet.
