@@ -106,6 +106,16 @@ class ViewerHostTest {
         open = "next photo"
         mainClock.advanceTimeBy(64)
         onAllNodesWithText("screen").assertCountEquals(1)
+        onAllNodesWithText("viewer next photo, first photo").assertCountEquals(1)
+    }
+
+    @Test
+    fun aViewerGivingWayToAnotherKindKeepsItsOwnItem() = run {
+        openViewer()
+        open = 7
+        mainClock.advanceTimeBy(64)
+        onAllNodesWithText("viewer photo, first photo").assertCountEquals(1)
+        onAllNodesWithText("viewer 7, first 7").assertCountEquals(1)
     }
 
     @Test
