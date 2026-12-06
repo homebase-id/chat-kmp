@@ -14,12 +14,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import id.homebase.core.media.subsample.SubSamplingImageSource
@@ -68,7 +66,8 @@ private fun AvatarFullScreenViewer(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            // Its bar always shows: the photo viewer's backdrop for shown chrome, on which the system's bars read.
+            .background(viewerBackdrop(showUI = true)),
         contentAlignment = Alignment.Center,
     ) {
         ZoomableSubSamplingImage(
@@ -99,11 +98,7 @@ private fun AvatarFullScreenViewer(
                     )
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Black.copy(alpha = 0.4f),
-                titleContentColor = Color.White,
-                navigationIconContentColor = Color.White,
-            ),
+            colors = viewerTopBarColors(),
         )
     }
 }
