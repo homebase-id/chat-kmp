@@ -29,7 +29,6 @@ import id.homebase.api.video.videoAccess
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.core.util.showHtmlOverlay
 import id.homebase.resources.MR
-import id.homebase.resources.video_error_generic
 import id.homebase.resources.video_web_large_playback_unsupported
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.stringResource
@@ -39,7 +38,7 @@ private sealed interface WebVps {
     data object Loading : WebVps
     data object Mp4Playing : WebVps
     data object HlsUnsupported : WebVps
-    data class Error(val message: String) : WebVps
+    data class Error(val failure: VideoFailure) : WebVps
 }
 
 /**
@@ -66,7 +65,8 @@ actual fun VideoPlayerSurface(
     // web playback is partial, so the flag is accepted to satisfy the expect
     // signature but not wired here.
     @Suppress("UNUSED_PARAMETER") paused: Boolean,
-    onError: (String) -> Unit,
+    onError: (VideoFailure) -> Unit,
+    onRetry: (() -> Unit)?,
     // The browser's <video> keeps its own controls on web (see VideoPlayback).
     @Suppress("UNUSED_PARAMETER") playback: VideoPlayback?,
 ) {
@@ -85,7 +85,7 @@ actual fun VideoPlayerSurface(
 
     // Resolved in composable scope — stringResource can't run inside the
     // LaunchedEffect below (#959).
-    val genericPlaybackError = stringResource(MR.string.video_error_generic)
+    val failures = rememberVideoFailures()
     val hlsUnsupportedError = stringResource(MR.string.video_web_large_playback_unsupported)
 
     LaunchedEffect(data) {
@@ -127,15 +127,16 @@ actual fun VideoPlayerSurface(
                     // .m3u8 blob and we don't remux on web yet. Show a message instead of a dark
                     // stuck player.
                     state = WebVps.HlsUnsupported
-                    onError(hlsUnsupportedError)
+                    onError(VideoFailure(hlsUnsupportedError))
                     onProgress(1f)
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            state = WebVps.Error(genericPlaybackError)
-            onError(genericPlaybackError)
+            val failure = failures.of(e)
+            state = WebVps.Error(failure)
+            onError(failure)
             onProgress(1f)
         }
     }
@@ -194,7 +195,7 @@ actual fun VideoPlayerSurface(
                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
             )
 
-            is WebVps.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
+            is WebVps.Error -> VideoErrorMessage(s.failure, Modifier.align(Alignment.Center), onRetry)
         }
     }
 }

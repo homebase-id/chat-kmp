@@ -35,7 +35,6 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import id.homebase.resources.MR
-import id.homebase.resources.video_error_generic
 import id.homebase.resources.video_error_ten_bit
 import org.jetbrains.compose.resources.stringResource
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -46,7 +45,7 @@ import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.video.VideoContent
 import id.homebase.api.video.VideoPrefetchDriveAccess
 import id.homebase.api.video.hls.HlsSegments
-import id.homebase.api.video.hls.readHls
+import id.homebase.api.video.hls.readHlsOrThrow
 import id.homebase.api.video.VideoPreloader
 import id.homebase.api.video.resolveVideoContent
 import id.homebase.chat.conversationlist.FullScreenOverlay
@@ -79,7 +78,7 @@ private sealed interface VpsState {
      * stays the visible content until a real video pixel exists.
      */
     data object Active : VpsState
-    data class Error(val message: String) : VpsState
+    data class Error(val failure: VideoFailure) : VpsState
 }
 
 @OptIn(UnstableApi::class)
@@ -98,7 +97,8 @@ actual fun VideoPlayerSurface(
     onEnded: () -> Unit,
     replayToken: Int,
     paused: Boolean,
-    onError: (String) -> Unit,
+    onError: (VideoFailure) -> Unit,
+    onRetry: (() -> Unit)?,
     playback: VideoPlayback?,
 ) {
     val nativeControls = useNativeControls && playback == null
@@ -140,7 +140,7 @@ actual fun VideoPlayerSurface(
 
     // Resolved once in composable scope (stringResource can't run inside the remembered
     // listener) and captured by the diagnostics listener's onPlayerError below (#959).
-    val genericPlaybackError = stringResource(MR.string.video_error_generic)
+    val failures = rememberVideoFailures()
     val tenBitPlaybackError = stringResource(MR.string.video_error_ten_bit)
 
     // Persistent diagnostics listener — fires for the entire lifetime of the
@@ -157,14 +157,13 @@ actual fun VideoPlayerSurface(
                 }
                 // Surface a visible message instead of a dead/black player (#959). A 10-bit source
                 // this device can't decode (e.g. a 10-bit HLG capture from a sender that shipped it
-                // un-downconverted) gets a specific message; everything else a generic one.
+                // un-downconverted) gets a specific message.
                 val format = (error as? ExoPlaybackException)?.rendererFormat
-                val message =
-                    if (isTenBitFormat(format)) tenBitPlaybackError else genericPlaybackError
-                state = VpsState.Error(message)
+                val failure = if (isTenBitFormat(format)) VideoFailure(tenBitPlaybackError) else failures.of(error)
+                state = VpsState.Error(failure)
                 // Callers that cover this surface with a thumbnail render the
                 // message themselves — ours is invisible under it (#959).
-                onError(message)
+                onError(failure)
             }
             override fun onPlayerErrorChanged(error: PlaybackException?) {
                 if (error == null) {
@@ -443,8 +442,9 @@ actual fun VideoPlayerSurface(
                 Logger.e(tag = "VideoIO", throwable = e) {
                     "playback setup error: fileId=${data.fileId} key=${data.payloadKey} message=${e.message}"
                 }
-                state = VpsState.Error(genericPlaybackError)
-                onError(genericPlaybackError)
+                val failure = failures.of(e)
+                state = VpsState.Error(failure)
+                onError(failure)
             }
         }
     }
@@ -453,7 +453,7 @@ actual fun VideoPlayerSurface(
         when (val s = state) {
             // A viewer with its own controls rings its play button instead.
             VpsState.Loading -> if (playback == null) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            is VpsState.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
+            is VpsState.Error -> VideoErrorMessage(s.failure, Modifier.align(Alignment.Center), onRetry)
             VpsState.Active -> {
                 AndroidView(
                     factory = { ctx ->
@@ -572,12 +572,15 @@ private class HomebaseVideoDataSource(
             Logger.d(tag = "VideoHLS") { "exo chunk request: fileId=$fileId key=$payloadKey chunkStart=$chunkStart chunkLength=$chunkLength path=$path" }
             // Media3 cancels a load (a seek, a release) by interrupting this thread: a cancel, not a failure.
             val read = try {
-                runBlocking(Dispatchers.IO) { videoAccess.readHls(segments, driveId, fileId, payloadKey, keyHeader, chunkStart, chunkLength) }
+                runBlocking(Dispatchers.IO) { videoAccess.readHlsOrThrow(segments, driveId, fileId, payloadKey, keyHeader, chunkStart, chunkLength) }
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
             } catch (_: CancellationException) {
                 throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
+            } catch (e: Exception) {
+                // The cause tells a lost connection from a segment that can't be read.
+                throw IOException("Failed to fetch video chunk at position=$chunkStart", e)
             }
             read ?: throw IOException("Failed to fetch video chunk at position=$chunkStart")
         }

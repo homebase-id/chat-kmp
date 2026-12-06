@@ -125,6 +125,11 @@ internal fun viewerBackdrop(showUI: Boolean, barsMayHide: Boolean = true, system
     return viewerBackdropColor(showUI)
 }
 
+/** The viewers' top bar: the surface, see-through over the media under it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun viewerTopBarColors() = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
+
 /** The viewer's backdrop alone, for what stands in its place. */
 @Composable
 fun viewerBackdropColor(showUI: Boolean): Color {
@@ -178,6 +183,8 @@ fun FullScreenMediaViewer(
     titledByDay: Boolean = false,
     // The tiles it opens from are cropped (chat's): the photo's own shape flies, so they uncrop into it.
     uncropsTile: Boolean = false,
+    // Paged inside a host's own pager (Photos), whose flight would restart in a nested one.
+    insidePager: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -244,6 +251,7 @@ fun FullScreenMediaViewer(
             pageCount = data.payloads.size,
             modifier = Modifier.fillMaxSize().then(mediaModifier),
             state = pagerState,
+            nested = insidePager,
         ) { page ->
             val payload = data.payloads[page]
             val isSettled = page == pagerState.settledPage
@@ -397,9 +405,7 @@ fun FullScreenMediaViewer(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                ),
+                colors = viewerTopBarColors(),
             )
         }
 

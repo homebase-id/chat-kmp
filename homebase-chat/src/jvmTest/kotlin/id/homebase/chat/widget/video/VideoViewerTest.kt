@@ -138,7 +138,7 @@ class VideoViewerTest {
                 VideoViewerLayout(
                     caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = true, onToggleUI = {},
                     downloadProgress = null, onShare = null, onForward = null, topBar = {},
-                    video = { Box(it) { VideoErrorMessage("This video can't be played.") } }, failed = true,
+                    video = { Box(it) { VideoErrorMessage(VideoFailure("This video can't be played.")) } }, failed = true,
                 )
             }
         }
@@ -230,7 +230,7 @@ class VideoViewerTest {
                             video = { modifier ->
                                 Box(modifier, contentAlignment = Alignment.Center) {
                                     if (shot.error) {
-                                        VideoErrorMessage("This video can't be played.")
+                                        VideoErrorMessage(VideoFailure("This video can't be played."))
                                     } else {
                                         Box(Modifier.matchParentSize().background(Color(0xFF3B5B4A)))
                                     }

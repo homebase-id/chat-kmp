@@ -169,6 +169,8 @@ kotlin {
             implementation(libs.junit)
             implementation(libs.robolectric)
             implementation(libs.androidx.test.core)
+            implementation(libs.androidx.ui.test.junit4)
+            implementation(libs.androidx.ui.test.manifest)
         }
         jvmTest.dependencies {
             implementation(compose.desktop.currentOs)
@@ -236,5 +238,8 @@ kotlin {
 // commonTest's Compose UI tests are Skiko-backed and don't run on the mocked Android host classpath,
 // so the Android host run is limited to the Android-only tests until those move to jvmTest/.
 tasks.withType<Test>().matching { it.name == "testAndroidHostTest" }.configureEach {
-    filter { includeTestsMatching("id.homebase.core.contacts.DeviceContactSaverAndroidTest") }
+    filter {
+        includeTestsMatching("id.homebase.core.contacts.DeviceContactSaverAndroidTest")
+        includeTestsMatching("id.homebase.core.ui.ViewerHostAndroidTest")
+    }
 }

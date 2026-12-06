@@ -35,6 +35,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -78,6 +79,7 @@ import id.homebase.resources.cd_video_position
 import id.homebase.resources.cd_video_skip_back
 import id.homebase.resources.cd_video_skip_forward
 import id.homebase.resources.upload_percent
+import id.homebase.resources.video_error_try_again
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -375,7 +377,7 @@ private fun SkipButton(playback: VideoPlayback, style: VideoControlsStyle, forwa
 
 /** What every video surface draws when playback fails. */
 @Composable
-fun VideoErrorMessage(message: String, modifier: Modifier = Modifier) {
+fun VideoErrorMessage(failure: VideoFailure, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
     // Its own container, so it reads over black video, a thumbnail or the viewer's surface alike.
     Surface(
         modifier.padding(24.dp).testTag("videoError"),
@@ -388,7 +390,10 @@ fun VideoErrorMessage(message: String, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(Icons.Default.ErrorOutline, contentDescription = null, modifier = Modifier.size(48.dp))
-            Text(message, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Text(failure.message, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            if (failure.retryable && onRetry != null) {
+                TextButton(onClick = onRetry, modifier = Modifier.testTag("videoRetry")) { Text(stringResource(MR.string.video_error_try_again)) }
+            }
         }
     }
 }
