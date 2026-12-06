@@ -120,14 +120,14 @@ import kotlin.time.Instant
 fun FullScreenVideoPlayer(
     data: FullScreenOverlay.VideoPlayerData,
     onDismiss: () -> Unit,
-    // Null when the host cannot save — the overflow menu is then absent rather than
-    // present-but-dead (Save is its only item).
+    // Null when the host cannot save: the item is then absent rather than present-but-dead.
     onSave: (() -> Unit)? = null,
     isDownloading: Boolean = false,
     modifier: Modifier = Modifier,
     uploadStatus: UploadStatus? = null,
     extraActions: @Composable () -> Unit = {},
     menuItems: List<ViewerMenuItem> = emptyList(),
+    onNavigateToMessage: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
     actions: List<ViewerAction> = emptyList(),
@@ -186,6 +186,7 @@ fun FullScreenVideoPlayer(
                 uploadStatus = uploadStatus,
                 extraActions = extraActions,
                 menuItems = menuItems,
+                onNavigateToMessage = onNavigateToMessage,
                 modifier = barModifier,
             )
         },
@@ -615,9 +616,11 @@ internal fun FullScreenVideoTopBar(
     uploadStatus: UploadStatus?,
     extraActions: @Composable () -> Unit,
     menuItems: List<ViewerMenuItem>,
+    onNavigateToMessage: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    fun closingMenu(action: (() -> Unit)?): (() -> Unit)? = action?.let { act -> { showMenu = false; act() } }
     TopAppBar(
         modifier = modifier,
         title = { ViewerTitle(title, userDate, titledByDay = titledByDay) },
@@ -661,7 +664,7 @@ internal fun FullScreenVideoTopBar(
                     modifier = Modifier.padding(end = 8.dp),
                 )
             }
-            if (onSave != null || menuItems.isNotEmpty()) {
+            if (onSave != null || onNavigateToMessage != null || menuItems.isNotEmpty()) {
                 Box {
                     IconButton(onClick = { showMenu = true }) {
                         Icon(
@@ -673,12 +676,8 @@ internal fun FullScreenVideoTopBar(
                         showMenu = showMenu,
                         dismissMenu = { showMenu = false },
                         hostItems = menuItems,
-                        onSave = onSave?.let { save ->
-                            {
-                                showMenu = false
-                                save()
-                            }
-                        },
+                        onSave = closingMenu(onSave),
+                        onNavigateToMessage = closingMenu(onNavigateToMessage),
                     )
                 }
             }
