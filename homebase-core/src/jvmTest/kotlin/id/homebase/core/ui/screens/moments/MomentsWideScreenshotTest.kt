@@ -55,7 +55,6 @@ import coil3.intercept.Interceptor
 import coil3.request.ErrorResult
 import coil3.request.SuccessResult
 import com.russhwolf.settings.PreferencesSettings
-import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.video.VideoPrefetchDriveAccess
 import id.homebase.api.video.VideoPreloadService
@@ -64,7 +63,6 @@ import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
 import id.homebase.api.client.payload.PayloadReader
-import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.LocalAttachmentContextStore
