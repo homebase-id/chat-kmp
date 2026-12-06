@@ -236,6 +236,7 @@ fun HomeUi(
 
 @Composable
 private fun AppCard(page: AppsPage, onClick: () -> Unit, locationAttention: Boolean) = when (page) {
+    // Chat is a tab of its own: the loop gives it no click, so it never gets here.
     AppsPage.Chat -> Unit
     AppsPage.Photobase -> FeatureCard(
         icon = HomebaseIcons.PhotosOutlined,
