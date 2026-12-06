@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,14 +37,14 @@ data class ViewerAction(
 )
 
 // Google Photos' bar on a Pixel: actions this tall, this far above the navigation inset.
-internal val ViewerActionHeight = 52.dp
-internal val ViewerActionBarBottomGap = 6.dp
+private val ViewerActionHeight = 52.dp
+private val ViewerActionBarBottomGap = 6.dp
 
 @Composable
-internal fun ViewerActionBar(actions: List<ViewerAction>, modifier: Modifier = Modifier) {
+internal fun ViewerActionBar(actions: List<ViewerAction>) {
     // A wide window would spread them across it.
     Box(
-        modifier.fillMaxWidth().testTag("viewerActionBar").padding(start = 16.dp, end = 16.dp, bottom = ViewerActionBarBottomGap),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = ViewerActionBarBottomGap),
         contentAlignment = Alignment.Center,
     ) {
         Row(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
