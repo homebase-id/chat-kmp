@@ -33,7 +33,7 @@ internal class FittedSurface(onFirstFrame: () -> Unit) {
     fun inflate(context: Context): PlayerView =
         (LayoutInflater.from(context).inflate(R.layout.homebase_video_player_view, null) as PlayerView).apply {
             setAspectRatioListener { _, _, _ -> firstFrame.fitted() }
-            videoSurfaceView?.alpha = 0f
+            videoSurfaceView?.alpha = if (painted) 1f else 0f
             view = this
         }
 
