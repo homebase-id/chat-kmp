@@ -35,8 +35,9 @@ internal expect fun PlatformHideSystemBars(hidden: Boolean, onRevealed: () -> Un
 /**
  * Hides the system bars while [hidden] is true and this composable is in the composition; shows them
  * again when [hidden] turns false or the composable leaves, unless another caller still holds a
- * request. [onRevealed] is called when the user brings the bars back themselves while they are hidden,
- * so the caller can show its own chrome with them and stop hiding.
+ * request. [onRevealed] is called when the bars come back while they are hidden (the user pulled them out),
+ * so the caller can show its own chrome with them and stop hiding: the bars stay out until [hidden] has
+ * turned false and true again.
  *
  * Per platform:
  * - Android: status and navigation bars of the window the caller is in (a dialog's own, else the activity's),
@@ -47,7 +48,7 @@ internal expect fun PlatformHideSystemBars(hidden: Boolean, onRevealed: () -> Un
  * - Desktop and web: no system bars, so this only keeps the registry in step.
  */
 @Composable
-fun HideSystemBars(hidden: Boolean, registry: SystemBarsRegistry = SystemBars, onRevealed: () -> Unit = {}) {
+fun HideSystemBars(hidden: Boolean, registry: SystemBarsRegistry = SystemBars, onRevealed: () -> Unit) {
     DisposableEffect(hidden, registry) {
         if (!hidden) return@DisposableEffect onDispose {}
         registry.acquire()

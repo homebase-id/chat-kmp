@@ -246,8 +246,9 @@ internal fun VideoViewerLayout(
     failed: Boolean = false,
     starting: Boolean = false,
 ) {
+    // The bars can only be revealed while the chrome is hidden, where a toggle shows it.
+    val backdrop = viewerBackdrop(showUI, onBarsRevealed = onToggleUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
-    val backdrop = viewerBackdrop(showUI, onBarsRevealed = { if (!showUI) toggleUI() })
     var height by remember { mutableIntStateOf(0) }
     var topBarHeight by remember { mutableIntStateOf(0) }
     var bottomBarHeight by remember { mutableIntStateOf(0) }
