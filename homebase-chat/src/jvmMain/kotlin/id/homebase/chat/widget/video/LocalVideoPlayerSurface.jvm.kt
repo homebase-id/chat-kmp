@@ -17,6 +17,7 @@ actual fun LocalVideoPlayerSurface(
         onFirstFrameRendered = onFirstFrameRendered ?: {},
         playback = playback,
         onVlcMissing = vlcMissingReport(onError),
+        onFailed = rememberUnplayableReport(onError),
     )
 }
 
@@ -50,5 +51,6 @@ actual fun TrimmableVideoPlayerSurface(
         seekRequestMs = seekRequestMs,
         onPositionMs = onPositionMs,
         onVlcMissing = vlcMissingReport(onError),
+        onFailed = rememberUnplayableReport(onError),
     )
 }

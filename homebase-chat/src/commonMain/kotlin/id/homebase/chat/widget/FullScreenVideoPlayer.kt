@@ -227,6 +227,8 @@ fun FullScreenVideoPlayer(
                                 attempt++
                             },
                             startPositionMs = resumeAtMs,
+                            still = still,
+                            localThumbnail = localThumbnail,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -478,7 +480,7 @@ private fun VideoFlightStill(still: HomebaseImageData?, localThumbnail: ImageBit
 private fun localVideoThumbnail(data: FullScreenOverlay.VideoPlayerData): ImageBitmap? {
     val localId = (data.uploadMessageId ?: data.messageId).takeIf { data.localFilePath != null }
     val local = localId?.let { koinInject<LocalAttachmentContextStore>().collectContext(it, data.payloadKey).value as? LocalAttachmentContext.Video }
-    return remember(local?.thumbnailBytes) { local?.thumbnailBytes?.toImageBitmap() }
+    return remember(local?.thumbnailBytes) { local?.thumbnailBytes?.takeIf { it.isNotEmpty() }?.toImageBitmap() }
 }
 
 // Decrypted with the payload's own IV; an encrypted payload without one has nothing to show yet.
@@ -504,6 +506,8 @@ private fun VideoContent(
     onFailed: (VideoFailure) -> Unit,
     onRetry: () -> Unit,
     startPositionMs: Long,
+    still: HomebaseImageData?,
+    localThumbnail: ImageBitmap?,
     modifier: Modifier,
 ) {
     val localStore = koinInject<LocalAttachmentContextStore>()
@@ -526,7 +530,7 @@ private fun VideoContent(
             onError = onFailed,
             modifier = modifier,
         )
-        trimmed -> PosterTrimmedClip(data, localCtx, localPath, onPlayerDone, onFailed, modifier)
+        trimmed -> PosterTrimmedClip(data, localCtx, localPath, still, localThumbnail, onPlayerDone, onFailed, modifier)
         else -> LocalVideoPlayerSurface(
             filePath = localPath, modifier = modifier, onFirstFrameRendered = onPlayerDone, playback = playback,
             onError = onFailed,
@@ -583,6 +587,8 @@ private fun PosterTrimmedClip(
     data: FullScreenOverlay.VideoPlayerData,
     localCtx: LocalAttachmentContext.Video,
     localPath: String,
+    still: HomebaseImageData?,
+    localThumbnail: ImageBitmap?,
     onFirstFrame: () -> Unit,
     onError: (VideoFailure) -> Unit,
     modifier: Modifier,
@@ -610,7 +616,7 @@ private fun PosterTrimmedClip(
         )
         if (!isPlaying) {
             Box(Modifier.fillMaxSize().testTag("fullScreenVideoPoster")) {
-                VideoStillOf(remember(data) { data.stillImageData() }, localVideoThumbnail(data))
+                VideoStillOf(still, localThumbnail)
             }
             Icon(
                 imageVector = Icons.Default.PlayCircle,

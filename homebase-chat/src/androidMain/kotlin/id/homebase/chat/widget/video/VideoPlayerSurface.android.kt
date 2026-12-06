@@ -138,8 +138,7 @@ actual fun VideoPlayerSurface(
     // can detach it alongside the diagnostics listener.
     var firstFrameListener by remember(data) { mutableStateOf<Player.Listener?>(null) }
 
-    // Resolved once in composable scope (stringResource can't run inside the remembered
-    // listener) and captured by the diagnostics listener's onPlayerError below (#959).
+    // Read in composition: stringResource can't run inside the remembered listeners.
     val failures = rememberVideoFailures()
     val playbackFailure = rememberPlaybackFailure()
 
@@ -155,7 +154,7 @@ actual fun VideoPlayerSurface(
                 Logger.e(tag = "VideoIO", throwable = error) {
                     "player error: fileId=${data.fileId} key=${data.payloadKey} code=${error.errorCodeName} message=${error.message}"
                 }
-                // Surface a visible message instead of a dead/black player (#959).
+                // A visible message instead of a dead, black player.
                 val failure = playbackFailure(error)
                 state = VpsState.Error(failure)
                 // Callers that cover this surface with a thumbnail render the

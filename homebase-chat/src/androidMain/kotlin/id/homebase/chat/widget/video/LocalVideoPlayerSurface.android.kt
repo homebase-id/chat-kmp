@@ -7,6 +7,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import android.os.Looper
 import androidx.compose.runtime.Composable
+import co.touchlab.kermit.Logger
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +68,7 @@ actual fun LocalVideoPlayerSurface(
                 playing.value = isPlaying
             }
             override fun onPlayerError(error: PlaybackException) {
+                Logger.e(tag = "VideoIO", throwable = error) { "local player error: code=${error.errorCodeName} file=$filePath" }
                 currentOnError?.invoke(playbackFailure(error))
             }
         }
@@ -155,6 +157,7 @@ actual fun TrimmableVideoPlayerSurface(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                Logger.e(tag = "VideoIO", throwable = error) { "local player error: code=${error.errorCodeName} file=$filePath" }
                 currentOnError?.invoke(playbackFailure(error))
             }
         }

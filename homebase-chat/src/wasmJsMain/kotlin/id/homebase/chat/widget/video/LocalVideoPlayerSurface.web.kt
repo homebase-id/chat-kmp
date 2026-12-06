@@ -72,6 +72,7 @@ actual fun LocalVideoPlayerSurface(
     var createdUrl by remember(filePath) { mutableStateOf<String?>(null) }
     var bounds by remember(filePath) { mutableStateOf<Rect?>(null) }
     var started by remember(filePath) { mutableStateOf(false) }
+    val currentOnFirstFrame by rememberUpdatedState(onFirstFrameRendered)
 
     LaunchedEffect(filePath) {
         val src = resolvePlayerSrc(filePath) ?: run {
@@ -80,6 +81,15 @@ actual fun LocalVideoPlayerSurface(
         }
         if (src.createdByUs) createdUrl = src.url
         val el = createVideoOverlay(muted = false, controls = true)
+        // Hidden until it has a frame: its black box would cover the caller's still.
+        setVideoOverlayHidden(el, true)
+        addVideoOverlayLoadedListener(el) {
+            guardJsCallback("localVideo.loaded") {
+                setVideoOverlayHidden(el, false)
+                currentOnFirstFrame?.invoke()
+            }
+        }
+        addVideoOverlayErrorListener(el) { guardJsCallback("localVideo.error") { reportUnplayable() } }
         setVideoOverlaySrc(el, src.url)
         element = el
     }
@@ -96,7 +106,6 @@ actual fun LocalVideoPlayerSurface(
         if (!started && widthCss > 0.0 && heightCss > 0.0) {
             started = true
             playVideoOverlay(el)
-            onFirstFrameRendered?.invoke()
         }
     }
 
@@ -129,7 +138,8 @@ actual fun TrimmableVideoPlayerSurface(
     // Only set when WE created the URL (okio fallback) — a blob: URL passed in is owned elsewhere.
     var createdUrl by remember(filePath) { mutableStateOf<String?>(null) }
     var bounds by remember(filePath) { mutableStateOf<Rect?>(null) }
-    var firstFrameSent by remember(filePath) { mutableStateOf(false) }
+    var loaded by remember(filePath) { mutableStateOf(false) }
+    val currentOnFirstFrame by rememberUpdatedState(onFirstFrameRendered)
 
     // The timeupdate listener is registered once but must read the *latest* clip bounds / callback
     // (the trim handles move while the same <video> stays mounted). rememberUpdatedState keeps the
@@ -163,8 +173,11 @@ actual fun TrimmableVideoPlayerSurface(
         addVideoOverlayLoadedListener(el) {
             guardJsCallback("trimVideo.loaded") {
                 setVideoOverlayCurrentTime(el, clipStartState.value / 1000.0)
+                loaded = true
+                currentOnFirstFrame?.invoke()
             }
         }
+        addVideoOverlayErrorListener(el) { guardJsCallback("trimVideo.error") { reportUnplayable() } }
         setVideoOverlaySrc(el, src.url)
         element = el
     }
@@ -175,15 +188,12 @@ actual fun TrimmableVideoPlayerSurface(
         val widthCss = (b.width / density).toDouble()
         val heightCss = (b.height / density).toDouble()
         showHtmlOverlay(el, (b.left / density).toDouble(), (b.top / density).toDouble(), widthCss, heightCss)
-        if (!firstFrameSent && widthCss > 0.0 && heightCss > 0.0) {
-            firstFrameSent = true
-            onFirstFrameRendered?.invoke()
-        }
     }
 
-    LaunchedEffect(element, isPlaying) {
+    LaunchedEffect(element, isPlaying, loaded) {
         val el = element ?: return@LaunchedEffect
-        setVideoOverlayHidden(el, hideWhenPaused && !isPlaying)
+        // Hidden until it has a frame: its black box would cover the caller's still.
+        setVideoOverlayHidden(el, !loaded || (hideWhenPaused && !isPlaying))
         if (isPlaying) playVideoOverlay(el) else pauseVideoOverlay(el)
     }
 

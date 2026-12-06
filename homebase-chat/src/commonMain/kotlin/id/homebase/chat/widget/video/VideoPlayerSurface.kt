@@ -156,7 +156,7 @@ class VideoFailures internal constructor(private val unreachable: String, privat
     }
 }
 
-/** Calls [onError] with "can't be played", the one way a local file fails. */
+/** Calls [onError] with the generic "can't be played". */
 @Composable
 internal fun rememberUnplayableReport(onError: ((VideoFailure) -> Unit)?): () -> Unit {
     val failures = rememberVideoFailures()

@@ -332,6 +332,7 @@ internal fun VlcjPlayer(
     replayToken: Int = 0,
     playback: VideoPlayback? = null,
     onVlcMissing: (() -> Unit)? = null,
+    onFailed: () -> Unit = {},
 ) {
     val vlcFound by produceState<Boolean?>(null) {
         value = withContext(Dispatchers.IO) { vlcAvailable() }
@@ -372,10 +373,12 @@ internal fun VlcjPlayer(
     val atomicPositionMs = remember { AtomicLong(0L) }
     val atomicDurationMs = remember { AtomicLong(0L) }
     val atomicFinished = remember { AtomicBoolean(false) }
+    val atomicFailed = remember { AtomicBoolean(false) }
 
     LaunchedEffect(Unit) {
         while (true) {
             withFrameNanos {
+                if (atomicFailed.getAndSet(false)) onFailed()
                 pendingFrame.getAndSet(null)?.let {
                     currentFrame = it
                     if (!firstFrameFired) {
@@ -534,6 +537,9 @@ internal fun VlcjPlayer(
             }
             override fun finished(mp: uk.co.caprica.vlcj.player.base.MediaPlayer) {
                 atomicFinished.set(true)
+            }
+            override fun error(mp: uk.co.caprica.vlcj.player.base.MediaPlayer) {
+                atomicFailed.set(true)
             }
         }
 
