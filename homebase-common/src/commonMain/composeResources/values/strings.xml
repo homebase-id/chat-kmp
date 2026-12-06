@@ -1147,6 +1147,9 @@
     <string name="moment_video_fit_screen">Fit to screen</string>
     <string name="video_error_generic">Unable to play this video on this device</string>
     <string name="video_error_ten_bit">Unable to play 10-bit video on this device</string>
+    <string name="video_error_unreachable">Couldn't reach your Homebase. Check your connection and try again.</string>
+    <string name="video_error_busy">Your Homebase is busy and couldn't send the video. Try again in a moment.</string>
+    <string name="video_error_try_again">Try again</string>
     <string name="chat_message_download_file">Download file</string>
     <string name="chat_message_file_type_icon">File type icon</string>
     <string name="chat_message_pdf_preview">PDF preview</string>
@@ -3768,4 +3771,5 @@
     <string name="settings_send_video_standard_desc">720p. Sends quickly.</string>
     <string name="settings_send_video_hd_desc">1080p. Stays sharp on big screens.</string>
     <string name="settings_navigation_bar_switch_wide">On desktop and web the side bar shows every app; this chooses for the bottom bar.</string>
+    <string name="filesync_desktops_description">Your computers' Desktops</string>
 </resources>

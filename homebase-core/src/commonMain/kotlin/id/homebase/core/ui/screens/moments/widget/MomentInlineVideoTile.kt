@@ -1,9 +1,15 @@
 package id.homebase.core.ui.screens.moments.widget
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import id.homebase.api.client.payload.PeerFileRef
+import id.homebase.chat.widget.video.VideoFailure
 import id.homebase.chat.widget.video.VideoPreloadEffect
 import id.homebase.chat.widget.video.toVideoData
 import id.homebase.core.util.formatHms
@@ -66,6 +72,7 @@ import id.homebase.chat.widget.video.VideoPlayerSurface
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.resources.moment_video_pause
+import id.homebase.resources.video_error_try_again
 import org.koin.compose.koinInject
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.rememberHaptics
@@ -178,8 +185,7 @@ fun MomentInlineVideoTile(
     }
 
     val perPayloadKeyHeader = remember(payloadIv, keyHeader.aesKey, isEncrypted) {
-        if (!isEncrypted) KeyHeader.empty()
-        else KeyHeader(iv = payloadIv!!, aesKey = keyHeader.aesKey)
+        if (!isEncrypted) KeyHeader.empty() else payload.keyHeaderIn(keyHeader)
     }
     val fullScreenData = remember(fileId, driveId, perPayloadKeyHeader, payload, peer) {
         FullScreenOverlay.VideoPlayerData(
@@ -277,11 +283,14 @@ fun MomentInlineVideoTile(
         Modifier.fillMaxSize()
     }
 
+    // A retry is a fresh player: what follows starts over with it.
+    var attempt by remember(payload.key, isPlaying) { mutableIntStateOf(0) }
+
     // Tracks whether the underlying player has pushed its first decoded
     // frame to the surface. Drives the thumbnail-overlay drop below. Reset
     // on every isPlaying transition so a swipe-away-and-back lands on a
     // fresh "no frame yet → thumbnail covers player" state.
-    var firstFramePainted by remember(payload.key, isPlaying) { mutableStateOf(false) }
+    var firstFramePainted by remember(payload.key, isPlaying, attempt) { mutableStateOf(false) }
 
     // End-of-clip "Watch again" state. We don't loop; when the player reports
     // [VideoPlayerSurface]'s onEnded we pause-at-last-frame and raise a centred
@@ -289,8 +298,8 @@ fun MomentInlineVideoTile(
     // back to 0 in place (no remount, no thumbnail flash). Both reset on every
     // isPlaying flip so a fresh play (autoplay re-engaging, swipe-back) starts
     // clean.
-    var ended by remember(payload.key, isPlaying) { mutableStateOf(false) }
-    var replayToken by remember(payload.key, isPlaying) { mutableIntStateOf(0) }
+    var ended by remember(payload.key, isPlaying, attempt) { mutableStateOf(false) }
+    var replayToken by remember(payload.key, isPlaying, attempt) { mutableIntStateOf(0) }
 
     // Press-and-hold-to-pause: true while the user holds a finger down on the
     // playing tile. Pauses [VideoPlayerSurface] in place (the current frame
@@ -304,8 +313,8 @@ fun MomentInlineVideoTile(
     // Box — under the thumbnail, which never drops because a failed playback
     // never reaches onFirstFrame — so the message is invisible unless we raise
     // it above the thumbnail ourselves (#959). Cleared on every isPlaying flip
-    // so a retry starts from a clean state.
-    var playbackError by remember(payload.key, isPlaying) { mutableStateOf<String?>(null) }
+    // so the next play starts from a clean state.
+    var playbackError by remember(payload.key, isPlaying) { mutableStateOf<VideoFailure?>(null) }
 
     // UI-side intent log. Brackets the lifetime of a single tap/autoplay
     // session, so VideoIO surface logs that follow can be attributed to a
@@ -331,104 +340,106 @@ fun MomentInlineVideoTile(
         if (isPlaying) {
             // Nothing drawn stops it, so a screen reader is offered the stop.
             val pauseLabel = stringResource(MR.string.moment_video_pause)
-            VideoPlayerSurface(
-                data = fullScreenData,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (isButtonOnly) {
-                            Modifier.semantics { customActions = listOf(CustomAccessibilityAction(pauseLabel) { onPlayTap(); true }) }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    // Press-and-hold pauses the playing tile *in place* and
-                    // resumes on release (Instagram-style). We pause via the
-                    // [heldPaused] flag passed to the surface below — NOT by
-                    // flipping `isPlaying`, which would unmount the surface,
-                    // drop back to the thumbnail (looking like a reset to the
-                    // start), and cancel the consume loop below mid-gesture so
-                    // the parent registered the lift as a tap.
-                    //
-                    // We deliberately do NOT use `detectTapGestures` here:
-                    // `detectTapGestures` consumes the up event for every
-                    // gesture it observes (even with only `onLongPress`
-                    // registered), which would block the card-level
-                    // multi-tap detector in MomentsScreen from seeing the
-                    // single/double/triple taps that drive open-comments and
-                    // heart/flame reactions on the playing tile.
-                    //
-                    // Using the lower-level `awaitLongPressOrCancellation`
-                    // observes events without consuming them — short taps,
-                    // double-taps and triple-taps fall straight through to
-                    // the parent. We only consume *after* a real long-press
-                    // has fired (the long-press change + every subsequent
-                    // event until release), so the parent doesn't also
-                    // register a tap when the user lifts their finger. The
-                    // `finally` guarantees we un-pause even if the gesture is
-                    // cancelled (e.g. the tile scrolls away mid-hold).
-                    .pointerInput(haptics) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val longPressed = awaitLongPressOrCancellation(down.id)
-                                ?: return@awaitEachGesture
-                            haptics.perform(HapticEvent.LongPress)
-                            try {
-                                heldPaused = true
-                                longPressed.consume()
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                        ?: break
-                                    change.consume()
-                                    if (!change.pressed) break
+            key(attempt) {
+                VideoPlayerSurface(
+                    data = fullScreenData,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (isButtonOnly) {
+                                Modifier.semantics { customActions = listOf(CustomAccessibilityAction(pauseLabel) { onPlayTap(); true }) }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        // Press-and-hold pauses the playing tile *in place* and
+                        // resumes on release (Instagram-style). We pause via the
+                        // [heldPaused] flag passed to the surface below — NOT by
+                        // flipping `isPlaying`, which would unmount the surface,
+                        // drop back to the thumbnail (looking like a reset to the
+                        // start), and cancel the consume loop below mid-gesture so
+                        // the parent registered the lift as a tap.
+                        //
+                        // We deliberately do NOT use `detectTapGestures` here:
+                        // `detectTapGestures` consumes the up event for every
+                        // gesture it observes (even with only `onLongPress`
+                        // registered), which would block the card-level
+                        // multi-tap detector in MomentsScreen from seeing the
+                        // single/double/triple taps that drive open-comments and
+                        // heart/flame reactions on the playing tile.
+                        //
+                        // Using the lower-level `awaitLongPressOrCancellation`
+                        // observes events without consuming them — short taps,
+                        // double-taps and triple-taps fall straight through to
+                        // the parent. We only consume *after* a real long-press
+                        // has fired (the long-press change + every subsequent
+                        // event until release), so the parent doesn't also
+                        // register a tap when the user lifts their finger. The
+                        // `finally` guarantees we un-pause even if the gesture is
+                        // cancelled (e.g. the tile scrolls away mid-hold).
+                        .pointerInput(haptics) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val longPressed = awaitLongPressOrCancellation(down.id)
+                                    ?: return@awaitEachGesture
+                                haptics.perform(HapticEvent.LongPress)
+                                try {
+                                    heldPaused = true
+                                    longPressed.consume()
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: break
+                                        change.consume()
+                                        if (!change.pressed) break
+                                    }
+                                } finally {
+                                    heldPaused = false
                                 }
-                            } finally {
-                                heldPaused = false
                             }
+                        },
+                    muted = isMuted,
+                    // Native controls (Android PlayerView / iOS AVPlayerViewController)
+                    // intercept touches on the surface — Android PlayerView's
+                    // onTouchEvent + setClickable(true) consume ACTION_DOWN and iOS
+                    // AVPlayerViewController's transport UI does the equivalent —
+                    // so the moments feed keeps this off so MomentPostCard's outer
+                    // multi-tap detector can see double/triple taps for reactions.
+                    useNativeControls = useNativeControls,
+                    // Dark-launch flag for the iOS inline optimizations (warm
+                    // AVPlayer pool, audio-track disable when muted, first-frame
+                    // KVO gate). Off-by-default on the expect signature, so
+                    // FullScreenVideoPlayer (chat + moments detail) stays on the
+                    // existing path. Flip this off if a regression shows up only
+                    // on inline tiles.
+                    useInlineOptimizations = true,
+                    startPositionMs = startPositionMs,
+                    onPositionUpdate = { ms ->
+                        videoSession.savePlaybackPosition(fileId, payload.key, ms)
+                    },
+                    onFirstFrame = {
+                        firstFramePainted = true
+                        Logger.d(tag = "MomentVideo") {
+                            "tile first frame painted: fileId=$fileId key=${payload.key}"
                         }
                     },
-                muted = isMuted,
-                // Native controls (Android PlayerView / iOS AVPlayerViewController)
-                // intercept touches on the surface — Android PlayerView's
-                // onTouchEvent + setClickable(true) consume ACTION_DOWN and iOS
-                // AVPlayerViewController's transport UI does the equivalent —
-                // so the moments feed keeps this off so MomentPostCard's outer
-                // multi-tap detector can see double/triple taps for reactions.
-                useNativeControls = useNativeControls,
-                // Dark-launch flag for the iOS inline optimizations (warm
-                // AVPlayer pool, audio-track disable when muted, first-frame
-                // KVO gate). Off-by-default on the expect signature, so
-                // FullScreenVideoPlayer (chat + moments detail) stays on the
-                // existing path. Flip this off if a regression shows up only
-                // on inline tiles.
-                useInlineOptimizations = true,
-                startPositionMs = startPositionMs,
-                onPositionUpdate = { ms ->
-                    videoSession.savePlaybackPosition(fileId, payload.key, ms)
-                },
-                onFirstFrame = {
-                    firstFramePainted = true
-                    Logger.d(tag = "MomentVideo") {
-                        "tile first frame painted: fileId=$fileId key=${payload.key}"
-                    }
-                },
-                useZoomFill = cropToFill,
-                onEnded = {
-                    ended = true
-                    Logger.d(tag = "MomentVideo") {
-                        "tile ended: fileId=$fileId key=${payload.key}"
-                    }
-                },
-                replayToken = replayToken,
-                paused = heldPaused,
-                onError = { message ->
-                    playbackError = message
-                    Logger.w(tag = "MomentVideo") {
-                        "tile playback error: fileId=$fileId key=${payload.key} message=$message"
-                    }
-                },
-            )
+                    useZoomFill = cropToFill,
+                    onEnded = {
+                        ended = true
+                        Logger.d(tag = "MomentVideo") {
+                            "tile ended: fileId=$fileId key=${payload.key}"
+                        }
+                    },
+                    replayToken = replayToken,
+                    paused = heldPaused,
+                    onError = { failure ->
+                        playbackError = failure
+                        Logger.w(tag = "MomentVideo") {
+                            "tile playback error: fileId=$fileId key=${payload.key} message=${failure.message}"
+                        }
+                    },
+                )
+            }
         }
 
         // Layer 2: thumbnail. Always mounted across the isPlaying transition
@@ -483,23 +494,35 @@ fun MomentInlineVideoTile(
                         .background(Color.Black.copy(alpha = 0.55f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 24.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ErrorOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = Color.White,
-                        )
-                        Text(
-                            text = error,
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                        )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = Color.White,
+                            )
+                            Text(
+                                text = error.message,
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        if (error.retryable) {
+                            TextButton(
+                                onClick = {
+                                    playbackError = null
+                                    attempt++
+                                },
+                                colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                                modifier = Modifier.testTag("momentVideoRetry"),
+                            ) { Text(stringResource(MR.string.video_error_try_again)) }
+                        }
                     }
                 }
             } else if (ended) {

@@ -58,6 +58,7 @@ import id.homebase.core.image.mediaGestures
 import id.homebase.core.image.LocalFileImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.media.subsample.SubSamplingImageSource
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.widget.AudioPlayerWidget
@@ -235,6 +236,7 @@ fun MomentMediaItem(
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
                 sharedContentStateKey = mediaSharedKey(fileId, payload.key),
+                flightEnd = FlightEnd.Tile,
                 showsHdr = showsHdr,
             )
         }

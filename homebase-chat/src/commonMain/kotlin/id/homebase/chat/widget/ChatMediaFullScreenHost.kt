@@ -63,7 +63,7 @@ import kotlinx.io.files.Path
 
 /**
  * Full-screen viewer for a shared-media item, laid over [content]. Reuses the chat
- * [FullScreenMediaViewer] (zoom/pan, video) and wires its Save/Share actions to the same
+ * [FullScreenMediaViewer] (zoom/pan) or [FullScreenVideoPlayer] and wires its Save/Share actions to the same
  * platform handlers the conversation uses. [content] wraps its tiles in [SharedMediaHero.Tile]
  * so the opened tile morphs into the viewer and back.
  */
@@ -177,96 +177,112 @@ private fun SharedMediaViewer(
 
     val ext = remember(item) { extensionForContentType(item.payload.contentType) }
 
-    FullScreenMediaViewer(
-        uncropsTile = true,
-        data = FullScreenOverlay.ViewMessageData(
-            messageId = item.fileId,
-            title = title,
-            userDate = item.date,
-            content = "",
-            fileId = item.fileId,
-            driveId = driveId,
-            payloads = listOf(item.payload),
-            keyHeader = item.keyHeader,
-            selectedPayloadKey = item.payload.key,
-        ),
-        onShare = { _, _ ->
-            scope.launch {
-                try {
-                    val iv = item.payload.iv?.bytes ?: return@launch
-                    val path = actionService.exportToShareOutbound(
-                        item.fileId, item.payload, KeyHeader(iv, item.keyHeader.aesKey), ".$ext"
-                    )
-                    if (path != null) {
-                        fileSystemHandler.shareFile(
-                            file = Path(path),
-                            onError = { e ->
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        TranslationUtil.getString(
-                                            MR.string.file_share_failed,
-                                            e.message ?: TranslationUtil.getString(MR.string.error_unknown),
-                                        )
-                                    )
-                                }
-                            },
-                        )
-                    } else {
-                        snackbarHostState.showSnackbar(
-                            TranslationUtil.getString(MR.string.file_share_failed, TranslationUtil.getString(MR.string.error_unknown)),
-                        )
-                    }
-                } catch (e: Exception) {
-                    snackbarHostState.showSnackbar(
-                        TranslationUtil.getString(
-                            MR.string.file_share_failed,
-                            e.message ?: TranslationUtil.getString(MR.string.error_unknown),
-                        )
-                    )
-                }
-            }
-        },
-        onSave = { _, _ -> saveItem(item) },
-        onSaveToVault = if (vaultActive) { _, _ ->
-            scope.launch {
-                val saved = try {
-                    val iv = item.payload.iv?.bytes
-                    val contentType = item.payload.playableContentType
-                    val path = if (iv != null && contentType != null) {
-                        actionService.exportToUploadTemp(
-                            item.fileId, item.payload, KeyHeader(iv, item.keyHeader.aesKey), "vault_", ".$ext"
-                        )
-                    } else null
-                    path != null && vaultFileSaver.save(
-                        path,
-                        contentType!!,
-                        saveFileName(item.payload.playableFileName(item.payload.filename()), contentType, item.date.toEpochMilliseconds()),
-                    )
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    false
-                }
-                snackbarHostState.showSnackbar(
-                    TranslationUtil.getString(if (saved) MR.string.vault_saved else MR.string.vault_save_failed)
-                )
-            }
-        } else null,
-        onCopyImage = if (canCopyImageToClipboard) { _, _ ->
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                val copied = actionService.copyImagePayloadToClipboard(item.fileId, item.payload, item.keyHeader)
-                snackbarHostState.showSnackbar(
-                    TranslationUtil.getString(if (copied) MR.string.chat_image_copied else MR.string.chat_error_copy_image)
-                )
-            }
-        } else null,
-        onDelete = { onDismiss() },
-        onDismiss = onDismiss,
-        onNavigateToMessage = onNavigateToMessage?.let { cb -> { cb(item.messageId) } },
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope,
+    suspend fun showShareFailed(detail: String?) = snackbarHostState.showSnackbar(
+        TranslationUtil.getString(MR.string.file_share_failed, detail ?: TranslationUtil.getString(MR.string.error_unknown))
     )
+    val share: () -> Unit = {
+        scope.launch {
+            try {
+                val iv = item.payload.iv?.bytes ?: return@launch
+                val path = actionService.exportToShareOutbound(
+                    item.fileId, item.payload, KeyHeader(iv, item.keyHeader.aesKey), ".$ext"
+                )
+                if (path != null) {
+                    fileSystemHandler.shareFile(file = Path(path), onError = { e -> scope.launch { showShareFailed(e.message) } })
+                } else {
+                    showShareFailed(null)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showShareFailed(e.message)
+            }
+        }
+    }
+    val saveToVault: () -> Unit = {
+        scope.launch {
+            val saved = try {
+                val iv = item.payload.iv?.bytes
+                val contentType = item.payload.playableContentType
+                val path = if (iv != null && contentType != null) {
+                    actionService.exportToUploadTemp(
+                        item.fileId, item.payload, KeyHeader(iv, item.keyHeader.aesKey), "vault_", ".$ext"
+                    )
+                } else null
+                path != null && vaultFileSaver.save(
+                    path,
+                    contentType!!,
+                    saveFileName(item.payload.playableFileName(item.payload.filename()), contentType, item.date.toEpochMilliseconds()),
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            snackbarHostState.showSnackbar(
+                TranslationUtil.getString(if (saved) MR.string.vault_saved else MR.string.vault_save_failed)
+            )
+        }
+    }
+    val goToMessage = onNavigateToMessage?.let { cb -> { cb(item.messageId) } }
+
+    val video = remember(item, driveId, title) { item.videoPlayerData(driveId, title) }
+    if (video != null) {
+        FullScreenVideoPlayer(
+            data = video,
+            onDismiss = onDismiss,
+            onSave = { saveItem(item) },
+            onShare = share,
+            onNavigateToMessage = goToMessage,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+        )
+    } else {
+        FullScreenMediaViewer(
+            uncropsTile = true,
+            data = FullScreenOverlay.ViewMessageData(
+                messageId = item.fileId,
+                title = title,
+                userDate = item.date,
+                content = "",
+                fileId = item.fileId,
+                driveId = driveId,
+                payloads = listOf(item.payload),
+                keyHeader = item.keyHeader,
+                selectedPayloadKey = item.payload.key,
+            ),
+            onShare = { _, _ -> share() },
+            onSave = { _, _ -> saveItem(item) },
+            onSaveToVault = if (vaultActive) { _, _ -> saveToVault() } else null,
+            onCopyImage = if (canCopyImageToClipboard) { _, _ ->
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    val copied = actionService.copyImagePayloadToClipboard(item.fileId, item.payload, item.keyHeader)
+                    snackbarHostState.showSnackbar(
+                        TranslationUtil.getString(if (copied) MR.string.chat_image_copied else MR.string.chat_error_copy_image)
+                    )
+                }
+            } else null,
+            onDelete = { onDismiss() },
+            onDismiss = onDismiss,
+            onNavigateToMessage = goToMessage,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+        )
+    }
 }
+
+// A video not uploaded yet has no iv to read it with; the photo viewer shows it as pending.
+internal fun SharedMediaItem.videoPlayerData(driveId: Uuid, title: String): FullScreenOverlay.VideoPlayerData? =
+    if (payload.iv == null || !payload.isVideo()) null else FullScreenOverlay.VideoPlayerData(
+        fileId = fileId,
+        driveId = driveId,
+        payloadKey = payload.key,
+        keyHeader = payload.keyHeaderIn(keyHeader),
+        payload = payload,
+        messageId = messageId,
+        title = title,
+        userDate = date,
+    )
 
 /**
  * Returns a "save this attachment to the device" action, wired to the same
@@ -300,6 +316,8 @@ fun rememberSharedMediaSaver(
                         AlbumSaveResult.Cancelled -> Unit
                         AlbumSaveResult.WriteFailed -> snackbarHostState.showSaveFailed(null)
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     snackbarHostState.showSaveFailed(e.message)
                 }

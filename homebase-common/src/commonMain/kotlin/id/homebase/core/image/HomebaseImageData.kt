@@ -1,5 +1,7 @@
 package id.homebase.core.image
 
+import id.homebase.api.image.ImageSize as ApiImageSize
+import id.homebase.api.image.aspectRatio
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.lib.image.ImageFormatDetector
@@ -136,6 +138,11 @@ data class HomebaseImageData(
     val effectiveContentType: String?
         get() = payloadContentType ?: contentTypeHint
 }
+
+/** Upright width over height, as `PayloadDescriptor.uprightAspect`: the largest thumbnail, else the embedded preview. */
+fun HomebaseImageData.uprightAspect(): Float? =
+    availableThumbSizes.maxByOrNull { it.pixelWidth }?.let { ApiImageSize(it.pixelWidth, it.pixelHeight).aspectRatio }
+        ?: previewThumbnail?.let { ApiImageSize(it.pixelWidth, it.pixelHeight).aspectRatio }
 
 /** Represents image dimensions */
 data class ImageSize(val pixelWidth: Int, val pixelHeight: Int) {

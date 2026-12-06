@@ -87,6 +87,7 @@ import id.homebase.core.media.MediaPendingOverlay
 import id.homebase.core.media.MediaRail
 import id.homebase.core.media.MediaRailItem
 import id.homebase.core.media.MediaUnavailablePlaceholder
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.media.subsample.landed
@@ -117,13 +118,24 @@ import kotlin.time.Instant
 /**
  * Black and no system bars while the chrome is hidden, the theme surface and bars otherwise (see [HideSystemBars]).
  * [barsMayHide] is false for a neighbouring page or a closing viewer, which must not keep the bars hidden.
+ * [onBarsRevealed]: the user pulled the system bars back out, so the chrome belongs with them.
  */
 @Composable
-internal fun viewerBackdrop(showUI: Boolean, barsMayHide: Boolean = true, systemBars: SystemBarsRegistry = SystemBars): Color {
+internal fun viewerBackdrop(
+    showUI: Boolean,
+    barsMayHide: Boolean = true,
+    systemBars: SystemBarsRegistry = SystemBars,
+    onBarsRevealed: () -> Unit = {},
+): Color {
     ViewerPresence.Hold()
-    HideSystemBars(hidden = !showUI && barsMayHide, registry = systemBars)
+    HideSystemBars(hidden = !showUI && barsMayHide, registry = systemBars, onRevealed = onBarsRevealed)
     return viewerBackdropColor(showUI)
 }
+
+/** The viewers' top bar: the surface, see-through over the media under it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun viewerTopBarColors() = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
 
 /** The viewer's backdrop alone, for what stands in its place. */
 @Composable
@@ -178,6 +190,8 @@ fun FullScreenMediaViewer(
     titledByDay: Boolean = false,
     // The tiles it opens from are cropped (chat's): the photo's own shape flies, so they uncrop into it.
     uncropsTile: Boolean = false,
+    // Paged inside a host's own pager (Photos), whose flight would restart in a nested one.
+    insidePager: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -213,7 +227,7 @@ fun FullScreenMediaViewer(
 
     val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
     val landed = animatedVisibilityScope?.transition?.landed ?: true
-    val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing)
+    val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing, onBarsRevealed = { showUI = true })
 
     BoxWithConstraints(
         // Deliberate divergence from the chat bubble: the bubble renders stickers transparently,
@@ -244,6 +258,7 @@ fun FullScreenMediaViewer(
             pageCount = data.payloads.size,
             modifier = Modifier.fillMaxSize().then(mediaModifier),
             state = pagerState,
+            nested = insidePager,
         ) { page ->
             val payload = data.payloads[page]
             val isSettled = page == pagerState.settledPage
@@ -286,6 +301,8 @@ fun FullScreenMediaViewer(
                     animatedVisibilityScope = if (isSettled) animatedVisibilityScope else null,
                     sharedContentStateKey = mediaSharedKey(data.fileId, payload.key),
                     heroContentAspect = payload.uprightAspect().takeIf { uncropsTile },
+                    // A video's tile always hides: the player's stand-in draws its crop whatever its shape.
+                    flightEnd = if (uncropsTile && !payload.isVideo()) FlightEnd.ofViewer(payload.uprightAspect()) else FlightEnd.Viewer,
                     onZoomedChanged = onZoomedChanged.takeIf { isSettled },
                     showsHdr = isSettled && isFocused && motion?.shown != true,
                     underPhoto = motion?.takeIf { it.mounted }?.let { m -> { placed -> MotionClipUnderPhoto(m, placed) } },
@@ -397,9 +414,7 @@ fun FullScreenMediaViewer(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                ),
+                colors = viewerTopBarColors(),
             )
         }
 
@@ -421,84 +436,85 @@ fun FullScreenMediaViewer(
                         WindowInsets.systemBars.union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                     )
-                    .padding(16.dp)
             ) {
-                if (data.content.isNotBlank()) {
-                    ChatMarkdown(
-                        content = data.content,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = maxCaptionHeight)
-                            .verticalScroll(rememberScrollState())
-                    )
-                }
-                // Gallery rail at bottom
-                val railItems = remember(data.payloads) {
-                    data.payloads.map { MediaRailItem(key = it.key) }
-                }
-                MediaRail(
-                    items = railItems,
-                    selectedIndex = pagerState.currentPage,
-                    onItemSelected = { index ->
-                        scope.launch { pagerState.animateScrollToPage(index) }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { _, index, isSelected ->
-                    val payload = data.payloads[index]
-                    val railIv = remember(payload.iv) {
-                        payload.iv?.bytes
-                    }
-                    // Same plaintext rule as the page above: an unencrypted file has no
-                    // rail IV either, and still has bytes to show.
-                    if (railIv != null || !data.isEncrypted) {
-                        val thumbImageData = remember(
-                            data.driveId,
-                            data.fileId,
-                            payload.key,
-                            payload.lastModified,
-                            railIv,
-                            data.peer,
-                        ) {
-                            HomebaseImageData.from(
-                                driveId = data.driveId,
-                                fileId = data.fileId,
-                                descriptor = payload,
-                                availableThumbSizes = emptyList(),
-                                isEncrypted = railIv != null,
-                                keyHeader = railIv
-                                    ?.let { KeyHeader(iv = it, aesKey = data.keyHeader.aesKey) }
-                                    ?: KeyHeader.empty(),
-                                peer = data.peer,
-                            )
-                        }
-                        HomebaseImage(
-                            imageData = thumbImageData,
+                if (hasBottomChrome(data.content, data.payloads.size, onShare != null)) Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = if (actions.isEmpty()) 16.dp else 4.dp)) {
+                    if (data.content.isNotBlank()) {
+                        ChatMarkdown(
+                            content = data.content,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(
-                                    width = if (isSelected) 2.dp else 0.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    shape = RoundedCornerShape(8.dp)
-                                ),
-                            contentScale = ContentScale.Crop,
-                            contentDescription = stringResource(MR.string.chat_message_image_attachment),
-                            animatedVisibilityScope = animatedVisibilityScope,
-                            sharedTransitionScope = null,
+                                .fillMaxWidth()
+                                .heightIn(max = maxCaptionHeight)
+                                .verticalScroll(rememberScrollState())
                         )
                     }
-                }
-                if (data.payloads.size > 1) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-                if (onShare != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        IconButton(onClick = { onShare(data.messageId, currentPayloadKey) }) {
-                            Icon(Icons.Default.Share, contentDescription = stringResource(MR.string.share))
+                    // Gallery rail at bottom
+                    val railItems = remember(data.payloads) {
+                        data.payloads.map { MediaRailItem(key = it.key) }
+                    }
+                    MediaRail(
+                        items = railItems,
+                        selectedIndex = pagerState.currentPage,
+                        onItemSelected = { index ->
+                            scope.launch { pagerState.animateScrollToPage(index) }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { _, index, isSelected ->
+                        val payload = data.payloads[index]
+                        val railIv = remember(payload.iv) {
+                            payload.iv?.bytes
+                        }
+                        // Same plaintext rule as the page above: an unencrypted file has no
+                        // rail IV either, and still has bytes to show.
+                        if (railIv != null || !data.isEncrypted) {
+                            val thumbImageData = remember(
+                                data.driveId,
+                                data.fileId,
+                                payload.key,
+                                payload.lastModified,
+                                railIv,
+                                data.peer,
+                            ) {
+                                HomebaseImageData.from(
+                                    driveId = data.driveId,
+                                    fileId = data.fileId,
+                                    descriptor = payload,
+                                    availableThumbSizes = emptyList(),
+                                    isEncrypted = railIv != null,
+                                    keyHeader = railIv
+                                        ?.let { KeyHeader(iv = it, aesKey = data.keyHeader.aesKey) }
+                                        ?: KeyHeader.empty(),
+                                    peer = data.peer,
+                                )
+                            }
+                            HomebaseImage(
+                                imageData = thumbImageData,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(
+                                        width = if (isSelected) 2.dp else 0.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ),
+                                contentScale = ContentScale.Crop,
+                                contentDescription = stringResource(MR.string.chat_message_image_attachment),
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                sharedTransitionScope = null,
+                            )
+                        }
+                    }
+                    if (data.payloads.size > 1) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+                    if (onShare != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            IconButton(onClick = { onShare(data.messageId, currentPayloadKey) }) {
+                                Icon(Icons.Default.Share, contentDescription = stringResource(MR.string.share))
+                            }
                         }
                     }
                 }

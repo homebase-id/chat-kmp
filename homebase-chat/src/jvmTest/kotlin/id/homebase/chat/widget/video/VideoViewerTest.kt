@@ -10,11 +10,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -86,9 +88,87 @@ class VideoViewerTest {
         assertEquals(true, showUI)
     }
 
+    private fun ComposeUiTest.showLayout(
+        playback: VideoPlayback,
+        showUI: Boolean = false,
+        style: VideoControlsStyle? = VideoControlsStyle.Android,
+        downloadProgress: () -> Float?,
+    ) {
+        mainClock.autoAdvance = false
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                VideoViewerLayout(
+                    caption = "", style = style, playback = playback, showUI = showUI, onToggleUI = {},
+                    downloadProgress = downloadProgress(), onShare = null, onForward = null, topBar = {}, video = { Box(it) },
+                )
+            }
+        }
+    }
+
     @Test
-    fun aHiddenChromeShowsTheDownloadAsTheRingAlone() = runDesktopComposeUiTest(390, 844) {
-        val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) }
+    fun aHiddenChromeShowsALongDownloadAsTheRingAlone() = runDesktopComposeUiTest(390, 844) {
+        showLayout(VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) }) { 0.4f }
+        mainClock.advanceTimeBy(400)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(0)
+        mainClock.advanceTimeBy(200)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(1)
+        onAllNodesWithTag("videoPlayPause").assertCountEquals(0)
+    }
+
+    @Test
+    fun aVideoThatStartsWithinHalfASecondShowsNoRing() = runDesktopComposeUiTest(390, 844) {
+        val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = true, isBuffering = true) }
+        var progress by mutableStateOf<Float?>(1f)
+        showLayout(playback) { progress }
+        repeat(25) {
+            mainClock.advanceTimeBy(16)
+            onAllNodesWithTag("videoDownloading").assertCountEquals(0)
+        }
+        // Its first frame: the download is done with, and the player reports buffering for a few frames more.
+        progress = null
+        repeat(6) {
+            mainClock.advanceTimeBy(16)
+            onAllNodesWithTag("videoBuffering").assertCountEquals(0)
+        }
+        playback.publish(0, 60_000, isPlaying = true, isBuffering = false)
+        mainClock.advanceTimeBy(1_000)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(0)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(0)
+    }
+
+    @Test
+    fun withTheChromeShownTheTransportWaitsTheSameHalfSecond() = runDesktopComposeUiTest(390, 844) {
+        val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = true, isBuffering = false) }
+        var progress by mutableStateOf<Float?>(0.4f)
+        showLayout(playback, showUI = true) { progress }
+        mainClock.advanceTimeBy(400)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(0)
+        mainClock.advanceTimeBy(200)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(1)
+
+        // Playing, then a stall: the spinner after half a second of it, not before.
+        progress = null
+        mainClock.advanceTimeBy(100)
+        playback.publish(5_000, 60_000, isPlaying = true, isBuffering = true)
+        mainClock.advanceTimeBy(400)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(0)
+        mainClock.advanceTimeBy(200)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(1)
+    }
+
+    @Test
+    fun webWaitsTheSameHalfSecondForItsDownloadIndicator() = runDesktopComposeUiTest(390, 844) {
+        showLayout(VideoPlayback(), style = null) { 0.4f }
+        mainClock.advanceTimeBy(400)
+        onAllNodesWithText("40%").assertCountEquals(0)
+        mainClock.advanceTimeBy(200)
+        onAllNodesWithText("40%").assertCountEquals(1)
+    }
+
+    @Test
+    fun aVideoReplacingAnotherWaitsItsOwnHalfSecond() = runDesktopComposeUiTest(390, 844) {
+        var playback by mutableStateOf(VideoPlayback())
+        mainClock.autoAdvance = false
         setContent {
             HomebaseTheme(darkTheme = false) {
                 VideoViewerLayout(
@@ -97,8 +177,46 @@ class VideoViewerTest {
                 )
             }
         }
+        mainClock.advanceTimeBy(600)
         onAllNodesWithTag("videoDownloading").assertCountEquals(1)
-        onAllNodesWithTag("videoPlayPause").assertCountEquals(0)
+        playback = VideoPlayback()
+        // The first video's ring leaves as the ring it was.
+        mainClock.advanceTimeBy(32)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(0)
+        mainClock.advanceTimeBy(368)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(0)
+        mainClock.advanceTimeBy(200)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(1)
+    }
+
+    @Test
+    fun aRingFadesOutAsTheRingItWas() = runDesktopComposeUiTest(390, 844) {
+        val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = true, isBuffering = true) }
+        var progress by mutableStateOf<Float?>(null)
+        showLayout(playback) { progress }
+        mainClock.advanceTimeBy(1_000)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(1)
+
+        // A stall ends: the spinner must not turn into a full download ring on its way out.
+        playback.publish(0, 60_000, isPlaying = true, isBuffering = false)
+        mainClock.advanceTimeBy(32)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(0)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(1)
+        mainClock.advanceTimeBy(2_000)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(0)
+
+        // A long download ends while the player still reports buffering: the ring must not turn into the spinner.
+        progress = 0.6f
+        mainClock.advanceTimeBy(1_000)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(1)
+        playback.publish(0, 60_000, isPlaying = true, isBuffering = true)
+        progress = null
+        mainClock.advanceTimeBy(32)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(0)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(1)
+        playback.publish(0, 60_000, isPlaying = true, isBuffering = false)
+        mainClock.advanceTimeBy(2_000)
+        onAllNodesWithTag("videoDownloading").assertCountEquals(0)
     }
 
     @Test
@@ -138,11 +256,29 @@ class VideoViewerTest {
                 VideoViewerLayout(
                     caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = true, onToggleUI = {},
                     downloadProgress = null, onShare = null, onForward = null, topBar = {},
-                    video = { Box(it) { VideoErrorMessage("This video can't be played.") } }, failed = true,
+                    video = { Box(it) { VideoErrorMessage(VideoFailure("This video can't be played.")) } }, failed = true,
                 )
             }
         }
         onAllNodesWithTag("videoPlayPause").assertCountEquals(0)
+    }
+
+    @Test
+    fun aMenuWithOnlyGoToMessageStillOpensAndClosesBeforeItRuns() = runDesktopComposeUiTest(390, 844) {
+        var went = 0
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                FullScreenVideoTopBar(
+                    "", null, false, onDismiss = {}, onSave = null, isDownloading = false, uploadStatus = null,
+                    extraActions = {}, menuItems = emptyList(), onNavigateToMessage = { went++ },
+                )
+            }
+        }
+        onNodeWithContentDescription("Conversation options").performClick()
+        onNodeWithText("Go to message").performClick()
+        waitForIdle()
+        assertEquals(1, went)
+        onAllNodesWithText("Go to message").assertCountEquals(0)
     }
 
     @Test
@@ -226,11 +362,11 @@ class VideoViewerTest {
                             failed = shot.error,
                             onShare = {},
                             onForward = {},
-                            topBar = { FullScreenVideoTopBar(data.title, data.userDate, false, {}, {}, false, null, {}, emptyList(), it) },
+                            topBar = { FullScreenVideoTopBar(data.title, data.userDate, false, {}, {}, false, null, {}, emptyList(), modifier = it) },
                             video = { modifier ->
                                 Box(modifier, contentAlignment = Alignment.Center) {
                                     if (shot.error) {
-                                        VideoErrorMessage("This video can't be played.")
+                                        VideoErrorMessage(VideoFailure("This video can't be played."))
                                     } else {
                                         Box(Modifier.matchParentSize().background(Color(0xFF3B5B4A)))
                                     }
@@ -239,6 +375,8 @@ class VideoViewerTest {
                         )
                     }
                 }
+                // Past the half second a ring waits before it shows.
+                mainClock.advanceTimeBy(600)
                 waitForIdle()
                 val image = onRoot().captureToImage().toAwtImage()
                 val styleName = if (style == VideoControlsStyle.Ios) "ios" else "android"

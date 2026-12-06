@@ -154,6 +154,7 @@ fun ViewOnceViewer(
     var imagePath by remember(data.messageId) { mutableStateOf<String?>(null) }
     var mediaShown by remember(data.messageId) { mutableStateOf(false) }
     var failed by remember(data.messageId) { mutableStateOf(false) }
+    var failedBecause by remember(data.messageId) { mutableStateOf<String?>(null) }
     var videoReady by remember(data.messageId) { mutableStateOf(false) }
     var attempt by remember(data.messageId) { mutableIntStateOf(0) }
     var positionMs by remember(data.messageId) { mutableLongStateOf(0L) }
@@ -166,6 +167,7 @@ fun ViewOnceViewer(
 
     LaunchedEffect(data.messageId, attempt) {
         failed = false
+        failedBecause = null
         try {
             if (hold.claim()) {
                 try {
@@ -254,7 +256,7 @@ fun ViewOnceViewer(
     ) { fill, toggleChrome ->
         when {
             screenCaptured -> ViewOnceCaptureBlocked(fill)
-            failed -> ViewOnceViewerFailed(onRetry = { attempt++ }, modifier = fill)
+            failed -> ViewOnceViewerFailed(onRetry = { attempt++ }, reason = failedBecause, modifier = fill)
             isVideo && videoReady -> {
                 VideoPlayerSurface(
                     data = data.videoPlayerData(),
@@ -267,7 +269,10 @@ fun ViewOnceViewer(
                     onEnded = { ended = true },
                     onFirstFrame = { mediaShown = true },
                     onPositionUpdate = { positionMs = it },
-                    onError = { failed = true },
+                    onError = { failure ->
+                        failedBecause = failure.message
+                        failed = true
+                    },
                 )
                 if (!mediaShown) ViewOnceViewerLoading(fill)
             }
@@ -646,7 +651,7 @@ internal fun ViewOnceViewerLoading(modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ViewOnceViewerFailed(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ViewOnceViewerFailed(onRetry: () -> Unit, modifier: Modifier = Modifier, reason: String? = null) {
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 32.dp, top = 88.dp, bottom = 120.dp),
@@ -667,7 +672,7 @@ internal fun ViewOnceViewerFailed(onRetry: () -> Unit, modifier: Modifier = Modi
             modifier = Modifier.padding(top = 20.dp),
         )
         Text(
-            text = stringResource(MR.string.chat_view_once_viewer_failed_body),
+            text = reason ?: stringResource(MR.string.chat_view_once_viewer_failed_body),
             style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Paragraph),
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center,

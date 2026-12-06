@@ -30,26 +30,30 @@ val SystemBars = SystemBarsRegistry()
 
 /** This platform's part of [HideSystemBars]: hides its bars while [hidden] and restores them after, per the rules listed there. */
 @Composable
-internal expect fun PlatformHideSystemBars(hidden: Boolean)
+internal expect fun PlatformHideSystemBars(hidden: Boolean, onRevealed: () -> Unit)
 
 /**
  * Hides the system bars while [hidden] is true and this composable is in the composition; shows them
  * again when [hidden] turns false or the composable leaves, unless another caller still holds a
- * request. Transient bars revealed by an edge swipe go away on their own.
+ * request. [onRevealed] is called when the bars come back while they are hidden (the user pulled them out),
+ * so the caller can show its own chrome with them and stop hiding: the bars stay out until [hidden] has
+ * turned false and true again.
  *
  * Per platform:
  * - Android: status and navigation bars of the window the caller is in (a dialog's own, else the activity's),
- *   counted per window; swipe from the edge shows them transiently, and the previous bar behaviour is restored.
+ *   counted per window. The back gesture works while they are hidden. A swipe from the top or bottom edge, and
+ *   the start of a back gesture, shows them again, to stay, and calls [onRevealed]; bars that another window
+ *   (a sheet, a dialog) brings out while it has the focus don't. The previous bar behaviour is restored.
  * - iOS: status bar and home indicator, applied by the Swift host observing [SystemBarsRegistry.hidden]
- *   of [SystemBars].
+ *   of [SystemBars]. The user can't bring them back, so [onRevealed] is never called.
  * - Desktop and web: no system bars, so this only keeps the registry in step.
  */
 @Composable
-fun HideSystemBars(hidden: Boolean, registry: SystemBarsRegistry = SystemBars) {
+fun HideSystemBars(hidden: Boolean, registry: SystemBarsRegistry = SystemBars, onRevealed: () -> Unit) {
     DisposableEffect(hidden, registry) {
         if (!hidden) return@DisposableEffect onDispose {}
         registry.acquire()
         onDispose { registry.release() }
     }
-    PlatformHideSystemBars(hidden)
+    PlatformHideSystemBars(hidden, onRevealed)
 }

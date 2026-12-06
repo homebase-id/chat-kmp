@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.media.subsample.SubSamplingImageSource
+import id.homebase.core.image.uprightAspect
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.resources.MR
 import id.homebase.resources.avatar_conversation
 import org.jetbrains.compose.resources.stringResource
@@ -35,6 +37,7 @@ fun ConversationAvatar(
                 contentScale = options.contentScale,
                 onClick = onClick,
                 sharedTransitionScope = sharedTransitionScope,
+                flightEnd = FlightEnd.ofTile(imageData.uprightAspect()),
                 animatedVisibilityScope = animatedVisibilityScope
             )
         }

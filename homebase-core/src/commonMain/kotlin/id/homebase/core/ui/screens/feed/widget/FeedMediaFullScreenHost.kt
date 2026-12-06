@@ -1,16 +1,10 @@
 package id.homebase.core.ui.screens.feed.widget
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import id.homebase.core.ui.ViewerPresence
-import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -47,7 +41,6 @@ import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.saveFile
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.showSavedTo
-import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.resources.MR
 import id.homebase.resources.chat_error_downloading_file
 import kotlinx.coroutines.CancellationException
@@ -55,10 +48,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.time.Instant
+import id.homebase.core.ui.ViewerHost
 
-// A SharedTransitionLayout + AnimatedContent that SWAPS the screen for the viewer, which is what supplies the
-// scopes the shared chat viewers require. Because the swap disposes [content], any scroll state that must
-// survive a dismiss has to be hoisted above this host.
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun FeedMediaFullScreenHost(
@@ -68,59 +59,41 @@ internal fun FeedMediaFullScreenHost(
     onDismiss: () -> Unit,
     content: @Composable (SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
 ) {
-    val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val hostScope = rememberCoroutineScope()
-    SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = overlay,
-            contentKey = { target ->
-                when (target) {
-                    null -> "feed"
-                    is FullScreenOverlay.ViewMessageData -> "image"
-                    is FullScreenOverlay.VideoPlayerData -> "video"
-                    is FullScreenOverlay.AttachmentData -> "attachment"
-                    is FullScreenOverlay.FilePreviewData -> "pdf"
-                    is FullScreenOverlay.ViewOnceViewer -> "viewOnce"
-                }
-            },
-            transitionSpec = { viewerOverScreen(opening = targetState != null, fadeSpec) },
-        ) { target ->
-            // Every overlay takes the window, its file previews too, not only what draws a viewer's backdrop.
-            // Back is registered as the viewer opens, so it outranks the screen's own; off as it fades out, so a second
-            // Back reaches the screen.
-            if (target != null) {
-                ViewerPresence.TakeWindow()
-                ScreenBackHandler(enabled = transition.targetState == EnterExitState.Visible, onBack = onDismiss)
-            }
+    ViewerHost(
+        open = overlay,
+        onClose = onDismiss,
+        modifier = Modifier.fillMaxSize(),
+        viewer = { target, sharedTransitionScope, animatedVisibilityScope ->
             when (target) {
-                null -> CompositionLocalProvider(LocalFeedSnackbar provides snackbarHostState) {
-                    content(this@SharedTransitionLayout, this@AnimatedContent)
-                }
-
                 // Share / save / delete need a feed-side action service to decrypt a payload to a file; until
                 // that exists no handler is passed, so those controls stay hidden rather than dead.
                 is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                     data = target,
                     onDismiss = onDismiss,
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
                 )
 
                 is FullScreenOverlay.VideoPlayerData -> FullScreenVideoPlayer(
                     data = target,
                     onDismiss = onDismiss,
                     uploadStatus = null,
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
                 )
 
-                // Chat-composer overlay; [feedMediaOverlay] never produces it.
-                is FullScreenOverlay.AttachmentData -> Unit
                 is FullScreenOverlay.FilePreviewData ->
                     filePost?.let { FeedFilePreview(target, it, snackbarHostState, hostScope, onDismiss) }
 
+                // Chat-only; [feedMediaOverlay] never produces them.
+                is FullScreenOverlay.AttachmentData,
                 is FullScreenOverlay.ViewOnceViewer -> Unit
             }
+        },
+    ) { sharedTransitionScope, animatedVisibilityScope ->
+        CompositionLocalProvider(LocalFeedSnackbar provides snackbarHostState) {
+            content(sharedTransitionScope, animatedVisibilityScope)
         }
     }
 }
@@ -155,7 +128,7 @@ internal fun feedMediaOverlay(
             fileId = post.fileId,
             driveId = source.driveId,
             payloadKey = payload.key,
-            keyHeader = post.keyHeader,
+            keyHeader = if (post.isEncrypted) payload.keyHeaderIn(post.keyHeader) else KeyHeader.empty(),
             payload = payload,
             isEncrypted = post.isEncrypted,
             peer = source.peer,

@@ -40,6 +40,7 @@ actual fun LocalVideoPlayerSurface(
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
     playback: VideoPlayback?,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
     val player = remember(filePath) {
         AudioSession.ensurePlaybackCapable()
@@ -48,7 +49,7 @@ actual fun LocalVideoPlayerSurface(
     BindAvPlayback(player, playback)
 
     val controller = remember { mutableStateOf<AVPlayerViewController?>(null) }
-    if (onFirstFrameRendered != null) AwaitReadyForDisplay(controller.value, filePath, onFirstFrameRendered)
+    AwaitReadyForDisplay(controller.value, filePath, onFirstFrameRendered, onError)
 
     // Keep the screen awake while this local clip plays (#1025). It plays from
     // mount until it reaches the end (then seeks-to-0 + pauses), so the wake is
@@ -100,6 +101,7 @@ actual fun TrimmableVideoPlayerSurface(
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
     hideWhenPaused: Boolean,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
     val onPositionMsState = rememberUpdatedState(onPositionMs)
 
@@ -111,7 +113,7 @@ actual fun TrimmableVideoPlayerSurface(
     }
 
     val controller = remember { mutableStateOf<AVPlayerViewController?>(null) }
-    if (onFirstFrameRendered != null) AwaitReadyForDisplay(controller.value, filePath, onFirstFrameRendered)
+    AwaitReadyForDisplay(controller.value, filePath, onFirstFrameRendered, onError)
 
     // Keep the screen awake only while this clip is actively playing (#1025),
     // driven off the external isPlaying flag.
@@ -176,14 +178,24 @@ actual fun TrimmableVideoPlayerSurface(
 
 // readyForDisplay has no callback reachable from Kotlin (KVO is an NSObject category), so poll it.
 @Composable
-private fun AwaitReadyForDisplay(controller: AVPlayerViewController?, filePath: String, onReady: () -> Unit) {
+private fun AwaitReadyForDisplay(
+    controller: AVPlayerViewController?,
+    filePath: String,
+    onReady: (() -> Unit)?,
+    onError: ((VideoFailure) -> Unit)?,
+) {
+    if (onReady == null && onError == null) return
     val currentOnReady by rememberUpdatedState(onReady)
+    val reportUnplayable = rememberUnplayableReport(onError)
     LaunchedEffect(controller, filePath) {
         val c = controller ?: return@LaunchedEffect
         while (!c.readyForDisplay) {
-            if (c.player?.currentItem?.status == AVPlayerItemStatusFailed) return@LaunchedEffect
+            if (c.player?.currentItem?.status == AVPlayerItemStatusFailed) {
+                reportUnplayable()
+                return@LaunchedEffect
+            }
             delay(16)
         }
-        currentOnReady()
+        currentOnReady?.invoke()
     }
 }
