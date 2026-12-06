@@ -1,0 +1,86 @@
+package id.homebase.core.media.subsample
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
+import id.homebase.core.ui.viewerOverScreen
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class, ExperimentalSharedTransitionApi::class)
+class ImageFlightTest {
+
+    private val tile = Color.Red
+    private val viewer = Color.Blue
+
+    // The two ends are sized by their own screens' transitions, so a tile drawn under the viewer's copy can show round it.
+    @Test
+    fun `only the viewer's end is drawn while a photo flies, and the tile is back once it lands`() = runDesktopComposeUiTest(200, 400) {
+        var open by mutableStateOf(false)
+        mainClock.autoAdvance = false
+        setContent {
+            SharedTransitionLayout {
+                AnimatedContent(open, transitionSpec = { viewerOverScreen(opening = targetState) }) { viewing ->
+                    Box(Modifier.fillMaxSize().background(Color.Black)) {
+                        if (viewing) {
+                            FlightStandIn(aspect = 1f, "photo", this@SharedTransitionLayout, this@AnimatedContent, shows = true) {
+                                Box(Modifier.fillMaxSize().background(viewer))
+                            }
+                        } else {
+                            Box(
+                                Modifier.size(50.dp)
+                                    .fullScreenImageSharedBounds("photo", this@SharedTransitionLayout, this@AnimatedContent)
+                                    .background(tile),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        mainClock.advanceTimeBy(64)
+        assertTrue(redPixels() > 0, "the tile shows at rest")
+
+        open = true
+        mainClock.advanceTimeBy(150)
+        assertEquals(0, redPixels(), "no trace of the tile in the opening flight")
+        assertTrue(count(viewer) > 0, "the viewer's copy flies, opaque")
+        mainClock.advanceTimeBy(1_000)
+
+        open = false
+        mainClock.advanceTimeBy(150)
+        assertEquals(0, redPixels(), "no trace of the tile in the closing flight")
+        assertTrue(count(viewer) > 0, "the viewer's copy flies back, opaque")
+        mainClock.advanceTimeBy(1_000)
+        assertTrue(redPixels() > 0, "the tile is back once it lands")
+        assertEquals(0, count(viewer))
+    }
+
+    private fun ComposeUiTest.count(color: Color) = pixels { it == color }
+
+    // Any red at all: a half-faded tile counts.
+    private fun ComposeUiTest.redPixels() = pixels { it.red > 0.05f }
+
+    private fun ComposeUiTest.pixels(matches: (Color) -> Boolean): Int {
+        val pixels = onRoot().captureToImage().toPixelMap()
+        var n = 0
+        for (y in 0 until pixels.height step 4) for (x in 0 until pixels.width step 4) if (matches(pixels[x, y])) n++
+        return n
+    }
+}

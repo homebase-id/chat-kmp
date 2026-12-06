@@ -1265,7 +1265,6 @@ private fun PhotoCell(
                 deferLoad = !started,
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
-                underlayInFlight = true,
             )
         }
         if (isVideo) {

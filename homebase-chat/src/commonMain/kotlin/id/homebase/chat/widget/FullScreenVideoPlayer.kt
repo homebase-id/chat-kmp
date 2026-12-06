@@ -196,7 +196,8 @@ fun FullScreenVideoPlayer(
                 VideoPreloadEffect(remember(data) { data.toVideoData() }, onProgress = { downloadProgress = it })
             }
             Box(videoModifier) {
-                if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                // Without a still the stand-in would fly empty with the tile hidden: the tile stays, and the viewer fades in.
+                if (sharedTransitionScope != null && animatedVisibilityScope != null && remember(data) { data.stillImageData() } != null) {
                     val aspect = remember(data) { data.payload.uprightAspect() }
                     FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { VideoFlightStill(data) }
                 }

@@ -211,7 +211,7 @@ fun ZoomableSubSamplingImage(
                 Modifier.fillMaxSize().graphicsLayer { alpha = if (flying && standInFlies) 0f else 1f }
             } else {
                 // The whole viewer flies: a separate element would leave this copy fading in full size behind it.
-                Modifier.fillMaxSize().fullScreenImageSharedBounds(sharedContentStateKey, sharedTransitionScope, animatedVisibilityScope)
+                Modifier.fillMaxSize().fullScreenImageSharedBounds(sharedContentStateKey, sharedTransitionScope, animatedVisibilityScope, viewerEnd = true)
             },
         ) {
             // While the full-resolution payload downloads, show a thumbnail
@@ -337,7 +337,7 @@ fun FlightStandIn(
     shows: Boolean,
     image: @Composable () -> Unit,
 ) {
-    Box((aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize()).fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope)) {
+    Box((aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize()).fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope, viewerEnd = true)) {
         if (shows) image()
     }
 }
@@ -345,32 +345,30 @@ fun FlightStandIn(
 /** The photo's Fit rect in a full-screen viewer: a centred box of its shape, which a cropped image fills with the whole photo. */
 fun Modifier.photoAspectBox(aspect: Float): Modifier = fillMaxSize().wrapContentSize().aspectRatio(aspect)
 
-/** Both ends of the image hero, the tile or bubble and the viewer, so they pair up. No-op without the key or a scope. */
+/**
+ * Both ends of the image hero, the tile or bubble and the viewer, so they pair up. No-op without the key or a scope.
+ * Only the [viewerEnd] is drawn while the flight runs, opaque; the tile comes back as it lands. Each end is sized by
+ * its own screen's transition, so two copies drawn together can disagree: the tile's showed behind the viewer's.
+ */
 @Composable
 fun Modifier.fullScreenImageSharedBounds(
     sharedContentStateKey: String?,
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
-    // Opaque under the fading other end: two half-faded copies let what's behind show through.
-    underlayInFlight: Boolean = false,
+    viewerEnd: Boolean = false,
 ): Modifier {
     if (sharedContentStateKey == null || sharedTransitionScope == null || animatedVisibilityScope == null) {
         return this
     }
+    val flight = HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION
     return with(sharedTransitionScope) {
         this@fullScreenImageSharedBounds.sharedBounds(
             rememberSharedContentState(key = sharedContentStateKey),
             animatedVisibilityScope = animatedVisibilityScope,
-            boundsTransform = { _, _ ->
-                tween(
-                    durationMillis = HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION,
-                    easing = FastOutSlowInEasing,
-                )
-            },
-            enter = if (underlayInFlight) EnterTransition.None else fadeIn(),
-            exit = if (underlayInFlight) fadeOut(snap(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)) else fadeOut(),
+            boundsTransform = { _, _ -> tween(durationMillis = flight, easing = FastOutSlowInEasing) },
+            enter = if (viewerEnd) EnterTransition.None else fadeIn(snap(delayMillis = flight)),
+            exit = if (viewerEnd) fadeOut(snap(delayMillis = flight)) else fadeOut(snap()),
             resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
-            zIndexInOverlay = if (underlayInFlight) -1f else 0f,
         )
     }
 }
