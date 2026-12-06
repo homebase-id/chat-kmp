@@ -8,11 +8,13 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasScrollAction
@@ -61,6 +63,7 @@ import id.homebase.api.video.VideoPreloader
 import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
+import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.chat.conversationlist.FullScreenOverlay
@@ -170,6 +173,7 @@ class MomentsWideScreenshotTest {
     }
 
     private val moments = (1..14).map(::moment)
+    private val video = moments.first { it.payloads.singleOrNull()?.contentType == "video/mp4" }
     private val talkFirst = moments.sortedBy { it.payloads.isNotEmpty() }
     private val tallFirst = moments.sortedByDescending {
         it.payloads.singleOrNull()?.previewThumbnail?.pixelHeight == Fixture.Tall.height
@@ -201,6 +205,9 @@ class MomentsWideScreenshotTest {
                     single { unwiredImageLoader() }
                     single { VideoPreloader({ unreachable<VideoPrefetchDriveAccess>() }, unreachable<FileOperationsProvider>()) }
                     single { VideoPreloadService(get()) }
+                    // A started tile mounts the player, which fails to its message without a drive.
+                    single<FileOperationsProvider> { unreachable() }
+                    single { unwired<PayloadReader>() }
                 },
             )
          }
@@ -242,22 +249,27 @@ class MomentsWideScreenshotTest {
                     onFeedPaneWidthChange = onFeedPaneWidthChange,
                     detailPane = { id ->
                         onDetail(id)
-                        val moment = items.first { it.id == id }
-                        SharedTransitionLayout {
-                            AnimatedContent(targetState = Unit) { _ ->
-                                DetailContent(
-                                    uiState = MomentDetailUiState(moment = moment, isLoading = false),
-                                    onAction = {},
-                                    onNavigateBack = null,
-                                    snackbarHostState = remember { SnackbarHostState() },
-                                    sharedTransitionScope = this@SharedTransitionLayout,
-                                    animatedVisibilityScope = this@AnimatedContent,
-                                    isActivePage = false,
-                                    commentsDocked = true,
-                                )
-                            }
-                        }
+                        Detail(items.first { it.id == id }, isActivePage = false, commentsDocked = true)
                     },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun Detail(moment: MomentFeedItem, isActivePage: Boolean, commentsDocked: Boolean, isShownPage: Boolean = true) {
+        SharedTransitionLayout {
+            AnimatedContent(targetState = Unit) { _ ->
+                DetailContent(
+                    uiState = MomentDetailUiState(moment = moment, isLoading = false),
+                    onAction = {},
+                    onNavigateBack = null,
+                    snackbarHostState = remember { SnackbarHostState() },
+                    sharedTransitionScope = this@SharedTransitionLayout,
+                    animatedVisibilityScope = this@AnimatedContent,
+                    isActivePage = isActivePage,
+                    isShownPage = isShownPage,
+                    commentsDocked = commentsDocked,
                 )
             }
         }
@@ -270,9 +282,11 @@ class MomentsWideScreenshotTest {
     ) { _, _, _ -> throw UnsupportedOperationException("no drive in this test") } as T
 
     // Only held by the zoom image; the base image comes through the fixture Coil loader.
-    private fun unwiredImageLoader(): HomebaseImageLoader {
+    private fun unwiredImageLoader(): HomebaseImageLoader = unwired()
+
+    private inline fun <reified T : Any> unwired(): T {
         val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as Unsafe
-        return unsafe.allocateInstance(HomebaseImageLoader::class.java) as HomebaseImageLoader
+        return unsafe.allocateInstance(T::class.java) as T
     }
 
     private fun ComposeUiTest.save(name: String) {
@@ -347,7 +361,6 @@ class MomentsWideScreenshotTest {
 
     @Test
     fun clickingASingleVideoCardSelectsItInThePane() = runDesktopComposeUiTest(1135, 800) {
-        val video = moments.first { it.payloads.singleOrNull()?.contentType == "video/mp4" }
         val items = listOf(moments.first { it.payloads.singleOrNull()?.contentType == "image/jpeg" }, video)
         val shown = mutableListOf<Uuid>()
         show(items, MomentsViewMode.Timeline, dark = false, onDetail = { if (shown.lastOrNull() != it) shown += it })
@@ -359,6 +372,50 @@ class MomentsWideScreenshotTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
         assertEquals(video.id, shown.last())
+    }
+
+    private val playButton = hasContentDescription("Play video") and hasClickAction()
+
+    private fun ComposeUiTest.showReel(moment: MomentFeedItem, autoplays: Boolean, isShownPage: Boolean = true) = setContent {
+        HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+            Detail(moment, isActivePage = autoplays, commentsDocked = false, isShownPage = isShownPage)
+        }
+    }
+
+    // The player has no drive here: waiting for its message lets it finish its setup before the test disposes it.
+    private fun ComposeUiTest.awaitPlayerFailure() = waitUntil(timeoutMillis = 10_000) {
+        onAllNodes(hasText("Unable to play", substring = true) or hasText("VLC", substring = true)).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun aNeighbourMomentIgnoresItsPlayButton() = runDesktopComposeUiTest(390, 844) {
+        showReel(video, autoplays = false, isShownPage = false)
+        onNode(playButton).performClick()
+        waitForIdle()
+        onAllNodes(playButton).assertCountEquals(1)
+    }
+
+    @Test
+    fun aCarouselPageNotYetCurrentIgnoresItsPlayButton() = runDesktopComposeUiTest(390, 844) {
+        showReel(video.copy(payloads = List(2) { payload(Fixture.Video, 20, it) }), autoplays = false)
+        onRoot().performTouchInput {
+            down(center)
+            moveBy(Offset(-width * 0.3f, 0f))
+        }
+        waitForIdle()
+        val nextPages = playButton and SemanticsMatcher("on the next page") { it.positionInRoot.x > 195f }
+        onNode(nextPages).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        onNode(nextPages).assertExists()
+        onRoot().performTouchInput { cancel() }
+    }
+
+    @Test
+    fun theDesktopPanesPlayButtonStartsItsVideo() = runDesktopComposeUiTest(390, 844) {
+        showReel(video, autoplays = false)
+        onNode(playButton).performClick()
+        awaitPlayerFailure()
+        onAllNodes(playButton).assertCountEquals(0)
     }
 
     private val photo = moments.first { it.payloads.singleOrNull()?.contentType == "image/jpeg" }
