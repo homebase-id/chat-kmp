@@ -226,7 +226,7 @@ class VideoViewerTest {
                             failed = shot.error,
                             onShare = {},
                             onForward = {},
-                            topBar = { FullScreenVideoTopBar(data.title, data.userDate, false, {}, {}, false, null, {}, emptyList(), it) },
+                            topBar = { FullScreenVideoTopBar(data.title, data.userDate, false, {}, {}, false, null, {}, emptyList(), modifier = it) },
                             video = { modifier ->
                                 Box(modifier, contentAlignment = Alignment.Center) {
                                     if (shot.error) {

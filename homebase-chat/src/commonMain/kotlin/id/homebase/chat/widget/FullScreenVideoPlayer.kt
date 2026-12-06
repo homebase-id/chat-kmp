@@ -126,6 +126,8 @@ fun FullScreenVideoPlayer(
     uploadStatus: UploadStatus? = null,
     extraActions: @Composable () -> Unit = {},
     menuItems: List<ViewerMenuItem> = emptyList(),
+    onNavigateToMessage: (() -> Unit)? = null,
+    onSaveToVault: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
     actions: List<ViewerAction> = emptyList(),
@@ -184,6 +186,8 @@ fun FullScreenVideoPlayer(
                 uploadStatus = uploadStatus,
                 extraActions = extraActions,
                 menuItems = menuItems,
+                onNavigateToMessage = onNavigateToMessage,
+                onSaveToVault = onSaveToVault,
                 modifier = barModifier,
             )
         },
@@ -593,9 +597,12 @@ internal fun FullScreenVideoTopBar(
     uploadStatus: UploadStatus?,
     extraActions: @Composable () -> Unit,
     menuItems: List<ViewerMenuItem>,
+    onNavigateToMessage: (() -> Unit)? = null,
+    onSaveToVault: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    fun closingMenu(action: (() -> Unit)?): (() -> Unit)? = action?.let { act -> { showMenu = false; act() } }
     TopAppBar(
         modifier = modifier,
         title = { ViewerTitle(title, userDate, titledByDay = titledByDay) },
@@ -639,7 +646,7 @@ internal fun FullScreenVideoTopBar(
                     modifier = Modifier.padding(end = 8.dp),
                 )
             }
-            if (onSave != null || menuItems.isNotEmpty()) {
+            if (onSave != null || onNavigateToMessage != null || onSaveToVault != null || menuItems.isNotEmpty()) {
                 Box {
                     IconButton(onClick = { showMenu = true }) {
                         Icon(
@@ -651,12 +658,9 @@ internal fun FullScreenVideoTopBar(
                         showMenu = showMenu,
                         dismissMenu = { showMenu = false },
                         hostItems = menuItems,
-                        onSave = onSave?.let { save ->
-                            {
-                                showMenu = false
-                                save()
-                            }
-                        },
+                        onSave = closingMenu(onSave),
+                        onNavigateToMessage = closingMenu(onNavigateToMessage),
+                        onSaveToVault = closingMenu(onSaveToVault),
                     )
                 }
             }
