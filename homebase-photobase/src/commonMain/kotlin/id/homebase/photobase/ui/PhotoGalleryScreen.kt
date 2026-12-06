@@ -1,6 +1,5 @@
 package id.homebase.photobase.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
@@ -40,7 +39,6 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -151,7 +149,6 @@ import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.ui.ViewerHost
 import id.homebase.core.ui.ViewerPresence
-import id.homebase.core.ui.viewerOverScreen
 import id.homebase.core.media.subsample.FlightStandIn
 import id.homebase.core.media.subsample.landed
 import id.homebase.chat.widget.viewerBackdropColor
@@ -403,16 +400,14 @@ fun PhotoGalleryScreen(
         acceptFolders = true,
     ) {
         ViewerHost(
-            // The viewer needs the layout its pages are counted from.
-            open = uiState.openedFileId.takeIf { layout != null },
+            open = layout?.takeIf { uiState.openedFileId != null },
             onClose = { onAction(PhotoGalleryUiAction.CloseViewer) },
             modifier = Modifier.fillMaxSize(),
-            viewer = { _, sharedTransitionScope, animatedVisibilityScope ->
-                if (layout == null) return@ViewerHost
+            viewer = { shownLayout, sharedTransitionScope, animatedVisibilityScope ->
                 val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
                 GalleryViewer(
-                    // The live id, null once closing, not the one the viewer opened on: the pages tell them apart.
-                    uiState.openedFileId, layout, loaded.value, onAction, moveToBin,
+                    // The live id: null while closing.
+                    uiState.openedFileId, shownLayout, loaded.value, onAction, moveToBin,
                     // A tap waits for the one before it, so a second can't send the same again.
                     photoActions = if (gallery == PhotoGallery.Bin) null else !uiState.busy,
                     onAddToAlbum = { picking = AlbumPick(it) },
@@ -591,7 +586,7 @@ internal fun GalleryViewer(
     val flies = remember(flying) { !zoomed && !infoShown() && !pagerState.isScrollInProgress }
     val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
-    // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
+    // After the host's: back, and Esc on desktop, close the panel before the viewer.
     ScreenBackHandler(enabled = panelOpen, onBack = onCloseInfo)
     val toggleInfo = onInfo?.let { open -> { item: PhotoGalleryItem -> if (infoShown()) onCloseInfo() else open(item) } }
     val pointerMoves = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST) }

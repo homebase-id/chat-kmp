@@ -216,7 +216,7 @@ class GalleryViewerArrowKeysTest {
                     LocalViewModelStoreOwner provides viewModels,
                     LocalNavigationEventDispatcherOwner provides backs,
                 ) {
-                    // As the screen does: the grid and the viewer swap in one host, whose Back closes the viewer.
+                    // As the screen does.
                     ViewerHost(
                         open = Unit.takeIf { open.value },
                         onClose = { docked?.viewerClosed = true },
@@ -224,7 +224,7 @@ class GalleryViewerArrowKeysTest {
                         viewer = { _, sharedTransitionScope, animatedVisibilityScope ->
                             Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
                                 GalleryViewer(
-                                    openedFileId = opened.value,
+                                    openedFileId = opened.value.takeIf { open.value },
                                     layout = layout,
                                     loaded = loaded,
                                     onAction = {
