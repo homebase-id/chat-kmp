@@ -31,10 +31,10 @@ import androidx.compose.ui.platform.testTag
 import org.jetbrains.compose.resources.StringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import id.homebase.core.ui.assets.Filesync
+import id.homebase.core.ui.assets.FilesyncOutlined
 import id.homebase.core.ui.assets.BootstrapChatOutlined
 import id.homebase.core.ui.assets.HomebaseIcons
-import id.homebase.core.ui.assets.RssFeed
+import id.homebase.core.ui.assets.RssFeedOutlined
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsSectionHeader
@@ -72,11 +72,11 @@ private class AppsRow(val page: AppsPage, val tag: String, val icon: ImageVector
 private val AppsRows = listOf(
     AppsRow(AppsPage.Chat, "chatSettingsButton", BootstrapChatOutlined, MR.string.nav_chats, MR.string.settings_chat_desc),
     AppsRow(AppsPage.Photobase, "photobaseSettingsButton", HomebaseIcons.PhotosOutlined, MR.string.photobase_label, MR.string.photobase_home_subtitle),
-    AppsRow(AppsPage.Email, "emailSettingsButton", Icons.Outlined.MailOutline, MR.string.email_settings_section, MR.string.settings_email_desc),
-    AppsRow(AppsPage.Feed, "feedSettingsButton", HomebaseIcons.RssFeed, MR.string.nav_feed, MR.string.settings_feed_desc),
+    AppsRow(AppsPage.Feed, "feedSettingsButton", HomebaseIcons.RssFeedOutlined, MR.string.nav_feed, MR.string.settings_feed_desc),
     AppsRow(AppsPage.Vault, "vaultSettingsButton", Icons.Outlined.Lock, MR.string.vault_settings_section, MR.string.settings_vault_desc),
-    AppsRow(AppsPage.Filesync, "filesyncSettingsButton", HomebaseIcons.Filesync, MR.string.filesync_label, MR.string.filesync_home_subtitle),
+    AppsRow(AppsPage.Filesync, "filesyncSettingsButton", HomebaseIcons.FilesyncOutlined, MR.string.filesync_label, MR.string.filesync_home_subtitle),
     AppsRow(AppsPage.Location, "locationSettingsButton", Icons.Outlined.LocationOn, MR.string.location_settings_section, MR.string.settings_location_desc),
+    AppsRow(AppsPage.Email, "emailSettingsButton", Icons.Outlined.MailOutline, MR.string.email_settings_section, MR.string.settings_email_desc),
     AppsRow(AppsPage.Moments, "momentsSettingsButton", Icons.Outlined.AutoAwesome, MR.string.moments_settings_section, MR.string.settings_moments_desc),
     AppsRow(AppsPage.Calls, "callsSettingsButton", Icons.Outlined.Call, MR.string.nav_calls, MR.string.calls_home_subtitle),
     AppsRow(AppsPage.Contacts, "contactBookSettingsButton", Icons.Outlined.People, MR.string.contactbook_settings_section, MR.string.settings_contactbook_desc),
