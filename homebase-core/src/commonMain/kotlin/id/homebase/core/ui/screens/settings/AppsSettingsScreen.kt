@@ -69,19 +69,22 @@ import org.jetbrains.compose.resources.stringResource
 
 private class AppsRow(val page: AppsPage, val tag: String, val icon: ImageVector, val title: StringResource, val subtitle: StringResource)
 
-private val AppsRows = listOf(
-    AppsRow(AppsPage.Chat, "chatSettingsButton", BootstrapChatOutlined, MR.string.nav_chats, MR.string.settings_chat_desc),
-    AppsRow(AppsPage.Photobase, "photobaseSettingsButton", HomebaseIcons.PhotosOutlined, MR.string.photobase_label, MR.string.photobase_home_subtitle),
-    AppsRow(AppsPage.Feed, "feedSettingsButton", HomebaseIcons.RssFeedOutlined, MR.string.nav_feed, MR.string.settings_feed_desc),
-    AppsRow(AppsPage.Vault, "vaultSettingsButton", Icons.Outlined.Lock, MR.string.vault_settings_section, MR.string.settings_vault_desc),
-    AppsRow(AppsPage.Filesync, "filesyncSettingsButton", HomebaseIcons.FilesyncOutlined, MR.string.filesync_label, MR.string.filesync_home_subtitle),
-    AppsRow(AppsPage.Location, "locationSettingsButton", Icons.Outlined.LocationOn, MR.string.location_settings_section, MR.string.settings_location_desc),
-    AppsRow(AppsPage.Email, "emailSettingsButton", Icons.Outlined.MailOutline, MR.string.email_settings_section, MR.string.settings_email_desc),
-    AppsRow(AppsPage.Moments, "momentsSettingsButton", Icons.Outlined.AutoAwesome, MR.string.moments_settings_section, MR.string.settings_moments_desc),
-    AppsRow(AppsPage.Calls, "callsSettingsButton", Icons.Outlined.Call, MR.string.nav_calls, MR.string.calls_home_subtitle),
-    AppsRow(AppsPage.Contacts, "contactBookSettingsButton", Icons.Outlined.People, MR.string.contactbook_settings_section, MR.string.settings_contactbook_desc),
-    AppsRow(AppsPage.WebDrop, "webDropButton", Icons.Outlined.Redeem, MR.string.webdrop_label, MR.string.webdrop_home_subtitle),
-)
+// In AppsPage's order, which the navigation bar follows too.
+private val AppsRows = AppsPage.entries.map { it.row() }
+
+private fun AppsPage.row(): AppsRow = when (this) {
+    AppsPage.Chat -> AppsRow(this, "chatSettingsButton", BootstrapChatOutlined, MR.string.nav_chats, MR.string.settings_chat_desc)
+    AppsPage.Photobase -> AppsRow(this, "photobaseSettingsButton", HomebaseIcons.PhotosOutlined, MR.string.photobase_label, MR.string.photobase_home_subtitle)
+    AppsPage.Feed -> AppsRow(this, "feedSettingsButton", HomebaseIcons.RssFeedOutlined, MR.string.nav_feed, MR.string.settings_feed_desc)
+    AppsPage.Vault -> AppsRow(this, "vaultSettingsButton", Icons.Outlined.Lock, MR.string.vault_settings_section, MR.string.settings_vault_desc)
+    AppsPage.Filesync -> AppsRow(this, "filesyncSettingsButton", HomebaseIcons.FilesyncOutlined, MR.string.filesync_label, MR.string.filesync_home_subtitle)
+    AppsPage.Location -> AppsRow(this, "locationSettingsButton", Icons.Outlined.LocationOn, MR.string.location_settings_section, MR.string.settings_location_desc)
+    AppsPage.Email -> AppsRow(this, "emailSettingsButton", Icons.Outlined.MailOutline, MR.string.email_settings_section, MR.string.settings_email_desc)
+    AppsPage.Moments -> AppsRow(this, "momentsSettingsButton", Icons.Outlined.AutoAwesome, MR.string.moments_settings_section, MR.string.settings_moments_desc)
+    AppsPage.Calls -> AppsRow(this, "callsSettingsButton", Icons.Outlined.Call, MR.string.nav_calls, MR.string.calls_home_subtitle)
+    AppsPage.Contacts -> AppsRow(this, "contactBookSettingsButton", Icons.Outlined.People, MR.string.contactbook_settings_section, MR.string.settings_contactbook_desc)
+    AppsPage.WebDrop -> AppsRow(this, "webDropButton", Icons.Outlined.Redeem, MR.string.webdrop_label, MR.string.webdrop_home_subtitle)
+}
 
 internal val AppsSettingsRowTags = AppsRows.map { it.tag }
 

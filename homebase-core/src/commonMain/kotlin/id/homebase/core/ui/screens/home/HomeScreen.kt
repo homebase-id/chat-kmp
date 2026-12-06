@@ -55,6 +55,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.core.ui.assets.FilesyncOutlined
 import id.homebase.core.ui.assets.Homebase
 import id.homebase.core.ui.assets.HomebaseIcons
+import id.homebase.core.ui.screens.settings.AppsPage
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.widget.SquircleIcon
@@ -205,98 +206,25 @@ fun HomeUi(
             Text(stringResource(MR.string.app_version, uiState.appVersion), style = MaterialTheme.typography.labelMedium)
             Spacer(modifier = Modifier.height(32.dp))
 
-            FeatureCard(
-                icon = Icons.Outlined.Lock,
-                label = stringResource(MR.string.vault_label),
-                subtitle = stringResource(MR.string.vault_home_subtitle),
-                onClick = onNavigateToVault,
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FeatureCard(
-                icon = Icons.Outlined.Redeem,
-                label = stringResource(MR.string.webdrop_label),
-                subtitle = stringResource(MR.string.webdrop_home_subtitle),
-                onClick = onNavigateToWebDrop,
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FeatureCard(
-                icon = HomebaseIcons.FilesyncOutlined,
-                label = stringResource(MR.string.filesync_label),
-                subtitle = stringResource(MR.string.filesync_home_subtitle),
-                onClick = onNavigateToFilesync,
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FeatureCard(
-                icon = HomebaseIcons.PhotosOutlined,
-                label = stringResource(MR.string.photobase_label),
-                subtitle = stringResource(MR.string.photobase_home_subtitle),
-                onClick = onNavigateToPhotobase,
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FeatureCard(
-                icon = HomebaseIcons.RssFeedOutlined,
-                label = stringResource(MR.string.nav_feed),
-                subtitle = stringResource(MR.string.settings_feed_desc),
-                onClick = onNavigateToFeed,
-                modifier = Modifier.testTag("homeFeedCard"),
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FeatureCard(
-                icon = Icons.Outlined.AutoAwesome,
-                label = stringResource(MR.string.moments_label),
-                subtitle = stringResource(MR.string.moments_home_subtitle),
-                onClick = onNavigateToMoments,
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FeatureCard(
-                icon = Icons.Outlined.LocationOn,
-                label = stringResource(MR.string.location_label),
-                subtitle = stringResource(MR.string.location_home_subtitle),
-                onClick = onNavigateToLocation,
-                badged = locationAttention,
-                badgeContentDescription = stringResource(MR.string.location_attention_cd),
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FeatureCard(
-                icon = Icons.Outlined.People,
-                label = stringResource(MR.string.contactbook_label),
-                subtitle = stringResource(MR.string.contactbook_home_subtitle),
-                onClick = onNavigateToContacts,
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FeatureCard(
-                icon = Icons.Outlined.MailOutline,
-                label = stringResource(MR.string.email_label),
-                subtitle = stringResource(MR.string.email_home_subtitle),
-                onClick = onNavigateToEmail,
-                modifier = Modifier.testTag("homeEmailCard"),
-            )
-
-            if (onNavigateToCalls != null) {
-                Spacer(modifier = Modifier.height(12.dp))
-
-                FeatureCard(
-                    icon = Icons.Outlined.Call,
-                    label = stringResource(MR.string.nav_calls),
-                    subtitle = stringResource(MR.string.calls_home_subtitle),
-                    onClick = onNavigateToCalls,
-                )
+            // AppsPage's order, as Settings → Apps and the navigation bar.
+            var first = true
+            for (page in AppsPage.entries) {
+                val open = when (page) {
+                    AppsPage.Chat -> null
+                    AppsPage.Photobase -> onNavigateToPhotobase
+                    AppsPage.Feed -> onNavigateToFeed
+                    AppsPage.Vault -> onNavigateToVault
+                    AppsPage.Filesync -> onNavigateToFilesync
+                    AppsPage.Location -> onNavigateToLocation
+                    AppsPage.Email -> onNavigateToEmail
+                    AppsPage.Moments -> onNavigateToMoments
+                    AppsPage.Calls -> onNavigateToCalls
+                    AppsPage.Contacts -> onNavigateToContacts
+                    AppsPage.WebDrop -> onNavigateToWebDrop
+                } ?: continue
+                if (!first) Spacer(modifier = Modifier.height(12.dp))
+                first = false
+                AppCard(page, open, locationAttention)
             }
 
             Spacer(modifier = Modifier.height(48.dp))
@@ -304,6 +232,75 @@ fun HomeUi(
             NavigationButton(stringResource(MR.string.clear_log)) { onAction(HomeUiAction.ClearLogClicked) }
         }
     }
+}
+
+@Composable
+private fun AppCard(page: AppsPage, onClick: () -> Unit, locationAttention: Boolean) = when (page) {
+    AppsPage.Chat -> Unit
+    AppsPage.Photobase -> FeatureCard(
+        icon = HomebaseIcons.PhotosOutlined,
+        label = stringResource(MR.string.photobase_label),
+        subtitle = stringResource(MR.string.photobase_home_subtitle),
+        onClick = onClick,
+    )
+    AppsPage.Feed -> FeatureCard(
+        icon = HomebaseIcons.RssFeedOutlined,
+        label = stringResource(MR.string.nav_feed),
+        subtitle = stringResource(MR.string.settings_feed_desc),
+        onClick = onClick,
+        modifier = Modifier.testTag("homeFeedCard"),
+    )
+    AppsPage.Vault -> FeatureCard(
+        icon = Icons.Outlined.Lock,
+        label = stringResource(MR.string.vault_label),
+        subtitle = stringResource(MR.string.vault_home_subtitle),
+        onClick = onClick,
+    )
+    AppsPage.Filesync -> FeatureCard(
+        icon = HomebaseIcons.FilesyncOutlined,
+        label = stringResource(MR.string.filesync_label),
+        subtitle = stringResource(MR.string.filesync_home_subtitle),
+        onClick = onClick,
+    )
+    AppsPage.Location -> FeatureCard(
+        icon = Icons.Outlined.LocationOn,
+        label = stringResource(MR.string.location_label),
+        subtitle = stringResource(MR.string.location_home_subtitle),
+        onClick = onClick,
+        badged = locationAttention,
+        badgeContentDescription = stringResource(MR.string.location_attention_cd),
+    )
+    AppsPage.Email -> FeatureCard(
+        icon = Icons.Outlined.MailOutline,
+        label = stringResource(MR.string.email_label),
+        subtitle = stringResource(MR.string.email_home_subtitle),
+        onClick = onClick,
+        modifier = Modifier.testTag("homeEmailCard"),
+    )
+    AppsPage.Moments -> FeatureCard(
+        icon = Icons.Outlined.AutoAwesome,
+        label = stringResource(MR.string.moments_label),
+        subtitle = stringResource(MR.string.moments_home_subtitle),
+        onClick = onClick,
+    )
+    AppsPage.Calls -> FeatureCard(
+        icon = Icons.Outlined.Call,
+        label = stringResource(MR.string.nav_calls),
+        subtitle = stringResource(MR.string.calls_home_subtitle),
+        onClick = onClick,
+    )
+    AppsPage.Contacts -> FeatureCard(
+        icon = Icons.Outlined.People,
+        label = stringResource(MR.string.contactbook_label),
+        subtitle = stringResource(MR.string.contactbook_home_subtitle),
+        onClick = onClick,
+    )
+    AppsPage.WebDrop -> FeatureCard(
+        icon = Icons.Outlined.Redeem,
+        label = stringResource(MR.string.webdrop_label),
+        subtitle = stringResource(MR.string.webdrop_home_subtitle),
+        onClick = onClick,
+    )
 }
 
 @Composable

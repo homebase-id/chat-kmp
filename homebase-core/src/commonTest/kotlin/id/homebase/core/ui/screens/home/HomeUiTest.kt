@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.core.test.setTestLocale
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -40,6 +41,15 @@ class HomeUiTest {
         listOf("Vault", "WebDrop", "Drive", "Photos", "Feed", "Moments", "Location", "Contacts", "Calls").forEach {
             onNodeWithText(it).assertExists()
         }
+    }
+
+    @Test
+    fun theCardsRunInTheOrderOfSettingsAppsAndTheNavigationBar() = runComposeUiTest {
+        setTestLocale("en-US")
+        setContent { MaterialTheme { HomeUi(uiState = HomeUiState(appVersion = "1"), onAction = {}, onNavigateToCalls = {}) } }
+        val titles = listOf("Photos", "Feed", "Vault", "Drive", "Location", "Email", "Moments", "Calls", "Contacts", "WebDrop")
+        val tops = titles.map { onNodeWithText(it, useUnmergedTree = true).assertExists().fetchSemanticsNode().positionInRoot.y }
+        assertEquals(tops.sorted(), tops, "cards in AppsPage's order")
     }
 
     @Test
