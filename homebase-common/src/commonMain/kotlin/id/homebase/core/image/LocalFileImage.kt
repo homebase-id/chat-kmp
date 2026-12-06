@@ -14,6 +14,7 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 
 /** An image file on this device, keyed by its path so a rebuilt row draws Coil's in-memory copy on its first frame. */
@@ -54,6 +55,7 @@ fun Modifier.mediaGestures(
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     onDoubleTap: (() -> Unit)? = null,
+    flightEnd: FlightEnd = FlightEnd.Tile,
 ): Modifier {
     val tappable = if (onClick != null || onLongPress != null || onDoubleTap != null) {
         pointerInput(onClick, onLongPress, onDoubleTap) {
@@ -66,5 +68,5 @@ fun Modifier.mediaGestures(
     } else {
         this
     }
-    return tappable.fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope)
+    return tappable.fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope, flightEnd)
 }

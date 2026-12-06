@@ -3,13 +3,13 @@ package id.homebase.core.media.subsample
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -99,7 +99,7 @@ fun ZoomableSubSamplingImage(
      * whole viewer from the tile.
      */
     heroContentAspect: Float? = null,
-    /** Which end this photo is when the whole of it flies (no [heroContentAspect]): a screen's zoomable photo is its viewer's tile. */
+    /** Which end of its flight this photo is: a screen's own zoomable photo is its viewer's tile. */
     flightEnd: FlightEnd = FlightEnd.Viewer,
     /** Full-screen viewers set this on the page in view, so a photo with a gain map is shown in HDR. */
     showsHdr: Boolean = false,
@@ -176,9 +176,8 @@ fun ZoomableSubSamplingImage(
     // Cross-fade the sharp image in over the placeholder so the unavoidable
     // decode (a 6 MB JPEG can take a few hundred ms on older devices) reads as a
     // smooth focus-pull instead of an abrupt pop. (Modifier.blur is API 31+, so
-    // a blur-up isn't available on older devices; a cross-fade is.) Only remote
-    // images have a placeholder to fade over; a local original loads fast with
-    // nothing beneath it, so it is shown at full opacity (no fade, no blank).
+    // a blur-up isn't available on older devices; a cross-fade is.) A local original
+    // loads fast, so it is shown at full opacity (no fade).
     // Read in the draw phase and through derivedStateOf, so the fade doesn't recompose the viewer per frame.
     val sharpAlpha = animateFloatAsState(
         targetValue = if (imageLoaded) 1f else 0f,
@@ -187,11 +186,13 @@ fun ZoomableSubSamplingImage(
     )
     val isRemote = source is SubSamplingImageSource.Remote
     // A remote photo fades in over its bridge; a local one replaces it when decoded.
-    val showPlaceholder by remember(isRemote) { derivedStateOf { if (isRemote) sharpAlpha.value < 1f else !imageLoaded } }
+    val showPlaceholder by remember(isRemote, model) { derivedStateOf { if (isRemote) sharpAlpha.value < 1f else !imageLoaded } }
 
     val heroAspect = heroContentAspect?.takeIf {
         it.isFinite() && it > 0f && sharedContentStateKey != null && sharedTransitionScope != null && animatedVisibilityScope != null
     }
+    // An avatar's viewer has nothing to draw on its first frame, so it can't fly alone.
+    val end = if (source is SubSamplingImageSource.Avatar) FlightEnd.CrossFade else flightEnd
     val flying = heroAspect != null && !animatedVisibilityScope!!.transition.landed
     // Taken at each flight's start: a zoomed photo isn't where the stand-in would start, so it fades with the viewer.
     val standInFlies = remember(flying) {
@@ -214,7 +215,7 @@ fun ZoomableSubSamplingImage(
                 Modifier.fillMaxSize().graphicsLayer { alpha = if (flying && standInFlies) 0f else 1f }
             } else {
                 // The whole viewer flies: a separate element would leave this copy fading in full size behind it.
-                Modifier.fillMaxSize().fullScreenImageSharedBounds(sharedContentStateKey, sharedTransitionScope, animatedVisibilityScope, flightEnd)
+                Modifier.fillMaxSize().fullScreenImageSharedBounds(sharedContentStateKey, sharedTransitionScope, animatedVisibilityScope, end)
             },
         ) {
             // While the full-resolution payload downloads, show a thumbnail
@@ -233,8 +234,11 @@ fun ZoomableSubSamplingImage(
                 val under = Modifier.fillMaxSize().graphicsLayer { alpha = photoAlpha() }
                 when (source) {
                     is SubSamplingImageSource.Remote -> TileThumbnail(source, ContentScale.Fit, under)
-                    // The tile's copy, in memory: the tile itself is hidden for the flight.
-                    is SubSamplingImageSource.LocalFile -> LocalFileImage(source.filePath, contentDescription = null, under, ContentScale.Fit)
+                    // The tile's copy, in memory, when this photo flies whole from a tile hidden for the flight.
+                    is SubSamplingImageSource.LocalFile ->
+                        if (heroAspect == null && end == FlightEnd.Viewer && sharedContentStateKey != null && sharedTransitionScope != null) {
+                            LocalFileImage(source.filePath, contentDescription = null, under, ContentScale.Fit)
+                        }
                     is SubSamplingImageSource.Avatar -> Unit
                 }
             }
@@ -299,7 +303,7 @@ fun ZoomableSubSamplingImage(
             )
         }
         if (heroAspect != null && standInFlies) {
-            FlightStandIn(heroAspect, sharedContentStateKey!!, sharedTransitionScope!!, animatedVisibilityScope!!, shows = flying) {
+            FlightStandIn(heroAspect, sharedContentStateKey!!, sharedTransitionScope!!, animatedVisibilityScope!!, shows = flying, end = end) {
                 FlightImage(source)
             }
         }
@@ -344,9 +348,10 @@ fun FlightStandIn(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     shows: Boolean,
+    end: FlightEnd = FlightEnd.Viewer,
     image: @Composable () -> Unit,
 ) {
-    Box((aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize()).fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope, FlightEnd.Viewer)) {
+    Box((aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize()).fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope, end)) {
         if (shows) image()
     }
 }
@@ -362,14 +367,21 @@ enum class FlightEnd {
     /** Drawn alone, opaque. */
     Viewer,
 
-    /** Fades with its other end: an avatar, whose viewer has nothing to draw on the first frame. */
-    CrossFade,
+    /** Fades with its other end, where the two don't draw the same picture: a cropped tile of a photo whose shape isn't known, an avatar. */
+    CrossFade;
+
+    companion object {
+        /** A cropped tile flies as one copy only when the photo's shape is known, so its viewer's end can uncrop it. */
+        fun ofTile(aspect: Float?) = if (aspect != null) Tile else CrossFade
+
+        fun ofViewer(aspect: Float?) = if (aspect != null) Viewer else CrossFade
+    }
 }
 
 /**
  * Both ends of the image hero, the tile or bubble and the viewer, so they pair up. No-op without the key or a scope.
  * Only the [FlightEnd.Viewer] end is drawn while the flight runs: each end is sized by its own screen's transition,
- * so two drawn together can disagree.
+ * so two drawn together can disagree. Both ends of a pair must be given matching [end]s.
  */
 @Composable
 fun Modifier.fullScreenImageSharedBounds(
@@ -381,23 +393,21 @@ fun Modifier.fullScreenImageSharedBounds(
     if (sharedContentStateKey == null || sharedTransitionScope == null || animatedVisibilityScope == null) {
         return this
     }
-    val flight = HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION
     return with(sharedTransitionScope) {
+        val state = rememberSharedContentState(key = sharedContentStateKey)
+        val fades = end == FlightEnd.CrossFade
         this@fullScreenImageSharedBounds.sharedBounds(
-            rememberSharedContentState(key = sharedContentStateKey),
+            state,
             animatedVisibilityScope = animatedVisibilityScope,
-            boundsTransform = { _, _ -> tween(durationMillis = flight, easing = FastOutSlowInEasing) },
-            enter = when (end) {
-                FlightEnd.Tile -> fadeIn(snap(delayMillis = flight))
-                FlightEnd.Viewer -> EnterTransition.None
-                FlightEnd.CrossFade -> fadeIn()
+            boundsTransform = { _, _ ->
+                tween(durationMillis = HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION, easing = FastOutSlowInEasing)
             },
-            exit = when (end) {
-                FlightEnd.Tile -> fadeOut(snap())
-                FlightEnd.Viewer -> fadeOut(snap(delayMillis = flight))
-                FlightEnd.CrossFade -> fadeOut()
-            },
+            enter = if (fades) fadeIn() else EnterTransition.None,
+            exit = if (fades) fadeOut() else ExitTransition.None,
             resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+        ).then(
+            // By the transition's own state, not a clock: a flight turned round mid-air runs longer than its duration.
+            if (end == FlightEnd.Tile) Modifier.graphicsLayer { alpha = if (state.isMatchFound && isTransitionActive) 0f else 1f } else Modifier,
         )
     }
 }

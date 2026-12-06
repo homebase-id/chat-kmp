@@ -54,6 +54,7 @@ import id.homebase.resources.MR
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.chat.services.collectContext
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 
 private val CARD_WIDTH = 100.dp
@@ -285,7 +286,7 @@ private fun VaultCardThumbnail(
             contentDescription = description,
             modifier = Modifier
                 .fillMaxSize()
-                .fullScreenImageSharedBounds(mediaSharedKey(file.fileId, firstPayloadKey), sharedTransitionScope, animatedVisibilityScope),
+                .fullScreenImageSharedBounds(mediaSharedKey(file.fileId, firstPayloadKey), sharedTransitionScope, animatedVisibilityScope, FlightEnd.CrossFade),
             contentScale = ContentScale.Crop,
         )
         return
@@ -298,7 +299,7 @@ private fun VaultCardThumbnail(
             imageData = thumbnailData,
             modifier = Modifier
                 .fillMaxSize()
-                .fullScreenImageSharedBounds(mediaSharedKey(file.fileId, firstPayloadKey), sharedTransitionScope, animatedVisibilityScope),
+                .fullScreenImageSharedBounds(mediaSharedKey(file.fileId, firstPayloadKey), sharedTransitionScope, animatedVisibilityScope, FlightEnd.CrossFade),
             contentScale = ContentScale.Crop,
             contentDescription = description,
         )

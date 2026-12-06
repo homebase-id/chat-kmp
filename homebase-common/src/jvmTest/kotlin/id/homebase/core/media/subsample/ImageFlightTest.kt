@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,25 +36,7 @@ class ImageFlightTest {
     fun `only the viewer's end is drawn while a photo flies, and the tile is back once it lands`() = runDesktopComposeUiTest(200, 400) {
         var open by mutableStateOf(false)
         mainClock.autoAdvance = false
-        setContent {
-            SharedTransitionLayout {
-                AnimatedContent(open, transitionSpec = { viewerOverScreen(opening = targetState) }) { viewing ->
-                    Box(Modifier.fillMaxSize().background(Color.Black)) {
-                        if (viewing) {
-                            FlightStandIn(aspect = 1f, "photo", this@SharedTransitionLayout, this@AnimatedContent, shows = true) {
-                                Box(Modifier.fillMaxSize().background(viewer))
-                            }
-                        } else {
-                            Box(
-                                Modifier.size(50.dp)
-                                    .fullScreenImageSharedBounds("photo", this@SharedTransitionLayout, this@AnimatedContent)
-                                    .background(tile),
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        setContent { Screens(open) }
         mainClock.advanceTimeBy(64)
         assertTrue(redPixels() > 0, "the tile shows at rest")
 
@@ -70,6 +53,51 @@ class ImageFlightTest {
         mainClock.advanceTimeBy(FLIGHT_MS * 3)
         assertTrue(redPixels() > 0, "the tile is back once it lands")
         assertEquals(0, count(viewer))
+    }
+
+    @Test
+    fun `a flight turned round mid-air keeps the tile hidden until it lands, however long that takes`() = runDesktopComposeUiTest(200, 400) {
+        var open by mutableStateOf(false)
+        mainClock.autoAdvance = false
+        setContent { Screens(open) }
+        mainClock.advanceTimeBy(64)
+
+        open = true
+        mainClock.advanceTimeBy(FLIGHT_MS / 3)
+        open = false
+        // Past the flight's own duration, counted from the turn: the tile must wait for the landing, not for a clock.
+        var sawViewerLate = false
+        repeat(40) {
+            mainClock.advanceTimeBy(16)
+            val flying = count(viewer) > 0
+            if (flying) assertEquals(0, redPixels(), "the tile shows while the viewer's copy is still in the air")
+            if (flying && it * 16 > FLIGHT_MS / 3) sawViewerLate = true
+        }
+        mainClock.advanceTimeBy(FLIGHT_MS * 3)
+        assertTrue(redPixels() > 0, "the tile is back once it lands")
+        assertEquals(0, count(viewer))
+        assertTrue(sawViewerLate, "the turned flight was sampled while it ran")
+    }
+
+    @Composable
+    private fun Screens(open: Boolean) {
+        SharedTransitionLayout {
+            AnimatedContent(open, transitionSpec = { viewerOverScreen(opening = targetState) }) { viewing ->
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    if (viewing) {
+                        FlightStandIn(aspect = 1f, "photo", this@SharedTransitionLayout, this@AnimatedContent, shows = true) {
+                            Box(Modifier.fillMaxSize().background(viewer))
+                        }
+                    } else {
+                        Box(
+                            Modifier.size(50.dp)
+                                .fullScreenImageSharedBounds("photo", this@SharedTransitionLayout, this@AnimatedContent)
+                                .background(tile),
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun ComposeUiTest.count(color: Color) = pixels { it == color }

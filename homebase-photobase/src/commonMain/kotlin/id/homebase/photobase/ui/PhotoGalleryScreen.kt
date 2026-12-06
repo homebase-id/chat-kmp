@@ -149,6 +149,7 @@ import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.ui.ViewerHost
 import id.homebase.core.ui.ViewerPresence
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.FlightStandIn
 import id.homebase.core.media.subsample.landed
 import id.homebase.chat.widget.viewerBackdropColor
@@ -725,7 +726,7 @@ private fun TileStandIn(
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
     val aspect = item.payload.uprightAspect()
-    FlightStandIn(aspect, mediaSharedKey(item.fileId, item.shown.key), sharedTransitionScope, animatedVisibilityScope, shows) {
+    FlightStandIn(aspect, mediaSharedKey(item.fileId, item.shown.key), sharedTransitionScope, animatedVisibilityScope, shows, FlightEnd.ofViewer(aspect)) {
         // Cropped like the tile in a box of the video's shape, so the square tile uncrops; fitted when the shape isn't known.
         val scale = if (aspect != null) ContentScale.Crop else ContentScale.Fit
         item.rememberTileImageData()?.let { HomebaseImage(it, contentDescription = null, contentScale = scale, modifier = Modifier.fillMaxSize()) }
@@ -1265,6 +1266,7 @@ private fun PhotoCell(
                 deferLoad = !started,
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
+                flightEnd = FlightEnd.ofTile(item.payload.uprightAspect()),
             )
         }
         if (isVideo) {
