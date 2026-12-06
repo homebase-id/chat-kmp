@@ -14,6 +14,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,7 +63,8 @@ internal fun PublicAvatar(
 
     // Opening the photo needs a loaded image, so an initials fallback stays inert; a navigating tap always works.
     val containerClick = options.onClick?.takeIf { onOpenImage == null }
-    var loadedAspect by remember(odinId) { mutableStateOf<Float?>(null) }
+    // Saveable: the screen leaves composition while the viewer is open, and the tile must still know it on the way back.
+    var loadedAspect by rememberSaveable(odinId) { mutableStateOf<Float?>(null) }
     val imageClick = remember(odinId, onOpenImage, loadedAspect) {
         onOpenImage?.let { open -> { open(SubSamplingImageSource.Avatar(odinId, loadedAspect)) } }
     }

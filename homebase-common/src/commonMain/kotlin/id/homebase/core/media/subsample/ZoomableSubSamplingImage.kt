@@ -242,7 +242,7 @@ fun ZoomableSubSamplingImage(
                         if (heroAspect == null && flightEnd == FlightEnd.Viewer && sharedContentStateKey != null && sharedTransitionScope != null) {
                             LocalFileImage(source.filePath, contentDescription = null, under, ContentScale.Fit)
                         }
-                    is SubSamplingImageSource.Avatar -> Unit
+                    is SubSamplingImageSource.Avatar -> AsyncImage(model, contentDescription = null, coilImageLoader, under, contentScale = ContentScale.Fit)
                 }
             }
             CoilZoomAsyncImage(
@@ -398,7 +398,7 @@ enum class FlightEnd {
     /** Drawn alone, opaque. */
     Viewer,
 
-    /** Fades with its other end, where the two can't draw the same picture: a cropped tile of a photo whose shape isn't known, a round avatar. */
+    /** Fades with its other end, where the two can't draw the same picture: a cropped tile of a photo whose shape isn't known. */
     CrossFade;
 
     companion object {
