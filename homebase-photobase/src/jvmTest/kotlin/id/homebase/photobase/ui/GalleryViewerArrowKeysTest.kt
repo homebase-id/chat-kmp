@@ -218,14 +218,14 @@ class GalleryViewerArrowKeysTest {
                 ) {
                     // As the screen does.
                     ViewerHost(
-                        open = Unit.takeIf { open.value },
+                        open = layout.takeIf { open.value },
                         onClose = { docked?.viewerClosed = true },
                         modifier = Modifier.onKeyEvent { escape.onKeyEvent(it) },
-                        viewer = { _, sharedTransitionScope, animatedVisibilityScope ->
+                        viewer = { shownLayout, sharedTransitionScope, animatedVisibilityScope ->
                             Box(if (wideWindow) Modifier.size(1000.dp, 700.dp) else Modifier.size(400.dp, 800.dp)) {
                                 GalleryViewer(
                                     openedFileId = opened.value.takeIf { open.value },
-                                    layout = layout,
+                                    layout = shownLayout,
                                     loaded = loaded,
                                     onAction = {
                                         when (it) {
