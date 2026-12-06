@@ -2,7 +2,9 @@ package id.homebase.chat.widget
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -16,6 +18,9 @@ import id.homebase.api.serialization.Base64Bytes
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
+import id.homebase.chat.widget.video.VideoControlsStyle
+import id.homebase.chat.widget.video.nativeBackendAvailable
+import id.homebase.chat.widget.video.vlcAvailable
 import id.homebase.core.ui.theme.HomebaseTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -99,6 +104,46 @@ class FullScreenVideoPlayerTest {
     fun aPublicPostsStillIsPlaintextEvenWithAnIv() {
         assertFalse(remote(isEncrypted = false, payloadIv = ByteArray(16) { 3 }).stillImageData()!!.isEncrypted)
         assertFalse(remote(isEncrypted = false, payloadIv = null).stillImageData()!!.isEncrypted)
+    }
+
+    @Test
+    fun aJustSentVideoShowsItsOwnThumbnailUntilItPlays() = runComposeUiTest {
+        putVideo("v2", trimmed = false)
+        // The player picks its backend off the main thread: without frames advancing, it has drawn nothing yet.
+        mainClock.autoAdvance = false
+        setContent {
+            KoinIsolatedContext(koin) {
+                HomebaseTheme(darkTheme = false) {
+                    FullScreenVideoPlayer(data = data("v2"), onDismiss = {}, style = VideoControlsStyle.Android)
+                }
+            }
+        }
+        onNodeWithContentDescription("Video thumbnail").assertExists()
+    }
+
+    @Test
+    fun aJustSentVideoThatCantPlayDropsItsThumbnailAndSaysWhy() {
+        val native = nativeBackendAvailable
+        val vlc = vlcAvailable
+        nativeBackendAvailable = { false }
+        vlcAvailable = { false }
+        try {
+            runComposeUiTest {
+                putVideo("v3", trimmed = false)
+                setContent {
+                    KoinIsolatedContext(koin) {
+                        HomebaseTheme(darkTheme = false) {
+                            FullScreenVideoPlayer(data = data("v3"), onDismiss = {}, style = VideoControlsStyle.Android)
+                        }
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("videoError").fetchSemanticsNodes().isNotEmpty() }
+                onAllNodesWithContentDescription("Video thumbnail").assertCountEquals(0)
+            }
+        } finally {
+            nativeBackendAvailable = native
+            vlcAvailable = vlc
+        }
     }
 
     @Test

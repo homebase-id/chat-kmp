@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -82,6 +83,8 @@ import id.homebase.chat.widget.video.TrimmableVideoPlayerSurface
 import id.homebase.chat.widget.video.VideoCenterTransport
 import id.homebase.chat.widget.video.VideoLoadingRing
 import id.homebase.chat.widget.video.VideoControlsStyle
+import id.homebase.chat.widget.video.VideoErrorMessage
+import id.homebase.chat.widget.video.VideoFailure
 import id.homebase.chat.widget.video.VideoPlayback
 import id.homebase.chat.widget.video.VideoPlaybackControls
 import id.homebase.chat.widget.video.VideoPlaybackDriver
@@ -138,8 +141,8 @@ fun FullScreenVideoPlayer(
     // A host drawing in the player's place while it flies reads it, to match the backdrop.
     // Starts hidden, except on web, whose <video> draws its own controls and has no tap to show ours.
     showUIState: MutableState<Boolean> = remember(data) { mutableStateOf(style == null) },
-    // Over a remote video until its first frame or its failure.
-    poster: @Composable () -> Unit = { VideoStillOf(data) },
+    // Over the video until its first frame or its failure.
+    poster: (@Composable () -> Unit)? = null,
     // Titled with the video's day and time rather than a name (Photos).
     titledByDay: Boolean = false,
 ) {
@@ -149,8 +152,9 @@ fun FullScreenVideoPlayer(
     var resumeAtMs by remember(data) { mutableLongStateOf(0L) }
     var downloadProgress by remember(data, attempt) { mutableStateOf(0f) }
     val isLocalPlayback = data.localFilePath != null
-    var posterDone by remember(data, attempt) { mutableStateOf(isLocalPlayback) }
-    var failed by remember(data, attempt) { mutableStateOf(false) }
+    var posterDone by remember(data, attempt) { mutableStateOf(false) }
+    var failure by remember(data, attempt) { mutableStateOf<VideoFailure?>(null) }
+    val failed = failure != null
     val landed = animatedVisibilityScope?.transition?.landed ?: true
     if (style != null) {
         key(data) {
@@ -199,10 +203,13 @@ fun FullScreenVideoPlayer(
             }
             Box(videoModifier) {
                 val still = remember(data) { data.stillImageData() }
+                val localThumbnail = localVideoThumbnail(data)
                 // Without a still the stand-in would fly empty with the tile hidden: the tile stays, and the viewer fades in.
                 if (sharedTransitionScope != null && animatedVisibilityScope != null && (still != null || data.localFilePath != null)) {
                     val aspect = remember(data) { data.payload.uprightAspect() }
-                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { VideoFlightStill(data, still) }
+                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) {
+                        VideoFlightStill(still, localThumbnail)
+                    }
                 }
                 if (landed) {
                     // A retry is a fresh surface: no player starts over in place.
@@ -214,17 +221,23 @@ fun FullScreenVideoPlayer(
                             onPlayerDone = { posterDone = true },
                             onFailed = {
                                 posterDone = true
-                                failed = true
+                                failure = it
                             },
                             onRetry = {
                                 resumeAtMs = playback.positionMs
                                 attempt++
                             },
                             startPositionMs = resumeAtMs,
+                            still = still,
+                            localThumbnail = localThumbnail,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    if (!posterDone) poster()
+                    if (!posterDone) {
+                        if (poster != null) poster() else VideoStillOf(still, localThumbnail)
+                    }
+                    // A remote surface draws its own failure; a local one leaves it to its caller.
+                    if (isLocalPlayback) failure?.let { VideoErrorMessage(it, Modifier.align(Alignment.Center)) }
                 }
             }
         },
@@ -434,11 +447,16 @@ private fun DownloadProgress(progress: Float, modifier: Modifier) {
 }
 
 @Composable
-private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
-    remember(data) { data.stillImageData() }?.let { imageData ->
+private fun VideoStillOf(still: HomebaseImageData?, localThumbnail: ImageBitmap?) {
+    val description = stringResource(MR.string.chat_message_video_thumbnail)
+    if (localThumbnail != null) {
+        Image(localThumbnail, contentDescription = description, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        return
+    }
+    still?.let { imageData ->
         HomebaseImage(
             imageData = imageData,
-            contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
+            contentDescription = description,
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
             // Under the download ring: a still that can't load leaves the backdrop, not a warning.
@@ -447,19 +465,24 @@ private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
     }
 }
 
-/** Cropped like its tile, which the stand-in starts as; a just-sent video's own thumbnail, having no uploaded one yet. */
+/** Cropped like its tile, which the stand-in starts as. */
 @Composable
-private fun VideoFlightStill(data: FullScreenOverlay.VideoPlayerData, still: HomebaseImageData?) {
-    val localId = (data.uploadMessageId ?: data.messageId).takeIf { data.localFilePath != null }
-    val local = localId?.let { koinInject<LocalAttachmentContextStore>().collectContext(it, data.payloadKey).value as? LocalAttachmentContext.Video }
-    val bitmap = remember(local?.thumbnailBytes) { local?.thumbnailBytes?.toImageBitmap() }
-    if (bitmap != null) {
-        Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+private fun VideoFlightStill(still: HomebaseImageData?, localThumbnail: ImageBitmap?) {
+    if (localThumbnail != null) {
+        Image(localThumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         return
     }
     still?.let {
         HomebaseImage(imageData = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), error = {})
     }
+}
+
+/** A just-sent video's own thumbnail: it has no uploaded one yet. */
+@Composable
+private fun localVideoThumbnail(data: FullScreenOverlay.VideoPlayerData): ImageBitmap? {
+    val localId = (data.uploadMessageId ?: data.messageId).takeIf { data.localFilePath != null }
+    val local = localId?.let { koinInject<LocalAttachmentContextStore>().collectContext(it, data.payloadKey).value as? LocalAttachmentContext.Video }
+    return remember(local?.thumbnailBytes) { local?.thumbnailBytes?.takeIf { it.isNotEmpty() }?.toImageBitmap() }
 }
 
 // Decrypted with the payload's own IV; an encrypted payload without one has nothing to show yet.
@@ -482,9 +505,11 @@ private fun VideoContent(
     playback: VideoPlayback?,
     onDownloadProgress: (Float) -> Unit,
     onPlayerDone: () -> Unit,
-    onFailed: () -> Unit,
+    onFailed: (VideoFailure) -> Unit,
     onRetry: () -> Unit,
     startPositionMs: Long,
+    still: HomebaseImageData?,
+    localThumbnail: ImageBitmap?,
     modifier: Modifier,
 ) {
     val localStore = koinInject<LocalAttachmentContextStore>()
@@ -495,7 +520,7 @@ private fun VideoContent(
     when {
         localPath == null -> VideoPlayerSurface(
             data = data, modifier = modifier, onProgress = onDownloadProgress, playback = playback,
-            onError = { onDownloadProgress(1f); onFailed() }, onFirstFrame = onPlayerDone, onRetry = onRetry,
+            onError = { onDownloadProgress(1f); onFailed(it) }, onFirstFrame = onPlayerDone, onRetry = onRetry,
             startPositionMs = startPositionMs,
         )
         trimmed && playback != null -> TrimmedClip(
@@ -503,16 +528,29 @@ private fun VideoContent(
             clipStartMs = localCtx.trimStartMs ?: 0L,
             clipEndMs = localCtx.trimEndMs ?: clipDuration,
             playback = playback,
+            onFirstFrame = onPlayerDone,
+            onError = onFailed,
             modifier = modifier,
         )
-        trimmed -> PosterTrimmedClip(data, localCtx, localPath, modifier)
-        else -> LocalVideoPlayerSurface(filePath = localPath, modifier = modifier, playback = playback)
+        trimmed -> PosterTrimmedClip(data, localCtx, localPath, still, localThumbnail, onPlayerDone, onFailed, modifier)
+        else -> LocalVideoPlayerSurface(
+            filePath = localPath, modifier = modifier, onFirstFrameRendered = onPlayerDone, playback = playback,
+            onError = onFailed,
+        )
     }
 }
 
 /** A sender-trimmed local clip, reported through [playback] relative to its own start. */
 @Composable
-private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, playback: VideoPlayback, modifier: Modifier) {
+private fun TrimmedClip(
+    filePath: String,
+    clipStartMs: Long,
+    clipEndMs: Long,
+    playback: VideoPlayback,
+    onFirstFrame: () -> Unit,
+    onError: (VideoFailure) -> Unit,
+    modifier: Modifier,
+) {
     var isPlaying by remember(filePath) { mutableStateOf(true) }
     // iOS's player starts at the file's 0:00, before the sender's cut.
     var seekRequestMs by remember(filePath) { mutableStateOf<Long?>(clipStartMs) }
@@ -540,6 +578,8 @@ private fun TrimmedClip(filePath: String, clipStartMs: Long, clipEndMs: Long, pl
         seekRequestMs = seekRequestMs,
         onPositionMs = { playback.publish(it - clipStartMs, clipEndMs - clipStartMs, isPlaying, isBuffering = false) },
         modifier = modifier,
+        onFirstFrameRendered = onFirstFrame,
+        onError = onError,
     )
 }
 
@@ -549,6 +589,10 @@ private fun PosterTrimmedClip(
     data: FullScreenOverlay.VideoPlayerData,
     localCtx: LocalAttachmentContext.Video,
     localPath: String,
+    still: HomebaseImageData?,
+    localThumbnail: ImageBitmap?,
+    onFirstFrame: () -> Unit,
+    onError: (VideoFailure) -> Unit,
     modifier: Modifier,
 ) {
     var isPlaying by remember(data) { mutableStateOf(true) }
@@ -568,28 +612,13 @@ private fun PosterTrimmedClip(
             seekRequestMs = null,
             onPositionMs = {},
             modifier = Modifier.fillMaxSize(),
+            onFirstFrameRendered = onFirstFrame,
             hideWhenPaused = true,
+            onError = onError,
         )
         if (!isPlaying) {
-            val localBitmap = localCtx.thumbnailBytes.takeIf { it.isNotEmpty() }?.let { bytes ->
-                remember(bytes) { bytes.toImageBitmap() }
-            }
-            if (localBitmap != null) {
-                Image(
-                    bitmap = localBitmap,
-                    contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
-                    modifier = Modifier.fillMaxSize().testTag("fullScreenVideoPoster"),
-                    contentScale = ContentScale.Fit,
-                )
-            } else {
-                remember(data) { data.stillImageData() }?.let { imageData ->
-                    HomebaseImage(
-                        imageData = imageData,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit,
-                        contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
-                    )
-                }
+            Box(Modifier.fillMaxSize().testTag("fullScreenVideoPoster")) {
+                VideoStillOf(still, localThumbnail)
             }
             Icon(
                 imageVector = Icons.Default.PlayCircle,
