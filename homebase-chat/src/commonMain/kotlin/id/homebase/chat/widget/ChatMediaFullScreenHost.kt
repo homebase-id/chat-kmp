@@ -192,6 +192,8 @@ private fun SharedMediaViewer(
                 } else {
                     showShareFailed(null)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showShareFailed(e.message)
             }
@@ -232,7 +234,6 @@ private fun SharedMediaViewer(
             onSave = { saveItem(item) },
             onShare = share,
             onNavigateToMessage = goToMessage,
-            onSaveToVault = saveToVault.takeIf { vaultActive },
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
         )
@@ -315,6 +316,8 @@ fun rememberSharedMediaSaver(
                         AlbumSaveResult.Cancelled -> Unit
                         AlbumSaveResult.WriteFailed -> snackbarHostState.showSaveFailed(null)
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     snackbarHostState.showSaveFailed(e.message)
                 }

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -143,6 +144,24 @@ class VideoViewerTest {
             }
         }
         onAllNodesWithTag("videoPlayPause").assertCountEquals(0)
+    }
+
+    @Test
+    fun aMenuWithOnlyGoToMessageStillOpensAndClosesBeforeItRuns() = runDesktopComposeUiTest(390, 844) {
+        var went = 0
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                FullScreenVideoTopBar(
+                    "", null, false, onDismiss = {}, onSave = null, isDownloading = false, uploadStatus = null,
+                    extraActions = {}, menuItems = emptyList(), onNavigateToMessage = { went++ },
+                )
+            }
+        }
+        onNodeWithContentDescription("Conversation options").performClick()
+        onNodeWithText("Go to message").performClick()
+        waitForIdle()
+        assertEquals(1, went)
+        onAllNodesWithText("Go to message").assertCountEquals(0)
     }
 
     @Test

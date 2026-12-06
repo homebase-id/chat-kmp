@@ -118,8 +118,7 @@ import kotlin.time.Instant
 fun FullScreenVideoPlayer(
     data: FullScreenOverlay.VideoPlayerData,
     onDismiss: () -> Unit,
-    // Null when the host cannot save — the overflow menu is then absent rather than
-    // present-but-dead (Save is its only item).
+    // Null when the host cannot save: the item is then absent rather than present-but-dead.
     onSave: (() -> Unit)? = null,
     isDownloading: Boolean = false,
     modifier: Modifier = Modifier,
@@ -127,7 +126,6 @@ fun FullScreenVideoPlayer(
     extraActions: @Composable () -> Unit = {},
     menuItems: List<ViewerMenuItem> = emptyList(),
     onNavigateToMessage: (() -> Unit)? = null,
-    onSaveToVault: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
     actions: List<ViewerAction> = emptyList(),
@@ -187,7 +185,6 @@ fun FullScreenVideoPlayer(
                 extraActions = extraActions,
                 menuItems = menuItems,
                 onNavigateToMessage = onNavigateToMessage,
-                onSaveToVault = onSaveToVault,
                 modifier = barModifier,
             )
         },
@@ -598,7 +595,6 @@ internal fun FullScreenVideoTopBar(
     extraActions: @Composable () -> Unit,
     menuItems: List<ViewerMenuItem>,
     onNavigateToMessage: (() -> Unit)? = null,
-    onSaveToVault: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -646,7 +642,7 @@ internal fun FullScreenVideoTopBar(
                     modifier = Modifier.padding(end = 8.dp),
                 )
             }
-            if (onSave != null || onNavigateToMessage != null || onSaveToVault != null || menuItems.isNotEmpty()) {
+            if (onSave != null || onNavigateToMessage != null || menuItems.isNotEmpty()) {
                 Box {
                     IconButton(onClick = { showMenu = true }) {
                         Icon(
@@ -660,7 +656,6 @@ internal fun FullScreenVideoTopBar(
                         hostItems = menuItems,
                         onSave = closingMenu(onSave),
                         onNavigateToMessage = closingMenu(onNavigateToMessage),
-                        onSaveToVault = closingMenu(onSaveToVault),
                     )
                 }
             }
