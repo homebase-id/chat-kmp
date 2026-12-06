@@ -191,8 +191,6 @@ fun ZoomableSubSamplingImage(
     val heroAspect = heroContentAspect?.takeIf {
         it.isFinite() && it > 0f && sharedContentStateKey != null && sharedTransitionScope != null && animatedVisibilityScope != null
     }
-    // An avatar's viewer has nothing to draw on its first frame, so it can't fly alone.
-    val end = if (source is SubSamplingImageSource.Avatar) FlightEnd.CrossFade else flightEnd
     val flying = heroAspect != null && !animatedVisibilityScope!!.transition.landed
     // Taken at each flight's start: a zoomed photo isn't where the stand-in would start, so it fades with the viewer.
     val standInFlies = remember(flying) {
@@ -215,7 +213,7 @@ fun ZoomableSubSamplingImage(
                 Modifier.fillMaxSize().graphicsLayer { alpha = if (flying && standInFlies) 0f else 1f }
             } else {
                 // The whole viewer flies: a separate element would leave this copy fading in full size behind it.
-                Modifier.fillMaxSize().fullScreenImageSharedBounds(sharedContentStateKey, sharedTransitionScope, animatedVisibilityScope, end)
+                Modifier.fillMaxSize().fullScreenImageSharedBounds(sharedContentStateKey, sharedTransitionScope, animatedVisibilityScope, flightEnd)
             },
         ) {
             // While the full-resolution payload downloads, show a thumbnail
@@ -236,7 +234,7 @@ fun ZoomableSubSamplingImage(
                     is SubSamplingImageSource.Remote -> TileThumbnail(source, ContentScale.Fit, under)
                     // The tile's copy, in memory, when this photo flies whole from a tile hidden for the flight.
                     is SubSamplingImageSource.LocalFile ->
-                        if (heroAspect == null && end == FlightEnd.Viewer && sharedContentStateKey != null && sharedTransitionScope != null) {
+                        if (heroAspect == null && flightEnd == FlightEnd.Viewer && sharedContentStateKey != null && sharedTransitionScope != null) {
                             LocalFileImage(source.filePath, contentDescription = null, under, ContentScale.Fit)
                         }
                     is SubSamplingImageSource.Avatar -> Unit
@@ -303,7 +301,7 @@ fun ZoomableSubSamplingImage(
             )
         }
         if (heroAspect != null && standInFlies) {
-            FlightStandIn(heroAspect, sharedContentStateKey!!, sharedTransitionScope!!, animatedVisibilityScope!!, shows = flying, end = end) {
+            FlightStandIn(heroAspect, sharedContentStateKey!!, sharedTransitionScope!!, animatedVisibilityScope!!, shows = flying, end = flightEnd) {
                 FlightImage(source)
             }
         }
@@ -367,7 +365,7 @@ enum class FlightEnd {
     /** Drawn alone, opaque. */
     Viewer,
 
-    /** Fades with its other end, where the two don't draw the same picture: a cropped tile of a photo whose shape isn't known, an avatar. */
+    /** Fades with its other end, where the two can't draw the same picture: a cropped tile of a photo whose shape isn't known, a round avatar. */
     CrossFade;
 
     companion object {

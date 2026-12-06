@@ -295,7 +295,8 @@ fun FullScreenMediaViewer(
                     animatedVisibilityScope = if (isSettled) animatedVisibilityScope else null,
                     sharedContentStateKey = mediaSharedKey(data.fileId, payload.key),
                     heroContentAspect = payload.uprightAspect().takeIf { uncropsTile },
-                    flightEnd = if (uncropsTile) FlightEnd.ofViewer(payload.uprightAspect()) else FlightEnd.Viewer,
+                    // A video's tile always hides: the player's stand-in draws its crop whatever its shape.
+                    flightEnd = if (uncropsTile && !payload.isVideo()) FlightEnd.ofViewer(payload.uprightAspect()) else FlightEnd.Viewer,
                     onZoomedChanged = onZoomedChanged.takeIf { isSettled },
                     showsHdr = isSettled && isFocused && motion?.shown != true,
                     underPhoto = motion?.takeIf { it.mounted }?.let { m -> { placed -> MotionClipUnderPhoto(m, placed) } },

@@ -17,6 +17,7 @@ fun <S> AnimatedContentTransitionScope<S>.viewerOverScreen(opening: Boolean): Co
         ContentTransform(fadeIn(fade), ExitTransition.KeepUntilTransitionsFinished, targetContentZIndex = 1f, sizeTransform = null)
     } else {
         // Under the viewer: a photo whose tile isn't on screen yet flies in no overlay, and an opaque screen above would cut it.
-        ContentTransform(EnterTransition.None, fadeOut(fade), targetContentZIndex = -1f, sizeTransform = null)
+        // Kept until the flight has landed, however long: its copy of the photo is the only one drawn.
+        ContentTransform(EnterTransition.None, fadeOut(fade) + ExitTransition.KeepUntilTransitionsFinished, targetContentZIndex = -1f, sizeTransform = null)
     }
 }

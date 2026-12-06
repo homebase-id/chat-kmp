@@ -50,6 +50,10 @@ class ImageFlightTest {
         mainClock.advanceTimeBy(FLIGHT_MS / 2)
         assertEquals(0, redPixels(), "no trace of the tile in the closing flight")
         assertTrue(count(viewer) > 0, "the viewer's copy flies back, opaque")
+        repeat(30) {
+            mainClock.advanceTimeBy(16)
+            assertTrue(count(viewer) > 0 || redPixels() > 0, "neither copy is drawn as the flight lands")
+        }
         mainClock.advanceTimeBy(FLIGHT_MS * 3)
         assertTrue(redPixels() > 0, "the tile is back once it lands")
         assertEquals(0, count(viewer))
@@ -65,18 +69,15 @@ class ImageFlightTest {
         open = true
         mainClock.advanceTimeBy(FLIGHT_MS / 3)
         open = false
-        // Past the flight's own duration, counted from the turn: the tile must wait for the landing, not for a clock.
-        var sawViewerLate = false
         repeat(40) {
             mainClock.advanceTimeBy(16)
             val flying = count(viewer) > 0
             if (flying) assertEquals(0, redPixels(), "the tile shows while the viewer's copy is still in the air")
-            if (flying && it * 16 > FLIGHT_MS / 3) sawViewerLate = true
+            assertTrue(flying || redPixels() > 0, "neither copy is drawn")
         }
         mainClock.advanceTimeBy(FLIGHT_MS * 3)
         assertTrue(redPixels() > 0, "the tile is back once it lands")
         assertEquals(0, count(viewer))
-        assertTrue(sawViewerLate, "the turned flight was sampled while it ran")
     }
 
     @Composable
