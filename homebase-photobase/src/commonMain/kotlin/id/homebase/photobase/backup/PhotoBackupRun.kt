@@ -475,6 +475,7 @@ class PhotoBackupRun(
         hashing: Job,
     ) = coroutineScope {
         val toPrepare = Channel<Pair<DeviceBackupAsset, Uuid>>()
+        val paced = PacedChannel(toPrepare, pace) { it.prepare }
         launch {
             try {
                 dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)
@@ -485,12 +486,12 @@ class PhotoBackupRun(
         repeat(BackupPace.Full.prepare) { worker ->
             // On the worker, not withContext around the hand-off: that would throw away a result if cancelled on the way out.
             launch(BackgroundVideoWork) {
-                for ((row, uniqueId) in toPrepare) {
+                while (true) {
+                    val (row, uniqueId) = paced.receive(worker) ?: break
                     if (request.budget.isExpired || !timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive) } || isStorageFull(false)) {
                         toPrepare.cancel()
                         return@launch
                     }
-                    pace.awaitTurn(worker) { it.prepare }
                     prepare(row, uniqueId)
                 }
             }
@@ -503,12 +504,10 @@ class PhotoBackupRun(
         var waitForExportRoom = true
         coroutineScope {
             val slots = Channel<DeviceBackupAsset>()
+            val paced = PacedChannel(slots, pace) { it.hash }
             repeat(BackupPace.Full.hash) { worker ->
                 launch {
-                    for (row in slots) {
-                        pace.awaitTurn(worker) { it.hash }
-                        hash(row)
-                    }
+                    while (true) hash(paced.receive(worker) ?: break)
                 }
             }
             while (!request.budget.isExpired) {

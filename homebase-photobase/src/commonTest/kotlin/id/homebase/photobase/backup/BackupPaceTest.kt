@@ -1,6 +1,7 @@
 package id.homebase.photobase.backup
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -24,25 +25,46 @@ class BackupPaceTest {
         assertEquals(BackupPace.Full, backupPace(on, cool))
         assertEquals(BackupPace.OnBattery, backupPace(on, cool.copy(isCharging = false)))
         assertEquals(BackupPace.Gentle, backupPace(on, cool.copy(isWarm = true)))
-        assertEquals(BackupPace.Gentle, backupPace(on, cool.copy(isLowPowerMode = true)))
+        assertEquals(BackupPace.Gentle, backupPace(on, cool.copy(isCharging = false, isLowPowerMode = true)))
         assertEquals(BackupPace.Gentle, backupPace(on, cool.copy(isCharging = false, isBatteryLow = true)))
     }
 
     @Test
-    fun aLowerPaceHoldsTheWorkersAboveItUntilItRisesAgain() = runTest {
+    fun chargingLiftsLowPowerAndLowBatteryButNotWarmth() {
+        val on = BackupSettings(keepPhoneCool = true)
+        assertEquals(BackupPace.Full, backupPace(on, cool.copy(isLowPowerMode = true, isBatteryLow = true)))
+        assertEquals(BackupPace.Gentle, backupPace(on, cool.copy(isWarm = true)))
+    }
+
+    @Test
+    fun aLowerPaceHoldsTheWorkersAboveItBeforeTheyTakeAnItem() = runTest {
         val pace = MutableStateFlow(BackupPace.Gentle)
-        val turns = mutableListOf<Int>()
+        val paced = PacedChannel(Channel<Int>(), pace) { it.prepare }
+        val taken = mutableListOf<Pair<Int, Int>>()
         val workers = List(BackupPace.Full.prepare) { worker ->
-            launch {
-                pace.awaitTurn(worker) { it.prepare }
-                turns += worker
-            }
+            launch { while (true) taken += worker to (paced.receive(worker) ?: break) }
         }
+        paced.channel.send(1)
+        paced.channel.send(2)
         runCurrent()
-        assertEquals(listOf(0), turns)
+        assertEquals(listOf(0 to 1, 0 to 2), taken)
 
         pace.value = BackupPace.Full
+        runCurrent()
+        paced.channel.send(3)
+        paced.channel.send(4)
+        runCurrent()
+        assertEquals(setOf(0, 1), taken.drop(2).map { it.first }.toSet())
+        paced.channel.close()
         workers.forEach { it.join() }
-        assertEquals(listOf(0, 1), turns)
+    }
+
+    @Test
+    fun closingTheChannelReleasesTheWorkersThePaceHolds() = runTest {
+        val paced = PacedChannel(Channel<Int>(), MutableStateFlow(BackupPace.Gentle)) { it.hash }
+        val workers = List(BackupPace.Full.hash) { worker -> launch { while (paced.receive(worker) != null) Unit } }
+        paced.channel.send(1)
+        paced.channel.close()
+        workers.forEach { it.join() }
     }
 }
