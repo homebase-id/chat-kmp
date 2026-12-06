@@ -19,6 +19,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
+import id.homebase.core.HomebaseConstants
 import id.homebase.core.ui.viewerOverScreen
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,7 +31,6 @@ class ImageFlightTest {
     private val tile = Color.Red
     private val viewer = Color.Blue
 
-    // The two ends are sized by their own screens' transitions, so a tile drawn under the viewer's copy can show round it.
     @Test
     fun `only the viewer's end is drawn while a photo flies, and the tile is back once it lands`() = runDesktopComposeUiTest(200, 400) {
         var open by mutableStateOf(false)
@@ -58,16 +58,16 @@ class ImageFlightTest {
         assertTrue(redPixels() > 0, "the tile shows at rest")
 
         open = true
-        mainClock.advanceTimeBy(150)
+        mainClock.advanceTimeBy(FLIGHT_MS / 2)
         assertEquals(0, redPixels(), "no trace of the tile in the opening flight")
         assertTrue(count(viewer) > 0, "the viewer's copy flies, opaque")
-        mainClock.advanceTimeBy(1_000)
+        mainClock.advanceTimeBy(FLIGHT_MS * 3)
 
         open = false
-        mainClock.advanceTimeBy(150)
+        mainClock.advanceTimeBy(FLIGHT_MS / 2)
         assertEquals(0, redPixels(), "no trace of the tile in the closing flight")
         assertTrue(count(viewer) > 0, "the viewer's copy flies back, opaque")
-        mainClock.advanceTimeBy(1_000)
+        mainClock.advanceTimeBy(FLIGHT_MS * 3)
         assertTrue(redPixels() > 0, "the tile is back once it lands")
         assertEquals(0, count(viewer))
     }
@@ -84,3 +84,5 @@ class ImageFlightTest {
         return n
     }
 }
+
+private const val FLIGHT_MS = HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION.toLong()

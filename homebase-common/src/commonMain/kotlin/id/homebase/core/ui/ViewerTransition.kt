@@ -11,7 +11,7 @@ import id.homebase.core.HomebaseConstants
 
 /** Only the viewer fades, over an opaque screen: a crossfade shows the window through both, a white flash in light mode. */
 fun <S> AnimatedContentTransitionScope<S>.viewerOverScreen(opening: Boolean): ContentTransform {
-    // The flight's clock, so the photo's two ends fade in step with the morph.
+    // The flight's clock, so the viewer's fade ends as the photo lands.
     val fade = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
     return if (opening) {
         ContentTransform(fadeIn(fade), ExitTransition.KeepUntilTransitionsFinished, targetContentZIndex = 1f, sizeTransform = null)

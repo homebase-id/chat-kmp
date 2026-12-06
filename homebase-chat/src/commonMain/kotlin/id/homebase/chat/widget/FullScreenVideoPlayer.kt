@@ -196,10 +196,11 @@ fun FullScreenVideoPlayer(
                 VideoPreloadEffect(remember(data) { data.toVideoData() }, onProgress = { downloadProgress = it })
             }
             Box(videoModifier) {
+                val still = remember(data) { data.stillImageData() }
                 // Without a still the stand-in would fly empty with the tile hidden: the tile stays, and the viewer fades in.
-                if (sharedTransitionScope != null && animatedVisibilityScope != null && remember(data) { data.stillImageData() } != null) {
+                if (sharedTransitionScope != null && animatedVisibilityScope != null && (still != null || data.localFilePath != null)) {
                     val aspect = remember(data) { data.payload.uprightAspect() }
-                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { VideoFlightStill(data) }
+                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { VideoFlightStill(data, still) }
                 }
                 if (landed) {
                     // A retry is a fresh surface: no player starts over in place.
@@ -424,7 +425,7 @@ private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
 
 /** Cropped like its tile, which the stand-in starts as; a just-sent video's own thumbnail, having no uploaded one yet. */
 @Composable
-private fun VideoFlightStill(data: FullScreenOverlay.VideoPlayerData) {
+private fun VideoFlightStill(data: FullScreenOverlay.VideoPlayerData, still: HomebaseImageData?) {
     val localId = (data.uploadMessageId ?: data.messageId).takeIf { data.localFilePath != null }
     val local = localId?.let { koinInject<LocalAttachmentContextStore>().collectContext(it, data.payloadKey).value as? LocalAttachmentContext.Video }
     val bitmap = remember(local?.thumbnailBytes) { local?.thumbnailBytes?.toImageBitmap() }
@@ -432,7 +433,7 @@ private fun VideoFlightStill(data: FullScreenOverlay.VideoPlayerData) {
         Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         return
     }
-    remember(data) { data.stillImageData() }?.let {
+    still?.let {
         HomebaseImage(imageData = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), error = {})
     }
 }
