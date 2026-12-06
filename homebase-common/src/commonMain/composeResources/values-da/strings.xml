@@ -3616,4 +3616,5 @@
     <string name="photobase_keep_open_body">Tager backup. Lad denne skærm være åben, og sæt din telefon til opladning: skærmen forbliver tændt og mørk.</string>
     <string name="photobase_keep_open_progress">%1$s af %2$s</string>
     <string name="photobase_keep_open_done">Færdig</string>
+    <string name="filesync_desktops_description">Dine computeres skriveborde</string>
 </resources>
