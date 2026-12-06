@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -263,6 +264,24 @@ class VideoViewerTest {
     }
 
     @Test
+    fun aMenuWithOnlyGoToMessageStillOpensAndClosesBeforeItRuns() = runDesktopComposeUiTest(390, 844) {
+        var went = 0
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                FullScreenVideoTopBar(
+                    "", null, false, onDismiss = {}, onSave = null, isDownloading = false, uploadStatus = null,
+                    extraActions = {}, menuItems = emptyList(), onNavigateToMessage = { went++ },
+                )
+            }
+        }
+        onNodeWithContentDescription("Conversation options").performClick()
+        onNodeWithText("Go to message").performClick()
+        waitForIdle()
+        assertEquals(1, went)
+        onAllNodesWithText("Go to message").assertCountEquals(0)
+    }
+
+    @Test
     fun theCentredTransportKeepsTheMiddleUnlessTheBarsReachIt() {
         assertEquals(0, clearOfBars(height = 2000, topBar = 200, bottomBar = 400, transport = 200))
         // A short screen whose bottom bar reaches past the middle: it moves up into the space left.
@@ -343,7 +362,7 @@ class VideoViewerTest {
                             failed = shot.error,
                             onShare = {},
                             onForward = {},
-                            topBar = { FullScreenVideoTopBar(data.title, data.userDate, false, {}, {}, false, null, {}, emptyList(), it) },
+                            topBar = { FullScreenVideoTopBar(data.title, data.userDate, false, {}, {}, false, null, {}, emptyList(), modifier = it) },
                             video = { modifier ->
                                 Box(modifier, contentAlignment = Alignment.Center) {
                                     if (shot.error) {
