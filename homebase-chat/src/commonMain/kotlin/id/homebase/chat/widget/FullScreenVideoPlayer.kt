@@ -2,6 +2,7 @@ package id.homebase.chat.widget
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -67,11 +68,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.api.image.toImageBitmap
+import id.homebase.api.video.isHlsVideo
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.UploadStatus
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
+import id.homebase.chat.services.collectContext
 import id.homebase.chat.widget.video.LocalVideoPlayerSurface
 import id.homebase.chat.widget.video.TrimmableVideoPlayerSurface
 import id.homebase.chat.widget.video.VideoCenterTransport
@@ -81,11 +85,14 @@ import id.homebase.chat.widget.video.VideoPlayback
 import id.homebase.chat.widget.video.VideoPlaybackControls
 import id.homebase.chat.widget.video.VideoPlaybackDriver
 import id.homebase.chat.widget.video.VideoPlayerSurface
+import id.homebase.chat.widget.video.VideoPreloadEffect
+import id.homebase.chat.widget.video.toVideoData
 import id.homebase.chat.widget.video.platformVideoControlsStyle
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.mediaSharedKey
-import id.homebase.core.media.subsample.fullScreenImageSharedBounds
+import id.homebase.core.media.subsample.FlightStandIn
+import id.homebase.core.media.subsample.landed
 import id.homebase.resources.MR
 import id.homebase.resources.cd_pause_video
 import id.homebase.resources.cd_toggle_video_controls
@@ -179,20 +186,32 @@ fun FullScreenVideoPlayer(
             )
         },
         video = { videoModifier ->
-            // The still flies with the player from the tile, so both sit inside the shared bounds.
-            Box(videoModifier.fullScreenImageSharedBounds(mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope)) {
-                VideoContent(
-                    data = data,
-                    playback = playback.takeIf { style != null },
-                    onDownloadProgress = { downloadProgress = it },
-                    onPlayerDone = { posterDone = true },
-                    onFailed = {
-                        posterDone = true
-                        failed = true
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (!posterDone) poster()
+            // A native video view can't follow a flight, so the player mounts once the stand-in lands.
+            val landed = animatedVisibilityScope?.transition?.landed ?: true
+            val opening = animatedVisibilityScope?.transition?.targetState == EnterExitState.Visible
+            // HLS only: the player waits on the preloader's segments, but would stream a preloading MP4 a second time.
+            if (!landed && opening && !isLocalPlayback && data.payload.isHlsVideo) {
+                VideoPreloadEffect(remember(data) { data.toVideoData() }, onProgress = { downloadProgress = it })
+            }
+            Box(videoModifier) {
+                if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                    val aspect = remember(data) { data.payload.uprightAspect() }
+                    FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) { VideoFlightStill(data) }
+                }
+                if (landed) {
+                    VideoContent(
+                        data = data,
+                        playback = playback.takeIf { style != null },
+                        onDownloadProgress = { downloadProgress = it },
+                        onPlayerDone = { posterDone = true },
+                        onFailed = {
+                            posterDone = true
+                            failed = true
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (!posterDone) poster()
+                }
             }
         },
     )
@@ -389,6 +408,21 @@ private fun VideoStillOf(data: FullScreenOverlay.VideoPlayerData) {
             // Under the download ring: a still that can't load leaves the backdrop, not a warning.
             error = {},
         )
+    }
+}
+
+/** Cropped like its tile, which the stand-in starts as; a just-sent video's own thumbnail, having no uploaded one yet. */
+@Composable
+private fun VideoFlightStill(data: FullScreenOverlay.VideoPlayerData) {
+    val localId = (data.uploadMessageId ?: data.messageId).takeIf { data.localFilePath != null }
+    val local = localId?.let { koinInject<LocalAttachmentContextStore>().collectContext(it, data.payloadKey).value as? LocalAttachmentContext.Video }
+    val bitmap = remember(local?.thumbnailBytes) { local?.thumbnailBytes?.toImageBitmap() }
+    if (bitmap != null) {
+        Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        return
+    }
+    remember(data) { data.stillImageData() }?.let {
+        HomebaseImage(imageData = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), error = {})
     }
 }
 
