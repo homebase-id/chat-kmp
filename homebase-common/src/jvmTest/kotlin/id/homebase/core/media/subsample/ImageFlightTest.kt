@@ -19,6 +19,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.homebase.core.HomebaseConstants
 import id.homebase.core.ui.viewerOverScreen
@@ -85,7 +86,8 @@ class ImageFlightTest {
         var open by mutableStateOf(false)
         var round by mutableStateOf(true)
         mainClock.autoAdvance = false
-        setContent { Screens(open, roundTile = round) }
+        // A tile far wider than any fixed corner radius, so only a radius that scales with it rounds it.
+        setContent { Screens(open, roundTile = round, tileSize = 150.dp) }
         mainClock.advanceTimeBy(64)
 
         open = true
@@ -106,7 +108,7 @@ class ImageFlightTest {
     }
 
     @Composable
-    private fun Screens(open: Boolean, roundTile: Boolean = false) {
+    private fun Screens(open: Boolean, roundTile: Boolean = false, tileSize: Dp = 50.dp) {
         SharedTransitionLayout {
             AnimatedContent(open, transitionSpec = { viewerOverScreen(opening = targetState) }) { viewing ->
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -116,7 +118,7 @@ class ImageFlightTest {
                         }
                     } else {
                         Box(
-                            Modifier.size(50.dp)
+                            Modifier.size(tileSize)
                                 .fullScreenImageSharedBounds("photo", this@SharedTransitionLayout, this@AnimatedContent)
                                 .background(tile),
                         )

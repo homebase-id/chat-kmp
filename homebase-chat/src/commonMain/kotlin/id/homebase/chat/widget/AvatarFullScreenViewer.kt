@@ -65,7 +65,13 @@ private fun AvatarFullScreenViewer(
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
     val sharedContentStateKey = source.sharedElementKey()
-    val aspect = remember(source) { (source as? SubSamplingImageSource.Remote)?.imageData?.uprightAspect() }
+    val aspect = remember(source) {
+        when (source) {
+            is SubSamplingImageSource.Remote -> source.imageData.uprightAspect()
+            is SubSamplingImageSource.Avatar -> source.aspect
+            is SubSamplingImageSource.LocalFile -> null
+        }
+    }
 
     Box(
         modifier = Modifier

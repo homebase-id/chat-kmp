@@ -4,16 +4,17 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -23,9 +24,10 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import id.homebase.api.common.OdinId
-import id.homebase.core.HomebaseConstants
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.avatarSharedElementKey
+import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 import id.homebase.resources.MR
 import id.homebase.resources.avatar_public
 import org.jetbrains.compose.resources.stringResource
@@ -58,7 +60,10 @@ internal fun PublicAvatar(
 
     // Opening the photo needs a loaded image, so an initials fallback stays inert; a navigating tap always works.
     val containerClick = options.onClick?.takeIf { onOpenImage == null }
-    val imageClick = remember(odinId, onOpenImage) { onOpenImage?.let { open -> { open(SubSamplingImageSource.Avatar(odinId)) } } }
+    var loadedAspect by remember(odinId) { mutableStateOf<Float?>(null) }
+    val imageClick = remember(odinId, onOpenImage, loadedAspect) {
+        onOpenImage?.let { open -> { open(SubSamplingImageSource.Avatar(odinId, loadedAspect)) } }
+    }
 
     var containerModifier =
         if (containerClick != null) {
@@ -72,34 +77,22 @@ internal fun PublicAvatar(
                 .clip(CircleShape)
         }
 
-    if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-        with(sharedTransitionScope) {
-            containerModifier = containerModifier.sharedBounds(
-                rememberSharedContentState(
-                    key = avatarSharedElementKey(odinId),
-                ),
-                animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = { _, _ ->
-                    tween(
-                        durationMillis =
-                            HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION,
-                        easing = FastOutSlowInEasing,
-                    )
-                },
-                resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
-            )
-        }
-    }
+    containerModifier = containerModifier.fullScreenImageSharedBounds(
+        avatarSharedElementKey(odinId), sharedTransitionScope, animatedVisibilityScope, FlightEnd.ofTile(loadedAspect),
+    )
 
     SubcomposeAsyncImage(
         model = imageUrl,
         imageLoader = imageLoader,
         contentDescription = stringResource(MR.string.avatar_public),
         contentScale = options.contentScale,
-        modifier = containerModifier
+        modifier = containerModifier,
     ) {
 
         val state by painter.state.collectAsStateWithLifecycle()
+        (state as? AsyncImagePainter.State.Success)?.result?.image?.let { image ->
+            if (image.width > 0 && image.height > 0) SideEffect { loadedAspect = image.width.toFloat() / image.height }
+        }
 
         Crossfade(
             targetState = state is AsyncImagePainter.State.Success,

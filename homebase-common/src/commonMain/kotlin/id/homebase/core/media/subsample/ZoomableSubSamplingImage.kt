@@ -41,7 +41,6 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -58,6 +57,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import androidx.compose.ui.platform.LocalViewConfiguration
 import coil3.ImageLoader
+import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.size.Size
 import com.github.panpf.zoomimage.CoilZoomAsyncImage
@@ -319,7 +319,13 @@ private fun FlightImage(source: SubSamplingImageSource) {
     when (source) {
         is SubSamplingImageSource.Remote -> TileThumbnail(source, ContentScale.Crop, Modifier.fillMaxSize())
         is SubSamplingImageSource.LocalFile -> LocalFileImage(source.filePath, contentDescription = null, Modifier.fillMaxSize(), ContentScale.Crop)
-        is SubSamplingImageSource.Avatar -> Unit
+        is SubSamplingImageSource.Avatar -> AsyncImage(
+            model = rememberPublicAvatarUrl(source.odinId),
+            imageLoader = koinInject(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
@@ -355,19 +361,20 @@ fun FlightStandIn(
     roundTile: Boolean = false,
     image: @Composable () -> Unit,
 ) {
-    val cornerPercent = if (roundTile) {
+    // Corner radius over the box's short side: half is round.
+    val roundness = if (roundTile) {
         animatedVisibilityScope.transition.animateFloat(
             transitionSpec = { tween(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION, easing = FastOutSlowInEasing) },
             label = "tileCorners",
-        ) { if (it == EnterExitState.Visible) 0f else 50f }
+        ) { if (it == EnterExitState.Visible) 0f else 0.5f }
     } else {
         null
     }
     Box((aspect?.let { Modifier.photoAspectBox(it) } ?: Modifier.fillMaxSize()).fullScreenImageSharedBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope, end)) {
         if (shows) {
             Box(
-                if (cornerPercent == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().graphicsLayer {
-                    shape = RoundedCornerShape(CornerSize(cornerPercent.value))
+                if (roundness == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().graphicsLayer {
+                    shape = RoundedCornerShape(size.minDimension * roundness.value)
                     clip = true
                 },
             ) { image() }
