@@ -165,6 +165,7 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
+        onShowUI = { showUI = true },
         // Held full until the first frame, so the ring doesn't turn into a spinner in between.
         downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) },
         failed = failed,
@@ -244,10 +245,10 @@ internal fun VideoViewerLayout(
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     failed: Boolean = false,
+    onShowUI: () -> Unit = {},
     starting: Boolean = false,
 ) {
-    // The bars can only be revealed while the chrome is hidden, where a toggle shows it.
-    val backdrop = viewerBackdrop(showUI, onBarsRevealed = onToggleUI)
+    val backdrop = viewerBackdrop(showUI, onBarsRevealed = onShowUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
     var height by remember { mutableIntStateOf(0) }
     var topBarHeight by remember { mutableIntStateOf(0) }

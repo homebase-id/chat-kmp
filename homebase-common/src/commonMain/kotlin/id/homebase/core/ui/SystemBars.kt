@@ -41,8 +41,9 @@ internal expect fun PlatformHideSystemBars(hidden: Boolean, onRevealed: () -> Un
  *
  * Per platform:
  * - Android: status and navigation bars of the window the caller is in (a dialog's own, else the activity's),
- *   counted per window. The back gesture works while they are hidden. A swipe from the top or bottom edge shows
- *   them again, to stay, and calls [onRevealed]. The previous bar behaviour is restored.
+ *   counted per window. The back gesture works while they are hidden. A swipe from the top or bottom edge, and
+ *   the start of a back gesture, shows them again, to stay, and calls [onRevealed]; bars that another window
+ *   (a sheet, a dialog) brings out while it has the focus don't. The previous bar behaviour is restored.
  * - iOS: status bar and home indicator, applied by the Swift host observing [SystemBarsRegistry.hidden]
  *   of [SystemBars]. The user can't bring them back, so [onRevealed] is never called.
  * - Desktop and web: no system bars, so this only keeps the registry in step.

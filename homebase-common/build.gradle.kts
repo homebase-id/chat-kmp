@@ -241,5 +241,6 @@ tasks.withType<Test>().matching { it.name == "testAndroidHostTest" }.configureEa
     filter {
         includeTestsMatching("id.homebase.core.contacts.DeviceContactSaverAndroidTest")
         includeTestsMatching("id.homebase.core.ui.ViewerHostAndroidTest")
+        includeTestsMatching("id.homebase.core.util.WindowHoldsAndroidTest")
     }
 }
