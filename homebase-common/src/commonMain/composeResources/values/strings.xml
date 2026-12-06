@@ -3769,4 +3769,5 @@
     <string name="settings_send_video_standard_desc">720p. Sends quickly.</string>
     <string name="settings_send_video_hd_desc">1080p. Stays sharp on big screens.</string>
     <string name="settings_navigation_bar_switch_wide">On desktop and web the side bar shows every app; this chooses for the bottom bar.</string>
+    <string name="filesync_desktops_description">Your computers' Desktops</string>
 </resources>

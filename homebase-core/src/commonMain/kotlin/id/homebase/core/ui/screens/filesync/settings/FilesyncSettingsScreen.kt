@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
+import id.homebase.core.ui.assets.FilesyncOutlined
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.resources.MR
 import id.homebase.resources.filesync_settings_open
@@ -15,7 +16,6 @@ import id.homebase.resources.filesync_label
 import id.homebase.resources.settings_filesync_icon_desc
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.ui.screens.settings.AppSettingsPage
-import id.homebase.core.ui.assets.FilesyncOutlined
 
 @Composable
 fun FilesyncSettingsScreen(

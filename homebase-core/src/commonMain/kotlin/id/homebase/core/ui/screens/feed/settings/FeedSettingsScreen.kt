@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.ui.assets.HomebaseIcons
+import id.homebase.core.ui.assets.RssFeedOutlined
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.resources.MR
@@ -21,7 +22,6 @@ import id.homebase.resources.settings_native_feed
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.ui.screens.settings.AppSettingsPage
 import id.homebase.core.widget.SettingsGroup
-import id.homebase.core.ui.assets.RssFeedOutlined
 
 @Composable
 fun FeedSettingsScreen(

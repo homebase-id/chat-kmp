@@ -2,9 +2,12 @@ package id.homebase.chat.widget
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.v2.runComposeUiTest
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -16,6 +19,9 @@ import id.homebase.api.serialization.Base64Bytes
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
+import id.homebase.chat.widget.video.VideoControlsStyle
+import id.homebase.chat.widget.video.nativeBackendAvailable
+import id.homebase.chat.widget.video.vlcAvailable
 import id.homebase.core.ui.theme.HomebaseTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -102,7 +108,39 @@ class FullScreenVideoPlayerTest {
     }
 
     @Test
-    fun trimmedLocalVideo_tapPauses_playButtonResumes() = runComposeUiTest {
+    fun aJustSentVideoShowsItsOwnThumbnailUntilItPlays() = runComposeUiTest {
+        putVideo("v2", trimmed = false)
+        // The player picks its backend off the main thread: without frames advancing, it has drawn nothing yet.
+        mainClock.autoAdvance = false
+        setContent {
+            KoinIsolatedContext(koin) {
+                HomebaseTheme(darkTheme = false) {
+                    FullScreenVideoPlayer(data = data("v2"), onDismiss = {}, style = VideoControlsStyle.Android)
+                }
+            }
+        }
+        onNodeWithContentDescription("Video thumbnail").assertExists()
+    }
+
+    @Test
+    fun aJustSentVideoThatCantPlayDropsItsThumbnailAndSaysWhy() = withNoPlayer {
+        runComposeUiTest {
+                putVideo("v3", trimmed = false)
+                setContent {
+                    KoinIsolatedContext(koin) {
+                        HomebaseTheme(darkTheme = false) {
+                            FullScreenVideoPlayer(data = data("v3"), onDismiss = {}, style = VideoControlsStyle.Android)
+                        }
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("videoError").fetchSemanticsNodes().isNotEmpty() }
+                onAllNodesWithContentDescription("Video thumbnail").assertCountEquals(0)
+        }
+    }
+
+    @Test
+    // With no player, as on CI, so it runs the same everywhere; clicks by action, as the failure's message covers the middle.
+    fun trimmedLocalVideo_tapPauses_playButtonResumes() = withNoPlayer { runComposeUiTest {
         putVideo("v1", trimmed = true)
         setContent {
             KoinIsolatedContext(koin) {
@@ -115,12 +153,25 @@ class FullScreenVideoPlayerTest {
         onAllNodesWithTag("fullScreenVideoPlay").assertCountEquals(0)
         onAllNodesWithTag("fullScreenVideoPoster", useUnmergedTree = true).assertCountEquals(0)
 
-        onNodeWithTag("fullScreenVideoTap").performClick()
+        onNodeWithTag("fullScreenVideoTap").performSemanticsAction(SemanticsActions.OnClick)
         onNodeWithTag("fullScreenVideoPlay").assertExists()
         onNodeWithTag("fullScreenVideoPoster", useUnmergedTree = true).assertExists()
 
-        onNodeWithTag("fullScreenVideoPlay").performClick()
+        onNodeWithTag("fullScreenVideoPlay").performSemanticsAction(SemanticsActions.OnClick)
         onAllNodesWithTag("fullScreenVideoPlay").assertCountEquals(0)
         onAllNodesWithTag("fullScreenVideoPoster", useUnmergedTree = true).assertCountEquals(0)
+    } }
+
+    private fun withNoPlayer(test: () -> Unit) {
+        val native = nativeBackendAvailable
+        val vlc = vlcAvailable
+        nativeBackendAvailable = { false }
+        vlcAvailable = { false }
+        try {
+            test()
+        } finally {
+            nativeBackendAvailable = native
+            vlcAvailable = vlc
+        }
     }
 }
