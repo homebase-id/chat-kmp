@@ -389,7 +389,7 @@ private fun BottomBar(
                     forward()
                 }
             }
-            if (actions.isNotEmpty()) ViewerActionBar(actions, Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+            if (actions.isNotEmpty()) ViewerActionBar(actions)
         }
     }
 }
