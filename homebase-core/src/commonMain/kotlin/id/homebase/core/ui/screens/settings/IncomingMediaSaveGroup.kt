@@ -18,7 +18,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** An app's save-what-you-receive switch; one whose save to the album isn't built yet says so. */
 @Composable
-internal fun IncomingMediaSaveRow(
+internal fun IncomingMediaSaveGroup(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     working: Boolean = false,

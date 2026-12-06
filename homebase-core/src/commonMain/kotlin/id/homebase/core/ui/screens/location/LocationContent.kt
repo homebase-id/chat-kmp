@@ -21,6 +21,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import id.homebase.core.ui.screens.settings.AppsContentMaxWidth
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -77,8 +82,10 @@ fun LocationContent(
             .fillMaxSize()
             .consumeWindowInsets(innerPadding)
             .padding(innerPadding)
-            .padding(horizontal = 16.dp)
             .verticalScroll(rememberScrollState())
+            .wrapContentWidth()
+            .widthIn(max = AppsContentMaxWidth)
+            .padding(horizontal = 16.dp)
             .padding(top = 16.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
@@ -116,7 +123,7 @@ fun LocationContent(
                 title = stringResource(MR.string.location_perm_section),
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
-            Card(modifier = Modifier.fillMaxWidth()) {
+            LocationCard {
                 Column {
                     PermissionRow(
                         label = stringResource(MR.string.location_perm_while_in_use),
@@ -170,7 +177,7 @@ fun LocationContent(
             modifier = Modifier.padding(horizontal = 4.dp),
         )
         Column {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            LocationCard {
                 Column {
                     LocationMapProvider.entries.forEachIndexed { index, provider ->
                         if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
@@ -201,7 +208,7 @@ fun LocationContent(
             title = stringResource(MR.string.location_status_section),
             modifier = Modifier.padding(horizontal = 4.dp),
         )
-        Card(modifier = Modifier.fillMaxWidth()) {
+        LocationCard {
             Column {
                 val never = stringResource(MR.string.location_status_never)
                 StatusRow(
@@ -326,3 +333,12 @@ private fun Double.format5(): String {
     val scaled = kotlin.math.round(this * 1e5) / 1e5
     return scaled.toString()
 }
+
+// The colour and corners of a SettingsGroup, which the page's first card is.
+@Composable
+private fun LocationCard(content: @Composable ColumnScope.() -> Unit) = Card(
+    modifier = Modifier.fillMaxWidth(),
+    shape = MaterialTheme.shapes.large,
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    content = content,
+)

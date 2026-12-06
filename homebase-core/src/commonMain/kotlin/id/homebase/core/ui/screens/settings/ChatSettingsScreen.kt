@@ -62,7 +62,7 @@ internal fun ChatSettingsUi(
     ) {
         SettingsGroup { SendQualityRows(quality = uiState.quality, onChange = { onAction(ChatSettingsUiAction.SetQuality(it)) }) }
         if (uiState.savesInBackground) {
-            IncomingMediaSaveRow(
+            IncomingMediaSaveGroup(
                 checked = uiState.autoSaveIncomingMedia,
                 onCheckedChange = { onAction(ChatSettingsUiAction.SetAutoSaveIncomingMedia(it)) },
                 working = true,

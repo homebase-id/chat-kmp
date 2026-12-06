@@ -2,7 +2,7 @@ package id.homebase.core.ui.screens.moments
 
 import id.homebase.core.ui.screens.settings.NavigationBarSwitchRow
 import id.homebase.core.settings.SendQualityRows
-import id.homebase.core.ui.screens.settings.IncomingMediaSaveRow
+import id.homebase.core.ui.screens.settings.IncomingMediaSaveGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,7 +58,7 @@ fun MomentsSettingsUi(
     ) {
         SettingsGroup { SendQualityRows(quality = uiState.quality, onChange = { onAction(MomentsSettingsUiAction.SetQuality(it)) }) }
         if (uiState.savesInBackground) {
-            IncomingMediaSaveRow(
+            IncomingMediaSaveGroup(
                 checked = uiState.autoSaveIncomingMedia,
                 onCheckedChange = { onAction(MomentsSettingsUiAction.SetAutoSaveIncomingMedia(it)) },
             )

@@ -1,8 +1,6 @@
 package id.homebase.core.ui.screens.settings
 
 import id.homebase.core.widget.settingsRowColor
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,8 +18,8 @@ internal fun NavigationBarSwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    icon: ImageVector,
     modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Outlined.Visibility,
     containerColor: Color = settingsRowColor(),
 ) {
     SettingsRow(

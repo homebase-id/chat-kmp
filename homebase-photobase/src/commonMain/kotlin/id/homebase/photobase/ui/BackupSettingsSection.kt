@@ -6,7 +6,6 @@ import id.homebase.resources.photobase_backup_quality_note
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
 import id.homebase.core.settings.SendQualityRows
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,11 +32,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.core.widget.SettingsGroup
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.photobase.backup.LibraryAccess
@@ -82,7 +81,6 @@ fun BackupSettingsSection(
     val settings = uiState.settings
     val onAction = viewModel::onAction
 
-    val rowColor = MaterialTheme.colorScheme.surfaceContainer
     val onPermissionChanged = { onAction(BackupSettingsUiAction.PermissionChanged) }
     val requestPhotoLocations = rememberPhotoLocationAccess(onPermissionChanged)
     val currentRequestPhotoLocations by rememberUpdatedState(requestPhotoLocations)
@@ -102,14 +100,12 @@ fun BackupSettingsSection(
             icon = Icons.Outlined.CloudUpload,
             title = stringResource(MR.string.photobase_backup_enable),
             supportingText = stringResource(MR.string.photobase_backup_enable_desc),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.enabled) { onAction(BackupSettingsUiAction.SetEnabled(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.Info,
             title = stringResource(MR.string.photobase_backup_status),
             supportingText = backupStatusSummary(uiState.status, settings.enabled),
-            containerColor = rowColor,
             action = SettingsRowAction.Navigate(onOpenStatus),
         )
     }
@@ -128,7 +124,6 @@ fun BackupSettingsSection(
                 if (q.photo != settings.photoQuality) onAction(BackupSettingsUiAction.SetPhotoQuality(q.photo))
                 if (q.video != settings.videoQuality) onAction(BackupSettingsUiAction.SetVideoQuality(q.video))
             },
-            rowColor = rowColor,
             note = MR.string.photobase_backup_quality_note,
             videoChoices = MediaQuality.entries,
             photoDescription = { it.photoDescription },
@@ -137,33 +132,28 @@ fun BackupSettingsSection(
         SettingsRow(
             icon = Icons.Outlined.Wifi,
             title = stringResource(MR.string.photobase_backup_wifi_only),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.wifiOnly) { onAction(BackupSettingsUiAction.SetWifiOnly(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.Videocam,
             title = stringResource(MR.string.photobase_backup_videos_cellular),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.videosOnCellular) { onAction(BackupSettingsUiAction.SetVideosOnCellular(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.BatteryChargingFull,
             title = stringResource(MR.string.photobase_backup_charging_only),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.chargingOnly) { onAction(BackupSettingsUiAction.SetChargingOnly(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.NewReleases,
             title = stringResource(MR.string.photobase_backup_only_new),
             supportingText = stringResource(MR.string.photobase_backup_only_new_desc),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.onlyNewFromMs != null) { onAction(BackupSettingsUiAction.SetOnlyNewFromNow(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.SwapVert,
             title = stringResource(MR.string.photobase_backup_newest_first),
             supportingText = stringResource(MR.string.photobase_backup_newest_first_desc),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.newestFirst) { onAction(BackupSettingsUiAction.SetNewestFirst(it)) },
         )
     }
@@ -251,13 +241,5 @@ private fun ConfirmQualityDialog(
 }
 
 @Composable
-private fun RowGroup(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-            .clip(MaterialTheme.shapes.large),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        content = content,
-    )
-}
+private fun RowGroup(content: @Composable ColumnScope.() -> Unit) =
+    SettingsGroup(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), content = content)

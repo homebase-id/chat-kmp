@@ -1,8 +1,6 @@
 package id.homebase.core.ui.screens.settings
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,13 +17,11 @@ import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import org.jetbrains.compose.resources.StringResource
@@ -35,9 +31,9 @@ import id.homebase.core.ui.assets.Filesync
 import id.homebase.core.ui.assets.BootstrapChatOutlined
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.RssFeed
+import id.homebase.core.widget.SettingsGroup
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
-import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.core.widget.SettingsTopBar
 import id.homebase.resources.MR
 import id.homebase.resources.nav_chats
@@ -101,7 +97,6 @@ internal fun AppsSettingsScreen(actions: AppsSettingsActions) {
             )
         },
     ) { innerPadding ->
-        val rowColor = MaterialTheme.colorScheme.surfaceContainer
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -117,14 +112,14 @@ internal fun AppsSettingsScreen(actions: AppsSettingsActions) {
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             ) {
-                AppsGroup(stringResource(MR.string.settings_apps_section_pages)) {
+                // The heading's top inset centres it on the pane sidebar's first row.
+                SettingsGroup(Modifier.padding(top = 26.dp), stringResource(MR.string.settings_apps_section_pages)) {
                     AppsRows.forEach { row ->
                         SettingsRow(
                             modifier = Modifier.testTag(row.tag),
                             icon = row.icon,
                             title = stringResource(row.title),
                             supportingText = stringResource(row.subtitle),
-                            containerColor = rowColor,
                             action = SettingsRowAction.Navigate { actions.onOpenPage(row.page) },
                         )
                     }
@@ -135,17 +130,3 @@ internal fun AppsSettingsScreen(actions: AppsSettingsActions) {
 }
 
 internal val AppsContentMaxWidth = 640.dp
-
-// The heading's top inset centres the first one on the pane sidebar's first row.
-@Composable
-private fun AppsGroup(title: String, rows: @Composable ColumnScope.() -> Unit) {
-    SettingsSectionHeader(
-        title = title,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 8.dp),
-    )
-    Column(
-        modifier = Modifier.clip(MaterialTheme.shapes.large),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        content = rows,
-    )
-}

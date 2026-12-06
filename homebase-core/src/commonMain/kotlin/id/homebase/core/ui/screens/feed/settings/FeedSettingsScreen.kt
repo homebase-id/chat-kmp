@@ -2,7 +2,7 @@ package id.homebase.core.ui.screens.feed.settings
 
 import id.homebase.core.ui.screens.settings.NavigationBarSwitchRow
 import id.homebase.core.settings.SendQualityRows
-import id.homebase.core.ui.screens.settings.IncomingMediaSaveRow
+import id.homebase.core.ui.screens.settings.IncomingMediaSaveGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.runtime.Composable
@@ -74,7 +74,7 @@ fun FeedSettingsUi(
             SendQualityRows(quality = uiState.quality, onChange = { onAction(FeedSettingsUiAction.SetQuality(it)) })
         }
         if (uiState.savesInBackground) {
-            IncomingMediaSaveRow(
+            IncomingMediaSaveGroup(
                 checked = uiState.autoSaveIncomingMedia,
                 onCheckedChange = { onAction(FeedSettingsUiAction.SetAutoSaveIncomingMedia(it)) },
             )
