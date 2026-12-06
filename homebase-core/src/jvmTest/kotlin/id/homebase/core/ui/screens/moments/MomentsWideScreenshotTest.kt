@@ -150,25 +150,10 @@ class MomentsWideScreenshotTest {
     private fun moment(index: Int): MomentFeedItem {
         val fixture = Fixture.entries[(index - 1) % Fixture.entries.size]
         val atMs = 1_790_000_000_000L - index * 20 * 3_600_000L
-        return MomentFeedItem(
-            id = Uuid.random(),
-            fileId = Uuid.random(),
-            driveId = Uuid.random(),
-            keyHeader = KeyHeader.empty(),
-            isEncrypted = false,
+        return testMoment(
             payloads = if (fixture.type == null) emptyList() else List(fixture.pages) { payload(fixture, index, it) },
             description = "Moment $index on the ridge at first light",
-            userDateMs = atMs,
-            createdMs = atMs,
-            previewThumbnail = null,
-            reactionPreview = null,
-            senderOdinId = null,
-            originalAuthor = OdinId("frodo.baggins.demo.rocks"),
-            source = null,
-            recipients = emptyList(),
-            commentsEnabled = true,
-            versionTag = null,
-            ownReactions = emptyList(),
+            atMs = atMs,
         )
     }
 
