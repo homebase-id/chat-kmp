@@ -59,7 +59,6 @@ import id.homebase.resources.MR
 import id.homebase.resources.cd_pause_video
 import id.homebase.resources.cd_play_video
 import id.homebase.resources.cd_video_frame
-import id.homebase.resources.video_error_generic
 import id.homebase.resources.vlc_required
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -91,7 +90,7 @@ import kotlin.time.measureTimedValue
 private sealed interface VpsState {
     data object Loading : VpsState
     data class Playing(val videoPath: String, val aspectRatio: Float? = null) : VpsState
-    data class Error(val message: String) : VpsState
+    data class Error(val failure: VideoFailure) : VpsState
 }
 
 @Composable
@@ -112,7 +111,8 @@ actual fun VideoPlayerSurface(
     // which the desktop never shows (it uses the wide split layout), so the
     // flag is accepted to satisfy the expect signature but not wired here.
     @Suppress("UNUSED_PARAMETER") paused: Boolean,
-    onError: (String) -> Unit,
+    onError: (VideoFailure) -> Unit,
+    onRetry: (() -> Unit)?,
     playback: VideoPlayback?,
 ) {
     // ponytail: no keep-screen-awake on Desktop. There is no portable JDK API to
@@ -134,8 +134,8 @@ actual fun VideoPlayerSurface(
 
     // Resolved in composable scope — stringResource can't run inside the
     // LaunchedEffect's catch block below (#959).
-    val genericPlaybackError = stringResource(MR.string.video_error_generic)
-    val vlcRequired = stringResource(MR.string.vlc_required)
+    val failures = rememberVideoFailures()
+    val vlcRequired = VideoFailure(stringResource(MR.string.vlc_required))
 
     DisposableEffect(data) {
         onDispose {
@@ -221,8 +221,9 @@ actual fun VideoPlayerSurface(
                 Logger.e(tag = "VideoIO", throwable = e) {
                     "playback setup error: fileId=${data.fileId} key=${data.payloadKey} message=${e.message}"
                 }
-                state = VpsState.Error(genericPlaybackError)
-                onError(genericPlaybackError)
+                val failure = failures.of(e)
+                state = VpsState.Error(failure)
+                onError(failure)
             }
         }
     }
@@ -231,7 +232,7 @@ actual fun VideoPlayerSurface(
         when (val s = state) {
             // A viewer with its own controls rings its play button instead.
             VpsState.Loading -> if (playback == null) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            is VpsState.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
+            is VpsState.Error -> VideoErrorMessage(s.failure, Modifier.align(Alignment.Center), onRetry)
             is VpsState.Playing -> DesktopVideoPlayer(
                 playback = playback,
                 videoPath = s.videoPath,
