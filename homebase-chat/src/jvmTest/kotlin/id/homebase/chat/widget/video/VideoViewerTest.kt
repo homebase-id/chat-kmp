@@ -102,6 +102,31 @@ class VideoViewerTest {
     }
 
     @Test
+    fun aRingFadesOutAsTheRingItWas() = runDesktopComposeUiTest(390, 844) {
+        val playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = true, isBuffering = true) }
+        mainClock.autoAdvance = false
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                VideoViewerLayout(
+                    caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = false, onToggleUI = {},
+                    downloadProgress = null, onShare = null, onForward = null, topBar = {}, video = { Box(it) },
+                )
+            }
+        }
+        mainClock.advanceTimeBy(1_000)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(1)
+
+        // The stall is over and the spinner leaves: it must not turn into a full download ring on its way out.
+        playback.publish(0, 60_000, isPlaying = true, isBuffering = false)
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeByFrame()
+        onAllNodesWithTag("videoDownloading").assertCountEquals(0)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(1)
+        mainClock.advanceTimeBy(2_000)
+        onAllNodesWithTag("videoBuffering").assertCountEquals(0)
+    }
+
+    @Test
     fun anUploadOrSaveInProgressShowsTheChrome() = runDesktopComposeUiTest(390, 844) {
         var showUI by mutableStateOf(false)
         mainClock.autoAdvance = false

@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -111,6 +112,7 @@ import id.homebase.resources.upload_uploading
 import id.homebase.resources.upload_percent
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import kotlinx.coroutines.flow.first
 import kotlin.time.Instant
 
 /** On web the browser's `<video>` draws its own controls, so the chrome sits around it rather than over it. */
@@ -149,6 +151,12 @@ fun FullScreenVideoPlayer(
     val isLocalPlayback = data.localFilePath != null
     var posterDone by remember(data, attempt) { mutableStateOf(isLocalPlayback) }
     var failed by remember(data, attempt) { mutableStateOf(false) }
+    // A player still reports buffering for some frames after its first one: the start lasts until both are over.
+    var started by remember(data, attempt) { mutableStateOf(false) }
+    LaunchedEffect(data, attempt) {
+        snapshotFlow { posterDone && !playback.isBuffering }.first { it }
+        started = true
+    }
     if (style != null) {
         key(data) {
             ChromeWhenStopped(
@@ -165,10 +173,10 @@ fun FullScreenVideoPlayer(
         playback = playback,
         showUI = showUI,
         onToggleUI = { showUI = !showUI },
-        // Held full until the first frame, so the ring doesn't turn into a spinner in between.
-        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !posterDone) },
+        // Held full until the start is over, so the ring doesn't turn into a spinner in between.
+        downloadProgress = downloadProgress.takeIf { !isLocalPlayback && (it < 1f || !started) },
         failed = failed,
-        starting = !posterDone && !failed,
+        starting = !started && !failed,
         onShare = onShare,
         onForward = onForward,
         actions = actions,
@@ -298,12 +306,16 @@ internal fun VideoViewerLayout(
                     enter = fadeIn(),
                     exit = fadeOut(),
                 ) { VideoCenterTransport(playback, style, downloadProgress, starting = starting) }
+                val loading = !showUI && !failed && (downloadProgress != null || playback.isBuffering || starting)
+                // What the ring showed last: it fades out as it was, not as the other ring.
+                val ring = remember { mutableStateOf<Float?>(null) }
+                if (loading) ring.value = downloadProgress ?: 1f.takeIf { !playback.isBuffering }
                 AnimatedVisibility(
-                    visible = !showUI && !failed && (downloadProgress != null || playback.isBuffering || starting),
+                    visible = loading,
                     modifier = Modifier.align(Alignment.Center),
                     enter = fadeIn(),
                     exit = fadeOut(),
-                ) { VideoLoadingRing(downloadProgress ?: 1f.takeIf { !playback.isBuffering }) }
+                ) { VideoLoadingRing(ring.value) }
             }
         }
     }
