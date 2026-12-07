@@ -25,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,16 +37,28 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.widget.SettingsGroup
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
+import id.homebase.core.widget.SettingsSectionHeader
+import id.homebase.photobase.backup.AlbumScope
+import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
+import id.homebase.resources.photobase_backup_album_add
+import id.homebase.resources.photobase_backup_album_add_named
+import id.homebase.resources.photobase_backup_album_items
+import id.homebase.resources.photobase_backup_albums_left_out
+import id.homebase.resources.photobase_backup_albums_left_out_only_new
 import id.homebase.resources.photobase_backup_charging_only
 import id.homebase.resources.photobase_backup_keep_cool
 import id.homebase.resources.photobase_backup_keep_cool_desc
@@ -75,6 +88,7 @@ import id.homebase.resources.photobase_location_allow
 import id.homebase.resources.photobase_location_included
 import id.homebase.resources.photobase_location_withheld
 import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val PHONE_MAKER_GUIDE_URL = "https://dontkillmyapp.com/"
@@ -100,6 +114,10 @@ fun BackupSettingsSection(
     LaunchedEffect(viewModel, snackbar) {
         viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(getString(MR.string.photobase_location_included)) }
     }
+    // Without photo access there is nothing to count, and asking could raise the system prompt.
+    val canLeaveAlbumsOut = settings.enabled && !uiState.cameraCoversAllAlbums && !AlbumScope.of(settings.albumIds).all &&
+        uiState.status.libraryAccess != LibraryAccess.None
+    LaunchedEffect(canLeaveAlbumsOut, uiState.status.libraryAccess) { if (canLeaveAlbumsOut) onAction(BackupSettingsUiAction.LoadAlbums) }
     uiState.confirmQuality?.let { quality ->
         ConfirmQualityDialog(
             quality = quality,
@@ -131,6 +149,10 @@ fun BackupSettingsSection(
         ) {
             Text(stringResource(MR.string.photobase_keep_open))
         }
+    }
+    val albumsLeftOut = uiState.albumsLeftOut
+    if (canLeaveAlbumsOut && albumsLeftOut.isNotEmpty()) {
+        AlbumsLeftOut(albumsLeftOut, onlyNew = settings.onlyNewFromMs != null, rowColor) { onAction(BackupSettingsUiAction.AddAlbum(it)) }
     }
     RowGroup {
         SendQualityRows(
@@ -200,6 +222,35 @@ fun BackupSettingsSection(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(16.dp),
     )
+}
+
+@Composable
+private fun AlbumsLeftOut(albums: List<DeviceAlbum>, onlyNew: Boolean, rowColor: Color, onAdd: (String) -> Unit) {
+    // With only new photos backed up, adding a folder uploads none of what it holds now, so its count isn't promised.
+    val header = if (onlyNew) {
+        pluralStringResource(MR.plurals.photobase_backup_albums_left_out_only_new, albums.size, albums.size)
+    } else {
+        val itemCount = albums.sumOf { it.itemCount }
+        val items = pluralStringResource(MR.plurals.photobase_backup_album_items, itemCount, itemCount)
+        pluralStringResource(MR.plurals.photobase_backup_albums_left_out, albums.size, albums.size, items)
+    }
+    SettingsSectionHeader(header, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+    RowGroup {
+        for (album in albums) {
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = rowColor),
+                supportingContent = if (onlyNew) null else {
+                    { Text(pluralStringResource(MR.plurals.photobase_backup_album_items, album.itemCount, album.itemCount)) }
+                },
+                trailingContent = {
+                    val label = stringResource(MR.string.photobase_backup_album_add_named, album.name)
+                    TextButton(onClick = { onAdd(album.id) }) {
+                        Text(stringResource(MR.string.photobase_backup_album_add), Modifier.clearAndSetSemantics { contentDescription = label })
+                    }
+                },
+            ) { Text(album.name) }
+        }
+    }
 }
 
 @Composable

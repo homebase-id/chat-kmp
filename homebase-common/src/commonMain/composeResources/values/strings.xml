@@ -3476,6 +3476,8 @@
     <string name="photobase_backup_quality_note">Applies to new backups. What is already backed up stays as it is.</string>
     <string name="photobase_backup_albums_default">Camera</string>
     <string name="photobase_backup_albums_all">All albums</string>
+    <string name="photobase_backup_album_add">Back up</string>
+    <string name="photobase_backup_album_add_named">Back up %1$s</string>
     <string name="photobase_backup_wifi_only">Wi-Fi only</string>
     <string name="photobase_backup_videos_cellular">Videos on cellular</string>
     <string name="photobase_backup_charging_only">Only while charging</string>

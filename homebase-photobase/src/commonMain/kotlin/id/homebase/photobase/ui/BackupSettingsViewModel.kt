@@ -10,6 +10,9 @@ import id.homebase.photobase.backup.BatteryGuidance
 import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.photobase.backup.PhotoBackupController
+import id.homebase.photobase.backup.addBackupAlbum
+import id.homebase.photobase.backup.albumsLeftOut
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -29,7 +32,9 @@ data class BackupSettingsUiState(
     val batteryGuidance: BatteryGuidance? = null,
     val confirmQuality: SendQuality? = null,
     val locationRequestOpen: Boolean = false,
-)
+) {
+    val albumsLeftOut: List<DeviceAlbum> get() = albumsLeftOut(settings.albumIds, albums, cameraCoversAllAlbums)
+}
 
 sealed interface BackupSettingsUiAction {
     data class SetEnabled(val enabled: Boolean) : BackupSettingsUiAction
@@ -40,6 +45,7 @@ sealed interface BackupSettingsUiAction {
     data class SetNewestFirst(val newestFirst: Boolean) : BackupSettingsUiAction
     data class SetOnlyNewFromNow(val onlyNew: Boolean) : BackupSettingsUiAction
     data class SetAlbums(val albumIds: Set<String>) : BackupSettingsUiAction
+    data class AddAlbum(val albumId: String) : BackupSettingsUiAction
     data class SetPhotoQuality(val quality: MediaQuality) : BackupSettingsUiAction
     data class SetVideoQuality(val quality: MediaQuality) : BackupSettingsUiAction
     data class ConfirmQuality(val photo: MediaQuality, val video: MediaQuality) : BackupSettingsUiAction
@@ -63,6 +69,8 @@ class BackupSettingsViewModel(
         BackupSettingsUiState(batteryGuidance = controller.batteryGuidance(), cameraCoversAllAlbums = controller.cameraCoversAllAlbums()),
     )
     val uiState: StateFlow<BackupSettingsUiState> = _uiState.asStateFlow()
+
+    private var albumsLoad: Job? = null
 
     private val _photoLocationRequests = Channel<Unit>(Channel.CONFLATED)
     val photoLocationRequests: Flow<Unit> = _photoLocationRequests.receiveAsFlow()
@@ -116,11 +124,15 @@ class BackupSettingsViewModel(
                 it.copy(onlyNewFromMs = if (action.onlyNew) clock.now().toEpochMilliseconds() else null)
             }
             is BackupSettingsUiAction.SetAlbums -> controller.update { it.copy(albumIds = action.albumIds) }
+            is BackupSettingsUiAction.AddAlbum -> controller.update { it.copy(albumIds = addBackupAlbum(it.albumIds, action.albumId)) }
             is BackupSettingsUiAction.SetPhotoQuality -> controller.update { it.copy(photoQuality = action.quality) }
             is BackupSettingsUiAction.SetVideoQuality -> controller.update { it.copy(videoQuality = action.quality) }
-            BackupSettingsUiAction.LoadAlbums -> viewModelScope.launch {
-                val albums = controller.albums()
-                _uiState.update { it.copy(albums = albums) }
+            BackupSettingsUiAction.LoadAlbums -> {
+                albumsLoad?.cancel()
+                albumsLoad = viewModelScope.launch {
+                    val albums = controller.albums()
+                    _uiState.update { it.copy(albums = albums) }
+                }
             }
             BackupSettingsUiAction.BackUpNow -> controller.backUpNow()
             BackupSettingsUiAction.RecheckDriveAndBackUp -> controller.recheckDriveAndBackUp()

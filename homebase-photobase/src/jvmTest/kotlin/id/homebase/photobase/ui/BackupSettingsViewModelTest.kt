@@ -2,6 +2,7 @@ package id.homebase.photobase.ui
 
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
+import id.homebase.photobase.backup.AlbumScope
 import id.homebase.photobase.backup.BackupSettings
 import id.homebase.photobase.backup.BackupDeviceProbe
 import id.homebase.photobase.backup.FakeProbe
@@ -325,5 +326,15 @@ class BackupSettingsViewModelTest {
         assertEquals(MediaQuality.STANDARD, controller.settings.value.videoQuality)
         assertEquals(true, controller.settings.value.enabled)
         assertNull(viewModel.uiState.value.confirmQuality)
+    }
+
+    @Test
+    fun addingAFolderKeepsTheCameraRollBackedUpAndATapTooManyChangesNothing() = runTest {
+        val (viewModel, controller) = viewModel()
+
+        act(viewModel, BackupSettingsUiAction.AddAlbum("download"))
+        act(viewModel, BackupSettingsUiAction.AddAlbum("download"))
+
+        assertEquals(setOf(AlbumScope.CAMERA, "download"), controller.settings.value.albumIds)
     }
 }
