@@ -363,7 +363,7 @@ class BackupLedger(
 
     suspend fun rowsInOutbox(): List<DeviceBackupAsset> = store.selectInStates(IN_OUTBOX)
 
-    suspend fun markLocationWithheld(id: String, uniqueId: Uuid) = store.markLocationWithheld(uniqueId.toString(), id)
+    suspend fun markLocationWithheld(deviceAssetId: String, uniqueId: Uuid) = store.markLocationWithheld(uniqueId.toString(), deviceAssetId)
 
     suspend fun locationsWithheld(limit: Int): List<DeviceBackupLocationWithheld> = store.locationsWithheld(limit.toLong())
 

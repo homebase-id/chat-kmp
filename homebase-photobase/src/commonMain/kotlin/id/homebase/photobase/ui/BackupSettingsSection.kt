@@ -262,7 +262,6 @@ private fun LibraryAccessRow(access: LibraryAccess, onChanged: () -> Unit) {
     }
 }
 
-/** Asks for photo locations when [viewModel] says to, and says on [snackbar] once they're included. */
 @Composable
 internal fun PhotoLocationRequests(viewModel: BackupSettingsViewModel, snackbar: SnackbarHostState) {
     val onAction = viewModel::onAction

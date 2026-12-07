@@ -96,12 +96,17 @@ internal fun editedContent(stored: String?, edit: PhotoEdit): String {
                 putAll(version)
                 put("placeByHand", JsonPrimitive(true))
                 if (at != null) {
-                    put("latitude", JsonPrimitive(at.latitude))
-                    put("longitude", JsonPrimitive(at.longitude))
-                    at.altitude?.let { put("altitude", JsonPrimitive(it)) }
+                    putAll(at.contentFields())
                 }
             }
             mergedContent(stored, JsonObject(set), remove = setOf("latitude", "longitude", "altitude"))
         }
     }
+}
+
+/** [MediaLocation] as PhotoContent's fields. */
+internal fun MediaLocation.contentFields(): Map<String, JsonPrimitive> = buildMap {
+    put("latitude", JsonPrimitive(latitude))
+    put("longitude", JsonPrimitive(longitude))
+    altitude?.let { put("altitude", JsonPrimitive(it)) }
 }

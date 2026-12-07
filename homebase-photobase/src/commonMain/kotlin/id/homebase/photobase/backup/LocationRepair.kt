@@ -9,13 +9,13 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.media.MediaLocation
 import id.homebase.api.media.MediaMetadataReader
 import id.homebase.api.sync.database.DeviceBackupLocationWithheld
+import id.homebase.photobase.info.contentFields
 import id.homebase.photobase.info.headerUpdate
 import id.homebase.photobase.mergedContent
 import id.homebase.photobase.retryingConflicts
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -114,7 +114,7 @@ class LocationRepair(
     private companion object {
         const val TAG = "LocationRepair"
         const val BATCH = 50
-        val GONE_OR_SKIPPED = listOf(BackupState.DeletedOnDevice.code, BackupState.Skipped.code)
+        val GONE_OR_SKIPPED = setOf(BackupState.DeletedOnDevice.code, BackupState.Skipped.code)
     }
 }
 
@@ -122,10 +122,5 @@ class LocationRepair(
 internal fun withRestoredLocation(stored: String?, at: MediaLocation): String? {
     val fields = stored?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }.orEmpty()
     if ("latitude" in fields || fields["placeByHand"]?.jsonPrimitive?.booleanOrNull == true) return null
-    val set = buildMap {
-        put("latitude", JsonPrimitive(at.latitude))
-        put("longitude", JsonPrimitive(at.longitude))
-        at.altitude?.let { put("altitude", JsonPrimitive(it)) }
-    }
-    return mergedContent(stored, JsonObject(set))
+    return mergedContent(stored, JsonObject(at.contentFields()))
 }
