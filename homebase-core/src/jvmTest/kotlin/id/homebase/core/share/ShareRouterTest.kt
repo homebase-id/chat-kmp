@@ -95,10 +95,11 @@ class ShareRouterTest {
     @Test
     fun everyRoutedAppOpensItsOwnFlow() = runBlocking<Unit> {
         session.open("frodo.dotyou.cloud")
-        processor.writeContent(
-            SharedContentDescriptor(contentType = SharedContentType.FILE, text = "x", fileNames = listOf("s1/0/a.pdf"), mimeTypes = listOf("application/pdf"))
-        )
         routedShareDestinations.forEach { destination ->
+            // Each app claims the share it opens, so each needs its own.
+            processor.writeContent(
+                SharedContentDescriptor(contentType = SharedContentType.FILE, text = "x", fileNames = listOf("s1/0/a.pdf"), mimeTypes = listOf("application/pdf"))
+            )
             router.route(destination)
             assertNotEquals(NotificationNavigationEvent.OpenSharePicker, next(), "$destination")
         }
