@@ -92,6 +92,10 @@
         <item quantity="one">A computer that syncs %2$s brings it back, with what was in it, at its next sync. To delete it for good, stop syncing it on every computer first.</item>
         <item quantity="other">A computer that syncs %2$s brings them back, with what was in them, at its next sync. To delete them for good, stop syncing them on every computer first.</item>
     </plurals>
+    <plurals name="filesync_special_folder_kept">
+        <item quantity="one">%2$s is synced with your computers, so it can't be deleted while it holds anything. Stop syncing it in Homebase Drive on each computer and delete what's in it. Once it's empty, you can delete it here.</item>
+        <item quantity="other">%2$s are synced with your computers, so they can't be deleted while they hold anything. Stop syncing them in Homebase Drive on each computer and delete what's in them. Once they're empty, you can delete them here.</item>
+    </plurals>
     <plurals name="photobase_backup_albums_some">
         <item quantity="one">%1$d album</item>
         <item quantity="other">%1$d albums</item>

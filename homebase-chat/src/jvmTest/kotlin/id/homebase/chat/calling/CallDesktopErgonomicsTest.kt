@@ -1,5 +1,6 @@
 package id.homebase.chat.calling
 
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -316,6 +317,25 @@ class CallDesktopErgonomicsTest {
             showScreen(call(video = true), Recorder())
             assertTrue(onAllNodes(androidx.compose.ui.test.hasTestTag(SelfStageTag)).fetchSemanticsNodes().isEmpty())
         }
+    }
+
+    @Test
+    fun eachVideoIsInOnePlaceBeforeWhileAndAfterASwap() = runDesktopComposeUiTest(960, 640) {
+        showScreen(call(video = true), Recorder())
+        fun places(initials: String) = onAllNodesWithText(initials, useUnmergedTree = true).fetchSemanticsNodes().size
+        val preview = hasContentDescription("Your camera preview", substring = true)
+        fun swap() {
+            val action = onNode(preview).fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
+            runOnIdle { action.action() }
+            mainClock.advanceTimeBy(900)
+        }
+        assertEquals(1 to 1, places("SG") to places("FB"))
+        swap()
+        assertEquals(1, onAllNodesWithTag(SelfStageTag).fetchSemanticsNodes().size)
+        assertEquals(1 to 1, places("SG") to places("FB"), "swapped")
+        swap()
+        assertEquals(1, onAllNodesWithTag(RemoteVideoTag, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(1 to 1, places("SG") to places("FB"), "swapped back")
     }
 
     @Test

@@ -17,7 +17,10 @@ expect fun platformCallEngineFactory(): CallEngineFactory?
 @Composable
 expect fun CallVideoView(handle: VideoHandle?, modifier: Modifier = Modifier, cornerRadius: Dp = 0.dp)
 
-/** One native renderer per track, re-parented as the call moves between full screen, tile and PiP; without it in [LocalCallVideoRenderers] each view owns its own. Holds nothing on desktop and web. */
+/**
+ * One native renderer per track, re-parented as the call moves between full screen, tile and PiP; without it in [LocalCallVideoRenderers] each view owns its own. Holds nothing on desktop and web.
+ * Callers compose a track in one place at a time.
+ */
 expect class CallVideoRenderers() {
     /** Releases every renderer whose track is not among [handles]. */
     fun keepOnly(handles: List<VideoHandle>)

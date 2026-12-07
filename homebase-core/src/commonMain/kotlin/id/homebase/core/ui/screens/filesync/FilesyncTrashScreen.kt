@@ -88,7 +88,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                 stringResource(MR.string.filesync_delete_forever_confirm, name)
             } else {
                 pluralStringResource(MR.plurals.filesync_delete_forever_confirm_many, ids.size, ids.size)
-            } + roleFoldersReturn(uiState.items.map { it.node }.filter { it.nodeId in ids }),
+            } + specialFoldersReturn(uiState.items.map { it.node }.filter { it.nodeId in ids }),
             confirmLabel = stringResource(MR.string.filesync_delete_forever),
             destructive = true,
             onConfirm = {
@@ -111,7 +111,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                         formatBytes(gone.bytes),
                     )
                 }
-            } + roleFoldersReturn(uiState.items.map { it.node }),
+            } + specialFoldersReturn(uiState.items.map { it.node }),
             confirmLabel = stringResource(MR.string.filesync_empty_trash),
             destructive = true,
             onConfirm = {

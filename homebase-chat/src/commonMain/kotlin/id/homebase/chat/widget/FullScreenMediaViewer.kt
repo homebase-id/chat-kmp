@@ -184,7 +184,7 @@ fun FullScreenMediaViewer(
     onZoomedChanged: ((Boolean) -> Unit)? = null,
     // On the media alone, under the bars.
     mediaModifier: Modifier = Modifier,
-    // Hidden while a host's open or close flight runs, so they come in once the photo has landed.
+    // Held by a host whose flight this page isn't given (Photos' pager).
     barsHeld: Boolean = false,
     // Titled with the photo's day and time rather than a name (Photos).
     titledByDay: Boolean = false,
@@ -196,9 +196,13 @@ fun FullScreenMediaViewer(
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
     var showUI by showUIState
+    val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
+    val landed = animatedVisibilityScope?.transition?.landed ?: true
+    // The flying photo is drawn above the viewer: bars shown during the flight show through, vanish under it, then return.
+    val barsWait = barsHeld || !landed
     // A tap mid-flight would hide bars that haven't come in yet, and they'd never come. Judged at the press: a
     // photo reports its tap only once a double-tap is ruled out, which can be after the flight lands.
-    val held by rememberUpdatedState(barsHeld)
+    val held by rememberUpdatedState(barsWait)
     var pressedWhileHeld by remember { mutableStateOf(false) }
     val toggleUI = { if (!held && !pressedWhileHeld) showUI = !showUI }
     var showMenu by remember { mutableStateOf(false) }
@@ -225,8 +229,6 @@ fun FullScreenMediaViewer(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
 
-    val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
-    val landed = animatedVisibilityScope?.transition?.landed ?: true
     val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing, onBarsRevealed = { showUI = true })
 
     BoxWithConstraints(
@@ -329,7 +331,7 @@ fun FullScreenMediaViewer(
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
 
-        val barsShown = showUI && !barsHeld
+        val barsShown = showUI && !barsWait
 
         AnimatedVisibility(
             visible = barsShown,
@@ -338,7 +340,7 @@ fun FullScreenMediaViewer(
             exit = fadeOut() + slideOutVertically()
         ) {
             // Gone at once, not fading: a close can start while they're still coming in, and they'd fly with it.
-            if (barsHeld) return@AnimatedVisibility
+            if (barsWait) return@AnimatedVisibility
             TopAppBar(
                 modifier = Modifier.align(Alignment.TopCenter),
                 title = { ViewerTitle(data.title, data.userDate, currentPayload?.badgedQuality()?.let { stringResource(it.label) }, titledByDay) },
@@ -426,7 +428,7 @@ fun FullScreenMediaViewer(
             enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it }
         ) {
-            if (barsHeld) return@AnimatedVisibility
+            if (barsWait) return@AnimatedVisibility
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
