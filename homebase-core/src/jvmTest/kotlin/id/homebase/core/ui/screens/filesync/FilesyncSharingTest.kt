@@ -487,7 +487,6 @@ class FilesyncSharingTest {
         sharing.share(listOf(file), hikingBoth, FilesyncAccess.Edit, expiresAt = null)
 
         assertEquals(listOf(viewGrant + DrivePermission.Write), groupGrants())
-        // A circle's new grant can take an hour to reach its members' servers; the editors circle covers it.
         assertEquals(setOf("merry.test", "sam.test"), editors)
     }
 

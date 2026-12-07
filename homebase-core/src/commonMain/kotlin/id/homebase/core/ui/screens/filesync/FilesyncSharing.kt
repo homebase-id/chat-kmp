@@ -273,7 +273,7 @@ class FilesyncSharing(
         return FilesyncShared(circleId, waiting = members.filter { keys[it] == RecipientKey.NoDrive })
     }
 
-    // A group's circle must grant Write itself; its members join editors too, as a new grant can take an hour to reach them.
+    // A group's circle must grant Write itself. Its members join editors as one person does, until that is decided otherwise.
     private suspend fun writeRows(files: List<FilesyncHandle>, audience: FilesyncAudience, circleId: Uuid, access: FilesyncAccess, expiresAt: Long?) {
         val toGroup = audience is FilesyncAudience.Group
         // No rows, no Write for the group.
