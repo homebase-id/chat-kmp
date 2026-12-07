@@ -130,7 +130,7 @@ import id.homebase.resources.filesync_make_private
 import id.homebase.resources.filesync_sign_in_again_body
 import id.homebase.resources.filesync_sign_in_again_title
 import id.homebase.resources.filesync_load_failed
-import id.homebase.resources.filesync_locked
+import id.homebase.resources.filesync_sign_in_again_files
 import id.homebase.resources.filesync_move_anyway
 import id.homebase.resources.filesync_move_losing_body
 import id.homebase.resources.filesync_move_losing_title
@@ -538,14 +538,15 @@ private fun CompactRow(node: FilesyncNode, checked: Boolean?, progress: Float?, 
 @Composable
 internal fun BrowserListBody(scope: FilesyncBrowserScope, content: @Composable () -> Unit) {
     val uiState = scope.uiState
+    // The banner above has the sign-in.
+    val locked = uiState.privateDrive.needsSignIn
     FilesyncListBody(
         isEmpty = uiState.visible.isEmpty() && scope.uploads.isEmpty() && uiState.rootSharers.isEmpty(),
         isLoading = uiState.isLoading,
         loadFailed = uiState.loadFailed,
-        // The banner above has the sign-in.
-        failedMessage = if (uiState.lockedOut) MR.string.filesync_locked else MR.string.filesync_load_failed,
+        failedMessage = if (locked) MR.string.filesync_sign_in_again_files else MR.string.filesync_load_failed,
         emptyMessage = if (uiState.nodes.isEmpty()) MR.string.filesync_folder_empty else MR.string.filesync_no_matches,
-        onRetry = if (uiState.lockedOut) null else ({ scope.onAction(FilesyncUiAction.Refresh) }),
+        onRetry = if (locked) null else ({ scope.onAction(FilesyncUiAction.Refresh) }),
         content = content,
     )
 }

@@ -140,9 +140,6 @@ data class FilesyncUiState(
 
     val inDeletedFolder: Boolean get() = path.lastOrNull()?.removedMs != null
 
-    /** The folder didn't load because this device has no key for the drive: trying again can't help, signing in again does. */
-    val lockedOut: Boolean get() = loadFailed && privateDrive.needsSignIn
-
     /** Only the computers make folders in Desktops: each is one computer's Desktop. */
     val inDesktops: Boolean get() = path.lastOrNull()?.nodeId == FilesyncProtocol.DesktopsNodeId
 

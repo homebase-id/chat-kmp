@@ -6,7 +6,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.drives.FileDecryptionException
+import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
@@ -42,6 +42,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
+
+private val KEY_READ_WAIT = 5.seconds
 
 private const val TAG = "FilesyncViewModel"
 private const val ARCHIVE_FALLBACK_NAME = "Filesync"
@@ -243,7 +245,10 @@ class FilesyncViewModel(
 
             FilesyncUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
 
-            FilesyncUiAction.Refresh -> loadCurrentFolder()
+            FilesyncUiAction.Refresh -> {
+                keyAsked = false
+                loadCurrentFolder()
+            }
 
             FilesyncUiAction.NavigateUp -> {
                 val path = _uiState.value.path
@@ -567,6 +572,8 @@ class FilesyncViewModel(
     private fun updateDiscussion(nodeId: Uuid, change: (FilesyncDiscussion) -> FilesyncDiscussion) =
         _uiState.update { s -> s.discussion?.takeIf { it.nodeId == nodeId }?.let { s.copy(discussion = change(it)) } ?: s }
 
+    private var keyAsked = false
+
     private fun loadCurrentFolder() {
         val path = _uiState.value.path
         val folderId = path.last().nodeId
@@ -599,13 +606,17 @@ class FilesyncViewModel(
                 val folderDeletedMs = current.last().removedMs
                 val nodes = listed.values.filter { folderDeletedMs == null || it.removed || !FilesyncTrash.wentWith(it, folderDeletedMs) }
                 arrange { state -> state.copy(isLoading = false, path = if (state.path == path) current else state.path).withNodes(nodes) }
+                keyAsked = false
                 sharing.loadSharedIn(folderId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "listing folder $folderId failed" }
-                // The key store learns a drive is locked only at its next read of the grants: without it no banner says to sign in.
-                if (e is FileDecryptionException.NoDriveKey && !_uiState.value.privateDrive.needsSignIn) privateDriveOptIn.reread()
+                // The key store learns a drive is locked, or gets its key, only when it next reads the grants. Once a failure, and not for long: the spinner waits on it.
+                if (e.isMissingDriveKey() && !keyAsked) {
+                    keyAsked = true
+                    if (withTimeoutOrNull(KEY_READ_WAIT) { privateDriveOptIn.reread(FilesyncPrivateDrive) } == true) return@launch loadCurrentFolder()
+                }
                 _uiState.update { it.copy(isLoading = false, loadFailed = true) }
             }
         }

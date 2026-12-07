@@ -3262,7 +3262,7 @@
     <string name="filesync_download_linux_arm">Linux on ARM (Ubuntu, Debian)</string>
     <string name="filesync_download_other">Other downloads</string>
     <string name="filesync_folder_empty">This folder is empty</string>
-    <string name="filesync_locked">Your files will show here once you've signed in again.</string>
+    <string name="filesync_sign_in_again_files">Your files will show here once you've signed in again.</string>
     <string name="filesync_load_failed">Couldn't load this folder.</string>
     <string name="filesync_retry">Try again</string>
     <string name="filesync_more">More options</string>
