@@ -8,6 +8,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.OutcomeReceiver
 import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
@@ -103,7 +105,7 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
     }
 
     private open inner class CallConnection(private val callId: String, label: String) : Connection() {
-        private val audio = TelecomAudio { route ->
+        private val audio = TelecomAudio(send = ::send) { route ->
             Logger.i(tag = TAG) { "telecom reported route $route call=$callId" }
             if (callService.state.value.callId == callId) callService.onPlatformRouteChanged(route)
         }
@@ -120,8 +122,9 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
             videoState = if (video) VideoProfile.STATE_BIDIRECTIONAL else VideoProfile.STATE_AUDIO_ONLY
         }
 
-        fun route(route: AudioRoute) {
-            if (route == audio.reported) return
+        fun route(route: AudioRoute) = audio.request(route)
+
+        private fun send(route: AudioRoute) {
             Logger.i(tag = TAG) { "telecom route $route call=$callId was ${audio.reported}" }
             val endpoint = audio.endpointFor(route)
             if (endpoint != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -242,13 +245,20 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
             putString(EXTRA_LABEL, label)
         }
 
+        private val main = Handler(Looper.getMainLooper())
+
+        // Telecom calls the connections back on the main thread; the call state's requests join it there, in order.
+        private fun onMain(block: () -> Unit) {
+            if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
+        }
+
         // No route is sent with it: Telecom routes the call when it goes active, and a request sent alongside can land before that.
-        fun setActive(callId: String) {
+        fun setActive(callId: String) = onMain {
             connections[callId]?.setActive()
         }
 
         // A self-managed call's audio is routed by Telecom, which overrides AudioManager.setCommunicationDevice.
-        fun update(callId: String, route: AudioRoute, video: Boolean) {
+        fun update(callId: String, route: AudioRoute, video: Boolean) = onMain {
             wanted[callId] = route to video
             connections[callId]?.run {
                 setVideo(video)
@@ -257,7 +267,7 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
         }
 
         // Removing first makes the second of Telecom's callback and the call state's own end a no-op.
-        fun end(callId: String, cause: Int) {
+        fun end(callId: String, cause: Int) = onMain {
             wanted.remove(callId)
             connections.remove(callId)?.let {
                 TelecomCallAudio.holdsCall = connections.isNotEmpty()

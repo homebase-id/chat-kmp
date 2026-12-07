@@ -16,9 +16,10 @@ import kotlin.test.assertNull
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
 class TelecomAudioTest {
+    private val sent = mutableListOf<AudioRoute>()
     private val reports = mutableListOf<AudioRoute>()
-    private val audio = TelecomAudio { reports += it }
-    private val audio30 = TelecomAudio(sdk = 30) { reports += it }
+    private val audio = TelecomAudio(send = { sent += it }) { reports += it }
+    private val audio30 = TelecomAudio(sdk = 30, send = { sent += it }) { reports += it }
 
     private fun audioState(route: Int) = CallAudioState(false, route, CallAudioState.ROUTE_EARPIECE or CallAudioState.ROUTE_SPEAKER)
     private fun endpoint(type: Int) = CallEndpoint("e$type", type, ParcelUuid(UUID.randomUUID()))
@@ -31,8 +32,7 @@ class TelecomAudioTest {
         audio30.onAudioState(audioState(CallAudioState.ROUTE_SPEAKER))
 
         assertEquals(listOf(AudioRoute.Earpiece, AudioRoute.Speaker), reports)
-        assertEquals(AudioRoute.Speaker, audio30.reported)
-        assertNull(audio30.endpointFor(AudioRoute.Earpiece), "below 34 a route goes out through setAudioRoute")
+        assertNull(audio30.endpointFor(AudioRoute.Earpiece))
     }
 
     @Test
@@ -48,8 +48,32 @@ class TelecomAudioTest {
     }
 
     @Test
+    fun `a route asked for before Telecom has the call goes out once Telecom first reports, and that first route is not shown`() {
+        audio.request(AudioRoute.Speaker)
+        assertEquals(emptyList(), sent)
+
+        audio.onEndpoint(endpoint(CallEndpoint.TYPE_EARPIECE))
+        assertEquals(listOf(AudioRoute.Speaker), sent)
+        assertEquals(emptyList(), reports)
+
+        audio.onEndpoint(endpoint(CallEndpoint.TYPE_SPEAKER))
+        assertEquals(listOf(AudioRoute.Speaker), reports)
+    }
+
+    @Test
+    fun `a route Telecom already has is not asked for, and the last of quick taps wins`() {
+        audio.onEndpoint(endpoint(CallEndpoint.TYPE_EARPIECE))
+        audio.request(AudioRoute.Earpiece)
+        audio.request(AudioRoute.Speaker)
+        audio.request(AudioRoute.Earpiece)
+
+        assertEquals(listOf(AudioRoute.Speaker, AudioRoute.Earpiece), sent)
+    }
+
+    @Test
     fun `a refused request reports the route Telecom kept`() {
         audio.onEndpoint(endpoint(CallEndpoint.TYPE_EARPIECE))
+        audio.request(AudioRoute.Speaker)
         audio.onRefused()
 
         assertEquals(listOf(AudioRoute.Earpiece, AudioRoute.Earpiece), reports)
