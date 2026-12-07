@@ -17,7 +17,6 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -109,27 +108,20 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         workManager.enqueueUniqueWork(PUSH_WORK, ExistingWorkPolicy.KEEP, request)
     }
 
+    // Below Android 14 it stays in the app: queued work could start later in the background, refused a foreground service.
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val network = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
-                .build()
-            val job = JobInfo.Builder(USER_INITIATED_JOB_ID, ComponentName(context, PhotoBackupJobService::class.java))
-                .setUserInitiated(true)
-                .setRequiredNetwork(network)
-                .build()
-            val scheduled = jobScheduler.schedule(job)
-            if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
-            return scheduled == JobScheduler.RESULT_SUCCESS
-        }
-        val request = OneTimeWorkRequestBuilder<PhotoBackupWorker>()
-            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .setConstraints(constraints(settings))
-            .setInputData(triggerData(BackupTrigger.UserRequested))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        val network = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
             .build()
-        workManager.enqueueUniqueWork(USER_REQUESTED_WORK, ExistingWorkPolicy.KEEP, request)
-        return true
+        val job = JobInfo.Builder(USER_INITIATED_JOB_ID, ComponentName(context, PhotoBackupJobService::class.java))
+            .setUserInitiated(true)
+            .setRequiredNetwork(network)
+            .build()
+        val scheduled = jobScheduler.schedule(job)
+        if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
+        return scheduled == JobScheduler.RESULT_SUCCESS
     }
 
     override fun batteryGuidance(): BatteryGuidance? {
@@ -179,9 +171,8 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         private const val ARMED_SHAPE = 1
         const val OVERNIGHT_WORK = "photobase-overnight"
         const val PUSH_WORK = "photobase-push"
-        const val USER_REQUESTED_WORK = "photobase-user-requested"
         const val CONTINUATION_WORK = "photobase-continuation"
-        val ALL_WORK = listOf(MEDIA_CHANGED_WORK, PERIODIC_WORK, OVERNIGHT_WORK, PUSH_WORK, USER_REQUESTED_WORK, CONTINUATION_WORK)
+        val ALL_WORK = listOf(MEDIA_CHANGED_WORK, PERIODIC_WORK, OVERNIGHT_WORK, PUSH_WORK, CONTINUATION_WORK)
         const val USER_INITIATED_JOB_ID = 72011
         val SAFETY_NET_PERIOD = 1.hours
         val OVERNIGHT_PERIOD = 8.hours

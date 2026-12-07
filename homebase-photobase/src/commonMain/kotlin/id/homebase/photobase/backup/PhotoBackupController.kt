@@ -78,10 +78,7 @@ class PhotoBackupController(
     fun onDriveKeyArrived() {
         val settings = settingsStore.settings.value
         if (!settings.enabled) return
-        if (!inForeground) {
-            scope.launch { if (run?.hasUnsentWork() == true) triggers?.continueSoon(settings) }
-            return
-        }
+        if (!inForeground) return continueInBackground()
         // A run under way may have checked the key before it came: one more run once that one ends. One still
         // waiting to start checks it when it does.
         val running = foregroundJob?.takeIf { it.isActive }
@@ -118,6 +115,10 @@ class PhotoBackupController(
         afterKeyJob?.cancel()
         foregroundJob?.cancel()
         foregroundJob = null
+        continueInBackground()
+    }
+
+    private fun continueInBackground() {
         val run = run ?: return
         val settings = settingsStore.settings.value
         if (!settings.enabled) return
@@ -139,8 +140,10 @@ class PhotoBackupController(
             run.run(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)))
         }
         val progress = run.status.map { it.progress }.distinctUntilChanged()
-        if (triggers?.startUserRequestedRun(settingsStore.settings.value, progress, inApp) != true) {
-            foregroundJob = scope.launch { inApp() }
+        if (triggers?.startUserRequestedRun(settingsStore.settings.value, progress, inApp) == true) return
+        // Callers may be past a suspend on the backup scope, after the app was left: the background takes it then.
+        scope.launch(Dispatchers.Main) {
+            if (inForeground) foregroundJob = scope.launch { inApp() } else continueInBackground()
         }
     }
 

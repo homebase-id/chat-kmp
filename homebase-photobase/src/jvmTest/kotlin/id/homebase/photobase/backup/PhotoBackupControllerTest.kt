@@ -394,19 +394,46 @@ class PhotoBackupControllerTest {
 
     @Test
     fun theOpenAppRunsWhatThePlatformWontTakeOver() = runTest {
-        val controller = controller()
-        enable(controller)
-        advanceUntilIdle()
-        val before = source.checkpointsSeen.size
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            controller.onAppForeground()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            val before = source.checkpointsSeen.size
 
-        controller.backUpNow()
-        runCurrent()
-        assertEquals(before, source.checkpointsSeen.size, "the platform took this one")
+            controller.backUpNow()
+            runCurrent()
+            assertEquals(before, source.checkpointsSeen.size, "the platform took this one")
 
-        triggers.takesUserRuns = false
-        controller.backUpNow()
-        runCurrent()
-        assertEquals(before + 1, source.checkpointsSeen.size)
+            triggers.takesUserRuns = false
+            controller.backUpNow()
+            runCurrent()
+            assertEquals(before + 1, source.checkpointsSeen.size)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun backUpNowAfterLeavingTheAppHandsItToTheBackground() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            BackupLedger(db.deviceBackup) { 1_000 }.apply(fullListing(asset("a")), null)
+            triggers.takesUserRuns = false
+            val before = source.checkpointsSeen.size
+
+            controller.backUpNow()
+            runCurrent()
+
+            assertEquals(before, source.checkpointsSeen.size, "no run starts with the app left")
+            assertEquals(1, triggers.continuations)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

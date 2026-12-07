@@ -59,7 +59,8 @@ enum class BackupRunOutcome {
  * trigger only costs latency: all it trusts is the ledger, the checkpoint and the server.
  *
  * Only one runs at a time. A trigger meeting a run that's going:
- * - "Back up now" stops it and runs instead, so the user's run is the one left going when the app closes;
+ * - "Back up now" stops it and runs instead; where the platform takes the user's run over (Android 14+'s
+ *   user-initiated job, iOS's continued processing) it is the one left going when the app closes;
  * - opening the app waits for a background or user run, then runs after it;
  * - every other trigger does nothing, since the run going covers it.
  */
