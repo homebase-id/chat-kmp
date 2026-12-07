@@ -85,15 +85,19 @@ class BackupLedger(
         var gone = changes.deletedIds.toSet()
         var forgotten = emptySet<String>()
         var storageBack = emptyList<String>()
+        var crashedLeft = emptyList<String>()
+        var crashedBack = emptyList<String>()
         changes.listing?.let { listing ->
             listing.onDevice?.let { onDevice ->
                 gone += store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).filter { listing.checked(it) && it !in onDevice }
             }
             val unsent = store.selectIdsInStates(NOT_HANDED_OFF).filter { listing.checked(it.deviceAssetId) }
             // Outside the album choice: kept if sent, forgotten if not, so a wider choice lists it as new again.
-            // One that crashed the app stays failed, or a wider choice would crash it again.
-            forgotten = unsent.filter { it.deviceAssetId !in listing.inChoice && it.lastError != CRASHED_PREPARING }
-                .mapTo(mutableSetOf()) { it.deviceAssetId } - gone
+            // One that crashed the app stays failed, or a wider choice would crash it again; marked so Retry leaves it out.
+            val (inChoice, outside) = unsent.partition { it.deviceAssetId in listing.inChoice }
+            forgotten = outside.filter { it.lastError !in CRASHED }.mapTo(mutableSetOf()) { it.deviceAssetId } - gone
+            crashedLeft = outside.filter { it.lastError == CRASHED_PREPARING }.map { it.deviceAssetId }
+            crashedBack = inChoice.filter { it.lastError == CRASHED_OUTSIDE_CHOICE }.map { it.deviceAssetId }
             storageBack = unsent.filter { it.lastError == STORAGE_OUT }.map { it.deviceAssetId }
         }
         val listedAssets = changes.assets
@@ -128,6 +132,8 @@ class BackupLedger(
             }
             for (id in forgotten) deleteInStates(id, NOT_HANDED_OFF)
             for (id in storageBack) clearBackoffOf(id, STORAGE_OUT)
+            for (id in crashedLeft) relabelError(CRASHED_OUTSIDE_CHOICE, id, CRASHED_PREPARING)
+            for (id in crashedBack) relabelError(CRASHED_PREPARING, id, CRASHED_OUTSIDE_CHOICE)
         }
         if (restarts > 0) Logger.i(tag = TAG) { "restarted $restarts of ${listedAssets.size} listed" }
         changed()
@@ -398,7 +404,7 @@ class BackupLedger(
     /** [alsoCrashed]: the user asked, so what ended the app gets another go too, with its count reset. */
     suspend fun requeueFailed(alsoCrashed: Boolean = false) {
         if (alsoCrashed) store.clearAllPrepareStarts()
-        val keep = if (alsoCrashed) emptyList() else listOf(CRASHED_PREPARING)
+        val keep = if (alsoCrashed) listOf(CRASHED_OUTSIDE_CHOICE) else CRASHED
         store.requeueFailed(BackupState.Failed.code, BackupState.New.code, BackupState.Hashed.code, keep)
         changed()
     }
@@ -443,6 +449,8 @@ class BackupLedger(
         private const val NOT_ON_DEVICE = "not on this device"
         private const val STORAGE_OUT = "its storage isn't there"
         const val CRASHED_PREPARING = "the app stopped while preparing it"
+        const val CRASHED_OUTSIDE_CHOICE = "the app stopped while preparing it; its album isn't chosen now"
+        private val CRASHED = listOf(CRASHED_PREPARING, CRASHED_OUTSIDE_CHOICE)
         private val NOT_ON_DEVICE_RETRY = 6.hours
         private val VIDEO_YIELD_RETRY = 1.minutes
         private val OUTAGE_RETRY = 5.minutes

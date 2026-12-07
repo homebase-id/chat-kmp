@@ -183,6 +183,21 @@ class BackupLedgerTest {
     }
 
     @Test
+    fun retryingEverythingLeavesOutACrashedPhotoOutsideTheAlbumChoiceUntilTheChoiceHasItAgain() = runTest {
+        ledger.apply(fullListing(asset("camera"), asset("crashed")), null)
+        ledger.markCrashedPreparing("crashed")
+
+        ledger.apply(listing(onDevice = setOf("camera", "crashed"), inChoice = setOf("camera")), null)
+        ledger.requeueFailed(alsoCrashed = true)
+        assertEquals(BackupState.Failed.code, stateOf("crashed"))
+
+        ledger.apply(listing(onDevice = setOf("camera", "crashed"), inChoice = setOf("camera", "crashed")), null)
+        assertEquals(BackupState.Failed.code, stateOf("crashed"), "a wider choice doesn't retry it on its own")
+        ledger.requeueFailed(alsoCrashed = true)
+        assertEquals(BackupState.New.code, stateOf("crashed"))
+    }
+
+    @Test
     fun aPhotoDeletedFromAMountedCardIsDeletedOnDevice() = runTest {
         ledger.apply(fullListing(asset("card/images/1"), asset("card/images/2")), null)
 

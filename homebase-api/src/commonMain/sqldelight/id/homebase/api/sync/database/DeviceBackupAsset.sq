@@ -55,6 +55,9 @@ DELETE FROM DeviceBackupAsset WHERE deviceAssetId = ? AND state IN ?;
 clearBackoffOf:
 UPDATE DeviceBackupAsset SET lastError = NULL, nextAttemptAt = 0 WHERE deviceAssetId = ? AND lastError = ?;
 
+relabelError:
+UPDATE DeviceBackupAsset SET lastError = :to WHERE deviceAssetId = :id AND lastError = :from;
+
 updateAlbums:
 UPDATE DeviceBackupAsset SET albumIds = ? WHERE deviceAssetId = ?;
 

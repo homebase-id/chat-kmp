@@ -279,7 +279,7 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
 - A photo outside the album choice isn't deleted: a backed-up one stays done, and one in the Outbox
   is still sent. One not yet handed to the Outbox (new, hashed or failed) is forgotten, and comes
   back as new when the choice includes it again; one that crashed the app while preparing stays
-  failed.
+  failed, and "Retry failures" leaves it out until the choice includes it again.
 - Permissions: `READ_MEDIA_IMAGES` + `READ_MEDIA_VIDEO` (13+), `ACCESS_MEDIA_LOCATION` plus
   `MediaStore.setRequireOriginal()` or GPS EXIF is redacted; handle partial access
   (`READ_MEDIA_VISUAL_USER_SELECTED`, 14+) by backing up only what's granted and saying so.
