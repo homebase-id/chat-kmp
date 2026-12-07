@@ -14,10 +14,9 @@ struct SharedContentSaver {
     /// destinations): the field is non-optional, and `destination` says where the share goes.
     static let momentTargetId = "__moment__"
 
-    /// Synchronously reports whether the share carries an image or video and no other file.
     /// Gates "New Moment": Moments take only images and videos.
     static func hasOnlyMedia(in extensionContext: NSExtensionContext) -> Bool {
-        anyAttachment(in: extensionContext, where: isMedia)
+        anyAttachment(in: extensionContext) { isMedia($0) && isFile($0) }
             && !anyAttachment(in: extensionContext) { !isMedia($0) && isFile($0) }
     }
 

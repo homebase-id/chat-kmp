@@ -256,6 +256,16 @@ final class SharedContentSaverTests: XCTestCase {
         XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([image, pdf])))
         XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([pdf])))
         XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([text])))
+
+        let link = NSItemProvider(item: URL(string: "https://example.com")! as NSURL, typeIdentifier: UTType.url.identifier)
+        XCTAssertTrue(SharedContentSaver.hasOnlyMedia(in: context([image, link])))
+        // save() stages a provider that is also a web URL as the link, so it brings no media.
+        let linkedImage = NSItemProvider(item: URL(string: "https://example.com/a.png")! as NSURL, typeIdentifier: UTType.url.identifier)
+        linkedImage.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { completion in
+            completion(self.pngBytes, nil)
+            return nil
+        }
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([linkedImage])))
     }
 
     func testFileOnlyAppsAreHiddenWhenTheShareHasNoFile() {
