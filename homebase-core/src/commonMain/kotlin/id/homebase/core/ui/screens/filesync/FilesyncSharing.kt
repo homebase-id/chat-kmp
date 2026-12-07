@@ -269,9 +269,7 @@ class FilesyncSharing(
         return FilesyncShared(circleId, waiting = members.filter { keys[it] == RecipientKey.NoDrive })
     }
 
-    // The server takes a row's Write only from what its circle can give: a person's circle grants nothing, so theirs comes
-    // from the editors circle; a group's circle must grant it itself. A group's members join editors too: a circle's new
-    // grant can take an hour to reach their servers.
+    // A group's circle must grant Write itself; its members join editors too, as a new grant can take an hour to reach them.
     private suspend fun writeRows(files: List<FilesyncHandle>, audience: FilesyncAudience, circleId: Uuid, access: FilesyncAccess, expiresAt: Long?) {
         if (access == FilesyncAccess.Edit) {
             try {
@@ -279,7 +277,9 @@ class FilesyncSharing(
                 editing.withLock {
                     enroll(editorsCircle(), audience.members).takeIf { it.isNotEmpty() }?.let { throw FilesyncSharingException.RecipientNotAdded(it.toList()) }
                     if (audience is FilesyncAudience.Group) {
-                        filesyncCircles().map { it.circle }.firstOrNull { Uuid.parse(it.id) == circleId }?.let { setGroupWrite(it, true) }
+                        // A disabled circle's rows are refused, and nothing would take its Write back.
+                        val group = filesyncCircles().map { it.circle }.firstOrNull { Uuid.parse(it.id) == circleId && !it.disabled }
+                        if (group != null) setGroupWrite(group, true) else Logger.w(tag = TAG) { "group $circleId isn't a live circle of the app's: no Write given" }
                     }
                     putRows(files, circleId, access, expiresAt)
                 }
@@ -339,7 +339,8 @@ class FilesyncSharing(
         // One deposited joins at their next call: counted, so they're neither added again nor left in.
         val current = (listed?.members.orEmpty() + listed?.pendingMembers.orEmpty().map { it.odinId }).toSet()
         val shared = audiencesOf(circles)
-        val groups = circles.associate { Uuid.parse(it.circle.id) to it.circle }.filterKeys { shared[it] is FilesyncAudience.Group }
+        // A disabled group too: no row of it counts, so its Write goes.
+        val groups = circles.filter { it.circle.isGroup() }.associate { Uuid.parse(it.circle.id) to it.circle }
         // The groups Write can be taken from: one whose grants can't be read is left alone.
         val writing = groups.filterValues { it.withDrivePermission(filesyncLabeledDrive.drive, DrivePermission.Write, granted = false) != null }.keys
         // When an Edit share can only have ended, there's nothing to read unless Write could be taken from someone.
@@ -368,8 +369,24 @@ class FilesyncSharing(
             enroll(circleId, add)
             remove.forEach { asFilesync.removeFromCircle(circleId, it) }
         }
-        (writing - editingCircles).forEach { setGroupWrite(groups.getValue(it), false) }
-        if (!removalsOnly) (groups.keys intersect editingCircles).forEach { setGroupWrite(groups.getValue(it), true) }
+        val take = writing - editingCircles
+        val give = if (removalsOnly) emptySet() else editingCircles.filter { it in groups && it !in writing }
+        if (take.isEmpty() && give.isEmpty()) return@withLock
+        // Read again: the update rewrites the whole circle, and the scan may have been long.
+        val now = filesyncCircles().associate { Uuid.parse(it.circle.id) to it.circle }
+        var failed: Exception? = null
+        for (id in take + give) {
+            try {
+                now[id]?.let { setGroupWrite(it, granted = id in give) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // One group's refusal mustn't leave the others as they are.
+                Logger.w(e, TAG) { "group $id's Write not ${if (id in give) "given" else "taken"}" }
+                failed = failed ?: e
+            }
+        }
+        failed?.let { throw it }
     }
 
     /**
@@ -920,12 +937,14 @@ class FilesyncSharing(
                 val id = Uuid.parse(c.circle.id)
                 when {
                     c.circle.designation == CircleDesignation.Individual -> c.members.singleOrNull()?.let { id to FilesyncAudience.Person(it) }
-                    !c.circle.disabled && c.circle.slug?.matches(GROUP_SLUG) == true ->
+                    !c.circle.disabled && c.circle.isGroup() ->
                         id to FilesyncAudience.Group(id, c.circle.name, c.members.sortedBy { it.domainName })
                     else -> null
                 }
             }
             .toMap()
+
+    private fun RedactedCircleDefinition.isGroup() = designation != CircleDesignation.Individual && slug?.matches(GROUP_SLUG) == true
 
     private suspend fun circleOf(audience: FilesyncAudience): Uuid? = when (audience) {
         is FilesyncAudience.Group -> audience.circleId
