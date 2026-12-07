@@ -21,6 +21,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 private const val SETTINGS = Settings.ACTION_APPLICATION_DETAILS_SETTINGS
@@ -35,7 +36,7 @@ class BackupLibraryAccessAndroidTest {
 
     @Test
     fun includeLocationsOpensSettingsOnTheFirstTapAfterRotation() {
-        denyForGoodThenRotate(Manifest.permission.ACCESS_MEDIA_LOCATION) { rememberPhotoLocationAccess {} }
+        denyForGoodThenRotate(Manifest.permission.ACCESS_MEDIA_LOCATION) { tapsForLocations(tapped = true) }
         tap()
         assertEquals(listOf(SETTINGS), startedActions())
     }
@@ -49,10 +50,25 @@ class BackupLibraryAccessAndroidTest {
 
     @Test
     fun aFreshRequestStillAsks() {
-        rule.setContent { Requester { rememberPhotoLocationAccess {} } }
+        rule.setContent { Requester { tapsForLocations(tapped = true) } }
         tap()
         assertNotNull(activity.lastRequestedPermission)
         assertFalse(SETTINGS in startedActions())
+    }
+
+    @Test
+    fun anAutomaticRequestNeverOpensSettings() {
+        denyForGoodThenRotate(Manifest.permission.ACCESS_MEDIA_LOCATION) { tapsForLocations(tapped = false) }
+        val before = activity.lastRequestedPermission
+        tap()
+        assertNotSame(before, activity.lastRequestedPermission)
+        assertFalse(SETTINGS in startedActions())
+    }
+
+    @Composable
+    private fun tapsForLocations(tapped: Boolean): () -> Unit {
+        val request = rememberPhotoLocationAccess {}
+        return { request(tapped) }
     }
 
     private fun denyForGoodThenRotate(denied: String, requester: @Composable () -> () -> Unit) {

@@ -72,8 +72,8 @@ class BackupSettingsViewModel(
 
     private var albumsLoad: Job? = null
 
-    private val _photoLocationRequests = Channel<Unit>(Channel.CONFLATED)
-    val photoLocationRequests: Flow<Unit> = _photoLocationRequests.receiveAsFlow()
+    private val _photoLocationRequests = Channel<Boolean>(Channel.CONFLATED)
+    val photoLocationRequests: Flow<Boolean> = _photoLocationRequests.receiveAsFlow()
 
     private val _photoLocationsIncluded = Channel<Unit>(Channel.CONFLATED)
     val photoLocationsIncluded: Flow<Unit> = _photoLocationsIncluded.receiveAsFlow()
@@ -148,7 +148,7 @@ class BackupSettingsViewModel(
             }
             BackupSettingsUiAction.IncludeLocations -> {
                 val before = _uiState.getAndUpdate { it.copy(locationRequestOpen = true) }
-                if (!before.locationRequestOpen) _photoLocationRequests.trySend(Unit)
+                if (!before.locationRequestOpen) _photoLocationRequests.trySend(true)
             }
         }
     }
@@ -156,7 +156,7 @@ class BackupSettingsViewModel(
     private fun turnOn(transform: (BackupSettings) -> BackupSettings) {
         controller.update(reason = "the backup switch", transform = transform)
         closeLocationRequest()
-        if (_uiState.value.status.photoLocationsWithheld) _photoLocationRequests.trySend(Unit)
+        if (_uiState.value.status.photoLocationsWithheld) _photoLocationRequests.trySend(false)
     }
 
     private fun closeLocationRequest() = _uiState.update { it.copy(locationRequestOpen = false) }
