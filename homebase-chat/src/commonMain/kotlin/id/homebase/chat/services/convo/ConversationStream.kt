@@ -3,6 +3,7 @@ package id.homebase.chat.services.convo
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
+import id.homebase.api.client.auth.ownName
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
@@ -19,7 +20,7 @@ import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.config.chatLabeledDrive
@@ -437,9 +438,7 @@ class ConversationStream(
         // contact/domain path until the session's site data has loaded, or when
         // it carries no displayName).
         if (author == credentialsManager.requireActiveDomain()) {
-            ownerSessionRepository.user.value?.displayName
-                ?.takeIf { it != author.toString() && it.isNotBlank() }
-                ?.let { return it }
+            ownerSessionRepository.user.value?.ownName?.let { return it }
         }
 
         return contactService.resolveByOdinId(author).name
@@ -1555,7 +1554,7 @@ class ConversationStream(
 
     private suspend fun updateShareCache(
         conversations: List<ConversationUiModel>,
-        contacts: List<id.homebase.chat.data.ContactUiModel>,
+        contacts: List<id.homebase.core.contacts.ContactUiModel>,
     ) {
         try {
             val activeDomain = credentialsManager.getActiveDomain() ?: return
@@ -1593,7 +1592,7 @@ class ConversationStream(
                 shareable,
                 domain,
                 momentsActivated,
-                ownerDisplayName = ownerSessionRepository.user.value?.displayName,
+                ownerDisplayName = ownerSessionRepository.user.value?.ownName,
             )
 
             // Pre-cache group avatar images for the iOS share extension

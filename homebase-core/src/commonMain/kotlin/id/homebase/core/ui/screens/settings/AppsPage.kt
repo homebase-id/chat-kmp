@@ -18,7 +18,7 @@ import id.homebase.core.ui.screens.vault.settings.VaultSettingsScreen
 import org.koin.compose.viewmodel.koinViewModel
 
 internal enum class AppsPage {
-    Chat, Photobase, Email, Feed, Vault, Filesync, Location, Moments, Calls, Contacts, WebDrop;
+    Chat, Photobase, Feed, Vault, Filesync, Location, Email, Moments, Calls, Contacts, WebDrop;
 
     companion object {
         /** The page of the app whose screen [destination] is, if it's one's main screen. */
@@ -55,7 +55,7 @@ internal class AppsPageLinks(
     val callsAvailable: Boolean,
     val photoBackup: PhotoBackupLinks?,
     // The app's own instance: a second one would run its own verify loop.
-    val locationViewModel: LocationViewModel,
+    val locationViewModel: LocationViewModel?,
 )
 
 /**
@@ -108,11 +108,9 @@ internal fun AppsPageContent(
 
         AppsPage.WebDrop -> WebDropSettingsUi(onBack = onBack, onOpenWebDrop = open)
 
-        AppsPage.Location -> LocationSettingsScreen(
-            viewModel = links.locationViewModel,
-            onNavigateBack = onBack,
-            onOpenLocation = open,
-        )
+        AppsPage.Location -> links.locationViewModel?.let {
+            LocationSettingsScreen(viewModel = it, onNavigateBack = onBack, onOpenLocation = open)
+        }
 
         AppsPage.Calls -> CallsSettingsUi(onBack = onBack, onOpenCalls = open)
 

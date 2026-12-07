@@ -5,12 +5,11 @@ package id.homebase.core.ui.screens.contactbook.detail
 import id.homebase.core.util.formatMediumDate
 import id.homebase.resources.contactbook_detail_following_since
 import id.homebase.resources.contactbook_detail_followed_by_since
-import id.homebase.chat.services.requests.RequestDirection
+import id.homebase.core.contacts.RequestDirection
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -94,7 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.common.OdinId
-import id.homebase.chat.widget.AvatarFullScreenViewer
+import id.homebase.chat.widget.AvatarViewerHost
 import id.homebase.chat.widget.ChatMediaFullScreenHost
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.connections.ConnectRequestAction
@@ -276,63 +275,39 @@ fun ContactDetailScreen(
     // that one is a chat attachment, this is a profile image. Null = closed.
     var fullScreenAvatar by remember { mutableStateOf<SubSamplingImageSource?>(null) }
 
-    // Hoisted above the AnimatedContent below, which disposes the screen branch while the
-    // viewer is open — neither rememberSaveable nor remember survives that dispose.
     val entryId = uiState.entry?.uniqueId
     var detailsExpanded by rememberSaveable(entryId) { mutableStateOf(false) }
     var selectedTab by rememberSaveable(entryId) { mutableStateOf(ContactDetailTab.DETAILS) }
     val currentTab = if (selectedTab in contactDetailTabs) selectedTab else ContactDetailTab.DETAILS
-    // Fresh scroll position per tab.
+    // Fresh scroll position per tab. Above the viewer host: it isn't saved, so the swap would lose it.
     val tabScroll = remember(currentTab) { ScrollState(0) }
 
     // The viewer replaces the screen rather than drawing inside the Scaffold's content slot: it
     // brings its own top bar, which would otherwise take the status-bar inset a second time.
-    // Sharing one transition layout with the screen is also what lets the avatar morph into it.
-    val motionScheme = MaterialTheme.motionScheme
-    SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = fullScreenAvatar,
-            contentKey = { it == null },
-            transitionSpec = {
-                fadeIn(motionScheme.defaultEffectsSpec()) togetherWith
-                    fadeOut(motionScheme.fastEffectsSpec())
+    AvatarViewerHost(fullScreenAvatar, title = uiState.entry?.displayName.orEmpty(), onClose = { fullScreenAvatar = null }) { sharedTransitionScope, animatedVisibilityScope ->
+        ContactDetailContent(
+            uiState = uiState,
+            snackbarHostState = snackbarHostState,
+            onAction = viewModel::onAction,
+            onAvatarClick = { fullScreenAvatar = it },
+            onStartCall = onStartCall,
+            onConnect = {
+                uiState.entry?.odinId?.let { domain ->
+                    runCatching { OdinId(domain) }.getOrNull()?.let {
+                        connectRequestViewModel.onAction(
+                            ConnectRequestAction.OpenDialogWithRecipient(it)
+                        )
+                    }
+                }
             },
-            label = "contactAvatarViewer",
-        ) { avatar ->
-            if (avatar == null) {
-                ContactDetailContent(
-                    uiState = uiState,
-                    snackbarHostState = snackbarHostState,
-                    onAction = viewModel::onAction,
-                    onAvatarClick = { fullScreenAvatar = it },
-                    onStartCall = onStartCall,
-                    onConnect = {
-                        uiState.entry?.odinId?.let { domain ->
-                            runCatching { OdinId(domain) }.getOrNull()?.let {
-                                connectRequestViewModel.onAction(
-                                    ConnectRequestAction.OpenDialogWithRecipient(it)
-                                )
-                            }
-                        }
-                    },
-                    currentTab = currentTab,
-                    onSelectTab = { selectedTab = it },
-                    detailsExpanded = detailsExpanded,
-                    onToggleDetails = { detailsExpanded = !detailsExpanded },
-                    tabScroll = tabScroll,
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
-                )
-            } else {
-                AvatarFullScreenViewer(
-                    source = avatar,
-                    title = uiState.entry?.displayName.orEmpty(),
-                    onDismiss = { fullScreenAvatar = null },
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
-                )
-            }
-        }
+            currentTab = currentTab,
+            onSelectTab = { selectedTab = it },
+            detailsExpanded = detailsExpanded,
+            onToggleDetails = { detailsExpanded = !detailsExpanded },
+            tabScroll = tabScroll,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+        )
     }
 
     if (uiState.editOpen) {

@@ -14,7 +14,7 @@ import coil3.PlatformContext
 import coil3.intercept.Interceptor
 import coil3.request.ErrorResult
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import kotlinx.collections.immutable.persistentListOf
 import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication

@@ -4,7 +4,7 @@ package id.homebase.chat.createconversation
 
 import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

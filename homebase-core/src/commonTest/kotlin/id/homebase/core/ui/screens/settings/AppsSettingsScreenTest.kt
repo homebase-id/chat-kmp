@@ -24,6 +24,9 @@ import id.homebase.core.ui.screens.feed.settings.FeedSettingsUiState
 import id.homebase.core.ui.screens.filesync.settings.FilesyncSettingsUi
 import id.homebase.core.ui.screens.filesync.settings.FilesyncSettingsUiAction
 import id.homebase.core.ui.screens.filesync.settings.FilesyncSettingsUiState
+import androidx.compose.ui.graphics.Color
+import id.homebase.core.widget.SettingsGroup
+import id.homebase.core.widget.settingsRowColor
 import kotlin.test.Test
 import androidx.compose.ui.unit.dp
 import kotlin.test.assertEquals
@@ -50,8 +53,8 @@ class AppsSettingsScreenTest {
         apps()
         assertEquals(
             listOf(
-                "chatSettingsButton", "photobaseSettingsButton", "emailSettingsButton", "feedSettingsButton",
-                "vaultSettingsButton", "filesyncSettingsButton", "locationSettingsButton", "momentsSettingsButton",
+                "chatSettingsButton", "photobaseSettingsButton", "feedSettingsButton", "vaultSettingsButton",
+                "filesyncSettingsButton", "locationSettingsButton", "emailSettingsButton", "momentsSettingsButton",
                 "callsSettingsButton", "contactBookSettingsButton", "webDropButton",
             ),
             AppsSettingsRowTags,
@@ -71,6 +74,38 @@ class AppsSettingsScreenTest {
         val bounds = onNodeWithTag("contactBookSettingsButton").getUnclippedBoundsInRoot()
         val width = bounds.right - bounds.left
         assertTrue(width <= 640.dp, "row is $width wide")
+    }
+
+    @Test
+    fun anAppsPageStopsAtTheContentCapToo() = runComposeUiTest {
+        setContent {
+            MaterialTheme {
+                Box(Modifier.requiredWidth(1000.dp)) { FeedSettingsUi(uiState = FeedSettingsUiState(), onAction = {}, onBackClick = {}, onOpenFeed = {}) }
+            }
+        }
+        listOf("feedOpenButton", "nativeFeedToggle").forEach { tag ->
+            val bounds = onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            assertTrue(bounds.right - bounds.left <= 640.dp, "$tag is ${bounds.right - bounds.left} wide")
+        }
+    }
+
+    @Test
+    fun aRowInAGroupTakesTheCardsColourAndOneOutsideKeepsTheSurface() = runComposeUiTest {
+        var inside = Color.Unspecified
+        var outside = Color.Unspecified
+        var card = Color.Unspecified
+        var surface = Color.Unspecified
+        setContent {
+            MaterialTheme {
+                card = MaterialTheme.colorScheme.surfaceContainer
+                surface = MaterialTheme.colorScheme.surface
+                outside = settingsRowColor()
+                SettingsGroup { inside = settingsRowColor() }
+            }
+        }
+        waitForIdle()
+        assertEquals(card, inside)
+        assertEquals(surface, outside)
     }
 
     @Test

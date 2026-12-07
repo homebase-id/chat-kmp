@@ -4,9 +4,9 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ContactUiModel
-import id.homebase.chat.services.convo.contact.ConnectionService
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactUiModel
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ContactService
 import id.homebase.core.util.initials
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow

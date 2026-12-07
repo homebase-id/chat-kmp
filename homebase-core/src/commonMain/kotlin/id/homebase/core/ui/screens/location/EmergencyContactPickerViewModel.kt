@@ -8,11 +8,11 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.connections.ConnectionStatus
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.selectmembers.filterAndGroup
 import id.homebase.core.ui.screens.contactbook.toCircleAddFailureReason
-import id.homebase.chat.services.convo.contact.ConnectionService
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ContactService
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
 import id.homebase.core.ui.screens.contactbook.isReviewed
 import kotlinx.collections.immutable.persistentListOf

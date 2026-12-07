@@ -8,11 +8,11 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.data.ContactUiModel
-import id.homebase.chat.data.toContactUiModel
+import id.homebase.core.contacts.ContactUiModel
+import id.homebase.core.contacts.toContactUiModel
 import id.homebase.chat.services.convo.ConversationService
-import id.homebase.chat.services.convo.contact.ConnectionService
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.livelocation.LiveLocationShareService
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID

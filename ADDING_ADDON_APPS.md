@@ -770,25 +770,21 @@ Reference: `SettingsScreen.kt`, `VaultSettingsScreen.kt`, `VaultSettingsViewMode
 ### In `SettingsScreen.kt`
 
 `SettingsScreen` has a single **Apps** row; per-app rows live on `AppsSettingsScreen`
-(`screens/settings/AppsSettingsScreen.kt`), which `Route.AppsSettings` opens. Add your
-row there, with a `SettingsRow` and a tag in `AppsSettingsRowTags`, and a new
-`onFooSettings` callback on `AppsSettingsActions`:
+(`screens/settings/AppsSettingsScreen.kt`), which `Route.AppsSettings` opens. The rows are
+built from `AppsPage.entries` (`AppsPage.kt`), whose order Settings → Apps, the navigation
+bar and the Apps tab all follow. So:
+
+1. Add `AppsPage.Foo` to the enum at the app's place in that order.
+2. Add its row in `AppsPage.row()` (`AppsSettingsScreen.kt`):
 
 ```kotlin
-SettingsRow(
-    modifier = Modifier.testTag("fooSettingsButton"),
-    icon = Icons.Outlined.<FooIcon>,
-    title = stringResource(MR.string.foo_settings_section),
-    containerColor = rowColor,
-    action = SettingsRowAction.Navigate(actions.onFooSettings),
-)
+AppsPage.Foo -> AppsRow(this, "fooSettingsButton", Icons.Outlined.<FooIcon>, MR.string.foo_settings_section, MR.string.settings_foo_desc)
 ```
 
 On desktop and web the same screen is the root of the **Apps** category in
-`SettingsPaneHost.kt`. Add an `AppsPage.Foo` entry (`SettingsPaneCategory.kt`), call
-`onSelectAppsPage(AppsPage.Foo)` from the row, and render `FooSettingsScreen` in the
-`page` branch. `SettingsPaneRequest.open(SettingsCategory.Apps, AppsPage.Foo)` then
-deep-links to it. Update `AppsSettingsScreenTest` for the new row.
+`SettingsPaneHost.kt`; render `FooSettingsScreen` in its `page` branch.
+`SettingsPaneRequest.open(SettingsCategory.Apps, AppsPage.Foo)` then deep-links to it.
+Update `AppsSettingsScreenTest` for the new row.
 
 ### `FooSettingsScreen`
 
@@ -821,36 +817,16 @@ always discoverable regardless of the icon-visibility preference.
 
 ### In `HomeScreen.kt`
 
-Add an `onNavigateToFoo: () -> Unit` parameter and render a tappable tile above
-the log buttons:
+The Apps tab's cards are built from `AppsPage.entries` too. Add an `onNavigateToFoo: () -> Unit`
+parameter, return it for `AppsPage.Foo` in the loop's `when`, and add the card in `AppCard`:
 
 ```kotlin
-Surface(
-    onClick = onNavigateToFoo,
-    shape = RoundedCornerShape(16.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    tonalElevation = 1.dp,
-    modifier = Modifier.size(96.dp),
-) {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.<FooIcon>,
-            contentDescription = stringResource(MR.string.foo_label),
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(40.dp),
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = stringResource(MR.string.foo_label),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
+AppsPage.Foo -> FeatureCard(
+    icon = Icons.Outlined.<FooIcon>,
+    label = stringResource(MR.string.foo_label),
+    subtitle = stringResource(MR.string.foo_home_subtitle),
+    onClick = onClick,
+)
 ```
 
 ### In `AppNavHost.kt`
@@ -993,12 +969,8 @@ private fun NavDestination?.isTopLevelRoute(): Boolean =
 
 ### 8h — Settings screen callback
 
-Wire the new callback you added in Step 7 inside the `composable<Route.AppsSettings>`
-block, in the `AppsSettingsActions(...)`:
-
-```kotlin
-onFooSettings = { navController.navigate(Route.FooSettings) },
-```
+Nothing to add: a row opens its page through `AppsSettingsActions.onOpenPage(AppsPage)`, so the
+`AppsPage.Foo` entry from Step 7 is all it needs.
 
 ---
 
@@ -1117,8 +1089,8 @@ Copy this into your PR description and tick off each wiring point:
       `AppNavHost`
 - [ ] Three `composable<Route.Foo…>` entries + event-collecting `LaunchedEffect`
 - [ ] `isTopLevelRoute()` updated to include `Route.Foo`
-- [ ] Row on `AppsSettingsScreen` (tag in `AppsSettingsRowTags`, `AppsSettingsActions.onFooSettings`) wired in both `AppNavHost` and `SettingsPaneHost`, plus an `AppsPage.Foo` for the desktop/web pane
-- [ ] Apps launcher (`HomeScreen`) shortcut tile wired via `onNavigateToFoo` (always visible)
+- [ ] `AppsPage.Foo` at the app's place in the one order, with its row in `AppsPage.row()`, wired in both `AppNavHost` and `SettingsPaneHost`
+- [ ] Apps launcher (`HomeScreen`) card in `AppCard`, wired via `onNavigateToFoo` (always visible)
 - [ ] (Optional) `FooBiometricAuth` expect + three actuals
 - [ ] (Optional) `auth/FooBiometricGate.kt` extracted from screen
 

@@ -61,7 +61,7 @@ import id.homebase.api.common.OdinId
 import kotlinx.collections.immutable.ImmutableList
 import id.homebase.chat.services.ChatMessageActionService
 import id.homebase.chat.services.outbox.MutationOutcome
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.widget.ChatMarkdown
 import id.homebase.chat.widget.MediaItem
 import id.homebase.core.avatars.IdentityAvatar

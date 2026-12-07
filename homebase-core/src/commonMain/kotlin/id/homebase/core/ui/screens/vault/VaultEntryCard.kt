@@ -27,21 +27,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import id.homebase.core.HomebaseConstants
+import id.homebase.core.image.LocalFileImage
 import id.homebase.core.image.decodeBitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.core.ui.screens.vault.components.fileTypeIcon
@@ -57,6 +54,8 @@ import id.homebase.resources.MR
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.chat.services.collectContext
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.subsample.FlightEnd
+import id.homebase.core.media.subsample.fullScreenImageSharedBounds
 
 private val CARD_WIDTH = 100.dp
 private val CARD_HEIGHT = 120.dp
@@ -281,12 +280,13 @@ private fun VaultCardThumbnail(
     // uncrop is handled entirely at the destination ([VaultZoomableImage] passes
     // the photo aspect to [ZoomableSubSamplingImage]'s aspect-box hero).
     if ((file.isImage || file.isPdf) && localImage != null) {
-        AsyncImage(
-            model = localImage.localFilePath,
+        // Keyed by its path, as the viewer's flight draws it, so the flight finds it in memory.
+        LocalFileImage(
+            path = localImage.localFilePath,
             contentDescription = description,
             modifier = Modifier
                 .fillMaxSize()
-                .vaultSharedBounds(file, firstPayloadKey, sharedTransitionScope, animatedVisibilityScope),
+                .fullScreenImageSharedBounds(mediaSharedKey(file.fileId, firstPayloadKey), sharedTransitionScope, animatedVisibilityScope, FlightEnd.CrossFade),
             contentScale = ContentScale.Crop,
         )
         return
@@ -299,7 +299,7 @@ private fun VaultCardThumbnail(
             imageData = thumbnailData,
             modifier = Modifier
                 .fillMaxSize()
-                .vaultSharedBounds(file, firstPayloadKey, sharedTransitionScope, animatedVisibilityScope),
+                .fullScreenImageSharedBounds(mediaSharedKey(file.fileId, firstPayloadKey), sharedTransitionScope, animatedVisibilityScope, FlightEnd.CrossFade),
             contentScale = ContentScale.Crop,
             contentDescription = description,
         )
@@ -351,34 +351,4 @@ private fun VaultCardThumbnail(
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.size(32.dp),
     )
-}
-
-/**
- * Applies the Vault image hero [SharedTransitionScope.sharedBounds] with the
- * canonical key/transform so a node participates in the open/close transition.
- * No-op when either scope is absent. The key
- * (`image-<fileId>-<payloadKey>`) and RemeasureToBounds transform match the
- * full-screen destination ([ZoomableSubSamplingImage]) so the elements pair up.
- */
-@Composable
-private fun Modifier.vaultSharedBounds(
-    file: VaultEntry,
-    firstPayloadKey: String,
-    sharedTransitionScope: SharedTransitionScope?,
-    animatedVisibilityScope: AnimatedVisibilityScope?,
-): Modifier {
-    if (sharedTransitionScope == null || animatedVisibilityScope == null) return this
-    return with(sharedTransitionScope) {
-        this@vaultSharedBounds.sharedBounds(
-            rememberSharedContentState(key = mediaSharedKey(file.fileId, firstPayloadKey)),
-            animatedVisibilityScope = animatedVisibilityScope,
-            boundsTransform = { _, _ ->
-                tween(
-                    durationMillis = HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION,
-                    easing = FastOutSlowInEasing,
-                )
-            },
-            resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
-        )
-    }
 }

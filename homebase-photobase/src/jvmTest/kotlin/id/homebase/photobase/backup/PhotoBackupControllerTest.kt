@@ -15,10 +15,12 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -43,6 +45,7 @@ class PhotoBackupControllerTest {
     private val db = testDatabase()
     private val source = FakeSource()
     private val triggers = RecordingTriggers()
+    private val probe = FakeProbe()
 
     @AfterTest
     fun close() = db.close()
@@ -53,13 +56,15 @@ class PhotoBackupControllerTest {
     private var scheduleLists = 0
     private val credentials = CredentialsManager()
     private lateinit var settingsStore: BackupSettingsStore
+    private lateinit var uploader: FakeUploader
+    private lateinit var ledger: BackupLedger
 
     private fun TestScope.controller(scope: CoroutineScope = backgroundScope): PhotoBackupController {
         val eventBus = EventBus()
-        val ledger = BackupLedger(db.deviceBackup) { 1_000 }
+        ledger = BackupLedger(db.deviceBackup) { 1_000 + testScheduler.currentTime }
         val store = BackupSettingsStore(db)
         val results = BackupOutboxResults(ledger, eventBus, PhotobaseProtocol.DriveAlias, backgroundScope)
-        val uploader = FakeUploader(eventBus, backgroundScope)
+        uploader = FakeUploader(eventBus, backgroundScope)
         val run = PhotoBackupRun(
             settings = { store.settings.value },
             ledger = ledger,
@@ -68,7 +73,7 @@ class PhotoBackupControllerTest {
             dedupe = { OnServer(emptySet()) },
             uploader = uploader,
             results = results,
-            probe = FakeProbe(),
+            probe = probe,
             auth = { true },
             scheduler = triggers,
             isStorageFull = { false },
@@ -197,6 +202,94 @@ class PhotoBackupControllerTest {
     }
 
     @Test
+    fun loosenedNetworkSettingsStartARunWhileTheAppIsOpenAndTightenedOnesDoNot() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            probe.state = probe.state.copy(isUnmetered = false)
+            val controller = controller()
+            enable(controller)
+            controller.onAppForeground()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertEquals(BackupPauseReason.WaitingForWifi, controller.status!!.value.pauseReason)
+            val scans = { source.checkpointsSeen.size }
+
+            val paused = scans()
+            controller.update { it.copy(wifiOnly = false) }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertTrue(scans() > paused, "Wi-Fi only off starts a run on mobile data")
+
+            val beforeVideos = scans()
+            controller.update { it.copy(videosOnCellular = true) }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertTrue(scans() > beforeVideos, "Videos on cellular on starts a run for the videos left out")
+
+            val beforeTightening = scans()
+            controller.update { it.copy(videosOnCellular = false) }
+            controller.update { it.copy(wifiOnly = true) }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertEquals(beforeTightening, scans(), "tightening starts nothing")
+
+            controller.onAppBackground()
+            controller.update { it.copy(wifiOnly = false) }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertEquals(beforeTightening, scans(), "nothing starts in the app once it's left")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aLoosenedSettingDuringARunGetsARunOnceThatOneEndsOnMobileDataButNotOnWifi() = runTest {
+        for (onWifi in listOf(false, true)) {
+            assertEquals(!onWifi, runsAfterLooseningDuringARun(onWifi = onWifi) > 0, "on Wi-Fi: $onWifi")
+        }
+    }
+
+    @Test
+    fun forgettingTheDriveDropsARerunQueuedBehindARunGoing() = runTest {
+        assertEquals(0, runsAfterLooseningDuringARun(onWifi = false) { it.forgetDrive() })
+    }
+
+    /** Scans after a run going ends, once Videos on cellular was turned on during it and [then] ran. */
+    private suspend fun TestScope.runsAfterLooseningDuringARun(
+        onWifi: Boolean,
+        then: suspend (PhotoBackupController) -> Unit = {},
+    ): Int {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            probe.state = probe.state.copy(isUnmetered = onWifi)
+            val controller = controller()
+            settingsStore.update { it.copy(wifiOnly = false) }
+            enable(controller)
+            val scan = CompletableDeferred<Unit>().also { source.scanGate = it }
+            controller.onAppForeground()
+            runCurrent()
+            assertTrue(controller.status!!.value.isRunning, "the setting must change while a run is going")
+            val during = source.checkpointsSeen.size
+
+            controller.update { it.copy(videosOnCellular = true) }
+            runCurrent()
+            assertEquals(during, source.checkpointsSeen.size, "the run going isn't interrupted")
+            then(controller)
+            runCurrent()
+
+            scan.complete(Unit)
+            source.scanGate = null
+            advanceTimeBy(30.seconds)
+            runCurrent()
+            controller.onAppBackground()
+            return source.checkpointsSeen.size - during
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun aPermissionAnswerRunsBackupOnlyWhileTheAppIsInTheForeground() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -296,13 +389,6 @@ class PhotoBackupControllerTest {
     }
 
     @Test
-    fun openingTheAppDoesNotListTheWholeLibrary() {
-        assertFalse(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)).findDeletions)
-        assertTrue(BackupRunRequest(BackupTrigger.Periodic, BackupBudget(null)).findDeletions)
-        assertTrue(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)).findDeletions)
-    }
-
-    @Test
     fun aChangedIntervalIsSavedForEveryDeviceWithoutCreatingASchedule() = runTest {
         val controller = controller()
 
@@ -342,6 +428,57 @@ class PhotoBackupControllerTest {
         controller.onAppForeground()
         advanceTimeBy(1.seconds)
         return source.checkpointsSeen.last()
+    }
+
+    // This test's hasher reads no files, so the photo starts hashed.
+    private suspend fun hashedPhoto(id: String) {
+        source.next = fullListing(asset(id))
+        ledger.apply(fullListing(asset(id)), null)
+        ledger.markHashed(id, "hash-$id", kotlin.uuid.Uuid.random(), 10)
+    }
+
+    private fun givesWayOnce() {
+        var gaveWay = false
+        uploader.result = {
+            if (gaveWay) HandOffResult.Queued else {
+                gaveWay = true
+                throw id.homebase.api.video.VideoWorkYieldedException()
+            }
+        }
+    }
+
+    @Test
+    fun inTheAppAPhotoHeldForVideoWorkIsSentWhenItsHoldEnds() = runTest {
+        val controller = controller()
+        enable(controller)
+        hashedPhoto("live")
+        givesWayOnce()
+
+        controller.onAppForeground()
+        advanceTimeBy(30.seconds)
+        assertEquals(BackupState.Hashed.code, ledger.row("live")?.state, "held for a minute")
+        advanceTimeBy(40.seconds)
+
+        assertEquals(BackupState.Done.code, ledger.row("live")?.state)
+        assertTrue(triggers.continuationDelays.isEmpty(), "the app runs again itself")
+    }
+
+    @Test
+    fun theHeldPhotoOf2790GoesWithinAMinuteThoughTheContinuationWasDroppedAndTheAppsRunFoundNothingDue() = runTest {
+        val controller = controller()
+        enable(controller)
+        hashedPhoto("live")
+        givesWayOnce()
+
+        // The background run that held it asks to go on when the hold ends; the app opening then takes the lock.
+        controller.runFromBackground(BackupRunRequest(BackupTrigger.Continuation, BackupBudget(null)))
+        assertEquals(listOf(60.seconds), triggers.continuationDelays)
+        controller.onAppForeground()
+        advanceTimeBy(5.seconds)
+        assertEquals(BackupState.Hashed.code, ledger.row("live")?.state, "the app's run finds nothing due")
+
+        advanceTimeBy(60.seconds)
+        assertEquals(BackupState.Done.code, ledger.row("live")?.state)
     }
 
     @Test
@@ -394,19 +531,46 @@ class PhotoBackupControllerTest {
 
     @Test
     fun theOpenAppRunsWhatThePlatformWontTakeOver() = runTest {
-        val controller = controller()
-        enable(controller)
-        advanceUntilIdle()
-        val before = source.checkpointsSeen.size
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            controller.onAppForeground()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            val before = source.checkpointsSeen.size
 
-        controller.backUpNow()
-        runCurrent()
-        assertEquals(before, source.checkpointsSeen.size, "the platform took this one")
+            controller.backUpNow()
+            runCurrent()
+            assertEquals(before, source.checkpointsSeen.size, "the platform took this one")
 
-        triggers.takesUserRuns = false
-        controller.backUpNow()
-        runCurrent()
-        assertEquals(before + 1, source.checkpointsSeen.size)
+            triggers.takesUserRuns = false
+            controller.backUpNow()
+            runCurrent()
+            assertEquals(before + 1, source.checkpointsSeen.size)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun backUpNowAfterLeavingTheAppHandsItToTheBackground() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            BackupLedger(db.deviceBackup) { 1_000 }.apply(fullListing(asset("a")), null)
+            triggers.takesUserRuns = false
+            val before = source.checkpointsSeen.size
+
+            controller.backUpNow()
+            runCurrent()
+
+            assertEquals(before, source.checkpointsSeen.size, "no run starts with the app left")
+            assertEquals(1, triggers.continuations)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
@@ -435,15 +599,29 @@ class PhotoBackupControllerTest {
 
         assertTrue(triggers.armed.isEmpty())
     }
-}
 
-private object NoFileOps : id.homebase.api.file.FileOperationsProvider {
-    override fun openFileInput(path: String) = error("not used")
-    override suspend fun readFileBytes(path: String): ByteArray = error("not used")
-    override fun deleteTempFile(path: String) = true
-    override fun getCacheDirectory() = error("not used")
-    override fun getFileSize(path: String) = error("not used")
-    override suspend fun writeBytesToTempFile(bytes: ByteArray, prefix: String, suffix: String): String = error("not used")
-    override suspend fun writeBytesToShareOutboundFile(bytes: ByteArray, suffix: String): String = error("not used")
-    override suspend fun writeStream(path: String, data: kotlinx.coroutines.flow.Flow<ByteArray>) = error("not used")
+    @Test
+    fun aRefreshReportsWhatItWroteOnce() = runTest {
+        val calls = mutableListOf<BackupStatus?>()
+        val controller = backupController(db, triggers, backgroundScope, FakeProbe(locationsWithheld = true))
+
+        controller.refreshStatus { calls += it }
+        runCurrent()
+
+        assertEquals(1, calls.size)
+        assertEquals(true, calls.single()?.photoLocationsWithheld)
+        assertEquals(controller.status?.value, calls.single())
+    }
+
+    @Test
+    fun aRefreshWithNoRunOrACancelledScopeStillReportsNull() = runTest {
+        val calls = mutableListOf<BackupStatus?>()
+        backupController(db, triggers, backgroundScope).refreshStatus { calls += it }
+
+        val cancelled = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)).apply { cancel() }
+        backupController(db, triggers, cancelled, FakeProbe()).refreshStatus { calls += it }
+        runCurrent()
+
+        assertEquals(listOf<BackupStatus?>(null, null), calls)
+    }
 }

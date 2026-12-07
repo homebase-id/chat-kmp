@@ -10,7 +10,7 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.PostCreateIntroductionPreflightBus
 import id.homebase.core.ui.navigation.Route

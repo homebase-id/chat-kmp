@@ -67,7 +67,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -87,12 +86,15 @@ import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.util.markdownToPlainPreview
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.widget.ChromeWhenStopped
 import id.homebase.chat.widget.video.VideoPlayerSurface
+import id.homebase.chat.widget.video.platformVideoControlsStyle
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.ui.theme.withEmojiFont
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.quickReactions
 import id.homebase.core.util.SecureWindowEffect
 import id.homebase.core.util.formatTimestamp
@@ -152,6 +154,7 @@ fun ViewOnceViewer(
     var imagePath by remember(data.messageId) { mutableStateOf<String?>(null) }
     var mediaShown by remember(data.messageId) { mutableStateOf(false) }
     var failed by remember(data.messageId) { mutableStateOf(false) }
+    var failedBecause by remember(data.messageId) { mutableStateOf<String?>(null) }
     var videoReady by remember(data.messageId) { mutableStateOf(false) }
     var attempt by remember(data.messageId) { mutableIntStateOf(0) }
     var positionMs by remember(data.messageId) { mutableLongStateOf(0L) }
@@ -164,6 +167,7 @@ fun ViewOnceViewer(
 
     LaunchedEffect(data.messageId, attempt) {
         failed = false
+        failedBecause = null
         try {
             if (hold.claim()) {
                 try {
@@ -216,8 +220,7 @@ fun ViewOnceViewer(
         consumeOnce()
         onDismiss()
     }
-    @Suppress("DEPRECATION")
-    BackHandler(enabled = true) { close() }
+    ScreenBackHandler { close() }
 
     var muted by remember(data.messageId) { mutableStateOf(false) }
     ViewOnceViewerFrame(
@@ -253,7 +256,7 @@ fun ViewOnceViewer(
     ) { fill, toggleChrome ->
         when {
             screenCaptured -> ViewOnceCaptureBlocked(fill)
-            failed -> ViewOnceViewerFailed(onRetry = { attempt++ }, modifier = fill)
+            failed -> ViewOnceViewerFailed(onRetry = { attempt++ }, reason = failedBecause, modifier = fill)
             isVideo && videoReady -> {
                 VideoPlayerSurface(
                     data = data.videoPlayerData(),
@@ -266,7 +269,10 @@ fun ViewOnceViewer(
                     onEnded = { ended = true },
                     onFirstFrame = { mediaShown = true },
                     onPositionUpdate = { positionMs = it },
-                    onError = { failed = true },
+                    onError = { failure ->
+                        failedBecause = failure.message
+                        failed = true
+                    },
                 )
                 if (!mediaShown) ViewOnceViewerLoading(fill)
             }
@@ -321,9 +327,10 @@ internal fun ViewOnceViewerFrame(
     body: @Composable BoxScope.(fill: Modifier, toggleChrome: () -> Unit) -> Unit,
 ) {
     HomebaseTheme(darkTheme = true, followsSystemTheme = false, updatesSystemChrome = false) {
-        var topRequested by remember { mutableStateOf(true) }
+        // A video plays without its bar and a tap brings it; on web the <video> above the page takes the taps.
+        var topRequested by remember { mutableStateOf(!isVideo || platformVideoControlsStyle == null) }
         var infoOpen by remember { mutableStateOf(false) }
-        LaunchedEffect(playing) { if (!playing) topRequested = true }
+        ChromeWhenStopped(playing, failed = false, busy = false) { topRequested = true }
         val topVisible = topRequested || !mediaShown
         val toggleChrome = { if (mediaShown) topRequested = !topRequested }
         Box(
@@ -644,7 +651,7 @@ internal fun ViewOnceViewerLoading(modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ViewOnceViewerFailed(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ViewOnceViewerFailed(onRetry: () -> Unit, modifier: Modifier = Modifier, reason: String? = null) {
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 32.dp, top = 88.dp, bottom = 120.dp),
@@ -665,7 +672,7 @@ internal fun ViewOnceViewerFailed(onRetry: () -> Unit, modifier: Modifier = Modi
             modifier = Modifier.padding(top = 20.dp),
         )
         Text(
-            text = stringResource(MR.string.chat_view_once_viewer_failed_body),
+            text = reason ?: stringResource(MR.string.chat_view_once_viewer_failed_body),
             style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Paragraph),
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center,

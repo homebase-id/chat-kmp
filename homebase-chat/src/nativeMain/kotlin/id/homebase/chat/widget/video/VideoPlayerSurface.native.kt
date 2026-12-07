@@ -27,10 +27,7 @@ import id.homebase.api.video.resolveVideoContent
 import id.homebase.api.video.videoAccess
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.core.audio.AudioSession
-import id.homebase.resources.MR
-import id.homebase.resources.video_error_generic
 import id.homebase.core.util.KeepScreenOn
-import org.jetbrains.compose.resources.stringResource
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -117,7 +114,7 @@ private sealed interface VpsState {
         val sessionId: String? = null,
     ) : VpsState
 
-    data class Error(val message: String) : VpsState
+    data class Error(val failure: VideoFailure) : VpsState
 }
 
 @Composable
@@ -135,7 +132,8 @@ actual fun VideoPlayerSurface(
     onEnded: () -> Unit,
     replayToken: Int,
     paused: Boolean,
-    onError: (String) -> Unit,
+    onError: (VideoFailure) -> Unit,
+    onRetry: (() -> Unit)?,
     playback: VideoPlayback?,
 ) {
     val nativeControls = useNativeControls && playback == null
@@ -154,9 +152,7 @@ actual fun VideoPlayerSurface(
     // paused=false, so the keep-awake below needs this to release on finish.
     var ended by remember(data) { mutableStateOf(false) }
 
-    // Resolved in composable scope — stringResource can't run inside the
-    // LaunchedEffect's catch block below (#959).
-    val genericPlaybackError = stringResource(MR.string.video_error_generic)
+    val failures = rememberVideoFailures()
 
     DisposableEffect(data) {
         onDispose {
@@ -379,16 +375,18 @@ actual fun VideoPlayerSurface(
                 Logger.e(tag = "VideoIO", throwable = e) {
                     "playback setup error: fileId=${data.fileId} key=${data.payloadKey} message=${e.message}"
                 }
-                state = VpsState.Error(genericPlaybackError)
-                onError(genericPlaybackError)
+                val failure = failures.of(e)
+                state = VpsState.Error(failure)
+                onError(failure)
             }
         }
     }
 
     Box(modifier) {
         when (val s = state) {
-            VpsState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            is VpsState.Error -> VideoErrorMessage(s.message, Modifier.align(Alignment.Center))
+            // A viewer with its own controls rings its play button instead.
+            VpsState.Loading -> if (playback == null) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            is VpsState.Error -> VideoErrorMessage(s.failure, Modifier.align(Alignment.Center), onRetry)
             // UIKitViewController (not UIKitView) — Compose handles the
             // addChild/didMove(toParent:) containment dance UIViewControllers
             // require. AVPlayerViewController will not initialize its secure

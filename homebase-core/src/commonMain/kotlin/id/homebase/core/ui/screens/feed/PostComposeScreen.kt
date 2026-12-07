@@ -342,7 +342,7 @@ private fun ComposerBody(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         state.selfOdinId?.let { self ->
-            val authorName = state.selfName?.takeIf { it.isNotBlank() } ?: self.domainName
+            val authorName = state.selfName ?: self.domainName
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,

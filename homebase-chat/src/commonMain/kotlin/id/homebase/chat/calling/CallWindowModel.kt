@@ -113,7 +113,7 @@ class CallWindowModel(
 
     private suspend fun lookupName(peer: String): String =
         try {
-            displayName(OdinId(peer))?.takeIf(String::isNotBlank)
+            displayName(OdinId(peer))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
