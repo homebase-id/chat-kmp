@@ -38,7 +38,6 @@ class ShareRouter(
         navigator.navigateToConversation(first, Source.ShareIntent)
     }
 
-    // No cleanup(): the post uploads after the composer closes, so the claim lasts for the process.
     private suspend fun moments() {
         val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
         if (descriptor == null) {
@@ -48,14 +47,13 @@ class ShareRouter(
         val attachments = descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
             sharedMediaAttachment(shareContentProcessor.resolveFilePath(name), mime)
         }
-        val draft = MomentCreateFlowState.Draft(attachments = attachments, description = descriptor.text ?: "")
+        val draft = MomentCreateFlowState.Draft(attachments = attachments, description = descriptor.text ?: "", share = descriptor)
         // The draft is identity-scoped; on a cold start the session is not open yet.
         val session = identitySession.currentScope.filterNotNull().first()
         session.get<MomentCreateFlowState>().setDraft(draft)
         navigator.navigateToMomentCompose()
     }
 
-    // No cleanup() either: the draft can stay open, and creating the drop reads the files.
     private suspend fun webDrop() {
         val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
         if (descriptor != null) {
@@ -63,7 +61,8 @@ class ShareRouter(
                 descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
                     val path = shareContentProcessor.resolveFilePath(name)
                     PickedDropFile(path, name.substringAfterLast('/'), mime, systemFileSystem.metadataOrNull(path.toPath())?.size ?: 0)
-                }
+                },
+                share = descriptor,
             )
         }
         navigator.navigateToWebDropCompose()

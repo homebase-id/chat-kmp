@@ -784,7 +784,7 @@ val appModule = module {
         // composer to the audience picker. Cleared on a successful post — but abandoning the
         // flow and logging out used to leave it in memory for the next identity, whose composer
         // reads it on construction. See MomentDraftSurvivesLogoutTest.
-        scoped { MomentCreateFlowState() }
+        scoped { MomentCreateFlowState(get()) }
         viewModelOf(::MomentComposeViewModel)
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
@@ -1209,7 +1209,7 @@ val appModule = module {
     single { FilesyncUploadQueue(get(), get(), get(), get(), get<FilesyncSharing>()::inherit, get(), get()) }
     single { FilesyncEditor(get(), get(), get(), get()) }
     single { WebDropService(get(), get(), get()) }
-    single { WebDropShareFlowState() }
+    single { WebDropShareFlowState(get()) }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it
@@ -1745,6 +1745,7 @@ val appModule = module {
             webDropPermissionViewModel = get(WebDropPermissionQualifier),
             optionalDriveActivation = get(),
             webDropShareFlowState = get(),
+            shareContentProcessor = get(),
         )
     }
     viewModel {

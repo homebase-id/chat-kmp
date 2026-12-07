@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.webdrop
 
+import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,20 +19,23 @@ import kotlinx.coroutines.flow.getAndUpdate
  * later, unrelated visit to the WebDrop screen. A Koin singleton, so it is
  * [clear]ed on identity switch alongside the other WebDrop singletons.
  */
-class WebDropShareFlowState {
+class WebDropShareFlowState(private val shares: ShareContentProcessor) {
 
-    private val _pending = MutableStateFlow<List<PickedDropFile>?>(null)
+    /** [share] is the incoming share the files came from: whoever ends up with the draft cleans it up. */
+    data class Draft(val files: List<PickedDropFile>, val share: SharedContentDescriptor? = null)
 
-    val pending: StateFlow<List<PickedDropFile>?> = _pending.asStateFlow()
+    private val _pending = MutableStateFlow<Draft?>(null)
 
-    fun setDraft(files: List<PickedDropFile>) {
-        _pending.value = files.takeIf { it.isNotEmpty() }
+    val pending: StateFlow<Draft?> = _pending.asStateFlow()
+
+    fun setDraft(files: List<PickedDropFile>, share: SharedContentDescriptor? = null) {
+        _pending.getAndUpdate { Draft(files, share).takeIf { files.isNotEmpty() } }?.share?.let(shares::cleanup)
     }
 
-    /** Returns the seeded files and forgets them. */
-    fun consume(): List<PickedDropFile>? = _pending.getAndUpdate { null }
+    /** Returns the seeded draft and forgets it. */
+    fun consume(): Draft? = _pending.getAndUpdate { null }
 
     fun clear() {
-        _pending.value = null
+        consume()?.share?.let(shares::cleanup)
     }
 }

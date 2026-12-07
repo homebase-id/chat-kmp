@@ -49,7 +49,7 @@ class ShareRouterTest {
     private val processor = ShareContentProcessor(storage)
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
-    private val webDropFlow = WebDropShareFlowState()
+    private val webDropFlow = WebDropShareFlowState(processor)
     private val router = ShareRouter(navigator, processor, webDropFlow, session, CoroutineScope(Dispatchers.Unconfined))
 
     @BeforeTest
@@ -125,8 +125,8 @@ class ShareRouterTest {
         router.route(ShareDestination.WebDrop)
 
         val seeded = webDropFlow.consume()
-        assertEquals(listOf("report.pdf"), seeded?.map { it.name })
-        assertEquals(processor.resolveFilePath("s1/0/report.pdf"), seeded?.single()?.path)
+        assertEquals(listOf("report.pdf"), seeded?.files?.map { it.name })
+        assertEquals(processor.resolveFilePath("s1/0/report.pdf"), seeded?.files?.single()?.path)
         assertEquals(NotificationNavigationEvent.OpenWebDropCompose, next())
     }
 
@@ -150,7 +150,7 @@ class ShareRouterTest {
     fun aLaterChatShareLeavesTheOpenWebDropDraftsFiles() = runBlocking<Unit> {
         stage("a", "report.pdf", ShareDestination.WebDrop)
         router.route(ShareDestination.WebDrop)
-        val draft = assertNotNull(webDropFlow.consume()).single().path
+        val draft = assertNotNull(webDropFlow.consume()).files.single().path
 
         stage("b", "photo.jpg", ShareDestination.Chat, listOf("c1"))
         sendToChat()
@@ -163,7 +163,7 @@ class ShareRouterTest {
         listOf("share_1.pdf", "share_2.jpg").forEach { File(processor.resolveFilePath(it)).writeText("x") }
         processor.writeContent(SharedContentDescriptor(SharedContentType.FILE, fileNames = listOf("share_1.pdf"), mimeTypes = listOf("application/pdf"), destination = ShareDestination.WebDrop))
         router.route(ShareDestination.WebDrop)
-        val draft = assertNotNull(webDropFlow.consume()).single().path
+        val draft = assertNotNull(webDropFlow.consume()).files.single().path
 
         processor.writeContent(SharedContentDescriptor(SharedContentType.IMAGE, fileNames = listOf("share_2.jpg"), mimeTypes = listOf("image/jpeg"), targetConversationIds = listOf("c1")))
         sendToChat()
@@ -191,6 +191,34 @@ class ShareRouterTest {
 
         assertNull(webDropFlow.consume())
         assertNotNull(processor.readPendingContent())
+    }
+
+    @Test
+    fun aWebDropShareReplacedBeforeTheComposerOpenedIsCleanedUp() = runBlocking<Unit> {
+        stage("a", "report.pdf", ShareDestination.WebDrop)
+        router.route(ShareDestination.WebDrop)
+        stage("b", "photo.jpg", ShareDestination.WebDrop)
+
+        router.route(ShareDestination.WebDrop)
+
+        assertTrue(!File(processor.resolveFilePath("a/0/report.pdf")).exists())
+        assertEquals(processor.resolveFilePath("b/0/photo.jpg"), webDropFlow.consume()?.files?.single()?.path)
+    }
+
+    @Test
+    fun aMomentShareIsCleanedUpOnceThePostHasReadItsFiles() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        stage("a", "report.pdf", ShareDestination.Moments)
+        router.route(ShareDestination.Moments)
+        val flow = session.get<MomentCreateFlowState>()
+        val composed = assertNotNull(flow.draft.value)
+        flow.setDraft(composed.copy(description = "edited"))
+
+        val afterSourcesRead = flow.takeShareCleanup()
+        assertTrue(File(processor.resolveFilePath("a/0/report.pdf")).exists())
+        afterSourcesRead()
+
+        assertTrue(!File(processor.resolveFilePath("a/0/report.pdf")).exists())
     }
 
     @Test

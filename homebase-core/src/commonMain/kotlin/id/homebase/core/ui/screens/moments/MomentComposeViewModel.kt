@@ -147,6 +147,7 @@ class MomentComposeViewModel(
                         description = s.description,
                         momentInstant = s.momentInstant,
                         isMomentDateUserOverride = s.isMomentDateUserOverride,
+                        share = flowState.draft.value?.share,
                     )
                 )
                 _events.tryEmit(MomentComposeUiEvent.NavigateToAudience)

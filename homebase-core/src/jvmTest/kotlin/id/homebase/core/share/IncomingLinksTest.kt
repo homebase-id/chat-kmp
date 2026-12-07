@@ -51,7 +51,7 @@ class IncomingLinksTest {
     private val eventBus = EventBus()
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
-    private val webDropFlow = WebDropShareFlowState()
+    private val webDropFlow = WebDropShareFlowState(processor)
     private val router = ShareRouter(navigator, processor, webDropFlow, session, CoroutineScope(Dispatchers.Unconfined))
     private val links = IncomingLinks(navigator, router, eventBus)
 

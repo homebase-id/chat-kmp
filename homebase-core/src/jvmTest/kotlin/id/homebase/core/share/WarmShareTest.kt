@@ -14,21 +14,21 @@ class WarmShareTest {
 
     @Test
     fun aLiveScreenSeesASecondShareWithTheNewFiles() = runBlocking<Unit> {
-        val state = WebDropShareFlowState()
+        val state = WebDropShareFlowState(ShareContentProcessor(ShareCacheStorage()))
         state.setDraft(listOf(file("first.jpg")))
-        assertEquals("first.jpg", state.pending.filterNotNull().first().single().name)
+        assertEquals("first.jpg", state.pending.filterNotNull().first().files.single().name)
         state.consume()
 
         state.setDraft(listOf(file("second.jpg")))
 
-        assertEquals("second.jpg", state.pending.filterNotNull().first().single().name)
+        assertEquals("second.jpg", state.pending.filterNotNull().first().files.single().name)
     }
 
     @Test
     fun aSecondShareReplacesAnUnconsumedFirst() = runBlocking<Unit> {
-        val state = WebDropShareFlowState()
+        val state = WebDropShareFlowState(ShareContentProcessor(ShareCacheStorage()))
         state.setDraft(listOf(file("first.jpg")))
         state.setDraft(listOf(file("second.jpg")))
-        assertEquals("second.jpg", state.consume()?.single()?.name)
+        assertEquals("second.jpg", state.consume()?.files?.single()?.name)
     }
 }
