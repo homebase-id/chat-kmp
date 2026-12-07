@@ -15,6 +15,9 @@ import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
+import kotlin.coroutines.coroutineContext
+import kotlin.time.Duration
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -246,7 +249,7 @@ class FilesyncViewModel(
             FilesyncUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
 
             FilesyncUiAction.Refresh -> {
-                keyAsked = false
+                missingKey.reset()
                 loadCurrentFolder()
             }
 
@@ -572,14 +575,14 @@ class FilesyncViewModel(
     private fun updateDiscussion(nodeId: Uuid, change: (FilesyncDiscussion) -> FilesyncDiscussion) =
         _uiState.update { s -> s.discussion?.takeIf { it.nodeId == nodeId }?.let { s.copy(discussion = change(it)) } ?: s }
 
-    private var keyAsked = false
+    private val missingKey = MissingKeyRead(viewModelScope, { privateDriveOptIn.reread(FilesyncPrivateDrive) }, ::loadCurrentFolder)
 
     private fun loadCurrentFolder() {
         val path = _uiState.value.path
         val folderId = path.last().nodeId
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, loadFailed = false) }
+            _uiState.update { it.copy(isLoading = true, loadFailed = false, keyMissing = false) }
             try {
                 val removed = path.filter { it.removedMs != null }.map { it.nodeId }
                 val showDeleted = _uiState.value.showDeleted
@@ -606,18 +609,17 @@ class FilesyncViewModel(
                 val folderDeletedMs = current.last().removedMs
                 val nodes = listed.values.filter { folderDeletedMs == null || it.removed || !FilesyncTrash.wentWith(it, folderDeletedMs) }
                 arrange { state -> state.copy(isLoading = false, path = if (state.path == path) current else state.path).withNodes(nodes) }
-                keyAsked = false
+                missingKey.reset()
                 sharing.loadSharedIn(folderId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "listing folder $folderId failed" }
-                // The key store learns a drive is locked, or gets its key, only when it next reads the grants. Once a failure, and not for long: the spinner waits on it.
-                if (e.isMissingDriveKey() && !keyAsked) {
-                    keyAsked = true
-                    if (withTimeoutOrNull(KEY_READ_WAIT) { privateDriveOptIn.reread(FilesyncPrivateDrive) } == true) return@launch loadCurrentFolder()
-                }
-                _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+                // A drive already known to be locked says so at once; otherwise the spinner waits, briefly, to learn it.
+                missingKey.read(e, wait = if (_uiState.value.privateDrive.needsSignIn) Duration.ZERO else KEY_READ_WAIT)
+                // The key came, and the folder is being listed again.
+                coroutineContext.ensureActive()
+                _uiState.update { it.copy(isLoading = false, loadFailed = true, keyMissing = e.isMissingDriveKey()) }
             }
         }
     }

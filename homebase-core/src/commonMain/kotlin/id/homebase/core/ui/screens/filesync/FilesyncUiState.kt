@@ -82,6 +82,8 @@ data class FilesyncUiState(
     val nodes: List<FilesyncNode> = emptyList(),
     val isLoading: Boolean = false,
     val loadFailed: Boolean = false,
+    /** The load failed for want of the drive's key on this device. */
+    val keyMissing: Boolean = false,
     val transfer: FilesyncTransfer? = null,
     val showDeleted: Boolean = false,
     val sort: FilesyncSort = FilesyncSort(),
