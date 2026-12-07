@@ -7,15 +7,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -30,19 +37,21 @@ import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.widget.video.VideoControlsStyle
 import id.homebase.chat.widget.video.VideoPlayback
+import id.homebase.core.media.subsample.landed
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.ui.theme.HomebaseTheme
+import java.util.prefs.Preferences
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
-import java.util.prefs.Preferences
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 // Google Photos on a Pixel 5: actions 52 dp tall, ending 6.5 dp above the navigation inset.
 @OptIn(ExperimentalTestApi::class, ExperimentalSharedTransitionApi::class)
@@ -57,8 +66,7 @@ class ViewerActionBarTest {
         onNodeWithTag("bar").assertHeightIsEqualTo(58.dp)
     }
 
-    @Test
-    fun `the photo viewer adds nothing around the bar`() = runDesktopComposeUiTest(390, 844) {
+    private fun ComposeUiTest.showViewer(visible: () -> Boolean = { true }, onFlight: (landed: Boolean) -> Unit = {}) {
         val koin = koinApplication {
             modules(module {
                 single { AvatarResolver(MutableStateFlow(emptyList())) }
@@ -71,7 +79,9 @@ class ViewerActionBarTest {
             KoinIsolatedContext(koin) {
                 HomebaseTheme(darkTheme = true) {
                     SharedTransitionLayout {
-                        AnimatedVisibility(visible = true) {
+                        AnimatedVisibility(visible = visible()) {
+                            val landed = transition.landed
+                            SideEffect { onFlight(landed) }
                             FullScreenMediaViewer(
                                 data = FullScreenOverlay.ViewMessageData(
                                     messageId = Uuid.random(), title = "Nov 23", userDate = Instant.fromEpochMilliseconds(0), content = "",
@@ -89,7 +99,56 @@ class ViewerActionBarTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `the photo viewer adds nothing around the bar`() = runDesktopComposeUiTest(390, 844) {
+        showViewer()
         assertActionsEndSixAboveTheBottom()
+    }
+
+    @Test
+    fun `the bars come in once the open has landed and go as a close starts`() = runDesktopComposeUiTest(390, 844) {
+        var open by mutableStateOf(false)
+        var landed: Boolean? = null
+        mainClock.autoAdvance = false
+        showViewer({ open }) { landed = it }
+        fun bars() = onAllNodesWithText("Add to").fetchSemanticsNodes().size
+        // Every frame of a flight, with the viewer on screen, has no bars.
+        fun flightFrames(): Int {
+            var frames = 0
+            repeat(200) {
+                mainClock.advanceTimeByFrame()
+                if (landed == false) {
+                    assertEquals(0, bars(), "frame $frames of the flight")
+                    frames++
+                }
+            }
+            return frames
+        }
+
+        open = true
+        assertTrue(flightFrames() > 3, "the open ran over several frames")
+        assertEquals(true, landed)
+        assertEquals(1, bars(), "landed")
+
+        open = false
+        assertTrue(flightFrames() > 3, "the close ran over several frames")
+    }
+
+    @Test
+    fun `a tap during the open does not hide bars that have not come in`() = runDesktopComposeUiTest(390, 844) {
+        var open by mutableStateOf(false)
+        var landed: Boolean? = null
+        mainClock.autoAdvance = false
+        showViewer({ open }) { landed = it }
+
+        open = true
+        repeat(3) { mainClock.advanceTimeByFrame() }
+        assertEquals(false, landed)
+        onRoot().performTouchInput { click(center) }
+        mainClock.advanceTimeBy(3_000)
+        assertEquals(1, onAllNodesWithText("Add to").fetchSemanticsNodes().size)
     }
 
     @Test

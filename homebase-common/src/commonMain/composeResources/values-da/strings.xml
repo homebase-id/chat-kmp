@@ -3633,4 +3633,8 @@
     <string name="photobase_keep_open_progress">%1$s af %2$s</string>
     <string name="photobase_keep_open_done">Færdig</string>
     <string name="filesync_desktops_description">Dine computeres skriveborde</string>
+    <string name="filesync_desktops_kept">Desktops indeholder dine computeres skriveborde, så den kan ikke slettes, mens der er noget i den. Tøm og slet hver computers mappe, når den computer ikke længere synkroniserer sit skrivebord, og slet eventuelle filer i den. Når Desktops er tom, kan du slette den her.</string>
+    <string name="filesync_kept_rest">Du bliver spurgt om resten af dit valg bagefter.</string>
+    <string name="filesync_delete_check_failed">Kunne ikke tjekke, hvad der er i mappen, så intet blev slettet.</string>
+    <string name="filesync_kept_within">%1$s (i %2$s)</string>
 </resources>

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.material3.LinearProgressIndicator
 import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -329,7 +330,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
         },
         actions = actions@{
             if (viewing) return@actions
-            if (!scope.currentRemoved) {
+            if (!scope.currentRemoved && !uiState.inDesktops) {
                 OutlinedButton(onClick = scope.onNewFolder) {
                     Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -418,6 +419,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                         if (scope.currentRemoved) DeletedFolderBanner(scope)
                         if (scope.currentNotOnComputers) NotOnComputersBanner()
                         uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
+                        if (uiState.checkingDelete) LinearProgressIndicator(Modifier.fillMaxWidth())
                         TableHeader(uiState.sort, uiState.selected.size, uiState.visible.size, columns, scope.onAction)
                         Box(modifier = Modifier.weight(1f)) {
                             BrowserListBody(scope) {

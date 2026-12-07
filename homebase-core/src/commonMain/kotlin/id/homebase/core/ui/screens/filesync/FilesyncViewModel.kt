@@ -302,7 +302,7 @@ class FilesyncViewModel(
 
             is FilesyncUiAction.DismissUpload -> uploadQueue.dismiss(action.id)
 
-            is FilesyncUiAction.CreateFolder -> uploadQueue.createFolder(_uiState.value.path.last().nodeId, action.name)
+            is FilesyncUiAction.CreateFolder -> if (!_uiState.value.inDesktops) uploadQueue.createFolder(_uiState.value.path.last().nodeId, action.name)
 
             FilesyncUiAction.ToggleShowDeleted -> {
                 val show = !_uiState.value.showDeleted
@@ -319,7 +319,35 @@ class FilesyncViewModel(
                 }
             }
 
-            is FilesyncUiAction.AskDelete -> if (action.nodes.isNotEmpty() && !_uiState.value.inDeletedFolder) _uiState.update { it.copy(confirmDelete = action.nodes) }
+            is FilesyncUiAction.AskDelete -> {
+                val state = _uiState.value
+                if (action.nodes.isEmpty() || state.inDeletedFolder || state.checkingDelete) return
+                if (action.nodes.none { it.isFolder }) return _uiState.update { it.copy(confirmDelete = action.nodes) }
+                val folder = state.path.last().nodeId
+                _uiState.update { it.copy(checkingDelete = true) }
+                viewModelScope.launch {
+                    val kept = try {
+                        specialFoldersInUse(
+                            action.nodes,
+                            find = { repository.findNodes(it, FilesyncStatus.Live).nodes.values },
+                            holding = { repository.holding(it, emptySet(), liveOnly = true) },
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Logger.e(e, TAG) { "checking special folders before a delete failed" }
+                        _events.send(FilesyncError.DeleteCheckFailed.dueTo(e))
+                        null
+                    } finally {
+                        _uiState.update { it.copy(checkingDelete = false) }
+                    }
+                    // The browser moved on meanwhile: what was asked about isn't on screen any more.
+                    if (kept == null || _uiState.value.path.last().nodeId != folder) return@launch
+                    _uiState.update { if (kept.folders.isEmpty()) it.copy(confirmDelete = action.nodes) else it.copy(keptFolders = kept) }
+                }
+            }
+
+            FilesyncUiAction.DismissKeptFolders -> _uiState.update { it.copy(keptFolders = null, confirmDelete = it.keptFolders?.rest?.ifEmpty { null } ?: it.confirmDelete) }
 
             FilesyncUiAction.DismissDelete -> _uiState.update { it.copy(confirmDelete = null) }
 
@@ -328,7 +356,14 @@ class FilesyncViewModel(
                 val handles = transfers.handles
                 viewModelScope.launch {
                     val removed = FilesyncUiEvent.Removed(nodes.mapTo(mutableSetOf()) { it.nodeId })
-                    reportWrite(removed, FilesyncError.DeleteFailed, _events::send) { editor.remove(nodes, handles) }
+                    reportWrite(removed, FilesyncError.DeleteFailed, _events::send) {
+                        editor.remove(nodes, handles).also { result ->
+                            // Joins a kept dialog that is open, whose rest is still to be asked about.
+                            if (result.kept.isNotEmpty()) _uiState.update {
+                                it.copy(keptFolders = FilesyncKept((it.keptFolders?.folders.orEmpty() + result.kept).distinct(), it.keptFolders?.rest.orEmpty()))
+                            }
+                        }
+                    }
                 }
             }
 
@@ -348,7 +383,7 @@ class FilesyncViewModel(
 
             FilesyncUiAction.DismissMove -> closeMovePicker()
 
-            is FilesyncUiAction.CreateFolderInPicker -> _uiState.value.movePicker?.let { picker ->
+            is FilesyncUiAction.CreateFolderInPicker -> _uiState.value.movePicker?.takeUnless { it.inDesktops }?.let { picker ->
                 uploadQueue.createFolder(picker.path.last().nodeId, action.name)
             }
 

@@ -102,7 +102,7 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
             val segments = newFolderRows + picker.folders.size
             Column(modifier = Modifier.weight(1f, fill = false)) {
                 if (uploading) {
-                    val canCreate = !picker.loading && !picker.loadFailed
+                    val canCreate = !picker.loading && !picker.loadFailed && !picker.inDesktops
                     ListItem(
                         headlineContent = { Text(stringResource(MR.string.filesync_new_folder)) },
                         leadingContent = {

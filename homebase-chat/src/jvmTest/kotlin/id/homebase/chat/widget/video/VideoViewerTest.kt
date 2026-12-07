@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -92,6 +93,7 @@ class VideoViewerTest {
         playback: VideoPlayback,
         showUI: Boolean = false,
         style: VideoControlsStyle? = VideoControlsStyle.Android,
+        barsWait: () -> Boolean = { false },
         downloadProgress: () -> Float?,
     ) {
         mainClock.autoAdvance = false
@@ -99,10 +101,58 @@ class VideoViewerTest {
             HomebaseTheme(darkTheme = false) {
                 VideoViewerLayout(
                     caption = "", style = style, playback = playback, showUI = showUI, onToggleUI = {},
-                    downloadProgress = downloadProgress(), onShare = null, onForward = null, topBar = {}, video = { Box(it) },
+                    downloadProgress = downloadProgress(), onShare = null, onForward = null,
+                    topBar = { Box(it.testTag("topBar")) }, video = { Box(it) }, barsWait = barsWait(),
                 )
             }
         }
+    }
+
+    @Test
+    fun theBarsAndTransportWaitWhileTheStillFliesAndGoAtOnceWhenItFliesBack() = runDesktopComposeUiTest(390, 844) {
+        var flying by mutableStateOf(true)
+        fun chrome(count: Int) = listOf("topBar", "videoPlayPause", "videoScrubber").forEach { onAllNodesWithTag(it).assertCountEquals(count) }
+        showLayout(VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) }, showUI = true, barsWait = { flying }) { null }
+        mainClock.advanceTimeBy(1_000)
+        chrome(0)
+        flying = false
+        mainClock.advanceTimeBy(1_000)
+        chrome(1)
+        flying = true
+        mainClock.advanceTimeByFrame()
+        chrome(0)
+    }
+
+    @Test
+    fun aTapWhileTheStillFliesTogglesNothing() = runDesktopComposeUiTest(390, 844) {
+        var flying by mutableStateOf(true)
+        var toggles = 0
+        mainClock.autoAdvance = false
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                VideoViewerLayout(
+                    caption = "", style = VideoControlsStyle.Android, playback = VideoPlayback(), showUI = false, onToggleUI = { toggles++ },
+                    downloadProgress = null, onShare = null, onForward = null, topBar = {}, video = { Box(it.testTag("video")) }, barsWait = flying,
+                )
+            }
+        }
+        mainClock.advanceTimeBy(100)
+        onNodeWithTag("video").performClick()
+        mainClock.advanceTimeBy(600)
+        assertEquals(0, toggles)
+        flying = false
+        mainClock.advanceTimeBy(100)
+        onNodeWithTag("video").performClick()
+        mainClock.advanceTimeBy(600)
+        assertEquals(1, toggles)
+    }
+
+    // Its bars sit around the video, where the still lands between them.
+    @Test
+    fun theBrowsersBarsDoNotWait() = runDesktopComposeUiTest(390, 844) {
+        showLayout(VideoPlayback(), showUI = true, style = null, barsWait = { true }) { null }
+        mainClock.advanceTimeBy(1_000)
+        onAllNodesWithTag("topBar").assertCountEquals(1)
     }
 
     @Test
