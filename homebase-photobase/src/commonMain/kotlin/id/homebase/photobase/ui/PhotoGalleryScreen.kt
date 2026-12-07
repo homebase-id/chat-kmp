@@ -1,5 +1,17 @@
 package id.homebase.photobase.ui
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Shadow
+import id.homebase.core.util.formatHms
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
@@ -68,7 +80,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
@@ -1208,6 +1219,74 @@ private fun PlaceholderCell(modifier: Modifier) {
 @Composable
 private fun Modifier.galleryTile(): Modifier = aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceContainerHighest)
 
+
+// Bare text and icons over a photo are white on a dark glow, whatever the theme (UI_DESIGN.md).
+private val OVER_PHOTO = Color.White
+internal const val VIDEO_BADGE_TAG = "galleryVideoBadge"
+internal const val VIDEO_BADGE_ICON_TAG = "galleryVideoBadgeIcon"
+private val VIDEO_BADGE_ICON = 18.dp
+private val VIDEO_BADGE_EDGE = 4.dp
+private val VIDEO_BADGE_GAP = 3.dp
+private val VIDEO_BADGE_FADE = 8.dp
+// The selection mark's corner, which the length keeps out of.
+private val VIDEO_BADGE_MARK_ROOM = 30.dp
+
+/**
+ * A video tile's length and play icon, across the tile's top. A length that doesn't fit beside the icon (a large font,
+ * or the selection mark while [selecting]) is dropped, not clipped.
+ */
+@Composable
+internal fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier, selecting: Boolean = false) {
+    val scrim = MaterialTheme.colorScheme.scrim
+    Layout(
+        content = {
+            Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = OVER_PHOTO, modifier = Modifier.size(VIDEO_BADGE_ICON).testTag(VIDEO_BADGE_ICON_TAG))
+            if (durationMs != null) {
+                Text(
+                    // A clip under a second isn't 0:00, which reads as no length.
+                    text = formatHms(durationMs.coerceAtLeast(1_000)),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                        shadow = Shadow(scrim.copy(alpha = 0.6f), blurRadius = 6f),
+                    ),
+                    color = OVER_PHOTO,
+                    maxLines = 1,
+                )
+            }
+        },
+        modifier = modifier
+            // A glow from the mark's own corner, gone by the selection mark's and by the mark's lower edge.
+            .drawWithCache {
+                val reach = (size.width - VIDEO_BADGE_MARK_ROOM.toPx()).coerceAtLeast(size.height)
+                val corner = Offset(if (layoutDirection == LayoutDirection.Ltr) size.width else 0f, 0f)
+                val glow = Brush.radialGradient(
+                    0f to scrim.copy(alpha = 0.55f),
+                    0.6f to scrim.copy(alpha = 0.35f),
+                    1f to Color.Transparent,
+                    center = corner,
+                    radius = size.height,
+                )
+                onDrawBehind { scale(reach / size.height, 1f, pivot = corner) { drawRect(glow) } }
+            }
+            .testTag(VIDEO_BADGE_TAG),
+    ) { measurables, constraints ->
+        val edge = VIDEO_BADGE_EDGE.roundToPx()
+        val gap = VIDEO_BADGE_GAP.roundToPx()
+        val icon = measurables[0].measure(Constraints())
+        val text = measurables.getOrNull(1)?.measure(Constraints())
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else (text?.width?.plus(gap) ?: 0) + icon.width + 2 * edge
+        val start = if (selecting) VIDEO_BADGE_MARK_ROOM.roundToPx() else edge
+        val length = text?.takeIf { start + it.width + gap + icon.width + edge <= width }
+        val height = maxOf(icon.height, length?.height ?: 0)
+        layout(width, edge + height + VIDEO_BADGE_FADE.roundToPx()) {
+            val iconX = width - edge - icon.width
+            icon.placeRelative(iconX, edge + (height - icon.height) / 2)
+            length?.placeRelative(iconX - gap - length.width, edge + (height - length.height) / 2)
+        }
+    }
+}
+
 @Composable
 private fun PhotoCell(
     item: PhotoGalleryItem,
@@ -1269,22 +1348,49 @@ private fun PhotoCell(
                 flightEnd = FlightEnd.ofTile(item.payload.uprightAspect()),
             )
         }
-        if (isVideo) {
-            Icon(
-                imageVector = Icons.Filled.PlayCircle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.inverseOnSurface,
-                modifier = Modifier.align(Alignment.Center).size(32.dp),
-            )
+        if (isVideo || item.favorite) {
+            // The marks on the photo draw in with it when the tile is picked.
+            Box(Modifier.matchParentSize().then(if (scale == 1f) Modifier else Modifier.graphicsLayer { scaleX = scale; scaleY = scale })) {
+                if (isVideo) VideoBadge(item.videoLengthMs, selecting = selecting)
+                if (item.favorite) {
+                    Icon(
+                        imageVector = Icons.Filled.Favorite,
+                        contentDescription = null,
+                        tint = OVER_PHOTO,
+                        modifier = Modifier.align(Alignment.BottomStart).startCornerGlow(top = false).padding(4.dp).size(18.dp),
+                    )
+                }
+            }
         }
-        if (item.favorite) {
-            Icon(
-                imageVector = Icons.Filled.Favorite,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.inverseOnSurface,
-                modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(18.dp),
-            )
+        if (selecting) {
+            // A picked tile's mark is the theme's check, not white: no glow, and it comes back as the photo grows back.
+            val glow = if (selected) 0f else ((scale - SELECTED_SCALE) / (1f - SELECTED_SCALE)).coerceIn(0f, 1f)
+            SelectionMark(selected, OVER_PHOTO, Modifier.align(Alignment.TopStart).startCornerGlow(top = true, strength = glow).padding(4.dp).size(22.dp))
         }
-        if (selecting) SelectionMark(selected, MaterialTheme.colorScheme.inverseOnSurface, Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp))
+    }
+}
+
+// Of the mark's padded box: strong under the mark, so white reads on a white photo (3:1), and faded out beyond it.
+private const val MARK_GLOW_REACH = 1.8f
+
+/** A dark glow from the tile's start corner, behind the white mark this box holds there. */
+@Composable
+internal fun Modifier.startCornerGlow(top: Boolean, strength: Float = 1f): Modifier {
+    if (strength == 0f) return this
+    val scrim = MaterialTheme.colorScheme.scrim
+    return drawWithCache {
+        val reach = size.maxDimension * MARK_GLOW_REACH
+        val ltr = layoutDirection == LayoutDirection.Ltr
+        val corner = Offset(if (ltr) 0f else size.width, if (top) 0f else size.height)
+        val glow = Brush.radialGradient(
+            0f to scrim.copy(alpha = 0.6f),
+            0.6f to scrim.copy(alpha = 0.45f),
+            1f to Color.Transparent,
+            center = corner,
+            radius = reach,
+        )
+        // Only the quarter inside the tile: a neighbour's photo stays clear.
+        val inside = Offset(if (ltr) 0f else size.width - reach, if (top) 0f else size.height - reach)
+        onDrawBehind { drawRect(glow, inside, Size(reach, reach), alpha = strength) }
     }
 }
