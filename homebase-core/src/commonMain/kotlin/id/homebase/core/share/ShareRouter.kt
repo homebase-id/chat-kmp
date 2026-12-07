@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.uuid.Uuid
 
 /** Sends a share to its app. Each destination owns one branch; a share with no app, or one its app can't take, opens the picker. */
 class ShareRouter(
@@ -127,7 +128,7 @@ class ShareRouter(
 
     // Vault cleans up the claimed share once its files are added or the add is cancelled.
     private suspend fun vault() {
-        val descriptor = shareContentProcessor.claimPendingContent { it.fileNames.isNotEmpty() }
+        val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
         if (descriptor == null) {
             Logger.w(tag = TAG) { "Vault share: no pending files" }
             return navigator.navigateToSharePicker()
@@ -143,3 +144,8 @@ class ShareRouter(
         const val TAG = "ShareRouter"
     }
 }
+
+// A share with target conversations is the chat's to send, whichever link reaches the router. The iOS
+// extension fills the target with a placeholder for app shares, so only conversation ids count.
+private fun isAppShare(d: SharedContentDescriptor) =
+    d.fileNames.isNotEmpty() && d.allTargetConversationIds().none { Uuid.parseOrNull(it) != null }

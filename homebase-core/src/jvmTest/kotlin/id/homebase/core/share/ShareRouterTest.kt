@@ -99,10 +99,11 @@ class ShareRouterTest {
     @Test
     fun everyRoutedAppOpensItsOwnFlow() = runBlocking<Unit> {
         session.open("frodo.dotyou.cloud")
-        processor.writeContent(
-            SharedContentDescriptor(contentType = SharedContentType.FILE, text = "x", fileNames = listOf("s1/0/a.pdf"), mimeTypes = listOf("application/pdf"))
-        )
         routedShareDestinations.forEach { destination ->
+            // Each app claims the share it opens, so each needs its own.
+            processor.writeContent(
+                SharedContentDescriptor(contentType = SharedContentType.FILE, text = "x", fileNames = listOf("s1/0/a.pdf"), mimeTypes = listOf("application/pdf"))
+            )
             router.route(destination)
             assertNotEquals(NotificationNavigationEvent.OpenSharePicker, next(), "$destination")
         }
@@ -217,6 +218,21 @@ class ShareRouterTest {
         assertNull(processor.readPendingContent(), "the router claims the share")
         assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
         assertNull(nothingMore())
+    }
+
+    @Test
+    fun vaultLeavesAPendingChatShareForItsConversation() = runBlocking<Unit> {
+        processor.writeContent(
+            SharedContentDescriptor(
+                SharedContentType.FILE, fileNames = listOf("s1/0/report.pdf"), mimeTypes = listOf("application/pdf"),
+                targetConversationIds = listOf("11111111-1111-1111-1111-111111111111"),
+            )
+        )
+
+        router.route(ShareDestination.Vault)
+
+        assertNull(vaultFlow.consume())
+        assertNotNull(processor.readPendingContent())
     }
 
     @Test
