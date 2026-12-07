@@ -72,7 +72,7 @@ fun main() {
     val sqlJs = MainScope().async(start = CoroutineStart.UNDISPATCHED) { initWebSqlJs() }
     AppStartup.startKoin()
     installPermissionCallbackListener { url ->
-        AppStartup.whenStarted { GlobalContext.get().get<IncomingLinks>().handle(url) }
+        AppStartup.whenStarted { GlobalContext.get().get<IncomingLinks>().permissionReturned(url) }
     }
     MainScope().launch {
         sqlJs.await()
