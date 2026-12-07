@@ -1,6 +1,7 @@
 package id.homebase.core.share
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.file.systemFileSystem
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
@@ -11,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import okio.Path.Companion.toPath
 
 /** Sends a share to its app. Each destination owns one branch; those without a handler open the picker. */
 class ShareRouter(
@@ -55,11 +57,12 @@ class ShareRouter(
 
     // No cleanup() either: the draft can stay open, and creating the drop reads the files.
     private suspend fun webDrop() {
-        val descriptor = shareContentProcessor.claimPendingContent()
+        val descriptor = shareContentProcessor.claimPendingContent { it.fileNames.isNotEmpty() }
         if (descriptor != null) {
             webDropShareFlowState.setDraft(
                 descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
-                    PickedDropFile(shareContentProcessor.resolveFilePath(name), name.substringAfterLast('/'), mime, size = 0)
+                    val path = shareContentProcessor.resolveFilePath(name)
+                    PickedDropFile(path, name.substringAfterLast('/'), mime, systemFileSystem.metadataOrNull(path.toPath())?.size ?: 0)
                 }
             )
         }

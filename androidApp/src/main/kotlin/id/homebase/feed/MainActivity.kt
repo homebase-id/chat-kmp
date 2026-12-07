@@ -144,6 +144,8 @@ class MainActivity : AppCompatActivity() {
                 intent.data = null
                 return
             }
+            // Not a YouAuth callback: falling through would hand it to the auth handler.
+            if (data.scheme == "homebase-share") return
 
             // Sign-up return carrying the identity that was just created.
             // Path: homebase-fchat://create-account-callback?domain=…
