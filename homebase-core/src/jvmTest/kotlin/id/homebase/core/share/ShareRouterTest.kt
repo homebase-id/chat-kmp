@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.dsl.koinApplication
 import kotlin.test.AfterTest
@@ -79,7 +80,7 @@ class ShareRouterTest {
         koin.close()
     }
 
-    private suspend fun next() = navigator.events.receiveAsFlow().first()
+    private suspend fun next() = withTimeout(5_000) { navigator.events.receiveAsFlow().first() }
     private fun postDraft() = session.get<PostComposeShareFlowState>().consume()
     private suspend fun nothingMore() = withTimeoutOrNull(100) { navigator.events.receive() }
 
@@ -233,6 +234,8 @@ class ShareRouterTest {
 
         assertNull(vaultFlow.consume())
         assertNotNull(processor.readPendingContent())
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
+        assertFalse(isAppShare(assertNotNull(processor.readPendingContent())), "so the picker no longer offers Vault")
     }
 
     @Test

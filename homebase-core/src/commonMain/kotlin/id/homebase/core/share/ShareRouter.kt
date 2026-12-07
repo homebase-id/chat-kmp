@@ -130,7 +130,7 @@ class ShareRouter(
     private suspend fun vault() {
         val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
         if (descriptor == null) {
-            Logger.w(tag = TAG) { "Vault share: no pending files" }
+            Logger.w(tag = TAG) { "Vault share: no pending files, or they are for a conversation" }
             return navigator.navigateToSharePicker()
         }
         val (images, documents) = descriptor.fileNames.zip(descriptor.mimeTypes)
@@ -149,4 +149,4 @@ class ShareRouter(
 // extension fills the target with a placeholder for app shares, so only conversation ids count.
 private fun isForAnApp(d: SharedContentDescriptor) = d.allTargetConversationIds().none { Uuid.parseOrNull(it) != null }
 
-private fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && isForAnApp(d)
+internal fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && isForAnApp(d)
