@@ -136,9 +136,9 @@ private fun SingleImageLayout(
     peer: PeerFileRef?,
 ) {
     // Computed from thumbnail metadata so the cell sizes before the (possibly remote, encrypted) full image is
-    // decoded. The photo is drawn ContentScale.Fit by the zoom wrapper, so the cell must match the photo's real
-    // aspect or Fit leaves blank bars. Only extreme panoramas are clamped to [MaxFeedPhotoAspect]; a non-null
-    // [minAspect] (feed only) also floors very tall portraits.
+    // decoded. In Moments the zoom wrapper draws it Fit, so the cell must match the photo's real aspect or Fit
+    // leaves blank bars. Only extreme panoramas are clamped to [MaxFeedPhotoAspect]; a non-null [minAspect] (feed
+    // only) also floors very tall portraits, which the feed crops.
     val aspect = (aspectRatioFor(payload) ?: 1f)
         .coerceAtMost(MaxFeedPhotoAspect)
         .let { if (minAspect != null) it.coerceAtLeast(minAspect) else it }
@@ -181,8 +181,8 @@ private fun SingleImageLayout(
             isEncrypted = isEncrypted,
             previewThumbnail = previewThumbnail,
             modifier = cellModifier,
-            // fitBounds routes MomentMediaItem to ContentScale.Fit and makes it honour [cellModifier] instead of
-            // re-imposing the image's intrinsic aspect ratio.
+            // While the card is shrunk, fitBounds routes MomentMediaItem to ContentScale.Fit and makes it honour
+            // [cellModifier] instead of re-imposing the image's intrinsic aspect ratio; otherwise the photo fills its cell.
             preserveAspectRatio = fitToContent,
             fitBounds = fitToContent,
             shape = RectangleShape,
@@ -197,7 +197,7 @@ private fun SingleImageLayout(
             messageId = messageId,
             isUploading = isUploading,
             peer = peer,
-            // Feed uses the non-zoom Fit path (loads a thumbnail, not the full payload); Moments keeps pinch-zoom.
+            // Feed uses the non-zoom path (loads a thumbnail, not the full payload); Moments keeps pinch-zoom.
             enableZoom = minAspect == null,
         )
     }
@@ -207,8 +207,8 @@ private fun SingleImageLayout(
 // instead of a short strip; taller portrait videos keep their natural height. Photos use [MaxFeedPhotoAspect].
 internal const val MaxFeedMediaAspect = 0.8f
 
-// Upper bound on a single-PHOTO feed cell's aspect. 1.91 ≈ Instagram's widest landscape. The photo is drawn
-// Fit, so the cell tracks its real aspect and Fit fills it exactly; only wider panoramas letterbox slightly.
+// Upper bound on a single-PHOTO feed cell's aspect. 1.91 ≈ Instagram's widest landscape; a wider panorama is
+// cropped at the sides.
 internal const val MaxFeedPhotoAspect = 1.91f
 
 // Feed only: a single photo's or link preview image's height is capped to this fraction of the window so a tall

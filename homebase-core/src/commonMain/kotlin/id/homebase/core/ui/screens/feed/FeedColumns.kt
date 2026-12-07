@@ -32,7 +32,7 @@ internal val FeedSuggestionsWidth = 336.dp
 
 // Wide mode floats the posts as rounded cards on the page with the column gap around them, like the side cards;
 // a phone runs them edge to edge with a hairline under each, as X does.
-internal fun feedListPadding(wide: Boolean) = PaddingValues(top = if (wide) FeedColumnGap else 0.dp, bottom = 88.dp)
+internal fun feedListPadding(wide: Boolean) = PaddingValues(top = feedPostGap(wide), bottom = 88.dp)
 internal fun feedPostGap(wide: Boolean) = if (wide) FeedColumnGap else 0.dp
 
 @Composable

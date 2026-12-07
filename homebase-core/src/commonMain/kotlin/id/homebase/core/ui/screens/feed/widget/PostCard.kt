@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
@@ -126,7 +125,7 @@ fun PostCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     showCommentPreview: Boolean = true,
-    // Beside: the avatar's start inset and the end inset; otherwise the text's inset on both sides.
+    // The card's side insets: the text's, or beside, the avatar's.
     textInset: Dp = 16.dp,
     part: PostCardPart = PostCardPart.Whole,
     // X's list layout; an opened post keeps the avatar in its header.
@@ -146,112 +145,106 @@ fun PostCard(
         media(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 4.dp))
         return
     }
-    val besideAvatarOf = post.authorOdinId?.takeIf { avatarBeside }
-    val beside = besideAvatarOf != null
-    val textStart = if (beside) PostAvatarGap else textInset
+    val beside = avatarBeside && post.authorOdinId != null
+    // Beside, everything under the header starts where the header's name does.
+    val textStart = if (beside) textInset + PostAvatarSize + PostAvatarGap else textInset
     val textEdges = Modifier.padding(start = textStart, end = textInset)
     // Media and an article's header run edge to edge in the opened post, and sit rounded in the text's column beside.
     val mediaEdges = if (beside) textEdges else Modifier
     val mediaShape = if (beside) MaterialTheme.shapes.medium else RectangleShape
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .padding(bottom = 4.dp),
     ) {
-        besideAvatarOf?.let { author -> PostAuthorAvatar(author, displayName, onAuthorClick, Modifier.padding(start = textInset).alignBy { it.measuredHeight / 2 }.testTag(PostAvatarTag)) }
-        Column(modifier = Modifier.weight(1f).then(if (beside) Modifier.alignBy(PostHeaderMiddle) else Modifier)) {
-            post.authorOdinId?.let { authorOdinId ->
-                PostAuthorHeader(
-                    authorOdinId = authorOdinId,
-                    displayName = displayName,
-                    channelName = channelName,
-                    // userDate (the author's post time), not createdMs — createdMs is the local aggregation time
-                    // for followed posts and renders wrong dates. createdMs still drives the timeline sort.
-                    timestampMs = post.userDateMs,
-                    onAuthorClick = onAuthorClick,
-                    // Leaves the overflow button's own 12dp, so its glyph (when it has one) sits on the text line.
-                    modifier = Modifier.padding(start = textStart, end = textInset - 12.dp, top = 8.dp).testTag(PostHeaderTag),
-                    isPublic = isPublic,
-                    isOwnPost = isOwnPost,
-                    // Only the author sees the audience: on someone else's post the ACL we hold is just our copy's.
-                    audience = if (isOwnPost) post.acl.toPostAudience() else null,
-                    onEditPost = onEditPost,
-                    onDeletePost = onDeletePost,
-                    onReportPost = onReportPost,
-                    onBlockAuthor = onBlockAuthor,
-                    showAvatar = !beside,
-                )
-            }
-
-            if (post.type == PostType.Article) {
-                ArticleCardBody(
-                    post = post,
-                    onClick = onPostClick,
-                    textInset = if (beside) 0.dp else textInset,
-                    headerShape = mediaShape,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges),
-                )
-            } else {
-                // Drop a caption that is nothing but the URL the link card already shows; a URL embedded in real
-                // caption text is kept — we don't silently edit the author's words.
-                val hasLinkCard = post.payloads.any { it.key == FeedProtocol.LinksPayloadKey }
-                val captionIsLoneUrl = post.caption.trim().let { c ->
-                    c.startsWith("http", ignoreCase = true) && c.none { it.isWhitespace() }
-                }
-                if (post.caption.isNotBlank() && !(hasLinkCard && captionIsLoneUrl)) {
-                    PostBody(
-                        caption = post.caption,
-                        onExpandFetchFullText = onExpandFetchFullText,
-                        modifier = textEdges.padding(top = if (beside) 4.dp else 8.dp, bottom = 8.dp),
-                    )
-                }
-
-                post.embeddedPost?.let { embedded ->
-                    QuotedPost(
-                        embedded = embedded,
-                        authorName = embeddedAuthorName,
-                        selfOdinId = selfOdinId,
-                        modifier = textEdges.padding(vertical = 4.dp),
-                    )
-                }
-
-                // Mutually exclusive with media: the sender saves one or the other.
-                PostLinkPreview(post = post, modifier = textEdges.padding(vertical = 4.dp))
-
-                if (part == PostCardPart.Whole) media(Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges), mediaShape)
-            }
-
-            PostInteracts(
-                reactionSummary = post.reactionPreview,
-                ownReactions = post.ownReactions,
-                commentCount = post.commentCount,
-                reactAccess = post.reactAccess,
-                onToggleReaction = onToggleReaction,
-                onOpenComments = onOpenComments,
-                onShowReactors = onShowReactors,
-                onRepost = onRepost,
-                onShare = onShare,
-                permission = permission,
-                // The icon buttons' own 8dp puts their glyphs on the text line.
-                modifier = Modifier.padding(start = textStart - 8.dp, end = textInset - 8.dp, top = 2.dp, bottom = 2.dp),
+        post.authorOdinId?.let { authorOdinId ->
+            PostAuthorHeader(
+                authorOdinId = authorOdinId,
+                displayName = displayName,
+                channelName = channelName,
+                // userDate (the author's post time), not createdMs — createdMs is the local aggregation time
+                // for followed posts and renders wrong dates. createdMs still drives the timeline sort.
+                timestampMs = post.userDateMs,
+                onAuthorClick = onAuthorClick,
+                // Leaves the overflow button's own 12dp, so its glyph (when it has one) sits on the text line.
+                modifier = Modifier.padding(start = textInset, end = textInset - 12.dp, top = 8.dp),
+                isPublic = isPublic,
+                isOwnPost = isOwnPost,
+                // Only the author sees the audience: on someone else's post the ACL we hold is just our copy's.
+                audience = if (isOwnPost) post.acl.toPostAudience() else null,
+                onEditPost = onEditPost,
+                onDeletePost = onDeletePost,
+                onReportPost = onReportPost,
+                onBlockAuthor = onBlockAuthor,
             )
+        }
 
-            if (showCommentPreview) {
-                PostCommentPreview(
-                    summary = post.reactionPreview,
-                    displayNames = displayNames,
-                    onViewAll = onOpenComments,
-                    modifier = textEdges.padding(bottom = 6.dp),
+        if (post.type == PostType.Article) {
+            ArticleCardBody(
+                post = post,
+                onClick = onPostClick,
+                textInset = if (beside) 0.dp else textInset,
+                headerShape = mediaShape,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges),
+            )
+        } else {
+            // Drop a caption that is nothing but the URL the link card already shows; a URL embedded in real
+            // caption text is kept — we don't silently edit the author's words.
+            val hasLinkCard = post.payloads.any { it.key == FeedProtocol.LinksPayloadKey }
+            val captionIsLoneUrl = post.caption.trim().let { c ->
+                c.startsWith("http", ignoreCase = true) && c.none { it.isWhitespace() }
+            }
+            if (post.caption.isNotBlank() && !(hasLinkCard && captionIsLoneUrl)) {
+                PostBody(
+                    caption = post.caption,
+                    onExpandFetchFullText = onExpandFetchFullText,
+                    modifier = textEdges.padding(top = if (beside) 4.dp else 8.dp, bottom = 8.dp),
                 )
             }
+
+            post.embeddedPost?.let { embedded ->
+                QuotedPost(
+                    embedded = embedded,
+                    authorName = embeddedAuthorName,
+                    selfOdinId = selfOdinId,
+                    modifier = textEdges.padding(vertical = 4.dp),
+                )
+            }
+
+            // Mutually exclusive with media: the sender saves one or the other.
+            PostLinkPreview(post = post, modifier = textEdges.padding(vertical = 4.dp))
+
+            if (part == PostCardPart.Whole) media(Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges), mediaShape)
+        }
+
+        PostInteracts(
+            reactionSummary = post.reactionPreview,
+            ownReactions = post.ownReactions,
+            commentCount = post.commentCount,
+            reactAccess = post.reactAccess,
+            onToggleReaction = onToggleReaction,
+            onOpenComments = onOpenComments,
+            onShowReactors = onShowReactors,
+            onRepost = onRepost,
+            onShare = onShare,
+            permission = permission,
+            // The icon buttons' own 8dp puts their glyphs on the text line.
+            modifier = Modifier.padding(start = textStart - 8.dp, end = textInset - 8.dp, top = 2.dp, bottom = 2.dp),
+        )
+
+        if (showCommentPreview) {
+            PostCommentPreview(
+                summary = post.reactionPreview,
+                displayNames = displayNames,
+                onViewAll = onOpenComments,
+                modifier = textEdges.padding(bottom = 6.dp),
+            )
         }
     }
 }
 
 internal const val ArticleHeaderTag = "articleHeader"
-internal const val PostAvatarTag = "postAvatar"
-internal const val PostHeaderTag = "postHeader"
 
 @Composable
 private fun ArticleCardBody(

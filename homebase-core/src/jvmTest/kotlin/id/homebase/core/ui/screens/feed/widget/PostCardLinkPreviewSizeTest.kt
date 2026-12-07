@@ -13,8 +13,6 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -35,7 +33,6 @@ import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalTestApi::class, kotlin.io.encoding.ExperimentalEncodingApi::class)
@@ -154,35 +151,6 @@ class PostCardLinkPreviewSizeTest {
     @Test
     fun anOpenedPostWithAnAuthor_keepsTheAvatarInItsHeaderAndTheCardAtTheTextInsets() =
         assertImageSize(900.dp, 1200, 630, 456.dp, author = OdinId("frodo.example"), avatarBeside = false)
-
-    @Test
-    fun theAvatarBesideIsCentredOnTheHeader_withOrWithoutAnOverflowButton() {
-        for (menu in listOf(true, false)) runDesktopComposeUiTest(width = 1200, height = 1000) {
-            setContent {
-                KoinIsolatedContext(koin) {
-                    MaterialTheme {
-                        PostCard(
-                            post = post(1200, 630, OdinId("frodo.example")),
-                            displayName = "Frodo",
-                            channelName = null,
-                            onPostClick = {},
-                            onAuthorClick = {},
-                            onMediaClick = {},
-                            onToggleReaction = {},
-                            onOpenComments = {},
-                            onShowReactors = {},
-                            onReportPost = if (menu) ({}) else null,
-                            modifier = Modifier.width(600.dp),
-                        )
-                    }
-                }
-            }
-            val avatar = onNodeWithTag(PostAvatarTag, useUnmergedTree = true).getBoundsInRoot()
-            val header = onNodeWithTag(PostHeaderTag, useUnmergedTree = true).getBoundsInRoot()
-            val headerMiddle = (header.top + header.bottom) / 2
-            assertEquals(headerMiddle.value, ((avatar.top + avatar.bottom) / 2).value, 0.5f, "menu=$menu")
-        }
-    }
 
     @Test
     fun squareImage_isCappedToFeedMediaHeight() = assertImageSize(900.dp, 600, 600, 700.dp)

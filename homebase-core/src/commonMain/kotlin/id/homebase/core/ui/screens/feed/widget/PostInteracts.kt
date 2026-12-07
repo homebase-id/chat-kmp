@@ -349,7 +349,7 @@ private fun ReactionSummary.toFacepile(): Facepile? {
 internal const val FeedHeart = "❤️"
 internal val FeedQuickReactions = listOf(FeedHeart, "😆", "😥").toImmutableList()
 
-// A step below the text (about 20% in lightness on dark), so the post's words lead.
+// A step below the text, so the post's words lead.
 @Composable
 @ReadOnlyComposable
 private fun idleActionTint() = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)

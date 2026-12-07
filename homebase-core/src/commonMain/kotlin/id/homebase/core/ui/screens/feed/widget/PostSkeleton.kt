@@ -40,7 +40,6 @@ const val FEED_SKELETON_COUNT = 4
 fun PostSkeleton(modifier: Modifier = Modifier) {
     val brush = rememberShimmerBrush()
 
-    // The feed post's layout: the avatar in its own column, everything else to its right.
     Row(
         modifier = modifier
             .fillMaxWidth()
