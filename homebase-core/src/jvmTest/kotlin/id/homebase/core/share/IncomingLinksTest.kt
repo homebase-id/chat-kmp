@@ -169,12 +169,8 @@ class IncomingLinksTest {
 
     @Test
     fun callbacksEmitTheEventsAppViewModelUsedTo() = runBlocking<Unit> {
-        val url = "homebase-fchat://permission-callback?status=canceled&for=vault"
-        links.handle(url)
-        assertEquals(
-            id.homebase.api.youauth.PermissionCallback.parse(url).event,
-            withTimeoutOrNull(1000) { eventBus.events.first() },
-        )
+        links.handle("homebase-fchat://permission-callback?status=canceled&for=vault")
+        assertEquals(BackendEvent.PermissionsExtensionCanceled("vault"), withTimeoutOrNull(1000) { eventBus.events.first() })
 
         links.handle("homebase-fchat://data-upgrade-callback")
         assertEquals(BackendEvent.DataUpgradeReturned, withTimeoutOrNull(1000) { eventBus.events.first() })

@@ -40,7 +40,7 @@ class IncomingLinks(
         return true
     }
 
-    /** The owner page's answer, whatever URL brought it: the web app's is a page of its own, which [handle] takes for no link of ours. */
+    /** The web's callback is an https page of its own, which [handle] rejects. */
     fun permissionReturned(url: String) {
         eventBus.tryEmit(PermissionCallback.parse(url).event)
     }
