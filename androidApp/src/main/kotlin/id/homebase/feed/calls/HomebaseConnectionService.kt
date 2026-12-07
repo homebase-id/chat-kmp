@@ -101,10 +101,7 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
         TelecomCallAudio.holdsCall = true
         // The router may have routed an outgoing call before Telecom took it.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getSystemService(AudioManager::class.java).clearCommunicationDevice()
-        wanted[callId]?.let { (route, video) ->
-            connection.setVideo(video)
-            connection.route(route)
-        }
+        wanted[callId]?.let { (route, video) -> connection.want(route, video) }
     }
 
     private open inner class CallConnection(private val callId: String, label: String) : Connection() {
@@ -121,15 +118,10 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
         }
 
         // Telecom's default route for a call it holds is the speaker only when the call's video state says video.
-        private var video: Boolean? = null
-
-        fun setVideo(video: Boolean) {
-            if (this.video == video) return
-            this.video = video
+        fun want(route: AudioRoute, video: Boolean) {
             videoState = if (video) VideoProfile.STATE_BIDIRECTIONAL else VideoProfile.STATE_AUDIO_ONLY
+            audio.request(route)
         }
-
-        fun route(route: AudioRoute) = audio.request(route)
 
         private fun send(route: AudioRoute) {
             Logger.i(tag = TAG) { "telecom route $route call=$callId was ${audio.reported}" }
@@ -269,10 +261,7 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
             // A yielded glare call can leave another call's connection behind; only this call's counts.
             TelecomCallAudio.holdsCall = connections.containsKey(callId)
             wanted[callId] = route to video
-            connections[callId]?.run {
-                setVideo(video)
-                route(route)
-            }
+            connections[callId]?.want(route, video)
         }
 
         // Removing first makes the second of Telecom's callback and the call state's own end a no-op.
