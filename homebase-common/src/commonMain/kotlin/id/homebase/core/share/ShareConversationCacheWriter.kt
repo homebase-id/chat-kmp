@@ -19,10 +19,7 @@ fun activatedShareDestinations(vault: Boolean, filesync: Boolean, feed: Boolean,
         ShareDestination.WebDrop.takeIf { webDrop },
     ).filter { it in routedShareDestinations }
 
-/**
- * Writes conversation metadata to the share cache whenever conversations change.
- * Called from ConversationStream after data loads or updates.
- */
+/** Writes the share extension's cache; ConversationStream rewrites it when conversations, contacts or [activatedDestinations] change. */
 class ShareConversationCacheWriter(
     private val cacheStorage: ShareCacheStorage,
     optionalDriveActivation: OptionalDriveActivation,
