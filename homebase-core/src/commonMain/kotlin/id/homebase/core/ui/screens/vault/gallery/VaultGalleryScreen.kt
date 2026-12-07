@@ -143,7 +143,7 @@ fun VaultGalleryScreen(
     val flies by remember(pages) { derivedStateOf { pagerState.settledPage == 0 && pages.first().contentType?.startsWith("image/") == true } }
     val landed by rememberUpdatedState(!flies || animatedVisibilityScope.landed)
     val shownPeek by animateDpAsState(if (showUI && landed) 120.dp else 0.dp)
-    // Read where it is used: read here, the sheet's rise recomposes the whole gallery each frame.
+    // Read at its uses: here it recomposes the gallery each frame.
     val sheetPeek = { if (landed) shownPeek else 0.dp }
     val colors = remember { darkColorScheme() }
     val scaffoldState = rememberBottomSheetScaffoldState()

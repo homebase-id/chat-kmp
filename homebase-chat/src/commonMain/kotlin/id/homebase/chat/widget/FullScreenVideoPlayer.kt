@@ -155,6 +155,9 @@ fun FullScreenVideoPlayer(
     var failure by remember(data, attempt) { mutableStateOf<VideoFailure?>(null) }
     val failed = failure != null
     val landed = animatedVisibilityScope.landed
+    val still = remember(data) { data.stillImageData() }
+    // Without a still the stand-in would fly empty with the tile hidden: the tile stays, and the viewer fades in.
+    val flies = sharedTransitionScope != null && animatedVisibilityScope != null && (still != null || data.localFilePath != null)
     if (style != null) {
         key(data) {
             ChromeWhenStopped(
@@ -170,7 +173,7 @@ fun FullScreenVideoPlayer(
         style = style,
         playback = playback,
         showUI = showUI,
-        barsWait = !landed,
+        barsWait = flies && !landed,
         onToggleUI = { showUI = !showUI },
         onShowUI = { showUI = true },
         // Held full until the first frame. Not while the viewer flies: the player mounts as it lands, and the ring's wait starts there.
@@ -203,10 +206,8 @@ fun FullScreenVideoPlayer(
                 VideoPreloadEffect(remember(data) { data.toVideoData() }, onProgress = { downloadProgress = it })
             }
             Box(videoModifier) {
-                val still = remember(data) { data.stillImageData() }
                 val localThumbnail = localVideoThumbnail(data)
-                // Without a still the stand-in would fly empty with the tile hidden: the tile stays, and the viewer fades in.
-                if (sharedTransitionScope != null && animatedVisibilityScope != null && (still != null || data.localFilePath != null)) {
+                if (flies) {
                     val aspect = remember(data) { data.payload.uprightAspect() }
                     FlightStandIn(aspect, mediaSharedKey(data.fileId, data.payloadKey), sharedTransitionScope, animatedVisibilityScope, shows = !landed) {
                         VideoFlightStill(still, localThumbnail)
@@ -263,11 +264,12 @@ internal fun VideoViewerLayout(
     modifier: Modifier = Modifier,
     failed: Boolean = false,
     onShowUI: () -> Unit = {},
-    // The still is flying. The browser's bars sit around the video, not over it, so they don't wait.
+    // Not the browser's bars: they sit around the video.
     barsWait: Boolean = false,
 ) {
     val backdrop = viewerBackdrop(showUI, onBarsRevealed = onShowUI)
-    val toggleUI by rememberUpdatedState(onToggleUI)
+    // A tap mid-flight would toggle bars that aren't there.
+    val toggleUI by rememberUpdatedState({ if (!barsWait) onToggleUI() })
     var height by remember { mutableIntStateOf(0) }
     var topBarHeight by remember { mutableIntStateOf(0) }
     var bottomBarHeight by remember { mutableIntStateOf(0) }

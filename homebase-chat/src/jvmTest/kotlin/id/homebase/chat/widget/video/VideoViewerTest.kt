@@ -123,6 +123,30 @@ class VideoViewerTest {
         chrome(0)
     }
 
+    @Test
+    fun aTapWhileTheStillFliesTogglesNothing() = runDesktopComposeUiTest(390, 844) {
+        var flying by mutableStateOf(true)
+        var toggles = 0
+        mainClock.autoAdvance = false
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                VideoViewerLayout(
+                    caption = "", style = VideoControlsStyle.Android, playback = VideoPlayback(), showUI = false, onToggleUI = { toggles++ },
+                    downloadProgress = null, onShare = null, onForward = null, topBar = {}, video = { Box(it.testTag("video")) }, barsWait = flying,
+                )
+            }
+        }
+        mainClock.advanceTimeBy(100)
+        onNodeWithTag("video").performClick()
+        mainClock.advanceTimeBy(600)
+        assertEquals(0, toggles)
+        flying = false
+        mainClock.advanceTimeBy(100)
+        onNodeWithTag("video").performClick()
+        mainClock.advanceTimeBy(600)
+        assertEquals(1, toggles)
+    }
+
     // Its bars sit around the video, where the still lands between them.
     @Test
     fun theBrowsersBarsDoNotWait() = runDesktopComposeUiTest(390, 844) {

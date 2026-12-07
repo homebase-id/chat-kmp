@@ -24,7 +24,7 @@ fun ViewerBar(
     content: @Composable () -> Unit,
 ) {
     AnimatedVisibility(visible && !waiting, modifier, enter, exit) {
-        // Gone at once, not fading: a close can start while it's still coming in, and it would fly with the viewer.
+        // Cut, not faded: it would fly with a closing viewer.
         if (!waiting) content()
     }
 }
