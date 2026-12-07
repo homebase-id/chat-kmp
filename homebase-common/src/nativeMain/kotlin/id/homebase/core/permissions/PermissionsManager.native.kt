@@ -223,14 +223,8 @@ class IOSPermissionsManager(val onPermissionResult: (PermissionType, PermissionS
                 status == PHAuthorizationStatusLimited
             }
 
-            PermissionType.NOTIFICATION -> suspendCoroutine { cont ->
-                UNUserNotificationCenter.currentNotificationCenter()
-                    .getNotificationSettingsWithCompletionHandler { settings ->
-                        val status = settings?.authorizationStatus
-                        val granted =
-                            status == UNAuthorizationStatusAuthorized || status == UNAuthorizationStatusProvisional || status == UNAuthorizationStatusEphemeral
-                        cont.resume(granted)
-                    }
+            PermissionType.NOTIFICATION -> notificationStatus().let {
+                it == UNAuthorizationStatusAuthorized || it == UNAuthorizationStatusProvisional || it == UNAuthorizationStatusEphemeral
             }
 
             PermissionType.LOCATION -> {
@@ -259,16 +253,18 @@ class IOSPermissionsManager(val onPermissionResult: (PermissionType, PermissionS
             PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite).let {
                 it == PHAuthorizationStatusDenied || it == PHAuthorizationStatusRestricted
             }
-        PermissionType.NOTIFICATION -> suspendCoroutine { cont ->
-            UNUserNotificationCenter.currentNotificationCenter().getNotificationSettingsWithCompletionHandler { settings ->
-                cont.resume(settings?.authorizationStatus == UNAuthorizationStatusDenied)
-            }
-        }
+        PermissionType.NOTIFICATION -> notificationStatus() == UNAuthorizationStatusDenied
         PermissionType.LOCATION, PermissionType.LOCATION_ALWAYS -> LocationPermissionRequester.status.let {
             it == kCLAuthorizationStatusDenied || it == kCLAuthorizationStatusRestricted
         }
         PermissionType.ACTIVITY -> CMPedometer.authorizationStatus().let {
             it == CMAuthorizationStatusDenied || it == CMAuthorizationStatusRestricted
+        }
+    }
+
+    private suspend fun notificationStatus(): Long? = suspendCoroutine { cont ->
+        UNUserNotificationCenter.currentNotificationCenter().getNotificationSettingsWithCompletionHandler { settings ->
+            cont.resume(settings?.authorizationStatus)
         }
     }
 

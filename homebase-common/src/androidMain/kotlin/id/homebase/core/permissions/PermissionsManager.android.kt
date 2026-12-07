@@ -58,7 +58,8 @@ actual fun createPermissionsManager(
 internal class PermanentDenials(context: Context) {
     private val prefs = context.getSharedPreferences("permanent_permission_denials", Context.MODE_PRIVATE)
 
-    fun record(permission: String, permanentlyDenied: Boolean) = prefs.edit { putBoolean(permission, permanentlyDenied) }
+    fun record(permission: String, permanentlyDenied: Boolean) =
+        prefs.edit { if (permanentlyDenied) putBoolean(permission, true) else remove(permission) }
 
     fun recorded(permission: String): Boolean = prefs.getBoolean(permission, false)
 }
