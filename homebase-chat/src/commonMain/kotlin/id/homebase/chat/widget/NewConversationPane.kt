@@ -24,7 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.resources.MR
 import id.homebase.resources.chat_new_conversation
 import id.homebase.resources.chat_new_conversation_search_placeholder

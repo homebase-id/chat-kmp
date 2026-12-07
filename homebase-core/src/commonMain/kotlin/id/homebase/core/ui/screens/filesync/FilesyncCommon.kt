@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.LocalPeopleNames
+import id.homebase.core.contacts.PeopleNames
+import androidx.compose.runtime.rememberUpdatedState
 import id.homebase.core.widget.BusyIcon
 import id.homebase.resources.filesync_restoring
 import id.homebase.resources.filesync_unshare_failed
@@ -33,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -88,6 +92,7 @@ import id.homebase.core.util.formatTime
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
+import id.homebase.resources.filesync_desktops_description
 import id.homebase.resources.filesync_root
 import id.homebase.resources.filesync_archive_cancel
 import id.homebase.resources.filesync_archive_damaged
@@ -227,6 +232,8 @@ internal fun FilesyncEventsEffect(
 ) {
     val fileSystemHandler = getUriHandler()
     val scope = rememberCoroutineScope()
+    // The event collector below outlives a composition; it reads the names current when an event lands.
+    val names by rememberUpdatedState(LocalPeopleNames.current)
     fun show(message: StringResource) {
         scope.launch { snackbarHostState.showSnackbar(getString(message)) }
     }
@@ -251,7 +258,7 @@ internal fun FilesyncEventsEffect(
         }
     }
     fun showAbout(message: StringResource, people: List<OdinId>) {
-        scope.launch { snackbarHostState.showSnackbar(getString(message, people.joinToString { it.domainName })) }
+        scope.launch { snackbarHostState.showSnackbar(getString(message, names.of(people))) }
     }
     var preview by remember { mutableStateOf<FilesyncPreviewFile?>(null) }
     preview?.let { file -> FilePreviewDialog(file.path, file.name, file.kind, onClose = { preview = null }, onGone = onPreviewGone) }
@@ -305,7 +312,7 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.Waiting -> showAbout(MR.string.filesync_share_waiting, event.recipients)
                 is FilesyncUiEvent.NotReviewedBy -> showAbout(MR.string.filesync_not_reviewed_by, listOf(event.owner))
                 is FilesyncUiEvent.NotTold -> showAbout(MR.string.filesync_share_not_told, event.recipients)
-                is FilesyncUiEvent.PeerSent -> scope.launch { snackbarHostState.showSnackbar(event.outcomes.message()) }
+                is FilesyncUiEvent.PeerSent -> scope.launch { snackbarHostState.showSnackbar(event.outcomes.message(names)) }
             }
         }
     }
@@ -336,9 +343,9 @@ internal val FilesyncPeerOutcome.message: FilesyncPeerMessage
         is FilesyncPeerOutcome.NotConfirmed -> FilesyncPeerMessage.NotConfirmed
     }
 
-private suspend fun List<FilesyncPeerOutcome>.message(): String {
+private suspend fun List<FilesyncPeerOutcome>.message(names: PeopleNames): String {
     val first = first()
-    val owner = first.send.owner.domainName
+    val owner = names[first.send.owner]
     return if (size == 1) getString(first.message.one, first.send.name, owner) else getPluralString(first.message.many, size, size, owner)
 }
 
@@ -408,7 +415,7 @@ internal fun NodeName(
         node.addedBy?.let { by ->
             Icon(
                 Icons.Outlined.MoveToInbox,
-                contentDescription = stringResource(MR.string.filesync_added_by, by.domainName),
+                contentDescription = stringResource(MR.string.filesync_added_by, LocalPeopleNames.current[by]),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),
             )
@@ -439,8 +446,13 @@ internal fun FileTypeTile(node: FilesyncNode, modifier: Modifier = Modifier, siz
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = node.role?.let(::roleFolderIcon) ?: node.kind?.let(::fileKindIcon) ?: Icons.Outlined.Folder,
-            contentDescription = null,
+            imageVector = when {
+                node.role != null -> roleFolderIcon(node.role)
+                node.isDesktops -> Icons.Outlined.DesktopWindows
+                else -> node.kind?.let(::fileKindIcon) ?: Icons.Outlined.Folder
+            },
+            // A plain folder may share its name: only the icon tells the computers' one apart.
+            contentDescription = if (node.isDesktops) stringResource(MR.string.filesync_desktops_description) else null,
             tint = content,
             modifier = Modifier.size(size * 0.55f),
         )

@@ -1,6 +1,6 @@
 package id.homebase.core.ui.screens.contactbook.components
 
-import id.homebase.chat.services.requests.RequestDirection
+import id.homebase.core.contacts.RequestDirection
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.CallMade
 import androidx.compose.material.icons.automirrored.outlined.CallReceived

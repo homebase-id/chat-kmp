@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.LocalPeopleNames
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListState
@@ -89,6 +90,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.common.widget.FileDropWording
 import id.homebase.common.widget.FileDropZone
@@ -211,6 +214,10 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
 
     val signIn = rememberSignInAgainLauncher()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAction(FilesyncUiAction.Resumed) }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.receiveSharedFiles() }
+    }
     FilesyncEventsEffect(
         viewModel.events,
         snackbarHostState,
@@ -258,7 +265,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     uiState.sharing.losingAccess?.let { people ->
         ConfirmDialog(
             title = stringResource(MR.string.filesync_move_losing_title),
-            text = stringResource(MR.string.filesync_move_losing_body, people.joinToString { it.domainName }),
+            text = stringResource(MR.string.filesync_move_losing_body, LocalPeopleNames.current.of(people)),
             confirmLabel = stringResource(MR.string.filesync_move_anyway),
             destructive = true,
             onConfirm = { viewModel.onAction(FilesyncUiAction.ConfirmLosingAccess) },
@@ -454,6 +461,8 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                     // Each folder opens at its top, as the wide browser's does.
                     val compactList = rememberSaveable(uiState.path.last().nodeId, saver = LazyListState.Saver) { LazyListState() }
                     BrowserListBody(scope) {
+                        val names = LocalPeopleNames.current
+                        val sharers = remember(uiState.rootSharers, names) { names.sorted(uiState.rootSharers) }
                         // Bottom padding keeps the last row's buttons clear of the upload button.
                         LazyColumn(state = compactList, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                             if (scope.uploads.isNotEmpty()) {
@@ -469,7 +478,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                             items(folders, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
                             if (files.isNotEmpty()) item(key = "files") { SectionHeader(MR.string.filesync_files) }
                             items(files, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
-                            sharerRows(uiState.rootSharers, scope.onAction)
+                            sharerRows(sharers, names, scope.onAction)
                         }
                     }
                     HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), compactList)
@@ -758,11 +767,16 @@ internal fun OverflowMenu(
 }
 
 @Composable
-internal fun Breadcrumbs(path: List<FilesyncCrumb>, onCrumb: (Int) -> Unit, heading: Boolean = false) {
+internal fun Breadcrumbs(
+    path: List<FilesyncCrumb>,
+    onCrumb: (Int) -> Unit,
+    heading: Boolean = false,
+    modifier: Modifier = Modifier.padding(horizontal = 8.dp),
+) {
     val names = crumbNames(path)
     val style = if (heading) MaterialTheme.typography.titleLarge else LocalTextStyle.current
     LazyRow(
-        modifier = Modifier.padding(horizontal = 8.dp),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         itemsIndexed(path, key = { _, crumb -> crumb.nodeId.toString() }) { index, crumb ->

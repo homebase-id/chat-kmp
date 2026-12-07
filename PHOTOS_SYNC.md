@@ -268,11 +268,14 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   (Android docs; Immich does exactly this: `android/.../sync/MessagesImpl30.kt:44-100`.)
 - Android ≤10: always full enumeration (cheap compared with uploading).
 - Deletions aren't in the generation delta: diff the ledger's asset ids against a full id list
-  of the whole device, whatever the album choice, in long runs and whenever a volume is scanned in
-  full (Android 10 and below always are), not in other ≈25 s ones. A volume that
-  isn't mounted (an SD card that is out) isn't checked: its rows keep their state, and exporting
-  one waits for the card. Android 9 has one volume name for all storage, so it can't tell a card
-  that is out from deleted photos.
+  of the whole device, whatever the album choice. It is asked for only by a run the user started or
+  the open app, at most once a day or after "Check for missing backups" is pressed, never by an
+  automatic background run. A pass that lists the whole device anyway counts as the check: Limited
+  access is always a full scan, and so is a volume scanned in full (Android 10 and below always
+  are). An iOS album choice that isn't the whole library lists only the choice, which finds no
+  deletions. A volume that isn't mounted (an SD card that is out) isn't checked: its rows keep
+  their state, and exporting one waits for the card. Android 9 has one volume name for all
+  storage, so it can't tell a card that is out from deleted photos.
 - A photo outside the album choice isn't deleted: a backed-up one stays done, and one in the Outbox
   is still sent. One not yet handed to the Outbox (new, hashed or failed) is forgotten, and comes
   back as new when the choice includes it again; one that crashed the app while preparing stays
@@ -301,14 +304,14 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
 | Safety net | Periodic WorkManager, 1 h (min 15 min), `ExistingPeriodicWorkPolicy.UPDATE` | network per settings | Calls the same run |
 | Overnight catch-up | Periodic 6–12 h, requires charging + unmetered (+ idle) | charging lifts standby-bucket limits | Where the big first backup actually finishes |
 | Server hint | Existing push path → `onPushArrived` → `PhotoBackupTrigger.onWake()` enqueues a separate expedited backup worker (§3.3) | — | Expedited quota can downgrade to deferrable (already observed, #987) |
-| "Back up now" / first import | **User-initiated data transfer job** (API 34+, `setUserInitiated(true)`, `RUN_USER_INITIATED_JOBS`, notification required); on API <34 a WorkManager worker with `setForeground` (`dataSync`) | network | Must be started while the app is visible; not for automatic work |
-| App foreground | Start `PhotoBackupRun` in the app scope | — | Full enumeration + deletions |
+| "Back up now" / first import | **User-initiated data transfer job** (API 34+, `setUserInitiated(true)`, `RUN_USER_INITIATED_JOBS`, notification required); on API <34 an in-app run, and leaving the app hands over to the background workers | network | Must be started while the app is visible; not for automatic work. Below 34 queued work could start later in the background, where Android 12+ refuses a foreground service |
+| App foreground | Start `PhotoBackupRun` in the app scope | — | Delta; the full id list (deletions) at most once a day |
 
 Budget handling: WorkManager stops a worker after ~10 min; budget the run at **9 min** and
 return `Result.success()` with work remaining (next trigger continues). Use `Result.retry()` only
 for "nothing uploaded because of a transient error", with exponential backoff from 1 min.
 
-Foreground service: only inside the UIDT/`setForeground` path, type `dataSync`. Android 15 caps
+Foreground service: only inside the UIDT path, type `dataSync`. Android 15 caps
 `dataSync` at **6 h per 24 h** — handle `onTimeout()` by stopping within seconds.
 
 Battery: Doze and standby buckets (Restricted after 8 days unused on 13+) will throttle all of

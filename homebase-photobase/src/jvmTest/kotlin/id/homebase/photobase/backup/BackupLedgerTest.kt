@@ -5,6 +5,8 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -29,6 +31,19 @@ class BackupLedgerTest {
         DeviceChanges(inChoice.map { asset(it) }, emptyList(), emptyMap(), DeviceListing(onDevice, inChoice, checked))
 
     private val narrowedToCamera = listing(onDevice = setOf("camera", "whatsapp"), inChoice = setOf("camera"))
+
+    @Test
+    fun aCheckClearsOnlyTheRequestItRead() = runTest {
+        ledger.requestDeletionCheck()
+        val read = ledger.deletionCheckRequest()
+        ledger.requestDeletionCheck()
+
+        ledger.markDeletionsChecked(answered = read)
+        assertNotNull(ledger.deletionCheckRequest())
+
+        ledger.markDeletionsChecked(answered = ledger.deletionCheckRequest())
+        assertNull(ledger.deletionCheckRequest())
+    }
 
     @Test
     fun forgettingStartsTheCrashCountsAgain() = runTest {

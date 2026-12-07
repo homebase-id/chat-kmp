@@ -265,7 +265,7 @@ class PhotoDrops(
     private class DroppedSource : DeviceChangeSource {
         var files: Map<String, DroppedItem> = emptyMap()
 
-        override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean) =
+        override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean) =
             DeviceChanges(emptyList(), emptyList(), checkpoint, null)
 
         override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset {

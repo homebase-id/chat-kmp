@@ -3,7 +3,7 @@ package id.homebase.core.location
 import co.touchlab.kermit.Logger
 import id.homebase.api.common.OdinId
 import id.homebase.chat.services.convo.ConversationService
-import id.homebase.chat.services.convo.contact.ConnectionService
+import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch

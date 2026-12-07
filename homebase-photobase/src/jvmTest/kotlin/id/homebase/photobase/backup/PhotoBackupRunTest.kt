@@ -33,6 +33,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -59,6 +60,7 @@ class PhotoBackupRunTest {
     private val ranWithWorkLeft = mutableListOf<Boolean>()
     private var stuckAlerts = 0
     private var continuations = 0
+    private val continuationDelays = mutableListOf<Duration>()
 
     @AfterTest
     fun close() = db.close()
@@ -97,7 +99,10 @@ class PhotoBackupRunTest {
             scheduler = object : BackupScheduler {
                 override fun rearm(settings: BackupSettings) { rearms++ }
                 override fun onBackupRan(workLeft: Boolean) { ranWithWorkLeft += workLeft }
-                override fun continueSoon(settings: BackupSettings) { continuations++ }
+                override fun continueSoon(settings: BackupSettings, after: Duration) {
+                    continuations++
+                    continuationDelays += after
+                }
                 override suspend fun alertBackupStuck() { stuckAlerts++ }
             },
             isStorageFull = { storageFull },
@@ -217,6 +222,23 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aSlowerPaceStillBacksEverythingUpAndEnds() = runTest {
+        for (state in listOf(probe.state.copy(isCharging = false), probe.state.copy(isWarm = true))) {
+            probe.state = state
+            val names = List(6) { "${state.isWarm}-$it" }
+            source.next = fullListing(*names.map { asset(it) }.toTypedArray())
+            val uploader = uploader()
+            val (run, _) = newRun(uploader)
+
+            val outcome = run.run(request())
+            advanceUntilIdle()
+
+            assertEquals(BackupRunOutcome.Finished, outcome, "$state")
+            assertEquals(names.toSet(), uploader.handedOff.toSet(), "$state")
+        }
+    }
+
+    @Test
     fun aPhotoDeletedForGoodFromTheBinIsSkippedNotSentNorCountedBackedUp() = runTest {
         source.next = fullListing(asset("kept"), asset("binned"))
         deletedForGood += idOf("binned")
@@ -284,6 +306,102 @@ class PhotoBackupRunTest {
         assertEquals(BackupPauseReason.SignedOut, run.status.value.pauseReason)
         assertTrue(dedupeCalls.isEmpty())
         assertTrue(uploader.handedOff.isEmpty())
+    }
+
+    @Test
+    fun aBackgroundRunNeverListsEveryId() = runTest {
+        val (run, _) = newRun(uploader())
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        for (trigger in listOf(BackupTrigger.Periodic, BackupTrigger.Overnight, BackupTrigger.BackgroundProcessing)) {
+            now += 25.hours.inWholeMilliseconds
+            run.run(request(trigger = trigger))
+            advanceUntilIdle()
+        }
+
+        assertEquals(listOf(true, false, false, false), source.listingsAsked)
+    }
+
+    @Test
+    fun theAppListsEveryIdAtMostOnceADay() = runTest {
+        val (run, _) = newRun(uploader())
+
+        run.run(request(trigger = BackupTrigger.Foreground))
+        run.run(request(trigger = BackupTrigger.UserRequested))
+        now += 24.hours.inWholeMilliseconds
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, false, true), source.listingsAsked)
+    }
+
+    @Test
+    fun aBackgroundRunThatListsNothingDoesNotPutOffTheDailyCheck() = runTest {
+        val (run, _) = newRun(uploader())
+        run.run(request(trigger = BackupTrigger.Foreground))
+
+        now += 23.hours.inWholeMilliseconds
+        run.run(request(trigger = BackupTrigger.Periodic))
+        now += 2.hours.inWholeMilliseconds
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, false, true), source.listingsAsked)
+    }
+
+    @Test
+    fun aCheckSavedUnderAClockThatWasSetBackIsDue() = runTest {
+        val (run, _) = newRun(uploader())
+        run.run(request(trigger = BackupTrigger.Foreground))
+
+        now -= 1.hours.inWholeMilliseconds
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, true), source.listingsAsked)
+    }
+
+    @Test
+    fun aBackgroundFullScanCountsAsTheDaysCheck() = runTest {
+        val (run, _) = newRun(uploader())
+
+        run.run(request(trigger = BackupTrigger.Periodic))
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        assertTrue(source.checkpointsSeen.first().isEmpty(), "the first run is a full scan")
+        assertEquals(listOf(false, false), source.listingsAsked)
+    }
+
+    @Test
+    fun aPressBeforeTheRunIsAnsweredByItAndOneDuringItsListingByTheNext() = runTest {
+        val (run, _) = newRun(uploader())
+        run.run(request(trigger = BackupTrigger.Foreground))
+
+        run.recheckDrive()
+        source.duringChanges = {
+            source.duringChanges = {}
+            run.recheckDrive()
+        }
+        run.run(request(trigger = BackupTrigger.UserRequested))
+        run.run(request(trigger = BackupTrigger.Foreground))
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, true, true, false), source.listingsAsked)
+    }
+
+    @Test
+    fun checkForMissingBackupsListsEveryIdWhateverTheLastCheck() = runTest {
+        val (run, _) = newRun(uploader())
+        run.run(request(trigger = BackupTrigger.Foreground))
+
+        run.recheckDrive()
+        run.run(request(trigger = BackupTrigger.UserRequested))
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, true), source.listingsAsked)
     }
 
     @Test
@@ -832,6 +950,24 @@ class PhotoBackupRunTest {
         val clip = ledger.row("clip")!!
         assertEquals(0L, clip.attempts)
         assertTrue(clip.nextAttemptAt > now)
+    }
+
+    @Test
+    fun aBackgroundRunThatEndsWithAPhotoHeldForVideoWorkContinuesWhenTheHoldEnds() = runTest {
+        source.next = fullListing(asset("clip"))
+        val uploader = uploader()
+        uploader.result = { throw id.homebase.api.video.VideoWorkYieldedException() }
+        val (run, _) = newRun(uploader)
+
+        run.run(request())
+        assertEquals(listOf(1.minutes), continuationDelays)
+
+        now += 20.seconds.inWholeMilliseconds
+        run.run(request(trigger = BackupTrigger.Foreground))
+        assertEquals(1, continuationDelays.size, "in the app the controller runs again itself")
+
+        run.run(request(trigger = BackupTrigger.Continuation))
+        assertEquals(40.seconds, continuationDelays.last(), "the hold's end, not another minute")
     }
 
     @Test

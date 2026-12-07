@@ -7,3 +7,6 @@ package id.homebase.core.location.tracking
  * process start; the registration lives for the process lifetime.
  */
 expect fun observeAppForeground(onChange: (Boolean) -> Unit)
+
+/** False where [observeAppForeground] reports foreground once and never background (desktop, web). */
+expect val appBackgroundIsReported: Boolean

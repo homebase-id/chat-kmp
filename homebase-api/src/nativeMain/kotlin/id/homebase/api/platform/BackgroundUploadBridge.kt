@@ -24,15 +24,25 @@ object BackgroundUploadBridgeHolder {
 
 /** Buffers results that land before anything is listening: a relaunch delivers them early. */
 object BackgroundUploadResults {
-    class Result(val uploadKey: String, val status: Int, val body: String?, val error: String?)
+    /** [sendStartMs]/[sendEndMs] are epoch millis of the request's first byte out and the response's last byte in; null without metrics. */
+    class Result(
+        val uploadKey: String,
+        val status: Int,
+        val body: String?,
+        val error: String?,
+        val sendStartMs: Long?,
+        val sendEndMs: Long?,
+        val networkProtocol: String?,
+        val bytesSent: Long,
+    )
 
     private val lock = platform.Foundation.NSLock()
     private val pending = mutableListOf<Result>()
     private var handler: ((Result) -> Unit)? = null
 
     /** Called by the Swift bridge. [status] is 0 when no response arrived. */
-    fun onFinished(uploadKey: String, status: Int, body: String?, error: String?) {
-        val result = Result(uploadKey, status, body, error)
+    fun onFinished(uploadKey: String, status: Int, body: String?, error: String?, sendStartMs: Long?, sendEndMs: Long?, networkProtocol: String?, bytesSent: Long) {
+        val result = Result(uploadKey, status, body, error, sendStartMs, sendEndMs, networkProtocol, bytesSent)
         lock.lock()
         val current = handler
         if (current == null) pending += result

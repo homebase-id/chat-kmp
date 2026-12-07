@@ -31,6 +31,7 @@ import id.homebase.core.notifications.RichNotificationDisplayer
 import id.homebase.core.settings.UserPreferences
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.feed.share.ShareShortcutAvatarLoader
+import id.homebase.feed.share.ShareAliasSync
 import id.homebase.feed.share.ShareShortcutPublisher
 import id.homebase.api.coroutines.supervisedScope
 import kotlinx.coroutines.launch
@@ -118,6 +119,7 @@ class MainApplication : Application(), KoinComponent {
 
         // Publish share shortcuts when conversations change
         initShareShortcuts()
+        followShareAliasesOnceForeground()
 
         // Reap cleartext share-OUT temps every time the app reaches the
         // foreground. The chat "Share to other app" flow writes decrypted
@@ -146,6 +148,16 @@ class MainApplication : Application(), KoinComponent {
                     runCatching { sweepShareOutbound(fileOps.getCacheDirectory()) }
                         .onFailure { Logger.w("share_outbound foreground sweep failed", it) }
                 }
+            }
+        })
+    }
+
+    // Not on a background wake: OptionalDriveActivation builds AuthConnectionCoordinator.
+    private fun followShareAliasesOnceForeground() {
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                owner.lifecycle.removeObserver(this)
+                appScope.launch { ShareAliasSync(this@MainApplication).follow(get(), get(), get()) }
             }
         })
     }

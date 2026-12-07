@@ -1,5 +1,6 @@
 package id.homebase.photobase.backup
 
+import id.homebase.api.coroutines.cpuDispatcher
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.PhotoLibraryResources
 import kotlinx.cinterop.ObjCObjectVar
@@ -14,6 +15,7 @@ import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.Foundation.NSKeyedArchiver
 import platform.Foundation.NSKeyedUnarchiver
+import platform.Foundation.NSPredicate
 import platform.Foundation.base64EncodedStringWithOptions
 import platform.Foundation.create
 import platform.Foundation.timeIntervalSince1970
@@ -59,7 +61,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     override val cameraCoversAllAlbums: Boolean get() = true
 
     override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean): DeviceChanges =
-        withContext(Dispatchers.Default) {
+        withContext(cpuDispatcher()) {
             val newToken = encode(library.currentChangeToken)
             val coversAll = AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)
             val delta = if (coversAll) checkpoint[TOKEN_KEY]?.let(::decode)?.let(::deltaSince) else null
@@ -94,7 +96,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     private fun PHFetchResult.localIdentifiers(): Set<String> =
         (0 until count.toInt()).mapTo(mutableSetOf()) { (objectAtIndex(it.toULong()) as PHAsset).localIdentifier }
 
-    override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset = withContext(Dispatchers.Default) {
+    override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset = withContext(cpuDispatcher()) {
         val asset = PHAsset.fetchAssetsWithLocalIdentifiers(listOf(assetId), null).firstObject as? PHAsset
             ?: throw AssetPermanentlyUnavailableException("asset gone")
         val resources = PHAssetResource.assetResourcesForAsset(asset).filterIsInstance<PHAssetResource>()
@@ -136,12 +138,16 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     }
 
     override suspend fun albums(): List<DeviceAlbum> = withContext(Dispatchers.Default) {
+        val photosAndVideos = PHFetchOptions().apply {
+            predicate = NSPredicate.predicateWithFormat("mediaType == $PHAssetMediaTypeImage OR mediaType == $PHAssetMediaTypeVideo")
+        }
         val albums = PHAssetCollection.fetchAssetCollectionsWithType(PHAssetCollectionTypeAlbum, PHAssetCollectionSubtypeAny, null)
         buildList {
             for (index in 0 until albums.count.toInt()) {
                 val album = albums.objectAtIndex(index.toULong()) as PHAssetCollection
                 if (album.assetCollectionSubtype == PHAssetCollectionSubtypeAlbumCloudShared) continue
-                add(DeviceAlbum(album.localIdentifier, album.localizedTitle.orEmpty()))
+                val itemCount = PHAsset.fetchAssetsInAssetCollection(album, photosAndVideos).count.toInt()
+                add(DeviceAlbum(album.localIdentifier, album.localizedTitle.orEmpty(), itemCount))
             }
         }
     }

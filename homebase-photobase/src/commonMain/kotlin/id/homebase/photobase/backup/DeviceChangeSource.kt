@@ -38,7 +38,7 @@ data class DeviceChanges(
  */
 class DeviceListing(val onDevice: Set<String>?, val inChoice: Set<String>, val checked: (String) -> Boolean = { true })
 
-data class DeviceAlbum(val id: String, val name: String)
+data class DeviceAlbum(val id: String, val name: String, val itemCount: Int)
 
 enum class ExportedPartRole { Primary, PairedVideo }
 
@@ -87,9 +87,9 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  * - An asset edited on the device comes back in `assets`, with a new `modifiedAtMs`. Where the platform can
  *   tell, `modifiedAtMs` stays put for changes that leave the exported bytes alone (favourite, album, analysis):
  *   a new value makes the ledger read the asset again.
- * - When [wantListing] is true, `listing` lists the whole device, so deletions can be found even where the OS's own
- *   delta doesn't report them. It can be expensive; short budgets don't ask for it. Otherwise it may be null, or list
- *   only the album choice.
+ * - When [wantListing] is true, `listing.onDevice` is not null. Whenever it's not null, whatever was asked, it lists
+ *   the whole device, so deletions can be found even where the OS's own delta doesn't report them. It can be
+ *   expensive. Otherwise `listing` may be null, or list only the album choice.
  *   A checked photo missing from `onDevice` must be gone from the device, never just outside the album choice or on
  *   storage that isn't there now: the ledger marks it deleted. Android 10+ checks a volume only if it is still mounted
  *   after the listing and every query on it answered; Android 9 has a single external volume, so a card that is out
@@ -101,6 +101,8 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  * - [albums] lists what can be chosen beside the camera roll. Android 10+: folders outside `DCIM/`, which the camera
  *   roll is; Android 9 has no folder paths, so the camera roll is the `Camera` folder and the rest of `DCIM/` is listed.
  *   iOS: the user's albums, leaving out iCloud shared albums (reduced copies, often of other people's photos).
+ *   Each carries `itemCount`, the photos and videos in it that the scan would list. Android's folders never share an
+ *   item; iOS albums can.
  * - An asset another app is still writing is left out where the platform marks it (Android 10+'s pending rows).
  *   Android 9 has no such mark, so it lists the asset as soon as MediaStore does.
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no

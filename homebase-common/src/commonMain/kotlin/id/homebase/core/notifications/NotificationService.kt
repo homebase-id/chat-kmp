@@ -701,16 +701,8 @@ class NotificationService(
         }
     }
 
-    /** Resolves the sender's display name through the contact gateway, with timeout and fallback. */
-    private suspend fun resolveSenderName(senderId: String): String {
-        return try {
-            withTimeout(5_000) {
-                contactInfo.displayName(OdinId(senderId))?.ifBlank { null } ?: senderId
-            }
-        } catch (_: Exception) {
-            senderId
-        }
-    }
+    private suspend fun resolveSenderName(senderId: String): String =
+        runCatching { contactInfo.displayName(OdinId(senderId)) }.getOrNull() ?: senderId
 
     /**
      * In-app resolve+decrypt of the referenced chat message (#859) through the same decrypt +
@@ -898,6 +890,14 @@ class NotificationService(
     /** Navigate to the WebDrop composer (used for the "New WebDrop" share deep link). */
     override fun navigateToWebDropCompose() {
         emitNavigationEvent(NotificationNavigationEvent.OpenWebDropCompose)
+    }
+
+    override fun navigateToPostCompose() {
+        emitNavigationEvent(NotificationNavigationEvent.OpenPostCompose)
+    }
+
+    override fun navigateToFilesyncShare() {
+        emitNavigationEvent(NotificationNavigationEvent.OpenFilesyncShare)
     }
 
     override fun navigateToSharePicker() {

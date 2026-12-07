@@ -8,10 +8,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 
@@ -53,6 +55,16 @@ class BackupLedger(
     val changes: StateFlow<Long> = _changes.asStateFlow()
 
     private fun changed() = _changes.update { it + 1 }
+
+    // In memory: a process death drops them, and the next trigger finds the photos due by then.
+    private val videoHoldEnds = MutableStateFlow<List<Long>>(emptyList())
+
+    /** How long until the first photo held for other video work is due again; null when none is held. */
+    fun videoHoldLeft(): Duration? {
+        val now = nowMs()
+        val ends = videoHoldEnds.updateAndGet { ends -> ends.filter { it > now } }
+        return ends.minOrNull()?.let { (it - now).milliseconds }
+    }
 
     // The uploader can answer before markQueued/markSending runs; the verdict waits here for it, briefly.
     private val handOffs = Mutex()
@@ -134,6 +146,24 @@ class BackupLedger(
     }
 
     private fun scopeOf(albumIds: Set<String>) = albumIds.sorted().joinToString(ALBUM_SEPARATOR)
+
+    suspend fun deletionCheckDue(): Boolean {
+        val last = store.checkpoints()[LAST_DELETION_CHECK_KEY]?.toLongOrNull() ?: return true
+        val elapsed = nowMs() - last
+        // A check saved under a clock that was later set back would otherwise hold off the next one.
+        return elapsed < 0 || elapsed >= DELETION_CHECK_INTERVAL.inWholeMilliseconds
+    }
+
+    suspend fun deletionCheckRequest(): String? = store.checkpoints()[DELETION_CHECK_REQUESTED_KEY]?.takeIf { it != NO_REQUEST }
+
+    /** Clears only the request [answered] read before listing: one pressed during the listing stays. */
+    suspend fun markDeletionsChecked(answered: String?) {
+        store.saveCheckpoints(mapOf(LAST_DELETION_CHECK_KEY to nowMs().toString()))
+        if (answered != null) store.replaceCheckpointIfEqual(DELETION_CHECK_REQUESTED_KEY, answered, NO_REQUEST)
+    }
+
+    /** The next interactive run lists every id, whenever the last check was. */
+    suspend fun requestDeletionCheck() = store.saveCheckpoints(mapOf(DELETION_CHECK_REQUESTED_KEY to Uuid.random().toString()))
 
     suspend fun isInitialBackupDone(): Boolean = store.checkpoints()[INITIAL_DONE_KEY] != null
 
@@ -255,7 +285,9 @@ class BackupLedger(
 
     /** Counts no attempt. Backed off so these photos can't use up every short window ahead of ones on the phone. */
     suspend fun deferUntilOnDevice(row: DeviceBackupAsset) {
-        store.setState(row.deviceAssetId, row.state, NOT_ON_DEVICE, row.attempts, nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds)
+        val retryAt = nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds
+        Logger.d(tag = TAG) { "held ${row.deviceAssetId}: $NOT_ON_DEVICE, until $retryAt" }
+        store.setState(row.deviceAssetId, row.state, NOT_ON_DEVICE, row.attempts, retryAt)
         changed()
     }
 
@@ -267,13 +299,17 @@ class BackupLedger(
 
     /** Counts no attempt: the video was fine, and something a person sent went first. */
     suspend fun deferForOtherVideoWork(row: DeviceBackupAsset) {
-        store.setState(row.deviceAssetId, row.state, row.lastError, row.attempts, nowMs() + VIDEO_YIELD_RETRY.inWholeMilliseconds)
+        val retryAt = nowMs() + VIDEO_YIELD_RETRY.inWholeMilliseconds
+        Logger.i(tag = TAG) { "held ${row.deviceAssetId}: gave way to other video work, until $retryAt" }
+        store.setState(row.deviceAssetId, row.state, row.lastError, row.attempts, retryAt)
+        videoHoldEnds.update { it + retryAt }
         changed()
     }
 
     /** Counts no attempt: an unreachable server says nothing about the photos. */
     suspend fun deferForOutage(rows: List<DeviceBackupAsset>, reason: String) {
         val retryAt = nowMs() + OUTAGE_RETRY.inWholeMilliseconds
+        Logger.d(tag = TAG) { "held ${rows.size} for the outage until $retryAt: ${rows.joinToString { it.deviceAssetId }}" }
         for (row in rows) store.setState(row.deviceAssetId, row.state, reason, row.attempts, retryAt)
         changed()
     }
@@ -410,6 +446,7 @@ class BackupLedger(
         private val NOT_ON_DEVICE_RETRY = 6.hours
         private val VIDEO_YIELD_RETRY = 1.minutes
         private val OUTAGE_RETRY = 5.minutes
+        private val DELETION_CHECK_INTERVAL = 24.hours
         private const val OUTBOX_RETRYING = "waiting for the Outbox to retry"
         private const val OWN_KEY_PREFIX = "photobase."
         private const val INITIAL_DONE_KEY = "${OWN_KEY_PREFIX}initialBackupDone"
@@ -418,6 +455,9 @@ class BackupLedger(
         private const val LAST_RAN_KEY = "${OWN_KEY_PREFIX}lastRanMs"
         private const val LAST_OTHER_PUSH_WAKE_KEY = "${OWN_KEY_PREFIX}lastOtherPushWakeMs"
         private const val LAST_STUCK_ALERT_KEY = "${OWN_KEY_PREFIX}lastStuckAlertMs"
+        private const val LAST_DELETION_CHECK_KEY = "${OWN_KEY_PREFIX}lastDeletionCheckMs"
+        private const val DELETION_CHECK_REQUESTED_KEY = "${OWN_KEY_PREFIX}deletionCheckRequested"
+        private const val NO_REQUEST = "0"
         private const val WOKEN_IN_BACKGROUND_KEY = "${OWN_KEY_PREFIX}wokenInBackground"
         private const val TAG = "BackupLedger"
         val STUCK_AFTER: Duration = 24.hours

@@ -1,14 +1,8 @@
 package id.homebase.chat.groupsettings
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -87,14 +81,13 @@ import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationsettings.ConversationOverviewSection
 import id.homebase.chat.conversationsettings.SharedMediaItem
 import id.homebase.chat.createconversation.ContactItem
-import id.homebase.chat.services.convo.contact.ContactConnectionState
-import id.homebase.chat.widget.AvatarFullScreenViewer
+import id.homebase.core.contacts.ContactConnectionState
+import id.homebase.chat.widget.AvatarViewerHost
 import id.homebase.chat.widget.AvatarNameDisplay
 import id.homebase.chat.widget.ChatMediaFullScreenHost
 import id.homebase.chat.widget.SharedMediaHero
 import id.homebase.chat.widget.ErrorInfoItem
 import id.homebase.chat.widget.LoadingListItem
-import id.homebase.core.HomebaseConstants
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
@@ -290,8 +283,7 @@ fun GroupSettingsScreen(
         onSheetClosed = viewModel::bottomSheetDismissed
     )
 
-    // Group photo opened full-screen (zoomable). Held here in the outer Box so
-    // the viewer covers the whole screen, including the top bar. Null = closed.
+    // The group photo opened full-screen; null while closed.
     var fullScreenAvatar by remember { mutableStateOf<SubSamplingImageSource?>(null) }
 
     // A shared-media tile opened full-screen. Separate from [fullScreenAvatar]:
@@ -300,48 +292,28 @@ fun GroupSettingsScreen(
     // 1:1 settings screen uses (save/share/jump-to-message actions).
     var fullScreenItem by remember { mutableStateOf<SharedMediaItem?>(null) }
 
-    SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = fullScreenAvatar,
-            contentKey = { it == null },
-            transitionSpec = {
-                fadeIn(tween(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)) togetherWith
-                        fadeOut(tween(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION))
-            },
-            label = "groupAvatarViewer",
-        ) { avatar ->
-            if (avatar == null) {
-                ChatMediaFullScreenHost(
-                    item = fullScreenItem,
-                    driveId = chatTargetDrive.alias,
-                    title = uiState.conversation?.name.orEmpty(),
-                    snackbarHostState = snackbarHostState,
-                    onDismiss = { fullScreenItem = null },
-                ) { hero ->
-                    GroupSettingsUi(
-                        snackbarHostState = snackbarHostState,
-                        uiState = uiState,
-                        conversationId = viewModel.route.conversationId,
-                        mediaHero = hero,
-                        onUiAction = viewModel::onUiAction,
-                        onAvatarClick = { fullScreenAvatar = it },
-                        onMediaClick = { fullScreenItem = it },
-                        onSeeAllMedia = onSeeAllMedia,
-                        sharedTransitionScope = this@SharedTransitionLayout,
-                        animatedVisibilityScope = this@AnimatedContent,
-                    )
-                    if (uiState.isLeaving) {
-                        LeavingGroupOverlay()
-                    }
-                }
-            } else {
-                AvatarFullScreenViewer(
-                    source = avatar,
-                    title = uiState.conversation?.name.orEmpty(),
-                    onDismiss = { fullScreenAvatar = null },
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedContent,
-                )
+    AvatarViewerHost(fullScreenAvatar, title = uiState.conversation?.name.orEmpty(), onClose = { fullScreenAvatar = null }) { sharedTransitionScope, animatedVisibilityScope ->
+        ChatMediaFullScreenHost(
+            item = fullScreenItem,
+            driveId = chatTargetDrive.alias,
+            title = uiState.conversation?.name.orEmpty(),
+            snackbarHostState = snackbarHostState,
+            onDismiss = { fullScreenItem = null },
+        ) { hero ->
+            GroupSettingsUi(
+                snackbarHostState = snackbarHostState,
+                uiState = uiState,
+                conversationId = viewModel.route.conversationId,
+                mediaHero = hero,
+                onUiAction = viewModel::onUiAction,
+                onAvatarClick = { fullScreenAvatar = it },
+                onMediaClick = { fullScreenItem = it },
+                onSeeAllMedia = onSeeAllMedia,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+            )
+            if (uiState.isLeaving) {
+                LeavingGroupOverlay()
             }
         }
     }

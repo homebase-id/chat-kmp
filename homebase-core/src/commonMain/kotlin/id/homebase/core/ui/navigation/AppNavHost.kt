@@ -1,5 +1,9 @@
 package id.homebase.core.ui.navigation
 
+import androidx.lifecycle.viewmodel.compose.viewModel
+import id.homebase.core.contacts.ProvidePeopleNames
+import id.homebase.core.ui.LocalScreenViewers
+import id.homebase.core.ui.ScreenViewers
 import id.homebase.core.ui.screens.email.thunderbird.EmailThunderbirdSetupScreen
 import id.homebase.core.ui.screens.email.secrets.EmailSecretsScreen
 import id.homebase.resources.email_label
@@ -27,6 +31,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -250,6 +255,7 @@ import id.homebase.core.ui.screens.filesync.FilesyncCheckingScreen
 import id.homebase.core.ui.screens.filesync.FilesyncPlaces
 import id.homebase.core.ui.screens.filesync.FilesyncRecentScreen
 import id.homebase.core.ui.screens.filesync.FilesyncScreen
+import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.openedfile.OpenedFileInbox
 import id.homebase.core.ui.screens.openedfile.OpenedFileRequest
 import id.homebase.core.ui.screens.openedfile.OpenedFileScreen
@@ -307,6 +313,7 @@ import id.homebase.resources.feed_open_link_failed
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.share.SharePickerDialog
 import id.homebase.core.share.ShareRouter
+import id.homebase.core.share.ShareContentProcessor
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
 import id.homebase.core.ui.ViewerPresence
@@ -537,9 +544,13 @@ fun AppNavHost(
     var isChatComposerOpen by remember { mutableStateOf(false) }
 
     var sharePickerOpen by remember { mutableStateOf(false) }
+    var sharePickerOffersFeed by remember { mutableStateOf(false) }
     val shareRouter = koinInject<ShareRouter>()
+    val shareContent = koinInject<ShareContentProcessor>()
     if (sharePickerOpen) {
         SharePickerDialog(
+            filesyncAvailable = filesyncIconVisible && remember { shareContent.readPendingContent()?.fileNames.orEmpty().isNotEmpty() },
+            offerFeed = sharePickerOffersFeed,
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
         )
@@ -577,7 +588,7 @@ fun AppNavHost(
     // destination, so it folds into the same gate the gallery uses.
     val isVaultOverlayOpen = vaultUiState?.fullScreenOverlay != null || vaultUiState?.pendingEditor != null
     val chromeOwnedByScreen =
-        chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen)
+        chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen, chromeEntry.takeIf { isTopLevelRoute }?.screenViewers())
     val isOnTopLevelScreen = isAuthenticated && isTopLevelRoute && !chromeOwnedByScreen
 
     // Safe only because login's top-left is bare in both its layouts: brand artwork on the
@@ -604,10 +615,12 @@ fun AppNavHost(
     val chromeMotion = MaterialTheme.motionScheme
     val pendingUpgradeState = uiState.pendingUpgrade
     val tabRoot: @Composable (NavBackStackEntry, @Composable () -> Unit) -> Unit = { entry, content ->
-        val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen)
+        val viewers = entry.screenViewers()
+        val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen, viewers)
         val barPadding = if (showNavigationRail || ownsWindow) 0.dp else bottomBarPadding
-        val showUpdate = uiState.updateAvailable && !ownsWindow
-        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && !ownsWindow
+        // A viewer on a wide window keeps the rail, not the banners above it.
+        val showUpdate = uiState.updateAvailable && !ownsWindow && !viewers.open
+        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && !ownsWindow && !viewers.open
         Column(
             modifier = Modifier
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
@@ -623,7 +636,9 @@ fun AppNavHost(
                     )
                 },
             ) {
-                TopBannerHost(visible = showUpgradeRunning, banner = { modifier -> UpgradeRunningStrip(modifier = modifier) }, content = content)
+                TopBannerHost(visible = showUpgradeRunning, banner = { modifier -> UpgradeRunningStrip(modifier = modifier) }) {
+                    CompositionLocalProvider(LocalScreenViewers provides viewers, content = content)
+                }
             }
         }
     }
@@ -911,7 +926,22 @@ fun AppNavHost(
                     openWebDrop()
                 }
 
-                is NotificationNavigationEvent.OpenSharePicker -> sharePickerOpen = true
+                is NotificationNavigationEvent.OpenPostCompose -> {
+                    navController.awaitChatList()
+                    navController.openApp(Route.Feed, tabRoutes)
+                    navController.navigate(Route.PostCompose(fromShare = true))
+                }
+
+                is NotificationNavigationEvent.OpenFilesyncShare -> {
+                    Logger.i(tag = "AppNavHost") { "OpenFilesyncShare received" }
+                    navController.awaitChatList()
+                    openFilesync()
+                }
+
+                is NotificationNavigationEvent.OpenSharePicker -> {
+                    sharePickerOffersFeed = shareRouter.feedCanTakePendingShare()
+                    sharePickerOpen = true
+                }
 
                 is NotificationNavigationEvent.OpenFeedPost -> {
                     Logger.i(tag = "AppNavHost") { "OpenFeedPost received: ${event.postId}" }
@@ -1243,7 +1273,6 @@ fun AppNavHost(
                                             onAuthorClick = {
                                                 navController.navigateToIdentity(it.domainName)
                                             },
-                                            onFullScreenMediaChanged = { entry.savedStateHandle[OWNS_WINDOW_KEY] = it },
                                             scrollToTop = scrollFeedToTop,
                                             onScrollToTopHandled = {
                                                 entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
@@ -2396,14 +2425,16 @@ fun AppNavHost(
                                             filesyncToDo?.let(filesyncViewModel::onAction)
                                             filesyncToDo = null
                                         }
-                                        FilesyncScreen(
-                                            viewModel = filesyncViewModel,
-                                            places = filesyncPlaces,
-                                            onOpenWebDrop = openWebDrop,
-                                            onSendToChat = { path, name ->
-                                                if (navController.sendFileOnChatList(path, name)) openChats()
-                                            },
-                                        )
+                                        ProvidePeopleNames {
+                                            FilesyncScreen(
+                                                viewModel = filesyncViewModel,
+                                                places = filesyncPlaces,
+                                                onOpenWebDrop = openWebDrop,
+                                                onSendToChat = { path, name ->
+                                                    if (navController.sendFileOnChatList(path, name)) openChats()
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2416,7 +2447,7 @@ fun AppNavHost(
 
                             scoped<Route.OpenedFile> { entry ->
                                 val route = entry.toRoute<Route.OpenedFile>()
-                                OpenedFileScreen(
+                                ProvidePeopleNames { OpenedFileScreen(
                                     viewModel = koinViewModel(
                                         key = route.path,
                                         parameters = { parametersOf(OpenedFileRequest(route.path, route.name, route.mimeType, route.sizeBytes)) },
@@ -2428,24 +2459,28 @@ fun AppNavHost(
                                         filesyncToDo = FilesyncUiAction.OpenFolder(path)
                                         openFilesync()
                                     },
-                                )
+                                ) }
                             }
 
                             scoped<Route.FilesyncTrash> {
                                 if (isAuthenticated) {
-                                    FilesyncTrashScreen(viewModel = koinViewModel(), places = filesyncPlaces, onBack = { navController.popBackStack() })
+                                    ProvidePeopleNames {
+                                        FilesyncTrashScreen(viewModel = koinViewModel(), places = filesyncPlaces, onBack = { navController.popBackStack() })
+                                    }
                                 }
                             }
 
                             scoped<Route.FilesyncRecent> {
                                 if (isAuthenticated) {
-                                    FilesyncRecentScreen(
-                                        viewModel = koinViewModel(),
-                                        places = filesyncPlaces,
-                                        onBack = { navController.popBackStack() },
-                                        onOpenWebDrop = openWebDrop,
-                                        onSendToChat = { path, name -> if (navController.sendFileOnChatList(path, name)) openChats() },
-                                    )
+                                    ProvidePeopleNames {
+                                        FilesyncRecentScreen(
+                                            viewModel = koinViewModel(),
+                                            places = filesyncPlaces,
+                                            onBack = { navController.popBackStack() },
+                                            onOpenWebDrop = openWebDrop,
+                                            onSendToChat = { path, name -> if (navController.sendFileOnChatList(path, name)) openChats() },
+                                        )
+                                    }
                                 }
                             }
 
@@ -2755,7 +2790,6 @@ private fun NavHostController.sendFileOnChatList(path: String, name: String): Bo
 private const val SEND_FILE_PATH_KEY = "sendFilePath"
 private const val SEND_FILE_NAME_KEY = "sendFileName"
 
-private const val OWNS_WINDOW_KEY = "ownsWindow"
 
 internal fun navContentInsets(base: WindowInsets, paintsUnderNavigationBar: Boolean, edgeToEdge: Boolean, mediaViewerOpen: Boolean): WindowInsets = when {
     edgeToEdge || mediaViewerOpen -> WindowInsets(0)
@@ -2763,16 +2797,21 @@ internal fun navContentInsets(base: WindowInsets, paintsUnderNavigationBar: Bool
     else -> base.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
 }
 
-// A screen whose own full-screen state (open conversation, media viewer) needs the whole window,
-// read from the entry itself so it cannot outlive the screen that raised it.
+// Not saved: the entry's own, so a restored tab starts with no viewer open.
+@Composable
+private fun NavBackStackEntry.screenViewers(): ScreenViewers = viewModel(viewModelStoreOwner = this) { ScreenViewers() }
+
+// A screen whose own full-screen state (open conversation, media viewer) needs the whole window. On a phone
+// an open viewer takes it, whose size the system bars don't change; a wide window keeps its rail.
 @Composable
 private fun entryOwnsWindow(
     entry: NavBackStackEntry,
     isExpanded: Boolean,
     isVaultOverlayOpen: Boolean,
+    viewers: ScreenViewers?,
 ): Boolean {
     val destination = entry.destination
-    return when {
+    val ownState = when {
         destination.hasRoute(Route.ChatList::class) -> {
             val chat: ConversationListViewModel = koinViewModel(viewModelStoreOwner = entry)
             val ui by chat.uiState.collectAsStateWithLifecycle()
@@ -2784,9 +2823,9 @@ private fun entryOwnsWindow(
         }
 
         destination.hasRoute(Route.Vault::class) -> isVaultOverlayOpen
-        else -> entry.savedStateHandle.getStateFlow(OWNS_WINDOW_KEY, false)
-            .collectAsStateWithLifecycle().value
+        else -> false
     }
+    return ownState || (!isExpanded && viewers?.open == true)
 }
 
 @Composable
@@ -2802,6 +2841,10 @@ private fun entryShowsViewOnceViewer(entry: NavBackStackEntry): Boolean {
 private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (FilesyncViewModel) -> Unit) {
     val filesyncViewModel: FilesyncViewModel = koinViewModel()
     val filesyncUiState by filesyncViewModel.uiState.collectAsStateWithLifecycle()
+    val filesyncShare = koinInject<FilesyncShareFlowState>()
+    val installed by rememberUpdatedState(filesyncUiState.installed)
+    // A share left at setup mustn't open the picker once setup is done another day.
+    DisposableEffect(Unit) { onDispose { if (installed != true) filesyncShare.clear() } }
     Crossfade(
         targetState = filesyncUiState.installed,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
@@ -2888,11 +2931,11 @@ internal fun topLevelRoutesFor(
     // The order of Settings → Apps (AppsPage), then Apps.
     add(TopLevelRoute.Chat)
     if (shown(photobaseVisible)) add(TopLevelRoute.Photobase)
-    if (emailAvailable && shown(emailVisible)) add(TopLevelRoute.Email)
     if (shown(feedVisible)) add(TopLevelRoute.Feed)
     if (shown(vaultVisible)) add(TopLevelRoute.Vault)
     if (shown(filesyncVisible)) add(TopLevelRoute.Filesync)
     if (shown(locationVisible)) add(TopLevelRoute.Location)
+    if (emailAvailable && shown(emailVisible)) add(TopLevelRoute.Email)
     if (shown(momentsVisible)) add(TopLevelRoute.Moments)
     if (shown(contactBookVisible)) add(TopLevelRoute.ContactBook)
     add(TopLevelRoute.Apps)

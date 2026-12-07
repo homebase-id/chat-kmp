@@ -14,7 +14,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.image.ImageMetadata
 import id.homebase.chat.event.EventDescriptor
 import id.homebase.api.video.VideoProcessingPhase
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.services.convo.EnrichedConversationUiModel

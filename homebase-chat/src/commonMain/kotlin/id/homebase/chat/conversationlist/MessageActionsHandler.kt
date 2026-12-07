@@ -35,7 +35,7 @@ import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.builder.toImageAttachmentInput
 import id.homebase.chat.services.convo.ConversationService
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.builder.LocationPreviewPayloadBuilder
 import id.homebase.chat.services.renderer.LinkPreviewRenderer
 import id.homebase.chat.services.renderer.LocationPreviewRenderer

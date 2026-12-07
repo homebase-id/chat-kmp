@@ -418,7 +418,7 @@ internal class ConversationLifecycleHandler(
                         && conversation.admins.size == 1
                 val hasReachableNonAdmin = enriched != null && enriched.participants.any {
                     it.connectionState ==
-                            id.homebase.chat.services.convo.contact.ContactConnectionState.Connected
+                            id.homebase.core.contacts.ContactConnectionState.Connected
                             && conversation?.isCurrentUserAdmin(it.odinId) == false
                 }
                 val forceLocalOnly = isSoleAdmin && !hasReachableNonAdmin

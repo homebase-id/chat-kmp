@@ -4,19 +4,16 @@ package id.homebase.core.ui.screens.vault
 
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.resources.sign_in_again_failed
 import id.homebase.resources.vault_make_private
 import id.homebase.resources.vault_sign_in_again_body
 import id.homebase.resources.vault_sign_in_again_title
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.tween
+import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import id.homebase.core.HomebaseConstants
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Spacer
@@ -72,7 +69,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.services.LocalAttachmentContextStore
@@ -216,14 +212,12 @@ fun VaultScreen(
         onDispose { viewModel.onAction(VaultUiAction.CloseOverlay) }
     }
 
-    @Suppress("DEPRECATION")
-    BackHandler(enabled = uiState.fullScreenOverlay != null) {
+    ScreenBackHandler(enabled = uiState.fullScreenOverlay != null) {
         viewModel.onAction(VaultUiAction.CloseOverlay)
     }
 
     // Editor overlay is on top of any gallery overlay — composed last so it wins back.
-    @Suppress("DEPRECATION")
-    BackHandler(enabled = uiState.pendingEditor != null) {
+    ScreenBackHandler(enabled = uiState.pendingEditor != null) {
         viewModel.onAction(VaultUiAction.DismissAddEditor)
     }
 
@@ -366,33 +360,10 @@ fun VaultScreen(
                 .consumeWindowInsets(innerPadding)
                 .padding(innerPadding)
 
-            val transitionDuration =
-                HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION
-
             SharedTransitionLayout {
-                // Opaque dark floor beneath the cross-fade, present only while a gallery
-                // overlay is the target. The gallery destination is dark (its
-                // BottomSheetScaffold paints colorScheme.scrim) but the outer Scaffold's
-                // floor is the light colorScheme.background. Without this backdrop, at the
-                // cross-fade midpoint both the outgoing grid and incoming dark gallery sit
-                // at ~0.5 alpha, so the light Scaffold floor shows through the half-faded
-                // gallery = a whole-screen brightness flash. Painting the same scrim
-                // beneath the AnimatedContent makes the floor match the gallery, so the
-                // fade reveals dark-on-dark with no contrast (mirrors chat's frame-0
-                // opaque .background(surface) in FullScreenMediaViewer). Gated on
-                // overlay != null so the grid/home appearance is unchanged when closed.
-                if (uiState.fullScreenOverlay != null) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.scrim),
-                    )
-                }
                 AnimatedContent(
                     targetState = uiState.fullScreenOverlay,
-                    transitionSpec = {
-                        fadeIn(tween(transitionDuration)) togetherWith fadeOut(tween(transitionDuration))
-                    },
+                    transitionSpec = { viewerOverScreen(opening = targetState != null) },
                     contentKey = { it?.let { "gallery" } },
                 ) { overlay ->
                     if (overlay == null) {

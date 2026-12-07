@@ -63,11 +63,21 @@ class AndroidDeviceChangeSourceTest {
     class Selections : FakeMediaStore() {
         override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor {
             seen += selection.orEmpty()
+            seenArgs += args.orEmpty().toList()
             return MatrixCursor(projection)
         }
 
         companion object {
             val seen = mutableListOf<String>()
+            val seenArgs = mutableListOf<List<String>>()
+        }
+    }
+
+    // Folders outside the camera roll: three in Download (one a video), one in Pictures.
+    class Folders : FakeMediaStore() {
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor {
+            val rows = if (uri.pathSegments.contains("video")) listOf("d" to "Download") else listOf("d" to "Download", "d" to "Download", "p" to "Pictures")
+            return MatrixCursor(projection).apply { rows.forEach { (id, name) -> addRow(arrayOf(id, name)) } }
         }
     }
 
@@ -141,6 +151,7 @@ class AndroidDeviceChangeSourceTest {
     // One volume, two kinds: albums, the scan, and the device and album-choice listings make eight queries.
     private suspend fun selections(): List<String> {
         Selections.seen.clear()
+        Selections.seenArgs.clear()
         Robolectric.setupContentProvider(Selections::class.java, MediaStore.AUTHORITY)
         val source = AndroidDeviceChangeSource(context)
         source.albums()
@@ -149,10 +160,40 @@ class AndroidDeviceChangeSourceTest {
         return Selections.seen.toList()
     }
 
+    private fun addPrimaryVolume() {
+        val primary = StorageVolumeBuilder("primary", File("/sdcard"), "Internal", Process.myUserHandle(), Environment.MEDIA_MOUNTED)
+            .setIsPrimary(true).build()
+        shadowOf(context.getSystemService(StorageManager::class.java)).addStorageVolume(primary)
+    }
+
     private suspend fun factsOf(folder: String, kind: String = "images"): LibraryFacts {
         Media.folder = folder
         Robolectric.setupContentProvider(Media::class.java, MediaStore.AUTHORITY)
         return AndroidDeviceChangeSource(context).export("external/$kind/5", BackupMediaType.Image).facts
+    }
+
+    @Test
+    fun theDefaultScopeIsTheCameraRollAndTheFolderListLeavesItOut() = runTest {
+        addPrimaryVolume()
+        // Folder list, scan, whole-device listing, album-choice listing: two kinds each.
+        val (folders, scan, onDevice, inChoice) = selections().chunked(2)
+        val cameraRoll = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+        assertTrue(folders.all { it.contains("NOT IFNULL($cameraRoll, 0)") })
+        assertTrue((scan + inChoice).all { it.contains(cameraRoll) && !it.contains("NOT IFNULL") })
+        assertTrue(onDevice.none { it.contains(cameraRoll) })
+        val (folderArgs, scanArgs, onDeviceArgs, inChoiceArgs) = Selections.seenArgs.chunked(2)
+        assertTrue((folderArgs + scanArgs + inChoiceArgs).all { "DCIM/%" in it })
+        assertTrue(onDeviceArgs.all { it.isEmpty() })
+    }
+
+    @Test
+    fun eachFolderCountsItsPhotosAndVideos() = runTest {
+        addPrimaryVolume()
+        Robolectric.setupContentProvider(Folders::class.java, MediaStore.AUTHORITY)
+        assertEquals(
+            listOf(DeviceAlbum("d", "Download", 3), DeviceAlbum("p", "Pictures", 1)),
+            AndroidDeviceChangeSource(context).albums(),
+        )
     }
 
     @Test
@@ -176,12 +217,6 @@ class AndroidDeviceChangeSourceTest {
     @Test
     fun android9QueriesNeverNameIsPending() = runTest {
         selectionsAt(Build.VERSION_CODES.P).forEach { assertFalse(it, it.contains(MediaStore.MediaColumns.IS_PENDING)) }
-    }
-
-    private fun addPrimaryVolume() {
-        val primary = StorageVolumeBuilder("primary", File("/sdcard"), "Internal", Process.myUserHandle(), Environment.MEDIA_MOUNTED)
-            .setIsPrimary(true).build()
-        shadowOf(context.getSystemService(StorageManager::class.java)).addStorageVolume(primary)
     }
 
     @Test

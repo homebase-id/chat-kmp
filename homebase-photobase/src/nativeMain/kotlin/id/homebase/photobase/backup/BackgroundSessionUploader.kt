@@ -14,12 +14,18 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSDate
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileModificationDate
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSProcessInfo
+import platform.Foundation.NSProcessInfoThermalState
+import platform.Foundation.NSProcessInfoThermalStateDidChangeNotification
+import platform.Foundation.thermalState
 import platform.Foundation.timeIntervalSince1970
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 
 private val ABANDONED_BODY_AGE = 7.days
+private const val TAG = "BackgroundSessionUploader"
 
 /**
  * The whole encrypted multipart body goes to a file, and the system's URLSession takes it from there,
@@ -93,7 +99,7 @@ class BackgroundSessionUploader(
     override suspend fun kick() = outbox.kick()
 
     private companion object {
-        const val SESSION_BATCH = 50
+        const val SESSION_BATCH = 2
     }
 }
 
@@ -125,18 +131,40 @@ fun listenForBackgroundUploadResults(
     scope: CoroutineScope,
 ) {
     deleteAbandonedBodies(fileOps)
+    logThermalChanges()
     BackgroundUploadResults.setHandler { result ->
         scope.launch {
             val uniqueId = Uuid.parseOrNull(result.uploadKey) ?: return@launch
+            Logger.i(tag = TAG) {
+                val sendMs = result.sendStartMs?.let { start -> result.sendEndMs?.minus(start) }
+                "upload $uniqueId status=${result.status} protocol=${result.networkProtocol} bytes=${result.bytesSent} sendStart=${result.sendStartMs} sendEnd=${result.sendEndMs} sendMs=$sendMs"
+            }
             if (backgroundUploadLanded(result.status, result.body)) {
                 ledger.onOutboxCompleted(uniqueId)
                 // The run that handed this off ended with it unsent, so the stuck alert is still armed.
                 if (!ledger.counts().workLeft) cancelStuckAlert()
             } else {
-                Logger.w(tag = "BackgroundSessionUploader") { "upload $uniqueId: status=${result.status} error=${result.error}" }
+                Logger.w(tag = TAG) { "upload $uniqueId: status=${result.status} error=${result.error}" }
                 ledger.onOutboxDropped(uniqueId, result.error ?: "upload refused: ${result.status}")
             }
             runCatching { fileOps.deleteTempFile(bodyPath(fileOps, uniqueId)) }
         }
     }
+}
+
+private var thermalObserver: Any? = null
+
+private fun logThermalChanges() {
+    if (thermalObserver != null) return
+    fun log() = Logger.i(tag = TAG) { "thermal=${thermalName(NSProcessInfo.processInfo.thermalState)}" }
+    log()
+    thermalObserver = NSNotificationCenter.defaultCenter.addObserverForName(NSProcessInfoThermalStateDidChangeNotification, null, null) { _ -> log() }
+}
+
+private fun thermalName(state: NSProcessInfoThermalState): String = when (state) {
+    NSProcessInfoThermalState.NSProcessInfoThermalStateNominal -> "Nominal"
+    NSProcessInfoThermalState.NSProcessInfoThermalStateFair -> "Fair"
+    NSProcessInfoThermalState.NSProcessInfoThermalStateSerious -> "Serious"
+    NSProcessInfoThermalState.NSProcessInfoThermalStateCritical -> "Critical"
+    else -> "Unknown"
 }
