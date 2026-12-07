@@ -14,6 +14,7 @@ import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
@@ -56,7 +57,7 @@ class IncomingLinksTest {
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
     private val webDropFlow = WebDropShareFlowState()
-    private val router = ShareRouter(navigator, processor, webDropFlow, PostComposeShareFlowState(), session, CoroutineScope(Dispatchers.Unconfined))
+    private val router = ShareRouter(navigator, processor, webDropFlow, PostComposeShareFlowState(), MutableStateFlow(true), session, CoroutineScope(Dispatchers.Unconfined))
     private val links = IncomingLinks(navigator, router, eventBus)
 
     private val a = "11111111-1111-1111-1111-111111111111"

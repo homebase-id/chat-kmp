@@ -53,10 +53,7 @@ sealed class NotificationNavigationEvent {
      */
     data object OpenWebDropCompose : NotificationNavigationEvent()
 
-    /**
-     * Open the feed's post composer after a share into Feed: the share flow has already seeded
-     * `PostComposeShareFlowState`, which `PostComposeViewModel` takes on init.
-     */
+    /** Open the post composer that a share into Feed has already seeded. */
     data object OpenPostCompose : NotificationNavigationEvent()
 
     /** Ask which app a share goes to, when the share names none or its app cannot take it yet. */

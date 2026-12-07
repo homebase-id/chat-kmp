@@ -12,6 +12,7 @@ import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
@@ -53,7 +54,8 @@ class ShareRouterTest {
     private val session = IdentitySessionScope(koin)
     private val webDropFlow = WebDropShareFlowState()
     private val postFlow = PostComposeShareFlowState()
-    private val router = ShareRouter(navigator, processor, webDropFlow, postFlow, session, CoroutineScope(Dispatchers.Unconfined))
+    private val feedEnabled = MutableStateFlow(true)
+    private val router = ShareRouter(navigator, processor, webDropFlow, postFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -197,6 +199,17 @@ class ShareRouterTest {
     @Test
     fun feedWithNothingStagedOpensNothing() = runBlocking<Unit> {
         router.route(ShareDestination.Feed)
+        assertNull(postFlow.consume())
+        assertNull(nothingMore())
+    }
+
+    @Test
+    fun feedTurnedOffSeedsNothingAndOpensNothing() = runBlocking<Unit> {
+        feedEnabled.value = false
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "https://example.org"))
+
+        router.route(ShareDestination.Feed)
+
         assertNull(postFlow.consume())
         assertNull(nothingMore())
     }

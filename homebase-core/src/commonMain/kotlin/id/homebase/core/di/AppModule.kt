@@ -1134,7 +1134,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(

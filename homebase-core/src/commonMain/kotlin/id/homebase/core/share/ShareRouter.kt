@@ -10,6 +10,7 @@ import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -20,6 +21,7 @@ class ShareRouter(
     private val shareContentProcessor: ShareContentProcessor,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val postComposeShareFlowState: PostComposeShareFlowState,
+    private val feedEnabled: StateFlow<Boolean>,
     private val identitySession: IdentitySessionScope,
     private val scope: CoroutineScope,
 ) {
@@ -63,6 +65,10 @@ class ShareRouter(
     }
 
     private fun feed() {
+        if (!feedEnabled.value) {
+            Logger.w(tag = TAG) { "Feed share: Feed is turned off" }
+            return
+        }
         val descriptor = shareContentProcessor.readPendingContent()
         if (descriptor == null || !descriptor.hasSendableContent()) {
             Logger.w(tag = TAG) { "Feed share: no pending content to compose" }
