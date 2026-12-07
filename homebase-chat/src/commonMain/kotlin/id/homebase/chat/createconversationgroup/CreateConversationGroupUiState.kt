@@ -1,7 +1,7 @@
 package id.homebase.chat.createconversationgroup
 
 import androidx.compose.runtime.Immutable
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import io.github.vinceglb.filekit.PlatformFile
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf

@@ -3,18 +3,15 @@ package id.homebase.core.widget
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import id.homebase.api.client.contacts.ContactInfoGateway
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
+import id.homebase.core.contacts.ContactService
 import org.koin.compose.koinInject
 
 @Composable
@@ -28,21 +25,7 @@ fun ContactName(
     maxLines: Int = 1,
     overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
-    val needsFetch = knownName == null || knownName == odinId.domainName
-
-    var displayName by remember(odinId, knownName) {
-        mutableStateOf(knownName ?: odinId.domainName)
-    }
-
-    if (needsFetch) {
-        val contactInfo = koinInject<ContactInfoGateway>()
-        LaunchedEffect(odinId) {
-            runCatching { contactInfo.displayName(odinId) }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { displayName = it }
-        }
-    }
+    val displayName = rememberContactName(odinId, knownName)
 
     Text(
         text = displayName,
@@ -53,4 +36,12 @@ fun ContactName(
         maxLines = maxLines,
         overflow = overflow,
     )
+}
+
+/** [knownName] unless it is only the Homebase ID; else the contact's name; else the Homebase ID. */
+@Composable
+fun rememberContactName(odinId: OdinId, knownName: String? = null): String {
+    knownName?.takeIf { it != odinId.domainName }?.let { return it }
+    val names by koinInject<ContactService>().names.collectAsStateWithLifecycle()
+    return names[odinId] ?: odinId.domainName
 }

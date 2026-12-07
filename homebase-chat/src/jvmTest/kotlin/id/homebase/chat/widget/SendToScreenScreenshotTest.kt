@@ -15,7 +15,7 @@ import id.homebase.chat.conversationlist.RecipientGroupModel
 import id.homebase.chat.conversationlist.RecipientModel
 import id.homebase.chat.conversationlist.RecipientType
 import id.homebase.chat.conversationlist.SendToPicker
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.initials
 import kotlinx.collections.immutable.persistentListOf

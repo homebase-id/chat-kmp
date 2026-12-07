@@ -3,7 +3,6 @@ package id.homebase.photobase.backup
 import android.os.Build
 import android.content.Context
 import androidx.work.CoroutineWorker
-import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
@@ -18,12 +17,7 @@ class PhotoBackupWorker(appContext: Context, params: WorkerParameters) : Corouti
 
     override suspend fun doWork(): Result {
         val trigger = BackupTrigger.valueOf(inputData.getString(KEY_TRIGGER) ?: BackupTrigger.Periodic.name)
-        val userRequested = trigger == BackupTrigger.UserRequested
-        if (userRequested) setForeground(getForegroundInfo())
-        val request = BackupRunRequest(
-            trigger = trigger,
-            budget = BackupBudget(if (userRequested) null else PhotoBackupRun.WORKER_BUDGET),
-        )
+        val request = BackupRunRequest(trigger = trigger, budget = BackupBudget(PhotoBackupRun.WORKER_BUDGET))
         return try {
             get<PhotoBackupController>().runFromBackground(request)
             Result.success()
@@ -34,12 +28,6 @@ class PhotoBackupWorker(appContext: Context, params: WorkerParameters) : Corouti
             Logger.w(tag = TAG, throwable = e) { "backup run failed; $trigger will retry" }
             Result.retry()
         }
-    }
-
-    override suspend fun getForegroundInfo(): ForegroundInfo {
-        val notification = backupNotification(applicationContext)
-        // Untyped, so no dataSync declaration on Play: only scheduled below API 34, which allows it.
-        return ForegroundInfo(BACKUP_NOTIFICATION_ID, notification)
     }
 
     companion object {

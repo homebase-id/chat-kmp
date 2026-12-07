@@ -9,13 +9,13 @@ import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.auth.initials
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.sync.DriveSyncManager
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
-import id.homebase.chat.services.convo.contact.ConnectionService
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.convo.matchesSelfQuery
 import id.homebase.chat.services.convo.selfDisplayLabel
 import kotlinx.collections.immutable.toPersistentList

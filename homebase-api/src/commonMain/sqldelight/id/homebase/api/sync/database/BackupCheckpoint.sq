@@ -8,6 +8,9 @@ CREATE TABLE IF NOT EXISTS BackupCheckpoint(
 upsert:
 INSERT OR REPLACE INTO BackupCheckpoint(checkpointKey, checkpointValue) VALUES (?, ?);
 
+replaceIfEqual:
+UPDATE BackupCheckpoint SET checkpointValue = :newValue WHERE checkpointKey = :key AND checkpointValue = :expected;
+
 selectAll:
 SELECT * FROM BackupCheckpoint;
 

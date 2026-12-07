@@ -47,7 +47,7 @@ Use the shared component in the first column; never a raw `ModalBottomSheet` or 
 | An overflow menu (⋮) | `DropdownMenu` | Same everywhere | | |
 | Emoji and attachment pickers in the composer | `usesComposerPopovers()` | Docked under the composer | Docked (touch) | Popover anchored to its button |
 | A confirmation | `ConfirmDialog` / `DiscardChangesDialog` / `AlertDialog` | Same everywhere | | |
-| Photo and video viewer, attachment editor | `SharedMediaOverlay` | The whole window, over every pane: never inside a pane (#2717) | | |
+| Photo and video viewer, attachment editor | `ViewerHost` where the viewer replaces the screen and a tile flies into it; `SharedMediaOverlay` where it is drawn over a screen that stays | The whole window, over every pane: never inside a pane (#2717) | | |
 | Date and time | M3 `DatePickerDialog` / `TimePicker` | Same everywhere | | |
 | A short message after an action | `SnackbarHost`; `SnackbarAboveInput` in a chat | Same everywhere | | |
 

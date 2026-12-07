@@ -4,7 +4,7 @@ import id.homebase.api.client.connections.CircleDesignation
 import id.homebase.api.client.connections.CircleGrantOn
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.api.client.connections.RedactedCircleDefinition
-import id.homebase.chat.services.convo.contact.CircleMembershipState
+import id.homebase.core.contacts.CircleMembershipState
 import id.homebase.core.config.CONTACTS_APP_ID
 import id.homebase.core.ui.screens.contactbook.ReviewCircleGroups
 import id.homebase.core.ui.screens.contactbook.detail.ContactCircleUi

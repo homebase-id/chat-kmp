@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -286,7 +287,10 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
     val viewing = uiState.sharing.viewing
     val sharer = uiState.sharing.sharer
     val sharerPath = uiState.sharing.sharerPath
-    val crumbs = if (sharer != null) uiState.path.take(1) + FilesyncCrumb(SharerCrumbId, sharer.domainName) + sharerPath else uiState.path
+    val names = LocalPeopleNames.current
+    val sharerName = sharer?.let { names[it] }
+    val sharers = remember(uiState.rootSharers, names) { names.sorted(uiState.rootSharers) }
+    val crumbs = if (sharerName != null) uiState.path.take(1) + FilesyncCrumb(SharerCrumbId, sharerName) + sharerPath else uiState.path
     val onCrumb: (Int) -> Unit = { index ->
         if (sharer != null && index > 0) {
             scope.onAction(FilesyncUiAction.OpenSharedFolder(sharerPath.take(index - 1)))
@@ -436,7 +440,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                                             },
                                         )
                                     }
-                                    sharerRows(uiState.rootSharers, scope.onAction)
+                                    sharerRows(sharers, names, scope.onAction)
                                 }
                             }
                             HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), listState)

@@ -2,7 +2,7 @@ package id.homebase.chat.services.convo
 
 import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.ChatProtocol

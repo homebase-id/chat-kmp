@@ -4,12 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.services.calling.CallSession
 import id.homebase.chat.services.calling.history.CallHistoryEntry
 import id.homebase.chat.services.calling.history.CallHistorySource
 import id.homebase.chat.services.convo.ConversationParticipantLookup
-import id.homebase.chat.services.convo.contact.ContactConnectionState
+import id.homebase.core.contacts.ContactConnectionState
 import id.homebase.core.avatars.ConversationAvatarModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow

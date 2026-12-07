@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * How [VideoPlaybackControls] looks and behaves on a platform, copied from Signal's own viewer there:
+ * How the video viewer's controls look and behave on a platform, copied from Signal's own viewer there:
  * Signal Android's `MediaPreviewPlayerControlView` and Signal iOS's `VideoPlaybackControls.swift`.
  * Desktop takes the Android style.
  */
@@ -21,13 +21,8 @@ data class VideoControlsStyle(
     val scrubberThumbDraggedRadius: Dp?,
     val scrubberRowHeight: Dp,
     val playPauseSwap: PlayPauseSwap,
-    /** Null keeps the chrome until tapped. */
-    val autoHideAfterPlayMs: Long?,
     /** Holding a skip button scans at ±2× instead of skipping. */
     val holdToScan: Boolean,
-    val transportBesideScrubberWhenShort: Boolean,
-    val skipButtonSize: Dp,
-    val transportSpacing: Dp,
 ) {
     enum class PlayPauseSwap { Rotate, Crossfade }
 
@@ -42,11 +37,7 @@ data class VideoControlsStyle(
             scrubberThumbDraggedRadius = 8.dp,
             scrubberRowHeight = 55.dp,
             playPauseSwap = PlayPauseSwap.Rotate,
-            autoHideAfterPlayMs = 2_000,
             holdToScan = false,
-            transportBesideScrubberWhenShort = false,
-            skipButtonSize = 36.dp,
-            transportSpacing = 16.dp,
         )
 
         val Ios = VideoControlsStyle(
@@ -59,11 +50,7 @@ data class VideoControlsStyle(
             scrubberThumbDraggedRadius = null,
             scrubberRowHeight = 36.dp,
             playPauseSwap = PlayPauseSwap.Crossfade,
-            autoHideAfterPlayMs = null,
             holdToScan = true,
-            transportBesideScrubberWhenShort = true,
-            skipButtonSize = 48.dp,
-            transportSpacing = 12.dp,
         )
     }
 }

@@ -1,7 +1,7 @@
 package id.homebase.chat.groupsettings
 
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 
 sealed interface GroupSettingsUiAction {
     data object BackClicked : GroupSettingsUiAction

@@ -2,8 +2,8 @@
 
 package id.homebase.core.ui.screens.contactbook
 
-import id.homebase.chat.services.requests.RequestDirection
-import id.homebase.chat.services.requests.pendingRequestDirection
+import id.homebase.core.contacts.RequestDirection
+import id.homebase.core.contacts.pendingRequestDirection
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
@@ -20,12 +20,12 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.Md5
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.convo.ConversationService
-import id.homebase.chat.services.convo.contact.CircleMembershipState
-import id.homebase.chat.services.convo.contact.ConnectionService
-import id.homebase.chat.services.convo.contact.ConnectionState
-import id.homebase.chat.data.IncomingConnectionRequestUiModel
-import id.homebase.chat.data.OutgoingConnectionRequestUiModel
-import id.homebase.chat.services.requests.ConnectionRequestService
+import id.homebase.core.contacts.CircleMembershipState
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ConnectionState
+import id.homebase.core.contacts.IncomingConnectionRequestUiModel
+import id.homebase.core.contacts.OutgoingConnectionRequestUiModel
+import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.auth.toConnectionStatus
 import id.homebase.core.avatars.AppConnectionStatus

@@ -1,5 +1,7 @@
 package id.homebase.core.settings
 
+import androidx.compose.foundation.background
+import id.homebase.core.widget.settingsRowColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -12,7 +14,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,9 +48,9 @@ fun MediaQualityOptions(
     modifier: Modifier = Modifier,
     testTagPrefix: String = "",
     choices: List<MediaQuality> = MediaQuality.entries,
-    rowColor: Color = ListItemDefaults.containerColor,
+    rowColor: Color = settingsRowColor(),
 ) {
-    Column(modifier = modifier.selectableGroup()) {
+    Column(modifier = modifier.background(rowColor).selectableGroup()) {
         choices.forEach { quality ->
             SettingsOptionRow(
                 modifier = Modifier.testTag(testTagPrefix + quality.code),
@@ -102,6 +103,7 @@ fun MediaQualityRow(
             modifier = Modifier.fillMaxWidth(),
             testTagPrefix = testTagPrefix,
             choices = choices,
+            rowColor = rowColor,
         )
     }
 }
@@ -111,7 +113,7 @@ fun MediaQualityRow(
 fun SendQualityRows(
     quality: SendQuality,
     onChange: (SendQuality) -> Unit,
-    rowColor: Color = MaterialTheme.colorScheme.surface,
+    rowColor: Color = settingsRowColor(),
     note: StringResource = MR.string.settings_media_quality_footer,
     // Only Photos keeps an Original video as recorded, and describes what it keeps rather than what it sends.
     videoChoices: List<MediaQuality> = SendQuality.VideoChoices,

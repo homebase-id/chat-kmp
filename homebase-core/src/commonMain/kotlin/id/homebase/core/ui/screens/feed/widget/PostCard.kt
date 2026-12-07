@@ -556,11 +556,7 @@ private fun PostLinkPreview(
 
     // Public posts ship the payload plaintext (no per-payload iv); only encrypted posts carry one. This
     // governs the image fetch only — the descriptor text renders either way.
-    val keyHeader = remember(payload.iv, post.keyHeader) {
-        payload.iv
-            ?.let { KeyHeader(it.bytes, post.keyHeader.aesKey) }
-            ?: post.keyHeader
-    }
+    val keyHeader = remember(payload.iv, post.keyHeader) { payload.keyHeaderIn(post.keyHeader) }
 
     LinkPreviewCard(
         descriptor = descriptor,
