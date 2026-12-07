@@ -142,6 +142,9 @@ data class FilesyncUiState(
 
     val inDeletedFolder: Boolean get() = path.lastOrNull()?.removedMs != null
 
+    /** No retry: only for the failure it can't help, and only while the banner offers the sign-in. */
+    val signInNotRetry: Boolean get() = keyMissing && privateDrive.needsSignIn
+
     /** Only the computers make folders in Desktops: each is one computer's Desktop. */
     val inDesktops: Boolean get() = path.lastOrNull()?.nodeId == FilesyncProtocol.DesktopsNodeId
 

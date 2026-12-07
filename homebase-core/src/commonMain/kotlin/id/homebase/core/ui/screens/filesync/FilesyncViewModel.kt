@@ -15,15 +15,13 @@ import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
-import kotlin.coroutines.coroutineContext
-import kotlin.time.Duration
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,7 +44,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
-private val KEY_READ_WAIT = 5.seconds
 
 private const val TAG = "FilesyncViewModel"
 private const val ARCHIVE_FALLBACK_NAME = "Filesync"
@@ -103,6 +100,8 @@ class FilesyncViewModel(
     }
 
     private var loadJob: Job? = null
+
+    private val missingKey = MissingKeyRead(viewModelScope, { privateDriveOptIn.reread(FilesyncPrivateDrive) }, onOpened = ::loadCurrentFolder)
     private val transfers = FilesyncTransfers(
         viewModelScope,
         repository,
@@ -575,7 +574,6 @@ class FilesyncViewModel(
     private fun updateDiscussion(nodeId: Uuid, change: (FilesyncDiscussion) -> FilesyncDiscussion) =
         _uiState.update { s -> s.discussion?.takeIf { it.nodeId == nodeId }?.let { s.copy(discussion = change(it)) } ?: s }
 
-    private val missingKey = MissingKeyRead(viewModelScope, { privateDriveOptIn.reread(FilesyncPrivateDrive) }, ::loadCurrentFolder)
 
     private fun loadCurrentFolder() {
         val path = _uiState.value.path
@@ -615,10 +613,9 @@ class FilesyncViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "listing folder $folderId failed" }
-                // A drive already known to be locked says so at once; otherwise the spinner waits, briefly, to learn it.
-                missingKey.read(e, wait = if (_uiState.value.privateDrive.needsSignIn) Duration.ZERO else KEY_READ_WAIT)
+                missingKey.read(e, knownLocked = _uiState.value.privateDrive.needsSignIn)
                 // The key came, and the folder is being listed again.
-                coroutineContext.ensureActive()
+                ensureActive()
                 _uiState.update { it.copy(isLoading = false, loadFailed = true, keyMissing = e.isMissingDriveKey()) }
             }
         }

@@ -538,8 +538,7 @@ private fun CompactRow(node: FilesyncNode, checked: Boolean?, progress: Float?, 
 @Composable
 internal fun BrowserListBody(scope: FilesyncBrowserScope, content: @Composable () -> Unit) {
     val uiState = scope.uiState
-    // No retry only for the failure it can't help, and only with the banner above to sign in from.
-    val locked = uiState.keyMissing && uiState.privateDrive.needsSignIn
+    val locked = uiState.signInNotRetry
     FilesyncListBody(
         isEmpty = uiState.visible.isEmpty() && scope.uploads.isEmpty() && uiState.rootSharers.isEmpty(),
         isLoading = uiState.isLoading,
