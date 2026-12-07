@@ -13,13 +13,14 @@ expect fun platformCallEngineFactory(): CallEngineFactory?
 /**
  * Renders a [VideoHandle] produced by this target's engine, rounded to [cornerRadius].
  * A native video surface does not obey Compose's clip, so each target rounds its own view.
- * A handle is shown in one place at a time: Android and iOS move its one native view to the newest place, and the
- * place it left stays black until it is composed again.
  */
 @Composable
 expect fun CallVideoView(handle: VideoHandle?, modifier: Modifier = Modifier, cornerRadius: Dp = 0.dp)
 
-/** One native renderer per track, re-parented as the call moves between full screen, tile and PiP; without it in [LocalCallVideoRenderers] each view owns its own. Holds nothing on desktop and web. */
+/**
+ * One native renderer per track, re-parented as the call moves between full screen, tile and PiP; without it in [LocalCallVideoRenderers] each view owns its own. Holds nothing on desktop and web.
+ * So a track is composed in one place at a time: on Android and iOS the newest place takes the view, and the one it left stays black.
+ */
 expect class CallVideoRenderers() {
     /** Releases every renderer whose track is not among [handles]. */
     fun keepOnly(handles: List<VideoHandle>)
