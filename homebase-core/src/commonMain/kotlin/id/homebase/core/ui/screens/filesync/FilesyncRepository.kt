@@ -102,8 +102,8 @@ class FilesyncRepository(
     }
 
     /**
-     * The [folderIds] holding a file that isn't deleted, live or removed, of any type, ours or not, written before this
-     * call, but [except] at their versions. A row that doesn't read (no groupId) is there all the same, so its chunk's
+     * The [folderIds] holding a file that isn't deleted, live or removed (live only with [liveOnly]), of any type, ours or
+     * not, written before this call, but [except] at their versions. A row that doesn't read (no groupId) is there all the same, so its chunk's
      * folders all hold.
      */
     suspend fun holding(folderIds: List<Uuid>, except: Set<FileVersionTag>, liveOnly: Boolean = false): Set<Uuid> {

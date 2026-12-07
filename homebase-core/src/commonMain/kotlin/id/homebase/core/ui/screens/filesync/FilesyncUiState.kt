@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.filePreviewKind
 import androidx.compose.runtime.Immutable
@@ -64,7 +65,9 @@ data class FilesyncMovePicker(
     // Moved into a folder computers leave out, an item is deleted on every computer that synced it.
     val canMoveHere: Boolean
         get() = !loading && !loadFailed && path.none { isMoving(it.nodeId) || it.notOnComputers } &&
-            (incoming.isNotEmpty() || nodes.any { it.parentId != path.last().nodeId })
+            (incoming.isNotEmpty() || nodes.any { it.parentId != path.last().nodeId }) &&
+            // A special folder below the top may only go back to it.
+            (nodes.none { it.isSpecial } || path.last().nodeId == FilesyncProtocol.RootNodeId)
 }
 
 @Immutable
@@ -91,7 +94,7 @@ data class FilesyncUiState(
     val confirmDelete: List<FilesyncNode>? = null,
     /** Special folders a delete left alone because they hold something, found before the confirmation or during it. */
     val keptFolders: FilesyncKept? = null,
-    /** Special folders in a delete being checked for contents; a second delete waits for it. */
+    /** Special folders in a delete being checked for contents; a second delete is ignored meanwhile. */
     val checkingDelete: Boolean = false,
     val restoring: Set<Uuid> = emptySet(),
     val movePicker: FilesyncMovePicker? = null,

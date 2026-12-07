@@ -322,12 +322,16 @@ class FilesyncViewModel(
             is FilesyncUiAction.AskDelete -> {
                 val state = _uiState.value
                 if (action.nodes.isEmpty() || state.inDeletedFolder || state.checkingDelete) return
-                if (action.nodes.none { it.isSpecial }) return _uiState.update { it.copy(confirmDelete = action.nodes) }
+                if (action.nodes.none { it.isFolder }) return _uiState.update { it.copy(confirmDelete = action.nodes) }
                 val folder = state.path.last().nodeId
                 _uiState.update { it.copy(checkingDelete = true) }
                 viewModelScope.launch {
                     val inUse = try {
-                        specialFoldersInUse(action.nodes) { repository.holding(it, emptySet(), liveOnly = true) }
+                        specialFoldersInUse(
+                            action.nodes,
+                            find = { repository.findNodes(it, FilesyncStatus.Live).nodes.values },
+                            holding = { repository.holding(it, emptySet(), liveOnly = true) },
+                        )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
