@@ -25,6 +25,11 @@ fun sharedMediaAttachment(path: String, mimeType: String): AttachmentPendingFile
         VideoCompressionService.canRead(mimeType) ->
             AttachmentPendingFile.FileVideo(Uuid.random(), file, thumbnailBytes = null)
         else ->
-            AttachmentPendingFile.File(Uuid.random(), file)
+            AttachmentPendingFile.File(Uuid.random(), file, sourceContentType = mimeType)
     }
 }
+
+/** What the post composer's own pickers take: images, videos it can read, and PDFs. */
+fun feedCanPost(mimeType: String): Boolean =
+    mimeType.startsWith("image/") || VideoCompressionService.canRead(mimeType) || mimeType == "application/pdf"
+

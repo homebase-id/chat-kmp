@@ -787,6 +787,7 @@ val appModule = module {
         // reads it on construction. See MomentDraftSurvivesLogoutTest.
         scoped { MomentCreateFlowState() }
         viewModelOf(::MomentComposeViewModel)
+        scoped { PostComposeShareFlowState() }
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::MomentAudienceViewModel)
@@ -928,7 +929,6 @@ val appModule = module {
                 get<VaultStream>().apply { reset(); start() }
                 get<WebDropStream>().apply { reset(); start() }
                 get<WebDropShareFlowState>().clear()
-                get<PostComposeShareFlowState>().clear()
                 get<FilesyncPreferences>().reset()
                 get<FeedPreferences>().reset()
                 get<DeveloperPreferences>().reload()
@@ -1134,7 +1134,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(
@@ -1212,7 +1212,6 @@ val appModule = module {
     single { FilesyncEditor(get(), get(), get(), get()) }
     single { WebDropService(get(), get(), get()) }
     single { WebDropShareFlowState() }
-    single { PostComposeShareFlowState() }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it

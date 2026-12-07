@@ -89,6 +89,10 @@ import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
+import id.homebase.core.feed.FeedPreferences
+import id.homebase.core.share.feedCanPost
+import id.homebase.core.share.sharedMediaAttachment
+import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import id.homebase.core.settings.ThemeState
 import id.homebase.core.settings.UserPreferences
@@ -140,6 +144,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
     private val identitySession: IdentitySessionScope by inject()
     private val optionalDriveActivation: OptionalDriveActivation by inject()
     private val webDropShareFlowState: WebDropShareFlowState by inject()
+    private val feedPreferences: FeedPreferences by inject()
     private val cropResultBus: CropResultBus by inject()
     private val drawResultBus: DrawResultBus by inject()
 
@@ -284,6 +289,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             val webDropActivatedFlow = remember { optionalDriveActivation.isActivatedFlow(webDropLabeledDrive) }
             val webDropActivated by webDropActivatedFlow
                 .collectAsStateWithLifecycle(optionalDriveActivation.isActivated(webDropLabeledDrive))
+            val feedVisible by feedPreferences.iconVisible.collectAsStateWithLifecycle()
             val isDarkTheme = if (prefState.theme == ThemeState.System) isSystemInDarkTheme()
             else prefState.theme == ThemeState.Dark
 
@@ -331,6 +337,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             // Same rule for WebDrop: a drop IS its files.
                             showNewWebDropOption = sharedContent.hasFiles &&
                                 webDropActivated,
+                            showNewPostOption = feedVisible &&
+                                (sharedContent.hasText || sharedContent.files.any { feedCanPost(it.mimeType) }),
                             onTargetSelected = { target ->
                                 when (target) {
                                     is ShareTarget.Conversations ->
@@ -339,6 +347,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                                         startNewMoment(sharedContent)
                                     ShareTarget.NewWebDrop ->
                                         startNewWebDrop(sharedContent)
+                                    ShareTarget.NewPost ->
+                                        startNewPost(sharedContent)
                                 }
                             },
                             onCancel = { finish() },
@@ -621,6 +631,27 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         finish()
     }
 
+    private fun startNewPost(content: SharedContent) {
+        // Resolved off scopeOrNull for the same reason as startNewMoment.
+        val postComposeShareFlowState = identitySession.scopeOrNull?.get<PostComposeShareFlowState>()
+        if (postComposeShareFlowState == null) {
+            Toast.makeText(this, getString(R.string.share_auth_required), Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        postComposeShareFlowState.setDraft(
+            PostComposeShareFlowState.Draft(
+                attachments = content.files.filter { feedCanPost(it.mimeType) }
+                    .map { sharedMediaAttachment(it.path, it.mimeType) },
+                text = content.text.orEmpty(),
+            )
+        )
+        Logger.d(tag = COLD_TAG) { "startNewPost: seeded draft with ${content.files.size} files" }
+        // The post composer owns the temp files now; don't reap share-inbound.
+        startActivity(openPostComposeIntent())
+        finish()
+    }
+
     private fun handOffText(conversationIds: Set<Uuid>, content: SharedContent) {
         if (isSending) return
         isSending = true
@@ -790,6 +821,12 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
     internal fun openWebDropComposeIntent(): Intent =
         Intent(this, MainActivity::class.java).apply {
             data = "homebase-fchat://web-drop-compose".toUri()
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+
+    internal fun openPostComposeIntent(): Intent =
+        Intent(this, MainActivity::class.java).apply {
+            data = "homebase-fchat://post-compose".toUri()
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
 

@@ -24,6 +24,8 @@ import id.homebase.core.feed.services.PostAudience
 import id.homebase.core.feed.services.postAcl
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.ui.screens.moments.toAttachmentInput
+import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.session.getOrNull
 import id.homebase.resources.MR
 import id.homebase.resources.feed_compose_channel_public
 import id.homebase.resources.feed_compose_post_failed
@@ -48,10 +50,12 @@ class PostComposeViewModel(
     private val contactService: ContactService,
     private val ownerSession: OwnerSessionRepository,
     private val fileOperationsProvider: FileOperationsProvider,
-    shareFlowState: PostComposeShareFlowState,
+    identitySession: IdentitySessionScope,
 ) : ViewModel() {
 
-    private val embeddedPost: EmbeddedPost? = savedStateHandle.toRoute<Route.PostCompose>()
+    private val route = savedStateHandle.toRoute<Route.PostCompose>()
+
+    private val embeddedPost: EmbeddedPost? = route
         .embeddedPostJson?.let { json ->
             runCatching { OdinSystemSerializer.json.decodeFromString<EmbeddedPost>(json) }
                 .onFailure { e -> Logger.w(throwable = e, tag = TAG) { "failed to decode embeddedPost" } }
@@ -65,7 +69,7 @@ class PostComposeViewModel(
     val events: SharedFlow<PostComposeEvent> = _events.asSharedFlow()
 
     init {
-        shareFlowState.consume()?.let { shared ->
+        if (route.fromShare) identitySession.getOrNull<PostComposeShareFlowState>()?.consume()?.let { shared ->
             onCaptionChange(shared.text)
             addAttachments(shared.attachments)
         }

@@ -20,7 +20,6 @@ class ShareRouter(
     private val navigator: AppNavigator,
     private val shareContentProcessor: ShareContentProcessor,
     private val webDropShareFlowState: WebDropShareFlowState,
-    private val postComposeShareFlowState: PostComposeShareFlowState,
     private val feedEnabled: StateFlow<Boolean>,
     private val identitySession: IdentitySessionScope,
     private val scope: CoroutineScope,
@@ -50,40 +49,42 @@ class ShareRouter(
             return
         }
         val draft = MomentCreateFlowState.Draft(attachments = sharedAttachments(descriptor), description = descriptor.text ?: "")
-        val open = identitySession.getOrNull<MomentCreateFlowState>()
-        if (open != null) {
-            open.setDraft(draft)
-            navigator.navigateToMomentCompose()
-            return
-        }
-        // Cold start: the session is not open yet. The draft is identity-scoped, so wait for the scope.
-        scope.launch {
-            val session = identitySession.currentScope.filterNotNull().first()
-            session.get<MomentCreateFlowState>().setDraft(draft)
+        whenSessionOpen<MomentCreateFlowState> {
+            it.setDraft(draft)
             navigator.navigateToMomentCompose()
         }
     }
 
     private fun feed() {
-        if (!feedEnabled.value) {
-            Logger.w(tag = TAG) { "Feed share: Feed is turned off" }
-            return
-        }
         val descriptor = shareContentProcessor.readPendingContent()
         if (descriptor == null || !descriptor.hasSendableContent()) {
             Logger.w(tag = TAG) { "Feed share: no pending content to compose" }
             return
         }
-        postComposeShareFlowState.setDraft(
-            PostComposeShareFlowState.Draft(sharedAttachments(descriptor), descriptor.resolveMessageBody())
+        val draft = PostComposeShareFlowState.Draft(
+            sharedAttachments(descriptor) { feedCanPost(it) },
+            descriptor.resolveMessageBody(),
         )
-        navigator.navigateToPostCompose()
+        if (!feedEnabled.value || (draft.attachments.isEmpty() && draft.text.isBlank())) {
+            Logger.w(tag = TAG) { "Feed share: Feed is off or can't post this share" }
+            return navigator.navigateToSharePicker()
+        }
+        whenSessionOpen<PostComposeShareFlowState> {
+            it.setDraft(draft)
+            navigator.navigateToPostCompose()
+        }
     }
 
-    private fun sharedAttachments(descriptor: SharedContentDescriptor) =
-        descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
+    private fun sharedAttachments(descriptor: SharedContentDescriptor, accept: (String) -> Boolean = { true }) =
+        descriptor.fileNames.zip(descriptor.mimeTypes).filter { (_, mime) -> accept(mime) }.map { (name, mime) ->
             sharedMediaAttachment(shareContentProcessor.resolveFilePath(name), mime)
         }
+
+    // The drafts are identity-scoped: on a cold start the share arrives before the session opens.
+    private inline fun <reified T : Any> whenSessionOpen(crossinline block: (T) -> Unit) {
+        identitySession.getOrNull<T>()?.let { return block(it) }
+        scope.launch { block(identitySession.currentScope.filterNotNull().first().get<T>()) }
+    }
 
     private fun webDrop() {
         val descriptor = shareContentProcessor.readPendingContent()

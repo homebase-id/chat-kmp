@@ -923,7 +923,7 @@ fun AppNavHost(
                 is NotificationNavigationEvent.OpenPostCompose -> {
                     navController.awaitChatList()
                     navController.openApp(Route.Feed, tabRoutes)
-                    navController.navigate(Route.PostCompose())
+                    navController.navigate(Route.PostCompose(fromShare = true))
                 }
 
                 is NotificationNavigationEvent.OpenSharePicker -> sharePickerOpen = true
