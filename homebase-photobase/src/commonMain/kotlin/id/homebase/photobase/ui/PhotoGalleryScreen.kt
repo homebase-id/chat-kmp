@@ -1,5 +1,8 @@
 package id.homebase.photobase.ui
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Shadow
@@ -1234,11 +1237,10 @@ private val VIDEO_BADGE_MARK_ROOM = 30.dp
  */
 @Composable
 internal fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier, selecting: Boolean = false) {
-    // White on a scrim, whatever the theme: it sits over a photo.
     val scrim = MaterialTheme.colorScheme.scrim
     Layout(
         content = {
-            Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(VIDEO_BADGE_ICON).testTag(VIDEO_BADGE_ICON_TAG))
+            Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = OVER_PHOTO, modifier = Modifier.size(VIDEO_BADGE_ICON).testTag(VIDEO_BADGE_ICON_TAG))
             if (durationMs != null) {
                 Text(
                     // A clip under a second isn't 0:00, which reads as no length.
@@ -1248,7 +1250,7 @@ internal fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier, select
                         fontFeatureSettings = "tnum",
                         shadow = Shadow(scrim.copy(alpha = 0.6f), blurRadius = 6f),
                     ),
-                    color = Color.White,
+                    color = OVER_PHOTO,
                     maxLines = 1,
                 )
             }
@@ -1361,10 +1363,41 @@ private fun PhotoCell(
             Icon(
                 imageVector = Icons.Filled.Favorite,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.inverseOnSurface,
-                modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(18.dp),
+                tint = OVER_PHOTO,
+                modifier = Modifier.align(Alignment.BottomStart).startCornerGlow(top = false).padding(4.dp).size(18.dp).testTag(TILE_FAVORITE_TAG),
             )
         }
-        if (selecting) SelectionMark(selected, MaterialTheme.colorScheme.inverseOnSurface, Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp))
+        if (selecting) {
+            SelectionMark(selected, OVER_PHOTO, Modifier.align(Alignment.TopStart).startCornerGlow(top = true).padding(4.dp).size(22.dp))
+        }
+    }
+}
+
+internal const val TILE_FAVORITE_TAG = "galleryTileFavorite"
+
+// A mark over a photo is white on a dark glow from its corner, whatever the theme (UI_DESIGN.md).
+private val OVER_PHOTO = Color.White
+private const val MARK_GLOW_ROOM = 2.2f
+
+@Composable
+private fun Modifier.startCornerGlow(top: Boolean): Modifier {
+    val scrim = MaterialTheme.colorScheme.scrim
+    return drawWithCache {
+        val corner = Offset(if (layoutDirection == LayoutDirection.Ltr) 0f else size.width, if (top) 0f else size.height)
+        val glow = Brush.radialGradient(
+            0f to scrim.copy(alpha = 0.45f),
+            1f to Color.Transparent,
+            center = corner,
+            radius = size.maxDimension * MARK_GLOW_ROOM,
+        )
+        val reach = size.maxDimension * MARK_GLOW_ROOM
+        // Only the quarter inside the tile, whose corner this is: a neighbour's photo stays clear.
+        val inside = Rect(
+            left = if (corner.x == 0f) 0f else size.width - reach,
+            top = if (top) 0f else size.height - reach,
+            right = if (corner.x == 0f) reach else size.width,
+            bottom = if (top) reach else size.height,
+        )
+        onDrawBehind { clipRect(inside.left, inside.top, inside.right, inside.bottom) { drawCircle(glow, radius = reach, center = corner) } }
     }
 }
