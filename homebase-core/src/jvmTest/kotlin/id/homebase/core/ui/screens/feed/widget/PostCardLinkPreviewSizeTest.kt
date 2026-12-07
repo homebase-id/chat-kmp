@@ -33,6 +33,11 @@ import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.test.Test
+import kotlin.test.assertTrue
+import id.homebase.api.client.drives.files.ReactionSummary
+import id.homebase.api.client.drives.files.ReactionEntry
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.getBoundsInRoot
 import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalTestApi::class, kotlin.io.encoding.ExperimentalEncodingApi::class)
@@ -151,6 +156,37 @@ class PostCardLinkPreviewSizeTest {
     @Test
     fun anOpenedPostWithAnAuthor_keepsTheAvatarInItsHeaderAndTheCardAtTheTextInsets() =
         assertImageSize(900.dp, 1200, 630, 456.dp, author = OdinId("frodo.example"), avatarBeside = false)
+
+    // The action row starts under the text, 52dp further in: on a 360dp phone with big counts, Share still fits whole.
+    @Test
+    fun aNarrowPhone_keepsTheWholeActionRowBesideTheAvatar() = runDesktopComposeUiTest(width = 360, height = 1000) {
+        val busy = post(1200, 630, OdinId("frodo.example")).copy(
+            reactionPreview = ReactionSummary(reactions = mapOf("a" to ReactionEntry("a", 1234, "❤️"), "b" to ReactionEntry("b", 56, "😆"))),
+            commentCount = 1234,
+        )
+        setContent {
+            KoinIsolatedContext(koin) {
+                MaterialTheme {
+                    PostCard(
+                        post = busy,
+                        displayName = "Frodo",
+                        channelName = null,
+                        onPostClick = {},
+                        onAuthorClick = {},
+                        onMediaClick = {},
+                        onToggleReaction = {},
+                        onOpenComments = {},
+                        onShowReactors = {},
+                        onRepost = {},
+                        onShare = {},
+                        modifier = Modifier.width(360.dp),
+                    )
+                }
+            }
+        }
+        val share = onNodeWithContentDescription("Share", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue(share.right <= 360.dp && share.right - share.left >= 24.dp, "Share at $share")
+    }
 
     @Test
     fun squareImage_isCappedToFeedMediaHeight() = assertImageSize(900.dp, 600, 600, 700.dp)

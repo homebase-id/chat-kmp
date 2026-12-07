@@ -125,7 +125,7 @@ fun PostCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     showCommentPreview: Boolean = true,
-    // The card's side insets: the text's, or beside, the avatar's.
+    // The card's start and end inset; beside, the text starts after the avatar.
     textInset: Dp = 16.dp,
     part: PostCardPart = PostCardPart.Whole,
     // X's list layout; an opened post keeps the avatar in its header.
@@ -135,6 +135,8 @@ fun PostCard(
     fun media(mediaModifier: Modifier, shape: Shape = RectangleShape) = PostMedia(
         post = post,
         shape = shape,
+        // The timeline crops, as X does; an opened post shows the whole picture.
+        cropToCell = avatarBeside,
         onMediaClick = onMediaClick,
         onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
         sharedTransitionScope = sharedTransitionScope,
@@ -592,6 +594,7 @@ private fun PostMedia(
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     shape: Shape,
+    cropToCell: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val mediaPayloads: List<PayloadDescriptor> =
@@ -628,6 +631,7 @@ private fun PostMedia(
                     minAspect = FeedMinMediaAspect,
                     peer = source.peer,
                     shape = shape,
+                    cropToCell = cropToCell,
                 )
                 DoubleTapHeartBurst(tick = burstTick)
             }

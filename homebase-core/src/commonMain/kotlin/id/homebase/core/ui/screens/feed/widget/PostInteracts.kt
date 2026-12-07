@@ -148,7 +148,7 @@ fun PostInteracts(
                         Text(
                             text = commentLabel,
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = idleActionTint(),
                         )
                     }
                 } else {
@@ -325,7 +325,7 @@ private fun PostReactionSummary(
                 Text(
                     text = total.toString(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = idleActionTint(),
                 )
             }
         }

@@ -61,6 +61,8 @@ fun MomentMediaGallery(
     minAspect: Float? = null,
     // A followed post's media is read from the author's drive; no default, so no caller can drop it.
     peer: PeerFileRef?,
+    // Feed timeline only: a single photo fills its cell, cropped past [minAspect] or the height cap.
+    cropToCell: Boolean = false,
 ) {
     if (payloads.isEmpty()) return
 
@@ -85,6 +87,7 @@ fun MomentMediaGallery(
                 fitToContent = fitToContent,
                 minAspect = minAspect,
                 peer = peer,
+                cropToCell = cropToCell,
             )
         } else {
             MomentMediaCarousel(
@@ -134,11 +137,12 @@ private fun SingleImageLayout(
     fitToContent: Boolean = false,
     minAspect: Float? = null,
     peer: PeerFileRef?,
+    cropToCell: Boolean,
 ) {
     // Computed from thumbnail metadata so the cell sizes before the (possibly remote, encrypted) full image is
-    // decoded. In Moments the zoom wrapper draws it Fit, so the cell must match the photo's real aspect or Fit
-    // leaves blank bars. Only extreme panoramas are clamped to [MaxFeedPhotoAspect]; a non-null [minAspect] (feed
-    // only) also floors very tall portraits, which the feed crops.
+    // decoded. The photo is drawn ContentScale.Fit unless [cropToCell], so the cell must match the photo's real
+    // aspect or Fit leaves blank bars. Only extreme panoramas are clamped to [MaxFeedPhotoAspect]; a non-null
+    // [minAspect] (feed only) also floors very tall portraits.
     val aspect = (aspectRatioFor(payload) ?: 1f)
         .coerceAtMost(MaxFeedPhotoAspect)
         .let { if (minAspect != null) it.coerceAtLeast(minAspect) else it }
@@ -157,9 +161,8 @@ private fun SingleImageLayout(
         }
     }
 
-    // Feed only (minAspect != null): cap the photo's height so a tall post fits a screenful. The photo fills its
-    // cell, so a portrait taller than 4:5 or past the cap is cropped, as on X, and shown whole in the viewer.
-    // Moments keeps the natural-aspect height.
+    // Feed only (minAspect != null): cap the photo's height so a tall post fits a screenful, drawn Fit and
+    // scaled down rather than cropped unless [cropToCell]. Moments keeps the natural-aspect height.
     val maxMediaHeight = if (minAspect != null) feedMediaMaxHeight() else Dp.Unspecified
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -181,10 +184,10 @@ private fun SingleImageLayout(
             isEncrypted = isEncrypted,
             previewThumbnail = previewThumbnail,
             modifier = cellModifier,
-            // While the card is shrunk, fitBounds routes MomentMediaItem to ContentScale.Fit and makes it honour
-            // [cellModifier] instead of re-imposing the image's intrinsic aspect ratio; otherwise the photo fills its cell.
+            // fitBounds routes MomentMediaItem to ContentScale.Fit and makes it honour [cellModifier] instead of
+            // re-imposing the image's intrinsic aspect ratio.
             preserveAspectRatio = fitToContent,
-            fitBounds = fitToContent,
+            fitBounds = fitToContent || (minAspect != null && !cropToCell),
             shape = RectangleShape,
             // Keep the nullability: wrapping a nullable handler in a non-null lambda made the item ALWAYS
             // register a pointer detector that silently consumed taps, breaking the card-level multi-tap one.
@@ -197,7 +200,7 @@ private fun SingleImageLayout(
             messageId = messageId,
             isUploading = isUploading,
             peer = peer,
-            // Feed uses the non-zoom path (loads a thumbnail, not the full payload); Moments keeps pinch-zoom.
+            // Feed uses the non-zoom Fit path (loads a thumbnail, not the full payload); Moments keeps pinch-zoom.
             enableZoom = minAspect == null,
         )
     }
@@ -207,8 +210,9 @@ private fun SingleImageLayout(
 // instead of a short strip; taller portrait videos keep their natural height. Photos use [MaxFeedPhotoAspect].
 internal const val MaxFeedMediaAspect = 0.8f
 
-// Upper bound on a single-PHOTO feed cell's aspect. 1.91 ≈ Instagram's widest landscape; a wider panorama is
-// cropped at the sides.
+// Upper bound on a single-PHOTO feed cell's aspect. 1.91 ≈ Instagram's widest landscape. The photo is drawn
+// Fit, so the cell tracks its real aspect and Fit fills it exactly; only wider panoramas letterbox slightly
+// (the timeline crops them).
 internal const val MaxFeedPhotoAspect = 1.91f
 
 // Feed only: a single photo's or link preview image's height is capped to this fraction of the window so a tall
