@@ -57,6 +57,21 @@ class ShareClaimTest {
         assertNotNull(processor.claimPendingContent())
     }
 
+    @Test
+    fun stagedFilesCarryTheCleanedOriginalNameOrNone() {
+        val descriptor = SharedContentDescriptor(
+            contentType = SharedContentType.FILE,
+            fileNames = listOf("share_1_0.pdf", "share_1_1.dat"),
+            mimeTypes = listOf("application/pdf", "application/octet-stream"),
+            originalNames = listOf("a/b/Q3 report.pdf", null),
+        )
+
+        val staged = processor.stagedFiles(descriptor)
+
+        assertEquals(listOf("Q3 report.pdf", null), staged.map { it.name })
+        assertEquals(processor.resolveFilePath("share_1_0.pdf"), staged.first().path)
+    }
+
     private fun exists(share: SharedContentDescriptor) = File(processor.resolveFilePath(share.fileNames.single())).exists()
 
     @Test

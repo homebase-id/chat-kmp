@@ -423,19 +423,19 @@ internal suspend fun AttachmentPendingFile.toAttachmentInput(fileOps: FileOperat
     is AttachmentPendingFile.File -> AttachmentInput(
         filePath = file.toUploadPath(fileOps),
         contentType = file.contentType(),
-        displayName = file.name,
+        displayName = sourceFileName ?: file.name,
     )
 
     is AttachmentPendingFile.FileImage -> AttachmentInput(
         filePath = file.toUploadPath(fileOps),
         contentType = file.contentType(),
-        displayName = file.name,
+        displayName = sourceFileName ?: file.name,
     )
 
     is AttachmentPendingFile.FileVideo -> AttachmentInput(
         filePath = file.toUploadPath(fileOps),
         contentType = file.contentType(),
-        displayName = file.name,
+        displayName = sourceFileName ?: file.name,
         trimStartMs = trimStartMs,
         trimEndMs = trimEndMs,
         inputBlobUrl = playablePath?.takeIf { it.isBlobUrl() },

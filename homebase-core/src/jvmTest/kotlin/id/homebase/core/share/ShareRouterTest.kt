@@ -1,5 +1,7 @@
 package id.homebase.core.share
 
+import id.homebase.api.util.safeFileName
+import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.core.di.allModules
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.notifications.AppNavigator
@@ -126,6 +128,30 @@ class ShareRouterTest {
         assertEquals(listOf("report.pdf"), seeded?.map { it.name })
         assertEquals(processor.resolveFilePath("s1/0/report.pdf"), seeded?.single()?.path)
         assertEquals(NotificationNavigationEvent.OpenWebDropCompose, next())
+    }
+
+    @Test
+    fun webDropNamesAnIosShareByItsOriginalName() = runBlocking<Unit> {
+        storage.writeSharedContent(
+            """{"contentType":"FILE","fileNames":["share_1_0.pdf"],"mimeTypes":["application/pdf"],"originalNames":["Q3: plan.pdf"],"targetConversationId":"__moment__","targetConversationIds":[],"destination":"WebDrop"}"""
+        )
+
+        router.route(ShareDestination.WebDrop)
+
+        assertEquals(listOf(safeFileName("Q3: plan.pdf")), webDropFlow.consume()?.map { it.name })
+    }
+
+    @Test
+    fun momentsNamesAnIosShareByItsOriginalName() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        storage.writeSharedContent(
+            """{"contentType":"IMAGE","fileNames":["share_1_0.jpg"],"mimeTypes":["image/jpeg"],"originalNames":["../IMG_1234.jpg"],"targetConversationId":"__moment__","targetConversationIds":[],"destination":"Moments"}"""
+        )
+
+        router.route(ShareDestination.Moments)
+
+        val attachment = session.get<MomentCreateFlowState>().draft.value?.attachments?.single()
+        assertEquals("IMG_1234.jpg", (attachment as? AttachmentPendingFile.FileImage)?.sourceFileName)
     }
 
     @Test

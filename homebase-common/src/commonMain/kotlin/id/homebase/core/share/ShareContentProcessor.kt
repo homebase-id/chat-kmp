@@ -61,6 +61,11 @@ class ShareContentProcessor(
         return "${cacheStorage.getSharedFilesDirectory()}/$fileName"
     }
 
+    fun stagedFiles(descriptor: SharedContentDescriptor): List<StagedSharedFile> =
+        descriptor.fileNames.zip(descriptor.mimeTypes).mapIndexed { index, (staged, mime) ->
+            StagedSharedFile(resolveFilePath(staged), mime, descriptor.originalName(index))
+        }
+
     /**
      * Delete the files of a claimed share. Names of the form `<shareId>/...` live in their
      * own directory, so only that directory goes; flat names (iOS extension) clear the lot.
@@ -112,3 +117,5 @@ class ShareContentProcessor(
         }
     }
 }
+
+data class StagedSharedFile(val path: String, val mimeType: String, val name: String?)

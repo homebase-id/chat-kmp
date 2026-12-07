@@ -789,7 +789,7 @@ internal class MessageActionsHandler(
                             filePath = attachment.file.toUploadPath(fileOperationsProvider),
                             contentType = attachment.sourceContentType
                                 ?: attachment.file.contentType(),
-                            displayName = attachment.file.name,
+                            displayName = attachment.sourceFileName ?: attachment.file.name,
                         )
                     )
                 }
@@ -798,7 +798,7 @@ internal class MessageActionsHandler(
                     attachments.add(
                         attachment.file
                             .toImageAttachmentInput(fileOperationsProvider, attachment.sourceContentType)
-                            .copy(forceSticker = attachment.forceSticker),
+                            .let { it.copy(displayName = attachment.sourceFileName ?: it.displayName, forceSticker = attachment.forceSticker) },
                     )
                 }
 
@@ -1091,13 +1091,8 @@ internal class MessageActionsHandler(
             } else {
                 // Build AttachmentInput list from shared files
                 val attachments =
-                    descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
-                        val filePath = shareContentProcessor.resolveFilePath(name)
-                        AttachmentInput(
-                            filePath = filePath,
-                            contentType = mime,
-                            displayName = name.substringAfterLast('/'),
-                        )
+                    shareContentProcessor.stagedFiles(descriptor).map {
+                        AttachmentInput(filePath = it.path, contentType = it.mimeType, displayName = it.name)
                     }
 
                 attachments.firstOrNull { !fileOperationsProvider.sourceExists(it.filePath) }

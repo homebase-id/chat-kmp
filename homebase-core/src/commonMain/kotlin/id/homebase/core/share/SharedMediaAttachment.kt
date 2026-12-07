@@ -17,14 +17,14 @@ import kotlin.uuid.Uuid
  * `MomentComposeViewModel`'s init backfill and `AttachmentHandler`.
  */
 @OptIn(ExperimentalUuidApi::class)
-fun sharedMediaAttachment(path: String, mimeType: String): AttachmentPendingFile {
+fun sharedMediaAttachment(path: String, mimeType: String, name: String?): AttachmentPendingFile {
     val file = platformFileFromPath(path)
     return when {
         mimeType.startsWith("image/") ->
-            AttachmentPendingFile.FileImage(Uuid.random(), file)
+            AttachmentPendingFile.FileImage(Uuid.random(), file, sourceFileName = name)
         VideoCompressionService.canRead(mimeType) ->
-            AttachmentPendingFile.FileVideo(Uuid.random(), file, thumbnailBytes = null)
+            AttachmentPendingFile.FileVideo(Uuid.random(), file, sourceFileName = name, thumbnailBytes = null)
         else ->
-            AttachmentPendingFile.File(Uuid.random(), file)
+            AttachmentPendingFile.File(Uuid.random(), file, sourceFileName = name)
     }
 }

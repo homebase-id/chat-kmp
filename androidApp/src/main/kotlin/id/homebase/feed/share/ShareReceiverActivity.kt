@@ -819,6 +819,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                 sharedFile.mimeType.startsWith("image/") ->
                     AttachmentPendingFile.FileImage(
                         Uuid.random(), platformFile, sourceContentType = sharedFile.mimeType,
+                        sourceFileName = sharedFile.displayName,
                     )
                 sharedFile.mimeType.startsWith("video/") ->
                     // Editor renders the poster via Coil's VideoFrameDecoder when bytes
@@ -826,9 +827,11 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                     // file path inside VideoPayloadProcessor. So we don't need to do any
                     // synchronous extraction here — that was the slowest part of opening
                     // the share preview for big videos.
-                    AttachmentPendingFile.FileVideo(Uuid.random(), platformFile, thumbnailBytes = null)
+                    AttachmentPendingFile.FileVideo(
+                        Uuid.random(), platformFile, sourceFileName = sharedFile.displayName, thumbnailBytes = null,
+                    )
                 else ->
-                    AttachmentPendingFile.File(Uuid.random(), platformFile)
+                    AttachmentPendingFile.File(Uuid.random(), platformFile, sourceFileName = sharedFile.displayName)
             }
         }
     }
@@ -936,6 +939,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             text = caption.ifBlank { null },
             fileNames = names,
             mimeTypes = mimes,
+            originalNames = attachments.map { it.displayName },
             targetConversationId = targets.first(),
             targetConversationIds = targets,
         )
@@ -961,18 +965,18 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                                 filePath = attachment.file.toString(),
                                 contentType = attachment.file.contentType()
                                     .takeUnless { it == "application/octet-stream" } ?: "image/jpeg",
-                                displayName = attachment.file.name,
+                                displayName = attachment.sourceFileName ?: attachment.file.name,
                             )
                             is AttachmentPendingFile.FileVideo -> AttachmentInput(
                                 filePath = attachment.file.toString(),
                                 contentType = attachment.file.contentType()
                                     .takeUnless { it == "application/octet-stream" } ?: "video/mp4",
-                                displayName = attachment.file.name,
+                                displayName = attachment.sourceFileName ?: attachment.file.name,
                             )
                             is AttachmentPendingFile.File -> AttachmentInput(
                                 filePath = attachment.file.toString(),
                                 contentType = attachment.file.contentType(),
-                                displayName = attachment.file.name,
+                                displayName = attachment.sourceFileName ?: attachment.file.name,
                             )
                             is AttachmentPendingFile.Gallery -> AttachmentInput(
                                 filePath = attachment.image.file.toString(),
