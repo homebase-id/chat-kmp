@@ -302,6 +302,7 @@ import id.homebase.core.feed.services.PostReactionService
 import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.ui.screens.feed.ArticleWebViewModel
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
+import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.feed.PostComposeViewModel
 import id.homebase.core.ui.screens.feed.PostDetailViewModel
 import id.homebase.core.ui.screens.feed.following.FollowGraph
@@ -790,6 +791,7 @@ val appModule = module {
         // reads it on construction. See MomentDraftSurvivesLogoutTest.
         scoped { MomentCreateFlowState() }
         viewModelOf(::MomentComposeViewModel)
+        scoped { PostComposeShareFlowState() }
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::MomentAudienceViewModel)
@@ -1135,7 +1137,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(

@@ -90,6 +90,8 @@ import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
+import id.homebase.core.feed.FeedPreferences
+import id.homebase.core.share.feedShareDraft
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import id.homebase.core.settings.ThemeState
 import id.homebase.core.settings.UserPreferences
@@ -146,6 +148,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
     private val identitySession: IdentitySessionScope by inject()
     private val optionalDriveActivation: OptionalDriveActivation by inject()
     private val webDropShareFlowState: WebDropShareFlowState by inject()
+    private val feedPreferences: FeedPreferences by inject()
     private val cropResultBus: CropResultBus by inject()
     private val drawResultBus: DrawResultBus by inject()
 
@@ -310,6 +313,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             val webDropActivatedFlow = remember { optionalDriveActivation.isActivatedFlow(webDropLabeledDrive) }
             val webDropActivated by webDropActivatedFlow
                 .collectAsStateWithLifecycle(optionalDriveActivation.isActivated(webDropLabeledDrive))
+            val feedVisible by feedPreferences.iconVisible.collectAsStateWithLifecycle()
             val chatOnly = entry == ShareEntry.Chat
             val isDarkTheme = if (prefState.theme == ThemeState.System) isSystemInDarkTheme()
             else prefState.theme == ThemeState.Dark
@@ -358,6 +362,9 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             // Same rule for WebDrop: a drop IS its files.
                             showNewWebDropOption = !chatOnly && sharedContent.hasFiles &&
                                 webDropActivated,
+                            showNewPostOption = !chatOnly && feedVisible && remember(sharedContent) {
+                                feedShareDraft(sharedContent.text, sharedContent.files.map { it.path to it.mimeType }) != null
+                            },
                             onTargetSelected = { target ->
                                 when (target) {
                                     is ShareTarget.Conversations ->
@@ -366,6 +373,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                                         startNewMoment(sharedContent)
                                     ShareTarget.NewWebDrop ->
                                         startNewWebDrop(sharedContent)
+                                    ShareTarget.NewPost ->
+                                        startApp(ShareDestination.Feed, sharedContent)
                                 }
                             },
                             onCancel = { finish() },

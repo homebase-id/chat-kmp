@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import id.homebase.core.ui.assets.FilesyncOutlined
 import id.homebase.core.ui.assets.HomebaseIcons
+import id.homebase.core.ui.assets.RssFeedOutlined
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.core.widget.SegmentGap
@@ -38,6 +39,8 @@ import id.homebase.resources.share_picker_filesync
 import id.homebase.resources.share_picker_filesync_subtitle
 import id.homebase.resources.share_picker_new_moment
 import id.homebase.resources.share_picker_new_moment_subtitle
+import id.homebase.resources.share_picker_new_post
+import id.homebase.resources.share_picker_new_post_subtitle
 import id.homebase.resources.share_picker_new_webdrop
 import id.homebase.resources.share_picker_new_webdrop_subtitle
 import id.homebase.resources.share_picker_title
@@ -56,12 +59,15 @@ private val pickerRows = listOf(
     PickerRow(ShareDestination.WebDrop, Icons.Outlined.Redeem, MR.string.share_picker_new_webdrop, MR.string.share_picker_new_webdrop_subtitle),
 )
 
+private val feedRow =
+    PickerRow(ShareDestination.Feed, HomebaseIcons.RssFeedOutlined, MR.string.share_picker_new_post, MR.string.share_picker_new_post_subtitle)
+
 private val filesyncRow =
     PickerRow(ShareDestination.Filesync, HomebaseIcons.FilesyncOutlined, MR.string.share_picker_filesync, MR.string.share_picker_filesync_subtitle)
 
 @Composable
-fun SharePickerDialog(filesyncAvailable: Boolean, onPick: (ShareDestination) -> Unit, onDismiss: () -> Unit) {
-    val rows = if (filesyncAvailable) pickerRows + filesyncRow else pickerRows
+fun SharePickerDialog(filesyncAvailable: Boolean, offerFeed: Boolean, onPick: (ShareDestination) -> Unit, onDismiss: () -> Unit) {
+    val rows = pickerRows + listOfNotNull(feedRow.takeIf { offerFeed }, filesyncRow.takeIf { filesyncAvailable })
     AdaptiveSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier

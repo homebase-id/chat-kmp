@@ -14,6 +14,7 @@ import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
@@ -41,6 +42,9 @@ class IncomingLinksTest {
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
         }
+        override fun navigateToPostCompose() {
+            events.trySend(NotificationNavigationEvent.OpenPostCompose)
+        }
         override fun navigateToFilesyncShare() {
             events.trySend(NotificationNavigationEvent.OpenFilesyncShare)
         }
@@ -57,7 +61,7 @@ class IncomingLinksTest {
     private val session = IdentitySessionScope(koin)
     private val webDropFlow = WebDropShareFlowState()
     private val filesyncFlow = FilesyncShareFlowState()
-    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, session, CoroutineScope(Dispatchers.Unconfined))
+    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, MutableStateFlow(true), session, CoroutineScope(Dispatchers.Unconfined))
     private val links = IncomingLinks(navigator, router, eventBus)
 
     private val a = "11111111-1111-1111-1111-111111111111"

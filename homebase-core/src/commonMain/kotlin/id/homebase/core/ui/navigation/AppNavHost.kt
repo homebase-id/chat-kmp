@@ -544,11 +544,13 @@ fun AppNavHost(
     var isChatComposerOpen by remember { mutableStateOf(false) }
 
     var sharePickerOpen by remember { mutableStateOf(false) }
+    var sharePickerOffersFeed by remember { mutableStateOf(false) }
     val shareRouter = koinInject<ShareRouter>()
     val shareContent = koinInject<ShareContentProcessor>()
     if (sharePickerOpen) {
         SharePickerDialog(
             filesyncAvailable = filesyncIconVisible && remember { shareContent.readPendingContent()?.fileNames.orEmpty().isNotEmpty() },
+            offerFeed = sharePickerOffersFeed,
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
         )
@@ -924,13 +926,22 @@ fun AppNavHost(
                     openWebDrop()
                 }
 
+                is NotificationNavigationEvent.OpenPostCompose -> {
+                    navController.awaitChatList()
+                    navController.openApp(Route.Feed, tabRoutes)
+                    navController.navigate(Route.PostCompose(fromShare = true))
+                }
+
                 is NotificationNavigationEvent.OpenFilesyncShare -> {
                     Logger.i(tag = "AppNavHost") { "OpenFilesyncShare received" }
                     navController.awaitChatList()
                     openFilesync()
                 }
 
-                is NotificationNavigationEvent.OpenSharePicker -> sharePickerOpen = true
+                is NotificationNavigationEvent.OpenSharePicker -> {
+                    sharePickerOffersFeed = shareRouter.feedCanTakePendingShare()
+                    sharePickerOpen = true
+                }
 
                 is NotificationNavigationEvent.OpenFeedPost -> {
                     Logger.i(tag = "AppNavHost") { "OpenFeedPost received: ${event.postId}" }
