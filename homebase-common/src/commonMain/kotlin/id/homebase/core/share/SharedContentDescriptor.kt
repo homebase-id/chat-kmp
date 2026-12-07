@@ -16,7 +16,7 @@ data class SharedContentDescriptor(
     val url: String? = null,
     val fileNames: List<String> = emptyList(),
     val mimeTypes: List<String> = emptyList(),
-    /** The iOS extension's record of the name the sending app gave each of [fileNames]; null where it gave none. */
+    /** Uncleaned, from the iOS extension. */
     val originalNames: List<String?> = emptyList(),
     val targetConversationId: String = "",
     val targetConversationIds: List<String> = emptyList(),

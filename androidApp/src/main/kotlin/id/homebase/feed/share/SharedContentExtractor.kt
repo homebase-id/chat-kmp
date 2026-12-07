@@ -8,8 +8,8 @@ import id.homebase.api.file.copyInLargeChunks
 import id.homebase.api.file.extensionForContentType
 import id.homebase.api.util.safeFileName
 import id.homebase.api.util.splitExtension
+import id.homebase.core.ui.screens.openedfile.reserveStagedPath
 import java.io.File
-import java.util.UUID
 
 /**
  * Extracts shared content from an incoming ACTION_SEND or ACTION_SEND_MULTIPLE intent.
@@ -84,8 +84,7 @@ object SharedContentExtractor {
             val sentName = rawName?.takeIf { it.isNotBlank() }?.let { safeFileName(it) }
             val (stem, ownExtension) = splitExtension(sentName ?: "share")
             val extension = ownExtension.removePrefix(".").ifEmpty { extensionForContentType(mimeType) }
-            // A directory per file keeps the sent name as the file's own name, so every send path uploads it.
-            val tempFile = File(File(tempDir, UUID.randomUUID().toString()).apply { mkdirs() }, safeFileName(stem, extension = extension))
+            val tempFile = File(reserveStagedPath(tempDir.path, safeFileName(stem, extension = extension)))
 
             contentResolver.openInputStream(uri)?.use { input ->
                 tempFile.outputStream().use { output ->

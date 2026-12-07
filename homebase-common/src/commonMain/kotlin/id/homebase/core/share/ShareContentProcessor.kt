@@ -41,7 +41,7 @@ class ShareContentProcessor(
         claimed
     }
 
-    // The iOS extension stages flat `share_<ms>_<n>.<ext>` files; give each its sent name, cleaned, in a directory of its own.
+    // The iOS extension can't run safeFileName, so its flat staged files get their real names here.
     private fun underOriginalNames(descriptor: SharedContentDescriptor): SharedContentDescriptor {
         val root = cacheStorage.getSharedFilesDirectory().toPath()
         val fileNames = descriptor.fileNames.mapIndexed { index, staged ->

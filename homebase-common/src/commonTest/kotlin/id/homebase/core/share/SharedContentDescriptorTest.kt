@@ -1,6 +1,5 @@
 package id.homebase.core.share
 
-import id.homebase.api.util.safeFileName
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -192,7 +191,7 @@ class SharedContentDescriptorTest {
     fun swift_descriptor_names_each_file_by_its_cleaned_original_name() {
         val fromSwift = """{"contentType":"FILE","fileNames":["share_1_0.pdf","share_1_1.jpg","share_1_2.dat"],"mimeTypes":["application/pdf","image/jpeg","application/octet-stream"],"originalNames":["Q3: plan.pdf","../../IMG_1234.jpg",null],"targetConversationId":"c","targetConversationIds":["c"],"destination":"Chat"}"""
         val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(fromSwift)
-        assertEquals(safeFileName("Q3: plan.pdf"), parsed.originalName(0))
+        assertEquals("Q3_ plan.pdf", parsed.originalName(0))
         assertEquals("IMG_1234.jpg", parsed.originalName(1))
         assertNull(parsed.originalName(2))
     }

@@ -46,7 +46,7 @@ struct SharedContentSaver {
         let url: String?
         let fileNames: [String]
         let mimeTypes: [String]
-        /// The sending app's name for each staged file; the app cleans it before using it.
+        /// Uncleaned: the app runs safeFileName on it.
         let originalNames: [String?]
         let targetConversationId: String
         let targetConversationIds: [String]
@@ -302,7 +302,7 @@ struct SharedContentSaver {
         }
     }
 
-    /// Recorded for the app, never used as a path here. Photos suggests "IMG_1234" without the extension.
+    /// Photos suggests "IMG_1234" without the extension.
     private static func originalName(of provider: NSItemProvider, url: URL?, ext: String) -> String? {
         guard let name = provider.suggestedName ?? url?.lastPathComponent, !name.isEmpty else { return nil }
         if (name as NSString).pathExtension.isEmpty && !ext.isEmpty { return "\(name).\(ext)" }
