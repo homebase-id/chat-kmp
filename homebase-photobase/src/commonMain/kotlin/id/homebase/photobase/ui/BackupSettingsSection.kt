@@ -152,7 +152,7 @@ fun BackupSettingsSection(
     }
     val albumsLeftOut = uiState.albumsLeftOut
     if (canLeaveAlbumsOut && albumsLeftOut.isNotEmpty()) {
-        AlbumsLeftOut(albumsLeftOut, onlyNew = settings.onlyNewFromMs != null, rowColor) { onAction(BackupSettingsUiAction.AddAlbum(it)) }
+        AlbumsLeftOut(albumsLeftOut, onlyNew = settings.onlyNewFromMs != null, MaterialTheme.colorScheme.surfaceContainer) { onAction(BackupSettingsUiAction.AddAlbum(it)) }
     }
     RowGroup {
         SendQualityRows(
