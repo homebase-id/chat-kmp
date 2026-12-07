@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.resources.ok
+import id.homebase.resources.filesync_special_folder_kept
 import id.homebase.core.contacts.LocalPeopleNames
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -246,6 +248,15 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
                 viewModel.onAction(FilesyncUiAction.CreateFolder(name))
             },
             onDismiss = { showNewFolder = false },
+        )
+    }
+    uiState.keptFolders?.let { kept ->
+        AlertDialog(
+            onDismissRequest = { viewModel.onAction(FilesyncUiAction.DismissKeptFolders) },
+            text = { Text(pluralStringResource(MR.plurals.filesync_special_folder_kept, kept.size, kept.size, kept.joinToString(", ") { it.name })) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.onAction(FilesyncUiAction.DismissKeptFolders) }) { Text(stringResource(MR.string.ok)) }
+            },
         )
     }
     uiState.confirmDelete?.let { nodes ->

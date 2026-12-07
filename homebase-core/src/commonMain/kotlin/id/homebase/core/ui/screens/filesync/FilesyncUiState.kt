@@ -89,6 +89,8 @@ data class FilesyncUiState(
     val privateDrive: PrivateDriveState = PrivateDriveState(),
     /** Asked about before they go to Recently deleted. */
     val confirmDelete: List<FilesyncNode>? = null,
+    /** Special folders a delete was refused for, because they hold something. */
+    val keptFolders: List<FilesyncNode>? = null,
     val restoring: Set<Uuid> = emptySet(),
     val movePicker: FilesyncMovePicker? = null,
     /** What Share asks a target for. */
@@ -275,6 +277,7 @@ sealed interface FilesyncUiAction {
     data class Bulk(val bulk: FilesyncBulkAction) : FilesyncUiAction
     data class AskDelete(val nodes: List<FilesyncNode>) : FilesyncUiAction
     data object ConfirmDelete : FilesyncUiAction
+    data object DismissKeptFolders : FilesyncUiAction
     data object DismissDelete : FilesyncUiAction
     data class AskMove(val nodes: List<FilesyncNode>) : FilesyncUiAction
     data object ConfirmLosingAccess : FilesyncUiAction
