@@ -1,5 +1,6 @@
 package id.homebase.api.client.connections
 
+import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.youauth.AppCircleDeclaration
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.TargetDriveAccessRequest
@@ -7,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.uuid.Uuid
 
 class AppCircleRepairTest {
     private val drive = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
@@ -57,6 +59,22 @@ class AppCircleRepairTest {
     fun aDeclaredDriveTheCircleLacksIsAdded() {
         val update = assertNotNull(circle(other to "read").widenedTo(declared))
         assertEquals(listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment), update.permissionsOn(drive))
+    }
+
+    @Test
+    fun onePermissionIsGivenAndTakenLeavingTheRest() {
+        val target = TargetDrive(Uuid.parse(drive), Uuid.parse(type))
+        val given = assertNotNull(circle(drive to "read,react,comment", other to "read").withDrivePermission(target, DrivePermission.Write, granted = true))
+        assertEquals(DrivePermission.entries, given.permissionsOn(drive))
+        assertEquals(listOf(DrivePermission.Read), given.permissionsOn(other))
+
+        val taken = assertNotNull(circle(drive to "read,write,react,comment", other to "read").withDrivePermission(target, DrivePermission.Write, granted = false))
+        assertEquals(listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment), taken.permissionsOn(drive))
+        assertEquals(listOf(DrivePermission.Read), taken.permissionsOn(other))
+
+        assertNull(circle(drive to "read,write").withDrivePermission(target, DrivePermission.Write, granted = true), "already so")
+        assertNull(circle(drive to "read").withDrivePermission(target, DrivePermission.Write, granted = false), "already so")
+        assertNull(circle(drive to "read", other to "read,someFutureFlag").withDrivePermission(target, DrivePermission.Write, granted = true), "unreadable")
     }
 
     // The update rewrites every grant, so one it can't read in full would be dropped or cut.

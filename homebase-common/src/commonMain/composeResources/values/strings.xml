@@ -3262,6 +3262,7 @@
     <string name="filesync_download_linux_arm">Linux on ARM (Ubuntu, Debian)</string>
     <string name="filesync_download_other">Other downloads</string>
     <string name="filesync_folder_empty">This folder is empty</string>
+    <string name="filesync_sign_in_again_files">Your files will show here once you've signed in again.</string>
     <string name="filesync_load_failed">Couldn't load this folder.</string>
     <string name="filesync_retry">Try again</string>
     <string name="filesync_more">More options</string>
@@ -3325,6 +3326,7 @@
     <string name="filesync_share_access_edit">Can edit and comment</string>
     <string name="filesync_share_send">Share</string>
     <string name="filesync_shared">Shared.</string>
+    <string name="filesync_group_gone">This group is turned off or was deleted, so nothing was shared with it.</string>
     <string name="filesync_sharing_failed">Couldn't share.</string>
     <string name="filesync_unshare_failed">Couldn't stop sharing it.</string>
     <string name="filesync_expiry_failed">Couldn't change when sharing ends.</string>

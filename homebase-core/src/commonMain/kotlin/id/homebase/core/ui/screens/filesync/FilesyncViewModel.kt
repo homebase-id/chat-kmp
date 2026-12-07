@@ -6,6 +6,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
@@ -22,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +45,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
+
 
 private const val TAG = "FilesyncViewModel"
 private const val ARCHIVE_FALLBACK_NAME = "Filesync"
@@ -114,6 +117,8 @@ class FilesyncViewModel(
     }
 
     private var loadJob: Job? = null
+
+    private val missingKey = MissingKeyRead(viewModelScope, { privateDriveOptIn.reread(FilesyncPrivateDrive) }, onOpened = ::loadCurrentFolder)
     private val transfers = FilesyncTransfers(
         viewModelScope,
         repository,
@@ -259,7 +264,10 @@ class FilesyncViewModel(
 
             FilesyncUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
 
-            FilesyncUiAction.Refresh -> loadCurrentFolder()
+            FilesyncUiAction.Refresh -> {
+                missingKey.reset()
+                loadCurrentFolder()
+            }
 
             FilesyncUiAction.NavigateUp -> {
                 val path = _uiState.value.path
@@ -589,12 +597,13 @@ class FilesyncViewModel(
     private fun updateDiscussion(nodeId: Uuid, change: (FilesyncDiscussion) -> FilesyncDiscussion) =
         _uiState.update { s -> s.discussion?.takeIf { it.nodeId == nodeId }?.let { s.copy(discussion = change(it)) } ?: s }
 
+
     private fun loadCurrentFolder() {
         val path = _uiState.value.path
         val folderId = path.last().nodeId
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, loadFailed = false) }
+            _uiState.update { it.copy(isLoading = true, loadFailed = false, keyMissing = false) }
             try {
                 val removed = path.filter { it.removedMs != null }.map { it.nodeId }
                 val showDeleted = _uiState.value.showDeleted
@@ -621,12 +630,16 @@ class FilesyncViewModel(
                 val folderDeletedMs = current.last().removedMs
                 val nodes = listed.values.filter { folderDeletedMs == null || it.removed || !FilesyncTrash.wentWith(it, folderDeletedMs) }
                 arrange { state -> state.copy(isLoading = false, path = if (state.path == path) current else state.path).withNodes(nodes) }
+                missingKey.reset()
                 sharing.loadSharedIn(folderId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "listing folder $folderId failed" }
-                _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+                missingKey.read(e, knownLocked = _uiState.value.privateDrive.needsSignIn)
+                // The key came, and the folder is being listed again.
+                ensureActive()
+                _uiState.update { it.copy(isLoading = false, loadFailed = true, keyMissing = e.isMissingDriveKey()) }
             }
         }
     }

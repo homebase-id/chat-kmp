@@ -411,7 +411,9 @@ class ZkDriveFilesTest {
     fun aSyncStillFailsWhileTheDriveKeyHasntArrived() = runTest {
         ZkKeyStore.openDriveKeys(context())
         // Skipped, a fresh login would read every zero-knowledge file twice: before its key arrives and after.
-        assertFailsWith<FileDecryptionException.KeyHeaderDecryptionFailed> { synced(vaultFile("passport")) }
+        val failure = assertFailsWith<FileDecryptionException.KeyHeaderDecryptionFailed> { synced(vaultFile("passport")) }
+        // The missing key arrives wrapped: a reader asks with isMissingDriveKey, never by the outer type.
+        assertTrue(failure.isMissingDriveKey())
     }
 
     @Test
