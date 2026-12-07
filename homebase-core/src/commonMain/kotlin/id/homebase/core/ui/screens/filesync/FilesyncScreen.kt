@@ -1,9 +1,5 @@
 package id.homebase.core.ui.screens.filesync
 
-import id.homebase.resources.filesync_kept_nothing_deleted
-import id.homebase.resources.filesync_desktops_kept
-import id.homebase.resources.ok
-import id.homebase.resources.filesync_special_folder_kept
 import id.homebase.core.contacts.LocalPeopleNames
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -253,19 +249,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
         )
     }
     uiState.keptFolders?.let { kept ->
-        val synced = kept.folders.filterNot { it.isDesktops }
-        val parts = listOfNotNull(
-            synced.takeIf { it.isNotEmpty() }?.let { pluralStringResource(MR.plurals.filesync_special_folder_kept, it.size, it.size, it.joinToString(", ") { f -> f.name }) },
-            stringResource(MR.string.filesync_desktops_kept).takeIf { kept.folders.any { it.isDesktops } },
-            stringResource(MR.string.filesync_kept_nothing_deleted).takeIf { kept.othersKept },
-        )
-        AlertDialog(
-            onDismissRequest = { viewModel.onAction(FilesyncUiAction.DismissKeptFolders) },
-            text = { Text(parts.joinToString("\n\n")) },
-            confirmButton = {
-                TextButton(onClick = { viewModel.onAction(FilesyncUiAction.DismissKeptFolders) }) { Text(stringResource(MR.string.ok)) }
-            },
-        )
+        KeptFoldersDialog(keptFoldersText(kept.folders, restFollows = kept.rest.isNotEmpty())) { viewModel.onAction(FilesyncUiAction.DismissKeptFolders) }
     }
     uiState.confirmDelete?.let { nodes ->
         ConfirmDialog(
@@ -430,7 +414,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                             IconButton(onClick = { searching = true }) {
                                 Icon(Icons.Default.Search, contentDescription = stringResource(MR.string.filesync_search))
                             }
-                            if (!scope.currentRemoved) {
+                            if (!scope.currentRemoved && !uiState.inDesktops) {
                                 IconButton(onClick = scope.onNewFolder) {
                                     Icon(Icons.Outlined.CreateNewFolder, contentDescription = stringResource(MR.string.filesync_new_folder))
                                 }

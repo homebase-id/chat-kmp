@@ -291,7 +291,10 @@ class FilesyncEditor(
     ): FilesyncWriteResult = writeLock.withLock {
         val (trash, listing) = measureTimedValue { FilesyncTrash(repository.listDeleted()) }
         Logger.i(tag = TAG) { "delete for good: listed the trash in ${listing.inWholeMilliseconds} ms" }
-        deleteListed(trash, items, trash.deletes(items), seen, progress = progress, batch = DELETE_BATCH)
+        val kept = trash.keptSpecial(items)
+        val going = items - kept.keys
+        val result = if (going.isEmpty()) FilesyncWriteResult(0, 0) else deleteListed(trash, going, trash.deletes(going), seen, progress = progress, batch = DELETE_BATCH)
+        FilesyncWriteResult(result.done, result.skipped, kept = kept.values.flatten().distinct())
     }
 
     private var purged = false
@@ -614,7 +617,8 @@ internal class FilesyncMovePlan(val moves: List<Pair<FilesyncNode, String>>, val
 /**
  * What moving [nodes] into the last folder of [folderPath], the path from the top, writes: each live node not there
  * already, under its name or numbered "(1)", "(2)"… against [taken] and the names before it. Skipped: a folder going
- * into itself or below itself, a node from a newer content version, and the folders kept at the top (node schema).
+ * into itself or below itself, a node from a newer content version, a top folder going anywhere but the top, a
+ * computer's Desktop, and a folder going into Desktops, where only the computers make folders (node schema).
  */
 internal fun planMove(
     nodes: List<FilesyncNode>,
@@ -628,8 +632,9 @@ internal fun planMove(
     for (node in nodes) {
         if (node.parentId == folderId || node.removedMs != null) continue
         val handle = handles[node.nodeId]
-        val offTheTop = node.isSpecial && folderId != FilesyncProtocol.RootNodeId
-        if (handle?.fileVersionTag == null || !handle.writable || !node.movable || offTheTop || node.nodeId in folderPath) {
+        val offTheTop = node.isTopFolder && folderId != FilesyncProtocol.RootNodeId
+        val intoDesktops = node.isFolder && folderId == FilesyncProtocol.DesktopsNodeId
+        if (handle?.fileVersionTag == null || !handle.writable || !node.movable || offTheTop || intoDesktops || node.nodeId in folderPath) {
             skipped++
             continue
         }

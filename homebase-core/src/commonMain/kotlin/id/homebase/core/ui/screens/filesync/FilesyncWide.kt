@@ -330,7 +330,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
         },
         actions = actions@{
             if (viewing) return@actions
-            if (!scope.currentRemoved) {
+            if (!scope.currentRemoved && !uiState.inDesktops) {
                 OutlinedButton(onClick = scope.onNewFolder) {
                     Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))

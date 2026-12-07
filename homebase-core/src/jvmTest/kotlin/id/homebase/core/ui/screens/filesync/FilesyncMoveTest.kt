@@ -43,6 +43,33 @@ class FilesyncMoveTest {
     }
 
     @Test
+    fun aComputersDesktopNeverMoves() {
+        val laptop = node("Laptop", folder = true, parent = FilesyncProtocol.DesktopsNodeId)
+        assertEquals(1, plan(laptop).skipped)
+        assertEquals(1, plan(laptop, path = listOf(FilesyncProtocol.RootNodeId)).skipped)
+    }
+
+    @Test
+    fun onlyFilesGoIntoDesktopsWhereTheComputersMakeTheFolders() {
+        val intoDesktops = listOf(FilesyncProtocol.RootNodeId, FilesyncProtocol.DesktopsNodeId)
+        val plan = plan(node("Photos 2019", folder = true), node("note.txt"), path = intoDesktops)
+        assertEquals(listOf("note.txt"), plan.moves.map { it.second })
+        assertEquals(1, plan.skipped)
+    }
+
+    @Test
+    fun thePickerTakesFilesIntoDesktopsButNotAFolderAlone() {
+        fun picker(vararg nodes: FilesyncNode) = FilesyncMovePicker(
+            nodes.toList(),
+            listOf(FilesyncCrumb(FilesyncProtocol.RootNodeId, null), FilesyncCrumb(FilesyncProtocol.DesktopsNodeId, "Desktops")),
+            loading = false,
+        )
+        assertEquals(false, picker(node("Photos 2019", folder = true)).canMoveHere)
+        assertEquals(true, picker(node("note.txt")).canMoveHere)
+        assertEquals(true, picker(node("Photos 2019", folder = true), node("note.txt")).canMoveHere, "the plan skips the folder")
+    }
+
+    @Test
     fun aFolderNeverGoesIntoItselfOrBelowItself() {
         val outer = node("Outer", folder = true)
         val plan = plan(outer, path = listOf(FilesyncProtocol.RootNodeId, outer.nodeId, target))
