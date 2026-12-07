@@ -40,7 +40,7 @@ class ShareRouter(
 
     // No cleanup(): the post uploads after the composer closes, so the claim lasts for the process.
     private suspend fun moments() {
-        val descriptor = shareContentProcessor.claimPendingContent { it.fileNames.isNotEmpty() }
+        val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
         if (descriptor == null) {
             Logger.w(tag = TAG) { "Moment share: no pending media to compose" }
             return
@@ -57,7 +57,7 @@ class ShareRouter(
 
     // No cleanup() either: the draft can stay open, and creating the drop reads the files.
     private suspend fun webDrop() {
-        val descriptor = shareContentProcessor.claimPendingContent { it.fileNames.isNotEmpty() }
+        val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
         if (descriptor != null) {
             webDropShareFlowState.setDraft(
                 descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
@@ -73,3 +73,6 @@ class ShareRouter(
         const val TAG = "ShareRouter"
     }
 }
+
+// A share with target conversations is the chat's to send, whichever link reaches the router.
+private fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && d.allTargetConversationIds().isEmpty()

@@ -183,6 +183,17 @@ class ShareRouterTest {
     }
 
     @Test
+    fun anAppLinkLeavesAPendingChatShareForItsConversation() = runBlocking<Unit> {
+        stage("a", "report.pdf", ShareDestination.Chat, listOf("c1"))
+
+        router.route(ShareDestination.WebDrop)
+        router.route(ShareDestination.Moments)
+
+        assertNull(webDropFlow.consume())
+        assertNotNull(processor.readPendingContent())
+    }
+
+    @Test
     fun destinationsWithoutAHandlerYetOpenThePicker() = runBlocking<Unit> {
         listOf(ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed).forEach {
             router.route(it)
