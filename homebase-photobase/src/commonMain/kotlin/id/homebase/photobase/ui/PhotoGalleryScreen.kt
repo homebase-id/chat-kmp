@@ -1228,7 +1228,7 @@ private val VIDEO_BADGE_ICON = 18.dp
 private val VIDEO_BADGE_EDGE = 4.dp
 private val VIDEO_BADGE_GAP = 3.dp
 private val VIDEO_BADGE_FADE = 8.dp
-// The selection mark's corner, which the length and the scrim keep out of.
+// The selection mark's corner, which the length keeps out of.
 private val VIDEO_BADGE_MARK_ROOM = 30.dp
 
 /**
@@ -1363,25 +1363,34 @@ private fun PhotoCell(
             }
         }
         if (selecting) {
-            // A picked tile's mark is on its frame, in the theme's colours: no glow there.
-            val mark = Modifier.align(Alignment.TopStart).then(if (selected) Modifier else Modifier.startCornerGlow(top = true))
-            SelectionMark(selected, OVER_PHOTO, mark.padding(4.dp).size(22.dp))
+            // A picked tile's mark is the theme's check, not white: no glow, and it comes back as the photo grows back.
+            val glow = if (selected) 0f else ((scale - SELECTED_SCALE) / (1f - SELECTED_SCALE)).coerceIn(0f, 1f)
+            SelectionMark(selected, OVER_PHOTO, Modifier.align(Alignment.TopStart).startCornerGlow(top = true, strength = glow).padding(4.dp).size(22.dp))
         }
     }
 }
 
-private const val MARK_GLOW_REACH = 1.6f
+// Of the mark's padded box: strong under the mark, so white reads on a white photo (3:1), and faded out beyond it.
+private const val MARK_GLOW_REACH = 1.8f
 
+/** A dark glow from the tile's start corner, behind the white mark this box holds there. */
 @Composable
-private fun Modifier.startCornerGlow(top: Boolean): Modifier {
+internal fun Modifier.startCornerGlow(top: Boolean, strength: Float = 1f): Modifier {
+    if (strength == 0f) return this
     val scrim = MaterialTheme.colorScheme.scrim
     return drawWithCache {
         val reach = size.maxDimension * MARK_GLOW_REACH
         val ltr = layoutDirection == LayoutDirection.Ltr
         val corner = Offset(if (ltr) 0f else size.width, if (top) 0f else size.height)
-        val glow = Brush.radialGradient(listOf(scrim.copy(alpha = 0.45f), Color.Transparent), center = corner, radius = reach)
+        val glow = Brush.radialGradient(
+            0f to scrim.copy(alpha = 0.6f),
+            0.6f to scrim.copy(alpha = 0.45f),
+            1f to Color.Transparent,
+            center = corner,
+            radius = reach,
+        )
         // Only the quarter inside the tile: a neighbour's photo stays clear.
         val inside = Offset(if (ltr) 0f else size.width - reach, if (top) 0f else size.height - reach)
-        onDrawBehind { drawRect(glow, inside, Size(reach, reach)) }
+        onDrawBehind { drawRect(glow, inside, Size(reach, reach), alpha = strength) }
     }
 }

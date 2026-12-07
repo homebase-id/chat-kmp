@@ -65,15 +65,12 @@ class VideoBadgeTest {
         assertEveryIconShows(1)
     }
 
+    // Only the length that can't fit at any font's width: what a shorter one does at this size depends on the font.
     @Test
     fun atALargeFontALengthThatDoesNotFitIsDroppedNotClipped() = runComposeUiTest {
-        tile(fontScale = 2f) {
-            VideoBadge(3_723_000)
-            VideoBadge(83_000)
-        }
+        tile(fontScale = 2f) { VideoBadge(3_723_000) }
         onNodeWithText("1:02:03", useUnmergedTree = true).assertIsNotDisplayed()
-        onNodeWithText("1:23", useUnmergedTree = true).assertIsDisplayed()
-        assertEveryIconShows(2)
+        assertEveryIconShows(1)
     }
 
     @Test
