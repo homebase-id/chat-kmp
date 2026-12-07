@@ -282,14 +282,16 @@ class FilesyncSharing(
             if (access == FilesyncAccess.Edit) {
                 // Locked so syncEditors can't take the Write back before the rows land.
                 editing.withLock {
-                    if (toGroup) {
-                        // Straight before the update: it rewrites the whole circle.
-                        val group = filesyncCircles().firstOrNull { Uuid.parse(it.circle.id) == circleId && !it.circle.disabled }?.circle
-                            ?: throw FilesyncSharingException.GroupGone(circleId)
-                        if (!group.grantsReadable) Logger.w(tag = TAG) { "group $circleId's grants can't be read: no Write given" }
-                        setGroupWrite(group, true)
-                    } else {
-                        enroll(editorsCircle(), audience.members).takeIf { it.isNotEmpty() }?.let { throw FilesyncSharingException.RecipientNotAdded(it.toList()) }
+                    when (audience) {
+                        is FilesyncAudience.Group -> {
+                            // Straight before the update: it rewrites the whole circle.
+                            val group = filesyncCircles().firstOrNull { Uuid.parse(it.circle.id) == circleId && !it.circle.disabled }?.circle
+                                ?: throw FilesyncSharingException.GroupGone(circleId)
+                            if (!group.grantsReadable) Logger.w(tag = TAG) { "group $circleId's grants can't be read: no Write given" }
+                            setGroupWrite(group, true)
+                        }
+                        is FilesyncAudience.Person ->
+                            enroll(editorsCircle(), listOf(audience.odinId)).takeIf { it.isNotEmpty() }?.let { throw FilesyncSharingException.RecipientNotAdded(it.toList()) }
                     }
                     putRows(files, circleId, access, expiresAt)
                 }
@@ -338,9 +340,9 @@ class FilesyncSharing(
 
     /**
      * Gives drive Write to exactly the people a live Edit share reaches: one person through the editors circle, a group
-     * through its own circle, which grants it while the group has such a share. Write is what lets them
-     * change a file, and it also lets them add files anywhere on the drive. Every change here that can end an Edit share
-     * runs it; [FilesyncShareUpkeep] runs it for the ones that expire.
+     * through its own circle, which grants it while the group has such a share. Write is what lets them change a file,
+     * and it also lets them add files anywhere on the drive. Every change here that can end an Edit share runs it;
+     * [FilesyncShareUpkeep] runs it for the ones that expire.
      */
     suspend fun syncEditors(removalsOnly: Boolean = false) = editing.withLock {
         requireSignedIn()
@@ -356,8 +358,11 @@ class FilesyncSharing(
         val writing = groups.filterValues { it.withDrivePermission(filesyncLabeledDrive.drive, DrivePermission.Write, granted = false) != null }.keys
         // When an Edit share can only have ended, there's nothing to read unless Write could be taken from someone.
         if (removalsOnly && current.isEmpty() && writing.isEmpty()) return@withLock
-        val audiences = if (removalsOnly) shared.filter { (id, a) -> id in writing || a is FilesyncAudience.Person && a.odinId in current } else shared
-        val scanned = audiences.keys + writing
+        // A person's own circle decides whether they're an editor; a group's decides only its own Write.
+        val people = shared.entries.mapNotNull { (id, a) -> (a as? FilesyncAudience.Person)?.let { id to it.odinId } }.toMap()
+            .let { all -> if (removalsOnly) all.filterValues { it in current } else all }
+        val givable = if (removalsOnly) emptySet() else groups.keys.filterTo(HashSet()) { it in shared }
+        val scanned = people.keys + writing + givable
         val editingCircles = HashSet<Uuid>()
         val confirmed = HashSet<OdinId>()
         if (scanned.isNotEmpty()) {
@@ -368,7 +373,7 @@ class FilesyncSharing(
                 // includeShares returns only live rows.
                 page.searchResults.forEach { file ->
                     file.shares.orEmpty().filter { it.circleId in scanned && it.access() == FilesyncAccess.Edit }.forEach { row ->
-                        if (editingCircles.add(row.circleId)) (audiences[row.circleId] as? FilesyncAudience.Person)?.let { confirmed += it.odinId }
+                        if (editingCircles.add(row.circleId)) people[row.circleId]?.let { confirmed += it }
                     }
                 }
                 if (removalsOnly) !confirmed.containsAll(current) || !editingCircles.containsAll(writing) else editingCircles.size < scanned.size
@@ -393,7 +398,7 @@ class FilesyncSharing(
             remove.forEach { asFilesync.removeFromCircle(circleId, it) }
         }
         val take = writing - editingCircles
-        val give = if (removalsOnly) emptySet() else editingCircles.filter { it in shared && it in groups && it !in writing }
+        val give = editingCircles.filter { it in givable && it !in writing }
         if (take.isNotEmpty() || give.isNotEmpty()) {
             // Read again: the update rewrites the whole circle, and the scan may have been long.
             val now = filesyncCircles().associate { Uuid.parse(it.circle.id) to it.circle }
