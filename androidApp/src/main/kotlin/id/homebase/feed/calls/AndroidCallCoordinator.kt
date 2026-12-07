@@ -35,9 +35,11 @@ class AndroidCallCoordinator(
         CallPushRouter.handler = coordinator
         coordinator.start()
         callService.state
-            .mapNotNull { state -> state.callId?.takeIf { state.isActive }?.let { it to state.media.route } }
+            .mapNotNull { state ->
+                state.callId?.takeIf { state.isActive }?.let { Triple(it, state.media.route, state.placedWithVideo || state.media.localVideo) }
+            }
             .distinctUntilChanged()
-            .onEach { (callId, route) -> HomebaseConnectionService.setRoute(callId, route) }
+            .onEach { (callId, route, video) -> HomebaseConnectionService.update(callId, route, video) }
             .launchIn(scope)
     }
 }

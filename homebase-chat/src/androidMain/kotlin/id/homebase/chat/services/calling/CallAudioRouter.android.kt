@@ -17,6 +17,11 @@ internal val WiredDeviceTypes = setOf(
     AudioDeviceInfo.TYPE_USB_HEADSET,
 )
 
+/** Telecom routes the self-managed calls it holds and overrides an app's setCommunicationDevice, so the router stands back. */
+object TelecomCallAudio {
+    @Volatile var holdsCall = false
+}
+
 actual class CallAudioRouter actual constructor() {
     private val audio: AudioManager =
         ActivityProvider.requireApplicationContext().getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -58,7 +63,10 @@ actual class CallAudioRouter actual constructor() {
 
     actual fun setRoute(route: AudioRoute) {
         current = route
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && TelecomCallAudio.holdsCall) {
+            audio.clearCommunicationDevice()
+            Logger.i(tag = TAG) { "route $route left to Telecom" }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val types = when (route) {
                 AudioRoute.Earpiece -> setOf(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
                 AudioRoute.Speaker -> setOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
