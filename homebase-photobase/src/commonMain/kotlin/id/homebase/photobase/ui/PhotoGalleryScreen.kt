@@ -1,5 +1,14 @@
 package id.homebase.photobase.ui
 
+import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.drives.files.DescriptorContent
+import id.homebase.core.util.formatHms
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
@@ -68,7 +77,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
@@ -1208,6 +1216,51 @@ private fun PlaceholderCell(modifier: Modifier) {
 @Composable
 private fun Modifier.galleryTile(): Modifier = aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceContainerHighest)
 
+
+internal const val VideoBadgeTag = "galleryVideoBadge"
+
+private fun PayloadDescriptor.videoDurationMs(): Long? = (descriptorInfo() as? DescriptorContent.VideoFile)?.durationMs?.takeIf { it > 0 }
+
+/** Google Photos' mark on a video tile: its length, where the tile is wide enough for it, and a small play icon. */
+@Composable
+internal fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier) {
+    // White on a scrim that fades down, whatever the theme: it sits over a photo.
+    val scrim = MaterialTheme.colorScheme.scrim
+    Layout(
+        content = {
+            Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(VideoBadgeIcon))
+            if (durationMs != null) {
+                Text(
+                    text = remember(durationMs) { formatHms(durationMs) },
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(0f to scrim.copy(alpha = 0.45f), 1f to Color.Transparent))
+            .testTag(VideoBadgeTag),
+    ) { measurables, constraints ->
+        val edge = VideoBadgeEdge.roundToPx()
+        val gap = VideoBadgeGap.roundToPx()
+        val icon = measurables[0].measure(Constraints())
+        val length = measurables.getOrNull(1)?.measure(Constraints())?.takeIf { it.width + gap + icon.width + 2 * edge <= constraints.maxWidth }
+        val height = maxOf(icon.height, length?.height ?: 0)
+        // Twice the edge below, so the scrim has faded out by the time the photo is clear of the mark.
+        layout(constraints.maxWidth, height + 3 * edge) {
+            val iconX = constraints.maxWidth - edge - icon.width
+            icon.placeRelative(iconX, edge + (height - icon.height) / 2)
+            length?.placeRelative(iconX - gap - length.width, edge + (height - length.height) / 2)
+        }
+    }
+}
+
+private val VideoBadgeIcon = 18.dp
+private val VideoBadgeEdge = 4.dp
+private val VideoBadgeGap = 3.dp
+
 @Composable
 private fun PhotoCell(
     item: PhotoGalleryItem,
@@ -1269,14 +1322,7 @@ private fun PhotoCell(
                 flightEnd = FlightEnd.ofTile(item.payload.uprightAspect()),
             )
         }
-        if (isVideo) {
-            Icon(
-                imageVector = Icons.Filled.PlayCircle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.inverseOnSurface,
-                modifier = Modifier.align(Alignment.Center).size(32.dp),
-            )
-        }
+        if (isVideo) VideoBadge(item.payload.videoDurationMs(), Modifier.align(Alignment.TopEnd))
         if (item.favorite) {
             Icon(
                 imageVector = Icons.Filled.Favorite,
