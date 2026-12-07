@@ -33,30 +33,37 @@ class LocationRepair(
     private val update: suspend (UpdateFileByFileIdRequest) -> Unit,
     /** Brings the new headers into the local index. */
     private val sync: () -> Unit,
-    private val location: suspend (path: String, mediaType: BackupMediaType) -> MediaLocation? = MediaMetadataReader(fileOps).let { reader ->
+    /** Null when the file couldn't be read. */
+    private val content: suspend (path: String, mediaType: BackupMediaType) -> PhotoContent? = MediaMetadataReader(fileOps).let { reader ->
         { path, mediaType ->
             if (mediaType == BackupMediaType.Video) {
-                PhotoContent.of(reader.video(path), LibraryFacts()).location
+                reader.video(path)?.let { PhotoContent.of(it, LibraryFacts()) }
             } else {
-                PhotoContent.of(reader.image(path), LibraryFacts()).location
+                reader.image(path)?.let { PhotoContent.of(it, LibraryFacts()) }
             }
         }
     },
 ) {
     private enum class Outcome { Written, Settled, Later }
 
-    /** Stops when [isExpired] or the server can't be reached; what's left waits for a later run. */
-    suspend fun repair(isExpired: () -> Boolean) {
+    private var reads = 0
+
+    /**
+     * Stops when [isExpired], after [MAX_READS] photos, or when the server can't be reached; what's left waits for a
+     * later run. With [limitedAccess] a photo outside the selection looks gone, so it keeps its mark.
+     */
+    suspend fun repair(limitedAccess: Boolean, isExpired: () -> Boolean) {
         val later = mutableSetOf<String>()
         var written = 0
+        reads = 0
         try {
             while (!isExpired()) {
                 val batch = ledger.locationsWithheld(BATCH + later.size).filter { it.uniqueId !in later }
                 if (batch.isEmpty()) return
                 for (marked in batch) {
-                    if (isExpired()) return
+                    if (isExpired() || reads >= MAX_READS) return
                     val outcome = try {
-                        repair(marked)
+                        repair(marked, limitedAccess)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -80,18 +87,22 @@ class LocationRepair(
         }
     }
 
-    private suspend fun repair(marked: DeviceBackupLocationWithheld): Outcome {
-        val row = ledger.row(marked.deviceAssetId)
-        if (row == null || row.state in GONE_OR_SKIPPED) return Outcome.Settled
+    private suspend fun repair(marked: DeviceBackupLocationWithheld, limitedAccess: Boolean): Outcome {
+        val gone = if (limitedAccess) Outcome.Later else Outcome.Settled
+        val row = ledger.row(marked.deviceAssetId) ?: return Outcome.Settled
+        if (row.state == BackupState.Skipped.code) return Outcome.Settled
+        if (row.state == BackupState.DeletedOnDevice.code) return gone
         // Until the send is confirmed there's no header to write to.
         if (row.state != BackupState.Done.code) return Outcome.Later
-        val found = try {
-            readLocation(row.deviceAssetId, BackupMediaType.ofCode(row.mediaType))
+        reads++
+        val onPhone = try {
+            readContent(row.deviceAssetId, BackupMediaType.ofCode(row.mediaType))
         } catch (_: AssetPermanentlyUnavailableException) {
-            return Outcome.Settled
+            return gone
         } catch (_: AssetNotOnDeviceException) {
             return Outcome.Later
-        } ?: return Outcome.Settled
+        } ?: return Outcome.Later
+        val found = onPhone.location ?: return Outcome.Settled
         val uniqueId = Uuid.parse(marked.uniqueId)
         return retryingConflicts("location of $uniqueId", TAG) {
             val existing = header(uniqueId)?.takeIf { it.fileState != FileState.Deleted } ?: return@retryingConflicts Outcome.Settled
@@ -101,11 +112,11 @@ class LocationRepair(
         }
     }
 
-    private suspend fun readLocation(assetId: String, mediaType: BackupMediaType): MediaLocation? {
+    private suspend fun readContent(assetId: String, mediaType: BackupMediaType): PhotoContent? {
         val exported = source.export(assetId, mediaType)
         try {
             val primary = exported.parts.first { it.role == ExportedPartRole.Primary }
-            return location(primary.path, mediaType)
+            return content(primary.path, mediaType)
         } finally {
             exported.deleteTemporaryParts(fileOps)
         }
@@ -114,7 +125,7 @@ class LocationRepair(
     private companion object {
         const val TAG = "LocationRepair"
         const val BATCH = 50
-        val GONE_OR_SKIPPED = setOf(BackupState.DeletedOnDevice.code, BackupState.Skipped.code)
+        const val MAX_READS = 2 * BATCH
     }
 }
 

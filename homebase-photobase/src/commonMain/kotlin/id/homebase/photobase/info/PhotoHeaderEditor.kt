@@ -104,7 +104,6 @@ internal fun editedContent(stored: String?, edit: PhotoEdit): String {
     }
 }
 
-/** [MediaLocation] as PhotoContent's fields. */
 internal fun MediaLocation.contentFields(): Map<String, JsonPrimitive> = buildMap {
     put("latitude", JsonPrimitive(latitude))
     put("longitude", JsonPrimitive(longitude))

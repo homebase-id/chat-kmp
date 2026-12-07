@@ -440,7 +440,15 @@ class PhotoBackupRun(
         }
         uploader.kick()
         val settled = timed(BackupStage.Settle) { awaitUploadsSettled(request) }
-        if (drive.notReady == null && !probe.photoLocationsWithheld()) locations?.repair { request.budget.isExpired }
+        if (drive.notReady == null && !probe.photoLocationsWithheld()) {
+            try {
+                locations?.repair(probe.libraryAccess() == LibraryAccess.Limited) { request.budget.isExpired }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(tag = TAG, throwable = e) { "location repair failed" }
+            }
+        }
 
         val counts = ledger.counts()
         if (finished && settled && counts.pending == 0L && counts.inOutbox + counts.uploading == 0L) {

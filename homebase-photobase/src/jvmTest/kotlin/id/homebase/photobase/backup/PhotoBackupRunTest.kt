@@ -6,7 +6,6 @@ import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
 import id.homebase.api.client.eventbus.BackendEvent
-import id.homebase.api.media.MediaLocation
 import id.homebase.photobase.gallery.galleryTestFile
 import id.homebase.photobase.gallery.newVersion
 import id.homebase.api.client.eventbus.EventBus
@@ -1292,7 +1291,7 @@ class PhotoBackupRunTest {
             header = { uniqueId -> headers[uniqueId] },
             update = { sent += it },
             sync = {},
-            location = { _, _ -> MediaLocation(55.67, 12.56) },
+            content = { _, _ -> PhotoContent(latitude = 55.67, longitude = 12.56) },
         )
         val (run, _) = newRun(uploader(), locations)
 
