@@ -436,14 +436,15 @@ class BackupLedger(
             inOutbox = count(BackupState.Queued),
             uploading = count(BackupState.Uploading),
             done = count(BackupState.Done),
-            failed = count(BackupState.Failed),
+            // Outside the album choice it isn't part of the backup: no failure to show, and no work left.
+            failed = count(BackupState.Failed) - store.countWithError(BackupState.Failed.code, CRASHED_OUTSIDE_CHOICE),
             doneBytes = bytes(listOf(BackupState.Done)),
             remainingBytes = bytes(listOf(BackupState.New, BackupState.Hashed, BackupState.Queued, BackupState.Uploading)),
         )
     }
 
     suspend fun failures(limit: Int): List<BackupFailure> =
-        store.selectFailures(BackupState.Failed.code, limit.toLong()).map { BackupFailure(it.deviceAssetId, it.lastError.orEmpty()) }
+        store.selectFailures(BackupState.Failed.code, CRASHED_OUTSIDE_CHOICE, limit.toLong()).map { BackupFailure(it.deviceAssetId, it.lastError.orEmpty()) }
 
     companion object {
         private const val ALBUM_SEPARATOR = "\n"

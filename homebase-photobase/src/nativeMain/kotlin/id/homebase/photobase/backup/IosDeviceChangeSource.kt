@@ -79,11 +79,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
 
     private fun listingOf(inChoice: List<DeviceAsset>, coversAll: Boolean, wantListing: Boolean): DeviceListing {
         val inChoiceIds = inChoice.mapTo(mutableSetOf()) { it.id }
-        val onDevice = when {
-            coversAll -> inChoiceIds
-            wantListing -> libraryIds() + inChoiceIds
-            else -> null
-        }
+        val onDevice = if (coversAll || wantListing) libraryIds() + inChoiceIds else null
         return DeviceListing(onDevice, inChoiceIds)
     }
 

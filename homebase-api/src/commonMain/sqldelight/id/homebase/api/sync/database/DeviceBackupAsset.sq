@@ -125,7 +125,11 @@ countSending:
 SELECT COUNT(*) FROM DeviceBackupAsset WHERE state IN :states AND (lastError IS NULL OR lastError != :retrying);
 
 selectFailures:
-SELECT deviceAssetId, lastError FROM DeviceBackupAsset WHERE state = :state ORDER BY createdAt DESC LIMIT :limit;
+SELECT deviceAssetId, lastError FROM DeviceBackupAsset
+WHERE state = :state AND (lastError IS NULL OR lastError != :hiddenError) ORDER BY createdAt DESC LIMIT :limit;
+
+countWithError:
+SELECT COUNT(*) FROM DeviceBackupAsset WHERE state = :state AND lastError = :lastError;
 
 requeueFailed:
 UPDATE DeviceBackupAsset

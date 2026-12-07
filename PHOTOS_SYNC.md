@@ -280,7 +280,8 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   is still sent. "Check for missing backups" sends done photos back through the server check from
   the listing of the run that answers it, so only those in the album choice go. One not yet handed to the Outbox (new, hashed or failed) is forgotten, and comes
   back as new when the choice includes it again; one that crashed the app while preparing stays
-  failed, and "Retry failures" leaves it out until the choice includes it again.
+  failed, and "Retry failures" leaves it out until the choice includes it again; meanwhile it isn't
+  counted or listed as a failure.
 - Permissions: `READ_MEDIA_IMAGES` + `READ_MEDIA_VIDEO` (13+), `ACCESS_MEDIA_LOCATION` plus
   `MediaStore.setRequireOriginal()` or GPS EXIF is redacted; handle partial access
   (`READ_MEDIA_VISUAL_USER_SELECTED`, 14+) by backing up only what's granted and saying so.
@@ -291,6 +292,10 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   library access → full enumeration. (Apple docs; Immich: `ios/Runner/Sync/MessagesImpl.swift:81-206`.)
 - iOS 15 and below: full enumeration each run (fetch ids only, diff against ledger).
 - Shared/iCloud shared albums are not in the change history — re-diff them on foreground only.
+- "All" (and the camera roll, which is all on iOS) backs up the user library and albums synced
+  from a computer; PhotoKit leaves synced ones out unless asked. iCloud shared albums stay out, as
+  the album picker leaves them out. Every listing's whole-device set also counts shared ones, so
+  no path marks one deleted that another listed.
 - Use `authorizationStatus(for: .readWrite)`; the old API reports `.authorized` for limited access.
 - After a background launch, the first foreground run does a full enumeration (Immich found
   deltas can miss assets after a background launch: `app_life_cycle.provider.dart:68-72`).

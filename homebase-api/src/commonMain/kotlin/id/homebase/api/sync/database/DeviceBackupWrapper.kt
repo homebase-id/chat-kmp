@@ -60,8 +60,11 @@ class DeviceBackupWrapper(
     suspend fun countSending(states: List<Long>, retrying: String): Long =
         databaseManager.readValue("deviceBackup.countSending") { assets.countSending(states, retrying).executeAsOne() }
 
-    suspend fun selectFailures(state: Long, limit: Long): List<SelectFailures> =
-        databaseManager.readValue("deviceBackup.selectFailures") { assets.selectFailures(state, limit).executeAsList() }
+    suspend fun selectFailures(state: Long, hiddenError: String, limit: Long): List<SelectFailures> =
+        databaseManager.readValue("deviceBackup.selectFailures") { assets.selectFailures(state, hiddenError, limit).executeAsList() }
+
+    suspend fun countWithError(state: Long, lastError: String): Long =
+        databaseManager.readValue("deviceBackup.countWithError") { assets.countWithError(state, lastError).executeAsOne() }
 
     suspend fun markHashed(id: String, contentHash: String, uniqueId: String, state: Long, size: Long) {
         databaseManager.withWriteValue { assets.markHashed(contentHash, uniqueId, state, size, id) }

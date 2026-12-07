@@ -190,9 +190,12 @@ class BackupLedgerTest {
         ledger.apply(listing(onDevice = setOf("camera", "crashed"), inChoice = setOf("camera")), null)
         ledger.requeueFailed(alsoCrashed = true)
         assertEquals(BackupState.Failed.code, stateOf("crashed"))
+        assertEquals(0, ledger.counts().failed, "outside the choice it is no failure to show, nor work left")
+        assertTrue(ledger.failures(10).isEmpty())
 
         ledger.apply(listing(onDevice = setOf("camera", "crashed"), inChoice = setOf("camera", "crashed")), null)
         assertEquals(BackupState.Failed.code, stateOf("crashed"), "a wider choice doesn't retry it on its own")
+        assertEquals(1, ledger.counts().failed)
         ledger.requeueFailed(alsoCrashed = true)
         assertEquals(BackupState.New.code, stateOf("crashed"))
     }
