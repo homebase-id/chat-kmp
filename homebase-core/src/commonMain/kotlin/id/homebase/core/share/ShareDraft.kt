@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 /**
  * Files a share hands to one app's screen, taken once when that screen starts: a stale draft must
  * never resurface on a later, unrelated visit. Each app's subclass is a Koin singleton, cleared on
- * identity switch.
+ * logout.
  */
 open class ShareDraft<T> {
 

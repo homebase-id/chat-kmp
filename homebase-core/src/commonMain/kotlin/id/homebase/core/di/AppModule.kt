@@ -720,6 +720,9 @@ val appModule = module {
             contactInfo = get(),
             beforeLogout = { hasSession ->
                 get<PhotoBackupEntry>().onBeforeLogout(hasSession)
+                // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.
+                get<WebDropShareFlowState>().clear()
+                get<FilesyncShareFlowState>().clear()
             },
             clearPlatformCaches = {
                 // Logout sweep. In dry-run for the broader cleanup; the orphan
@@ -922,8 +925,6 @@ val appModule = module {
             get<EmailStream>().apply { reset(); start() }
                 get<VaultStream>().apply { reset(); start() }
                 get<WebDropStream>().apply { reset(); start() }
-                get<WebDropShareFlowState>().clear()
-                get<FilesyncShareFlowState>().clear()
                 get<FilesyncPreferences>().reset()
                 get<FeedPreferences>().reset()
                 get<DeveloperPreferences>().reload()
