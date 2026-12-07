@@ -107,8 +107,13 @@ class VaultViewModel(
     private val _webDropActivated = MutableStateFlow(false)
     private val _pendingEditor = MutableStateFlow<VaultPendingEditor?>(null)
 
-    // The share the open add editor's images came from, and the add of that share's documents.
-    private var editorShare: Pair<SharedContentDescriptor, Job?>? = null
+    override fun onCleared() {
+        editorShare?.let { shareContentProcessor.cleanup(it.share) }
+    }
+
+    private class EditorShare(val share: SharedContentDescriptor, val documentsAdded: Job?)
+
+    private var editorShare: EditorShare? = null
 
     // Paths the staged-image editor wrote; the only files this screen may delete from a staged list, which can hold a person's own picked file.
     private val editCopies = mutableSetOf<String>()
@@ -795,7 +800,7 @@ class VaultViewModel(
         val documentsAdded = handleAddEntryToSection(VaultUiAction.AddEntryToSection(action.sectionId, draft.documents))
         if (draft.images.isEmpty()) return cleanupAfter(draft.share, documentsAdded)
         releaseEditorShare()
-        editorShare = draft.share to documentsAdded
+        editorShare = EditorShare(draft.share, documentsAdded)
         handleOpenAddEditor(VaultUiAction.OpenAddEditor(draft.images, action.sectionId, appendTo = null))
     }
 
@@ -808,7 +813,7 @@ class VaultViewModel(
     }
 
     private fun releaseEditorShare(editorAdd: Job? = null) {
-        editorShare?.let { (share, documentsAdded) -> cleanupAfter(share, documentsAdded, editorAdd) }
+        editorShare?.let { cleanupAfter(it.share, it.documentsAdded, editorAdd) }
         editorShare = null
     }
 
@@ -838,6 +843,7 @@ class VaultViewModel(
                 ?.let(::stagedFile)?.let { deleteEditCopies(listOf(it)) }
             if (remaining.isEmpty()) null else cur.copy(attachments = remaining)
         }
+        if (_pendingEditor.value == null) releaseEditorShare()
     }
 
     private fun handleEditStagedImage(action: VaultUiAction.EditStagedImage) {

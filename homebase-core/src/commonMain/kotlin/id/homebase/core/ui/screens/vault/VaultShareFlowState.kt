@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 /** Files shared into Vault: images go through the add editor, documents are added directly. [share] owns their staged copies. */
 data class VaultShareDraft(val images: List<PlatformFile>, val documents: List<PlatformFile>, val share: SharedContentDescriptor)
 
-/** Hand-off from the share router to [VaultScreen], taken once. A draft nobody takes has its share cleaned up. */
+/** Hand-off from the share router to [VaultScreen], taken once. A replaced or cleared draft has its share cleaned up. */
 class VaultShareFlowState(private val shares: ShareContentProcessor) {
 
     private val _pending = MutableStateFlow<VaultShareDraft?>(null)
@@ -19,8 +19,7 @@ class VaultShareFlowState(private val shares: ShareContentProcessor) {
     val pending: StateFlow<VaultShareDraft?> = _pending.asStateFlow()
 
     fun setDraft(draft: VaultShareDraft) {
-        clear()
-        _pending.value = draft
+        _pending.getAndUpdate { draft }?.let { shares.cleanup(it.share) }
     }
 
     fun consume(): VaultShareDraft? = _pending.getAndUpdate { null }

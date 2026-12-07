@@ -322,7 +322,7 @@ fun VaultScreen(
     ) {
         val pendingShare by viewModel.pendingShare.collectAsStateWithLifecycle()
         val soleSection = uiState.sections.singleOrNull()
-        if (pendingShare != null && !uiState.isLoading) {
+        if (pendingShare != null && !uiState.isLoading && uiState.pendingEditor == null) {
             if (soleSection != null) {
                 LaunchedEffect(pendingShare) { viewModel.onAction(VaultUiAction.AddSharedFiles(soleSection.sectionId)) }
             } else {
