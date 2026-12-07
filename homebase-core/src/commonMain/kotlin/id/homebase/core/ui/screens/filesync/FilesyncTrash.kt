@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.filesync.FilesyncProtocol
 import androidx.compose.runtime.Immutable
 import kotlin.uuid.Uuid
 
@@ -141,7 +142,7 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
                 // ancestorsOf ends where a parent repeats: then the walk went round a loop back to [again] (the top itself too).
                 val again = (walked.lastOrNull() ?: top).parentId.takeIf { walked.size == up.size }
                 val round = if (again == top.nodeId) listOf(top) + walked else walked.dropWhile { it.nodeId != again }
-                val fixed = round.filter { !it.movable || it.isDesktops }
+                val fixed = round.filter { it.isSpecial || it.nodeId == FilesyncProtocol.RecoveredFilesNodeId }
                 if (round.isNotEmpty() && fixed.isEmpty()) toExit += round.first().nodeId
                 fixed.mapTo(atTop) { it.nodeId }
             }

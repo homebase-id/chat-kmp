@@ -319,7 +319,38 @@ class FilesyncViewModel(
                 }
             }
 
-            is FilesyncUiAction.AskDelete -> if (action.nodes.isNotEmpty() && !_uiState.value.inDeletedFolder) _uiState.update { it.copy(confirmDelete = action.nodes) }
+            is FilesyncUiAction.AskDelete -> {
+                val state = _uiState.value
+                if (action.nodes.isEmpty() || state.inDeletedFolder || state.checkingDelete) return
+                if (action.nodes.none { it.isFolder }) return _uiState.update { it.copy(confirmDelete = action.nodes) }
+                val folder = state.path.last().nodeId
+                _uiState.update { it.copy(checkingDelete = true) }
+                viewModelScope.launch {
+                    val inUse = try {
+                        specialFoldersInUse(
+                            action.nodes,
+                            find = { repository.findNodes(it, FilesyncStatus.Live).nodes.values },
+                            holding = { repository.holding(it, emptySet(), liveOnly = true) },
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Logger.e(e, TAG) { "checking special folders before a delete failed" }
+                        _events.send(FilesyncError.DeleteCheckFailed.dueTo(e))
+                        null
+                    } finally {
+                        _uiState.update { it.copy(checkingDelete = false) }
+                    }
+                    // The browser moved on meanwhile: what was asked about isn't on screen any more.
+                    if (inUse == null || _uiState.value.path.last().nodeId != folder) return@launch
+                    _uiState.update {
+                        if (inUse.isEmpty()) it.copy(confirmDelete = action.nodes)
+                        else it.copy(keptFolders = FilesyncKept(inUse, othersKept = action.nodes.size > inUse.size))
+                    }
+                }
+            }
+
+            FilesyncUiAction.DismissKeptFolders -> _uiState.update { it.copy(keptFolders = null) }
 
             FilesyncUiAction.DismissDelete -> _uiState.update { it.copy(confirmDelete = null) }
 
@@ -328,7 +359,11 @@ class FilesyncViewModel(
                 val handles = transfers.handles
                 viewModelScope.launch {
                     val removed = FilesyncUiEvent.Removed(nodes.mapTo(mutableSetOf()) { it.nodeId })
-                    reportWrite(removed, FilesyncError.DeleteFailed, _events::send) { editor.remove(nodes, handles) }
+                    reportWrite(removed, FilesyncError.DeleteFailed, _events::send) {
+                        editor.remove(nodes, handles).also { result ->
+                            if (result.kept.isNotEmpty()) _uiState.update { it.copy(keptFolders = FilesyncKept(result.kept, othersKept = false)) }
+                        }
+                    }
                 }
             }
 

@@ -59,8 +59,10 @@ data class FilesyncNode(
     internal val role: FilesyncRoleFolder? = if (isFolder) FilesyncRoleFolder.of(nodeId) else null
     internal val isDesktops: Boolean = isFolder && nodeId == FilesyncProtocol.DesktopsNodeId
     internal val topRank: Int? = role?.ordinal ?: if (isDesktops) FilesyncRoleFolder.entries.size else null
-    /** Role folders stay at the top, where computers sync them in place; Recovered files is only moved out of. */
-    internal val movable: Boolean get() = role == null && nodeId != FilesyncProtocol.RecoveredFilesNodeId
+    /** A folder computers sync in place, so it stays at the top and is deleted only when empty. */
+    internal val isSpecial: Boolean get() = role != null || isDesktops
+    /** A special folder moved below the top before it was pinned may go back to the top; Recovered files is only moved out of. */
+    internal val movable: Boolean get() = !(isSpecial && parentId == FilesyncProtocol.RootNodeId) && nodeId != FilesyncProtocol.RecoveredFilesNodeId
 
     /** A folder things may be moved into: not Recovered files, not a state folder, and not from a newer content version. */
     internal fun takesMoves(writable: Boolean): Boolean =
@@ -194,3 +196,37 @@ private fun tagsOf(content: JsonObject): List<FilesyncTag> =
             FilesyncTag(name, colour)
         }
         .distinctSorted()
+
+private val SpecialFolderIds: List<Uuid> = FilesyncRoleFolder.entries.map { it.nodeId } + FilesyncProtocol.DesktopsNodeId
+
+/**
+ * The special folders deleting [nodes] would take, selected or anywhere below a selected folder, that hold anything:
+ * only an empty one may be deleted. [find] gives the live nodes among some ids.
+ */
+internal suspend fun specialFoldersInUse(
+    nodes: List<FilesyncNode>,
+    find: suspend (Collection<Uuid>) -> Collection<FilesyncNode>,
+    holding: suspend (List<Uuid>) -> Set<Uuid>,
+): List<FilesyncNode> {
+    val special = nodes.filterTo(mutableListOf()) { it.isSpecial }
+    val folders = nodes.filter { it.isFolder && !it.isSpecial }.mapTo(mutableSetOf()) { it.nodeId }
+    if (folders.isNotEmpty()) {
+        // Desktops could be moved until it was pinned, so one may sit inside a plain folder.
+        val selected = nodes.mapTo(mutableSetOf()) { it.nodeId }
+        for (folder in find(SpecialFolderIds)) {
+            if (folder.nodeId in selected || !folder.isSpecial) continue
+            var up = folder.parentId
+            val walked = mutableSetOf<Uuid>()
+            while (up != FilesyncProtocol.RootNodeId && walked.add(up)) {
+                if (up in folders) {
+                    special += folder
+                    break
+                }
+                up = find(listOf(up)).firstOrNull()?.parentId ?: break
+            }
+        }
+    }
+    if (special.isEmpty()) return emptyList()
+    val inUse = holding(special.map { it.nodeId })
+    return special.filter { it.nodeId in inUse }
+}

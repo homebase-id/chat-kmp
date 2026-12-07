@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.resources.filesync_kept_nothing_deleted
+import id.homebase.resources.filesync_desktops_kept
+import id.homebase.resources.ok
+import id.homebase.resources.filesync_special_folder_kept
 import id.homebase.core.contacts.LocalPeopleNames
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -248,13 +252,28 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
             onDismiss = { showNewFolder = false },
         )
     }
+    uiState.keptFolders?.let { kept ->
+        val synced = kept.folders.filterNot { it.isDesktops }
+        val parts = listOfNotNull(
+            synced.takeIf { it.isNotEmpty() }?.let { pluralStringResource(MR.plurals.filesync_special_folder_kept, it.size, it.size, it.joinToString(", ") { f -> f.name }) },
+            stringResource(MR.string.filesync_desktops_kept).takeIf { kept.folders.any { it.isDesktops } },
+            stringResource(MR.string.filesync_kept_nothing_deleted).takeIf { kept.othersKept },
+        )
+        AlertDialog(
+            onDismissRequest = { viewModel.onAction(FilesyncUiAction.DismissKeptFolders) },
+            text = { Text(parts.joinToString("\n\n")) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.onAction(FilesyncUiAction.DismissKeptFolders) }) { Text(stringResource(MR.string.ok)) }
+            },
+        )
+    }
     uiState.confirmDelete?.let { nodes ->
         ConfirmDialog(
             text = if (nodes.size == 1) {
                 stringResource(MR.string.filesync_remove_confirm, nodes.single().name)
             } else {
                 pluralStringResource(MR.plurals.filesync_remove_confirm_many, nodes.size, nodes.size)
-            } + roleFoldersReturn(nodes),
+            } + specialFoldersReturn(nodes),
             confirmLabel = stringResource(MR.string.delete),
             destructive = true,
             onConfirm = { viewModel.onAction(FilesyncUiAction.ConfirmDelete) },
@@ -453,6 +472,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 if (scope.currentRemoved) DeletedFolderBanner(scope)
                 if (scope.currentNotOnComputers) NotOnComputersBanner()
                 uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
+                if (uiState.checkingDelete) LinearProgressIndicator(Modifier.fillMaxWidth())
                 TouchPullToRefreshBox(
                     isRefreshing = uiState.isLoading && uiState.nodes.isNotEmpty(),
                     onRefresh = { scope.onAction(FilesyncUiAction.Refresh) },
