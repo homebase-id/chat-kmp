@@ -655,7 +655,6 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                     getString(R.string.share_send_failed, e.message ?: ""),
                     Toast.LENGTH_LONG,
                 ).show()
-                // No picker is drawn behind an app's own row, so there is nothing to retry from.
                 finish()
             }
         }
@@ -844,7 +843,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
 
-    internal fun openShareToIntent(destination: ShareDestination): Intent =
+    private fun openShareToIntent(destination: ShareDestination): Intent =
         Intent(this, MainActivity::class.java).apply {
             data = "homebase-share://${destination.name.lowercase()}".toUri()
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
