@@ -1,6 +1,7 @@
 package id.homebase.core.permissions
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,9 +13,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 
 @Composable
 actual fun createPermissionsManager(
@@ -22,6 +25,7 @@ actual fun createPermissionsManager(
 ): PermissionsManager {
     val context = LocalContext.current
     val activity = LocalActivity.current
+    val denials = remember(context) { PermanentDenials(context) }
     val genericPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -35,6 +39,7 @@ actual fun createPermissionsManager(
             println(
                 "Permission: $key status: $value (isPermanentlyDenied: $isPermanentlyDenied)"
             )
+            denials.record(key, isPermanentlyDenied)
 
             key.toPermissionType()?.let {
                 onPermissionResult(
@@ -46,7 +51,34 @@ actual fun createPermissionsManager(
         }
     }
 
-    return AndroidPermissionsManager(context, genericPermissionLauncher)
+    return AndroidPermissionsManager(context, activity, denials, genericPermissionLauncher)
+}
+
+// Android reports "never asked" and "denied for good" alike until a request answers, so the answer is kept.
+internal class PermanentDenials(context: Context) {
+    private val prefs = context.getSharedPreferences("permanent_permission_denials", Context.MODE_PRIVATE)
+
+    fun record(permission: String, permanentlyDenied: Boolean) = prefs.edit { putBoolean(permission, permanentlyDenied) }
+
+    fun recorded(permission: String): Boolean = prefs.getBoolean(permission, false)
+}
+
+private fun PermissionType.deniableManifestPermission(): String? = when (this) {
+    PermissionType.CAMERA -> Manifest.permission.CAMERA
+    PermissionType.RECORD_AUDIO -> Manifest.permission.RECORD_AUDIO
+    PermissionType.MEDIA_LOCATION -> Manifest.permission.ACCESS_MEDIA_LOCATION.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q }
+    PermissionType.GALLERY ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+    PermissionType.GALLERY_LIMITED ->
+        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE }
+    PermissionType.NOTIFICATION ->
+        Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU }
+    PermissionType.LOCATION -> Manifest.permission.ACCESS_FINE_LOCATION
+    PermissionType.LOCATION_ALWAYS ->
+        Manifest.permission.ACCESS_BACKGROUND_LOCATION.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q }
+    PermissionType.ACTIVITY ->
+        Manifest.permission.ACTIVITY_RECOGNITION.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q }
 }
 
 private fun String.toPermissionType(): PermissionType? {
@@ -70,8 +102,11 @@ private fun String.toPermissionType(): PermissionType? {
     return null
 }
 
-class AndroidPermissionsManager(
-    val context: Context, val genericPermissionLauncher: ActivityResultLauncher<Array<String>>
+class AndroidPermissionsManager internal constructor(
+    val context: Context,
+    private val activity: Activity?,
+    private val denials: PermanentDenials,
+    val genericPermissionLauncher: ActivityResultLauncher<Array<String>>,
 ) : PermissionsManager {
     override fun askPermission(permission: PermissionType) {
         when (permission) {
@@ -252,6 +287,12 @@ class AndroidPermissionsManager(
                 }
             }
         }
+    }
+
+    override suspend fun isPermanentlyDenied(permission: PermissionType): Boolean {
+        val key = permission.deniableManifestPermission() ?: return false
+        return !isPermissionGranted(permission) && denials.recorded(key) &&
+            (activity == null || !ActivityCompat.shouldShowRequestPermissionRationale(activity, key))
     }
 
     override fun launchSettings() {

@@ -12,6 +12,8 @@ class GalleryPermissionStateTest {
 
             override suspend fun isPermissionGranted(permission: PermissionType) = false
 
+            override suspend fun isPermanentlyDenied(permission: PermissionType) = false
+
             override fun launchSettings() {}
         }
 

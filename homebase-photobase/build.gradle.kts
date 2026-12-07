@@ -86,6 +86,8 @@ kotlin {
             implementation(libs.robolectric)
             implementation(libs.androidx.test.core)
             implementation(libs.androidx.work.testing)
+            implementation(libs.androidx.ui.test.junit4)
+            implementation(libs.androidx.ui.test.manifest)
         }
         jvmTest.dependencies {
             implementation(compose.desktop.currentOs)

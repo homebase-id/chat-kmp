@@ -25,6 +25,9 @@ actual fun createPermissionsManager(
         override suspend fun isPermissionGranted(permission: PermissionType): Boolean =
             permission != PermissionType.NOTIFICATION || MacNotificationAuthorization.isGranted()
 
+        override suspend fun isPermanentlyDenied(permission: PermissionType): Boolean =
+            permission == PermissionType.NOTIFICATION && MacNotificationAuthorization.isDenied()
+
         override fun launchSettings() = openNotificationSettings()
     }
 }
