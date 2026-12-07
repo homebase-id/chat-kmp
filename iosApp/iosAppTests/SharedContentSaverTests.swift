@@ -241,6 +241,23 @@ final class SharedContentSaverTests: XCTestCase {
         XCTAssertFalse(SharedContentSaver.hasFiles(in: StubExtensionContext([item])))
     }
 
+    func testMomentsAreOfferedOnlyWhenEveryFileIsAnImageOrVideo() {
+        func context(_ providers: [NSItemProvider]) -> NSExtensionContext {
+            let item = NSExtensionItem()
+            item.attachments = providers
+            return StubExtensionContext([item])
+        }
+        let image = dataProvider(pngBytes, .png)
+        let movie = dataProvider(movieBytes, .mpeg4Movie)
+        let pdf = dataProvider(opaqueBytes, .pdf)
+        let text = NSItemProvider(item: "hi" as NSString, typeIdentifier: UTType.plainText.identifier)
+
+        XCTAssertTrue(SharedContentSaver.hasOnlyMedia(in: context([image, movie, text])))
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([image, pdf])))
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([pdf])))
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([text])))
+    }
+
     func testFileOnlyAppsAreHiddenWhenTheShareHasNoFile() {
         let rows = ShareDestinationRow.offered(
             activated: ["Filesync", "Vault", "Feed", "WebDrop"], hasFiles: false

@@ -14,21 +14,28 @@ struct SharedContentSaver {
     /// destinations): the field is non-optional, and `destination` says where the share goes.
     static let momentTargetId = "__moment__"
 
-    /// Synchronously reports whether the share carries at least one image or
-    /// video. Used to gate the "New Moment" option, which requires media.
-    static func hasMedia(in extensionContext: NSExtensionContext) -> Bool {
-        anyAttachment(in: extensionContext) { $0.conforms(to: .image) || $0.conforms(to: .movie) }
+    /// Synchronously reports whether the share carries an image or video and no other file.
+    /// Gates "New Moment": Moments take only images and videos.
+    static func hasOnlyMedia(in extensionContext: NSExtensionContext) -> Bool {
+        anyAttachment(in: extensionContext, where: isMedia)
+            && !anyAttachment(in: extensionContext) { !isMedia($0) && isFile($0) }
     }
 
     /// Synchronously reports whether the share carries a file, not just text or a link.
     /// Gates the destinations that store files (Filesync, Vault, WebDrop).
     static func hasFiles(in extensionContext: NSExtensionContext) -> Bool {
-        // Same branch order as save(), so a row shows exactly when save() would stage a file.
-        anyAttachment(in: extensionContext) {
-            if $0.conforms(to: .url) { return $0.conforms(to: .fileURL) }
-            if $0.conforms(to: .plainText) { return false }
-            return $0.conforms(to: .image) || $0.conforms(to: .movie) || $0.conforms(to: .data)
-        }
+        anyAttachment(in: extensionContext, where: isFile)
+    }
+
+    private static func isMedia(_ provider: NSItemProvider) -> Bool {
+        provider.conforms(to: .image) || provider.conforms(to: .movie)
+    }
+
+    // Same branch order as save(), so a row shows exactly when save() would stage a file.
+    private static func isFile(_ provider: NSItemProvider) -> Bool {
+        if provider.conforms(to: .url) { return provider.conforms(to: .fileURL) }
+        if provider.conforms(to: .plainText) { return false }
+        return isMedia(provider) || provider.conforms(to: .data)
     }
 
     private static func anyAttachment(
