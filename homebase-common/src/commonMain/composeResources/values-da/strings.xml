@@ -3371,6 +3371,7 @@
     <string name="filesync_share_access_edit">Kan redigere og kommentere</string>
     <string name="filesync_share_send">Del</string>
     <string name="filesync_shared">Delt.</string>
+    <string name="filesync_group_gone">Denne gruppe er slået fra eller slettet, så intet blev delt med den.</string>
     <string name="filesync_sharing_failed">Kunne ikke dele.</string>
     <string name="filesync_unshare_failed">Kunne ikke stoppe delingen.</string>
     <string name="filesync_expiry_failed">Kunne ikke ændre, hvornår delingen slutter.</string>

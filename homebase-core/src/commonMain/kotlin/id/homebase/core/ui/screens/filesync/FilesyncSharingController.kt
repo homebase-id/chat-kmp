@@ -544,6 +544,7 @@ internal class FilesyncSharingController(
             send(
                 when (e) {
                     is FilesyncSharingException.RecipientNotAdded -> FilesyncUiEvent.NotAdded(e.recipients)
+                    is FilesyncSharingException.GroupGone -> FilesyncUiEvent.Error(FilesyncError.GroupGone)
                     else -> error.dueTo(e)
                 }
             )
