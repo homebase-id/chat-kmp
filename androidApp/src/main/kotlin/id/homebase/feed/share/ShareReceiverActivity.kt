@@ -113,6 +113,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CancellationException
+import org.koin.core.error.ClosedScopeException
 import kotlin.time.Duration.Companion.seconds
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -283,13 +285,17 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         val entryDestination = entry.destination
         if (entryDestination != null && entryDestination != ShareDestination.Chat && sharedContact == null && directShareConvoId == null) {
             Logger.d(tag = COLD_TAG) { "initShareFlow: entry=$entry skips the picker" }
-            when {
-                !sharedContent.hasFiles && entryDestination != ShareDestination.Feed -> {
+            if (!sharedContent.hasFiles && entryDestination != ShareDestination.Feed) {
+                if (rawContent.failedFileCount == 0) {
                     Toast.makeText(this, getString(R.string.share_nothing_to_share), Toast.LENGTH_SHORT).show()
-                    finish()
                 }
-                entryDestination == ShareDestination.Moments -> startNewMoment(sharedContent)
-                entryDestination == ShareDestination.WebDrop -> startNewWebDrop(sharedContent)
+                finish()
+                return
+            }
+            showHandOffProgress()
+            when (entryDestination) {
+                ShareDestination.Moments -> startNewMoment(sharedContent)
+                ShareDestination.WebDrop -> startNewWebDrop(sharedContent)
                 else -> startApp(entryDestination, sharedContent)
             }
             return
@@ -592,7 +598,11 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             // Resolved off the scope rather than the getOrNull<T>() extension: that one is inline
             // reified in homebase-common (JVM target 21) and androidApp builds at 11.
             val scope = withTimeoutOrNull(SCOPE_WAIT) { identitySession.currentScope.first { it != null && !it.closed } }
-            val momentCreateFlowState = scope?.get<MomentCreateFlowState>()
+            val momentCreateFlowState = try {
+                scope?.get<MomentCreateFlowState>()
+            } catch (_: ClosedScopeException) {
+                null
+            }
             if (momentCreateFlowState == null) {
                 Toast.makeText(this@ShareReceiverActivity, getString(R.string.share_auth_required), Toast.LENGTH_LONG).show()
                 finish()
@@ -654,6 +664,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                 }
                 startActivity(openShareToIntent(destination))
                 finish()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.e(tag = "ShareReceiver") { "Failed to hand off share to $destination: ${e.message}" }
                 isSending = false
@@ -852,9 +864,25 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
 
     private fun openShareToIntent(destination: ShareDestination): Intent =
         Intent(this, MainActivity::class.java).apply {
-            data = "homebase-share://${destination.name.lowercase()}".toUri()
+            data = "homebase-fchat://share-to/${destination.name.lowercase()}".toUri()
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
+
+    // An app's own row draws nothing else, and the hand-off can wait on the session and copy large files.
+    private fun showHandOffProgress() = setContent {
+        val prefState by userPreferences.preferenceState.collectAsStateWithLifecycle()
+        HomebaseTheme(
+            darkTheme = if (prefState.theme == ThemeState.System) isSystemInDarkTheme() else prefState.theme == ThemeState.Dark,
+            followsSystemTheme = prefState.theme == ThemeState.System,
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+        }
+    }
 
     private fun contentTypeOf(mimes: List<String>): SharedContentType = when {
         mimes.all { it.startsWith("image/") } -> SharedContentType.IMAGE

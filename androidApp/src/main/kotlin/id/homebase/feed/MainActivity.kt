@@ -128,8 +128,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIntent(intent: Intent) {
         val data = intent.data
-        val url = data?.toString()
-        if (url != null && IncomingLinks.parse(url) != null) {
+        if (data != null && data.scheme == "homebase-fchat") {
             val fromShareShortcut = intent.getBooleanExtra(
                 ShareShortcutPublisher.EXTRA_FROM_SHARE_SHORTCUT, false
             )
@@ -138,12 +137,13 @@ class MainActivity : AppCompatActivity() {
             } else {
                 NotificationNavigationEvent.OpenConversation.Source.NotificationTap
             }
-            AppStartup.whenStarted { incomingLinks.handle(url, source) }
-            // Cleared synchronously: a config change would otherwise replay the link.
-            intent.data = null
-            return
-        }
-        if (data != null && data.scheme == "homebase-fchat") {
+            val url = data.toString()
+            if (IncomingLinks.parse(url) != null) {
+                AppStartup.whenStarted { incomingLinks.handle(url, source) }
+                // Cleared synchronously: a config change would otherwise replay the link.
+                intent.data = null
+                return
+            }
 
             // Sign-up return carrying the identity that was just created.
             // Path: homebase-fchat://create-account-callback?domain=…

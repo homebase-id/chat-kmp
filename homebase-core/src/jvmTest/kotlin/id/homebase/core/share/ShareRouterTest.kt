@@ -84,6 +84,18 @@ class ShareRouterTest {
     }
 
     @Test
+    fun androidShareToLinkNamesTheAppTheShareWasStagedFor() {
+        ShareDestination.entries.forEach {
+            assertEquals(
+                IncomingLink.ShareTo(it),
+                IncomingLinks.parse("homebase-fchat://share-to/${it.name.lowercase()}"),
+            )
+        }
+        assertNull(IncomingLinks.parse("homebase-fchat://share-to/nowhere"))
+        assertNull(IncomingLinks.parse("homebase-fchat://share-to"))
+    }
+
+    @Test
     fun missingDestinationOpensThePicker() = runBlocking<Unit> {
         router.route(null)
         assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
