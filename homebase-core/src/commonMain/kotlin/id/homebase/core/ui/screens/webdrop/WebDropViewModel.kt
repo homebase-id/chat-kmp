@@ -37,7 +37,6 @@ class WebDropViewModel(
     private val shareContentProcessor: ShareContentProcessor,
 ) : ViewModel() {
 
-    // The incoming share whose files the compose sheet holds; cleaned up once the sheet is done with them.
     private var share: SharedContentDescriptor? = null
 
     private fun releaseShare() {

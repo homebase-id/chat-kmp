@@ -11,8 +11,8 @@ import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.crash.CrashReporting
 import id.homebase.core.location.tracking.LocationTrackingCoordinator
 import id.homebase.core.logging.StartupLogger
-import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.notifications.NotificationService
+import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.startup.ForegroundSession
 import id.homebase.core.util.PlatformInfo
 import chat_kmp.homebase_common.BuildConfig

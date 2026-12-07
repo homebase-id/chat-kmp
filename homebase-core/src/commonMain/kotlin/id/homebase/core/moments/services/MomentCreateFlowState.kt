@@ -35,7 +35,6 @@ class MomentCreateFlowState(private val shares: ShareContentProcessor) : Identit
         val description: String,
         val momentInstant: Instant? = null,
         val isMomentDateUserOverride: Boolean = false,
-        // The incoming share the attachments came from, cleaned up by the post that reads them or a draft that replaces it.
         val share: SharedContentDescriptor? = null,
     )
 
@@ -53,6 +52,6 @@ class MomentCreateFlowState(private val shares: ShareContentProcessor) : Identit
     }
 
     fun clear() {
-        _draft.value = null
+        _draft.getAndUpdate { null }?.share?.let(shares::cleanup)
     }
 }
