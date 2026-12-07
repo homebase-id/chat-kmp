@@ -318,6 +318,26 @@ class CallDesktopErgonomicsTest {
         }
     }
 
+    // Android and iOS move a handle's one native view to the newest place: a second place leaves the first black.
+    @Test
+    fun swappingShowsEachVideoInOnePlaceAndSwappingBackReturnsIt() = runDesktopComposeUiTest(960, 640) {
+        showScreen(call(video = true), Recorder())
+        fun places(initials: String) = onAllNodes(androidx.compose.ui.test.hasText(initials), useUnmergedTree = true).fetchSemanticsNodes().size
+        val preview = androidx.compose.ui.test.hasContentDescription("Your camera preview", substring = true)
+        fun swap() {
+            val action = onNode(preview).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions].single()
+            runOnIdle { action.action() }
+            mainClock.advanceTimeBy(900)
+        }
+        assertEquals(1 to 1, places("SG") to places("FB"))
+        swap()
+        assertEquals(1, onAllNodes(androidx.compose.ui.test.hasTestTag(SelfStageTag)).fetchSemanticsNodes().size)
+        assertEquals(1 to 1, places("SG") to places("FB"), "swapped")
+        swap()
+        assertEquals(1, onAllNodes(androidx.compose.ui.test.hasTestTag(RemoteVideoTag), useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(1 to 1, places("SG") to places("FB"), "swapped back")
+    }
+
     @Test
     fun screenshotsOfTheCallStates() {
         val states = listOf(

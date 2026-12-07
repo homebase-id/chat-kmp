@@ -13,6 +13,8 @@ expect fun platformCallEngineFactory(): CallEngineFactory?
 /**
  * Renders a [VideoHandle] produced by this target's engine, rounded to [cornerRadius].
  * A native video surface does not obey Compose's clip, so each target rounds its own view.
+ * A handle is shown in one place at a time: Android and iOS move its one native view to the newest place, and the
+ * place it left stays black until it is composed again.
  */
 @Composable
 expect fun CallVideoView(handle: VideoHandle?, modifier: Modifier = Modifier, cornerRadius: Dp = 0.dp)
