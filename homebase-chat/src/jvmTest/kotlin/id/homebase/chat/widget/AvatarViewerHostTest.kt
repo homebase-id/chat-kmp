@@ -75,7 +75,7 @@ class AvatarViewerHostTest {
     @Test
     fun `the backdrop is the theme's surface down to the bottom edge, dark`() = backdropIsTheSurface(dark = true)
 
-    // A tall profile photo flies over the bar's place: a bar there before it lands shows through, vanishes, then returns.
+    // A tall profile photo flies over the bar's place.
     @Test
     fun `the bar comes in once the photo has landed and goes at once on closing`() = runComposeUiTest {
         var avatar by mutableStateOf<SubSamplingImageSource?>(null)
@@ -85,19 +85,17 @@ class AvatarViewerHostTest {
                 AvatarViewerHost(avatar, title = "Sam", onClose = {}) { _, _ -> }
             }
         }
-        mainClock.advanceTimeByFrame()
-        avatar = SubSamplingImageSource.LocalFile("no-such-file.jpg")
-        repeat(3) {
+        fun noBarForThreeFrames() = repeat(3) {
             mainClock.advanceTimeByFrame()
             onAllNodesWithText("Sam").assertCountEquals(0)
         }
+        mainClock.advanceTimeByFrame()
+        avatar = SubSamplingImageSource.LocalFile("no-such-file.jpg")
+        noBarForThreeFrames()
         mainClock.advanceTimeBy(3_000)
         onNodeWithText("Sam").assertIsDisplayed()
         avatar = null
-        repeat(3) {
-            mainClock.advanceTimeByFrame()
-            onAllNodesWithText("Sam").assertCountEquals(0)
-        }
+        noBarForThreeFrames()
     }
 
     @Test

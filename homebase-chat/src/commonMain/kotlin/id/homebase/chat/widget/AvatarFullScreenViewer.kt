@@ -93,7 +93,7 @@ private fun AvatarFullScreenViewer(
             roundTile = true,
         )
 
-        ViewerBar(visible = true, waiting = !animatedVisibilityScope.transition.landed, Modifier.align(Alignment.TopCenter)) {
+        ViewerBar(visible = true, waiting = !animatedVisibilityScope.landed, modifier = Modifier.align(Alignment.TopCenter)) {
             TopAppBar(
                 title = {
                     Text(

@@ -196,13 +196,12 @@ fun FullScreenMediaViewer(
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
     var showUI by showUIState
     val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
-    val landed = animatedVisibilityScope?.transition?.landed ?: true
-    val barsWait = barsHeld || !landed
+    val landed = animatedVisibilityScope.landed
     // A tap mid-flight would hide bars that haven't come in yet, and they'd never come. Judged at the press: a
     // photo reports its tap only once a double-tap is ruled out, which can be after the flight lands.
-    val held by rememberUpdatedState(barsWait)
-    var pressedWhileHeld by remember { mutableStateOf(false) }
-    val toggleUI = { if (!held && !pressedWhileHeld) showUI = !showUI }
+    val barsWait by rememberUpdatedState(barsHeld || !landed)
+    var pressedWhileWaiting by remember { mutableStateOf(false) }
+    val toggleUI = { if (!barsWait && !pressedWhileWaiting) showUI = !showUI }
     var showMenu by remember { mutableStateOf(false) }
 
     val initialPage = remember(data) {
@@ -239,7 +238,7 @@ fun FullScreenMediaViewer(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    pressedWhileHeld = held
+                    pressedWhileWaiting = barsWait
                 }
             }
             .focusRequester(focusRequester)
@@ -329,9 +328,8 @@ fun FullScreenMediaViewer(
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
 
-        ViewerBar(showUI, barsWait, Modifier.align(Alignment.TopCenter)) {
+        ViewerBar(visible = showUI, waiting = barsWait, modifier = Modifier.align(Alignment.TopCenter)) {
             TopAppBar(
-                modifier = Modifier.align(Alignment.TopCenter),
                 title = { ViewerTitle(data.title, data.userDate, currentPayload?.badgedQuality()?.let { stringResource(it.label) }, titledByDay) },
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
@@ -420,7 +418,6 @@ fun FullScreenMediaViewer(
         ) {
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
                     .windowInsetsPadding(

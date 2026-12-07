@@ -2,12 +2,13 @@
 
 package id.homebase.core.ui.screens.vault.gallery
 
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
 import id.homebase.core.media.subsample.landed
 import id.homebase.chat.widget.ViewerBar
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.StreamedFilePreview
 import id.homebase.chat.widget.preview.filePreviewKind
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateDpAsState
@@ -138,16 +139,19 @@ fun VaultGalleryScreen(
     var showUI by remember { mutableStateOf(true) }
     var pageToDelete by remember { mutableStateOf<String?>(null) }
     var showDeleteEntryConfirm by remember { mutableStateOf(false) }
-    // The flying picture is drawn above the viewer: a bar or sheet shown before it lands shows through, then vanishes under it.
-    val landed = animatedVisibilityScope?.transition?.landed ?: true
+    // Only the first page, an image, flies to its tile: its bar and sheet wait for it, as a ViewerBar does. The others fade with theirs.
+    val flies by remember(pages) { derivedStateOf { pagerState.settledPage == 0 && pages.first().contentType?.startsWith("image/") == true } }
+    val landed by rememberUpdatedState(!flies || animatedVisibilityScope.landed)
     val shownPeek by animateDpAsState(if (showUI && landed) 120.dp else 0.dp)
-    val sheetPeekHeight = if (landed) shownPeek else 0.dp
+    // Read where it is used: read here, the sheet's rise recomposes the whole gallery each frame.
+    val sheetPeek = { if (landed) shownPeek else 0.dp }
+    val colors = remember { darkColorScheme() }
     val scaffoldState = rememberBottomSheetScaffoldState()
     val scope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
 
     // Force dark theme — gallery always displays images on a dark background
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    MaterialTheme(colorScheme = colors) {
         LaunchedEffect(scaffoldState.bottomSheetState) {
             snapshotFlow { scaffoldState.bottomSheetState.currentValue }.collect { value ->
                 if (value == SheetValue.PartiallyExpanded || value == SheetValue.Hidden) {
@@ -158,7 +162,7 @@ fun VaultGalleryScreen(
 
         BottomSheetScaffold(
             scaffoldState = scaffoldState,
-            sheetPeekHeight = sheetPeekHeight,
+            sheetPeekHeight = sheetPeek(),
             sheetShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
             sheetContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             sheetContentColor = MaterialTheme.colorScheme.onSurface,
@@ -237,7 +241,7 @@ fun VaultGalleryScreen(
                         if (previewKind != FilePreviewKind.Video || pagerState.settledPage == page) {
                             Box(
                                 Modifier.fillMaxSize().padding(
-                                    bottom = if (previewKind == FilePreviewKind.Video) sheetPeekHeight else 0.dp,
+                                    bottom = if (previewKind == FilePreviewKind.Video) sheetPeek() else 0.dp,
                                 ),
                             ) {
                                 StreamedFilePreview(
@@ -267,8 +271,9 @@ fun VaultGalleryScreen(
                 }
 
                 if (pages.size > 1) {
-                    AnimatedVisibility(
+                    ViewerBar(
                         visible = !showUI,
+                        waiting = !landed,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 140.dp),

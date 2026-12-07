@@ -93,6 +93,7 @@ class VideoViewerTest {
         playback: VideoPlayback,
         showUI: Boolean = false,
         style: VideoControlsStyle? = VideoControlsStyle.Android,
+        barsWait: () -> Boolean = { false },
         downloadProgress: () -> Float?,
     ) {
         mainClock.autoAdvance = false
@@ -100,34 +101,34 @@ class VideoViewerTest {
             HomebaseTheme(darkTheme = false) {
                 VideoViewerLayout(
                     caption = "", style = style, playback = playback, showUI = showUI, onToggleUI = {},
-                    downloadProgress = downloadProgress(), onShare = null, onForward = null, topBar = {}, video = { Box(it) },
+                    downloadProgress = downloadProgress(), onShare = null, onForward = null,
+                    topBar = { Box(it.testTag("topBar")) }, video = { Box(it) }, barsWait = barsWait(),
                 )
             }
         }
     }
 
-    // The flying still is drawn above the viewer: a bar shown under it shows through, vanishes, then returns.
     @Test
     fun theBarsAndTransportWaitWhileTheStillFliesAndGoAtOnceWhenItFliesBack() = runDesktopComposeUiTest(390, 844) {
         var flying by mutableStateOf(true)
-        mainClock.autoAdvance = false
-        setContent {
-            HomebaseTheme(darkTheme = false) {
-                VideoViewerLayout(
-                    caption = "", style = VideoControlsStyle.Android, playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) },
-                    showUI = true, onToggleUI = {}, downloadProgress = null, onShare = null, onForward = null,
-                    topBar = { Box(it.testTag("topBar")) }, video = { Box(it) }, barsWait = flying,
-                )
-            }
-        }
+        fun chrome(count: Int) = listOf("topBar", "videoPlayPause", "videoScrubber").forEach { onAllNodesWithTag(it).assertCountEquals(count) }
+        showLayout(VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) }, showUI = true, barsWait = { flying }) { null }
         mainClock.advanceTimeBy(1_000)
-        listOf("topBar", "videoPlayPause", "videoScrubber").forEach { onAllNodesWithTag(it).assertCountEquals(0) }
+        chrome(0)
         flying = false
         mainClock.advanceTimeBy(1_000)
-        listOf("topBar", "videoPlayPause", "videoScrubber").forEach { onAllNodesWithTag(it).assertCountEquals(1) }
+        chrome(1)
         flying = true
         mainClock.advanceTimeByFrame()
-        listOf("topBar", "videoPlayPause", "videoScrubber").forEach { onAllNodesWithTag(it).assertCountEquals(0) }
+        chrome(0)
+    }
+
+    // Its bars sit around the video, where the still lands between them.
+    @Test
+    fun theBrowsersBarsDoNotWait() = runDesktopComposeUiTest(390, 844) {
+        showLayout(VideoPlayback(), showUI = true, style = null, barsWait = { true }) { null }
+        mainClock.advanceTimeBy(1_000)
+        onAllNodesWithTag("topBar").assertCountEquals(1)
     }
 
     @Test
