@@ -1,12 +1,12 @@
 package id.homebase.photobase.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -17,24 +17,32 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import co.touchlab.kermit.Logger
+import id.homebase.chat.widget.ViewerAction
+import id.homebase.core.util.getUriHandler
 import id.homebase.core.widget.PageArrow
 import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.photobase.info.PhotoInfoPanel
 import id.homebase.photobase.info.PhotoInfoSource
+import id.homebase.resources.error_unknown
 import id.homebase.resources.media_carousel_next
 import id.homebase.resources.media_carousel_previous
+import id.homebase.resources.photobase_action_add_to
+import id.homebase.resources.photobase_bin_title
+import id.homebase.resources.photobase_share_menu_failed
+import id.homebase.resources.photobase_share_preparing
+import id.homebase.resources.share
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -55,9 +63,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerDefaults
-import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -67,7 +72,6 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
@@ -131,10 +135,11 @@ import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.widget.FullScreenMediaViewer
 import id.homebase.chat.widget.FullScreenVideoPlayer
 import id.homebase.chat.widget.ViewerMenuItem
+import id.homebase.chat.widget.video.VideoPlayDisc
 import id.homebase.chat.widget.video.VideoPreloadEffect
 import id.homebase.chat.widget.video.playsMotionClips
+import id.homebase.chat.widget.video.platformVideoControlsStyle
 import id.homebase.chat.widget.video.toVideoData
-import id.homebase.core.HomebaseConstants
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.Haptics
 import id.homebase.core.haptics.rememberHaptics
@@ -142,9 +147,16 @@ import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.forGridTile
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.ui.ViewerHost
+import id.homebase.core.ui.ViewerPresence
+import id.homebase.core.media.subsample.FlightEnd
+import id.homebase.core.media.subsample.FlightStandIn
+import id.homebase.core.media.subsample.landed
+import id.homebase.chat.widget.viewerBackdropColor
+import id.homebase.core.media.MediaPager
 import id.homebase.core.media.isPlainKeyDown
 import id.homebase.core.media.pagerArrowKeys
-import id.homebase.core.media.subsample.fullScreenImageSharedBounds
+import id.homebase.core.media.rememberQueuedPageFling
 import id.homebase.core.util.formatMomentDate
 import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.core.widget.AdaptiveSheetEdge
@@ -161,7 +173,6 @@ import id.homebase.photobase.info.PhotoInfoComments
 import id.homebase.photobase.info.PhotoInfoSheet
 import id.homebase.resources.MR
 import id.homebase.resources.menu_back
-import id.homebase.resources.photobase_album_add
 import id.homebase.resources.photobase_album_delete
 import id.homebase.resources.photobase_album_delete_confirm_text
 import id.homebase.resources.photobase_album_delete_confirm_title
@@ -193,9 +204,6 @@ import id.homebase.resources.photobase_selection_day_clear
 import id.homebase.resources.photobase_selection_select
 import id.homebase.resources.save
 import id.homebase.resources.settings
-import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -206,6 +214,8 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.io.files.Path
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -253,10 +263,24 @@ fun PhotoGalleryScreen(
     }
     val gallery = viewModel.gallery
     val snackbar = remember { SnackbarHostState() }
+    val files = getUriHandler()
+    val shareScope = rememberCoroutineScope()
     val leave by rememberUpdatedState(onBack)
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
-            if (event == PhotoGalleryEvent.AlbumDeleted) leave?.invoke() else snackbar.show(event, onAction)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Only while the screen is visible: a share menu opened from the background is refused, and the event would be lost.
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.events.collect { event ->
+            when (event) {
+                PhotoGalleryEvent.AlbumDeleted -> leave?.invoke()
+                is PhotoGalleryEvent.ShareReady -> files.shareFile(Path(event.path)) { e ->
+                    shareScope.launch {
+                        snackbar.showSnackbar(getString(MR.string.photobase_share_menu_failed, e.message ?: getString(MR.string.error_unknown)))
+                    }
+                }
+                    else -> snackbar.show(event, onAction)
+                }
+            }
         }
     }
     val dropOutcome = drops?.outcome?.collectAsStateWithLifecycle()?.value
@@ -281,6 +305,9 @@ fun PhotoGalleryScreen(
             onNew = { picking = null; naming = AlbumNaming.New(pick.fileId) },
             onDismiss = { picking = null },
         )
+    }
+    uiState.shareOffer?.let { item ->
+        PhotoShareSheet(item, onShare = { onAction(PhotoGalleryUiAction.ShareAs(it)) }, onDismiss = { onAction(PhotoGalleryUiAction.DismissShare) })
     }
     when (val name = naming) {
         is AlbumNaming.New -> NewAlbumDialog(
@@ -366,8 +393,6 @@ fun PhotoGalleryScreen(
     if (!wide && item != null && source != null && item.fileId == uiState.openedFileId) {
         GalleryPhotoInfo(item, docked = false, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge)
     }
-    // On the shared-bounds clock, or the tile and viewer fade out of step with the morph.
-    val fadeSpec = tween<Float>(HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION)
     FileDropZone(
         enabled = drops?.isSupported == true && !dropGoing,
         wording = PhotoDropWording,
@@ -375,39 +400,40 @@ fun PhotoGalleryScreen(
         modifier = Modifier.fillMaxSize(),
         acceptFolders = true,
     ) {
-        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-            AnimatedContent(
-                targetState = uiState.openedFileId != null,
-                transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) },
-            ) { viewing ->
-                if (viewing && layout != null) {
-                    val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
-                    GalleryViewer(
-                        uiState.openedFileId, layout, loaded.value, onAction, moveToBin,
-                        // A tap waits for the one before it, so a second can't send the same again.
-                        photoActions = if (gallery == PhotoGallery.Bin) null else !uiState.busy,
-                        onAddToAlbum = { picking = AlbumPick(it) },
-                        onInfo = { item: PhotoGalleryItem -> infoOn = item }.takeIf { source != null },
-                        infoEdge = infoEdge,
-                        infoShown = { infoOn != null },
-                        wide = wide,
-                        infoPanel = source?.takeIf { wide }?.let { source ->
-                            { shown -> GalleryPhotoInfo(shown, docked = true, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge) }
-                        },
-                        onCloseInfo = { infoOn = null },
-                        motionReplay = motionReplay,
-                        onReplay = { motionReplay += 1 },
-                        onUnreadPage = { memory.returnToSlot = it },
-                        sharedTransitionScope = this@SharedTransitionLayout,
-                        animatedVisibilityScope = this@AnimatedContent,
-                    )
-                } else {
-                    GalleryGrid(
-                        uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
-                        { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { albumName != null }, memory, haptics, this@SharedTransitionLayout, this@AnimatedContent,
-                    )
-                }
-            }
+        ViewerHost(
+            open = layout?.takeIf { uiState.openedFileId != null },
+            onClose = { onAction(PhotoGalleryUiAction.CloseViewer) },
+            modifier = Modifier.fillMaxSize(),
+            viewer = { shownLayout, sharedTransitionScope, animatedVisibilityScope ->
+                val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
+                GalleryViewer(
+                    // The live id: null while closing.
+                    uiState.openedFileId, shownLayout, loaded.value, onAction, moveToBin,
+                    // A tap waits for the one before it, so a second can't send the same again.
+                    photoActions = if (gallery == PhotoGallery.Bin) null else !uiState.busy,
+                    onAddToAlbum = { picking = AlbumPick(it) },
+                    onInfo = { item: PhotoGalleryItem -> infoOn = item }.takeIf { source != null },
+                    infoEdge = infoEdge,
+                    infoShown = { infoOn != null },
+                    wide = wide,
+                    infoPanel = source?.takeIf { wide }?.let { source ->
+                        { shown -> GalleryPhotoInfo(shown, docked = true, viewModel, source, gallery, uiState.deletingComments, onAction, onClose = { infoOn = null }, infoEdge) }
+                    },
+                    onCloseInfo = { infoOn = null },
+                    motionReplay = motionReplay,
+                    onReplay = { motionReplay += 1 },
+                    onUnreadPage = { memory.returnToSlot = it },
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    sharing = uiState.sharing,
+                    onShare = { item: PhotoGalleryItem -> onAction(PhotoGalleryUiAction.Share(item)) }.takeIf { viewModel.canShare && files.sharesFiles },
+                )
+            },
+        ) { sharedTransitionScope, animatedVisibilityScope ->
+            GalleryGrid(
+                uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
+                { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { albumName != null }, memory, haptics, sharedTransitionScope, animatedVisibilityScope,
+            )
         }
         // Above the selection's toolbar when a failed action gives the selection back.
         Column(
@@ -484,7 +510,7 @@ internal fun GalleryViewer(
     loaded: Map<Int, List<PhotoGalleryItem>>,
     onAction: (PhotoGalleryUiAction) -> Unit,
     onMoveToBin: ((Uuid) -> Unit)?,
-    /** Whether the heart and the album button are enabled; null shows neither. */
+    /** Whether the heart, Add to and Bin are enabled; null shows none of them. */
     photoActions: Boolean?,
     onAddToAlbum: (Uuid) -> Unit,
     onInfo: ((PhotoGalleryItem) -> Unit)?,
@@ -500,12 +526,13 @@ internal fun GalleryViewer(
     onUnreadPage: (Pair<Int, Int>?) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
+    sharing: Uuid? = null,
+    onShare: ((PhotoGalleryItem) -> Unit)? = null,
 ) {
     val opened by rememberUpdatedState(openedFileId)
     val initialPage = remember { openedFileId?.let { layout.photoOf(it, loaded) } ?: 0 }
     val pagerState = rememberPagerState(initialPage) { layout.photoCount }
     val close = { onAction(PhotoGalleryUiAction.CloseViewer) }
-    ScreenBackHandler(onBack = close)
     val showUI = remember { mutableStateOf(true) }
     val keys = remember { FocusRequester() }
     // Over the viewer and its panel: the panel's comment field keeps the keys while it's typed in.
@@ -555,9 +582,12 @@ internal fun GalleryViewer(
     val barInsets = TopAppBarDefaults.windowInsets
     val barsHeight: Density.() -> Float = { barInsets.getTop(this) + if (showUI.value) TopAppBarDefaults.TopAppBarExpandedHeight.toPx() else 0f }
     var zoomed by remember { mutableStateOf(false) }
+    val flying = !animatedVisibilityScope.transition.landed
+    // Taken at each flight's start: a zoomed, lifted or mid-swipe photo isn't where a flight would start, so it fades.
+    val flies = remember(flying) { !zoomed && !infoShown() && !pagerState.isScrollInProgress }
     val pageFling = rememberQueuedPageFling(pagerState)
     val panelOpen = infoPanel != null && infoShown()
-    // After the viewer's own: back, and Esc on desktop, close the panel before the viewer.
+    // After the host's: back, and Esc on desktop, close the panel before the viewer.
     ScreenBackHandler(enabled = panelOpen, onBack = onCloseInfo)
     val toggleInfo = onInfo?.let { open -> { item: PhotoGalleryItem -> if (infoShown()) onCloseInfo() else open(item) } }
     val pointerMoves = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST) }
@@ -593,20 +623,14 @@ internal fun GalleryViewer(
                 }
             }),
         ) {
-            HorizontalPager(
+            MediaPager(
+                pageCount = layout.photoCount,
                 state = pagerState,
                 flingBehavior = pageFling,
                 key = { page -> layout.photoAt(page, loaded)?.fileId?.toString() ?: "slot-$page" },
-                beyondViewportPageCount = 1,
-                pageSpacing = 24.dp,
-                // Around the pager, not inside a page: from inside a page the open animation restarts mid-flight and jumps.
-                modifier = Modifier.fillMaxSize().fullScreenImageSharedBounds(
-                    shown?.let { mediaSharedKey(it.fileId, it.shown.key) },
-                    sharedTransitionScope,
-                    animatedVisibilityScope,
-                ).onKeyEvent { event ->
+                modifier = Modifier.fillMaxSize().onKeyEvent { event ->
                     // On the photo alone: a text field types a letter on its typed event, so its key-down would bubble.
-                    if (!event.isPlainKeyDown() || event.key != Key.I || animatedVisibilityScope.transition.isRunning) return@onKeyEvent false
+                    if (!event.isPlainKeyDown() || event.key != Key.I || flying) return@onKeyEvent false
                     val item = shown ?: lastShown.takeIf { infoPanel != null } ?: return@onKeyEvent false
                     toggleInfo?.invoke(item) != null
                 }.focusRequester(keys).focusable()
@@ -615,7 +639,7 @@ internal fun GalleryViewer(
                         pagerState,
                         pageFling,
                         canStart = {
-                            shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !animatedVisibilityScope.transition.isRunning
+                            shown != null && onInfo != null && !zoomed && !pagerState.isScrollInProgress && !flying
                         },
                         onSwipeUp = { upward ->
                             shown?.let { onInfo?.invoke(it) }
@@ -627,51 +651,85 @@ internal fun GalleryViewer(
                 val item = layout.photoAt(page, loaded)
                 if (item == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    return@HorizontalPager
+                    return@MediaPager
                 }
                 // And the open photo: when photos change places, the settled page briefly shows another, whose focus would scroll back to it.
                 val settled = page == pagerState.settledPage && item.fileId == openedFileId
+                val pageFlies = page == pagerState.settledPage && flies
                 when (val viewer = remember(item) { item.toViewer() }) {
                     is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
-                        // On the page, not the pager: the pager carries the shared bounds the open animation flies from.
                         mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) },
                         data = viewer,
-                        onDelete = onMoveToBin,
                         extraActions = { FavoriteAction(item, photoActions, onAction) },
-                        menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
+                        menuItems = photoMenu(item, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
+                        actions = photoActions(item, photoActions, sharing, onShare, onAddToAlbum, onMoveToBin),
                         onDismiss = close,
-                        sharedTransitionScope = null,
-                        animatedVisibilityScope = null,
+                        // By page, not the opened id: a close clears that as it starts.
+                        sharedTransitionScope = sharedTransitionScope.takeIf { pageFlies },
+                        animatedVisibilityScope = animatedVisibilityScope.takeIf { pageFlies },
+                        uncropsTile = true,
+                        insidePager = true,
                         showUIState = showUI,
                         // A native video view can't follow the open and close flight, so a Live photo's clip waits for it to end.
-                        isFocused = settled && !animatedVisibilityScope.transition.isRunning,
+                        isFocused = settled && !flying,
                         motionReplay = if (settled) motionReplay else 0,
                         onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
+                        barsHeld = flying,
+                        titledByDay = true,
                     )
                     // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
                     // The open video caches itself as it plays; preloading it too would download it twice.
-                    is FullScreenOverlay.VideoPlayerData -> if (settled) {
-                        // Not moved above the sheet: like the open flight, a native video view can't follow it.
-                        FullScreenVideoPlayer(
-                            data = viewer,
-                            onDismiss = close,
-                            extraActions = { FavoriteAction(item, photoActions, onAction) },
-                            menuItems = photoMenu(item, photoActions, onAddToAlbum, toggleInfo, onReplay = null),
-                        )
-                    } else {
-                        VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
-                        VideoStill(item)
+                    is FullScreenOverlay.VideoPlayerData -> {
+                        // A video opens with its chrome hidden, on black: what stands in its place in a flight must match.
+                        // Shown from the start on web only, as the player's own default.
+                        val chrome = remember(item) { mutableStateOf(platformVideoControlsStyle == null) }
+                        if (flying) {
+                            ViewerPresence.Hold()
+                            Box(Modifier.fillMaxSize().background(viewerBackdropColor(chrome.value)))
+                        } else if (settled) {
+                            // Not moved above the sheet: a native video view can't follow it.
+                            FullScreenVideoPlayer(
+                                data = viewer,
+                                onDismiss = close,
+                                extraActions = { FavoriteAction(item, photoActions, onAction) },
+                                menuItems = photoMenu(item, toggleInfo, onReplay = null),
+                                actions = photoActions(item, photoActions, sharing, onShare, onAddToAlbum, onMoveToBin),
+                                showUIState = chrome,
+                                poster = { VideoStillImage(item) },
+                                titledByDay = true,
+                            )
+                        } else {
+                            VideoPreloadEffect(remember(viewer) { viewer.toVideoData() })
+                            VideoStill(item)
+                        }
                     }
                     else -> Unit
                 }
             }
-            PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed }
+            // A video's native view can't fly: its still does, always there so a close has bounds to fly from.
+            shown?.takeIf { flies && it.payload.isVideo() }?.let { item -> TileStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
+            PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && !flying }
         }
         infoPanel?.let { panel ->
             AnimatedVisibility(panelOpen) {
                 (shown ?: lastShown)?.let { Box(Modifier.width(INFO_PANEL_WIDTH).onFocusChanged { panelHasFocus.value = it.hasFocus }) { panel(it) } }
             }
         }
+    }
+}
+
+@Composable
+private fun TileStandIn(
+    item: PhotoGalleryItem,
+    shows: Boolean,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
+) {
+    val aspect = item.payload.uprightAspect()
+    FlightStandIn(aspect, mediaSharedKey(item.fileId, item.shown.key), sharedTransitionScope, animatedVisibilityScope, shows, FlightEnd.ofViewer(aspect)) {
+        // Cropped like the tile in a box of the video's shape, so the square tile uncrops; fitted when the shape isn't known.
+        val scale = if (aspect != null) ContentScale.Crop else ContentScale.Fit
+        item.rememberTileImageData()?.let { HomebaseImage(it, contentDescription = null, contentScale = scale, modifier = Modifier.fillMaxSize()) }
     }
 }
 
@@ -690,44 +748,6 @@ private fun PageArrows(pagerState: PagerState, visible: () -> Boolean) {
                 PageArrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(MR.string.media_carousel_next), unfocused.align(Alignment.CenterEnd)) { turn(1) }
             }
         }
-    }
-}
-
-// Shared with the swipe-up so a handed-over drag snaps the same; a fling that cuts off another turns one page past where that one was going.
-@Composable
-internal fun rememberQueuedPageFling(pager: PagerState): TargetedFlingBehavior {
-    val flingVelocity = with(LocalDensity.current) { PAGER_FLING_VELOCITY.toPx() }
-    val pages = remember(pager, flingVelocity) { QueuedPages(pager, flingVelocity) }
-    LaunchedEffect(pages) {
-        snapshotFlow { Pair(pager.currentPage + pager.currentPageOffsetFraction, !pager.isScrollInProgress && pager.currentPageOffsetFraction == 0f) }
-            .collect { (at, resting) -> pages.follow(at, resting) }
-    }
-    return PagerDefaults.flingBehavior(state = pager, pagerSnapDistance = pages)
-}
-
-internal class QueuedPages(private val pager: PagerState, private val flingVelocity: Float) : PagerSnapDistance {
-    private var cutOffTarget: Int? = null
-    private var flungFrom = 0f
-
-    // Resting on a page however it got there (arriving, the arrow keys, a re-pin), or dragged back past where the fling started.
-    fun follow(at: Float, resting: Boolean) {
-        val target = cutOffTarget ?: return
-        if (resting || (at - flungFrom) * (target - flungFrom) < 0f) cutOffTarget = null
-    }
-
-    override fun calculateTargetPage(startPage: Int, suggestedTargetPage: Int, velocity: Float, pageSize: Int, pageSpacing: Int): Int {
-        if (pager.pageCount == 0) return startPage
-        // A hold or a slow drag snaps as the stock pager does.
-        if (abs(velocity) < flingVelocity) {
-            cutOffTarget = null
-            return suggestedTargetPage.coerceIn(startPage - 1, startPage + 1)
-        }
-        val at = pager.currentPage + pager.currentPageOffsetFraction
-        val step = if (velocity > 0) 1 else -1
-        val next = (if (step > 0) floor(at) else ceil(at)).toInt() + step
-        val target = cutOffTarget?.takeIf { (it - next) * step >= 0 }?.plus(step) ?: next
-        flungFrom = at
-        return target.coerceIn(0, pager.pageCount - 1).also { cutOffTarget = it }
     }
 }
 
@@ -750,38 +770,57 @@ private fun FavoriteAction(item: PhotoGalleryItem, enabled: Boolean?, onAction: 
 }
 
 @Composable
-private fun photoMenu(
-    item: PhotoGalleryItem,
-    enabled: Boolean?,
-    onAddToAlbum: (Uuid) -> Unit,
-    onInfo: ((PhotoGalleryItem) -> Unit)?,
-    onReplay: (() -> Unit)?,
-): List<ViewerMenuItem> =
+private fun photoMenu(item: PhotoGalleryItem, onInfo: ((PhotoGalleryItem) -> Unit)?, onReplay: (() -> Unit)?): List<ViewerMenuItem> =
     listOfNotNull(
         onInfo?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_open), Icons.Outlined.Info) { it(item) } },
-        enabled?.let { ViewerMenuItem(stringResource(MR.string.photobase_album_add), Icons.Outlined.LibraryAdd, it) { onAddToAlbum(item.fileId) } },
         onReplay?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_replay), Icons.Outlined.MotionPhotosOn, onClick = it) },
     )
+
+/** [enabled] null leaves out what changes the library; [sharing], a photo being readied, holds every Share back. */
+@Composable
+private fun photoActions(
+    item: PhotoGalleryItem,
+    enabled: Boolean?,
+    sharing: Uuid?,
+    onShare: ((PhotoGalleryItem) -> Unit)?,
+    onAddToAlbum: (Uuid) -> Unit,
+    onMoveToBin: ((Uuid) -> Unit)?,
+): List<ViewerAction> {
+    val busy = stringResource(MR.string.photobase_share_preparing).takeIf { sharing == item.fileId }
+    val share = onShare?.let { ViewerAction(stringResource(MR.string.share), Icons.Outlined.Share, sharing == null, busy) { it(item) } }
+    if (enabled == null) return listOfNotNull(share)
+    return listOfNotNull(
+        share,
+        ViewerAction(stringResource(MR.string.photobase_action_add_to), Icons.Outlined.Add, enabled) { onAddToAlbum(item.fileId) },
+        onMoveToBin?.let { ViewerAction(stringResource(MR.string.photobase_bin_title), Icons.Outlined.Delete, enabled) { it(item.fileId) } },
+    )
+}
 
 @Composable
 private fun VideoStill(item: PhotoGalleryItem) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
-        remember(item.fileId, item.payload.key) { item.tileImageData() }?.let { imageData ->
-            HomebaseImage(
-                imageData = imageData,
-                contentDescription = stringResource(MR.string.photobase_gallery_video),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Icon(
-            imageVector = Icons.Filled.PlayCircle,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.inverseOnSurface,
-            modifier = Modifier.size(64.dp),
+        VideoStillImage(item)
+        VideoPlayDisc()
+    }
+}
+
+/** A video page's still: next to the open page, and over the player until its first frame. */
+@Composable
+private fun VideoStillImage(item: PhotoGalleryItem) {
+    remember(item.fileId, item.payload.key) { item.tileImageData() }?.let { imageData ->
+        HomebaseImage(
+            imageData = imageData,
+            contentDescription = stringResource(MR.string.photobase_gallery_video),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
         )
     }
 }
+
+/** The grid tile's image, also drawn by a video's flight so the two match. */
+@Composable
+internal fun PhotoGalleryItem.rememberTileImageData(): HomebaseImageData? =
+    remember(fileId, payload.key, shown.key) { tileImageData()?.forGridTile() }
 
 internal fun PhotoGalleryItem.tileImageData(): HomebaseImageData? {
     val iv = shown.iv?.bytes ?: return null
@@ -1206,7 +1245,7 @@ private fun PhotoCell(
                 if (selecting) this.selected = selected
             },
     ) {
-        val imageData = remember(item.fileId, item.payload.key) { item.tileImageData()?.forGridTile() }
+        val imageData = item.rememberTileImageData()
         if (imageData != null) {
             HomebaseImage(
                 imageData = imageData,
@@ -1227,6 +1266,7 @@ private fun PhotoCell(
                 deferLoad = !started,
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
+                flightEnd = FlightEnd.ofTile(item.payload.uprightAspect()),
             )
         }
         if (isVideo) {

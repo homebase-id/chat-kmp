@@ -69,6 +69,9 @@ interface FileSystemHandler {
      */
     fun shareFile(file: Path, onError: (Throwable) -> Unit = {})
 
+    /** False where [shareFile] does nothing (the web), so a Share that would fetch a file for it isn't offered. */
+    val sharesFiles: Boolean get() = true
+
     /**
      * Share a file alongside a caption (e.g. a Moment's media + its
      * description). Single-file + text is the one multi-part share the OS
@@ -222,7 +225,7 @@ internal class FileSaver(
  * [source] as a file called [name] in `share_outbound/`, swept when the app returns, for an app that reads it later:
  * moved there when [giveAway], copied otherwise (also when it can't be moved). A failed copy leaves nothing behind.
  */
-internal suspend fun FileOperationsProvider.stageForShare(source: String, name: String, giveAway: Boolean): String {
+suspend fun FileOperationsProvider.stageForShare(source: String, name: String, giveAway: Boolean): String {
     val target = createNamedShareOutboundPath(name)
     if (giveAway && moveFile(source, target)) return target
     try {

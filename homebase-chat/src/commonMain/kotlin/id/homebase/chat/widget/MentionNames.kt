@@ -3,7 +3,7 @@ package id.homebase.chat.widget
 import androidx.compose.runtime.compositionLocalOf
 import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.services.convo.selfDisplayLabel
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf

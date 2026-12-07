@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 
 interface CallPushTarget {
     /** Completes with the call state once the ring has been processed; cancelled if it never will be. */
@@ -34,7 +33,6 @@ class CallRingCoordinator(
     private val sink: CallRingSink,
     private val labelFor: suspend (odinId: String) -> String?,
     private val scope: CoroutineScope,
-    private val labelTimeoutMs: Long = 1_500,
 ) : CallPushRouter.Handler {
     private val lock = Mutex()
     private var ringingId: String? = null
@@ -85,8 +83,8 @@ class CallRingCoordinator(
     private fun launchLabelUpgrade(callId: String, peer: String?): Job? {
         if (peer == null) return null
         return scope.launch {
-            val label = withTimeoutOrNull(labelTimeoutMs) { runCatching { labelFor(peer) }.getOrNull() }
-            if (label.isNullOrBlank() || label == peer) return@launch
+            val label = runCatching { labelFor(peer) }.getOrNull()
+            if (label == null || label == peer) return@launch
             lock.withLock { if (ringingId == callId) sink.ring(callId, label) }
         }
     }

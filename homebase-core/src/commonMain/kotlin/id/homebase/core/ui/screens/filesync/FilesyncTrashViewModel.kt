@@ -25,6 +25,7 @@ data class FilesyncTrashUiState(
     val folderNames: Map<Uuid, String> = emptyMap(),
     val selection: FilesyncSelection = FilesyncSelection(),
     val busy: Boolean = false,
+    val deleting: FilesyncProgress? = null,
 )
 
 sealed interface FilesyncTrashAction {
@@ -66,20 +67,22 @@ class FilesyncTrashViewModel(
             is FilesyncTrashAction.Restore -> write(FilesyncNotice.Restored, FilesyncError.RestoreFailed) {
                 editor.restore(action.nodeIds)
             }
-            is FilesyncTrashAction.DeleteForever -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed) {
-                editor.deleteForGood(action.nodeIds, shown.all.handles)
+            is FilesyncTrashAction.DeleteForever -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed, deleting = true) {
+                editor.deleteForGood(action.nodeIds, shown.all.handles, ::showDeleting)
             }
-            FilesyncTrashAction.EmptyTrash -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed) {
-                editor.deleteForGood(shown.itemOf.values.toSet(), shown.all.handles)
+            FilesyncTrashAction.EmptyTrash -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed, deleting = true) {
+                editor.deleteForGood(shown.itemOf.values.toSet(), shown.all.handles, ::showDeleting)
             }
         }
     }
 
-    private fun write(done: FilesyncNotice, failed: FilesyncError, block: suspend () -> FilesyncWriteResult) {
+    private fun write(done: FilesyncNotice, failed: FilesyncError, deleting: Boolean = false, block: suspend () -> FilesyncWriteResult) {
         if (_uiState.value.busy) return
         _uiState.update { it.copy(selection = FilesyncSelection()) }
-        viewModelScope.launchBusy({ on -> _uiState.update { it.copy(busy = on) } }) { reportWrite(FilesyncUiEvent.Notice(done), failed, _events::send, block) }
+        viewModelScope.launchBusy({ on -> _uiState.update { it.copy(busy = on, deleting = FilesyncProgress(0, 0).takeIf { on && deleting }) } }) { reportWrite(FilesyncUiEvent.Notice(done), failed, _events::send, block) }
     }
+
+    private fun showDeleting(progress: FilesyncProgress) = _uiState.update { it.copy(deleting = progress) }
 
     private fun load() {
         loadJob?.cancel()

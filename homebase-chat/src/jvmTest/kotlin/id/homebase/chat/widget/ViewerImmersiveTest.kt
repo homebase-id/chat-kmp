@@ -167,5 +167,6 @@ class ViewerImmersiveTest {
         assertTrue(hasBottomChrome(caption = "hi", payloadCount = 1, canShare = false))
         assertTrue(hasBottomChrome(caption = "", payloadCount = 2, canShare = false))
         assertTrue(hasBottomChrome(caption = "", payloadCount = 1, canShare = true))
+        assertTrue(hasBottomChrome(caption = "", payloadCount = 1, canShare = false, hasActions = true))
     }
 }

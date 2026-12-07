@@ -7,9 +7,9 @@ import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.chat.createconversation.ContactGroup
-import id.homebase.chat.data.ContactUiModel
-import id.homebase.chat.services.convo.contact.ConnectionService
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactUiModel
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ContactService
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

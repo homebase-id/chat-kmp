@@ -25,11 +25,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import id.homebase.api.client.FailureKind
 import id.homebase.core.widget.WithTooltip
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.gallery.PhotoShelf
 import id.homebase.resources.MR
 import id.homebase.resources.action_undo
+import id.homebase.resources.error_unknown
 import id.homebase.resources.photobase_album_add
 import id.homebase.resources.photobase_album_failed
 import id.homebase.resources.photobase_comments_delete_failed
@@ -54,6 +56,14 @@ import id.homebase.resources.photobase_bin_moved
 import id.homebase.resources.photobase_bin_refused
 import id.homebase.resources.photobase_bin_restore
 import id.homebase.resources.photobase_bin_restored
+import id.homebase.resources.photobase_share_busy
+import id.homebase.resources.photobase_share_failed
+import id.homebase.resources.photobase_share_keeps_metadata
+import id.homebase.resources.photobase_share_missing
+import id.homebase.resources.photobase_share_no_access
+import id.homebase.resources.photobase_share_only_original
+import id.homebase.resources.photobase_share_sign_in
+import id.homebase.resources.photobase_share_unreachable
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
@@ -150,6 +160,18 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
         PhotoGalleryEvent.AlbumWriteFailed -> getString(MR.string.photobase_album_failed)
         PhotoGalleryEvent.CommentFailed -> getString(MR.string.photobase_comments_failed)
         PhotoGalleryEvent.CommentDeleteFailed -> getString(MR.string.photobase_comments_delete_failed)
+        PhotoGalleryEvent.ShareMissing -> getString(MR.string.photobase_share_missing)
+        PhotoGalleryEvent.ShareKeepsMetadata -> getString(MR.string.photobase_share_keeps_metadata)
+        PhotoGalleryEvent.ShareOnlyOriginal -> getString(MR.string.photobase_share_only_original)
+        is PhotoGalleryEvent.ShareFailed -> when (event.kind) {
+            FailureKind.Network -> getString(MR.string.photobase_share_unreachable)
+            FailureKind.Server -> getString(MR.string.photobase_share_busy)
+            FailureKind.SessionExpired, FailureKind.NoDriveKey -> getString(MR.string.photobase_share_sign_in)
+            FailureKind.PermissionDenied -> getString(MR.string.photobase_share_no_access)
+            else -> getString(MR.string.photobase_share_failed, event.reason ?: getString(MR.string.error_unknown))
+        }
+        // The screen opens the share menu.
+        is PhotoGalleryEvent.ShareReady -> return
         // The screen leaves the album.
         PhotoGalleryEvent.AlbumDeleted -> return
         is PhotoGalleryEvent.Moved -> buildList {

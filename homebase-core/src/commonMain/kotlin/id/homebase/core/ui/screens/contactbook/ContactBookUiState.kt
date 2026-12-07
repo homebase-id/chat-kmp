@@ -1,6 +1,6 @@
 package id.homebase.core.ui.screens.contactbook
 
-import id.homebase.chat.services.requests.RequestDirection
+import id.homebase.core.contacts.RequestDirection
 import androidx.compose.runtime.Immutable
 import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.connections.CircleWithMembers

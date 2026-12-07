@@ -1,7 +1,7 @@
 package id.homebase.chat.services.convo
 
-import id.homebase.chat.services.requests.RequestDirection
-import id.homebase.chat.services.requests.pendingRequestDirection
+import id.homebase.core.contacts.RequestDirection
+import id.homebase.core.contacts.pendingRequestDirection
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.auth.initials
@@ -9,7 +9,8 @@ import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.client.connections.RedactedIdentityConnectionRegistration
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.*
-import id.homebase.chat.services.convo.contact.ContactConnectionState
+import id.homebase.core.contacts.ContactUiModel
+import id.homebase.core.contacts.ContactConnectionState
 import id.homebase.core.avatars.ConversationAvatarModel
 
 class ConversationEnricher {

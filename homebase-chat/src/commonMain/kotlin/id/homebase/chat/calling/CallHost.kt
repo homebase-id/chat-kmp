@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.api.client.contacts.ContactInfoGateway
+import id.homebase.core.widget.rememberContactName
 import id.homebase.api.common.OdinId
 import id.homebase.chat.services.calling.CallPictureInPictureEffect
 import id.homebase.chat.services.calling.CallService
@@ -299,17 +299,18 @@ private fun Modifier.holdWhilePressed(onPressed: (Boolean) -> Unit): Modifier = 
 }
 
 @Composable
-internal fun rememberPeerName(odinId: String?): String {
-    if (odinId == null) return ""
-    val gateway = koinInject<ContactInfoGateway>()
-    return rememberPeerName(odinId) { gateway.displayName(it) }
+internal fun rememberPeerName(odinId: String?): String = when {
+    odinId == null -> ""
+    // A ring push's sender isn't checked: a malformed one shows as it came rather than crash the call screen.
+    !OdinId.isValid(odinId) -> odinId
+    else -> rememberContactName(OdinId(odinId))
 }
 
 @Composable
 internal fun rememberPeerName(odinId: String, displayName: suspend (OdinId) -> String?): String {
     var name by remember(odinId) { mutableStateOf(odinId) }
     LaunchedEffect(odinId) {
-        runCatching { displayName(OdinId(odinId)) }.getOrNull()?.takeIf { it.isNotBlank() }?.let { name = it }
+        runCatching { displayName(OdinId(odinId)) }.getOrNull()?.let { name = it }
     }
     return name
 }

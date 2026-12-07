@@ -2,7 +2,7 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.imageeditor.ui.CropResultBus
 import id.homebase.imageeditor.ui.DrawResultBus
 import io.github.vinceglb.filekit.PlatformFile

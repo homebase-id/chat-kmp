@@ -235,7 +235,8 @@ private fun AlbumMomentCell(
         targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
         animationSpec = motion.defaultEffectsSpec(),
     )
-    val cellShape: Shape = RoundedCornerShape(cornerRadius)
+    // The spring overshoots below zero on its way to 0, and a negative corner throws.
+    val cellShape: Shape = RoundedCornerShape(cornerRadius.coerceAtLeast(0.dp))
     val firstImagePayload = remember(moment.payloads) {
         moment.payloads.firstOrNull { it.isRenderableImage() }
             ?: moment.payloads.firstOrNull()

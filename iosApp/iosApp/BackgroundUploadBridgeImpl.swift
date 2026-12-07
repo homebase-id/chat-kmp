@@ -16,6 +16,7 @@ final class BackgroundUploadBridgeImpl: NSObject, BackgroundUploadBridge, URLSes
     // Delegate calls are serial on the session's queue; the relaunch handler arrives on main.
     private let lock = NSLock()
     private var responseBodies: [Int: Data] = [:]
+    private var transactions: [Int: URLSessionTaskTransactionMetrics] = [:]
     private var finishEvents: (() -> Void)?
 
     func start() {
@@ -65,9 +66,18 @@ final class BackgroundUploadBridgeImpl: NSObject, BackgroundUploadBridge, URLSes
         lock.unlock()
     }
 
+    // Arrives before didCompleteWithError.
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        guard let last = metrics.transactionMetrics.last else { return }
+        lock.lock()
+        transactions[task.taskIdentifier] = last
+        lock.unlock()
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         lock.lock()
         let body = responseBodies.removeValue(forKey: task.taskIdentifier)
+        let transaction = transactions.removeValue(forKey: task.taskIdentifier)
         lock.unlock()
         guard let key = task.taskDescription else { return }
         let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
@@ -75,7 +85,11 @@ final class BackgroundUploadBridgeImpl: NSObject, BackgroundUploadBridge, URLSes
             uploadKey: key,
             status: Int32(status),
             body: body.flatMap { String(data: $0, encoding: .utf8) },
-            error: error?.localizedDescription
+            error: error?.localizedDescription,
+            sendStartMs: epochMillis(transaction?.requestStartDate),
+            sendEndMs: epochMillis(transaction?.responseEndDate),
+            networkProtocol: transaction?.networkProtocolName,
+            bytesSent: task.countOfBytesSent
         )
     }
 
@@ -86,4 +100,8 @@ final class BackgroundUploadBridgeImpl: NSObject, BackgroundUploadBridge, URLSes
         lock.unlock()
         DispatchQueue.main.async { handler?() }
     }
+}
+
+private func epochMillis(_ date: Date?) -> KotlinLong? {
+    date.map { KotlinLong(value: Int64($0.timeIntervalSince1970 * 1000)) }
 }

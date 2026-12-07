@@ -6,7 +6,6 @@ import id.homebase.resources.photobase_backup_quality_note
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
 import id.homebase.core.settings.SendQualityRows
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.DeviceThermostat
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.SwapVert
@@ -25,25 +25,43 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.core.widget.SettingsGroup
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
+import id.homebase.core.widget.SettingsSectionHeader
+import id.homebase.photobase.backup.AlbumScope
+import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
+import id.homebase.resources.photobase_backup_album_add
+import id.homebase.resources.photobase_backup_album_add_named
+import id.homebase.resources.photobase_backup_album_items
+import id.homebase.resources.photobase_backup_albums_left_out
+import id.homebase.resources.photobase_backup_albums_left_out_only_new
 import id.homebase.resources.photobase_backup_charging_only
+import id.homebase.resources.photobase_backup_keep_cool
+import id.homebase.resources.photobase_backup_keep_cool_desc
 import id.homebase.resources.photobase_backup_quality_confirm_body
 import id.homebase.resources.photobase_quality_confirm_start
 import id.homebase.resources.photobase_quality_confirm_title
@@ -67,7 +85,10 @@ import id.homebase.resources.photobase_library_allow_all
 import id.homebase.resources.photobase_library_limited
 import id.homebase.resources.photobase_library_none
 import id.homebase.resources.photobase_location_allow
+import id.homebase.resources.photobase_location_included
 import id.homebase.resources.photobase_location_withheld
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val PHONE_MAKER_GUIDE_URL = "https://dontkillmyapp.com/"
@@ -77,16 +98,26 @@ fun BackupSettingsSection(
     viewModel: BackupSettingsViewModel,
     onOpenStatus: () -> Unit,
     onOpenKeepOpen: () -> Unit,
+    snackbar: SnackbarHostState,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
     val onAction = viewModel::onAction
 
-    val rowColor = MaterialTheme.colorScheme.surfaceContainer
     val onPermissionChanged = { onAction(BackupSettingsUiAction.PermissionChanged) }
-    val requestPhotoLocations = rememberPhotoLocationAccess(onPermissionChanged)
-    val currentRequestPhotoLocations by rememberUpdatedState(requestPhotoLocations)
+    val currentRequestPhotoLocations by rememberUpdatedState(
+        rememberPhotoLocationAccess { granted -> onAction(BackupSettingsUiAction.LocationAnswered(granted)) },
+    )
     LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
+    // A grant made in system settings sends no answer.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onAction(BackupSettingsUiAction.Resumed) }
+    LaunchedEffect(viewModel, snackbar) {
+        viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(getString(MR.string.photobase_location_included)) }
+    }
+    // Without photo access there is nothing to count, and asking could raise the system prompt.
+    val canLeaveAlbumsOut = settings.enabled && !uiState.cameraCoversAllAlbums && !AlbumScope.of(settings.albumIds).all &&
+        uiState.status.libraryAccess != LibraryAccess.None
+    LaunchedEffect(canLeaveAlbumsOut, uiState.status.libraryAccess) { if (canLeaveAlbumsOut) onAction(BackupSettingsUiAction.LoadAlbums) }
     uiState.confirmQuality?.let { quality ->
         ConfirmQualityDialog(
             quality = quality,
@@ -96,20 +127,18 @@ fun BackupSettingsSection(
         )
     }
     LibraryAccessRow(uiState.status.libraryAccess, onPermissionChanged)
-    if (settings.enabled && uiState.status.photoLocationsWithheld) PhotoLocationRow(requestPhotoLocations)
+    if (settings.enabled && uiState.status.photoLocationsWithheld) PhotoLocationRow(enabled = !uiState.locationRequestOpen) { onAction(BackupSettingsUiAction.IncludeLocations) }
     RowGroup {
         SettingsRow(
             icon = Icons.Outlined.CloudUpload,
             title = stringResource(MR.string.photobase_backup_enable),
             supportingText = stringResource(MR.string.photobase_backup_enable_desc),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.enabled) { onAction(BackupSettingsUiAction.SetEnabled(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.Info,
             title = stringResource(MR.string.photobase_backup_status),
             supportingText = backupStatusSummary(uiState.status, settings.enabled),
-            containerColor = rowColor,
             action = SettingsRowAction.Navigate(onOpenStatus),
         )
     }
@@ -121,6 +150,10 @@ fun BackupSettingsSection(
             Text(stringResource(MR.string.photobase_keep_open))
         }
     }
+    val albumsLeftOut = uiState.albumsLeftOut
+    if (canLeaveAlbumsOut && albumsLeftOut.isNotEmpty()) {
+        AlbumsLeftOut(albumsLeftOut, onlyNew = settings.onlyNewFromMs != null, MaterialTheme.colorScheme.surfaceContainer) { onAction(BackupSettingsUiAction.AddAlbum(it)) }
+    }
     RowGroup {
         SendQualityRows(
             quality = SendQuality(settings.photoQuality, settings.videoQuality),
@@ -128,7 +161,6 @@ fun BackupSettingsSection(
                 if (q.photo != settings.photoQuality) onAction(BackupSettingsUiAction.SetPhotoQuality(q.photo))
                 if (q.video != settings.videoQuality) onAction(BackupSettingsUiAction.SetVideoQuality(q.video))
             },
-            rowColor = rowColor,
             note = MR.string.photobase_backup_quality_note,
             videoChoices = MediaQuality.entries,
             photoDescription = { it.photoDescription },
@@ -137,33 +169,34 @@ fun BackupSettingsSection(
         SettingsRow(
             icon = Icons.Outlined.Wifi,
             title = stringResource(MR.string.photobase_backup_wifi_only),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.wifiOnly) { onAction(BackupSettingsUiAction.SetWifiOnly(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.Videocam,
             title = stringResource(MR.string.photobase_backup_videos_cellular),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.videosOnCellular) { onAction(BackupSettingsUiAction.SetVideosOnCellular(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.BatteryChargingFull,
             title = stringResource(MR.string.photobase_backup_charging_only),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.chargingOnly) { onAction(BackupSettingsUiAction.SetChargingOnly(it)) },
+        )
+        SettingsRow(
+            icon = Icons.Outlined.DeviceThermostat,
+            title = stringResource(MR.string.photobase_backup_keep_cool),
+            supportingText = stringResource(MR.string.photobase_backup_keep_cool_desc),
+            action = SettingsRowAction.Toggle(settings.keepPhoneCool) { onAction(BackupSettingsUiAction.SetKeepPhoneCool(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.NewReleases,
             title = stringResource(MR.string.photobase_backup_only_new),
             supportingText = stringResource(MR.string.photobase_backup_only_new_desc),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.onlyNewFromMs != null) { onAction(BackupSettingsUiAction.SetOnlyNewFromNow(it)) },
         )
         SettingsRow(
             icon = Icons.Outlined.SwapVert,
             title = stringResource(MR.string.photobase_backup_newest_first),
             supportingText = stringResource(MR.string.photobase_backup_newest_first_desc),
-            containerColor = rowColor,
             action = SettingsRowAction.Toggle(settings.newestFirst) { onAction(BackupSettingsUiAction.SetNewestFirst(it)) },
         )
     }
@@ -192,6 +225,35 @@ fun BackupSettingsSection(
 }
 
 @Composable
+private fun AlbumsLeftOut(albums: List<DeviceAlbum>, onlyNew: Boolean, rowColor: Color, onAdd: (String) -> Unit) {
+    // With only new photos backed up, adding a folder uploads none of what it holds now, so its count isn't promised.
+    val header = if (onlyNew) {
+        pluralStringResource(MR.plurals.photobase_backup_albums_left_out_only_new, albums.size, albums.size)
+    } else {
+        val itemCount = albums.sumOf { it.itemCount }
+        val items = pluralStringResource(MR.plurals.photobase_backup_album_items, itemCount, itemCount)
+        pluralStringResource(MR.plurals.photobase_backup_albums_left_out, albums.size, albums.size, items)
+    }
+    SettingsSectionHeader(header, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+    RowGroup {
+        for (album in albums) {
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = rowColor),
+                supportingContent = if (onlyNew) null else {
+                    { Text(pluralStringResource(MR.plurals.photobase_backup_album_items, album.itemCount, album.itemCount)) }
+                },
+                trailingContent = {
+                    val label = stringResource(MR.string.photobase_backup_album_add_named, album.name)
+                    TextButton(onClick = { onAdd(album.id) }) {
+                        Text(stringResource(MR.string.photobase_backup_album_add), Modifier.clearAndSetSemantics { contentDescription = label })
+                    }
+                },
+            ) { Text(album.name) }
+        }
+    }
+}
+
+@Composable
 private fun LibraryAccessRow(access: LibraryAccess, onChanged: () -> Unit) {
     if (access == LibraryAccess.Full) return
     val requester = rememberBackupLibraryAccess(onChanged)
@@ -209,10 +271,10 @@ private fun LibraryAccessRow(access: LibraryAccess, onChanged: () -> Unit) {
 }
 
 @Composable
-private fun PhotoLocationRow(onAllow: () -> Unit) {
+private fun PhotoLocationRow(enabled: Boolean, onAllow: () -> Unit) {
     ListItem(
         supportingContent = {
-            Button(onClick = onAllow) { Text(stringResource(MR.string.photobase_location_allow)) }
+            Button(onClick = onAllow, enabled = enabled) { Text(stringResource(MR.string.photobase_location_allow)) }
         },
     ) { Text(stringResource(MR.string.photobase_location_withheld)) }
 }
@@ -251,13 +313,5 @@ private fun ConfirmQualityDialog(
 }
 
 @Composable
-private fun RowGroup(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-            .clip(MaterialTheme.shapes.large),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        content = content,
-    )
-}
+private fun RowGroup(content: @Composable ColumnScope.() -> Unit) =
+    SettingsGroup(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), content = content)

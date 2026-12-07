@@ -1,6 +1,6 @@
 package id.homebase.chat.createconversationgroup
 
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import io.github.vinceglb.filekit.PlatformFile
 
 sealed interface CreateConversationGroupUiAction {
