@@ -53,4 +53,34 @@ class AlbumScopeTest {
         assertEquals(emptySet(), toggleBackupAlbum(onlyScroll, "scroll", cameraCoversAllAlbums = true))
         assertEquals(emptySet(), toggleBackupAlbum(emptySet(), AlbumScope.CAMERA, cameraCoversAllAlbums = true))
     }
+
+    private val download = DeviceAlbum("download", "Download", 5)
+    private val pictures = DeviceAlbum("pictures", "Pictures", 9)
+    private val empty = DeviceAlbum("empty", "Empty", 0)
+
+    @Test
+    fun byDefaultOnlyTheCameraRollIsBackedUpAndEveryOtherFolderWithItemsIsLeftOut() {
+        assertEquals(listOf(download, pictures), albumsLeftOut(emptySet(), listOf(download, pictures, empty), cameraCoversAllAlbums = false))
+    }
+
+    @Test
+    fun aChosenFolderIsNoLongerLeftOutAndAllAlbumsLeavesNothingOut() {
+        assertEquals(listOf(pictures), albumsLeftOut(setOf(AlbumScope.CAMERA, "download"), listOf(download, pictures), cameraCoversAllAlbums = false))
+        assertEquals(emptyList(), albumsLeftOut(setOf(AlbumScope.ALL), listOf(download, pictures), cameraCoversAllAlbums = false))
+    }
+
+    @Test
+    fun whereTheCameraRollHoldsEveryAlbumNothingIsCountedAsLeftOut() {
+        assertEquals(emptyList(), albumsLeftOut(emptySet(), listOf(download), cameraCoversAllAlbums = true))
+        assertEquals(emptyList(), albumsLeftOut(setOf("pictures"), listOf(download), cameraCoversAllAlbums = true))
+    }
+
+    // Narrowing the choice marks photos deleted on the device; adding must only ever widen it.
+    @Test
+    fun addingAFolderKeepsTheCameraRollAndTheRestOfTheChoice() {
+        assertEquals(setOf(AlbumScope.CAMERA, "download"), addBackupAlbum(emptySet(), "download"))
+        assertEquals(setOf(AlbumScope.CAMERA, "download", "pictures"), addBackupAlbum(setOf(AlbumScope.CAMERA, "download"), "pictures"))
+        assertEquals(setOf("download", "pictures"), addBackupAlbum(setOf("download"), "pictures"))
+        assertEquals(setOf(AlbumScope.CAMERA, "download"), addBackupAlbum(setOf(AlbumScope.CAMERA, "download"), "download"))
+    }
 }

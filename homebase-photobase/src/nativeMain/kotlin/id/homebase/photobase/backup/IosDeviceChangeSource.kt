@@ -15,6 +15,7 @@ import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.Foundation.NSKeyedArchiver
 import platform.Foundation.NSKeyedUnarchiver
+import platform.Foundation.NSPredicate
 import platform.Foundation.base64EncodedStringWithOptions
 import platform.Foundation.create
 import platform.Foundation.timeIntervalSince1970
@@ -39,6 +40,7 @@ import platform.Photos.PHAssetResourceTypeFullSizeVideo
 import platform.Photos.PHAssetResourceTypePairedVideo
 import platform.Photos.PHAssetResourceTypePhoto
 import platform.Photos.PHAssetResourceTypeVideo
+import platform.Photos.PHFetchOptions
 import platform.Photos.PHFetchResult
 import platform.Photos.PHObjectTypeAsset
 import platform.Photos.PHPersistentChangeFetchResult
@@ -112,12 +114,16 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     }
 
     override suspend fun albums(): List<DeviceAlbum> = withContext(Dispatchers.Default) {
+        val photosAndVideos = PHFetchOptions().apply {
+            predicate = NSPredicate.predicateWithFormat("mediaType == $PHAssetMediaTypeImage OR mediaType == $PHAssetMediaTypeVideo")
+        }
         val albums = PHAssetCollection.fetchAssetCollectionsWithType(PHAssetCollectionTypeAlbum, PHAssetCollectionSubtypeAny, null)
         buildList {
             for (index in 0 until albums.count.toInt()) {
                 val album = albums.objectAtIndex(index.toULong()) as PHAssetCollection
                 if (album.assetCollectionSubtype == PHAssetCollectionSubtypeAlbumCloudShared) continue
-                add(DeviceAlbum(album.localIdentifier, album.localizedTitle.orEmpty()))
+                val itemCount = PHAsset.fetchAssetsInAssetCollection(album, photosAndVideos).count.toInt()
+                add(DeviceAlbum(album.localIdentifier, album.localizedTitle.orEmpty(), itemCount))
             }
         }
     }

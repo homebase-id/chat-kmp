@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.ensureActive
@@ -59,7 +60,8 @@ enum class BackupRunOutcome {
  * trigger only costs latency: all it trusts is the ledger, the checkpoint and the server.
  *
  * Only one runs at a time. A trigger meeting a run that's going:
- * - "Back up now" stops it and runs instead, so the user's run is the one left going when the app closes;
+ * - "Back up now" stops it and runs instead; where the platform takes the user's run over (Android 14+'s
+ *   user-initiated job, iOS's continued processing) it is the one left going when the app closes;
  * - opening the app waits for a background or user run, then runs after it;
  * - every other trigger does nothing, since the run going covers it.
  */
@@ -137,14 +139,18 @@ class PhotoBackupRun(
 
     suspend fun hasUnsentWork(): Boolean = ledger.counts().unsent > 0
 
-    suspend fun refreshStatus() {
+    fun videoHoldLeft(): Duration? = ledger.videoHoldLeft()
+
+    suspend fun isOnMobileData(): Boolean = !probe.isUnmetered()
+
+    suspend fun refreshStatus(): BackupStatus {
         val counts = ledger.counts()
         val failures = ledger.failures(MAX_FAILURES_SHOWN)
         val lastSuccess = ledger.lastSuccessMs()
         val access = probe.libraryAccess()
         val refreshOff = settings().enabled && probe.isBackgroundRefreshOff()
         val heldVideos = if (counts.pending > 0 && counts.inOutbox == 0L) heldVideos() else null
-        _status.update {
+        return _status.updateAndGet {
             it.copy(
                 pendingCount = counts.pending + counts.inOutbox,
                 queuedCount = (ledger.sendingCount() - counts.uploading).coerceAtLeast(0),
@@ -193,6 +199,7 @@ class PhotoBackupRun(
 
     suspend fun recheckDrive() {
         ledger.recheckDone()
+        ledger.requestDeletionCheck()
         refreshStatus()
     }
 
@@ -375,9 +382,14 @@ class PhotoBackupRun(
         // Limited access can grow without the change counters saying so, and a new album scope brings in old assets.
         val fullScan = request.forceFullScan || probe.libraryAccess() == LibraryAccess.Limited
         timed(BackupStage.Scan) {
-            val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, request.findDeletions || fullScan)
+            // Read once, before listing: a press during the listing stays for the next run.
+            val pendingRequest = ledger.deletionCheckRequest()
+            val findDeletions = interactive && (pendingRequest != null || ledger.deletionCheckDue())
+            val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, findDeletions || fullScan)
             ledger.apply(changes, current.onlyNewFromMs)
             ledger.saveDeviceCheckpoint(changes.newCheckpoint, current.albumIds)
+            // A full scan lists every id anyway, so it counts as the day's check.
+            if (changes.currentIds != null) ledger.markDeletionsChecked(answered = pendingRequest)
         }
         if (interactive) ledger.requeueFailed()
         if (request.mayDownloadFromCloud) ledger.clearNotOnDeviceDeferrals()
@@ -444,6 +456,12 @@ class PhotoBackupRun(
         if ((outcome == BackupRunOutcome.OutOfTime || videosLeft) && counts.unsent > 0 && madeProgress) {
             Logger.i(tag = TAG) { "continuing: ${counts.unsent} left" }
             scheduler.continueSoon(settings())
+        } else if (request.trigger != BackupTrigger.Foreground) {
+            // Nothing else runs when a hold for video work ends; in the app, the controller runs again itself.
+            ledger.videoHoldLeft()?.let { left ->
+                Logger.i(tag = TAG) { "continuing when a photo held for video work is due, in $left" }
+                scheduler.continueSoon(settings(), after = left)
+            }
         }
         outcome
     }

@@ -130,4 +130,9 @@ class DeviceBackupWrapper(
     suspend fun saveCheckpoints(values: Map<String, String>) {
         databaseManager.withWriteTransaction { values.forEach { (key, value) -> checkpoints.upsert(key, value) } }
     }
+
+    /** One statement, so a write between the compare and the set can't be lost. */
+    suspend fun replaceCheckpointIfEqual(key: String, expected: String, newValue: String) {
+        databaseManager.withWriteTransaction { checkpoints.replaceIfEqual(newValue = newValue, key = key, expected = expected) }
+    }
 }
