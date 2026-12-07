@@ -134,6 +134,24 @@ class BackupLedger(
 
     private fun scopeOf(albumIds: Set<String>) = albumIds.sorted().joinToString(ALBUM_SEPARATOR)
 
+    suspend fun deletionCheckDue(): Boolean {
+        val last = store.checkpoints()[LAST_DELETION_CHECK_KEY]?.toLongOrNull() ?: return true
+        val elapsed = nowMs() - last
+        // A check saved under a clock that was later set back would otherwise hold off the next one.
+        return elapsed < 0 || elapsed >= DELETION_CHECK_INTERVAL.inWholeMilliseconds
+    }
+
+    suspend fun deletionCheckRequest(): String? = store.checkpoints()[DELETION_CHECK_REQUESTED_KEY]?.takeIf { it != NO_REQUEST }
+
+    /** Clears only the request [answered] read before listing: one pressed during the listing stays. */
+    suspend fun markDeletionsChecked(answered: String?) {
+        store.saveCheckpoints(mapOf(LAST_DELETION_CHECK_KEY to nowMs().toString()))
+        if (answered != null) store.replaceCheckpointIfEqual(DELETION_CHECK_REQUESTED_KEY, answered, NO_REQUEST)
+    }
+
+    /** The next interactive run lists every id, whenever the last check was. */
+    suspend fun requestDeletionCheck() = store.saveCheckpoints(mapOf(DELETION_CHECK_REQUESTED_KEY to Uuid.random().toString()))
+
     suspend fun isInitialBackupDone(): Boolean = store.checkpoints()[INITIAL_DONE_KEY] != null
 
     suspend fun markInitialBackupDone() = store.saveCheckpoints(mapOf(INITIAL_DONE_KEY to "1"))
@@ -408,6 +426,7 @@ class BackupLedger(
         private val NOT_ON_DEVICE_RETRY = 6.hours
         private val VIDEO_YIELD_RETRY = 1.minutes
         private val OUTAGE_RETRY = 5.minutes
+        private val DELETION_CHECK_INTERVAL = 24.hours
         private const val OUTBOX_RETRYING = "waiting for the Outbox to retry"
         private const val OWN_KEY_PREFIX = "photobase."
         private const val INITIAL_DONE_KEY = "${OWN_KEY_PREFIX}initialBackupDone"
@@ -416,6 +435,9 @@ class BackupLedger(
         private const val LAST_RAN_KEY = "${OWN_KEY_PREFIX}lastRanMs"
         private const val LAST_OTHER_PUSH_WAKE_KEY = "${OWN_KEY_PREFIX}lastOtherPushWakeMs"
         private const val LAST_STUCK_ALERT_KEY = "${OWN_KEY_PREFIX}lastStuckAlertMs"
+        private const val LAST_DELETION_CHECK_KEY = "${OWN_KEY_PREFIX}lastDeletionCheckMs"
+        private const val DELETION_CHECK_REQUESTED_KEY = "${OWN_KEY_PREFIX}deletionCheckRequested"
+        private const val NO_REQUEST = "0"
         private const val WOKEN_IN_BACKGROUND_KEY = "${OWN_KEY_PREFIX}wokenInBackground"
         private const val TAG = "BackupLedger"
         val STUCK_AFTER: Duration = 24.hours
