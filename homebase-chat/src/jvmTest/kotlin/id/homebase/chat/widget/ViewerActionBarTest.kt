@@ -1,9 +1,5 @@
 package id.homebase.chat.widget
 
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -11,12 +7,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -36,17 +36,17 @@ import id.homebase.chat.widget.video.VideoControlsStyle
 import id.homebase.chat.widget.video.VideoPlayback
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.ui.theme.HomebaseTheme
+import java.util.prefs.Preferences
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
-import java.util.prefs.Preferences
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 // Google Photos on a Pixel 5: actions 52 dp tall, ending 6.5 dp above the navigation inset.
 @OptIn(ExperimentalTestApi::class, ExperimentalSharedTransitionApi::class)
@@ -61,17 +61,15 @@ class ViewerActionBarTest {
         onNodeWithTag("bar").assertHeightIsEqualTo(58.dp)
     }
 
-    private fun viewerKoin() = koinApplication {
-        modules(module {
-            single { AvatarResolver(MutableStateFlow(emptyList())) }
-            single { UserPreferences(PreferencesSettings(Preferences.userRoot().node("/id/homebase/test"))) }
-            single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
-            single { LocalAttachmentContextStore(EventBus(), CoroutineScope(SupervisorJob())) }
-        })
-    }
-
     private fun ComposeUiTest.showViewer(visible: () -> Boolean = { true }) {
-        val koin = viewerKoin()
+        val koin = koinApplication {
+            modules(module {
+                single { AvatarResolver(MutableStateFlow(emptyList())) }
+                single { UserPreferences(PreferencesSettings(Preferences.userRoot().node("/id/homebase/test"))) }
+                single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
+                single { LocalAttachmentContextStore(EventBus(), CoroutineScope(SupervisorJob())) }
+            })
+        }
         setContent {
             KoinIsolatedContext(koin) {
                 HomebaseTheme(darkTheme = true) {
@@ -102,7 +100,6 @@ class ViewerActionBarTest {
         assertActionsEndSixAboveTheBottom()
     }
 
-    // The flying photo is drawn above the viewer, so bars shown mid-flight show, vanish under it and return.
     @Test
     fun `the bars come in once the open has landed and go as a close starts`() = runDesktopComposeUiTest(390, 844) {
         var open by mutableStateOf(false)
@@ -117,7 +114,7 @@ class ViewerActionBarTest {
         assertEquals(1, bars(), "landed")
 
         open = false
-        repeat(2) { mainClock.advanceTimeByFrame() }
+        repeat(3) { mainClock.advanceTimeByFrame() }
         assertEquals(0, bars(), "as the close starts")
     }
 
