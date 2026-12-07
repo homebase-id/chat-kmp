@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** Sends a share to its app. Each destination owns one branch; those without a handler open the picker. */
+/** Sends a share to its app. Each destination owns one branch; a share with no app, or one its app can't take, opens the picker. */
 class ShareRouter(
     private val navigator: AppNavigator,
     private val shareContentProcessor: ShareContentProcessor,

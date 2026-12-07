@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -804,11 +805,14 @@ class VaultViewModel(
         handleOpenAddEditor(VaultUiAction.OpenAddEditor(draft.images, action.sectionId, appendTo = null))
     }
 
-    // Each add copies the shared files before it uploads them, so the share's own copies can go once the adds end.
+    // An add may upload straight from the share's files, so they go only once every add has ended; ATOMIC so logout still cleans up.
     private fun cleanupAfter(share: SharedContentDescriptor, vararg adds: Job?) {
-        viewModelScope.launch {
-            adds.forEach { it?.join() }
-            shareContentProcessor.cleanup(share)
+        viewModelScope.launch(start = CoroutineStart.ATOMIC) {
+            try {
+                adds.forEach { it?.join() }
+            } finally {
+                shareContentProcessor.cleanup(share)
+            }
         }
     }
 
