@@ -14,7 +14,10 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import kotlin.time.Duration.Companion.seconds
 
-/** "Back up now" on API 34+: a user-initiated data transfer job, which outlasts WorkManager's 10 minutes. */
+/**
+ * "Back up now" on API 34+: a user-initiated data transfer job, which outlasts WorkManager's 10 minutes. Scheduled as
+ * the app is left mid-transcode, it only keeps the app running until the run going hands that video off.
+ */
 class PhotoBackupJobService : JobService(), KoinComponent {
     private val scope = supervisedScope("photo-backup-job", ioDispatcher)
     private var job: Job? = null
@@ -29,9 +32,11 @@ class PhotoBackupJobService : JobService(), KoinComponent {
             val reporter = launch { reportProgress(params, controller) }
             var failed = false
             try {
-                controller.runFromBackground(
-                    BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)),
-                )
+                if (params.jobId == AndroidBackupTriggers.VIDEO_JOB_ID) {
+                    controller.holdAppForVideo()
+                } else {
+                    controller.runFromBackground(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

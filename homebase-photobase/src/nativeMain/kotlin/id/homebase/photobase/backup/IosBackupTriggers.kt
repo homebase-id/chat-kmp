@@ -171,6 +171,8 @@ class IosBackupTriggers : BackupTriggers {
         return true
     }
 
+    override fun keepAppRunningForVideo(settings: BackupSettings): Boolean = false
+
     override fun batteryGuidance(): BatteryGuidance? = null
 
     private companion object {

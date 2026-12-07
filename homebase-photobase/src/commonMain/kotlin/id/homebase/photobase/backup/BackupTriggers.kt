@@ -14,6 +14,10 @@ class BatteryGuidance(val openSettings: () -> Unit)
  * - [onWake] returns promptly on a platform that moves the work elsewhere, or calls [run] within [remaining].
  * - [startUserRequestedRun] returns false when the platform has nothing better than the caller
  *   running in the open app. Otherwise it has arranged the run, using [runInApp] or its own way.
+ * - [keepAppRunningForVideo] is called on the main thread as the app is left. True: the platform keeps the
+ *   process running, in its own way, while [PhotoBackupController.holdAppForVideo] waits. Android 14+ does, with a
+ *   user-initiated job; Android below 14 and iOS return false, and the run is cancelled as the app is left (iOS
+ *   starts a continued processing task only for a user's action in the open app). Desktop and web have no triggers.
  * - [batteryGuidance] is null where there's nothing to advise.
  */
 interface BackupTriggers : BackupScheduler {
@@ -26,6 +30,8 @@ interface BackupTriggers : BackupScheduler {
     suspend fun onWake(remaining: Duration, run: suspend (BackupRunRequest) -> Unit)
 
     fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean
+
+    fun keepAppRunningForVideo(settings: BackupSettings): Boolean
 
     fun batteryGuidance(): BatteryGuidance?
 }

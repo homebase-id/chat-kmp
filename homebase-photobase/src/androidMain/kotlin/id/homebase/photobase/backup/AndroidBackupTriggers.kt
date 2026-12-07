@@ -40,6 +40,7 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
             ALL_WORK.forEach(workManager::cancelUniqueWork)
             prefs.edit().remove(ARMED_KEY).apply()
             jobScheduler.cancel(USER_INITIATED_JOB_ID)
+            jobScheduler.cancel(VIDEO_JOB_ID)
             jobScheduler.cancel(LIBRARY_WATCH_JOB_ID)
             cancelBackupStuckNotification(context)
             return
@@ -112,16 +113,26 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
     // Below Android 14 it stays in the app: queued work could start later in the background, refused a foreground service.
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        return scheduleUserInitiated(USER_INITIATED_JOB_ID, settings)
+    }
+
+    // Its own id, so it can't replace a "Back up now" waiting for its network. Refused once the app is off screen.
+    override fun keepAppRunningForVideo(settings: BackupSettings): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        return scheduleUserInitiated(VIDEO_JOB_ID, settings)
+    }
+
+    private fun scheduleUserInitiated(id: Int, settings: BackupSettings): Boolean {
         val network = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
             .build()
-        val job = JobInfo.Builder(USER_INITIATED_JOB_ID, ComponentName(context, PhotoBackupJobService::class.java))
+        val job = JobInfo.Builder(id, ComponentName(context, PhotoBackupJobService::class.java))
             .setUserInitiated(true)
             .setRequiredNetwork(network)
             .build()
         val scheduled = jobScheduler.schedule(job)
-        if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
+        if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job $id refused: $scheduled" }
         return scheduled == JobScheduler.RESULT_SUCCESS
     }
 
@@ -175,6 +186,7 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         const val CONTINUATION_WORK = "photobase-continuation"
         val ALL_WORK = listOf(MEDIA_CHANGED_WORK, PERIODIC_WORK, OVERNIGHT_WORK, PUSH_WORK, CONTINUATION_WORK)
         const val USER_INITIATED_JOB_ID = 72011
+        const val VIDEO_JOB_ID = 72013
         val SAFETY_NET_PERIOD = 1.hours
         val OVERNIGHT_PERIOD = 8.hours
         val FIRST_RETRY = 1.minutes

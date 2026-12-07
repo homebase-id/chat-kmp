@@ -10,10 +10,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +41,8 @@ class PhotoBackupController(
     @Volatile private var runStarted = false
     // Waits out the run under way, so a change it read too late gets one more run.
     private var rerunJob: Job? = null
+    // Stops the run kept going after the app was left once its video is handed off.
+    private var videoWatch: Job? = null
 
     private var inForeground = false
 
@@ -57,6 +62,8 @@ class PhotoBackupController(
     /** [runAfter]: the first opening shows its first screens first; leaving before then cancels the run. */
     fun onAppForeground(runAfter: Duration = Duration.ZERO) {
         inForeground = true
+        videoWatch?.cancel()
+        videoWatch = null
         if (runNotBefore == null && runAfter > Duration.ZERO) runNotBefore = timeSource.markNow() + runAfter
         val run = run ?: return
         if (foregroundJob?.isActive == true) return
@@ -133,13 +140,51 @@ class PhotoBackupController(
         }
     }
 
-    /** Off screen a foreground run has no time budget at all, so it stops and a background run takes over. */
+    /**
+     * Off screen a foreground run has no time budget at all, so it stops and a background run takes over. A video it is
+     * transcoding is finished first where the platform keeps the app running: a background run won't take a large
+     * video, and a cut-off transcode starts over.
+     */
     fun onAppBackground() {
         inForeground = false
         rerunJob?.cancel()
+        if (keepRunningForVideo()) return
         foregroundJob?.cancel()
         foregroundJob = null
         continueInBackground()
+    }
+
+    private fun keepRunningForVideo(): Boolean {
+        val run = run ?: return false
+        val running = foregroundJob?.takeIf { it.isActive } ?: return false
+        val video = run.videoPreparingInApp.value ?: return false
+        if (triggers?.keepAppRunningForVideo(settingsStore.settings.value) != true) return false
+        Logger.i(tag = TAG) { "left the app mid-transcode: the run goes on until the video is handed off" }
+        videoWatch = scope.launch(Dispatchers.Main) {
+            run.videoPreparingInApp.first { it != video }
+            foregroundJob = null
+            running.cancelAndJoin()
+            continueInBackground()
+        }
+        return true
+    }
+
+    /** What the platform's keep-running work waits on. Stopped by the OS first, the run stops as leaving would have stopped it. */
+    suspend fun holdAppForVideo() {
+        val watch = withContext(Dispatchers.Main) { videoWatch } ?: return
+        try {
+            watch.join()
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main) {
+                if (videoWatch === watch && watch.isActive) {
+                    watch.cancel()
+                    videoWatch = null
+                    foregroundJob?.cancel()
+                    foregroundJob = null
+                    continueInBackground()
+                }
+            }
+        }
     }
 
     private fun continueInBackground() {

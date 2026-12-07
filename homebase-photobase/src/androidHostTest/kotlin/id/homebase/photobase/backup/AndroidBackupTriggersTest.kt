@@ -125,4 +125,30 @@ class AndroidBackupTriggersTest {
 
         assertNull(watch)
     }
+
+    @Test
+    fun leavingMidTranscodeKeepsTheAppRunningWithItsOwnUserInitiatedJob() {
+        jobs.schedule(
+            android.app.job.JobInfo.Builder(AndroidBackupTriggers.USER_INITIATED_JOB_ID, android.content.ComponentName(context, PhotoBackupJobService::class.java))
+                .setUserInitiated(true)
+                .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
+                .build(),
+        )
+
+        assertTrue(triggers.keepAppRunningForVideo(settings))
+
+        val job = jobs.getPendingJob(AndroidBackupTriggers.VIDEO_JOB_ID)!!
+        assertTrue(job.isUserInitiated)
+        assertEquals(PhotoBackupJobService::class.java.name, job.service.className)
+        assertNotNull("a Back up now waiting stays", jobs.getPendingJob(AndroidBackupTriggers.USER_INITIATED_JOB_ID))
+    }
+
+    @Test
+    fun turningBackupOffCancelsTheVideoJob() {
+        triggers.keepAppRunningForVideo(settings)
+
+        triggers.rearm(settings.copy(enabled = false))
+
+        assertNull(jobs.getPendingJob(AndroidBackupTriggers.VIDEO_JOB_ID))
+    }
 }
