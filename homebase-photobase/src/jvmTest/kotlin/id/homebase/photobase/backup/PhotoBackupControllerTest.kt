@@ -53,13 +53,15 @@ class PhotoBackupControllerTest {
     private var scheduleLists = 0
     private val credentials = CredentialsManager()
     private lateinit var settingsStore: BackupSettingsStore
+    private lateinit var uploader: FakeUploader
+    private lateinit var ledger: BackupLedger
 
     private fun TestScope.controller(scope: CoroutineScope = backgroundScope): PhotoBackupController {
         val eventBus = EventBus()
-        val ledger = BackupLedger(db.deviceBackup) { 1_000 }
+        ledger = BackupLedger(db.deviceBackup) { 1_000 + testScheduler.currentTime }
         val store = BackupSettingsStore(db)
         val results = BackupOutboxResults(ledger, eventBus, PhotobaseProtocol.DriveAlias, backgroundScope)
-        val uploader = FakeUploader(eventBus, backgroundScope)
+        uploader = FakeUploader(eventBus, backgroundScope)
         val run = PhotoBackupRun(
             settings = { store.settings.value },
             ledger = ledger,
@@ -342,6 +344,57 @@ class PhotoBackupControllerTest {
         controller.onAppForeground()
         advanceTimeBy(1.seconds)
         return source.checkpointsSeen.last()
+    }
+
+    // This test's hasher reads no files, so the photo starts hashed.
+    private suspend fun hashedPhoto(id: String) {
+        source.next = fullListing(asset(id))
+        ledger.apply(fullListing(asset(id)), null)
+        ledger.markHashed(id, "hash-$id", kotlin.uuid.Uuid.random(), 10)
+    }
+
+    private fun givesWayOnce() {
+        var gaveWay = false
+        uploader.result = {
+            if (gaveWay) HandOffResult.Queued else {
+                gaveWay = true
+                throw id.homebase.api.video.VideoWorkYieldedException()
+            }
+        }
+    }
+
+    @Test
+    fun inTheAppAPhotoHeldForVideoWorkIsSentWhenItsHoldEnds() = runTest {
+        val controller = controller()
+        enable(controller)
+        hashedPhoto("live")
+        givesWayOnce()
+
+        controller.onAppForeground()
+        advanceTimeBy(30.seconds)
+        assertEquals(BackupState.Hashed.code, ledger.row("live")?.state, "held for a minute")
+        advanceTimeBy(40.seconds)
+
+        assertEquals(BackupState.Done.code, ledger.row("live")?.state)
+        assertTrue(triggers.continuationDelays.isEmpty(), "the app runs again itself")
+    }
+
+    @Test
+    fun theHeldPhotoOf2790GoesWithinAMinuteThoughTheContinuationWasDroppedAndTheAppsRunFoundNothingDue() = runTest {
+        val controller = controller()
+        enable(controller)
+        hashedPhoto("live")
+        givesWayOnce()
+
+        // The background run that held it asks to go on when the hold ends; the app opening then takes the lock.
+        controller.runFromBackground(BackupRunRequest(BackupTrigger.Continuation, BackupBudget(null)))
+        assertEquals(listOf(60.seconds), triggers.continuationDelays)
+        controller.onAppForeground()
+        advanceTimeBy(5.seconds)
+        assertEquals(BackupState.Hashed.code, ledger.row("live")?.state, "the app's run finds nothing due")
+
+        advanceTimeBy(60.seconds)
+        assertEquals(BackupState.Done.code, ledger.row("live")?.state)
     }
 
     @Test

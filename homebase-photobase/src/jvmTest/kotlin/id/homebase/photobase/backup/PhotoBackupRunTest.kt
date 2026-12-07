@@ -59,6 +59,7 @@ class PhotoBackupRunTest {
     private val ranWithWorkLeft = mutableListOf<Boolean>()
     private var stuckAlerts = 0
     private var continuations = 0
+    private val continuationDelays = mutableListOf<Duration>()
 
     @AfterTest
     fun close() = db.close()
@@ -97,7 +98,10 @@ class PhotoBackupRunTest {
             scheduler = object : BackupScheduler {
                 override fun rearm(settings: BackupSettings) { rearms++ }
                 override fun onBackupRan(workLeft: Boolean) { ranWithWorkLeft += workLeft }
-                override fun continueSoon(settings: BackupSettings) { continuations++ }
+                override fun continueSoon(settings: BackupSettings, after: Duration) {
+                    continuations++
+                    continuationDelays += after
+                }
                 override suspend fun alertBackupStuck() { stuckAlerts++ }
             },
             isStorageFull = { storageFull },
@@ -849,6 +853,24 @@ class PhotoBackupRunTest {
         val clip = ledger.row("clip")!!
         assertEquals(0L, clip.attempts)
         assertTrue(clip.nextAttemptAt > now)
+    }
+
+    @Test
+    fun aBackgroundRunThatEndsWithAPhotoHeldForVideoWorkContinuesWhenTheHoldEnds() = runTest {
+        source.next = fullListing(asset("clip"))
+        val uploader = uploader()
+        uploader.result = { throw id.homebase.api.video.VideoWorkYieldedException() }
+        val (run, _) = newRun(uploader)
+
+        run.run(request())
+        assertEquals(listOf(1.minutes), continuationDelays)
+
+        now += 20.seconds.inWholeMilliseconds
+        run.run(request(trigger = BackupTrigger.Foreground))
+        assertEquals(1, continuationDelays.size, "in the app the controller runs again itself")
+
+        run.run(request(trigger = BackupTrigger.Continuation))
+        assertEquals(40.seconds, continuationDelays.last(), "the hold's end, not another minute")
     }
 
     @Test

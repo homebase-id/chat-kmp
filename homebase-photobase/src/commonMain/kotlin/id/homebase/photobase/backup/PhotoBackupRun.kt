@@ -138,6 +138,8 @@ class PhotoBackupRun(
 
     suspend fun hasUnsentWork(): Boolean = ledger.counts().unsent > 0
 
+    fun videoHoldLeft(): Duration? = ledger.videoHoldLeft()
+
     suspend fun refreshStatus() {
         val counts = ledger.counts()
         val failures = ledger.failures(MAX_FAILURES_SHOWN)
@@ -445,6 +447,12 @@ class PhotoBackupRun(
         if ((outcome == BackupRunOutcome.OutOfTime || videosLeft) && counts.unsent > 0 && madeProgress) {
             Logger.i(tag = TAG) { "continuing: ${counts.unsent} left" }
             scheduler.continueSoon(settings())
+        } else if (request.trigger != BackupTrigger.Foreground) {
+            // Nothing else runs when a hold for video work ends; in the app, the controller runs again itself.
+            ledger.videoHoldLeft()?.let { left ->
+                Logger.i(tag = TAG) { "continuing when a photo held for video work is due, in $left" }
+                scheduler.continueSoon(settings(), after = left)
+            }
         }
         outcome
     }
