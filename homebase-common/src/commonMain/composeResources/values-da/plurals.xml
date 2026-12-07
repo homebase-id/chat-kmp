@@ -88,6 +88,14 @@
         <item quantity="one">%2$s er en computers skrivebord, så den kan ikke slettes, mens der er noget i den. Stop synkroniseringen af skrivebordet i Homebase Drive på den computer, og slet det, der er i den. Når den er tom, kan du slette den her.</item>
         <item quantity="other">%2$s er computeres skriveborde, så de kan ikke slettes, mens der er noget i dem. Stop synkroniseringen af skrivebordet i Homebase Drive på hver af de computere, og slet det, der er i dem. Når de er tomme, kan du slette dem her.</item>
     </plurals>
+    <plurals name="filesync_top_folder_kept_in_trash">
+        <item quantity="one">%2$s synkroniseres med dine computere og blev slettet med indhold, så den bliver i Slettet for nylig. Gendan den for at få den tilbage med indholdet.</item>
+        <item quantity="other">%2$s synkroniseres med dine computere og blev slettet med indhold, så de bliver i Slettet for nylig. Gendan dem for at få dem tilbage med indholdet.</item>
+    </plurals>
+    <plurals name="filesync_top_folder_nested_kept">
+        <item quantity="one">%2$s synkroniseres med dine computere, så den kan ikke slettes sammen med mappen, den ligger i. Flyt den tilbage til øverste niveau først.</item>
+        <item quantity="other">%2$s synkroniseres med dine computere, så de kan ikke slettes sammen med de mapper, de ligger i. Flyt dem tilbage til øverste niveau først.</item>
+    </plurals>
     <plurals name="filesync_special_folder_kept_in_trash">
         <item quantity="one">%2$s synkroniseres med dine computere og blev slettet med indhold, så den bliver i Slettet for nylig. Gendan den, stop synkroniseringen af den i Homebase Drive på hver computer, og slet det, der er i den. Når den er tom, kan du slette den permanent.</item>
         <item quantity="other">%2$s synkroniseres med dine computere og blev slettet med indhold, så de bliver i Slettet for nylig. Gendan dem, stop synkroniseringen af dem i Homebase Drive på hver computer, og slet det, der er i dem. Når de er tomme, kan du slette dem permanent.</item>

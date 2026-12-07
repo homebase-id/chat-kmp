@@ -60,13 +60,14 @@ data class FilesyncNode(
     internal val isDesktops: Boolean = isFolder && nodeId == FilesyncProtocol.DesktopsNodeId
     internal val topRank: Int? = role?.ordinal ?: if (isDesktops) FilesyncRoleFolder.entries.size else null
     internal val isTopFolder: Boolean get() = topRank != null
+    internal val atTop: Boolean get() = parentId == FilesyncProtocol.RootNodeId
     /** One computer's Desktop: a folder in Desktops, known by where it is (its id is the computer's own). */
     internal val isComputerDesktop: Boolean get() = isFolder && parentId == FilesyncProtocol.DesktopsNodeId && !isTopFolder
     /** A folder computers sync in place, so it stays where it is. */
     internal val isSpecial: Boolean get() = isTopFolder || isComputerDesktop
     /** A top folder moved below the top before it was pinned may go back to the top; Recovered files is only moved out of. */
     internal val movable: Boolean
-        get() = !isComputerDesktop && !(isTopFolder && parentId == FilesyncProtocol.RootNodeId) && nodeId != FilesyncProtocol.RecoveredFilesNodeId
+        get() = !isComputerDesktop && !(isTopFolder && atTop) && nodeId != FilesyncProtocol.RecoveredFilesNodeId
 
     /** A folder things may be moved into: not Recovered files, not a state folder, and not from a newer content version. */
     internal fun takesMoves(writable: Boolean): Boolean =
