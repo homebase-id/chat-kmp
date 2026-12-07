@@ -381,8 +381,7 @@ class VaultViewModel(
             is VaultUiAction.ConfirmAddEditor -> handleConfirmAddEditor(action)
             VaultUiAction.DismissAddEditor -> {
                 imageEditNavInFlight = false
-                editorShare?.let { (share, documentsAdded) -> cleanupAfter(share, documentsAdded) }
-                editorShare = null
+                releaseEditorShare()
                 val editor = _pendingEditor.value
                 editor?.let { deleteEditCopies(it.stagedFiles()) }
                 _pendingEditor.update { null }
@@ -795,7 +794,7 @@ class VaultViewModel(
         val draft = vaultShareFlowState.consume() ?: return
         val documentsAdded = handleAddEntryToSection(VaultUiAction.AddEntryToSection(action.sectionId, draft.documents))
         if (draft.images.isEmpty()) return cleanupAfter(draft.share, documentsAdded)
-        editorShare?.let { (share, earlierDocuments) -> cleanupAfter(share, earlierDocuments) }
+        releaseEditorShare()
         editorShare = draft.share to documentsAdded
         handleOpenAddEditor(VaultUiAction.OpenAddEditor(draft.images, action.sectionId, appendTo = null))
     }
@@ -806,6 +805,11 @@ class VaultViewModel(
             adds.forEach { it?.join() }
             shareContentProcessor.cleanup(share)
         }
+    }
+
+    private fun releaseEditorShare(editorAdd: Job? = null) {
+        editorShare?.let { (share, documentsAdded) -> cleanupAfter(share, documentsAdded, editorAdd) }
+        editorShare = null
     }
 
     private fun handleAddToEditor(action: VaultUiAction.AddToEditor) {
@@ -868,12 +872,8 @@ class VaultViewModel(
         val editor = _pendingEditor.value ?: return
         imageEditNavInFlight = false
         _pendingEditor.update { null }
-        val share = editorShare.also { editorShare = null }
         val files = editor.stagedFiles()
-        if (files.isEmpty()) {
-            share?.let { (descriptor, documentsAdded) -> cleanupAfter(descriptor, documentsAdded) }
-            return
-        }
+        if (files.isEmpty()) return releaseEditorShare()
         val appendTo = editor.appendTo
         val sectionId = editor.sectionId
         if (appendTo != null) {
@@ -892,8 +892,7 @@ class VaultViewModel(
                 onAction(VaultUiAction.AddEntryToSection(sectionId, files, getString(type.labelRes()), deleteSources = true))
             }
         } else if (sectionId != null) {
-            val added = handleAddEntryToSection(VaultUiAction.AddEntryToSection(sectionId, files, action.entryName, deleteSources = editor.isScan))
-            share?.let { (descriptor, documentsAdded) -> cleanupAfter(descriptor, documentsAdded, added) }
+            releaseEditorShare(handleAddEntryToSection(VaultUiAction.AddEntryToSection(sectionId, files, action.entryName, deleteSources = editor.isScan)))
         }
     }
 

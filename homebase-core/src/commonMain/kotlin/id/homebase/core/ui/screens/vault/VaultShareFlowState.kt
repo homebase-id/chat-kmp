@@ -19,7 +19,8 @@ class VaultShareFlowState(private val shares: ShareContentProcessor) {
     val pending: StateFlow<VaultShareDraft?> = _pending.asStateFlow()
 
     fun setDraft(draft: VaultShareDraft) {
-        _pending.getAndUpdate { draft }?.let { shares.cleanup(it.share) }
+        clear()
+        _pending.value = draft
     }
 
     fun consume(): VaultShareDraft? = _pending.getAndUpdate { null }
