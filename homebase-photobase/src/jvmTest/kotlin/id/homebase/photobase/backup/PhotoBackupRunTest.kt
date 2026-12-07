@@ -272,6 +272,40 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aPushWakeHashesAtMostOnePhotoAheadOfPreparing() = runTest {
+        assertEquals(1, hashedAheadOfPreparing(BackupTrigger.Push, limit = 25.seconds))
+    }
+
+    @Test
+    fun aRefreshWakeHashesAtMostOnePhotoAheadOfPreparing() = runTest {
+        assertEquals(1, hashedAheadOfPreparing(BackupTrigger.BackgroundRefresh, limit = 25.seconds))
+    }
+
+    @Test
+    fun aForegroundRunStillHashesAhead() = runTest {
+        assertEquals(8, hashedAheadOfPreparing(BackupTrigger.Foreground, limit = null))
+    }
+
+    /** Ten photos, the hand-offs held: how many are hashed but not yet being prepared once hashing has had time for all. */
+    private suspend fun TestScope.hashedAheadOfPreparing(trigger: BackupTrigger, limit: Duration?): Int {
+        hashTime = 1.seconds
+        val names = List(10) { "photo$it" }
+        source.next = fullListing(*names.map { asset(it) }.toTypedArray())
+        val uploader = uploader()
+        val gate = CompletableDeferred<Unit>()
+        uploader.handOffGate = gate
+        val (run, _) = newRun(uploader)
+
+        val going = launch { run.run(request(limit, trigger)) }
+        advanceTimeBy(20.seconds)
+        val hashed = names.count { state(it) != BackupState.New.code }
+        val preparing = uploader.handedOff.size
+        gate.complete(Unit)
+        going.join()
+        return hashed - preparing
+    }
+
+    @Test
     fun photosAreHashedWhileTheLoginIsStillLoading() = runTest {
         signedIn = CompletableDeferred()
         source.next = fullListing(asset("a"))

@@ -402,8 +402,10 @@ class PhotoBackupRun(
         val oneVideo = if (interactive) null else OneVideo()
         val initialBackupDone = ledger.isInitialBackupDone()
         val newestFirst = current.newestFirst || initialBackupDone
+        // The ledger version at which the server check last found nothing hashed left to take.
+        val dedupeCaughtUp = MutableStateFlow(-1L)
         val hashing = launch {
-            withTimeoutOrNull(request.budget.remaining) { hashStage(request, maxVideoBytes, oneVideo, newestFirst) }
+            withTimeoutOrNull(request.budget.remaining) { hashStage(request, maxVideoBytes, oneVideo, newestFirst, dedupeCaughtUp) }
         }
 
         if (!signedIn.await()) {
@@ -428,7 +430,7 @@ class PhotoBackupRun(
 
         val finished = try {
             withTimeoutOrNull(request.budget.remaining) {
-                pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing)
+                pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing, dedupeCaughtUp)
                 true
             } ?: false
         } catch (e: DriveKeyLost) {
@@ -492,15 +494,18 @@ class PhotoBackupRun(
         oneVideo: OneVideo?,
         newestFirst: Boolean,
         hashing: Job,
+        dedupeCaughtUp: MutableStateFlow<Long>,
     ) = coroutineScope {
         val toPrepare = Channel<Pair<DeviceBackupAsset, Uuid>>()
         // A video's transcode doesn't take a photo's turn: photos would wait minutes behind it.
         val paced = PacedChannel(toPrepare, pace, videosPreparing) { it.prepare }
         launch {
             try {
-                dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)
+                dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare, dedupeCaughtUp)
             } finally {
                 toPrepare.close()
+                // Hashing one ahead would wait for a server check that has stopped.
+                if (request.hashesOneAhead) hashing.cancel()
             }
         }
         repeat(BackupPace.Full.prepare) { worker ->
@@ -519,7 +524,13 @@ class PhotoBackupRun(
         hashing.join()
     }
 
-    private suspend fun hashStage(request: BackupRunRequest, maxVideoBytes: Long?, oneVideo: OneVideo?, newestFirst: Boolean) {
+    private suspend fun hashStage(
+        request: BackupRunRequest,
+        maxVideoBytes: Long?,
+        oneVideo: OneVideo?,
+        newestFirst: Boolean,
+        dedupeCaughtUp: StateFlow<Long>,
+    ) {
         val claimed = mutableSetOf<String>()
         var waitForExportRoom = true
         coroutineScope {
@@ -539,7 +550,14 @@ class PhotoBackupRun(
                     if (waitForExportRoom && row.mediaType != BackupMediaType.Video.code) {
                         waitForExportRoom = hasher.awaitExportRoom(NO_PROGRESS_LIMIT)
                     }
-                    slots.send(row)
+                    if (request.hashesOneAhead) {
+                        hash(row)
+                        val hashedAt = ledger.changes.value
+                        // Caught up since the hash landed: this photo is being prepared or needs no upload.
+                        dedupeCaughtUp.first { it >= hashedAt }
+                    } else {
+                        slots.send(row)
+                    }
                 }
             }
             slots.close()
@@ -563,6 +581,7 @@ class PhotoBackupRun(
         newestFirst: Boolean,
         hashing: Job,
         toPrepare: Channel<Pair<DeviceBackupAsset, Uuid>>,
+        dedupeCaughtUp: MutableStateFlow<Long>,
     ) {
         val checked = mutableSetOf<String>()
         while (!request.budget.isExpired) {
@@ -572,6 +591,7 @@ class PhotoBackupRun(
             val due = ledger.dueExcept(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, checked)
             if (due.isEmpty()) {
                 if (hashingDone) return
+                dedupeCaughtUp.value = seen
                 coroutineScope {
                     val waiter = launch { ledger.changes.first { it != seen } }
                     select { waiter.onJoin {}; hashing.onJoin {} }
