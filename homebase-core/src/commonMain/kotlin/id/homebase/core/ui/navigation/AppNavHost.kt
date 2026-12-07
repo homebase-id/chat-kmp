@@ -541,10 +541,11 @@ fun AppNavHost(
     var isChatComposerOpen by remember { mutableStateOf(false) }
 
     var sharePickerOpen by remember { mutableStateOf(false) }
+    var sharePickerOffersFeed by remember { mutableStateOf(false) }
     val shareRouter = koinInject<ShareRouter>()
     if (sharePickerOpen) {
         SharePickerDialog(
-            feedEnabled = feedIconVisible,
+            feedEnabled = sharePickerOffersFeed,
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
         )
@@ -926,7 +927,10 @@ fun AppNavHost(
                     navController.navigate(Route.PostCompose(fromShare = true))
                 }
 
-                is NotificationNavigationEvent.OpenSharePicker -> sharePickerOpen = true
+                is NotificationNavigationEvent.OpenSharePicker -> {
+                    sharePickerOffersFeed = shareRouter.feedCanTakePendingShare()
+                    sharePickerOpen = true
+                }
 
                 is NotificationNavigationEvent.OpenFeedPost -> {
                     Logger.i(tag = "AppNavHost") { "OpenFeedPost received: ${event.postId}" }

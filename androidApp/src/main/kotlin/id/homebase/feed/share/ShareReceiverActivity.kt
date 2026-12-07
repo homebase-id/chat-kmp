@@ -90,8 +90,7 @@ import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.feed.FeedPreferences
-import id.homebase.core.share.feedCanPost
-import id.homebase.core.share.sharedMediaAttachment
+import id.homebase.core.share.feedShareDraft
 import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import id.homebase.core.settings.ThemeState
@@ -338,7 +337,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             showNewWebDropOption = sharedContent.hasFiles &&
                                 webDropActivated,
                             showNewPostOption = feedVisible &&
-                                (sharedContent.hasText || sharedContent.files.any { feedCanPost(it.mimeType) }),
+                                remember(sharedContent) { feedShareDraft(sharedContent) != null },
                             onTargetSelected = { target ->
                                 when (target) {
                                     is ShareTarget.Conversations ->
@@ -639,18 +638,16 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             finish()
             return
         }
-        postComposeShareFlowState.setDraft(
-            PostComposeShareFlowState.Draft(
-                attachments = content.files.filter { feedCanPost(it.mimeType) }
-                    .map { sharedMediaAttachment(it.path, it.mimeType) },
-                text = content.text.orEmpty(),
-            )
-        )
-        Logger.d(tag = COLD_TAG) { "startNewPost: seeded draft with ${content.files.size} files" }
+        val draft = feedShareDraft(content) ?: return finish()
+        postComposeShareFlowState.setDraft(draft)
+        Logger.d(tag = COLD_TAG) { "startNewPost: seeded draft with ${draft.attachments.size} attachments" }
         // The post composer owns the temp files now; don't reap share-inbound.
         startActivity(openPostComposeIntent())
         finish()
     }
+
+    private fun feedShareDraft(content: SharedContent) =
+        feedShareDraft(content.text, content.files.map { it.path to it.mimeType })
 
     private fun handOffText(conversationIds: Set<Uuid>, content: SharedContent) {
         if (isSending) return

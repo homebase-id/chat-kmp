@@ -10,6 +10,7 @@ import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -61,29 +62,40 @@ class ShareRouter(
             Logger.w(tag = TAG) { "Feed share: no pending content to compose" }
             return
         }
-        val draft = PostComposeShareFlowState.Draft(
-            sharedAttachments(descriptor) { feedCanPost(it) },
-            descriptor.resolveMessageBody(),
-        )
-        if (!feedEnabled.value || (draft.attachments.isEmpty() && draft.text.isBlank())) {
-            Logger.w(tag = TAG) { "Feed share: Feed is off or can't post this share" }
-            return navigator.navigateToSharePicker()
-        }
-        whenSessionOpen<PostComposeShareFlowState> {
-            it.setDraft(draft)
-            navigator.navigateToPostCompose()
+        whenSessionOpen<PostComposeShareFlowState> { state ->
+            val draft = feedDraft(descriptor)
+            if (draft == null) {
+                Logger.w(tag = TAG) { "Feed share: Feed is off or can't post this share" }
+                navigator.navigateToSharePicker()
+            } else {
+                state.setDraft(draft)
+                navigator.navigateToPostCompose()
+            }
         }
     }
 
-    private fun sharedAttachments(descriptor: SharedContentDescriptor, accept: (String) -> Boolean = { true }) =
-        descriptor.fileNames.zip(descriptor.mimeTypes).filter { (_, mime) -> accept(mime) }.map { (name, mime) ->
+    /** Whether the share picker should offer Feed for the pending share. */
+    fun feedCanTakePendingShare(): Boolean = shareContentProcessor.readPendingContent()?.let(::feedDraft) != null
+
+    private fun feedDraft(descriptor: SharedContentDescriptor): PostComposeShareFlowState.Draft? =
+        if (!feedEnabled.value) null else feedShareDraft(
+            descriptor.resolveMessageBody(),
+            descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) -> shareContentProcessor.resolveFilePath(name) to mime },
+        )
+
+    private fun sharedAttachments(descriptor: SharedContentDescriptor) =
+        descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
             sharedMediaAttachment(shareContentProcessor.resolveFilePath(name), mime)
         }
 
-    // The drafts are identity-scoped: on a cold start the share arrives before the session opens.
+    private var waitingForSession: Job? = null
+
+    // The drafts are identity-scoped: on a cold start the share arrives before the session opens. A newer share
+    // replaces one still waiting.
     private inline fun <reified T : Any> whenSessionOpen(crossinline block: (T) -> Unit) {
+        waitingForSession?.cancel()
         identitySession.getOrNull<T>()?.let { return block(it) }
-        scope.launch { block(identitySession.currentScope.filterNotNull().first().get<T>()) }
+        waitingForSession = scope.launch { block(identitySession.currentScope.filterNotNull().first().get<T>()) }
     }
 
     private fun webDrop() {

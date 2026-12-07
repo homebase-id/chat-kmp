@@ -22,9 +22,11 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ShareRouterTest {
 
@@ -176,6 +178,34 @@ class ShareRouterTest {
 
         assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
         assertEquals("https://example.org", postDraft()?.text)
+    }
+
+    @Test
+    fun feedOnAColdStartOpensOnlyTheNewestShare() = runBlocking<Unit> {
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "first"))
+        router.route(ShareDestination.Feed)
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "second"))
+        router.route(ShareDestination.Feed)
+
+        session.open("frodo.dotyou.cloud")
+
+        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals("second", postDraft()?.text)
+        assertNull(nothingMore())
+    }
+
+    @Test
+    fun thePickerOffersFeedOnlyForWhatFeedCanPost() {
+        processor.writeContent(
+            SharedContentDescriptor(contentType = SharedContentType.FILE, fileNames = listOf("s1/0/a.zip"), mimeTypes = listOf("application/zip"))
+        )
+        assertFalse(router.feedCanTakePendingShare())
+
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "https://example.org"))
+        assertTrue(router.feedCanTakePendingShare())
+
+        feedEnabled.value = false
+        assertFalse(router.feedCanTakePendingShare())
     }
 
     @Test
