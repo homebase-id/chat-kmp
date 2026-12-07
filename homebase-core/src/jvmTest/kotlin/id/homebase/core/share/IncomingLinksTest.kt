@@ -9,6 +9,7 @@ import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +49,9 @@ class IncomingLinksTest {
         override fun navigateToFilesyncShare() {
             events.trySend(NotificationNavigationEvent.OpenFilesyncShare)
         }
+        override fun navigateToVaultAdd() {
+            events.trySend(NotificationNavigationEvent.OpenVaultAdd)
+        }
         override fun navigateToSharePicker() {
             events.trySend(NotificationNavigationEvent.OpenSharePicker)
         }
@@ -61,7 +65,7 @@ class IncomingLinksTest {
     private val session = IdentitySessionScope(koin)
     private val webDropFlow = WebDropShareFlowState(processor)
     private val filesyncFlow = FilesyncShareFlowState(processor)
-    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, MutableStateFlow(true), session, CoroutineScope(Dispatchers.Unconfined))
+    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, VaultShareFlowState(processor), MutableStateFlow(true), session, CoroutineScope(Dispatchers.Unconfined))
     private val links = IncomingLinks(navigator, router, eventBus)
 
     private val a = "11111111-1111-1111-1111-111111111111"

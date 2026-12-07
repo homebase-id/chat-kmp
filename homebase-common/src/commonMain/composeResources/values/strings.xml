@@ -783,6 +783,8 @@
     <string name="share_picker_filesync_subtitle">Pick a folder for the files</string>
     <string name="share_picker_new_webdrop">New WebDrop</string>
     <string name="share_picker_new_webdrop_subtitle">Share as a self-destructing link</string>
+    <string name="share_picker_add_to_vault">Add to Vault</string>
+    <string name="share_picker_add_to_vault_subtitle">Keep the files in a Vault section</string>
     <string name="share_picker_new_moment">New Moment</string>
     <string name="share_picker_new_moment_subtitle">Share to your Moments</string>
     <string name="share_picker_new_post">New post</string>
@@ -1475,6 +1477,8 @@
 
     <!-- Vault -->
     <string name="vault_label">Vault</string>
+    <string name="vault_share_pick_section">Add to which section?</string>
+    <string name="vault_share_no_section">Create a section in Vault first, then share again.</string>
     <string name="vault_home_subtitle">Your secure document store</string>
     <string name="vault_onboarding_title">Your personal document vault</string>
     <string name="vault_onboarding_body_1">Here you can safely store images of your passports, driver's license, certificates, credit cards, or any other important documents.</string>
