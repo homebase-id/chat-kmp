@@ -779,7 +779,7 @@
     <string name="share_picker_title">Share to</string>
     <string name="share_picker_next">Next</string>
     <string name="share_picker_send">Send</string>
-    <string name="share_picker_filesync">Upload to Filesync</string>
+    <string name="share_picker_filesync">Upload to Drive</string>
     <string name="share_picker_filesync_subtitle">Pick a folder for the files</string>
     <string name="share_picker_new_webdrop">New WebDrop</string>
     <string name="share_picker_new_webdrop_subtitle">Share as a self-destructing link</string>
