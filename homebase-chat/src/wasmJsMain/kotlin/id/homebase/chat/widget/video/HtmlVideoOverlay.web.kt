@@ -66,6 +66,26 @@ internal fun addVideoOverlayErrorListener(el: JsAny, cb: () -> Unit): Unit = js(
     "{ el.addEventListener('error', function () { cb(); }); }"
 )
 
+/** Fire [cb] once, when the first frame is presented; `playing` where requestVideoFrameCallback is missing. */
+internal fun addVideoOverlayFirstFrameListener(el: JsAny, cb: () -> Unit): Unit = js(
+    """{
+        if (typeof el.requestVideoFrameCallback === 'function') {
+            el.requestVideoFrameCallback(function () { cb(); });
+        } else {
+            el.addEventListener('playing', function () { cb(); }, { once: true });
+        }
+    }"""
+)
+
+internal fun setVideoOverlayOpacity(el: JsAny, opacity: Double): Unit = js(
+    "{ el.style.opacity = String(opacity); }"
+)
+
+/** Crop to fill the element instead of letterboxing. */
+internal fun setVideoOverlayCover(el: JsAny): Unit = js(
+    "{ el.style.objectFit = 'cover'; }"
+)
+
 /** Notify [cb] with (currentTimeSec, durationSec) on data-ready / playing / timeupdate. */
 internal fun addVideoOverlayProgressListener(el: JsAny, cb: (Double, Double) -> Unit): Unit = js(
     """{

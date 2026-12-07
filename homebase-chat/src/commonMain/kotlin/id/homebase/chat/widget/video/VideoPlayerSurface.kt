@@ -70,8 +70,8 @@ expect fun VideoPlayerSurface(
      * the thumbnail visible until this fires so the user never sees the
      * empty/garbage texture state during decoder warm-up.
      *
-     * Best-effort on platforms without an exact first-frame callback (iOS,
-     * web): may fire on "ready to play" instead, which is a few frames early.
+     * Best-effort on platforms without an exact first-frame callback (iOS):
+     * may fire on "ready to play" instead, which is a few frames early.
      */
     onFirstFrame: () -> Unit = {},
     /**
@@ -123,10 +123,21 @@ expect fun VideoPlayerSurface(
     onRetry: (() -> Unit)? = null,
     /** Non-null: the caller draws the controls; see [VideoPlayback] for what the surface owes it. Overrides [useNativeControls]. */
     playback: VideoPlayback? = null,
+    /**
+     * How opaque the video is, 0..1, read every frame so a fade doesn't recompose. Applied only where the video paints
+     * above the page ([videoPaintsAbovePage]); elsewhere the page draws over the surface, and a fade is done there.
+     */
+    alpha: () -> Float = { 1f },
 )
 
-/** Whether a Live or motion photo's clip plays under the photo: web's `<video>` sits above the page and desktop's player always shows its play bar. */
+/** Whether a Live or motion photo's clip plays under the photo: desktop's player always shows its play bar. */
 expect val playsMotionClips: Boolean
+
+/**
+ * Whether the video paints above the Compose page (web's `<video>`), so nothing drawn over it can cover or fade it: a
+ * caller fades it with [VideoPlayerSurface]'s `alpha`, and with `useNativeControls = false` touches pass through it to the page.
+ */
+expect val videoPaintsAbovePage: Boolean
 
 fun FullScreenOverlay.VideoPlayerData.toVideoData() = VideoPlayerData(
     fileId = fileId,
@@ -142,7 +153,7 @@ fun FullScreenOverlay.VideoPlayerData.toVideoData() = VideoPlayerData(
 /**
  * A playback failure: what to tell the user, and whether trying again can help ([retryable]: a lost connection or a
  * busy server).
- * Every platform reports a failure to fetch or set up the video; only Android also reports one during playback.
+ * Every platform reports a failure to fetch or set up the video; only Android and web also report one during playback.
  */
 data class VideoFailure(val message: String, val retryable: Boolean = false)
 

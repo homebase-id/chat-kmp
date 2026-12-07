@@ -305,7 +305,7 @@ fun FullScreenMediaViewer(
                     onZoomedChanged = onZoomedChanged.takeIf { isSettled },
                     showsHdr = isSettled && isFocused && motion?.shown != true,
                     underPhoto = motion?.takeIf { it.mounted }?.let { m -> { placed -> MotionClipUnderPhoto(m, placed) } },
-                    photoAlpha = { 1f - (motion?.alpha?.value ?: 0f) },
+                    photoAlpha = { motion?.photoAlpha() ?: 1f },
                 ) }
 
                 // Payload not uploaded yet (no iv): show a spinner like the

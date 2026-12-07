@@ -100,6 +100,7 @@ actual fun VideoPlayerSurface(
     onError: (VideoFailure) -> Unit,
     onRetry: (() -> Unit)?,
     playback: VideoPlayback?,
+    @Suppress("UNUSED_PARAMETER") alpha: () -> Float,
 ) {
     val nativeControls = useNativeControls && playback == null
     // useInlineOptimizations is a no-op on Android — the player pool, audio
@@ -600,6 +601,8 @@ private class HomebaseVideoDataSource(
 actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Android
 
 actual val playsMotionClips: Boolean = true
+
+actual val videoPaintsAbovePage: Boolean = false
 
 /**
  * What a player error is reported as. A 10-bit source this device can't decode (a 10-bit HLG capture a sender shipped

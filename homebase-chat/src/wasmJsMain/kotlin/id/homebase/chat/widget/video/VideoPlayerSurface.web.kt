@@ -10,7 +10,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -53,12 +55,12 @@ actual fun VideoPlayerSurface(
     modifier: Modifier,
     onProgress: (Float) -> Unit,
     muted: Boolean,
-    @Suppress("UNUSED_PARAMETER") useNativeControls: Boolean,
+    useNativeControls: Boolean,
     @Suppress("UNUSED_PARAMETER") useInlineOptimizations: Boolean,
     @Suppress("UNUSED_PARAMETER") startPositionMs: Long,
     @Suppress("UNUSED_PARAMETER") onPositionUpdate: (Long) -> Unit,
     onFirstFrame: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") useZoomFill: Boolean,
+    useZoomFill: Boolean,
     onEnded: () -> Unit,
     replayToken: Int,
     // Press-and-hold pause is driven from the compact-timeline inline tile;
@@ -67,8 +69,9 @@ actual fun VideoPlayerSurface(
     @Suppress("UNUSED_PARAMETER") paused: Boolean,
     onError: (VideoFailure) -> Unit,
     onRetry: (() -> Unit)?,
-    // The browser's <video> keeps its own controls on web (see VideoPlayback).
+    // The browser's own controls stand in for the caller's on web (see VideoPlayback).
     @Suppress("UNUSED_PARAMETER") playback: VideoPlayback?,
+    alpha: () -> Float,
 ) {
     val payloadReader = koinInject<PayloadReader>()
     val density = LocalDensity.current.density
@@ -82,6 +85,7 @@ actual fun VideoPlayerSurface(
     var objectUrl by remember(data) { mutableStateOf<String?>(null) }
     var bounds by remember(data) { mutableStateOf<Rect?>(null) }
     var started by remember(data) { mutableStateOf(false) }
+    val currentAlpha by rememberUpdatedState(alpha)
 
     // Resolved in composable scope — stringResource can't run inside the
     // LaunchedEffect below (#959).
@@ -108,7 +112,20 @@ actual fun VideoPlayerSurface(
                     val mime = content.metadata.mimeType.ifBlank { "video/mp4" }
                     val url = content.bytes.toBlobObjectUrl(mime)
                     objectUrl = url
-                    val el = createVideoOverlay(muted, controls = true)
+                    // Without controls the element takes no touches, so the page under it gets them.
+                    val el = createVideoOverlay(muted, controls = useNativeControls)
+                    if (useZoomFill || !useNativeControls) setVideoOverlayCover(el)
+                    setVideoOverlayOpacity(el, currentAlpha().toDouble())
+                    addVideoOverlayFirstFrameListener(el) { guardJsCallback("video.firstFrame") { onFirstFrame() } }
+                    addVideoOverlayErrorListener(el) {
+                        guardJsCallback("video.error") {
+                            // The <video> sits above the canvas and would cover the message.
+                            setVideoOverlayHidden(el, true)
+                            val failure = failures.of(null)
+                            state = WebVps.Error(failure)
+                            onError(failure)
+                        }
+                    }
                     addVideoOverlayProgressListener(el) { _, _ ->
                         guardJsCallback("video.progress") { onProgress(1f) }
                     }
@@ -141,10 +158,15 @@ actual fun VideoPlayerSurface(
         }
     }
 
+    LaunchedEffect(element) {
+        val el = element ?: return@LaunchedEffect
+        snapshotFlow { currentAlpha() }.collect { setVideoOverlayOpacity(el, it.toDouble()) }
+    }
+
     // Keep the DOM <video> aligned with this composable's on-screen bounds — runs once the element
     // exists and again on every layout change. Compose px -> CSS px via density. When the surface
-    // is ~full viewport (the full-screen player), reserve the top app-bar height so its back/menu
-    // stay tappable, since the DOM video always paints above the Compose canvas.
+    // is ~full viewport (the full-screen player) with controls, reserve the top app-bar height so its
+    // back/menu stay tappable, since the DOM video always paints above the Compose canvas.
     LaunchedEffect(element, bounds) {
         val el = element ?: return@LaunchedEffect
         val b = bounds ?: return@LaunchedEffect
@@ -152,7 +174,7 @@ actual fun VideoPlayerSurface(
         var topCss = (b.top / density).toDouble()
         val widthCss = (b.width / density).toDouble()
         var heightCss = (b.height / density).toDouble()
-        if (heightCss >= viewportHeightPx() * 0.8) {
+        if (useNativeControls && heightCss >= viewportHeightPx() * 0.8) {
             val appBarInset = 56.0
             topCss += appBarInset
             heightCss -= appBarInset
@@ -163,11 +185,6 @@ actual fun VideoPlayerSurface(
         if (!started && widthCss > 0.0 && heightCss > 0.0) {
             started = true
             playVideoOverlay(el)
-            // The DOM <video> paints over the Compose canvas, so any inline-
-            // tile thumbnail overlay must drop now or it would block the
-            // video. Approximation: fires right after play() is called, a
-            // few frames before the actual first decoded frame paints.
-            onFirstFrame()
         }
     }
 
@@ -202,4 +219,6 @@ actual fun VideoPlayerSurface(
 
 actual val platformVideoControlsStyle: VideoControlsStyle? = null
 
-actual val playsMotionClips: Boolean = false
+actual val playsMotionClips: Boolean = true
+
+actual val videoPaintsAbovePage: Boolean = true

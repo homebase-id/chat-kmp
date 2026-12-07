@@ -135,6 +135,7 @@ actual fun VideoPlayerSurface(
     onError: (VideoFailure) -> Unit,
     onRetry: (() -> Unit)?,
     playback: VideoPlayback?,
+    @Suppress("UNUSED_PARAMETER") alpha: () -> Float,
 ) {
     val nativeControls = useNativeControls && playback == null
     val fileOperationsProvider = koinInject<id.homebase.api.file.FileOperationsProvider>()
@@ -711,3 +712,5 @@ private fun kickAssetMetadataLoad(asset: AVURLAsset, fileId: String) {
 actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Ios
 
 actual val playsMotionClips: Boolean = true
+
+actual val videoPaintsAbovePage: Boolean = false

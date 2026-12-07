@@ -114,6 +114,7 @@ actual fun VideoPlayerSurface(
     onError: (VideoFailure) -> Unit,
     onRetry: (() -> Unit)?,
     playback: VideoPlayback?,
+    @Suppress("UNUSED_PARAMETER") alpha: () -> Float,
 ) {
     // ponytail: no keep-screen-awake on Desktop. There is no portable JDK API to
     // inhibit display sleep — it needs per-OS native calls (Windows
@@ -722,6 +723,8 @@ private fun formatMs(ms: Long): String {
 actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Android
 
 actual val playsMotionClips: Boolean = false
+
+actual val videoPaintsAbovePage: Boolean = false
 
 @Composable
 internal fun rememberVlcRequired(): VideoFailure {
