@@ -76,4 +76,8 @@
         <item quantity="one">%1$d billede eller video fejler gentagne gange</item>
         <item quantity="other">%1$d billeder eller videoer fejler gentagne gange</item>
     </plurals>
+    <plurals name="filesync_upload_to_title">
+        <item quantity="one">Upload %1$d fil til</item>
+        <item quantity="other">Upload %1$d filer til</item>
+    </plurals>
 </resources>

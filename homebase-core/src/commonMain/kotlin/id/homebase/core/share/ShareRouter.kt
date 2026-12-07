@@ -6,6 +6,8 @@ import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.session.getOrNull
+import id.homebase.core.clipboard.platformFileFromPath
+import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
@@ -21,6 +23,7 @@ class ShareRouter(
     private val navigator: AppNavigator,
     private val shareContentProcessor: ShareContentProcessor,
     private val webDropShareFlowState: WebDropShareFlowState,
+    private val filesyncShareFlowState: FilesyncShareFlowState,
     private val feedEnabled: StateFlow<Boolean>,
     private val identitySession: IdentitySessionScope,
     private val scope: CoroutineScope,
@@ -34,7 +37,8 @@ class ShareRouter(
             ShareDestination.Moments -> moments()
             ShareDestination.WebDrop -> webDrop()
             ShareDestination.Feed -> feed()
-            ShareDestination.Filesync, ShareDestination.Vault -> navigator.navigateToSharePicker()
+            ShareDestination.Filesync -> filesync()
+            ShareDestination.Vault -> navigator.navigateToSharePicker()
         }
     }
 
@@ -106,6 +110,16 @@ class ShareRouter(
             )
         }
         navigator.navigateToWebDropCompose()
+    }
+
+    private fun filesync() {
+        val descriptor = shareContentProcessor.readPendingContent()
+        if (descriptor == null || descriptor.fileNames.isEmpty()) {
+            Logger.w(tag = TAG) { "Filesync share: no pending files" }
+            return navigator.navigateToSharePicker()
+        }
+        filesyncShareFlowState.setDraft(descriptor.fileNames.map { platformFileFromPath(shareContentProcessor.resolveFilePath(it)) })
+        navigator.navigateToFilesyncShare()
     }
 
     private companion object {

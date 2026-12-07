@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.filesync
 
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.common.SecureByteArray
+import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.filesync.FilesyncProtocol
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -86,6 +87,17 @@ class FilesyncMoveTest {
         assertFalse(picker.copy(path = listOf(root, FilesyncCrumb(folder.nodeId, "Docs"))).canMoveHere, "into a folder being moved")
         assertFalse(picker.copy(path = listOf(root, FilesyncCrumb(target, "Other")), loading = true).canMoveHere)
         assertTrue(picker.isMoving(folder.nodeId))
+    }
+
+    @Test
+    fun aSharePickerUploadsAnywhereButAStateFolderOrWhileListing() {
+        val root = FilesyncCrumb(here, null)
+        val picker = FilesyncMovePicker(emptyList(), listOf(root), incoming = listOf(platformFileFromPath("/tmp/a.txt")), loading = false)
+        assertTrue(picker.canMoveHere, "the root takes an upload")
+        assertTrue(picker.copy(path = listOf(root, FilesyncCrumb(target, "Other"))).canMoveHere)
+        assertFalse(picker.copy(path = listOf(root, FilesyncCrumb(target, ".hbsync"))).canMoveHere)
+        assertFalse(picker.copy(loading = true).canMoveHere)
+        assertFalse(picker.copy(loadFailed = true).canMoveHere)
     }
 
     @Test

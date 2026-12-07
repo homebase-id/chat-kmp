@@ -13,7 +13,7 @@ import kotlin.uuid.Uuid
  *   `Route.MomentCompose`, reusing the same media-upload pipeline downstream.
  * - [NewWebDrop] seeds the WebDrop share draft and hands off to `Route.WebDrop`,
  *   where the compose sheet opens with the shared files already picked.
- * - [NewPost] seeds the post composer's share draft and hands off to `Route.PostCompose`.
+ * - [NewPost] stages the share for Feed and hands it to the share router, like Feed's own share row.
  */
 @OptIn(ExperimentalUuidApi::class)
 sealed interface ShareTarget {

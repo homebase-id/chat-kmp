@@ -13,5 +13,7 @@ interface AppNavigator {
 
     fun navigateToPostCompose()
 
+    fun navigateToFilesyncShare()
+
     fun navigateToSharePicker()
 }

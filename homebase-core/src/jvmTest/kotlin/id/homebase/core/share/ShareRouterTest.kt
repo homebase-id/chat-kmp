@@ -1,5 +1,7 @@
 package id.homebase.core.share
 
+import id.homebase.core.clipboard.platformFileFromPath
+import io.github.vinceglb.filekit.name
 import id.homebase.core.di.allModules
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.notifications.AppNavigator
@@ -7,6 +9,7 @@ import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
+import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +47,9 @@ class ShareRouterTest {
         override fun navigateToPostCompose() {
             events.trySend(NotificationNavigationEvent.OpenPostCompose)
         }
+        override fun navigateToFilesyncShare() {
+            events.trySend(NotificationNavigationEvent.OpenFilesyncShare)
+        }
         override fun navigateToSharePicker() {
             events.trySend(NotificationNavigationEvent.OpenSharePicker)
         }
@@ -55,8 +61,9 @@ class ShareRouterTest {
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
     private val webDropFlow = WebDropShareFlowState()
+    private val filesyncFlow = FilesyncShareFlowState()
     private val feedEnabled = MutableStateFlow(true)
-    private val router = ShareRouter(navigator, processor, webDropFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
+    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -87,11 +94,25 @@ class ShareRouterTest {
     @Test
     fun everyRoutedAppOpensItsOwnFlow() = runBlocking<Unit> {
         session.open("frodo.dotyou.cloud")
-        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "x"))
+        processor.writeContent(
+            SharedContentDescriptor(contentType = SharedContentType.FILE, text = "x", fileNames = listOf("s1/0/a.pdf"), mimeTypes = listOf("application/pdf"))
+        )
         routedShareDestinations.forEach { destination ->
             router.route(destination)
             assertNotEquals(NotificationNavigationEvent.OpenSharePicker, next(), "$destination")
         }
+    }
+
+    @Test
+    fun androidShareToLinkNamesTheAppTheShareWasStagedFor() {
+        ShareDestination.entries.forEach {
+            assertEquals(
+                IncomingLink.ShareTo(it),
+                IncomingLinks.parse("homebase-fchat://share-to/${it.name.lowercase()}"),
+            )
+        }
+        assertNull(IncomingLinks.parse("homebase-fchat://share-to/nowhere"))
+        assertNull(IncomingLinks.parse("homebase-fchat://share-to"))
     }
 
     @Test
@@ -140,8 +161,42 @@ class ShareRouterTest {
     }
 
     @Test
+    fun filesyncSeedsEveryStagedFileAndOpensFilesync() = runBlocking<Unit> {
+        processor.writeContent(
+            SharedContentDescriptor(
+                contentType = SharedContentType.FILE,
+                fileNames = listOf("s1/0/report.pdf", "s1/1/photo.jpg"),
+                mimeTypes = listOf("application/pdf", "image/jpeg"),
+            )
+        )
+
+        router.route(ShareDestination.Filesync)
+
+        val seeded = filesyncFlow.consume()
+        assertEquals(listOf("report.pdf", "photo.jpg"), seeded?.map { it.name })
+        assertEquals(NotificationNavigationEvent.OpenFilesyncShare, next())
+        assertNull(nothingMore())
+    }
+
+    @Test
+    fun filesyncWithNothingStagedOpensThePicker() = runBlocking<Unit> {
+        router.route(ShareDestination.Filesync)
+        assertNull(filesyncFlow.consume())
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
+    }
+
+    @Test
+    fun aSecondShareReplacesTheFirstInsteadOfQueueingBehindIt() {
+        val flow = FilesyncShareFlowState()
+        flow.setDraft(listOf(platformFileFromPath("/tmp/a.txt")))
+        flow.setDraft(listOf(platformFileFromPath("/tmp/b.txt")))
+        assertEquals(listOf("b.txt"), flow.consume()?.map { it.name })
+        assertNull(flow.consume())
+    }
+
+    @Test
     fun destinationsWithoutAHandlerYetOpenThePicker() = runBlocking<Unit> {
-        listOf(ShareDestination.Filesync, ShareDestination.Vault).forEach {
+        listOf(ShareDestination.Vault).forEach {
             router.route(it)
             assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
         }

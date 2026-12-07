@@ -779,6 +779,8 @@
     <string name="share_picker_title">Share to</string>
     <string name="share_picker_next">Next</string>
     <string name="share_picker_send">Send</string>
+    <string name="share_picker_filesync">Upload to Drive</string>
+    <string name="share_picker_filesync_subtitle">Pick a folder for the files</string>
     <string name="share_picker_new_webdrop">New WebDrop</string>
     <string name="share_picker_new_webdrop_subtitle">Share as a self-destructing link</string>
     <string name="share_picker_new_moment">New Moment</string>
@@ -3221,6 +3223,7 @@
     <string name="filesync_share_other">Other apps</string>
     <string name="filesync_move_title">Move %1$s to</string>
     <string name="filesync_move_here">Move here</string>
+    <string name="filesync_upload_here">Upload here</string>
     <string name="filesync_moved">Moved to %1$s</string>
     <string name="filesync_replace">Replace %1$s with another file</string>
     <string name="filesync_peer_added">%1$s is in %2$s's folder now.</string>
