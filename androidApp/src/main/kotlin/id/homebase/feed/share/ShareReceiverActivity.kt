@@ -112,6 +112,8 @@ import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
@@ -119,6 +121,7 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 private const val COLD_TAG = "ShareCold"
+private val SCOPE_WAIT = 10.seconds
 
 /**
  * Activity that handles incoming share intents from other apps.
@@ -285,6 +288,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                     Toast.makeText(this, getString(R.string.share_nothing_to_share), Toast.LENGTH_SHORT).show()
                     finish()
                 }
+                entryDestination == ShareDestination.Moments -> startNewMoment(sharedContent)
                 entryDestination == ShareDestination.WebDrop -> startNewWebDrop(sharedContent)
                 else -> startApp(entryDestination, sharedContent)
             }
@@ -581,18 +585,19 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             finish()
             return
         }
-        // The share can outlive the session that started it (logout, or a cold share that
-        // races auth), and the draft dies with the scope — so resolve it before the IO step.
-        // Resolved off scopeOrNull rather than the getOrNull<T>() extension: that one is inline
-        // reified in homebase-common (JVM target 21) and androidApp builds at 11.
-        val momentCreateFlowState = identitySession.scopeOrNull?.get<MomentCreateFlowState>()
-        if (momentCreateFlowState == null) {
-            Toast.makeText(this, getString(R.string.share_auth_required), Toast.LENGTH_LONG).show()
-            finish()
-            return
-        }
         isProcessing = true
         lifecycleScope.launch {
+            // The share can outlive the session that started it (logout), and a cold share can get here
+            // before the identity scope opens; the draft dies with the scope, so resolve it before the IO step.
+            // Resolved off the scope rather than the getOrNull<T>() extension: that one is inline
+            // reified in homebase-common (JVM target 21) and androidApp builds at 11.
+            val scope = withTimeoutOrNull(SCOPE_WAIT) { identitySession.currentScope.first { it != null && !it.closed } }
+            val momentCreateFlowState = scope?.get<MomentCreateFlowState>()
+            if (momentCreateFlowState == null) {
+                Toast.makeText(this@ShareReceiverActivity, getString(R.string.share_auth_required), Toast.LENGTH_LONG).show()
+                finish()
+                return@launch
+            }
             val attachments = withContext(Dispatchers.IO) {
                 convertToAttachmentFiles(content.files)
             }
@@ -638,7 +643,6 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         finish()
     }
 
-    /** An app's own share row: stages the content where [ShareRouter] reads it, then opens the app on its share link. */
     private fun startApp(destination: ShareDestination, content: SharedContent) {
         if (isSending) return
         isSending = true
@@ -987,7 +991,6 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         )
     }
 
-    /** Copies each (display name, path) into a fresh share folder and returns the staged names. */
     private suspend fun stageFiles(files: List<Pair<String, String>>): List<String> {
         val shareId = Uuid.random()
         return try {
