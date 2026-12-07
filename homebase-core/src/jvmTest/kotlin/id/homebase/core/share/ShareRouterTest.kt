@@ -184,7 +184,7 @@ class ShareRouterTest {
 
     @Test
     fun anAppLinkLeavesAPendingChatShareForItsConversation() = runBlocking<Unit> {
-        stage("a", "report.pdf", ShareDestination.Chat, listOf("c1"))
+        stage("a", "report.pdf", ShareDestination.Chat, listOf("11111111-1111-1111-1111-111111111111"))
 
         router.route(ShareDestination.WebDrop)
         router.route(ShareDestination.Moments)
@@ -219,6 +219,21 @@ class ShareRouterTest {
         afterSourcesRead()
 
         assertTrue(!File(processor.resolveFilePath("a/0/report.pdf")).exists())
+    }
+
+    @Test
+    fun anIosAppShareWithThePlaceholderTargetOpensTheComposer() = runBlocking<Unit> {
+        File(processor.resolveFilePath("share_1.jpg")).writeText("x")
+        processor.writeContent(
+            SharedContentDescriptor(
+                SharedContentType.IMAGE, fileNames = listOf("share_1.jpg"), mimeTypes = listOf("image/jpeg"),
+                targetConversationId = "__moment__", destination = ShareDestination.WebDrop,
+            )
+        )
+
+        router.route(ShareDestination.WebDrop)
+
+        assertNotNull(webDropFlow.consume())
     }
 
     @Test

@@ -98,6 +98,16 @@ class ShareClaimTest {
     }
 
     @Test
+    fun startupKeepsAShareThisProcessAlreadyClaimed() = runBlocking<Unit> {
+        val claimed = stage("a", "report.pdf")
+        processor.claimPendingContent()
+
+        processor.sweepUnreferencedShares(processStartEpochMs = Long.MAX_VALUE)
+
+        assertTrue(exists(claimed))
+    }
+
+    @Test
     fun startupKeepsWhatThisProcessWrote() = runBlocking<Unit> {
         val replaced = stage("a", "report.pdf")
         stage("b", "report.pdf")

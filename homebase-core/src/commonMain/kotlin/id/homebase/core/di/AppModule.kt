@@ -367,6 +367,7 @@ import org.koin.core.module.dsl.viewModelOf
 import org.koin.core.qualifier.named
 import org.koin.dsl.bind
 import org.koin.dsl.module
+import org.koin.dsl.onClose
 import id.homebase.core.config.getLocationPermissionExtensionConfig
 import id.homebase.core.config.getCirclePermissionExtensionConfig
 import id.homebase.core.config.getVaultPermissionExtensionConfig
@@ -784,7 +785,7 @@ val appModule = module {
         // composer to the audience picker. Cleared on a successful post — but abandoning the
         // flow and logging out used to leave it in memory for the next identity, whose composer
         // reads it on construction. See MomentDraftSurvivesLogoutTest.
-        scoped { MomentCreateFlowState(get()) }
+        scoped { MomentCreateFlowState(get()) }.onClose { it?.clear() }
         viewModelOf(::MomentComposeViewModel)
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)

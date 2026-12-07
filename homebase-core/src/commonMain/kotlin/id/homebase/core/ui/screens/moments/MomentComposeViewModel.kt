@@ -49,6 +49,8 @@ class MomentComposeViewModel(
     private val userPreferences: UserPreferences,
 ) : ViewModel(), IdentityScoped {
 
+    // The draft may later hold another share; this composer posts the one its attachments came from.
+    private val seededShare = flowState.draft.value?.share
     private val _uiState = MutableStateFlow(restoreFromDraft())
     val uiState: StateFlow<MomentComposeUiState> = _uiState.asStateFlow()
 
@@ -147,7 +149,7 @@ class MomentComposeViewModel(
                         description = s.description,
                         momentInstant = s.momentInstant,
                         isMomentDateUserOverride = s.isMomentDateUserOverride,
-                        share = flowState.draft.value?.share,
+                        share = seededShare,
                     )
                 )
                 _events.tryEmit(MomentComposeUiEvent.NavigateToAudience)

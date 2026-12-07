@@ -41,8 +41,9 @@ class MomentCreateFlowState(private val shares: ShareContentProcessor) : Identit
     private val _draft = MutableStateFlow<Draft?>(null)
     val draft: StateFlow<Draft?> = _draft.asStateFlow()
 
+    // A replaced draft's share stays: a composer still on the back stack may show its files.
     fun setDraft(draft: Draft) {
-        _draft.getAndUpdate { draft }?.share?.takeIf { it != draft.share }?.let(shares::cleanup)
+        _draft.value = draft
     }
 
     /** Detaches the draft's share for a post starting now; run the result once the post has read its files. */

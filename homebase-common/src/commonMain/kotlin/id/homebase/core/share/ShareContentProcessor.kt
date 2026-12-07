@@ -18,6 +18,8 @@ class ShareContentProcessor(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val claimLock = Mutex()
+    // Guarded by claimLock: a share claimed before the startup sweep ran is no longer pending, yet still in use.
+    private val claimedThisProcess = mutableSetOf<String>()
 
     // A share owns the top-level entries its names start with: its `<shareId>/` directory, or a flat file.
     private fun entriesOf(descriptor: SharedContentDescriptor): Set<String> =
@@ -33,6 +35,7 @@ class ShareContentProcessor(
     ): SharedContentDescriptor? = claimLock.withLock {
         val descriptor = readPendingContent() ?: return@withLock null
         if (!accept(descriptor)) return@withLock null
+        claimedThisProcess += entriesOf(descriptor)
         cacheStorage.clearSharedContentDescriptor()
         descriptor
     }
@@ -70,19 +73,19 @@ class ShareContentProcessor(
 
     /**
      * At app start: delete the shares whose descriptor a later share replaced before anyone claimed
-     * them, the only ones no claimant will clean up. Keeps the pending share and anything written
-     * since [processStartEpochMs], which a share staging in this process may still be copying.
+     * them, the only ones no claimant will clean up. Keeps the pending share, every share this process
+     * claimed, and anything written since [processStartEpochMs], which a share staging now may still be copying.
      */
-    fun sweepUnreferencedShares(processStartEpochMs: Long) {
+    suspend fun sweepUnreferencedShares(processStartEpochMs: Long) = claimLock.withLock {
         val root = cacheStorage.getSharedFilesDirectory()
         val entries = try {
             systemFileSystem.listOrNull(root.toPath()).orEmpty()
         } catch (e: Exception) {
             Logger.e(tag = "ShareContentProcessor") { "Failed to list shared files: ${e.message}" }
-            return
+            return@withLock
         }
-        val pending = readPendingContent()?.let(::entriesOf).orEmpty()
-        entries.map { it.name }.filter { it !in pending }
+        val keep = claimedThisProcess + readPendingContent()?.let(::entriesOf).orEmpty()
+        entries.map { it.name }.filter { it !in keep }
             .forEach { safeDeleteRecursively(root, it, olderThanEpochMs = processStartEpochMs) }
     }
 

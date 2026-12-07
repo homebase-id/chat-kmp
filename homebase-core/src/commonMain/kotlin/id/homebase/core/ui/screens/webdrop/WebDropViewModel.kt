@@ -39,8 +39,9 @@ class WebDropViewModel(
 
     private var share: SharedContentDescriptor? = null
 
+    // A running create reads its share's files and cleans them up itself; the sheet only lets go of them.
     private fun releaseShare() {
-        share?.let(shareContentProcessor::cleanup)
+        if (!_uiState.value.isCreating) share?.let(shareContentProcessor::cleanup)
         share = null
     }
 
@@ -159,7 +160,7 @@ class WebDropViewModel(
                 _uiState.update { it.copy(viewOnly = action.enabled) }
 
             WebDropUiAction.ComposeDismissed -> {
-                if (!_uiState.value.isCreating) releaseShare()
+                releaseShare()
                 _uiState.update { it.afterComposeDismissed() }
             }
 
@@ -181,18 +182,21 @@ class WebDropViewModel(
         _uiState.update { it.copy(isCreating = true, error = null) }
 
         val request = state.toCreateRequest()
+        val sending = share
 
         viewModelScope.launch {
             webDropService.createDrop(
                 request.files, request.ttlChoice, request.intro, request.theme, request.viewOnly,
             )
                 .onSuccess { created ->
-                    releaseShare()
+                    sending?.let(shareContentProcessor::cleanup)
+                    if (share === sending) share = null
                     _uiState.update { it.copy(isCreating = false, createdUrl = created.url) }
                     webDropStream.loadAll()
                     _events.tryEmit(WebDropUiEvent.ShareLink(created.url))
                 }
                 .onFailure { e ->
+                    if (share !== sending) sending?.let(shareContentProcessor::cleanup)
                     if (e is WebDropSourceReadException) {
                         // Name the file and clear it from the pick list - the path is dead, so
                         // "pick it again" is the only way forward (#1420).

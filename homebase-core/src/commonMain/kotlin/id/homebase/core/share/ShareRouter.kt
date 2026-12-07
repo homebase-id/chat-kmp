@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okio.Path.Companion.toPath
+import kotlin.uuid.Uuid
 
 /** Sends a share to its app. Each destination owns one branch; those without a handler open the picker. */
 class ShareRouter(
@@ -73,5 +74,7 @@ class ShareRouter(
     }
 }
 
-// A share with target conversations is the chat's to send, whichever link reaches the router.
-private fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && d.allTargetConversationIds().isEmpty()
+// A share with target conversations is the chat's to send, whichever link reaches the router. The iOS
+// extension fills the target with a placeholder for app shares, so only conversation ids count.
+private fun isAppShare(d: SharedContentDescriptor) =
+    d.fileNames.isNotEmpty() && d.allTargetConversationIds().none { Uuid.parseOrNull(it) != null }
