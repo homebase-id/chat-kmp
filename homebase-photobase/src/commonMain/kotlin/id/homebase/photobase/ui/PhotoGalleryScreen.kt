@@ -1,12 +1,10 @@
 package id.homebase.photobase.ui
 
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.TransformOrigin
 import id.homebase.core.util.formatHms
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
@@ -1222,6 +1220,8 @@ private fun PlaceholderCell(modifier: Modifier) {
 private fun Modifier.galleryTile(): Modifier = aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceContainerHighest)
 
 
+// Bare text and icons over a photo are white on a dark glow, whatever the theme (UI_DESIGN.md).
+private val OVER_PHOTO = Color.White
 internal const val VIDEO_BADGE_TAG = "galleryVideoBadge"
 internal const val VIDEO_BADGE_ICON_TAG = "galleryVideoBadgeIcon"
 private val VIDEO_BADGE_ICON = 18.dp
@@ -1259,14 +1259,15 @@ internal fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier, select
             // A glow from the mark's own corner, gone by the selection mark's and by the mark's lower edge.
             .drawWithCache {
                 val reach = (size.width - VIDEO_BADGE_MARK_ROOM.toPx()).coerceAtLeast(size.height)
+                val corner = Offset(if (layoutDirection == LayoutDirection.Ltr) size.width else 0f, 0f)
                 val glow = Brush.radialGradient(
                     0f to scrim.copy(alpha = 0.55f),
                     0.6f to scrim.copy(alpha = 0.35f),
                     1f to Color.Transparent,
-                    center = Offset(size.width, 0f),
+                    center = corner,
                     radius = size.height,
                 )
-                onDrawBehind { scale(reach / size.height, 1f, pivot = Offset(size.width, 0f)) { drawRect(glow) } }
+                onDrawBehind { scale(reach / size.height, 1f, pivot = corner) { drawRect(glow) } }
             }
             .testTag(VIDEO_BADGE_TAG),
     ) { measurables, constraints ->
@@ -1347,57 +1348,40 @@ private fun PhotoCell(
                 flightEnd = FlightEnd.ofTile(item.payload.uprightAspect()),
             )
         }
-        if (isVideo) {
-            VideoBadge(
-                item.videoLengthMs,
-                // Drawn in with a picked tile's photo, about the tile's centre: tiles are square, as wide as the mark.
-                if (scale == 1f) Modifier else Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    transformOrigin = TransformOrigin(0.5f, size.width / 2 / size.height)
-                },
-                selecting = selecting,
-            )
-        }
-        if (item.favorite) {
-            Icon(
-                imageVector = Icons.Filled.Favorite,
-                contentDescription = null,
-                tint = OVER_PHOTO,
-                modifier = Modifier.align(Alignment.BottomStart).startCornerGlow(top = false).padding(4.dp).size(18.dp).testTag(TILE_FAVORITE_TAG),
-            )
+        if (isVideo || item.favorite) {
+            // The marks on the photo draw in with it when the tile is picked.
+            Box(Modifier.matchParentSize().then(if (scale == 1f) Modifier else Modifier.graphicsLayer { scaleX = scale; scaleY = scale })) {
+                if (isVideo) VideoBadge(item.videoLengthMs, selecting = selecting)
+                if (item.favorite) {
+                    Icon(
+                        imageVector = Icons.Filled.Favorite,
+                        contentDescription = null,
+                        tint = OVER_PHOTO,
+                        modifier = Modifier.align(Alignment.BottomStart).startCornerGlow(top = false).padding(4.dp).size(18.dp),
+                    )
+                }
+            }
         }
         if (selecting) {
-            SelectionMark(selected, OVER_PHOTO, Modifier.align(Alignment.TopStart).startCornerGlow(top = true).padding(4.dp).size(22.dp))
+            // A picked tile's mark is on its frame, in the theme's colours: no glow there.
+            val mark = Modifier.align(Alignment.TopStart).then(if (selected) Modifier else Modifier.startCornerGlow(top = true))
+            SelectionMark(selected, OVER_PHOTO, mark.padding(4.dp).size(22.dp))
         }
     }
 }
 
-internal const val TILE_FAVORITE_TAG = "galleryTileFavorite"
-
-// A mark over a photo is white on a dark glow from its corner, whatever the theme (UI_DESIGN.md).
-private val OVER_PHOTO = Color.White
-private const val MARK_GLOW_ROOM = 2.2f
+private const val MARK_GLOW_REACH = 1.6f
 
 @Composable
 private fun Modifier.startCornerGlow(top: Boolean): Modifier {
     val scrim = MaterialTheme.colorScheme.scrim
     return drawWithCache {
-        val corner = Offset(if (layoutDirection == LayoutDirection.Ltr) 0f else size.width, if (top) 0f else size.height)
-        val glow = Brush.radialGradient(
-            0f to scrim.copy(alpha = 0.45f),
-            1f to Color.Transparent,
-            center = corner,
-            radius = size.maxDimension * MARK_GLOW_ROOM,
-        )
-        val reach = size.maxDimension * MARK_GLOW_ROOM
-        // Only the quarter inside the tile, whose corner this is: a neighbour's photo stays clear.
-        val inside = Rect(
-            left = if (corner.x == 0f) 0f else size.width - reach,
-            top = if (top) 0f else size.height - reach,
-            right = if (corner.x == 0f) reach else size.width,
-            bottom = if (top) reach else size.height,
-        )
-        onDrawBehind { clipRect(inside.left, inside.top, inside.right, inside.bottom) { drawCircle(glow, radius = reach, center = corner) } }
+        val reach = size.maxDimension * MARK_GLOW_REACH
+        val ltr = layoutDirection == LayoutDirection.Ltr
+        val corner = Offset(if (ltr) 0f else size.width, if (top) 0f else size.height)
+        val glow = Brush.radialGradient(listOf(scrim.copy(alpha = 0.45f), Color.Transparent), center = corner, radius = reach)
+        // Only the quarter inside the tile: a neighbour's photo stays clear.
+        val inside = Offset(if (ltr) 0f else size.width - reach, if (top) 0f else size.height - reach)
+        onDrawBehind { drawRect(glow, inside, Size(reach, reach)) }
     }
 }

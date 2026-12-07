@@ -14,10 +14,11 @@ came from the same app. How a screen behaves while the user works with it is
   Expressive only when it's being redesigned, not as a side effect of a fix.
 - **The Homebase palette everywhere, never the wallpaper's.** No dynamic colour (Material You), on
   Android 12+ either: iOS, desktop and web can't follow the wallpaper, and the app must look the same on
-  all four. Colours come only from `MaterialTheme.colorScheme`, light and dark. One exception: text and
-  icons drawn over a photo or video (a tile's video length, favourite heart and selection ring, a
-  viewer's play button) are white on a dark scrim from `colorScheme.scrim`, in both themes, because the
-  picture under them doesn't follow the theme.
+  all four. Colours come only from `MaterialTheme.colorScheme`, light and dark.
+- **White over a photo or video.** Bare text and icons drawn straight on a picture (a tile's video
+  length, favourite heart and unpicked selection ring, a viewer's play button) are white on
+  `colorScheme.scrim`, in both themes: the picture under them doesn't follow the theme. A control with
+  its own container (a bar, a tonal button, a chip) and a picked state keep their colour roles.
 - **The CLAUDE.md checklist applies to every screen** (auto-mirrored icons, `start`/`end`, colour roles,
   typography, `stringResource()`, content descriptions).
 - **Motion on every new flow:** a screen that appears without a transition isn't finished.
