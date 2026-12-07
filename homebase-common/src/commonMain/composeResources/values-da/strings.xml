@@ -3309,6 +3309,7 @@
     <string name="filesync_download_linux_arm">Linux på ARM (Ubuntu, Debian)</string>
     <string name="filesync_download_other">Andre downloads</string>
     <string name="filesync_folder_empty">Denne mappe er tom</string>
+    <string name="filesync_sign_in_again_files">Dine filer vises her, når du har logget ind igen.</string>
     <string name="filesync_load_failed">Kunne ikke indlæse denne mappe.</string>
     <string name="filesync_retry">Prøv igen</string>
     <string name="filesync_more">Flere muligheder</string>

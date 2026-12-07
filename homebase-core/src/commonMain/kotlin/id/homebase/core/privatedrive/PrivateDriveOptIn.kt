@@ -18,6 +18,8 @@ import id.homebase.core.settings.UserPreferences
 import io.ktor.http.formUrlEncode
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +70,12 @@ class PrivateDriveOptIn(
         ZkKeyStore.zeroKnowledgeDrives.value,
         userPreferences.preferenceState.value.showDeveloperMenu,
     )
+
+    /** Reads the app's grants now; whether this device then opens [drive]. On the app's scope: a screen left meanwhile mustn't cut the key store's write short. */
+    fun reread(drive: PrivateDrive): Deferred<Boolean> = appScope.async(Dispatchers.Default) {
+        ZkKeyStore.reread()
+        ZkKeyStore.driveKey(drive.alias) != null
+    }
 
     private val signedInIdentity get() = (youAuthFlowManager.authState.value as? YouAuthState.Authenticated)?.identity
 

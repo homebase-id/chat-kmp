@@ -603,7 +603,8 @@ internal fun FilesyncListBody(
     loadFailed: Boolean,
     failedMessage: StringResource,
     emptyMessage: StringResource,
-    onRetry: () -> Unit,
+    // Null when trying again can't help.
+    onRetry: (() -> Unit)?,
     content: @Composable () -> Unit,
 ) {
     when {
@@ -621,11 +622,11 @@ internal fun FilesyncListBody(
 }
 
 @Composable
-internal fun RetryMessage(message: StringResource, onRetry: () -> Unit) {
+internal fun RetryMessage(message: StringResource, onRetry: (() -> Unit)?) {
     CenteredBox {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(stringResource(message))
-            TextButton(onClick = onRetry) { Text(stringResource(MR.string.filesync_retry)) }
+            Text(stringResource(message), textAlign = TextAlign.Center)
+            if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(MR.string.filesync_retry)) }
         }
     }
 }
