@@ -67,7 +67,7 @@ data class FilesyncMovePicker(
         get() = !loading && !loadFailed && path.none { isMoving(it.nodeId) || it.notOnComputers } &&
             (incoming.isNotEmpty() || nodes.any { it.parentId != path.last().nodeId }) &&
             // A special folder below the top may only go back to it.
-            (nodes.none { it.isSpecial } || path.last().nodeId == FilesyncProtocol.RootNodeId)
+            (nodes.none { it.isTopFolder } || path.last().nodeId == FilesyncProtocol.RootNodeId)
 }
 
 @Immutable
@@ -326,8 +326,8 @@ sealed interface FilesyncUiAction {
 /** What the info pane does in place: the phone's info sheet stays open for these. */
 sealed interface FilesyncDiscussionAction : FilesyncUiAction
 
-/** Special folders a delete left alone; [othersKept] when the rest of the selection wasn't deleted either. */
-data class FilesyncKept(val folders: List<FilesyncNode>, val othersKept: Boolean)
+/** Special folders a delete leaves alone, and the [rest] of the selection, which is asked about once this is read. */
+data class FilesyncKept(val folders: List<FilesyncNode>, val rest: List<FilesyncNode> = emptyList())
 
 enum class FilesyncError {
     MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed, DeleteCheckFailed,

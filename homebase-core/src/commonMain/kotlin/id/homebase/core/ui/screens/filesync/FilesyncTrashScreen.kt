@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.resources.ok
+import id.homebase.resources.filesync_special_folder_kept_deleted
+import androidx.compose.material3.AlertDialog
 import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.ui.Alignment
@@ -81,6 +84,15 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
 
     var askDelete by remember { mutableStateOf<Set<Uuid>?>(null) }
     var askEmpty by remember { mutableStateOf(false) }
+    uiState.keptFolders?.let { kept ->
+        AlertDialog(
+            onDismissRequest = { viewModel.onAction(FilesyncTrashAction.DismissKeptFolders) },
+            text = { Text(pluralStringResource(MR.plurals.filesync_special_folder_kept_deleted, kept.size, kept.size, kept.joinToString(", ") { it.name })) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.onAction(FilesyncTrashAction.DismissKeptFolders) }) { Text(stringResource(MR.string.ok)) }
+            },
+        )
+    }
     askDelete?.let { ids ->
         val name = uiState.items.firstOrNull { it.node.nodeId in ids }?.node?.name.orEmpty()
         ConfirmDialog(

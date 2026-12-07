@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.resources.filesync_kept_rest
+import id.homebase.resources.filesync_computer_desktop_kept
+import id.homebase.resources.filesync_desktops_kept
+import id.homebase.resources.filesync_special_folder_kept
 import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.contacts.PeopleNames
 import androidx.compose.runtime.rememberUpdatedState
@@ -640,6 +644,20 @@ internal object FinderTagColors {
     )
 
     fun of(c: Int): Color? = colours.getOrNull(c - 1)
+}
+
+/** Why a delete kept [folders]: each kind of special folder has its own way out. [restFollows] when the rest is asked about next. */
+@Composable
+internal fun keptFoldersText(folders: List<FilesyncNode>, restFollows: Boolean): String {
+    @Composable
+    fun named(plural: PluralStringResource, of: List<FilesyncNode>) =
+        of.takeIf { it.isNotEmpty() }?.let { pluralStringResource(plural, it.size, it.size, it.joinToString(", ") { f -> f.name }) }
+    return listOfNotNull(
+        named(MR.plurals.filesync_special_folder_kept, folders.filter { it.role != null }),
+        stringResource(MR.string.filesync_desktops_kept).takeIf { folders.any { it.isDesktops } },
+        named(MR.plurals.filesync_computer_desktop_kept, folders.filter { it.isComputerDesktop }),
+        stringResource(MR.string.filesync_kept_rest).takeIf { restFollows },
+    ).joinToString("\n\n")
 }
 
 // Deleting one lasts only while no computer syncs it: one that does makes it again.

@@ -45,6 +45,16 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
             .sortedWith(compareByDescending<FilesyncNode> { it.removedMs }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
             .map { FilesyncTrashItem(it, inside(setOf(it.nodeId)).size - 1) }
 
+    /**
+     * Of [items], those a delete for good leaves, each with its reason: the special folders in it that went to
+     * Recently deleted with something in them. Restored, they are emptied where computers sync them.
+     */
+    fun keptSpecial(items: Set<Uuid>): Map<Uuid, List<FilesyncNode>> =
+        deletes(items).mapNotNull { all.nodes[it] }
+            .filter { it.isSpecial && !children[it.nodeId].isNullOrEmpty() }
+            .groupBy { itemOf[it.nodeId] ?: it.nodeId }
+            .filterKeys { it in items }
+
     /** [items] and every removed node below them through removed folders, whenever each was removed: what emptying them takes. */
     fun inside(items: Set<Uuid>): Set<Uuid> =
         below(items.mapNotNull { id -> all.nodes[id]?.takeIf { it.removed } }) { it.removed }.mapTo(mutableSetOf()) { it.nodeId }
@@ -142,7 +152,7 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
                 // ancestorsOf ends where a parent repeats: then the walk went round a loop back to [again] (the top itself too).
                 val again = (walked.lastOrNull() ?: top).parentId.takeIf { walked.size == up.size }
                 val round = if (again == top.nodeId) listOf(top) + walked else walked.dropWhile { it.nodeId != again }
-                val fixed = round.filter { it.isSpecial || it.nodeId == FilesyncProtocol.RecoveredFilesNodeId }
+                val fixed = round.filter { it.isTopFolder || it.nodeId == FilesyncProtocol.RecoveredFilesNodeId }
                 if (round.isNotEmpty() && fixed.isEmpty()) toExit += round.first().nodeId
                 fixed.mapTo(atTop) { it.nodeId }
             }

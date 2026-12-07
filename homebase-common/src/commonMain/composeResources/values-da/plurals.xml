@@ -84,4 +84,12 @@
         <item quantity="one">%2$s synkroniseres med dine computere, så den kan ikke slettes, mens der er noget i den. Stop synkroniseringen af den i Homebase Drive på hver computer, og slet det, der er i den. Når den er tom, kan du slette den her.</item>
         <item quantity="other">%2$s synkroniseres med dine computere, så de kan ikke slettes, mens der er noget i dem. Stop synkroniseringen af dem i Homebase Drive på hver computer, og slet det, der er i dem. Når de er tomme, kan du slette dem her.</item>
     </plurals>
+    <plurals name="filesync_computer_desktop_kept">
+        <item quantity="one">%2$s er en computers skrivebord, så den kan ikke slettes, mens der er noget i den. Stop synkroniseringen af skrivebordet i Homebase Drive på den computer, og slet det, der er i den. Når den er tom, kan du slette den her.</item>
+        <item quantity="other">%2$s er computeres skriveborde, så de kan ikke slettes, mens der er noget i dem. Stop synkroniseringen af skrivebordet i Homebase Drive på hver af de computere, og slet det, der er i dem. Når de er tomme, kan du slette dem her.</item>
+    </plurals>
+    <plurals name="filesync_special_folder_kept_deleted">
+        <item quantity="one">%2$s kom i Slettet for nylig med det, der var i den, og den synkroniseres med dine computere, så den slettes ikke permanent. Gendan den, stop synkroniseringen af den på hver computer, og slet det, der er i den. Når den er tom, kan den slettes.</item>
+        <item quantity="other">%2$s kom i Slettet for nylig med det, der var i dem, og de synkroniseres med dine computere, så de slettes ikke permanent. Gendan dem, stop synkroniseringen af dem på hver computer, og slet det, der er i dem. Når de er tomme, kan de slettes.</item>
+    </plurals>
 </resources>

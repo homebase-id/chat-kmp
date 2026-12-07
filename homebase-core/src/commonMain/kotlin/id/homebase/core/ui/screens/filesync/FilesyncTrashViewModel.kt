@@ -26,6 +26,8 @@ data class FilesyncTrashUiState(
     val selection: FilesyncSelection = FilesyncSelection(),
     val busy: Boolean = false,
     val deleting: FilesyncProgress? = null,
+    /** Special folders a delete for good left in Recently deleted, because they went there with something in them. */
+    val keptFolders: List<FilesyncNode>? = null,
 )
 
 sealed interface FilesyncTrashAction {
@@ -35,6 +37,7 @@ sealed interface FilesyncTrashAction {
     data class Restore(val nodeIds: Set<Uuid>) : FilesyncTrashAction
     data class DeleteForever(val nodeIds: Set<Uuid>) : FilesyncTrashAction
     data object EmptyTrash : FilesyncTrashAction
+    data object DismissKeptFolders : FilesyncTrashAction
 }
 
 class FilesyncTrashViewModel(
@@ -67,12 +70,9 @@ class FilesyncTrashViewModel(
             is FilesyncTrashAction.Restore -> write(FilesyncNotice.Restored, FilesyncError.RestoreFailed) {
                 editor.restore(action.nodeIds)
             }
-            is FilesyncTrashAction.DeleteForever -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed, deleting = true) {
-                editor.deleteForGood(action.nodeIds, shown.all.handles, ::showDeleting)
-            }
-            FilesyncTrashAction.EmptyTrash -> write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed, deleting = true) {
-                editor.deleteForGood(shown.itemOf.values.toSet(), shown.all.handles, ::showDeleting)
-            }
+            is FilesyncTrashAction.DeleteForever -> deleteForGood(action.nodeIds)
+            FilesyncTrashAction.EmptyTrash -> deleteForGood(shown.itemOf.values.toSet())
+            FilesyncTrashAction.DismissKeptFolders -> _uiState.update { it.copy(keptFolders = null) }
         }
     }
 
@@ -80,6 +80,12 @@ class FilesyncTrashViewModel(
         if (_uiState.value.busy) return
         _uiState.update { it.copy(selection = FilesyncSelection()) }
         viewModelScope.launchBusy({ on -> _uiState.update { it.copy(busy = on, deleting = FilesyncProgress(0, 0).takeIf { on && deleting }) } }) { reportWrite(FilesyncUiEvent.Notice(done), failed, _events::send, block) }
+    }
+
+    private fun deleteForGood(items: Set<Uuid>) = write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed, deleting = true) {
+        editor.deleteForGood(items, shown.all.handles, ::showDeleting).also { result ->
+            if (result.kept.isNotEmpty()) _uiState.update { it.copy(keptFolders = result.kept) }
+        }
     }
 
     private fun showDeleting(progress: FilesyncProgress) = _uiState.update { it.copy(deleting = progress) }

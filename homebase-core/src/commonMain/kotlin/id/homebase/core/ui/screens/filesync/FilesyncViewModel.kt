@@ -326,7 +326,7 @@ class FilesyncViewModel(
                 val folder = state.path.last().nodeId
                 _uiState.update { it.copy(checkingDelete = true) }
                 viewModelScope.launch {
-                    val inUse = try {
+                    val check = try {
                         specialFoldersInUse(
                             action.nodes,
                             find = { repository.findNodes(it, FilesyncStatus.Live).nodes.values },
@@ -342,15 +342,15 @@ class FilesyncViewModel(
                         _uiState.update { it.copy(checkingDelete = false) }
                     }
                     // The browser moved on meanwhile: what was asked about isn't on screen any more.
-                    if (inUse == null || _uiState.value.path.last().nodeId != folder) return@launch
+                    if (check == null || _uiState.value.path.last().nodeId != folder) return@launch
                     _uiState.update {
-                        if (inUse.isEmpty()) it.copy(confirmDelete = action.nodes)
-                        else it.copy(keptFolders = FilesyncKept(inUse, othersKept = action.nodes.size > inUse.size))
+                        if (check.kept.isEmpty()) it.copy(confirmDelete = action.nodes)
+                        else it.copy(keptFolders = FilesyncKept(check.kept, rest = action.nodes.filter { node -> node.nodeId !in check.staying }))
                     }
                 }
             }
 
-            FilesyncUiAction.DismissKeptFolders -> _uiState.update { it.copy(keptFolders = null) }
+            FilesyncUiAction.DismissKeptFolders -> _uiState.update { it.copy(keptFolders = null, confirmDelete = it.keptFolders?.rest?.takeIf { rest -> rest.isNotEmpty() }) }
 
             FilesyncUiAction.DismissDelete -> _uiState.update { it.copy(confirmDelete = null) }
 
@@ -361,7 +361,7 @@ class FilesyncViewModel(
                     val removed = FilesyncUiEvent.Removed(nodes.mapTo(mutableSetOf()) { it.nodeId })
                     reportWrite(removed, FilesyncError.DeleteFailed, _events::send) {
                         editor.remove(nodes, handles).also { result ->
-                            if (result.kept.isNotEmpty()) _uiState.update { it.copy(keptFolders = FilesyncKept(result.kept, othersKept = false)) }
+                            if (result.kept.isNotEmpty()) _uiState.update { it.copy(keptFolders = FilesyncKept(result.kept)) }
                         }
                     }
                 }

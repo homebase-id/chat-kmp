@@ -291,7 +291,10 @@ class FilesyncEditor(
     ): FilesyncWriteResult = writeLock.withLock {
         val (trash, listing) = measureTimedValue { FilesyncTrash(repository.listDeleted()) }
         Logger.i(tag = TAG) { "delete for good: listed the trash in ${listing.inWholeMilliseconds} ms" }
-        deleteListed(trash, items, trash.deletes(items), seen, progress = progress, batch = DELETE_BATCH)
+        val kept = trash.keptSpecial(items)
+        val going = items - kept.keys
+        val result = if (going.isEmpty()) FilesyncWriteResult(0, 0) else deleteListed(trash, going, trash.deletes(going), seen, progress = progress, batch = DELETE_BATCH)
+        if (kept.isEmpty()) result else FilesyncWriteResult(result.done, result.skipped, result.recovered, result.tryAgainSoon, result.loopsIntoRecovered, kept.values.flatten())
     }
 
     private var purged = false
@@ -628,7 +631,7 @@ internal fun planMove(
     for (node in nodes) {
         if (node.parentId == folderId || node.removedMs != null) continue
         val handle = handles[node.nodeId]
-        val offTheTop = node.isSpecial && folderId != FilesyncProtocol.RootNodeId
+        val offTheTop = node.isTopFolder && folderId != FilesyncProtocol.RootNodeId
         if (handle?.fileVersionTag == null || !handle.writable || !node.movable || offTheTop || node.nodeId in folderPath) {
             skipped++
             continue

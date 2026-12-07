@@ -43,6 +43,13 @@ class FilesyncMoveTest {
     }
 
     @Test
+    fun aComputersDesktopNeverMoves() {
+        val laptop = node("Laptop", folder = true, parent = FilesyncProtocol.DesktopsNodeId)
+        assertEquals(1, plan(laptop).skipped)
+        assertEquals(1, plan(laptop, path = listOf(FilesyncProtocol.RootNodeId)).skipped)
+    }
+
+    @Test
     fun aFolderNeverGoesIntoItselfOrBelowItself() {
         val outer = node("Outer", folder = true)
         val plan = plan(outer, path = listOf(FilesyncProtocol.RootNodeId, outer.nodeId, target))

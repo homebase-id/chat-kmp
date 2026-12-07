@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
 import id.homebase.core.filesync.FilesyncProtocol
+import id.homebase.core.filesync.FilesyncRoleFolder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -27,6 +28,30 @@ class FilesyncTrashTest {
     private fun Map<Uuid, FilesyncNode>.plus(vararg more: FilesyncNode) = this + more.associateBy { it.nodeId }
 
     private fun trash(nodes: Map<Uuid, FilesyncNode>) = FilesyncTrash(FilesyncNodes(nodes, emptyMap()))
+
+    @Test
+    fun aDeleteForGoodLeavesASpecialFolderThatWentWithSomethingInIt() {
+        val documents = removed("Documents", FilesyncProtocol.RootNodeId, folder = true, at = 400, id = FilesyncRoleFolder.Documents.nodeId)
+        val letter = removed("letter.txt", documents.nodeId, folder = false, at = 400)
+        val music = removed("Music", FilesyncProtocol.RootNodeId, folder = true, at = 500, id = FilesyncRoleFolder.Music.nodeId)
+        val laptop = removed("Laptop", FilesyncProtocol.DesktopsNodeId, folder = true, at = 600)
+        val shortcut = removed("app.lnk", laptop.nodeId, folder = false, at = 600)
+        val trash = trash(nodes.plus(documents, letter, music, laptop, shortcut))
+        val all = setOf(documents.nodeId, music.nodeId, laptop.nodeId, photosId, notes.nodeId)
+
+        assertEquals(mapOf(documents.nodeId to listOf(documents), laptop.nodeId to listOf(laptop)), trash.keptSpecial(all))
+        assertEquals(emptyMap(), trash.keptSpecial(setOf(music.nodeId, photosId)), "an empty special folder and a plain one go")
+    }
+
+    @Test
+    fun aDeletedFolderHoldingASpecialFolderWithSomethingInItIsLeftToo() {
+        val oldStuff = removed("Old stuff", FilesyncProtocol.RootNodeId, folder = true, at = 400)
+        val desktops = removed("Desktops", oldStuff.nodeId, folder = true, at = 400, id = FilesyncProtocol.DesktopsNodeId)
+        val laptop = removed("Laptop", desktops.nodeId, folder = true, at = 400)
+        val trash = trash(nodes.plus(oldStuff, desktops, laptop))
+
+        assertEquals(mapOf(oldStuff.nodeId to listOf(desktops)), trash.keptSpecial(setOf(oldStuff.nodeId, notes.nodeId)))
+    }
 
     @Test
     fun theItemsComeNewestFirstCountingWhatIsRemovedBelowThem() {
