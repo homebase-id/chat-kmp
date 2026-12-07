@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.feed.widget
 
-import androidx.compose.ui.draw.clip
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.chat.services.builder.linkPreviews
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -36,7 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
@@ -132,8 +133,9 @@ fun PostCard(
     avatarBeside: Boolean = true,
 ) {
     @Composable
-    fun media(mediaModifier: Modifier) = PostMedia(
+    fun media(mediaModifier: Modifier, shape: Shape = RectangleShape) = PostMedia(
         post = post,
+        shape = shape,
         onMediaClick = onMediaClick,
         onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
         sharedTransitionScope = sharedTransitionScope,
@@ -149,15 +151,16 @@ fun PostCard(
     val textStart = if (beside) PostAvatarGap else textInset
     val textEdges = Modifier.padding(start = textStart, end = textInset)
     // Media and an article's header run edge to edge in the opened post, and sit rounded in the text's column beside.
-    val mediaEdges = if (beside) textEdges.clip(MaterialTheme.shapes.medium) else Modifier
+    val mediaEdges = if (beside) textEdges else Modifier
+    val mediaShape = if (beside) MaterialTheme.shapes.medium else RectangleShape
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .padding(bottom = 4.dp),
     ) {
-        besideAvatarOf?.let { PostAuthorAvatar(it, displayName, onAuthorClick, Modifier.padding(start = textInset, top = 10.dp)) }
-        Column(modifier = Modifier.weight(1f)) {
+        besideAvatarOf?.let { author -> PostAuthorAvatar(author, displayName, onAuthorClick, Modifier.padding(start = textInset).alignBy { it.measuredHeight / 2 }.testTag(PostAvatarTag)) }
+        Column(modifier = Modifier.weight(1f).then(if (beside) Modifier.alignBy(PostHeaderMiddle) else Modifier)) {
             post.authorOdinId?.let { authorOdinId ->
                 PostAuthorHeader(
                     authorOdinId = authorOdinId,
@@ -168,7 +171,7 @@ fun PostCard(
                     timestampMs = post.userDateMs,
                     onAuthorClick = onAuthorClick,
                     // Leaves the overflow button's own 12dp, so its glyph (when it has one) sits on the text line.
-                    modifier = Modifier.padding(start = textStart, end = textInset - 12.dp, top = 8.dp),
+                    modifier = Modifier.padding(start = textStart, end = textInset - 12.dp, top = 8.dp).testTag(PostHeaderTag),
                     isPublic = isPublic,
                     isOwnPost = isOwnPost,
                     // Only the author sees the audience: on someone else's post the ACL we hold is just our copy's.
@@ -186,6 +189,7 @@ fun PostCard(
                     post = post,
                     onClick = onPostClick,
                     textInset = if (beside) 0.dp else textInset,
+                    headerShape = mediaShape,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges),
                 )
             } else {
@@ -215,7 +219,7 @@ fun PostCard(
                 // Mutually exclusive with media: the sender saves one or the other.
                 PostLinkPreview(post = post, modifier = textEdges.padding(vertical = 4.dp))
 
-                if (part == PostCardPart.Whole) media(Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges))
+                if (part == PostCardPart.Whole) media(Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges), mediaShape)
             }
 
             PostInteracts(
@@ -246,12 +250,15 @@ fun PostCard(
 }
 
 internal const val ArticleHeaderTag = "articleHeader"
+internal const val PostAvatarTag = "postAvatar"
+internal const val PostHeaderTag = "postHeader"
 
 @Composable
 private fun ArticleCardBody(
     post: FeedPostItem,
     onClick: () -> Unit,
     textInset: Dp,
+    headerShape: Shape,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -270,7 +277,7 @@ private fun ArticleCardBody(
                 isEncrypted = post.isEncrypted,
                 // Decorative: the card's own label already says it opens the article.
                 modifier = Modifier.fillMaxWidth().aspectRatio(2f).clearAndSetSemantics { testTag = ArticleHeaderTag },
-                shape = RectangleShape,
+                shape = headerShape,
                 sharedTransitionScope = null,
                 animatedVisibilityScope = null,
                 messageId = post.id,
@@ -591,6 +598,7 @@ private fun PostMedia(
     onDoubleTapLike: () -> Unit,
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
+    shape: Shape,
     modifier: Modifier = Modifier,
 ) {
     val mediaPayloads: List<PayloadDescriptor> =
@@ -626,6 +634,7 @@ private fun PostMedia(
                     downloadingFiles = emptySet(),
                     minAspect = FeedMinMediaAspect,
                     peer = source.peer,
+                    shape = shape,
                 )
                 DoubleTapHeartBurst(tick = burstTick)
             }
