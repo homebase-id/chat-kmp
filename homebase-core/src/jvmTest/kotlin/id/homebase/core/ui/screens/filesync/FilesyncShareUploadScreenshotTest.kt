@@ -63,6 +63,6 @@ class FilesyncShareUploadScreenshotTest {
 
     @Test
     fun sharePicker() = shoot("share-picker-filesync", "Upload to Drive") {
-        SharePickerDialog(filesyncAvailable = true, onPick = {}, onDismiss = {})
+        SharePickerDialog(filesyncAvailable = true, offerFeed = false, onPick = {}, onDismiss = {})
     }
 }
