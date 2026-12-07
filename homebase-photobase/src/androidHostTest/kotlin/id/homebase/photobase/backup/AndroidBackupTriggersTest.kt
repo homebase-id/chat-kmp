@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -128,12 +129,7 @@ class AndroidBackupTriggersTest {
 
     @Test
     fun leavingMidTranscodeKeepsTheAppRunningWithItsOwnUserInitiatedJob() {
-        jobs.schedule(
-            android.app.job.JobInfo.Builder(AndroidBackupTriggers.USER_INITIATED_JOB_ID, android.content.ComponentName(context, PhotoBackupJobService::class.java))
-                .setUserInitiated(true)
-                .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
-                .build(),
-        )
+        triggers.startUserRequestedRun(settings, emptyFlow()) {}
 
         assertTrue(triggers.keepAppRunningForVideo(settings))
 

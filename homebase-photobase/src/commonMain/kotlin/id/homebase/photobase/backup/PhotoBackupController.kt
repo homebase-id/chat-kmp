@@ -140,15 +140,14 @@ class PhotoBackupController(
         }
     }
 
-    /**
-     * Off screen a foreground run has no time budget at all, so it stops and a background run takes over. A video it is
-     * transcoding is finished first where the platform keeps the app running: a background run won't take a large
-     * video, and a cut-off transcode starts over.
-     */
+    /** A video under way finishes first where the platform keeps the app running: a cut-off transcode starts over. */
     fun onAppBackground() {
         inForeground = false
         rerunJob?.cancel()
-        if (keepRunningForVideo()) return
+        if (!keepRunningForVideo()) stopInAppRun()
+    }
+
+    private fun stopInAppRun() {
         foregroundJob?.cancel()
         foregroundJob = null
         continueInBackground()
@@ -169,7 +168,7 @@ class PhotoBackupController(
         return true
     }
 
-    /** What the platform's keep-running work waits on. Stopped by the OS first, the run stops as leaving would have stopped it. */
+    /** Stopped by the OS first, the run stops as leaving would have stopped it. */
     suspend fun holdAppForVideo() {
         val watch = withContext(Dispatchers.Main) { videoWatch } ?: return
         try {
@@ -179,9 +178,7 @@ class PhotoBackupController(
                 if (videoWatch === watch && watch.isActive) {
                     watch.cancel()
                     videoWatch = null
-                    foregroundJob?.cancel()
-                    foregroundJob = null
-                    continueInBackground()
+                    stopInAppRun()
                 }
             }
         }
