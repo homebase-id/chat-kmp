@@ -90,7 +90,9 @@ data class FilesyncUiState(
     /** Asked about before they go to Recently deleted. */
     val confirmDelete: List<FilesyncNode>? = null,
     /** Shown instead of [confirmDelete] when a special folder holds something. */
-    val keptFolders: List<FilesyncNode>? = null,
+    val keptFolders: FilesyncKept? = null,
+    /** Special folders in a delete being checked for contents; a second delete waits for it. */
+    val checkingDelete: Boolean = false,
     val restoring: Set<Uuid> = emptySet(),
     val movePicker: FilesyncMovePicker? = null,
     /** What Share asks a target for. */
@@ -321,8 +323,11 @@ sealed interface FilesyncUiAction {
 /** What the info pane does in place: the phone's info sheet stays open for these. */
 sealed interface FilesyncDiscussionAction : FilesyncUiAction
 
+/** Special folders a delete left alone; [othersKept] when the rest of the selection wasn't deleted either. */
+data class FilesyncKept(val folders: List<FilesyncNode>, val othersKept: Boolean)
+
 enum class FilesyncError {
-    MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed,
+    MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed, DeleteCheckFailed,
     SignInAgainFailed, ReactionFailed, CommentFailed, SharingFailed, InheritFailed,
     MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, ExpiryFailed, GroupFailed, PermissionStillMissing,
 }

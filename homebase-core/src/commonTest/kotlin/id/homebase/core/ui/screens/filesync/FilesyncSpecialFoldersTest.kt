@@ -35,6 +35,13 @@ class FilesyncSpecialFoldersTest {
     }
 
     @Test
+    fun aSpecialFolderBelowTheTopMayMoveBack() {
+        val moved = folder(FilesyncProtocol.DesktopsNodeId, "Desktops", parentId = Uuid.random())
+        assertTrue(moved.isSpecial)
+        assertTrue(moved.movable)
+    }
+
+    @Test
     fun onlyTheSpecialFoldersHoldingSomethingAreKept() = runTest {
         val holding = setOf(documents.nodeId, desktops.nodeId, plain.nodeId)
         val asked = mutableListOf<Uuid>()

@@ -103,6 +103,7 @@ import id.homebase.resources.filesync_changed_elsewhere
 import id.homebase.resources.filesync_comment_failed
 import id.homebase.resources.filesync_damaged
 import id.homebase.resources.filesync_day_time
+import id.homebase.resources.filesync_delete_check_failed
 import id.homebase.resources.filesync_delete_failed
 import id.homebase.resources.filesync_deleted
 import id.homebase.resources.filesync_deleted_forever
@@ -197,6 +198,7 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.FolderFailed -> MR.string.filesync_folder_failed
     FilesyncError.RestoreFailed -> MR.string.filesync_restore_failed
     FilesyncError.DeleteFailed -> MR.string.filesync_delete_failed
+    FilesyncError.DeleteCheckFailed -> MR.string.filesync_delete_check_failed
     FilesyncError.SignInAgainFailed -> MR.string.sign_in_again_failed
     FilesyncError.ReactionFailed -> MR.string.filesync_reaction_failed
     FilesyncError.CommentFailed -> MR.string.filesync_comment_failed

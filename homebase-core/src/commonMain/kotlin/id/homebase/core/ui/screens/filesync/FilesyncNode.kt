@@ -61,8 +61,8 @@ data class FilesyncNode(
     internal val topRank: Int? = role?.ordinal ?: if (isDesktops) FilesyncRoleFolder.entries.size else null
     /** A folder computers sync in place, so it stays at the top and is deleted only when empty. */
     internal val isSpecial: Boolean get() = role != null || isDesktops
-    /** Recovered files is only moved out of. */
-    internal val movable: Boolean get() = !isSpecial && nodeId != FilesyncProtocol.RecoveredFilesNodeId
+    /** A special folder moved below the top before it was pinned may go back; Recovered files is only moved out of. */
+    internal val movable: Boolean get() = !(isSpecial && parentId == FilesyncProtocol.RootNodeId) && nodeId != FilesyncProtocol.RecoveredFilesNodeId
 
     /** A folder things may be moved into: not Recovered files, not a state folder, and not from a newer content version. */
     internal fun takesMoves(writable: Boolean): Boolean =
