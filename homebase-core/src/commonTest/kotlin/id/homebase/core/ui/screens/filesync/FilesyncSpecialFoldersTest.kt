@@ -48,6 +48,9 @@ class FilesyncSpecialFoldersTest {
         assertFalse(laptop.movable)
         assertFalse(laptop.isTopFolder)
         assertFalse(file(FilesyncProtocol.DesktopsNodeId).isSpecial, "a file in Desktops is an ordinary file")
+        val strayed = folder(FilesyncRoleFolder.Music.nodeId, "Music", parentId = FilesyncProtocol.DesktopsNodeId)
+        assertFalse(strayed.isComputerDesktop, "a role folder moved into Desktops is still a role folder")
+        assertTrue(strayed.movable, "and may go back to the top")
     }
 
     @Test
@@ -58,8 +61,8 @@ class FilesyncSpecialFoldersTest {
             asked += ids
             ids.filterTo(mutableSetOf()) { it in holding }
         }
-        assertEquals(listOf(documents, desktops), check.kept)
-        assertEquals(setOf(documents.nodeId, desktops.nodeId), check.staying, "the rest of the selection may go")
+        assertEquals(listOf(documents, desktops), check.folders)
+        assertEquals(listOf(pictures, plain), check.rest, "the rest of the selection may go")
         assertEquals(listOf(documents.nodeId, pictures.nodeId, desktops.nodeId), asked)
     }
 
@@ -68,8 +71,8 @@ class FilesyncSpecialFoldersTest {
         val laptop = folder(Uuid.random(), "Laptop", parentId = FilesyncProtocol.DesktopsNodeId)
         val empty = folder(Uuid.random(), "Old PC", parentId = FilesyncProtocol.DesktopsNodeId)
         val check = specialFoldersInUse(listOf(laptop, empty), find = { fail("found $it") }) { setOf(laptop.nodeId) }
-        assertEquals(listOf(laptop), check.kept)
-        assertEquals(setOf(laptop.nodeId), check.staying)
+        assertEquals(listOf(laptop), check.folders)
+        assertEquals(listOf(empty), check.rest)
     }
 
     @Test
@@ -79,18 +82,19 @@ class FilesyncSpecialFoldersTest {
         val nested = folder(FilesyncProtocol.DesktopsNodeId, "Desktops", parentId = middle.nodeId)
         val live = listOf(documents, nested, middle, old).associateBy { it.nodeId }
         val check = specialFoldersInUse(listOf(old, plain), find = { ids -> ids.mapNotNull { live[it] } }) { ids -> ids.toSet() }
-        assertEquals(listOf(nested), check.kept)
-        assertEquals(setOf(old.nodeId), check.staying, "the folder it is in stays; the other selected folder may go")
+        assertEquals(listOf(nested), check.folders)
+        assertEquals(listOf(plain), check.rest, "the folder it is in stays; the other selected folder may go")
     }
 
     @Test
     fun specialFoldersAtTheTopAreNotInsideAPlainFolder() = runTest {
         val check = specialFoldersInUse(listOf(plain), find = { listOf(documents, desktops) }) { fail("asked about $it") }
-        assertEquals(emptyList(), check.kept)
+        assertEquals(emptyList(), check.folders)
+        assertEquals(listOf(plain), check.rest)
     }
 
     @Test
     fun filesAloneAskNothing() = runTest {
-        assertEquals(emptyList(), specialFoldersInUse(listOf(file(plain.nodeId)), find = { fail("found $it") }) { fail("asked about $it") }.kept)
+        assertEquals(emptyList(), specialFoldersInUse(listOf(file(plain.nodeId)), find = { fail("found $it") }) { fail("asked about $it") }.folders)
     }
 }

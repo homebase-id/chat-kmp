@@ -46,14 +46,14 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
             .map { FilesyncTrashItem(it, inside(setOf(it.nodeId)).size - 1) }
 
     /**
-     * Of [items], those a delete for good leaves, each with its reason: the special folders in it that went to
-     * Recently deleted with something in them. Restored, they are emptied where computers sync them.
+     * Of [items], those a delete for good leaves, each with the special folders in it that went to Recently deleted
+     * with something in them. What was deleted from one earlier doesn't count: emptied first, it goes.
      */
     fun keptSpecial(items: Set<Uuid>): Map<Uuid, List<FilesyncNode>> =
-        deletes(items).mapNotNull { all.nodes[it] }
-            .filter { it.isSpecial && !children[it.nodeId].isNullOrEmpty() }
-            .groupBy { itemOf[it.nodeId] ?: it.nodeId }
-            .filterKeys { it in items }
+        all.nodes.values
+            .filter { folder -> folder.removed && folder.isSpecial && children[folder.nodeId].orEmpty().any { it.nodeId in wentWithParent } }
+            .mapNotNull { folder -> (listOf(folder) + ancestorsOf(folder)).firstOrNull { it.nodeId in items }?.let { it.nodeId to folder } }
+            .groupBy({ it.first }, { it.second })
 
     /** [items] and every removed node below them through removed folders, whenever each was removed: what emptying them takes. */
     fun inside(items: Set<Uuid>): Set<Uuid> =

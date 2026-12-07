@@ -3782,7 +3782,7 @@
     <string name="settings_send_video_hd_desc">1080p. Stays sharp on big screens.</string>
     <string name="settings_navigation_bar_switch_wide">On desktop and web the side bar shows every app; this chooses for the bottom bar.</string>
     <string name="filesync_desktops_description">Your computers' Desktops</string>
-    <string name="filesync_desktops_kept">Desktops holds a folder for each computer's Desktop, so it can't be deleted while one is in it. Empty and delete each computer's folder once that computer no longer syncs its Desktop. Then you can delete Desktops here.</string>
-    <string name="filesync_kept_rest">The rest of your selection can still be deleted.</string>
+    <string name="filesync_desktops_kept">Desktops holds a folder for each computer's Desktop, so it can't be deleted while one is in it. Empty and delete each computer's folder once that computer no longer syncs its Desktop. Once Desktops is empty, you can delete it here.</string>
+    <string name="filesync_kept_rest">You'll be asked about the rest of your selection next.</string>
     <string name="filesync_delete_check_failed">Couldn't check what's in the folder, so nothing was deleted.</string>
 </resources>

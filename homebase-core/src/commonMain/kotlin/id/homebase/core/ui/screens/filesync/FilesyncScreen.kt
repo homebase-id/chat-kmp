@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.filesync
 
-import id.homebase.resources.ok
 import id.homebase.core.contacts.LocalPeopleNames
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -250,14 +249,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
         )
     }
     uiState.keptFolders?.let { kept ->
-        val text = keptFoldersText(kept.folders, restFollows = kept.rest.isNotEmpty())
-        AlertDialog(
-            onDismissRequest = { viewModel.onAction(FilesyncUiAction.DismissKeptFolders) },
-            text = { Text(text) },
-            confirmButton = {
-                TextButton(onClick = { viewModel.onAction(FilesyncUiAction.DismissKeptFolders) }) { Text(stringResource(MR.string.ok)) }
-            },
-        )
+        KeptFoldersDialog(keptFoldersText(kept.folders, restFollows = kept.rest.isNotEmpty())) { viewModel.onAction(FilesyncUiAction.DismissKeptFolders) }
     }
     uiState.confirmDelete?.let { nodes ->
         ConfirmDialog(

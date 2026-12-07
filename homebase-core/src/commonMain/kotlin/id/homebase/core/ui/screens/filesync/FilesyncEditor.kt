@@ -294,7 +294,7 @@ class FilesyncEditor(
         val kept = trash.keptSpecial(items)
         val going = items - kept.keys
         val result = if (going.isEmpty()) FilesyncWriteResult(0, 0) else deleteListed(trash, going, trash.deletes(going), seen, progress = progress, batch = DELETE_BATCH)
-        if (kept.isEmpty()) result else FilesyncWriteResult(result.done, result.skipped, result.recovered, result.tryAgainSoon, result.loopsIntoRecovered, kept.values.flatten())
+        FilesyncWriteResult(result.done, result.skipped, kept = kept.values.flatten())
     }
 
     private var purged = false

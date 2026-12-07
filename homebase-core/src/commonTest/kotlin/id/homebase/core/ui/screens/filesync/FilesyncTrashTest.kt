@@ -44,6 +44,26 @@ class FilesyncTrashTest {
     }
 
     @Test
+    fun aSpecialFolderEmptiedBeforeItWasDeletedGoesForGood() {
+        val documents = removed("Documents", FilesyncProtocol.RootNodeId, folder = true, at = 400, id = FilesyncRoleFolder.Documents.nodeId)
+        val earlier = removed("letter.txt", documents.nodeId, folder = false, at = 300)
+        val trash = trash(nodes.plus(documents, earlier))
+
+        assertEquals(emptyMap(), trash.keptSpecial(setOf(documents.nodeId, earlier.nodeId)))
+    }
+
+    @Test
+    fun aSpecialFolderDeletedOnItsOwnInsideAFolderDeletedLaterKeepsThatFolder() {
+        val oldStuff = removed("Old stuff", FilesyncProtocol.RootNodeId, folder = true, at = 500)
+        val desktops = removed("Desktops", oldStuff.nodeId, folder = true, at = 400, id = FilesyncProtocol.DesktopsNodeId)
+        val laptop = removed("Laptop", desktops.nodeId, folder = true, at = 400)
+        val trash = trash(nodes.plus(oldStuff, desktops, laptop))
+
+        assertEquals(mapOf(oldStuff.nodeId to listOf(desktops)), trash.keptSpecial(setOf(oldStuff.nodeId)))
+        assertEquals(mapOf(desktops.nodeId to listOf(desktops)), trash.keptSpecial(setOf(desktops.nodeId)))
+    }
+
+    @Test
     fun aDeletedFolderHoldingASpecialFolderWithSomethingInItIsLeftToo() {
         val oldStuff = removed("Old stuff", FilesyncProtocol.RootNodeId, folder = true, at = 400)
         val desktops = removed("Desktops", oldStuff.nodeId, folder = true, at = 400, id = FilesyncProtocol.DesktopsNodeId)

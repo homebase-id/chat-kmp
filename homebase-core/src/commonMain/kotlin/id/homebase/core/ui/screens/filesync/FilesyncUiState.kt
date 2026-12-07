@@ -326,7 +326,7 @@ sealed interface FilesyncUiAction {
 /** What the info pane does in place: the phone's info sheet stays open for these. */
 sealed interface FilesyncDiscussionAction : FilesyncUiAction
 
-/** Special folders a delete leaves alone, and the [rest] of the selection, which is asked about once this is read. */
+/** Special folders a delete leaves alone, and the [rest] of the selection (without a folder one of them is in), asked about once this is read. */
 data class FilesyncKept(val folders: List<FilesyncNode>, val rest: List<FilesyncNode> = emptyList())
 
 enum class FilesyncError {

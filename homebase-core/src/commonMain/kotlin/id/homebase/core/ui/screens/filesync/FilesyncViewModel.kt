@@ -326,7 +326,7 @@ class FilesyncViewModel(
                 val folder = state.path.last().nodeId
                 _uiState.update { it.copy(checkingDelete = true) }
                 viewModelScope.launch {
-                    val check = try {
+                    val kept = try {
                         specialFoldersInUse(
                             action.nodes,
                             find = { repository.findNodes(it, FilesyncStatus.Live).nodes.values },
@@ -342,15 +342,12 @@ class FilesyncViewModel(
                         _uiState.update { it.copy(checkingDelete = false) }
                     }
                     // The browser moved on meanwhile: what was asked about isn't on screen any more.
-                    if (check == null || _uiState.value.path.last().nodeId != folder) return@launch
-                    _uiState.update {
-                        if (check.kept.isEmpty()) it.copy(confirmDelete = action.nodes)
-                        else it.copy(keptFolders = FilesyncKept(check.kept, rest = action.nodes.filter { node -> node.nodeId !in check.staying }))
-                    }
+                    if (kept == null || _uiState.value.path.last().nodeId != folder) return@launch
+                    _uiState.update { if (kept.folders.isEmpty()) it.copy(confirmDelete = action.nodes) else it.copy(keptFolders = kept) }
                 }
             }
 
-            FilesyncUiAction.DismissKeptFolders -> _uiState.update { it.copy(keptFolders = null, confirmDelete = it.keptFolders?.rest?.takeIf { rest -> rest.isNotEmpty() }) }
+            FilesyncUiAction.DismissKeptFolders -> _uiState.update { it.copy(keptFolders = null, confirmDelete = it.keptFolders?.rest?.ifEmpty { null }) }
 
             FilesyncUiAction.DismissDelete -> _uiState.update { it.copy(confirmDelete = null) }
 

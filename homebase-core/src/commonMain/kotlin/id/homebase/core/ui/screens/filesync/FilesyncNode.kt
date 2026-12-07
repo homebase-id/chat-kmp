@@ -59,10 +59,9 @@ data class FilesyncNode(
     internal val role: FilesyncRoleFolder? = if (isFolder) FilesyncRoleFolder.of(nodeId) else null
     internal val isDesktops: Boolean = isFolder && nodeId == FilesyncProtocol.DesktopsNodeId
     internal val topRank: Int? = role?.ordinal ?: if (isDesktops) FilesyncRoleFolder.entries.size else null
-    /** Kept at the top of the drive: a role folder or Desktops. */
-    internal val isTopFolder: Boolean get() = role != null || isDesktops
+    internal val isTopFolder: Boolean get() = topRank != null
     /** One computer's Desktop: a folder in Desktops, known by where it is (its id is the computer's own). */
-    internal val isComputerDesktop: Boolean = isFolder && parentId == FilesyncProtocol.DesktopsNodeId
+    internal val isComputerDesktop: Boolean get() = isFolder && parentId == FilesyncProtocol.DesktopsNodeId && !isTopFolder
     /** A folder computers sync in place, so it stays where it is and is deleted only when empty. */
     internal val isSpecial: Boolean get() = isTopFolder || isComputerDesktop
     /** A top folder moved below the top before it was pinned may go back to the top; Recovered files is only moved out of. */
@@ -202,10 +201,7 @@ private fun tagsOf(content: JsonObject): List<FilesyncTag> =
         }
         .distinctSorted()
 
-private val SpecialFolderIds: List<Uuid> = FilesyncRoleFolder.entries.map { it.nodeId } + FilesyncProtocol.DesktopsNodeId
-
-/** The special folders a delete keeps, and the selected nodes that stay for them: each [kept] one, or the folder it is in. */
-internal class FilesyncKeptCheck(val kept: List<FilesyncNode>, val staying: Set<Uuid>)
+private val TopFolderIds: List<Uuid> = FilesyncRoleFolder.entries.map { it.nodeId } + FilesyncProtocol.DesktopsNodeId
 
 /**
  * The special folders deleting [nodes] would take, selected or anywhere below a selected folder, that hold anything:
@@ -215,28 +211,27 @@ internal suspend fun specialFoldersInUse(
     nodes: List<FilesyncNode>,
     find: suspend (Collection<Uuid>) -> Collection<FilesyncNode>,
     holding: suspend (List<Uuid>) -> Set<Uuid>,
-): FilesyncKeptCheck {
-    // Each special folder the delete would take, with the selected node it goes with.
-    val special = nodes.filter { it.isSpecial }.associateWithTo(mutableMapOf()) { it.nodeId }
+): FilesyncKept {
+    val selectedFor = nodes.filter { it.isSpecial }.associateWithTo(mutableMapOf()) { it.nodeId }
     val folders = nodes.filter { it.isFolder && !it.isSpecial }.mapTo(mutableSetOf()) { it.nodeId }
     if (folders.isNotEmpty()) {
         // Desktops could be moved until it was pinned, so one may sit inside a plain folder.
         val selected = nodes.mapTo(mutableSetOf()) { it.nodeId }
-        for (folder in find(SpecialFolderIds)) {
-            if (folder.nodeId in selected || !folder.isSpecial) continue
+        for (folder in find(TopFolderIds)) {
+            if (folder.nodeId in selected || !folder.isTopFolder) continue
             var up = folder.parentId
             val walked = mutableSetOf<Uuid>()
             while (up != FilesyncProtocol.RootNodeId && walked.add(up)) {
                 if (up in folders) {
-                    special[folder] = up
+                    selectedFor[folder] = up
                     break
                 }
                 up = find(listOf(up)).firstOrNull()?.parentId ?: break
             }
         }
     }
-    if (special.isEmpty()) return FilesyncKeptCheck(emptyList(), emptySet())
-    val inUse = holding(special.keys.map { it.nodeId })
-    val kept = special.filterKeys { it.nodeId in inUse }
-    return FilesyncKeptCheck(kept.keys.toList(), kept.values.toSet())
+    if (selectedFor.isEmpty()) return FilesyncKept(emptyList(), nodes)
+    val inUse = holding(selectedFor.keys.map { it.nodeId })
+    val kept = selectedFor.filterKeys { it.nodeId in inUse }
+    return FilesyncKept(kept.keys.toList(), rest = nodes.filter { it.nodeId !in kept.values })
 }
