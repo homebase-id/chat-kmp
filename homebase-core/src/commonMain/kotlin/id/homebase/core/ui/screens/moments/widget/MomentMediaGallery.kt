@@ -157,12 +157,12 @@ private fun SingleImageLayout(
         }
     }
 
-    // Feed only (minAspect != null): cap the photo's height so a tall post fits a screenful, drawn Fit and
-    // scaled down rather than cropped. Moments keeps the natural-aspect height.
+    // Feed only (minAspect != null): cap the photo's height so a tall post fits a screenful. The photo fills its
+    // cell, so a portrait taller than 4:5 or past the cap is cropped, as on X, and shown whole in the viewer.
+    // Moments keeps the natural-aspect height.
     val maxMediaHeight = if (minAspect != null) feedMediaMaxHeight() else Dp.Unspecified
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        // When capped, the whole image is drawn Fit inside (letterboxed at the sides), never cropped.
         val cellModifier = if (fitToContent) {
             Modifier.fillMaxSize()
         } else {
@@ -184,7 +184,7 @@ private fun SingleImageLayout(
             // fitBounds routes MomentMediaItem to ContentScale.Fit and makes it honour [cellModifier] instead of
             // re-imposing the image's intrinsic aspect ratio.
             preserveAspectRatio = fitToContent,
-            fitBounds = fitToContent || minAspect != null,
+            fitBounds = fitToContent,
             shape = RectangleShape,
             // Keep the nullability: wrapping a nullable handler in a non-null lambda made the item ALWAYS
             // register a pointer detector that silently consumed taps, breaking the card-level multi-tap one.

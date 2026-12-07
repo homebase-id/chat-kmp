@@ -199,7 +199,7 @@ fun PostCard(
                     PostBody(
                         caption = post.caption,
                         onExpandFetchFullText = onExpandFetchFullText,
-                        modifier = textEdges.padding(top = 4.dp, bottom = 8.dp),
+                        modifier = textEdges.padding(top = if (beside) 4.dp else 8.dp, bottom = 8.dp),
                     )
                 }
 

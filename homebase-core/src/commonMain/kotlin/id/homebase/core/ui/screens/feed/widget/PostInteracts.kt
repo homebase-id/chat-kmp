@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -193,11 +194,7 @@ private fun FeedActionButton(
         label = "feed-action-scale",
     )
     val tint by animateColorAsState(
-        targetValue = if (pressed) {
-            MaterialTheme.colorScheme.onSurface
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
+        targetValue = if (pressed) MaterialTheme.colorScheme.onSurface else idleActionTint(),
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "feed-action-tint",
     )
@@ -247,8 +244,7 @@ private fun LikeButton(
         label = "like-scale",
     )
     val tint by animateColorAsState(
-        targetValue = if (pressed) MaterialTheme.colorScheme.onSurface
-        else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue = if (pressed) MaterialTheme.colorScheme.onSurface else idleActionTint(),
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "like-tint",
     )
@@ -352,3 +348,8 @@ private fun ReactionSummary.toFacepile(): Facepile? {
 
 internal const val FeedHeart = "❤️"
 internal val FeedQuickReactions = listOf(FeedHeart, "😆", "😥").toImmutableList()
+
+// A step below the text (about 20% in lightness on dark), so the post's words lead.
+@Composable
+@ReadOnlyComposable
+private fun idleActionTint() = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)
