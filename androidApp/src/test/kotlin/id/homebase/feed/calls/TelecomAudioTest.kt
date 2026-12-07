@@ -71,6 +71,15 @@ class TelecomAudioTest {
     }
 
     @Test
+    fun `a request Telecom ignored can be asked for again`() {
+        audio.onEndpoint(endpoint(CallEndpoint.TYPE_EARPIECE))
+        audio.request(AudioRoute.Bluetooth)
+        audio.request(AudioRoute.Bluetooth)
+
+        assertEquals(listOf(AudioRoute.Bluetooth, AudioRoute.Bluetooth), sent)
+    }
+
+    @Test
     fun `a refused request reports the route Telecom kept`() {
         audio.onEndpoint(endpoint(CallEndpoint.TYPE_EARPIECE))
         audio.request(AudioRoute.Speaker)

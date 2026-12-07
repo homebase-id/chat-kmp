@@ -6,6 +6,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -98,6 +99,8 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
     private fun hold(callId: String, connection: CallConnection) {
         connections[callId] = connection
         TelecomCallAudio.holdsCall = true
+        // The router may have routed an outgoing call before Telecom took it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getSystemService(AudioManager::class.java).clearCommunicationDevice()
         wanted[callId]?.let { (route, video) ->
             connection.setVideo(video)
             connection.route(route)
@@ -118,7 +121,11 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
         }
 
         // Telecom's default route for a call it holds is the speaker only when the call's video state says video.
+        private var video: Boolean? = null
+
         fun setVideo(video: Boolean) {
+            if (this.video == video) return
+            this.video = video
             videoState = if (video) VideoProfile.STATE_BIDIRECTIONAL else VideoProfile.STATE_AUDIO_ONLY
         }
 
@@ -259,6 +266,8 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
 
         // A self-managed call's audio is routed by Telecom, which overrides AudioManager.setCommunicationDevice.
         fun update(callId: String, route: AudioRoute, video: Boolean) = onMain {
+            // A yielded glare call can leave another call's connection behind; only this call's counts.
+            TelecomCallAudio.holdsCall = connections.containsKey(callId)
             wanted[callId] = route to video
             connections[callId]?.run {
                 setVideo(video)

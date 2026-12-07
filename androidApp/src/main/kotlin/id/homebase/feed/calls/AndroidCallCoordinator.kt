@@ -5,6 +5,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.common.OdinId
 import id.homebase.chat.services.calling.CallEndReason
+import id.homebase.chat.services.calling.CallPhase
 import id.homebase.chat.services.calling.CallRingCoordinator
 import id.homebase.chat.services.calling.CallRingSink
 import id.homebase.chat.services.calling.CallService
@@ -36,7 +37,8 @@ class AndroidCallCoordinator(
         coordinator.start()
         callService.state
             .mapNotNull { state ->
-                state.callId?.takeIf { state.isActive }?.let { Triple(it, state.media.route, state.placedWithVideo || state.media.localVideo) }
+                // Before the answer the call state's route is a placeholder; Telecom's own ringing route stands.
+                state.callId?.takeIf { state.isActive && state.phase != CallPhase.Incoming }?.let { Triple(it, state.media.route, state.placedWithVideo || state.media.localVideo) }
             }
             .distinctUntilChanged()
             .onEach { (callId, route, video) -> HomebaseConnectionService.update(callId, route, video) }

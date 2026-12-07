@@ -23,7 +23,7 @@ internal class TelecomAudio(
 
     // Telecom drops a request made before it has taken the call; its first report says it has.
     fun request(route: AudioRoute) {
-        if (route == (requested ?: reported)) return
+        if (requested == null && route == reported) return
         requested = route
         if (reported != null) send(route)
     }
