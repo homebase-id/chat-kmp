@@ -8,6 +8,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
 import kotlin.concurrent.Volatile
 
 internal val BluetoothDeviceTypes = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET)
@@ -17,7 +18,7 @@ internal val WiredDeviceTypes = setOf(
     AudioDeviceInfo.TYPE_USB_HEADSET,
 )
 
-/** Telecom routes the self-managed calls it holds and overrides an app's setCommunicationDevice, so the router stands back. */
+// Telecom routes the self-managed calls it holds and overrides an app's setCommunicationDevice.
 object TelecomCallAudio {
     @Volatile var holdsCall = false
 }
@@ -53,7 +54,7 @@ actual class CallAudioRouter actual constructor() {
             val routes = availableAudioRoutes()
             val next = preferredRoute(routes, previous = known, current = current, video = video)
             known = routes
-            if (next != null && next != current) {
+            if (next != null && next != current && !telecomRoutes) {
                 setRoute(next)
                 onRouteChanged(next)
             }
@@ -61,9 +62,12 @@ actual class CallAudioRouter actual constructor() {
         return route
     }
 
+    @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
+    private val telecomRoutes get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && TelecomCallAudio.holdsCall
+
     actual fun setRoute(route: AudioRoute) {
         current = route
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && TelecomCallAudio.holdsCall) {
+        if (telecomRoutes) {
             audio.clearCommunicationDevice()
             Logger.i(tag = TAG) { "route $route left to Telecom" }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

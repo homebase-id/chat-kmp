@@ -125,8 +125,6 @@ class CallService(
     override fun setVideo(on: Boolean) { controller.value?.setVideo(on) }
     override fun switchCamera() { controller.value?.switchCamera() }
     override fun setAudioRoute(route: AudioRoute) { controller.value?.setAudioRoute(route) }
-
-    /** The route the OS really moved the call to, which the call state shows over the one last requested. */
     fun onPlatformRouteChanged(route: AudioRoute) { controller.value?.onPlatformRouteChanged(route) }
     fun onPermissionDenied() = controller.value?.onPermissionDenied()
     suspend fun endForQuit() { controller.value?.endForQuit() }

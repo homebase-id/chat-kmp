@@ -24,15 +24,15 @@ class TelecomAudioTest {
     private fun endpoint(type: Int) = CallEndpoint("e$type", type, ParcelUuid(UUID.randomUUID()))
 
     @Test
-    fun `below API 34 the call audio state is the route Telecom reports, and a route goes out through setAudioRoute`() {
+    fun `below API 34 the call audio state is the route Telecom reports and no endpoint is used`() {
         audio30.onAvailableEndpoints(listOf(endpoint(CallEndpoint.TYPE_EARPIECE)))
         audio30.onAudioState(audioState(CallAudioState.ROUTE_EARPIECE))
         audio30.onAudioState(audioState(CallAudioState.ROUTE_EARPIECE))
         audio30.onAudioState(audioState(CallAudioState.ROUTE_SPEAKER))
 
         assertEquals(listOf(AudioRoute.Earpiece, AudioRoute.Speaker), reports)
-        assertNull(audio30.request(AudioRoute.Speaker), "Telecom already has the call there")
-        assertEquals(TelecomRouteRequest.Legacy(CallAudioState.ROUTE_EARPIECE), audio30.request(AudioRoute.Earpiece))
+        assertEquals(AudioRoute.Speaker, audio30.reported)
+        assertNull(audio30.endpointFor(AudioRoute.Earpiece), "below 34 a route goes out through setAudioRoute")
     }
 
     @Test
@@ -43,12 +43,8 @@ class TelecomAudioTest {
         audio.onEndpoint(endpoint(CallEndpoint.TYPE_SPEAKER))
 
         assertEquals(listOf(AudioRoute.Speaker), reports)
-        assertEquals(TelecomRouteRequest.Endpoint(earpiece), audio.request(AudioRoute.Earpiece))
-        assertEquals(
-            TelecomRouteRequest.Legacy(CallAudioState.ROUTE_BLUETOOTH),
-            audio.request(AudioRoute.Bluetooth),
-            "a route Telecom has offered no endpoint for still goes out",
-        )
+        assertEquals(earpiece, audio.endpointFor(AudioRoute.Earpiece))
+        assertNull(audio.endpointFor(AudioRoute.Bluetooth), "a route Telecom offers no endpoint for goes out through setAudioRoute")
     }
 
     @Test

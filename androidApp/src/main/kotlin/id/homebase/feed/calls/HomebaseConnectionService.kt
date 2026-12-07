@@ -96,8 +96,10 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
     private fun hold(callId: String, connection: CallConnection) {
         connections[callId] = connection
         TelecomCallAudio.holdsCall = true
-        videos[callId]?.let { connection.setVideo(it) }
-        routes[callId]?.let { connection.route(it) }
+        wanted[callId]?.let { (route, video) ->
+            connection.setVideo(video)
+            connection.route(route)
+        }
     }
 
     private open inner class CallConnection(private val callId: String, label: String) : Connection() {
@@ -119,12 +121,14 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
         }
 
         fun route(route: AudioRoute) {
-            val request = audio.request(route) ?: return
+            if (route == audio.reported) return
             Logger.i(tag = TAG) { "telecom route $route call=$callId was ${audio.reported}" }
-            when (request) {
-                is TelecomRouteRequest.Endpoint ->
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) requestEndpoint(request.endpoint)
-                is TelecomRouteRequest.Legacy -> @Suppress("DEPRECATION") setAudioRoute(request.route)
+            val endpoint = audio.endpointFor(route)
+            if (endpoint != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                requestEndpoint(endpoint)
+            } else {
+                @Suppress("DEPRECATION")
+                setAudioRoute(route.callAudioStateRoute())
             }
         }
 
@@ -143,7 +147,7 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
             )
         }
 
-        @Deprecated("Telecom reports call endpoints from API 34")
+        @Suppress("OVERRIDE_DEPRECATION")
         override fun onCallAudioStateChanged(state: CallAudioState?) = audio.onAudioState(state)
 
         @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -189,8 +193,7 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
         const val EXTRA_LABEL = "id.homebase.feed.CALL_LABEL"
         private const val TAG = "AndroidCall"
         private val connections = ConcurrentHashMap<String, CallConnection>()
-        private val routes = ConcurrentHashMap<String, AudioRoute>()
-        private val videos = ConcurrentHashMap<String, Boolean>()
+        private val wanted = ConcurrentHashMap<String, Pair<AudioRoute, Boolean>>()
         val labels = ConcurrentHashMap<String, String>()
 
         fun handle(context: Context) = PhoneAccountHandle(ComponentName(context, HomebaseConnectionService::class.java), "homebase-calls")
@@ -246,15 +249,16 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
 
         // A self-managed call's audio is routed by Telecom, which overrides AudioManager.setCommunicationDevice.
         fun update(callId: String, route: AudioRoute, video: Boolean) {
-            routes[callId] = route
-            if (videos.put(callId, video) != video) connections[callId]?.setVideo(video)
-            connections[callId]?.route(route)
+            wanted[callId] = route to video
+            connections[callId]?.run {
+                setVideo(video)
+                route(route)
+            }
         }
 
         // Removing first makes the second of Telecom's callback and the call state's own end a no-op.
         fun end(callId: String, cause: Int) {
-            routes.remove(callId)
-            videos.remove(callId)
+            wanted.remove(callId)
             connections.remove(callId)?.let {
                 TelecomCallAudio.holdsCall = connections.isNotEmpty()
                 Logger.i(tag = TAG) { "telecom end call=$callId cause=$cause" }
