@@ -82,6 +82,8 @@ data class FilesyncUiState(
     val nodes: List<FilesyncNode> = emptyList(),
     val isLoading: Boolean = false,
     val loadFailed: Boolean = false,
+    /** The load failed for want of the drive's key on this device. */
+    val keyMissing: Boolean = false,
     val transfer: FilesyncTransfer? = null,
     val showDeleted: Boolean = false,
     val sort: FilesyncSort = FilesyncSort(),
@@ -139,6 +141,9 @@ data class FilesyncUiState(
     }
 
     val inDeletedFolder: Boolean get() = path.lastOrNull()?.removedMs != null
+
+    /** No retry: only for the failure it can't help, and only while the banner offers the sign-in. */
+    val signInNotRetry: Boolean get() = keyMissing && privateDrive.needsSignIn
 
     /** Only the computers make folders in Desktops: each is one computer's Desktop. */
     val inDesktops: Boolean get() = path.lastOrNull()?.nodeId == FilesyncProtocol.DesktopsNodeId
@@ -338,7 +343,7 @@ data class FilesyncKept(val folders: List<FilesyncNode>, val rest: List<Filesync
 enum class FilesyncError {
     MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed, DeleteCheckFailed,
     SignInAgainFailed, ReactionFailed, CommentFailed, SharingFailed, InheritFailed,
-    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, ExpiryFailed, GroupFailed, PermissionStillMissing,
+    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, ExpiryFailed, GroupFailed, GroupGone, PermissionStillMissing,
 }
 
 /** What a finished restore or delete tells the user; [ChangedElsewhere] when some items were skipped. */

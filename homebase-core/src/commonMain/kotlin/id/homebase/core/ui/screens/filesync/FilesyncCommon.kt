@@ -164,6 +164,7 @@ import id.homebase.resources.filesync_save_failed
 import id.homebase.resources.filesync_share_failed
 import id.homebase.resources.filesync_shared
 import id.homebase.resources.filesync_shared_badge
+import id.homebase.resources.filesync_group_gone
 import id.homebase.resources.filesync_sharing_failed
 import id.homebase.resources.filesync_too_large
 import id.homebase.resources.filesync_too_large_here
@@ -209,6 +210,7 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.ReactionFailed -> MR.string.filesync_reaction_failed
     FilesyncError.CommentFailed -> MR.string.filesync_comment_failed
     FilesyncError.SharingFailed -> MR.string.filesync_sharing_failed
+    FilesyncError.GroupGone -> MR.string.filesync_group_gone
     FilesyncError.InheritFailed -> MR.string.filesync_inherit_failed
     FilesyncError.MoveCheckFailed -> MR.string.filesync_move_check_failed
     FilesyncError.MoveSharingFailed -> MR.string.filesync_move_sharing_failed
@@ -601,7 +603,8 @@ internal fun FilesyncListBody(
     loadFailed: Boolean,
     failedMessage: StringResource,
     emptyMessage: StringResource,
-    onRetry: () -> Unit,
+    // Null when trying again can't help.
+    onRetry: (() -> Unit)?,
     content: @Composable () -> Unit,
 ) {
     when {
@@ -619,11 +622,11 @@ internal fun FilesyncListBody(
 }
 
 @Composable
-internal fun RetryMessage(message: StringResource, onRetry: () -> Unit) {
+internal fun RetryMessage(message: StringResource, onRetry: (() -> Unit)?) {
     CenteredBox {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(stringResource(message))
-            TextButton(onClick = onRetry) { Text(stringResource(MR.string.filesync_retry)) }
+            Text(stringResource(message), textAlign = TextAlign.Center)
+            if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(MR.string.filesync_retry)) }
         }
     }
 }
