@@ -369,6 +369,7 @@ import org.koin.core.module.dsl.viewModelOf
 import org.koin.core.qualifier.named
 import org.koin.dsl.bind
 import org.koin.dsl.module
+import org.koin.dsl.onClose
 import id.homebase.core.config.getLocationPermissionExtensionConfig
 import id.homebase.core.config.getCirclePermissionExtensionConfig
 import id.homebase.core.config.getVaultPermissionExtensionConfig
@@ -789,9 +790,9 @@ val appModule = module {
         // composer to the audience picker. Cleared on a successful post — but abandoning the
         // flow and logging out used to leave it in memory for the next identity, whose composer
         // reads it on construction. See MomentDraftSurvivesLogoutTest.
-        scoped { MomentCreateFlowState() }
+        scoped { MomentCreateFlowState(get()) }.onClose { it?.clear() }
         viewModelOf(::MomentComposeViewModel)
-        scoped { PostComposeShareFlowState() }
+        scoped { PostComposeShareFlowState(get()) }.onClose { it?.clear() }
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::MomentAudienceViewModel)
@@ -1214,8 +1215,8 @@ val appModule = module {
     single { FilesyncUploadQueue(get(), get(), get(), get(), get<FilesyncSharing>()::inherit, get(), get()) }
     single { FilesyncEditor(get(), get(), get(), get()) }
     single { WebDropService(get(), get(), get()) }
-    single { WebDropShareFlowState() }
-    single { FilesyncShareFlowState() }
+    single { WebDropShareFlowState(get()) }
+    single { FilesyncShareFlowState(get()) }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it
@@ -1733,6 +1734,7 @@ val appModule = module {
             eventBus = get(),
             webDropShareFlowState = get(),
             filesyncShareFlowState = get(),
+            shareContentProcessor = get(),
             privateDriveOptIn = get(),
             discussions = get(),
             filesyncSharing = get(),
@@ -1752,6 +1754,7 @@ val appModule = module {
             webDropPermissionViewModel = get(WebDropPermissionQualifier),
             optionalDriveActivation = get(),
             webDropShareFlowState = get(),
+            shareContentProcessor = get(),
         )
     }
     viewModel {

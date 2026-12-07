@@ -1,6 +1,7 @@
 package id.homebase.core.share
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.file.systemFileSystem
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
@@ -17,6 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import okio.Path.Companion.toPath
+import kotlin.uuid.Uuid
 
 /** Sends a share to its app. Each destination owns one branch; those without a handler open the picker. */
 class ShareRouter(
@@ -34,10 +37,10 @@ class ShareRouter(
         when (destination) {
             null -> navigator.navigateToSharePicker()
             ShareDestination.Chat -> chat(conversationIds)
-            ShareDestination.Moments -> moments()
-            ShareDestination.WebDrop -> webDrop()
+            ShareDestination.Moments -> scope.launch { moments() }
+            ShareDestination.WebDrop -> scope.launch { webDrop() }
             ShareDestination.Feed -> feed()
-            ShareDestination.Filesync -> filesync()
+            ShareDestination.Filesync -> scope.launch { filesync() }
             ShareDestination.Vault -> navigator.navigateToSharePicker()
         }
     }
@@ -47,14 +50,13 @@ class ShareRouter(
         navigator.navigateToConversation(first, Source.ShareIntent)
     }
 
-    // No cleanup(): that deletes the staged files, which the composer still needs.
-    private fun moments() {
-        val descriptor = shareContentProcessor.readPendingContent()
-        if (descriptor == null || descriptor.fileNames.isEmpty()) {
+    private suspend fun moments() {
+        val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
+        if (descriptor == null) {
             Logger.w(tag = TAG) { "Moment share: no pending media to compose" }
             return
         }
-        val draft = MomentCreateFlowState.Draft(attachments = sharedAttachments(descriptor), description = descriptor.text ?: "")
+        val draft = MomentCreateFlowState.Draft(attachments = sharedAttachments(descriptor), description = descriptor.text ?: "", share = descriptor)
         whenSessionOpen<MomentCreateFlowState> {
             it.setDraft(draft)
             navigator.navigateToMomentCompose()
@@ -62,18 +64,19 @@ class ShareRouter(
     }
 
     private fun feed() {
-        val descriptor = shareContentProcessor.readPendingContent()
-        if (descriptor == null || !descriptor.hasSendableContent()) {
+        val pending = shareContentProcessor.readPendingContent()
+        if (pending == null || !pending.hasSendableContent()) {
             Logger.w(tag = TAG) { "Feed share: no pending content to compose" }
             return
         }
         whenSessionOpen<PostComposeShareFlowState> { state ->
-            val draft = feedDraft(descriptor)
-            if (draft == null) {
-                Logger.w(tag = TAG) { "Feed share: Feed is off or can't post this share" }
-                navigator.navigateToSharePicker()
-            } else {
-                state.setDraft(draft)
+            scope.launch {
+                val descriptor = shareContentProcessor.claimPendingContent { isForAnApp(it) && feedDraft(it) != null }
+                if (descriptor == null) {
+                    Logger.w(tag = TAG) { "Feed share: Feed is off or can't post this share" }
+                    return@launch navigator.navigateToSharePicker()
+                }
+                state.setDraft(feedDraft(descriptor)!!.copy(share = descriptor))
                 navigator.navigateToPostCompose()
             }
         }
@@ -100,25 +103,27 @@ class ShareRouter(
         waitingForSession = scope.launch { block(identitySession.currentScope.filterNotNull().first().get<T>()) }
     }
 
-    private fun webDrop() {
-        val descriptor = shareContentProcessor.readPendingContent()
+    private suspend fun webDrop() {
+        val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
         if (descriptor != null) {
             webDropShareFlowState.setDraft(
                 descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
-                    PickedDropFile(shareContentProcessor.resolveFilePath(name), name.substringAfterLast('/'), mime, size = 0)
-                }
+                    val path = shareContentProcessor.resolveFilePath(name)
+                    PickedDropFile(path, name.substringAfterLast('/'), mime, systemFileSystem.metadataOrNull(path.toPath())?.size ?: 0)
+                },
+                share = descriptor,
             )
         }
         navigator.navigateToWebDropCompose()
     }
 
-    private fun filesync() {
-        val descriptor = shareContentProcessor.readPendingContent()
-        if (descriptor == null || descriptor.fileNames.isEmpty()) {
+    private suspend fun filesync() {
+        val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
+        if (descriptor == null) {
             Logger.w(tag = TAG) { "Filesync share: no pending files" }
             return navigator.navigateToSharePicker()
         }
-        filesyncShareFlowState.setDraft(descriptor.fileNames.map { platformFileFromPath(shareContentProcessor.resolveFilePath(it)) })
+        filesyncShareFlowState.setDraft(descriptor.fileNames.map { platformFileFromPath(shareContentProcessor.resolveFilePath(it)) }, share = descriptor)
         navigator.navigateToFilesyncShare()
     }
 
@@ -126,3 +131,9 @@ class ShareRouter(
         const val TAG = "ShareRouter"
     }
 }
+
+// A share with target conversations is the chat's to send, whichever link reaches the router. The iOS
+// extension fills the target with a placeholder for app shares, so only conversation ids count.
+private fun isForAnApp(d: SharedContentDescriptor) = d.allTargetConversationIds().none { Uuid.parseOrNull(it) != null }
+
+private fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && isForAnApp(d)

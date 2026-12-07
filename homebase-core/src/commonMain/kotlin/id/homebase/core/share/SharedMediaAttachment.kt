@@ -13,7 +13,7 @@ fun sharedMediaAttachment(path: String, mimeType: String): AttachmentPendingFile
     val file = platformFileFromPath(path)
     return when {
         mimeType.startsWith("image/") ->
-            AttachmentPendingFile.FileImage(Uuid.random(), file)
+            AttachmentPendingFile.FileImage(Uuid.random(), file, sourceContentType = mimeType)
         VideoCompressionService.canRead(mimeType) ->
             AttachmentPendingFile.FileVideo(Uuid.random(), file, thumbnailBytes = null)
         else ->
