@@ -343,6 +343,8 @@ class FilesyncSharingTest {
         val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject["members"]!!.jsonArray
         assertEquals(listOf("merry.test"), sealed.map { it.jsonObject["odinId"]!!.jsonPrimitive.content })
         assertTrue(calls.none { it.path.endsWith("/revoke") })
+        // Whatever the group may edit, the newcomer may through its circle: no shares to read.
+        assertTrue(calls.none { it.path.endsWith("/query-batch") })
     }
 
     @Test
@@ -479,7 +481,7 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun anEditShareWithAGroupGivesItsCircleWriteBeforeItsRows() = runTest {
+    fun anEditShareWithAGroupGivesItsCircleWriteBeforeItsRowsAndMakesNoOneAnEditor() = runTest {
         ceiling = true
         editorsAre()
 
@@ -487,7 +489,8 @@ class FilesyncSharingTest {
         sharing.share(listOf(file), hikingBoth, FilesyncAccess.Edit, expiresAt = null)
 
         assertEquals(listOf(viewGrant + DrivePermission.Write), groupGrants())
-        assertEquals(setOf("merry.test", "sam.test"), editors)
+        assertEquals(emptySet(), editors)
+        assertTrue(calls.none { it.path.endsWith("/add-many") && it.addedTo().first == editorsCircle.toString() })
     }
 
     @Test
@@ -595,14 +598,15 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun someoneWhoLeftTheGroupSinceTheScreenReadItDoesNotBecomeAnEditor() = runTest {
-        ceiling = true
-        groupMembers = listOf("sam.test")
-        editorsAre()
+    fun membersAnEarlierVersionMadeEditorsForAGroupLeaveTheEditorsAndTheGroupKeepsItsWrite() = runTest {
+        groupWrites = true
+        editorsAre("merry.test", "sam.test")
+        sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "readWrite")}],"hasMoreRows":false}"""
 
-        sharing.share(listOf(file), hikingBoth, FilesyncAccess.Edit, expiresAt = null)
+        sharing.syncEditors()
 
-        assertEquals(setOf("sam.test"), editors)
+        assertEquals(setOf("merry.test", "sam.test"), revocations().map { it.second }.toSet())
+        assertEquals(emptyList(), groupGrants())
     }
 
     @Test
@@ -617,7 +621,6 @@ class FilesyncSharingTest {
         sharing.share(listOf(file), hikingBoth, FilesyncAccess.View, expiresAt = null)
 
         assertEquals(emptyList(), groupGrants())
-        assertEquals(setOf("merry.test", "sam.test"), editors)
     }
 
     @Test
@@ -652,7 +655,7 @@ class FilesyncSharingTest {
         sharing.renew(file, hikingBoth, FilesyncAccess.Edit, expiresAt = null)
 
         assertEquals(listOf(viewGrant + DrivePermission.Write), groupGrants())
-        assertEquals(setOf("merry.test", "sam.test"), editors)
+        assertEquals(emptySet(), editors)
     }
 
     @Test
@@ -667,16 +670,17 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun theEditorsAreThePeopleALiveEditShareReachesThroughAGroupToo() = runTest {
-        editorsAre("sam.test", "pippin.test")
-        sharedPages += """{"searchResults":[${sharedFile("plan.pdf", samsCircle, "read")}],"cursorState":"next","hasMoreRows":true}"""
+    fun theEditorsAreThePeopleALiveEditShareReachesOnTheirOwn() = runTest {
+        editorsAre("pippin.test")
+        sharedPages += """{"searchResults":[${sharedFile("plan.pdf", samsCircle, "readWrite")}],"cursorState":"next","hasMoreRows":true}"""
         sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "readWrite")}],"hasMoreRows":false}"""
 
         sharing.syncEditors()
 
         val asked = decrypted(calls.first { it.path.endsWith("/query-batch") }, filesyncSecret).jsonObject["queryParams"]!!.jsonObject
         assertEquals(setOf(samsCircle.toString(), groupCircle.toString()), asked["sharedWith"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet())
-        assertEquals(listOf(editorsCircle.toString() to listOf("merry.test")), calls.filter { it.path.endsWith("/add-many") }.map { it.addedTo() })
+        // Sam has his own Edit share; Merry, only the group's.
+        assertEquals(listOf(editorsCircle.toString() to listOf("sam.test")), calls.filter { it.path.endsWith("/add-many") }.map { it.addedTo() })
         assertEquals(listOf(editorsCircle.toString() to "pippin.test"), revocations())
         // A group found with an Edit row and no Write (another device took it) gets it back.
         assertEquals(listOf(viewGrant + DrivePermission.Write), groupGrants())
