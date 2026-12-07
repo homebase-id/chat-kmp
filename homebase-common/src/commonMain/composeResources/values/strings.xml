@@ -3498,6 +3498,7 @@
     <string name="photobase_library_allow_all">Allow all photos</string>
     <string name="photobase_location_withheld">Backups don't include where your photos were taken.</string>
     <string name="photobase_location_allow">Include locations</string>
+    <string name="photobase_location_included">Locations will be included in backups</string>
     <string name="photobase_status_title">Backup status</string>
     <string name="photobase_status_running">Backing up</string>
     <string name="photobase_status_up_to_date">Waiting for the next backup</string>

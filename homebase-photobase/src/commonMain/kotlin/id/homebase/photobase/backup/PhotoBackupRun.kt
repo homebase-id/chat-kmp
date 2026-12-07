@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.ensureActive
@@ -140,14 +141,14 @@ class PhotoBackupRun(
 
     fun videoHoldLeft(): Duration? = ledger.videoHoldLeft()
 
-    suspend fun refreshStatus() {
+    suspend fun refreshStatus(): BackupStatus {
         val counts = ledger.counts()
         val failures = ledger.failures(MAX_FAILURES_SHOWN)
         val lastSuccess = ledger.lastSuccessMs()
         val access = probe.libraryAccess()
         val refreshOff = settings().enabled && probe.isBackgroundRefreshOff()
         val heldVideos = if (counts.pending > 0 && counts.inOutbox == 0L) heldVideos() else null
-        _status.update {
+        return _status.updateAndGet {
             it.copy(
                 pendingCount = counts.pending + counts.inOutbox,
                 queuedCount = (ledger.sendingCount() - counts.uploading).coerceAtLeast(0),

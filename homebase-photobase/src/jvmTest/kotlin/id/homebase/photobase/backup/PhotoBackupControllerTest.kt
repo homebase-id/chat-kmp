@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -515,15 +516,29 @@ class PhotoBackupControllerTest {
 
         assertTrue(triggers.armed.isEmpty())
     }
-}
 
-private object NoFileOps : id.homebase.api.file.FileOperationsProvider {
-    override fun openFileInput(path: String) = error("not used")
-    override suspend fun readFileBytes(path: String): ByteArray = error("not used")
-    override fun deleteTempFile(path: String) = true
-    override fun getCacheDirectory() = error("not used")
-    override fun getFileSize(path: String) = error("not used")
-    override suspend fun writeBytesToTempFile(bytes: ByteArray, prefix: String, suffix: String): String = error("not used")
-    override suspend fun writeBytesToShareOutboundFile(bytes: ByteArray, suffix: String): String = error("not used")
-    override suspend fun writeStream(path: String, data: kotlinx.coroutines.flow.Flow<ByteArray>) = error("not used")
+    @Test
+    fun aRefreshReportsWhatItWroteOnce() = runTest {
+        val calls = mutableListOf<BackupStatus?>()
+        val controller = backupController(db, triggers, backgroundScope, FakeProbe(locationsWithheld = true))
+
+        controller.refreshStatus { calls += it }
+        runCurrent()
+
+        assertEquals(1, calls.size)
+        assertEquals(true, calls.single()?.photoLocationsWithheld)
+        assertEquals(controller.status?.value, calls.single())
+    }
+
+    @Test
+    fun aRefreshWithNoRunOrACancelledScopeStillReportsNull() = runTest {
+        val calls = mutableListOf<BackupStatus?>()
+        backupController(db, triggers, backgroundScope).refreshStatus { calls += it }
+
+        val cancelled = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)).apply { cancel() }
+        backupController(db, triggers, cancelled, FakeProbe()).refreshStatus { calls += it }
+        runCurrent()
+
+        assertEquals(listOf<BackupStatus?>(null, null), calls)
+    }
 }

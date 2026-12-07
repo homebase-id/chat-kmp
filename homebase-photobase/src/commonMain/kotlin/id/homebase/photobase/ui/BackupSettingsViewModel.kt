@@ -8,12 +8,14 @@ import id.homebase.photobase.backup.BackupSettings
 import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BatteryGuidance
 import id.homebase.photobase.backup.DeviceAlbum
+import id.homebase.photobase.backup.LibraryAccess
 import id.homebase.photobase.backup.PhotoBackupController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -26,6 +28,7 @@ data class BackupSettingsUiState(
     val cameraCoversAllAlbums: Boolean = false,
     val batteryGuidance: BatteryGuidance? = null,
     val confirmQuality: SendQuality? = null,
+    val locationRequestOpen: Boolean = false,
 )
 
 sealed interface BackupSettingsUiAction {
@@ -47,6 +50,9 @@ sealed interface BackupSettingsUiAction {
     data object RecheckDriveAndBackUp : BackupSettingsUiAction
     data object RetryFailures : BackupSettingsUiAction
     data object PermissionChanged : BackupSettingsUiAction
+    data object IncludeLocations : BackupSettingsUiAction
+    data object Resumed : BackupSettingsUiAction
+    data class LocationAnswered(val granted: Boolean) : BackupSettingsUiAction
 }
 
 class BackupSettingsViewModel(
@@ -61,13 +67,20 @@ class BackupSettingsViewModel(
     private val _photoLocationRequests = Channel<Unit>(Channel.CONFLATED)
     val photoLocationRequests: Flow<Unit> = _photoLocationRequests.receiveAsFlow()
 
+    private val _photoLocationsIncluded = Channel<Unit>(Channel.CONFLATED)
+    val photoLocationsIncluded: Flow<Unit> = _photoLocationsIncluded.receiveAsFlow()
+
     init {
         viewModelScope.launch {
             controller.settings.collect { settings -> _uiState.update { it.copy(settings = settings) } }
         }
         controller.status?.let { status ->
             viewModelScope.launch {
-                status.collect { value -> _uiState.update { it.copy(status = value) } }
+                status.collect { value ->
+                    val ends = value.isLocationGrant() || value.libraryAccess == LibraryAccess.None
+                    val before = _uiState.getAndUpdate { it.copy(status = value, locationRequestOpen = it.locationRequestOpen && !ends) }
+                    if (before.locationRequestOpen && value.isLocationGrant()) _photoLocationsIncluded.trySend(Unit)
+                }
             }
         }
         controller.refreshStatus()
@@ -78,7 +91,10 @@ class BackupSettingsViewModel(
             is BackupSettingsUiAction.SetEnabled -> {
                 val settings = controller.settings.value
                 when {
-                    !action.enabled -> controller.update(reason = "the backup switch") { it.copy(enabled = false) }
+                    !action.enabled -> {
+                        closeLocationRequest()
+                        controller.update(reason = "the backup switch") { it.copy(enabled = false) }
+                    }
                     else -> _uiState.update { it.copy(confirmQuality = SendQuality(settings.photoQuality, settings.videoQuality)) }
                 }
             }
@@ -110,11 +126,29 @@ class BackupSettingsViewModel(
             BackupSettingsUiAction.RecheckDriveAndBackUp -> controller.recheckDriveAndBackUp()
             BackupSettingsUiAction.RetryFailures -> controller.retryFailures()
             BackupSettingsUiAction.PermissionChanged -> controller.onPermissionChanged()
+            is BackupSettingsUiAction.LocationAnswered -> {
+                if (!action.granted) closeLocationRequest()
+                controller.onPermissionChanged()
+            }
+            // Back from system settings without a grant: no answer came, so the request ends here.
+            BackupSettingsUiAction.Resumed -> if (_uiState.value.locationRequestOpen) {
+                controller.refreshStatus { fresh -> if (fresh?.isLocationGrant() != true) closeLocationRequest() }
+            }
+            BackupSettingsUiAction.IncludeLocations -> {
+                val before = _uiState.getAndUpdate { it.copy(locationRequestOpen = true) }
+                if (!before.locationRequestOpen) _photoLocationRequests.trySend(Unit)
+            }
         }
     }
 
     private fun turnOn(transform: (BackupSettings) -> BackupSettings) {
         controller.update(reason = "the backup switch", transform = transform)
+        closeLocationRequest()
         if (_uiState.value.status.photoLocationsWithheld) _photoLocationRequests.trySend(Unit)
     }
+
+    private fun closeLocationRequest() = _uiState.update { it.copy(locationRequestOpen = false) }
+
+    // Losing library access also clears the withheld flag, and that isn't a grant.
+    private fun BackupStatus.isLocationGrant() = !photoLocationsWithheld && libraryAccess != LibraryAccess.None
 }

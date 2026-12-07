@@ -101,9 +101,21 @@ class PhotoBackupController(
         return status?.value
     }
 
-    fun refreshStatus() {
-        val run = run ?: return
-        scope.launch { run.refreshStatus() }
+    /**
+     * [onRefreshed] runs exactly once, on the controller's scope: with the status this refresh wrote, or null when
+     * there is no run, the refresh failed or the scope was already cancelled.
+     */
+    fun refreshStatus(onRefreshed: (BackupStatus?) -> Unit = {}) {
+        val run = run ?: return onRefreshed(null)
+        // ATOMIC: the body, and so the finally, runs even when the scope is cancelled before it starts.
+        scope.launch(start = CoroutineStart.ATOMIC) {
+            var fresh: BackupStatus? = null
+            try {
+                fresh = run.refreshStatus()
+            } finally {
+                onRefreshed(fresh)
+            }
+        }
     }
 
     /** A run paused for a permission goes on once it's granted. Any thread: iOS answers on the photo library's queue. */
