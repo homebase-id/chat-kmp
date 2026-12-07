@@ -143,7 +143,7 @@ struct SharedContentSaver {
                                 staged.append(CopyResult(
                                     name: name,
                                     mimeType: mimeTypeForExtension(ext),
-                                    originalName: originalName(of: provider, url: nil, ext: ext)
+                                    originalName: originalName(of: provider, url: nil)
                                 ))
                             } catch {
                                 os_log("Share extension: dropping image %{public}@, write failed: %{public}@",
@@ -272,7 +272,7 @@ struct SharedContentSaver {
             return CopyResult(
                 name: name,
                 mimeType: mimeType,
-                originalName: originalName(of: provider, url: sourceURL, ext: ext)
+                originalName: originalName(of: provider, url: sourceURL)
             )
         } catch {
             return nil
@@ -295,18 +295,16 @@ struct SharedContentSaver {
             return CopyResult(
                 name: name,
                 mimeType: mimeTypeForExtension(ext),
-                originalName: originalName(of: provider, url: nil, ext: ext)
+                originalName: originalName(of: provider, url: nil)
             )
         } catch {
             return nil
         }
     }
 
-    /// Ends in the staged extension, which the MIME type came from: Photos suggests "IMG_1234", Contacts "St. John".
-    private static func originalName(of provider: NSItemProvider, url: URL?, ext: String) -> String? {
+    private static func originalName(of provider: NSItemProvider, url: URL?) -> String? {
         guard let name = provider.suggestedName ?? url?.lastPathComponent, !name.isEmpty else { return nil }
-        if ext.isEmpty || (name as NSString).pathExtension.caseInsensitiveCompare(ext) == .orderedSame { return name }
-        return "\(name).\(ext)"
+        return name
     }
 
     /// Only the extension is taken from `suggestedName`: it is cross-process input and must

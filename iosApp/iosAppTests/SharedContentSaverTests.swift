@@ -175,16 +175,10 @@ final class SharedContentSaverTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: filesDir.appendingPathComponent(name).path))
     }
 
-    func testSuggestedNameWithoutExtensionGetsTheStagedOne() throws {
-        let descriptor = try save([dataProvider(vcardBytes, .vCard, suggestedName: "Ada Vance")])
-
-        XCTAssertEqual(descriptor.originalNames, ["Ada Vance.vcf"])
-    }
-
-    func testSuggestedNameWithADotStillGetsTheStagedExtension() throws {
+    func testSuggestedNameWithoutExtensionIsRecordedAsGiven() throws {
         let descriptor = try save([dataProvider(vcardBytes, .vCard, suggestedName: "St. John")])
 
-        XCTAssertEqual(descriptor.originalNames, ["St. John.vcf"])
+        XCTAssertEqual(descriptor.originalNames, ["St. John"], "the app adds the staged extension")
     }
 
     func testDataWithoutSuggestedNameHasNoOriginalName() throws {

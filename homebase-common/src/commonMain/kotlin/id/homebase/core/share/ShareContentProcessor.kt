@@ -3,6 +3,8 @@ package id.homebase.core.share
 import co.touchlab.kermit.Logger
 import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.file.systemFileSystem
+import id.homebase.api.util.safeFileName
+import id.homebase.api.util.splitExtension
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -44,9 +46,11 @@ class ShareContentProcessor(
     private fun underOriginalNames(descriptor: SharedContentDescriptor): SharedContentDescriptor {
         val root = cacheStorage.getSharedFilesDirectory().toPath()
         val fileNames = descriptor.fileNames.mapIndexed { index, staged ->
-            val original = descriptor.originalName(index)
-            if (original == null || '/' in staged) return@mapIndexed staged
-            val dir = staged.substringBeforeLast('.')
+            val sent = descriptor.originalName(index)
+            if (sent == null || '/' in staged) return@mapIndexed staged
+            val (dir, ext) = splitExtension(staged)
+            // The MIME type came from the staged extension; Photos suggests "IMG_1234", Contacts "St. John".
+            val original = if (splitExtension(sent).second.equals(ext, ignoreCase = true)) sent else safeFileName(sent, extension = ext.drop(1))
             try {
                 systemFileSystem.createDirectory(root / dir, mustCreate = true)
                 systemFileSystem.atomicMove(root / staged, root / dir / original)
