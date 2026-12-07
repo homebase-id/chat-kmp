@@ -12,6 +12,27 @@ import kotlin.uuid.Uuid
  * in full leaves the circle alone, since the update rewrites every grant.
  */
 fun RedactedCircleDefinition.widenedTo(declared: AppCircleDeclaration): CircleDefinitionUpdate? {
+    val current = readGrants() ?: return null
+    val widened = current.toMutableMap()
+    declared.drives.forEach { d ->
+        val drive = TargetDrive(Uuid.parse(d.alias), Uuid.parse(d.type))
+        widened[drive] = (widened[drive].orEmpty() + d.permissions).distinct()
+    }
+    return if (widened == current) null else granting(widened)
+}
+
+/**
+ * This circle with [permission] on [drive] given or taken away, its other grants as they are; null when it is so
+ * already, or when a grant can't be read in full.
+ */
+fun RedactedCircleDefinition.withDrivePermission(drive: TargetDrive, permission: DrivePermission, granted: Boolean): CircleDefinitionUpdate? {
+    val current = readGrants() ?: return null
+    val held = current[drive].orEmpty()
+    if ((permission in held) == granted) return null
+    return granting(current + (drive to if (granted) held + permission else held - permission))
+}
+
+private fun RedactedCircleDefinition.readGrants(): Map<TargetDrive, List<DrivePermission>>? {
     val current = mutableMapOf<TargetDrive, List<DrivePermission>>()
     for (grant in driveGrants.orEmpty()) {
         val drive = grant.permissionedDrive?.drive ?: return null
@@ -22,26 +43,22 @@ fun RedactedCircleDefinition.widenedTo(declared: AppCircleDeclaration): CircleDe
         val key = TargetDrive(alias, type)
         current[key] = (current[key].orEmpty() + DrivePermission.fromNames(names)).distinct()
     }
-    val widened = current.toMutableMap()
-    declared.drives.forEach { d ->
-        val drive = TargetDrive(Uuid.parse(d.alias), Uuid.parse(d.type))
-        widened[drive] = (widened[drive].orEmpty() + d.permissions).distinct()
-    }
-    if (widened == current) return null
-    return CircleDefinitionUpdate(
-        id = id,
-        name = name,
-        description = description,
-        disabled = disabled,
-        appId = appId,
-        slug = slug,
-        grantOn = grantOn,
-        designation = designation,
-        emoji = emoji,
-        // A grant of nothing would go out as "", which the server can't parse; leaving it out grants the same.
-        driveGrants = widened.filterValues { it.isNotEmpty() }.map { (drive, permissions) ->
-            DriveGrantRequest(PermissionedDrive(drive, DrivePermissionSet(permissions.sortedBy { it.ordinal })))
-        },
-        permissions = PermissionSet(permissions?.keys.orEmpty()),
-    )
+    return current
 }
+
+private fun RedactedCircleDefinition.granting(grants: Map<TargetDrive, List<DrivePermission>>) = CircleDefinitionUpdate(
+    id = id,
+    name = name,
+    description = description,
+    disabled = disabled,
+    appId = appId,
+    slug = slug,
+    grantOn = grantOn,
+    designation = designation,
+    emoji = emoji,
+    // A grant of nothing would go out as "", which the server can't parse; leaving it out grants the same.
+    driveGrants = grants.filterValues { it.isNotEmpty() }.map { (drive, permissions) ->
+        DriveGrantRequest(PermissionedDrive(drive, DrivePermissionSet(permissions.sortedBy { it.ordinal })))
+    },
+    permissions = PermissionSet(permissions?.keys.orEmpty()),
+)

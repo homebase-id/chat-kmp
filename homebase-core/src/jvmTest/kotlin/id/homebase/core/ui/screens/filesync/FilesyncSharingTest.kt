@@ -28,6 +28,7 @@ import id.homebase.api.serialization.Base64Bytes
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.DrivePermissionsSerializer
+import id.homebase.core.config.filesyncLabeledDrive
 import id.homebase.core.config.filesyncAppRegistration
 import id.homebase.core.filesync.FilesyncProtocol
 import io.ktor.client.HttpClient
@@ -156,9 +157,11 @@ class FilesyncSharingTest {
     private var depositedByAddMany = emptyList<String>()
     private var circles = """[{"circle":{"id":"$samsCircle","name":"sam.test","designation":"individual","appId":"${Uuid.parseHex(filesyncAppRegistration.appId)}"},"members":["sam.test"]}]"""
 
-    // The server's ceiling: a Write row on Sam's own circle only while the editors circle gives him Write.
+    // The server's ceiling: a Write row on Sam's own circle only while the editors circle gives him Write, and on a
+    // group's circle only while that circle grants Write itself.
     private var ceiling = false
     @Volatile private var editors = emptySet<String>()
+    @Volatile private var groupWrites = false
     private var rowsRefused = false
     private val rowsArrived = CompletableDeferred<Unit>()
     private var rowsLand = CompletableDeferred(Unit)
@@ -182,12 +185,24 @@ class FilesyncSharingTest {
                 rowsArrived.complete(Unit)
                 rowsLand.await()
                 val rows = decrypted(call, filesyncSecret).jsonObject["shares"]!!.jsonArray.map { it.jsonObject }
-                val samsWrite = rows.any { it["circleId"]!!.jsonPrimitive.content == samsCircle.toString() && it["permissions"]!!.jsonPrimitive.int and DrivePermission.Write.value != 0 }
+                fun writeFor(circle: Uuid) = rows.any { it["circleId"]!!.jsonPrimitive.content == circle.toString() && it["permissions"]!!.jsonPrimitive.int and DrivePermission.Write.value != 0 }
+                val samsWrite = writeFor(samsCircle)
                 if (rowsRefused || samsWrite && "sam.test" !in editors) {
                     return@MockEngine respond("""{"title":"Individual circle's member isn't granted the drive","errorCode":"argumentError"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
                 }
+                if (writeFor(groupCircle) && !groupWrites) {
+                    return@MockEngine respond("""{"title":"Circle $groupCircle doesn't grant the drive Write, which a share asks","errorCode":"argumentError"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
+                }
                 if (samsWrite) sharedPages += """{"searchResults":[${sharedFile("plan.pdf", samsCircle, "readWrite")}],"hasMoreRows":false}"""
+                if (writeFor(groupCircle)) sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "readWrite")}],"hasMoreRows":false}"""
                 "{}"
+            }
+            path.endsWith("/connections/circles/definitions/update") -> "{}".also {
+                val update = decrypted(call, filesyncSecret).jsonObject
+                if (update["id"]!!.jsonPrimitive.content == groupCircle.toString()) {
+                    groupWrites = DrivePermission.Write in call.granted()
+                    editorsAre(*editors.toTypedArray())
+                }
             }
             path.endsWith("/apps/filesync/drives/filesync/public-key") ->
                 if (!samGrantsWrite) return@MockEngine respond("""{"title":"Write access is required"}""", io.ktor.http.HttpStatusCode.Forbidden, json)
@@ -424,13 +439,105 @@ class FilesyncSharingTest {
         assertTrue(calls.none { it.path.endsWith("/shares") })
     }
 
+    private suspend fun Call.granted(): List<DrivePermission> =
+        decrypted(this, filesyncSecret).jsonObject["driveGrants"]!!.jsonArray
+            .map { it.jsonObject["permissionedDrive"]!!.jsonObject }
+            .filter { it["drive"]!!.jsonObject["alias"]!!.jsonPrimitive.content == FilesyncProtocol.DriveAlias.toString() }
+            .flatMap { Json.decodeFromJsonElement(DrivePermissionsSerializer, it["permission"]!!).values }
+
+    private suspend fun groupGrants() = calls.filter { it.path.endsWith("/definitions/update") }.map { it.granted().toSet() }
+
+    private val viewGrant = setOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment)
+    private val hikers = FilesyncAudience.Group(groupCircle, "Hiking", listOf(merry, sam))
+
     private fun editorsAre(vararg members: String) {
         editors = members.toSet()
+        val groupGrant = """[{"permissionedDrive":{"drive":{"alias":"${FilesyncProtocol.DriveAlias}","type":"${filesyncLabeledDrive.drive.type}"},"permission":"read,react,comment${if (groupWrites) ",write" else ""}"}}]"""
         circles = """[
             {"circle":{"id":"$samsCircle","name":"sam.test","designation":"individual","appId":"$appId"},"members":["sam.test"]},
-            {"circle":{"id":"$groupCircle","name":"Hiking","slug":"g0123456789abc","appId":"$appId"},"members":["merry.test","sam.test"]},
+            {"circle":{"id":"$groupCircle","name":"Hiking","slug":"g0123456789abc","appId":"$appId","driveGrants":$groupGrant},"members":["merry.test","sam.test"]},
             {"circle":{"id":"$editorsCircle","name":"Filesync editors","slug":"${FilesyncProtocol.EditorsCircleSlug}","appId":"$appId"},"members":[${members.joinToString { "\"$it\"" }}]}
         ]"""
+    }
+
+    @Test
+    fun anEditShareWithAGroupGivesItsCircleWriteBeforeItsRows() = runTest {
+        ceiling = true
+        editorsAre()
+        unsealed = listOf("sam.test", "merry.test")
+
+        sharing.share(listOf(file), hikers, FilesyncAccess.Edit, expiresAt = null)
+
+        assertEquals(listOf(viewGrant + DrivePermission.Write), groupGrants())
+        assertTrue(calls.indexOfFirst { it.path.endsWith("/definitions/update") } < calls.indexOfFirst { it.path.endsWith("/shares") })
+        // A circle's new grant can take an hour to reach its members' servers; the editors circle covers it.
+        assertEquals(setOf("merry.test", "sam.test"), editors)
+    }
+
+    @Test
+    fun aViewShareWithAGroupLeavesItsCircleWithoutWrite() = runTest {
+        ceiling = true
+        editorsAre()
+        unsealed = listOf("sam.test", "merry.test")
+
+        sharing.share(listOf(file), hikers, FilesyncAccess.View, expiresAt = null)
+
+        assertEquals(emptyList(), groupGrants())
+    }
+
+    @Test
+    fun aFailedEditShareWithAGroupTakesBackTheWriteItGave() = runTest {
+        ceiling = true
+        editorsAre()
+        rowsRefused = true
+
+        assertFails { sharing.share(listOf(file), hikers, FilesyncAccess.Edit, expiresAt = null) }
+
+        assertEquals(listOf(viewGrant + DrivePermission.Write, viewGrant), groupGrants())
+        assertEquals(emptySet(), editors)
+    }
+
+    @Test
+    fun aViewShareReplacingAGroupsEditTakesItsCirclesWriteOnceTheRowsAreDown() = runTest {
+        ceiling = true
+        groupWrites = true
+        editorsAre("merry.test", "sam.test")
+        sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "read")}],"hasMoreRows":false}"""
+
+        sharing.share(listOf(file), hikers, FilesyncAccess.View, expiresAt = null)
+
+        assertEquals(listOf(viewGrant), groupGrants())
+        // A member's computer that still read the rows at Edit sends its next file with them: refused once Write is gone.
+        assertTrue(calls.indexOfFirst { it.path.endsWith("/shares") } < calls.indexOfFirst { it.path.endsWith("/definitions/update") })
+        assertEquals(emptySet(), editors)
+    }
+
+    @Test
+    fun upkeepTakesWriteFromAGroupWhoseEditShareEndedAndLeavesOneThatStillHasIt() = runTest {
+        groupWrites = true
+        editorsAre()
+        sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "read")}],"hasMoreRows":false}"""
+        sharing.syncEditors()
+        assertEquals(listOf(viewGrant), groupGrants())
+
+        calls.clear()
+        groupWrites = true
+        editorsAre("merry.test", "sam.test")
+        sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "readWrite")}],"hasMoreRows":false}"""
+        sharing.syncEditors()
+        assertEquals(emptyList(), groupGrants())
+    }
+
+    @Test
+    fun renewingAGroupsEditShareAfterItEndedGivesTheWriteBackFirst() = runTest {
+        ceiling = true
+        editorsAre()
+
+        sharing.renew(file, hikers, FilesyncAccess.Edit, expiresAt = null)
+
+        assertEquals(listOf(viewGrant + DrivePermission.Write), groupGrants())
+        assertTrue(calls.indexOfFirst { it.path.endsWith("/definitions/update") } < calls.indexOfFirst { it.path.endsWith("/shares") })
+        assertEquals(setOf("merry.test", "sam.test"), editors)
     }
 
     @Test
