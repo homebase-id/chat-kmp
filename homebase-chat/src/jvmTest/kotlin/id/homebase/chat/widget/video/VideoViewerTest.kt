@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -103,6 +104,30 @@ class VideoViewerTest {
                 )
             }
         }
+    }
+
+    // The flying still is drawn above the viewer: a bar shown under it shows through, vanishes, then returns.
+    @Test
+    fun theBarsAndTransportWaitWhileTheStillFliesAndGoAtOnceWhenItFliesBack() = runDesktopComposeUiTest(390, 844) {
+        var flying by mutableStateOf(true)
+        mainClock.autoAdvance = false
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                VideoViewerLayout(
+                    caption = "", style = VideoControlsStyle.Android, playback = VideoPlayback().apply { publish(0, 60_000, isPlaying = false, isBuffering = false) },
+                    showUI = true, onToggleUI = {}, downloadProgress = null, onShare = null, onForward = null,
+                    topBar = { Box(it.testTag("topBar")) }, video = { Box(it) }, barsWait = flying,
+                )
+            }
+        }
+        mainClock.advanceTimeBy(1_000)
+        listOf("topBar", "videoPlayPause", "videoScrubber").forEach { onAllNodesWithTag(it).assertCountEquals(0) }
+        flying = false
+        mainClock.advanceTimeBy(1_000)
+        listOf("topBar", "videoPlayPause", "videoScrubber").forEach { onAllNodesWithTag(it).assertCountEquals(1) }
+        flying = true
+        mainClock.advanceTimeByFrame()
+        listOf("topBar", "videoPlayPause", "videoScrubber").forEach { onAllNodesWithTag(it).assertCountEquals(0) }
     }
 
     @Test

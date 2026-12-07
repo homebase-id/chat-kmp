@@ -2,6 +2,8 @@
 
 package id.homebase.core.ui.screens.vault.gallery
 
+import id.homebase.core.media.subsample.landed
+import id.homebase.chat.widget.ViewerBar
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.StreamedFilePreview
 import id.homebase.chat.widget.preview.filePreviewKind
@@ -136,7 +138,10 @@ fun VaultGalleryScreen(
     var showUI by remember { mutableStateOf(true) }
     var pageToDelete by remember { mutableStateOf<String?>(null) }
     var showDeleteEntryConfirm by remember { mutableStateOf(false) }
-    val sheetPeekHeight by animateDpAsState(if (showUI) 120.dp else 0.dp)
+    // The flying picture is drawn above the viewer: a bar or sheet shown before it lands shows through, then vanishes under it.
+    val landed = animatedVisibilityScope?.transition?.landed ?: true
+    val shownPeek by animateDpAsState(if (showUI && landed) 120.dp else 0.dp)
+    val sheetPeekHeight = if (landed) shownPeek else 0.dp
     val scaffoldState = rememberBottomSheetScaffoldState()
     val scope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -208,7 +213,7 @@ fun VaultGalleryScreen(
                         val sheetState = scaffoldState.bottomSheetState
                         if (sheetState.currentValue == SheetValue.Expanded) {
                             scope.launch { sheetState.partialExpand() }
-                        } else {
+                        } else if (landed) {
                             showUI = !showUI
                         }
                     }
@@ -277,8 +282,9 @@ fun VaultGalleryScreen(
                     }
                 }
 
-                AnimatedVisibility(
+                ViewerBar(
                     visible = showUI,
+                    waiting = !landed,
                     modifier = Modifier.align(Alignment.TopCenter),
                     enter = fadeIn() + slideInVertically { -it },
                     exit = fadeOut() + slideOutVertically { -it },

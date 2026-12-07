@@ -171,6 +171,7 @@ fun FullScreenVideoPlayer(
         style = style,
         playback = playback,
         showUI = showUI,
+        barsWait = !landed,
         onToggleUI = { showUI = !showUI },
         onShowUI = { showUI = true },
         // Held full until the first frame. Not while the viewer flies: the player mounts as it lands, and the ring's wait starts there.
@@ -263,6 +264,8 @@ internal fun VideoViewerLayout(
     modifier: Modifier = Modifier,
     failed: Boolean = false,
     onShowUI: () -> Unit = {},
+    // While the still flies in or out. Not for the browser's layout, whose bars sit around the video, not over it.
+    barsWait: Boolean = false,
 ) {
     val backdrop = viewerBackdrop(showUI, onBarsRevealed = onShowUI)
     val toggleUI by rememberUpdatedState(onToggleUI)
@@ -296,14 +299,10 @@ internal fun VideoViewerLayout(
                         .semantics { onClick(label = toggleLabel) { toggleUI(); true } }
                         .pointerInput(Unit) { detectTapGestures(onTap = { toggleUI() }) },
                 )
-                AnimatedVisibility(
+                ViewerBar(showUI, barsWait, Modifier.align(Alignment.TopCenter).onSizeChanged { topBarHeight = it.height }) { topBar(Modifier) }
+                ViewerBar(
                     visible = showUI,
-                    modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { topBarHeight = it.height },
-                    enter = fadeIn() + slideInVertically(),
-                    exit = fadeOut() + slideOutVertically(),
-                ) { topBar(Modifier) }
-                AnimatedVisibility(
-                    visible = showUI,
+                    waiting = barsWait,
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomBarHeight = it.height },
                     enter = fadeIn() + slideInVertically { it },
                     exit = fadeOut() + slideOutVertically { it },
@@ -313,12 +312,9 @@ internal fun VideoViewerLayout(
                     }
                 }
                 val clear = Modifier.align(Alignment.Center).offset { IntOffset(0, clearOfBars(height, topBarHeight, bottomBarHeight, transportHeight)) }
-                AnimatedVisibility(
-                    visible = showUI && !failed,
-                    modifier = clear.onSizeChanged { transportHeight = it.height },
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                ) { VideoCenterTransport(playback, style, ringProgress, buffering = stalled) }
+                ViewerBar(showUI && !failed, barsWait, clear.onSizeChanged { transportHeight = it.height }, fadeIn(), fadeOut()) {
+                    VideoCenterTransport(playback, style, ringProgress, buffering = stalled)
+                }
                 val loading = !showUI && !failed && (ringProgress != null || stalled)
                 // What the ring showed last: it fades out as it was, not as the other ring.
                 val lastRing = remember { mutableStateOf<Float?>(null) }
