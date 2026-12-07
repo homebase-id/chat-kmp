@@ -12,8 +12,6 @@ sealed interface IncomingLink {
     data class Conversation(val id: String) : IncomingLink
     data class ShareSend(val ids: List<String>) : IncomingLink
     data class ShareTo(val destination: ShareDestination?) : IncomingLink
-    data object MomentCompose : IncomingLink
-    data object WebDropCompose : IncomingLink
     data class Permission(val url: String) : IncomingLink
     data object DataUpgrade : IncomingLink
 }
@@ -32,8 +30,6 @@ class IncomingLinks(
             is IncomingLink.Conversation -> navigator.navigateToConversation(link.id, source)
             is IncomingLink.ShareSend -> shareRouter.route(ShareDestination.Chat, link.ids)
             is IncomingLink.ShareTo -> shareRouter.route(link.destination)
-            IncomingLink.MomentCompose -> navigator.navigateToMomentCompose()
-            IncomingLink.WebDropCompose -> navigator.navigateToWebDropCompose()
             is IncomingLink.Permission -> eventBus.tryEmit(PermissionCallback.parse(link.url).event)
             IncomingLink.DataUpgrade -> eventBus.tryEmit(BackendEvent.DataUpgradeReturned)
         }
@@ -63,8 +59,6 @@ class IncomingLinks(
                 "homebase-fchat" -> when (parsed.host) {
                     "conversation" -> parsed.segments.firstOrNull()?.takeIf { it.isNotBlank() }
                         ?.let(IncomingLink::Conversation)
-                    "moment-compose" -> IncomingLink.MomentCompose
-                    "web-drop-compose" -> IncomingLink.WebDropCompose
                     "permission-callback" -> IncomingLink.Permission(url)
                     "data-upgrade-callback" -> IncomingLink.DataUpgrade
                     else -> null

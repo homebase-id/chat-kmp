@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import org.koin.dsl.koinApplication
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -95,7 +96,7 @@ class ShareRouterTest {
     fun momentsSeedsTheDraftAndOpensTheComposer() = runBlocking<Unit> {
         session.open("frodo.dotyou.cloud")
         val relative = "s1/0/photo.jpg"
-        java.io.File(processor.resolveFilePath(relative)).apply { parentFile.mkdirs() }.writeText("x")
+        File(processor.resolveFilePath(relative)).apply { parentFile.mkdirs() }.writeText("x")
         processor.writeContent(
             SharedContentDescriptor(
                 contentType = SharedContentType.FILE,
@@ -131,7 +132,7 @@ class ShareRouterTest {
 
     private fun stage(shareId: String, name: String, destination: ShareDestination, targets: List<String> = emptyList()) =
         "$shareId/0/$name".let { relative ->
-            java.io.File(processor.resolveFilePath(relative)).apply { parentFile.mkdirs() }.writeText("x")
+            File(processor.resolveFilePath(relative)).apply { parentFile.mkdirs() }.writeText("x")
             processor.writeContent(
                 SharedContentDescriptor(
                     contentType = SharedContentType.FILE,
@@ -154,12 +155,12 @@ class ShareRouterTest {
         stage("b", "photo.jpg", ShareDestination.Chat, listOf("c1"))
         sendToChat()
 
-        assertTrue(java.io.File(draft).exists())
+        assertTrue(File(draft).exists())
     }
 
     @Test
     fun aLaterChatShareLeavesTheOpenWebDropDraftsFlatFiles() = runBlocking<Unit> {
-        listOf("share_1.pdf", "share_2.jpg").forEach { java.io.File(processor.resolveFilePath(it)).writeText("x") }
+        listOf("share_1.pdf", "share_2.jpg").forEach { File(processor.resolveFilePath(it)).writeText("x") }
         processor.writeContent(SharedContentDescriptor(SharedContentType.FILE, fileNames = listOf("share_1.pdf"), mimeTypes = listOf("application/pdf"), destination = ShareDestination.WebDrop))
         router.route(ShareDestination.WebDrop)
         val draft = assertNotNull(webDropFlow.consume()).single().path
@@ -167,7 +168,7 @@ class ShareRouterTest {
         processor.writeContent(SharedContentDescriptor(SharedContentType.IMAGE, fileNames = listOf("share_2.jpg"), mimeTypes = listOf("image/jpeg"), targetConversationIds = listOf("c1")))
         sendToChat()
 
-        assertTrue(java.io.File(draft).exists())
+        assertTrue(File(draft).exists())
     }
 
     @Test

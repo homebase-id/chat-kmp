@@ -151,14 +151,6 @@ class IncomingLinksTest {
     }
 
     @Test
-    fun composeLinksQueueTheirEvents() = runBlocking<Unit> {
-        links.handle("homebase-fchat://moment-compose")
-        links.handle("homebase-fchat://web-drop-compose")
-        assertEquals(NotificationNavigationEvent.OpenMomentCompose, next())
-        assertEquals(NotificationNavigationEvent.OpenWebDropCompose, next())
-    }
-
-    @Test
     fun callbacksEmitTheEventsAppViewModelUsedTo() = runBlocking<Unit> {
         val url = "homebase-fchat://permission-callback?status=canceled&for=vault"
         links.handle(url)

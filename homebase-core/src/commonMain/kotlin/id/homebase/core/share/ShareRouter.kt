@@ -12,10 +12,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/**
- * Sends a share to its app. Each destination owns one branch; those without a handler open the picker.
- * A branch that takes the staged files claims the share, so it holds them for as long as its app needs them.
- */
+/** Sends a share to its app. Each destination owns one branch; those without a handler open the picker. */
 class ShareRouter(
     private val navigator: AppNavigator,
     private val shareContentProcessor: ShareContentProcessor,
