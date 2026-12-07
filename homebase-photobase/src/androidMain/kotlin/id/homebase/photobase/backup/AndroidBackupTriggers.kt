@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
@@ -22,6 +23,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import co.touchlab.kermit.Logger
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration
@@ -46,6 +48,7 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         }
         // Not persistable, so every run and process start re-arms it. Replacing a pending one would forget what it has seen.
         if (jobScheduler.getPendingJob(LIBRARY_WATCH_JOB_ID) == null) watchLibrary()
+        followSettingsIfWaiting(settings)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             Logger.i(tag = TAG) { "library watch pending reasons=${jobScheduler.getPendingJobReasons(LIBRARY_WATCH_JOB_ID).toList()}" }
         }
@@ -110,8 +113,24 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
     }
 
     // Below Android 14 it stays in the app: queued work could start later in the background, refused a foreground service.
+    // Scheduling over a running job would stop it mid-upload, so a running one is asked for another pass instead.
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        val pending = jobScheduler.getPendingJob(USER_INITIATED_JOB_ID)
+        if (pending != null && UserJobRuns.askAgain(pending.runId)) return true
+        return scheduleUserJob(settings)
+    }
+
+    // Refused from the background, which leaves the waiting job as it was: the next rearm in the open app tries again.
+    private fun followSettingsIfWaiting(settings: BackupSettings) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val waiting = jobScheduler.getPendingJob(USER_INITIATED_JOB_ID) ?: return
+        if (UserJobRuns.isRunning(waiting.runId)) return
+        if (waiting.requiredNetwork?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == settings.wifiOnly) return
+        scheduleUserJob(settings)
+    }
+
+    private fun scheduleUserJob(settings: BackupSettings): Boolean {
         val network = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
@@ -119,11 +138,14 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         val job = JobInfo.Builder(USER_INITIATED_JOB_ID, ComponentName(context, PhotoBackupJobService::class.java))
             .setUserInitiated(true)
             .setRequiredNetwork(network)
+            .setExtras(PersistableBundle().apply { putString(RUN_ID_KEY, UUID.randomUUID().toString()) })
             .build()
         val scheduled = jobScheduler.schedule(job)
         if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
         return scheduled == JobScheduler.RESULT_SUCCESS
     }
+
+    private val JobInfo.runId get() = extras.getString(RUN_ID_KEY)
 
     override fun batteryGuidance(): BatteryGuidance? {
         val power = context.getSystemService(PowerManager::class.java)
@@ -175,6 +197,7 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         const val CONTINUATION_WORK = "photobase-continuation"
         val ALL_WORK = listOf(MEDIA_CHANGED_WORK, PERIODIC_WORK, OVERNIGHT_WORK, PUSH_WORK, CONTINUATION_WORK)
         const val USER_INITIATED_JOB_ID = 72011
+        const val RUN_ID_KEY = "run-id"
         val SAFETY_NET_PERIOD = 1.hours
         val OVERNIGHT_PERIOD = 8.hours
         val FIRST_RETRY = 1.minutes
