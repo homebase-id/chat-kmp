@@ -28,17 +28,16 @@ data class BackupRunRequest(
     /** Ignore the checkpoint this once: after an iOS background launch deltas can miss assets. */
     val forceFullScan: Boolean = false,
 ) {
-    /** A push or refresh window, about 25 seconds. */
-    private val isShortWake: Boolean
+    /**
+     * A push or refresh window, about 25 seconds: photos hashed further ahead aren't sent before it ends, and their
+     * exports are gone by the next one.
+     */
+    val hashesOneAhead: Boolean
         get() = trigger == BackupTrigger.Push || trigger == BackupTrigger.BackgroundRefresh
 
-    /** An iCloud download often won't fit a short wake. */
+    /** An iCloud download often won't fit a push or refresh window. */
     val mayDownloadFromCloud: Boolean
-        get() = !isShortWake
-
-    /** Photos hashed further ahead aren't sent before a short wake ends, and their exports are gone by the next one. */
-    val hashesOneAhead: Boolean
-        get() = isShortWake
+        get() = !hashesOneAhead
 
     /** The user has the app open. */
     val isInteractive: Boolean

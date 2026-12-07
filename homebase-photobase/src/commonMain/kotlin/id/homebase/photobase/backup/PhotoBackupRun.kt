@@ -402,10 +402,9 @@ class PhotoBackupRun(
         val oneVideo = if (interactive) null else OneVideo()
         val initialBackupDone = ledger.isInitialBackupDone()
         val newestFirst = current.newestFirst || initialBackupDone
-        // The ledger version at which the server check last found nothing hashed left to take.
-        val dedupeCaughtUp = MutableStateFlow(-1L)
+        val dedupeIdleAt = MutableStateFlow(-1L)
         val hashing = launch {
-            withTimeoutOrNull(request.budget.remaining) { hashStage(request, maxVideoBytes, oneVideo, newestFirst, dedupeCaughtUp) }
+            withTimeoutOrNull(request.budget.remaining) { hashStage(request, maxVideoBytes, oneVideo, newestFirst, dedupeIdleAt) }
         }
 
         if (!signedIn.await()) {
@@ -430,7 +429,7 @@ class PhotoBackupRun(
 
         val finished = try {
             withTimeoutOrNull(request.budget.remaining) {
-                pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing, dedupeCaughtUp)
+                pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing, dedupeIdleAt)
                 true
             } ?: false
         } catch (e: DriveKeyLost) {
@@ -494,14 +493,14 @@ class PhotoBackupRun(
         oneVideo: OneVideo?,
         newestFirst: Boolean,
         hashing: Job,
-        dedupeCaughtUp: MutableStateFlow<Long>,
+        dedupeIdleAt: MutableStateFlow<Long>,
     ) = coroutineScope {
         val toPrepare = Channel<Pair<DeviceBackupAsset, Uuid>>()
         // A video's transcode doesn't take a photo's turn: photos would wait minutes behind it.
         val paced = PacedChannel(toPrepare, pace, videosPreparing) { it.prepare }
         launch {
             try {
-                dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare, dedupeCaughtUp)
+                dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare, dedupeIdleAt)
             } finally {
                 toPrepare.close()
                 // Hashing one ahead would wait for a server check that has stopped.
@@ -529,16 +528,18 @@ class PhotoBackupRun(
         maxVideoBytes: Long?,
         oneVideo: OneVideo?,
         newestFirst: Boolean,
-        dedupeCaughtUp: StateFlow<Long>,
+        dedupeIdleAt: StateFlow<Long>,
     ) {
         val claimed = mutableSetOf<String>()
         var waitForExportRoom = true
         coroutineScope {
             val slots = Channel<DeviceBackupAsset>()
             val paced = PacedChannel(slots, pace) { it.hash }
-            repeat(BackupPace.Full.hash) { worker ->
-                launch {
-                    while (true) hash(paced.receive(worker) ?: break)
+            if (!request.hashesOneAhead) {
+                repeat(BackupPace.Full.hash) { worker ->
+                    launch {
+                        while (true) hash(paced.receive(worker) ?: break)
+                    }
                 }
             }
             while (!request.budget.isExpired) {
@@ -554,7 +555,7 @@ class PhotoBackupRun(
                         hash(row)
                         val hashedAt = ledger.changes.value
                         // Caught up since the hash landed: this photo is being prepared or needs no upload.
-                        dedupeCaughtUp.first { it >= hashedAt }
+                        dedupeIdleAt.first { it >= hashedAt }
                     } else {
                         slots.send(row)
                     }
@@ -581,7 +582,7 @@ class PhotoBackupRun(
         newestFirst: Boolean,
         hashing: Job,
         toPrepare: Channel<Pair<DeviceBackupAsset, Uuid>>,
-        dedupeCaughtUp: MutableStateFlow<Long>,
+        dedupeIdleAt: MutableStateFlow<Long>,
     ) {
         val checked = mutableSetOf<String>()
         while (!request.budget.isExpired) {
@@ -591,7 +592,7 @@ class PhotoBackupRun(
             val due = ledger.dueExcept(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, checked)
             if (due.isEmpty()) {
                 if (hashingDone) return
-                dedupeCaughtUp.value = seen
+                dedupeIdleAt.value = seen
                 coroutineScope {
                     val waiter = launch { ledger.changes.first { it != seen } }
                     select { waiter.onJoin {}; hashing.onJoin {} }
