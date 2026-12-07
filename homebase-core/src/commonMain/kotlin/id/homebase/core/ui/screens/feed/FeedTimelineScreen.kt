@@ -99,8 +99,6 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
 
-// onFullScreenMediaChanged is reported up because the media viewer renders inside the NavHost, below the
-// app-level bottom navigation bar — only the host can hide that.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedTimelineScreen(
@@ -110,7 +108,6 @@ fun FeedTimelineScreen(
     onNavigateToComposer: () -> Unit,
     onRepost: (FeedPostItem) -> Unit,
     onAuthorClick: (OdinId) -> Unit,
-    onFullScreenMediaChanged: (Boolean) -> Unit = {},
     scrollToTop: Boolean = false,
     onScrollToTopHandled: () -> Unit = {},
 ) {
@@ -140,16 +137,8 @@ fun FeedTimelineScreen(
     // Pure view state, so it lives here rather than in the VM; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
     var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
-    // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps the list out of the composition, so a
-    // state remembered inside it would come back scrolled to the top.
+    // Above [FeedMediaFullScreenHost]: the scroll-to-top effect, outside it, drives the list.
     val listState = rememberLazyListState()
-
-    // onDispose resets it: a notification tap can navigate away with the viewer still open, which would leave
-    // the bottom bar hidden on the destination screen.
-    DisposableEffect(overlay != null) {
-        onFullScreenMediaChanged(overlay != null)
-        onDispose { onFullScreenMediaChanged(false) }
-    }
 
     LaunchedEffect(scrollToTop) {
         if (scrollToTop) {
@@ -380,7 +369,6 @@ fun FeedTimelineScreen(
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
                 displayNames = displayNames,
-                onShowReactor = viewModel::resolveReactorName,
                 onContactClick = { onAuthorClick(OdinId(it)) },
                 onDismiss = viewModel::dismissReactors,
             )

@@ -53,6 +53,15 @@ sealed class NotificationNavigationEvent {
      */
     data object OpenWebDropCompose : NotificationNavigationEvent()
 
+    /** Open the post composer that a share into Feed has already seeded. */
+    data object OpenPostCompose : NotificationNavigationEvent()
+
+    /** Open Filesync, whose screen asks which folder the seeded `FilesyncShareFlowState` files go to. */
+    data object OpenFilesyncShare : NotificationNavigationEvent()
+
+    /** Open Vault, whose screen asks which section the seeded `VaultShareFlowState` files go to. */
+    data object OpenVaultAdd : NotificationNavigationEvent()
+
     /** Ask which app a share goes to, when the share names none or its app cannot take it yet. */
     data object OpenSharePicker : NotificationNavigationEvent()
 

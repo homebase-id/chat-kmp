@@ -3,8 +3,6 @@ package id.homebase.core.share
 import co.touchlab.kermit.Logger
 import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.file.systemFileSystem
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -20,24 +18,46 @@ class ShareContentProcessor(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val claimLock = Mutex()
-    private val inFlight = MutableStateFlow<Set<String>>(emptySet())
+    // Guarded by claimLock: a share claimed before the startup sweep ran is no longer pending, yet still in use.
+    private val claimedThisProcess = mutableSetOf<String>()
 
-    private fun shareDirsOf(descriptor: SharedContentDescriptor): Set<String> =
-        descriptor.fileNames.mapNotNull { it.substringBefore('/', "").ifEmpty { null } }.toSet()
+    // A share owns the top-level entries its names start with: its `<shareId>/` directory, or a flat file.
+    private fun entriesOf(descriptor: SharedContentDescriptor): Set<String> =
+        descriptor.fileNames.map { it.substringBefore('/') }.filter { it.isNotEmpty() }.toSet()
 
     /**
      * Read the pending descriptor and remove it in one step, so a second trigger for the
      * same share finds nothing. A descriptor [accept] refuses is left in place. The staged
-     * files stay until [cleanup].
+     * files belong to the claimant, which calls [cleanup] once its flow is done with them.
      */
     suspend fun claimPendingContent(
         accept: (SharedContentDescriptor) -> Boolean = { true },
     ): SharedContentDescriptor? = claimLock.withLock {
         val descriptor = readPendingContent() ?: return@withLock null
         if (!accept(descriptor)) return@withLock null
-        inFlight.update { it + shareDirsOf(descriptor) }
+        val claimed = underOriginalNames(descriptor)
+        claimedThisProcess += entriesOf(claimed)
         cacheStorage.clearSharedContentDescriptor()
-        descriptor
+        claimed
+    }
+
+    // The iOS extension stages flat `share_<ms>_<n>.<ext>` files; give each its sent name, cleaned, in a directory of its own.
+    private fun underOriginalNames(descriptor: SharedContentDescriptor): SharedContentDescriptor {
+        val root = cacheStorage.getSharedFilesDirectory().toPath()
+        val fileNames = descriptor.fileNames.mapIndexed { index, staged ->
+            val original = descriptor.originalName(index)
+            if (original == null || '/' in staged) return@mapIndexed staged
+            val dir = staged.substringBeforeLast('.')
+            try {
+                systemFileSystem.createDirectory(root / dir, mustCreate = true)
+                systemFileSystem.atomicMove(root / staged, root / dir / original)
+                "$dir/$original"
+            } catch (e: Exception) {
+                Logger.w(tag = "ShareContentProcessor") { "Keeping staged name $staged: ${e.message}" }
+                staged
+            }
+        }
+        return descriptor.copy(fileNames = fileNames)
     }
 
     /**
@@ -61,25 +81,10 @@ class ShareContentProcessor(
         return "${cacheStorage.getSharedFilesDirectory()}/$fileName"
     }
 
-    fun stagedFiles(descriptor: SharedContentDescriptor): List<StagedSharedFile> =
-        descriptor.fileNames.zip(descriptor.mimeTypes).mapIndexed { index, (staged, mime) ->
-            StagedSharedFile(resolveFilePath(staged), mime, descriptor.originalName(index))
-        }
-
-    /**
-     * Delete the files of a claimed share. Names of the form `<shareId>/...` live in their
-     * own directory, so only that directory goes; flat names (iOS extension) clear the lot.
-     */
+    /** Delete the files of a claimed share, and nothing of any other share. */
     fun cleanup(descriptor: SharedContentDescriptor) {
-        if (descriptor.fileNames.isEmpty()) return
-        val shareDirs = shareDirsOf(descriptor)
-        inFlight.update { it - shareDirs }
-        if (shareDirs.isEmpty()) {
-            cacheStorage.clearSharedContent()
-        } else {
-            val root = cacheStorage.getSharedFilesDirectory()
-            shareDirs.forEach { safeDeleteRecursively(root, it) }
-        }
+        val root = cacheStorage.getSharedFilesDirectory()
+        entriesOf(descriptor).forEach { safeDeleteRecursively(root, it) }
     }
 
     fun discardShare(shareId: String) {
@@ -87,22 +92,21 @@ class ShareContentProcessor(
     }
 
     /**
-     * Delete per-share directories nothing owns: left by a process that died mid-send, a
-     * descriptor overwritten by a newer share, or a failed staging. Call before staging a
-     * new share, whose predecessor's pending descriptor is about to be replaced. Claimed
-     * in-flight shares and, when [keepPending], the pending descriptor's directory survive.
+     * At app start: delete the shares whose descriptor a later share replaced before anyone claimed
+     * them, the only ones no claimant will clean up. Keeps the pending share, every share this process
+     * claimed, and anything written since [processStartEpochMs], which a share staging now may still be copying.
      */
-    fun sweepOrphanedShares(keepPending: Boolean = false) {
-        val keep = inFlight.value + if (keepPending) readPendingContent()?.let(::shareDirsOf).orEmpty() else emptySet()
+    suspend fun sweepUnreferencedShares(processStartEpochMs: Long) = claimLock.withLock {
         val root = cacheStorage.getSharedFilesDirectory()
-        val dirs = try {
+        val entries = try {
             systemFileSystem.listOrNull(root.toPath()).orEmpty()
-                .filter { systemFileSystem.metadataOrNull(it)?.isDirectory == true }
         } catch (e: Exception) {
             Logger.e(tag = "ShareContentProcessor") { "Failed to list shared files: ${e.message}" }
-            return
+            return@withLock
         }
-        dirs.map { it.name }.filter { it !in keep }.forEach { safeDeleteRecursively(root, it) }
+        val keep = claimedThisProcess + readPendingContent()?.let(::entriesOf).orEmpty()
+        entries.map { it.name }.filter { it !in keep }
+            .forEach { safeDeleteRecursively(root, it, olderThanEpochMs = processStartEpochMs) }
     }
 
     /**
@@ -117,5 +121,3 @@ class ShareContentProcessor(
         }
     }
 }
-
-data class StagedSharedFile(val path: String, val mimeType: String, val name: String?)

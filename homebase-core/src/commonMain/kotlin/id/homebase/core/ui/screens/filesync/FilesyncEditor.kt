@@ -29,15 +29,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import kotlin.time.measureTimedValue
 import kotlin.uuid.Uuid
 
 private const val TAG = "FilesyncEditor"
+// The server works file by file whatever the batch, so a smaller one costs little and shows progress.
+private const val DELETE_BATCH = 100
 
 // What another device's newer word looks like in a per-file answer: the node is left as it is.
 private val ChangedElsewhere = setOf(OdinClientErrorCode.VersionTagMismatch, OdinClientErrorCode.FileNotFound, OdinClientErrorCode.CannotUpdateNonActiveFile)
@@ -46,7 +50,18 @@ private val ChangedElsewhere = setOf(OdinClientErrorCode.VersionTagMismatch, Odi
  * [skipped]: items another device changed or deleted meanwhile, left as they are. [recovered]: restored where no listing
  * shows them until a computer moves them into Recovered files. [loopsIntoRecovered]: folders that were in each other came back there.
  */
-class FilesyncWriteResult(val done: Int, val skipped: Int, val recovered: Int = 0, val tryAgainSoon: Boolean = false, val loopsIntoRecovered: Boolean = false)
+class FilesyncWriteResult(
+    val done: Int,
+    val skipped: Int,
+    val recovered: Int = 0,
+    val tryAgainSoon: Boolean = false,
+    val loopsIntoRecovered: Boolean = false,
+    /** Special folders left in place, with what is in them, because they hold something. */
+    val kept: List<FilesyncNode> = emptyList(),
+)
+
+/** Files the server has answered for, out of [total] to delete. */
+data class FilesyncProgress(val answered: Int, val total: Int)
 
 /** Restores and empties Recently deleted exactly as filesync's deleted.rs does, so every desktop agrees with the phone. */
 class FilesyncEditor(
@@ -237,7 +252,7 @@ class FilesyncEditor(
     suspend fun remove(nodes: List<FilesyncNode>, handles: Map<Uuid, FilesyncHandle>): FilesyncWriteResult = writeLock.withLock {
         var sent = false
         try {
-            removeInOrder(nodes, handles, repository::listFolders) { files ->
+            removeInOrder(nodes, handles, repository::listFolders, holding = { repository.holding(it, emptySet(), liveOnly = true) }) { files ->
                 sent = true
                 driveFileProvider.updateArchivalStatus(FilesyncProtocol.DriveAlias, ArchivalStatus.Removed, files)
             }
@@ -269,9 +284,17 @@ class FilesyncEditor(
         }
 
     /** Empties [items], each with everything removed below it; one not in [seen], or changed since, stays. */
-    internal suspend fun deleteForGood(items: Set<Uuid>, seen: Map<Uuid, FilesyncHandle>): FilesyncWriteResult = writeLock.withLock {
-        val trash = FilesyncTrash(repository.listDeleted())
-        deleteListed(trash, items, trash.deletes(items), seen)
+    internal suspend fun deleteForGood(
+        items: Set<Uuid>,
+        seen: Map<Uuid, FilesyncHandle>,
+        progress: (FilesyncProgress) -> Unit,
+    ): FilesyncWriteResult = writeLock.withLock {
+        val (trash, listing) = measureTimedValue { FilesyncTrash(repository.listDeleted()) }
+        Logger.i(tag = TAG) { "delete for good: listed the trash in ${listing.inWholeMilliseconds} ms" }
+        val kept = trash.keptSpecial(items)
+        val going = items - kept.keys
+        val result = if (going.isEmpty()) FilesyncWriteResult(0, 0) else deleteListed(trash, going, trash.deletes(going), seen, progress = progress, batch = DELETE_BATCH)
+        FilesyncWriteResult(result.done, result.skipped, kept = kept.values.flatten().distinct())
     }
 
     private var purged = false
@@ -330,14 +353,20 @@ class FilesyncEditor(
         group: Set<Uuid>,
         seen: Map<Uuid, FilesyncHandle>?,
         hard: Boolean = false,
+        progress: (FilesyncProgress) -> Unit = {},
+        batch: Int = DriveFileHttpProvider.FILE_BATCH,
     ): FilesyncWriteResult {
         val unchanged = group.filterTo(mutableSetOf()) { id ->
             val handle = now.all.handles.getValue(id)
             handle.writable && (seen == null || seen[id]?.let { it.versionTag == handle.versionTag } == true)
         }
         val doomed = now.doomed(unchanged)
+        var total = 0
+        val asked = mutableSetOf<Uuid>()
+        // Only a node not yet asked about leaves the count: a loop's folders go in one call, and one refused keeps the rest.
+        fun drop(id: Uuid) = doomed.remove(id)?.also { if (id !in asked && now.all.handles.getValue(id).fileVersionTag != null) total-- }
         // Whatever stays, live or not, keeps the folders it is in.
-        fun keep(node: FilesyncNode) = now.ancestorsOf(node).forEach { doomed.remove(it.nodeId) }
+        fun keep(node: FilesyncNode) = now.ancestorsOf(node).forEach { drop(it.nodeId) }
         val changed = items.count { it !in doomed }
         var deleted = 0
         var kept = 0
@@ -349,36 +378,66 @@ class FilesyncEditor(
         }
         // Rows going in this delete don't hold their folders, else a cycle of removed folders, all in one pass, never goes.
         val going = doomed.keys.mapNotNull { now.all.handles.getValue(it).fileVersionTag }.toSet()
+        total = going.size
+        var answered = 0
+        var calls = 0
+        var checks = 0
+        var serverTime = Duration.ZERO
+        var holdingTime = Duration.ZERO
+        progress(FilesyncProgress(answered, total))
         try {
             for (pass in now.deleteOrder(doomed.values)) {
                 val folders = pass.filter { it.isFolder && it.nodeId in doomed }.map { it.nodeId }
                 if (folders.isNotEmpty()) {
-                    repository.holding(folders, except = going).forEach { id -> doomed.remove(id)?.let(::stays) }
+                    val (holding, took) = measureTimedValue { repository.holding(folders, except = going) }
+                    holdingTime += took
+                    checks++
+                    holding.forEach { id -> drop(id)?.let(::stays) }
                 }
                 val handles = pass.filter { it.nodeId in doomed }.associateWith { now.all.handles.getValue(it.nodeId) }
                 val versioned = handles.values.mapNotNull { it.fileVersionTag }
                 sent = sent || versioned.isNotEmpty()
-                val gone = delete(versioned, hard, refused)
+                asked += handles.keys.map { it.nodeId }
+                val gone = delete(versioned, hard, refused, batch) { n, took ->
+                    answered += n
+                    calls++
+                    serverTime += took
+                    progress(FilesyncProgress(answered, total))
+                }
                 for ((node, handle) in handles) {
                     if (handle.fileId in gone) deleted++ else stays(node)
                 }
+                progress(FilesyncProgress(answered, total))
             }
             check(refused.isEmpty()) { "delete refused: $refused" }
         } finally {
             // A failed request may still have deleted some of its files.
             if (sent) _changed.tryEmit(Unit)
+            Logger.i(tag = TAG) {
+                "delete (hard=$hard): $deleted deleted, $kept kept; $calls calls took ${serverTime.inWholeMilliseconds} ms, $checks folder checks ${holdingTime.inWholeMilliseconds} ms"
+            }
         }
         return FilesyncWriteResult(deleted, changed + kept)
     }
 
     /** The [files] gone now, [hard] without a trace; one written since its versionTag stays, as does one answered with a code put in [refused]. */
-    private suspend fun delete(files: List<FileVersionTag>, hard: Boolean, refused: MutableSet<OdinClientErrorCode>): Set<Uuid> =
-        files.chunked(DriveFileHttpProvider.FILE_BATCH).flatMapTo(mutableSetOf()) { chunk ->
-            val answers = if (hard) {
-                driveFileProvider.hardDeleteFiles(FilesyncProtocol.DriveAlias, chunk)
-            } else {
-                driveFileProvider.softDeleteFiles(FilesyncProtocol.DriveAlias, chunk)
+    private suspend fun delete(
+        files: List<FileVersionTag>,
+        hard: Boolean,
+        refused: MutableSet<OdinClientErrorCode>,
+        batch: Int = DriveFileHttpProvider.FILE_BATCH,
+        answered: (Int, Duration) -> Unit = { _, _ -> },
+    ): Set<Uuid> =
+        files.chunked(batch).flatMapTo(mutableSetOf()) { chunk ->
+            val (answers, took) = measureTimedValue {
+                if (hard) {
+                    driveFileProvider.hardDeleteFiles(FilesyncProtocol.DriveAlias, chunk)
+                } else {
+                    driveFileProvider.softDeleteFiles(FilesyncProtocol.DriveAlias, chunk)
+                }
             }
+            Logger.d(tag = TAG) { "delete: ${chunk.size} files (hard=$hard) answered in ${took.inWholeMilliseconds} ms" }
+            answered(chunk.size, took)
             val byCode = answers.results.groupBy({ it.errorCode }, { it.fileId })
             refused += byCode.keys.filterNotNull() - setOf(OdinClientErrorCode.VersionTagMismatch, OdinClientErrorCode.FileNotFound)
             byCode[null].orEmpty() + repository.notThere(byCode[OdinClientErrorCode.FileNotFound].orEmpty()).keys
@@ -479,11 +538,19 @@ internal suspend fun reportWrite(
         send(failed.dueTo(e))
         return false
     }
+    val shown = when {
+        result.kept.isEmpty() -> done
+        result.done == 0 -> null
+        done is FilesyncUiEvent.Removed -> FilesyncUiEvent.Removed(done.nodeIds - result.kept.mapTo(mutableSetOf()) { it.nodeId })
+        else -> done
+    }
     // Nothing lists those until a computer syncs, so saying where comes first; a retry won't plan them, so it's said now.
     if (result.recovered > 0) send(FilesyncUiEvent.Notice(FilesyncNotice.RestoredToRecovered))
     if (result.tryAgainSoon) send(FilesyncUiEvent.Notice(FilesyncNotice.TryAgainSoon))
     if (result.loopsIntoRecovered) send(FilesyncUiEvent.Notice(FilesyncNotice.RestoredIntoRecovered))
-    if (result.recovered == 0 && !result.tryAgainSoon && (result.skipped > 0 || !result.loopsIntoRecovered)) send(if (result.skipped > 0) FilesyncUiEvent.Notice(FilesyncNotice.ChangedElsewhere) else done)
+    if (result.recovered == 0 && !result.tryAgainSoon && (result.skipped > 0 || !result.loopsIntoRecovered)) {
+        if (result.skipped > 0) send(FilesyncUiEvent.Notice(FilesyncNotice.ChangedElsewhere)) else shown?.let { send(it) }
+    }
     return result.skipped == 0
 }
 
@@ -497,16 +564,26 @@ internal suspend fun removeInOrder(
     nodes: List<FilesyncNode>,
     handles: Map<Uuid, FilesyncHandle>,
     list: suspend (folderIds: List<Uuid>) -> FilesyncNodes,
+    // Asked here, not only before the confirmation, so a file synced in meanwhile and a special folder inside a deleted
+    // one are both kept.
+    holding: suspend (folderIds: List<Uuid>) -> Set<Uuid>,
     mark: suspend (List<FileVersionTag>) -> PerFileBatchResult,
 ): FilesyncWriteResult {
     var removed = 0
     var skipped = 0
+    val kept = mutableListOf<FilesyncNode>()
     val seen = mutableSetOf<Uuid>()
     var level = nodes.filter { it.removedMs == null }.map { it to handles[it.nodeId] }
     while (level.isNotEmpty()) {
+        val special = level.map { it.first }.filter { it.isSpecial && it.nodeId !in seen }
+        val inUse = if (special.isEmpty()) emptySet() else holding(special.map { it.nodeId })
         val sending = mutableListOf<Pair<FileVersionTag, FilesyncNode>>()
         for ((node, handle) in level) {
             if (!seen.add(node.nodeId)) continue
+            if (node.nodeId in inUse) {
+                kept += node
+                continue
+            }
             // A node from a newer content version is never changed: nothing here could bring it back.
             val version = handle?.fileVersionTag?.takeIf { handle.writable }
             if (version == null) skipped++ else sending += version to node
@@ -532,7 +609,7 @@ internal suspend fun removeInOrder(
         val inside = list(folders)
         level = inside.nodes.values.map { it to inside.handles[it.nodeId] }
     }
-    return FilesyncWriteResult(removed, skipped)
+    return FilesyncWriteResult(removed, skipped, kept = kept)
 }
 
 internal class FilesyncMovePlan(val moves: List<Pair<FilesyncNode, String>>, val skipped: Int)
@@ -540,7 +617,8 @@ internal class FilesyncMovePlan(val moves: List<Pair<FilesyncNode, String>>, val
 /**
  * What moving [nodes] into the last folder of [folderPath], the path from the top, writes: each live node not there
  * already, under its name or numbered "(1)", "(2)"… against [taken] and the names before it. Skipped: a folder going
- * into itself or below itself, a node from a newer content version, and the folders kept at the top (node schema).
+ * into itself or below itself, a node from a newer content version, a top folder going anywhere but the top, a
+ * computer's Desktop, and a folder going into Desktops, where only the computers make folders (node schema).
  */
 internal fun planMove(
     nodes: List<FilesyncNode>,
@@ -554,7 +632,9 @@ internal fun planMove(
     for (node in nodes) {
         if (node.parentId == folderId || node.removedMs != null) continue
         val handle = handles[node.nodeId]
-        if (handle?.fileVersionTag == null || !handle.writable || !node.movable || node.nodeId in folderPath) {
+        val offTheTop = node.isTopFolder && folderId != FilesyncProtocol.RootNodeId
+        val intoDesktops = node.isFolder && folderId == FilesyncProtocol.DesktopsNodeId
+        if (handle?.fileVersionTag == null || !handle.writable || !node.movable || offTheTop || intoDesktops || node.nodeId in folderPath) {
             skipped++
             continue
         }

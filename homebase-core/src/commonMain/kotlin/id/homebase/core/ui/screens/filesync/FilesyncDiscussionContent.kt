@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.LocalPeopleNames
+import id.homebase.core.contacts.PeopleNames
 import id.homebase.core.widget.BusyIcon
 import id.homebase.resources.filesync_comment_posting
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +66,7 @@ internal fun FilesyncDiscussionContent(
     onAction: (FilesyncUiAction) -> Unit,
 ) {
     val shown = discussion?.takeIf { it.nodeId == node.nodeId }
+    val names = LocalPeopleNames.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when {
             shown == null || shown.loading -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
@@ -87,7 +90,7 @@ internal fun FilesyncDiscussionContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                shown.comments.forEach { CommentRow(it) }
+                shown.comments.forEach { CommentRow(it, names) }
                 CommentField(commentDraft, sending = shown.sending, onSend = { onAction(FilesyncUiAction.SendComment) })
             }
         }
@@ -143,11 +146,11 @@ private fun Reactions(discussion: FilesyncDiscussion, onAction: (FilesyncUiActio
 }
 
 @Composable
-private fun CommentRow(comment: FilesyncComment) {
+private fun CommentRow(comment: FilesyncComment, names: PeopleNames) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = if (comment.mine) stringResource(MR.string.you) else comment.author?.domainName.orEmpty(),
+                text = if (comment.mine) stringResource(MR.string.you) else comment.author?.let { names[it] }.orEmpty(),
                 style = MaterialTheme.typography.labelLarge,
             )
             Text(

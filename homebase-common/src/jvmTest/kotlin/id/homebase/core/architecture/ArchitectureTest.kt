@@ -245,9 +245,9 @@ class ArchitectureTest {
     }
 
     /**
-     * Single-gateway guard (#1447). A peer's name, avatar and profile card come from
-     * `ContactInfoGateway`, which serves a known contact from the synced Contacts drive and is the
-     * one place allowed to fall back to the peer's `/pub/profile` + `/pub/image`. `internal`
+     * Single-gateway guard (#1447). A peer's avatar and profile card come from `ContactInfoGateway`,
+     * which serves a known contact from the synced Contacts drive and is the one place allowed to
+     * fall back to the peer's `/pub/profile` + `/pub/image`; a name never falls back. `internal`
      * already hides both providers from every other Gradle module; this rule additionally polices
      * homebase-api, where they are visible.
      *

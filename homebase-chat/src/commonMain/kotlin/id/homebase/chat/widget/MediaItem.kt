@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.DescriptorContent
+import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.image.toImageBitmap
@@ -74,6 +75,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 import id.homebase.core.image.mediaSharedKey
+import id.homebase.core.media.subsample.FlightEnd
 
 /**
  * Composable that renders a single media item based on the payload's content type.
@@ -214,6 +216,7 @@ fun MediaItem(
         }
 
         payload.isImage() -> {
+            val flightEnd = FlightEnd.ofTile(payload.uprightAspect())
             val localOnly = localContext.localImageOnly(isEncrypted = true, ivPresent = payload.iv != null)
             if (localOnly != null) {
                 LocalFileImage(
@@ -221,6 +224,7 @@ fun MediaItem(
                     contentDescription = stringResource(MR.string.chat_message_image_attachment),
                     modifier = finalModifier.mediaGestures(
                         onClick, onLongPress, mediaSharedKey(fileId, payload.key), sharedTransitionScope, animatedVisibilityScope,
+                        flightEnd = flightEnd,
                     ),
                     contentScale = imageContentScale,
                 )
@@ -260,6 +264,7 @@ fun MediaItem(
                         onLongPress = onLongPress,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
+                        flightEnd = flightEnd,
                     )
                 } else {
                     // IV not yet available (placeholder during upload prep).

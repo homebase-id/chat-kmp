@@ -3,10 +3,7 @@ package id.homebase.chat.widget
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,7 +45,6 @@ import id.homebase.chat.conversationlist.isChatListCapture
 import id.homebase.chat.conversationlist.resolveAnchorMessageId
 import id.homebase.chat.services.PaginatedConversationState
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
-import id.homebase.core.HomebaseConstants
 import id.homebase.core.util.ScrollPosition
 import id.homebase.core.util.boundedFirstVisibleItemIndex
 import id.homebase.core.util.toMessageMarkdown
@@ -238,31 +234,8 @@ internal fun ConversationMessagesPane(
                     is FullScreenOverlay.ViewOnceViewer -> "viewOnce"
                 }
             },
-            transitionSpec = {
-                if (targetState != null) {
-                    // Entering full-screen: fade in viewer over fading out conversation
-                    fadeIn(
-                        tween(
-                            HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION
-                        )
-                    ) togetherWith fadeOut(
-                        tween(
-                            HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION
-                        )
-                    )
-                } else {
-                    // Exiting full-screen: instant transition back
-                    fadeIn(
-                        tween(
-                            HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION
-                        )
-                    ) togetherWith fadeOut(
-                        tween(
-                            HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION
-                        )
-                    )
-                }
-            }) { data ->
+            transitionSpec = { viewerOverScreen(opening = targetState != null) },
+        ) { data ->
             if (data == null) {
                 ConversationContent(
                     conversation = conversation,

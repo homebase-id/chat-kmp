@@ -61,6 +61,11 @@ internal fun addVideoOverlayLoadedListener(el: JsAny, cb: () -> Unit): Unit = js
     "{ el.addEventListener('loadeddata', function () { cb(); }); }"
 )
 
+/** Fire [cb] when the element fails to load or decode its source. */
+internal fun addVideoOverlayErrorListener(el: JsAny, cb: () -> Unit): Unit = js(
+    "{ el.addEventListener('error', function () { cb(); }); }"
+)
+
 /** Notify [cb] with (currentTimeSec, durationSec) on data-ready / playing / timeupdate. */
 internal fun addVideoOverlayProgressListener(el: JsAny, cb: (Double, Double) -> Unit): Unit = js(
     """{

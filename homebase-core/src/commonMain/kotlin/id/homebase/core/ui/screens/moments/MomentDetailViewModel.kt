@@ -15,10 +15,10 @@ import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.extensionForContentType
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.convo.ConversationStream
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.toChatDeliveryStatus
 import id.homebase.chat.services.toErrorDetailRes
 import id.homebase.core.moments.services.MomentActionService

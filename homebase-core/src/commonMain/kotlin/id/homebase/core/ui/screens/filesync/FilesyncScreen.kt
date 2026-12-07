@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.LocalPeopleNames
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListState
@@ -89,6 +90,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.common.widget.FileDropWording
 import id.homebase.common.widget.FileDropZone
@@ -127,6 +130,7 @@ import id.homebase.resources.filesync_make_private
 import id.homebase.resources.filesync_sign_in_again_body
 import id.homebase.resources.filesync_sign_in_again_title
 import id.homebase.resources.filesync_load_failed
+import id.homebase.resources.filesync_sign_in_again_files
 import id.homebase.resources.filesync_move_anyway
 import id.homebase.resources.filesync_move_losing_body
 import id.homebase.resources.filesync_move_losing_title
@@ -211,6 +215,10 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
 
     val signIn = rememberSignInAgainLauncher()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAction(FilesyncUiAction.Resumed) }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.receiveSharedFiles() }
+    }
     FilesyncEventsEffect(
         viewModel.events,
         snackbarHostState,
@@ -241,13 +249,16 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
             onDismiss = { showNewFolder = false },
         )
     }
+    uiState.keptFolders?.let { kept ->
+        KeptFoldersDialog(keptFoldersText(kept.folders, restFollows = kept.rest.isNotEmpty())) { viewModel.onAction(FilesyncUiAction.DismissKeptFolders) }
+    }
     uiState.confirmDelete?.let { nodes ->
         ConfirmDialog(
             text = if (nodes.size == 1) {
                 stringResource(MR.string.filesync_remove_confirm, nodes.single().name)
             } else {
                 pluralStringResource(MR.plurals.filesync_remove_confirm_many, nodes.size, nodes.size)
-            } + roleFoldersReturn(nodes),
+            } + specialFoldersReturn(nodes),
             confirmLabel = stringResource(MR.string.delete),
             destructive = true,
             onConfirm = { viewModel.onAction(FilesyncUiAction.ConfirmDelete) },
@@ -258,7 +269,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     uiState.sharing.losingAccess?.let { people ->
         ConfirmDialog(
             title = stringResource(MR.string.filesync_move_losing_title),
-            text = stringResource(MR.string.filesync_move_losing_body, people.joinToString { it.domainName }),
+            text = stringResource(MR.string.filesync_move_losing_body, LocalPeopleNames.current.of(people)),
             confirmLabel = stringResource(MR.string.filesync_move_anyway),
             destructive = true,
             onConfirm = { viewModel.onAction(FilesyncUiAction.ConfirmLosingAccess) },
@@ -404,7 +415,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                             IconButton(onClick = { searching = true }) {
                                 Icon(Icons.Default.Search, contentDescription = stringResource(MR.string.filesync_search))
                             }
-                            if (!scope.currentRemoved) {
+                            if (!scope.currentRemoved && !uiState.inDesktops) {
                                 IconButton(onClick = scope.onNewFolder) {
                                     Icon(Icons.Outlined.CreateNewFolder, contentDescription = stringResource(MR.string.filesync_new_folder))
                                 }
@@ -446,6 +457,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 if (scope.currentRemoved) DeletedFolderBanner(scope)
                 if (scope.currentNotOnComputers) NotOnComputersBanner()
                 uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
+                if (uiState.checkingDelete) LinearProgressIndicator(Modifier.fillMaxWidth())
                 TouchPullToRefreshBox(
                     isRefreshing = uiState.isLoading && uiState.nodes.isNotEmpty(),
                     onRefresh = { scope.onAction(FilesyncUiAction.Refresh) },
@@ -454,6 +466,8 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                     // Each folder opens at its top, as the wide browser's does.
                     val compactList = rememberSaveable(uiState.path.last().nodeId, saver = LazyListState.Saver) { LazyListState() }
                     BrowserListBody(scope) {
+                        val names = LocalPeopleNames.current
+                        val sharers = remember(uiState.rootSharers, names) { names.sorted(uiState.rootSharers) }
                         // Bottom padding keeps the last row's buttons clear of the upload button.
                         LazyColumn(state = compactList, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                             if (scope.uploads.isNotEmpty()) {
@@ -469,7 +483,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                             items(folders, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
                             if (files.isNotEmpty()) item(key = "files") { SectionHeader(MR.string.filesync_files) }
                             items(files, key = { it.nodeId.toString() }) { CompactRow(it, checked(it), uiState.transfer.progressOf(it.nodeId), it.nodeId in uiState.sharing.sharedIds, scope.actions) { infoFor = it } }
-                            sharerRows(uiState.rootSharers, scope.onAction)
+                            sharerRows(sharers, names, scope.onAction)
                         }
                     }
                     HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), compactList)
@@ -524,13 +538,14 @@ private fun CompactRow(node: FilesyncNode, checked: Boolean?, progress: Float?, 
 @Composable
 internal fun BrowserListBody(scope: FilesyncBrowserScope, content: @Composable () -> Unit) {
     val uiState = scope.uiState
+    val locked = uiState.signInNotRetry
     FilesyncListBody(
         isEmpty = uiState.visible.isEmpty() && scope.uploads.isEmpty() && uiState.rootSharers.isEmpty(),
         isLoading = uiState.isLoading,
         loadFailed = uiState.loadFailed,
-        failedMessage = MR.string.filesync_load_failed,
+        failedMessage = if (locked) MR.string.filesync_sign_in_again_files else MR.string.filesync_load_failed,
         emptyMessage = if (uiState.nodes.isEmpty()) MR.string.filesync_folder_empty else MR.string.filesync_no_matches,
-        onRetry = { scope.onAction(FilesyncUiAction.Refresh) },
+        onRetry = if (locked) null else ({ scope.onAction(FilesyncUiAction.Refresh) }),
         content = content,
     )
 }
@@ -758,11 +773,16 @@ internal fun OverflowMenu(
 }
 
 @Composable
-internal fun Breadcrumbs(path: List<FilesyncCrumb>, onCrumb: (Int) -> Unit, heading: Boolean = false) {
+internal fun Breadcrumbs(
+    path: List<FilesyncCrumb>,
+    onCrumb: (Int) -> Unit,
+    heading: Boolean = false,
+    modifier: Modifier = Modifier.padding(horizontal = 8.dp),
+) {
     val names = crumbNames(path)
     val style = if (heading) MaterialTheme.typography.titleLarge else LocalTextStyle.current
     LazyRow(
-        modifier = Modifier.padding(horizontal = 8.dp),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         itemsIndexed(path, key = { _, crumb -> crumb.nodeId.toString() }) { index, crumb ->

@@ -9,6 +9,7 @@ import id.homebase.api.file.extensionForContentType
 import id.homebase.api.util.safeFileName
 import id.homebase.api.util.splitExtension
 import java.io.File
+import java.util.UUID
 
 /**
  * Extracts shared content from an incoming ACTION_SEND or ACTION_SEND_MULTIPLE intent.
@@ -78,16 +79,13 @@ object SharedContentExtractor {
         tempDir: File,
     ): SharedFile? {
         return try {
-            tempDir.mkdirs()
-
             val rawName = queryDisplayName(uri, contentResolver)
             val mimeType = contentResolver.getType(uri) ?: fallbackMimeType
             val sentName = rawName?.takeIf { it.isNotBlank() }?.let { safeFileName(it) }
             val (stem, ownExtension) = splitExtension(sentName ?: "share")
             val extension = ownExtension.removePrefix(".").ifEmpty { extensionForContentType(mimeType) }
-            // The timestamp leads, so a long name's cut can't drop it.
-            val uniqueName = safeFileName("${System.currentTimeMillis()}_$stem", extension = extension)
-            val tempFile = File(tempDir, uniqueName)
+            // A directory per file keeps the sent name as the file's own name, so every send path uploads it.
+            val tempFile = File(File(tempDir, UUID.randomUUID().toString()).apply { mkdirs() }, safeFileName(stem, extension = extension))
 
             contentResolver.openInputStream(uri)?.use { input ->
                 tempFile.outputStream().use { output ->
@@ -98,7 +96,7 @@ object SharedContentExtractor {
             SharedFile(
                 path = tempFile.absolutePath,
                 mimeType = mimeType,
-                displayName = sentName ?: uniqueName,
+                displayName = sentName ?: tempFile.name,
             )
         } catch (e: Exception) {
             Logger.e(tag = TAG) { "Failed to copy shared URI: ${e.message}" }

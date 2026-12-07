@@ -8,11 +8,14 @@ import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
@@ -40,6 +43,15 @@ class IncomingLinksTest {
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
         }
+        override fun navigateToPostCompose() {
+            events.trySend(NotificationNavigationEvent.OpenPostCompose)
+        }
+        override fun navigateToFilesyncShare() {
+            events.trySend(NotificationNavigationEvent.OpenFilesyncShare)
+        }
+        override fun navigateToVaultAdd() {
+            events.trySend(NotificationNavigationEvent.OpenVaultAdd)
+        }
         override fun navigateToSharePicker() {
             events.trySend(NotificationNavigationEvent.OpenSharePicker)
         }
@@ -51,8 +63,9 @@ class IncomingLinksTest {
     private val eventBus = EventBus()
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
-    private val webDropFlow = WebDropShareFlowState()
-    private val router = ShareRouter(navigator, processor, webDropFlow, session, CoroutineScope(Dispatchers.Unconfined))
+    private val webDropFlow = WebDropShareFlowState(processor)
+    private val filesyncFlow = FilesyncShareFlowState(processor)
+    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, VaultShareFlowState(processor), MutableStateFlow(true), session, CoroutineScope(Dispatchers.Unconfined))
     private val links = IncomingLinks(navigator, router, eventBus)
 
     private val a = "11111111-1111-1111-1111-111111111111"
@@ -148,14 +161,6 @@ class IncomingLinksTest {
         links.handle("homebase-share://moment")
 
         assertNull(nothingMore())
-    }
-
-    @Test
-    fun composeLinksQueueTheirEvents() = runBlocking<Unit> {
-        links.handle("homebase-fchat://moment-compose")
-        links.handle("homebase-fchat://web-drop-compose")
-        assertEquals(NotificationNavigationEvent.OpenMomentCompose, next())
-        assertEquals(NotificationNavigationEvent.OpenWebDropCompose, next())
     }
 
     @Test

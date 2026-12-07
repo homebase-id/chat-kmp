@@ -428,7 +428,8 @@ writing or modifying any screen/composable, verify:
   in. The pre-existing `moments_detail_shared_with_more` (`+%1$d`) is the canonical resource for
   the "+N" overflow case if you need another.
 - Use `start`/`end` padding, not `left`/`right` (RTL support)
-- Use Material 3 color roles from `MaterialTheme.colorScheme` — never hardcode colors
+- Use Material 3 color roles from `MaterialTheme.colorScheme` — never hardcode colors (one exception:
+  white over a photo or video, [`UI_DESIGN.md`](UI_DESIGN.md))
 - Use Material 3 typography from `MaterialTheme.typography` — never hardcode text styles
 - Provide `contentDescription` on all meaningful icons/images for accessibility
 - UiState should be a flat `data class` with `_uiState.update { }` pattern
@@ -456,6 +457,9 @@ writing or modifying any screen/composable, verify:
   `LazyListState.boundedFirstVisibleItemIndex(itemsSize: Int)` extension in
   `id.homebase.core.util.ScrollPosition.kt` — it returns `null` for an empty list
   and a clamped index otherwise.
+
+- **Don't put `.focusable()` on a pager page or anything inside one** — gaining focus
+  scrolls the pager to that page and cuts off a fling under way. Use `.focusTarget()`.
 
 ## Strings & Unicode
 

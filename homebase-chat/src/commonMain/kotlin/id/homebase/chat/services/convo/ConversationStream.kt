@@ -3,6 +3,7 @@ package id.homebase.chat.services.convo
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
+import id.homebase.api.client.auth.ownName
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
@@ -19,7 +20,7 @@ import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.config.chatLabeledDrive
@@ -29,6 +30,7 @@ import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.image.ImageSize
 import id.homebase.core.share.ShareCacheStorage
 import id.homebase.core.share.ShareConversationCacheWriter
+import id.homebase.core.share.ShareDestination
 import id.homebase.core.share.ShareableConversation
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.util.initials
@@ -437,9 +439,7 @@ class ConversationStream(
         // contact/domain path until the session's site data has loaded, or when
         // it carries no displayName).
         if (author == credentialsManager.requireActiveDomain()) {
-            ownerSessionRepository.user.value?.displayName
-                ?.takeIf { it != author.toString() && it.isNotBlank() }
-                ?.let { return it }
+            ownerSessionRepository.user.value?.ownName?.let { return it }
         }
 
         return contactService.resolveByOdinId(author).name
@@ -1412,7 +1412,7 @@ class ConversationStream(
         initialLoad.seed(optionalDriveActivation.syncState(chatLabeledDrive))
         scope.launch { runInitialLoad() }
 
-        // Reactively update share cache when conversations or contacts change,
+        // Reactively update share cache when conversations, contacts or the share apps switched on change,
         // so the iOS share extension always has resolved display names.
         // Only launch once — subsequent start() calls reuse the existing collector.
         if (shareCacheJob == null) {
@@ -1421,11 +1421,14 @@ class ConversationStream(
                 combine(
                     _conversations,
                     contactService.contacts,
-                ) { convos, contacts -> Pair(convos, contacts) }
+                    shareCacheWriter.activatedDestinations,
+                    optionalDriveActivation.isActivatedFlow(momentsLabeledDrive).distinctUntilChanged(),
+                    ::ShareCacheInputs,
+                )
                     .debounce(500) // Avoid rapid writes during initial load
-                    .collect { (convos, contacts) ->
-                        if (convos.dataReady) {
-                            updateShareCache(convos.items, contacts)
+                    .collect { inputs ->
+                        if (inputs.convos.dataReady) {
+                            updateShareCache(inputs)
                         }
                     }
             }
@@ -1553,10 +1556,16 @@ class ConversationStream(
         return first ?: emptyList()
     }
 
-    private suspend fun updateShareCache(
-        conversations: List<ConversationUiModel>,
-        contacts: List<id.homebase.chat.data.ContactUiModel>,
-    ) {
+    private class ShareCacheInputs(
+        val convos: ConversationsData,
+        val contacts: List<id.homebase.core.contacts.ContactUiModel>,
+        val destinations: List<ShareDestination>,
+        val momentsActivated: Boolean,
+    )
+
+    private suspend fun updateShareCache(inputs: ShareCacheInputs) {
+        val conversations = inputs.convos.items
+        val contacts = inputs.contacts
         try {
             val activeDomain = credentialsManager.getActiveDomain() ?: return
             val domain = activeDomain.domainName
@@ -1588,12 +1597,12 @@ class ConversationStream(
                 )
             }
             _shareableConversations.value = shareable
-            val momentsActivated = optionalDriveActivation.isActivated(momentsLabeledDrive)
             shareCacheWriter.updateCache(
                 shareable,
                 domain,
-                momentsActivated,
-                ownerDisplayName = ownerSessionRepository.user.value?.displayName,
+                inputs.momentsActivated,
+                inputs.destinations,
+                ownerDisplayName = ownerSessionRepository.user.value?.ownName,
             )
 
             // Pre-cache group avatar images for the iOS share extension

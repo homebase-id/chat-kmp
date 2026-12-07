@@ -35,7 +35,7 @@ import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.builder.toImageAttachmentInput
 import id.homebase.chat.services.convo.ConversationService
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.builder.LocationPreviewPayloadBuilder
 import id.homebase.chat.services.renderer.LinkPreviewRenderer
 import id.homebase.chat.services.renderer.LocationPreviewRenderer
@@ -789,7 +789,7 @@ internal class MessageActionsHandler(
                             filePath = attachment.file.toUploadPath(fileOperationsProvider),
                             contentType = attachment.sourceContentType
                                 ?: attachment.file.contentType(),
-                            displayName = attachment.sourceFileName ?: attachment.file.name,
+                            displayName = attachment.file.name,
                         )
                     )
                 }
@@ -798,7 +798,7 @@ internal class MessageActionsHandler(
                     attachments.add(
                         attachment.file
                             .toImageAttachmentInput(fileOperationsProvider, attachment.sourceContentType)
-                            .let { it.copy(displayName = attachment.sourceFileName ?: it.displayName, forceSticker = attachment.forceSticker) },
+                            .copy(forceSticker = attachment.forceSticker),
                     )
                 }
 
@@ -1091,8 +1091,13 @@ internal class MessageActionsHandler(
             } else {
                 // Build AttachmentInput list from shared files
                 val attachments =
-                    shareContentProcessor.stagedFiles(descriptor).map {
-                        AttachmentInput(filePath = it.path, contentType = it.mimeType, displayName = it.name)
+                    descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
+                        val filePath = shareContentProcessor.resolveFilePath(name)
+                        AttachmentInput(
+                            filePath = filePath,
+                            contentType = mime,
+                            displayName = name.substringAfterLast('/'),
+                        )
                     }
 
                 attachments.firstOrNull { !fileOperationsProvider.sourceExists(it.filePath) }

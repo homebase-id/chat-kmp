@@ -9,7 +9,7 @@ struct ShareDestinationRow: Identifiable {
 
     /// Display order, and what each app may take: files-only apps need a file in the share.
     private static let known: [(row: ShareDestinationRow, needsFiles: Bool)] = [
-        (ShareDestinationRow(id: "Filesync", title: "Filesync", subtitle: "Save to your files", symbol: "folder"), true),
+        (ShareDestinationRow(id: "Filesync", title: "Drive", subtitle: "Save to your files", symbol: "folder"), true),
         (ShareDestinationRow(id: "Vault", title: "Vault", subtitle: "Save to your vault", symbol: "lock"), true),
         (ShareDestinationRow(id: "Feed", title: "Feed", subtitle: "Post to your feed", symbol: "newspaper"), false),
         (ShareDestinationRow(id: "WebDrop", title: "New WebDrop", subtitle: "Share as a self-destructing link", symbol: "link"), true),

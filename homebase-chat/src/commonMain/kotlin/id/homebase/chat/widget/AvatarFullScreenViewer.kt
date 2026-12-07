@@ -14,22 +14,42 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import id.homebase.core.media.subsample.SubSamplingImageSource
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
+import id.homebase.core.image.uprightAspect
+import id.homebase.core.media.subsample.landed
 import id.homebase.core.media.subsample.sharedElementKey
+import id.homebase.core.ui.ViewerHost
 import id.homebase.resources.MR
 import id.homebase.resources.avatar_conversation
 import id.homebase.resources.menu_back
 import org.jetbrains.compose.resources.stringResource
+
+/** A screen whose profile photo opens full-screen: [avatar] is the open photo, null while closed. */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun AvatarViewerHost(
+    avatar: SubSamplingImageSource?,
+    title: String,
+    onClose: () -> Unit,
+    screen: @Composable (SharedTransitionScope, AnimatedVisibilityScope) -> Unit,
+) = ViewerHost(
+    open = avatar,
+    onClose = onClose,
+    modifier = Modifier.fillMaxSize(),
+    viewer = { source, sharedTransitionScope, animatedVisibilityScope ->
+        AvatarFullScreenViewer(source, title, onClose, sharedTransitionScope, animatedVisibilityScope)
+    },
+    screen = screen,
+)
 
 /**
  * Full-screen, pinch-zoomable viewer for a conversation's profile photo — the group photo in group
@@ -38,22 +58,27 @@ import org.jetbrains.compose.resources.stringResource
  */
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
-fun AvatarFullScreenViewer(
+private fun AvatarFullScreenViewer(
     source: SubSamplingImageSource,
     title: String,
     onDismiss: () -> Unit,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
-    @Suppress("DEPRECATION")
-    BackHandler(enabled = true) { onDismiss() }
-
     val sharedContentStateKey = source.sharedElementKey()
+    val aspect = remember(source) {
+        when (source) {
+            is SubSamplingImageSource.Remote -> source.imageData.uprightAspect()
+            is SubSamplingImageSource.Avatar -> source.aspect
+            is SubSamplingImageSource.LocalFile -> null
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            // Its bar always shows: the photo viewer's backdrop for shown chrome, on which the system's bars read.
+            .background(viewerBackdrop(showUI = true)),
         contentAlignment = Alignment.Center,
     ) {
         ZoomableSubSamplingImage(
@@ -63,32 +88,32 @@ fun AvatarFullScreenViewer(
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
             sharedContentStateKey = sharedContentStateKey,
+            heroContentAspect = aspect,
+            flightEnd = FlightEnd.ofViewer(aspect),
+            roundTile = true,
         )
 
-        TopAppBar(
-            modifier = Modifier.align(Alignment.TopCenter),
-            title = {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            navigationIcon = {
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(MR.string.menu_back),
+        ViewerBar(visible = true, waiting = !animatedVisibilityScope.landed, modifier = Modifier.align(Alignment.TopCenter)) {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Black.copy(alpha = 0.4f),
-                titleContentColor = Color.White,
-                navigationIconContentColor = Color.White,
-            ),
-        )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(MR.string.menu_back),
+                        )
+                    }
+                },
+                colors = viewerTopBarColors(),
+            )
+        }
     }
 }

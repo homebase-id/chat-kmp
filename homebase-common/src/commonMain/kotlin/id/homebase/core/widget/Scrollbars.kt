@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 
 /**
  * Draws a draggable vertical scrollbar over the content of [state], aligned by [modifier] inside the surrounding box.
+ * Its thumb takes the theme's onSurface colour, so it shows on light and dark themes alike.
  * Drawn on desktop only; Android, iOS and web draw nothing.
  */
 @Composable

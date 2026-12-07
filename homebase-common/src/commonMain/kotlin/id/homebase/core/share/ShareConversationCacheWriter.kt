@@ -6,6 +6,9 @@ import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.feed.FeedPreferences
 import id.homebase.core.filesync.FilesyncPreferences
 import id.homebase.core.sync.OptionalDriveActivation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.serialization.json.Json
 
 fun activatedShareDestinations(vault: Boolean, filesync: Boolean, feed: Boolean, webDrop: Boolean): List<ShareDestination> =
@@ -16,22 +19,28 @@ fun activatedShareDestinations(vault: Boolean, filesync: Boolean, feed: Boolean,
         ShareDestination.WebDrop.takeIf { webDrop },
     ).filter { it in routedShareDestinations }
 
-/**
- * Writes conversation metadata to the share cache whenever conversations change.
- * Called from ConversationStream after data loads or updates.
- */
+/** Writes the share extension's cache; ConversationStream rewrites it when conversations, contacts or [activatedDestinations] change. */
 class ShareConversationCacheWriter(
     private val cacheStorage: ShareCacheStorage,
-    private val optionalDriveActivation: OptionalDriveActivation,
-    private val filesyncPreferences: FilesyncPreferences,
-    private val feedPreferences: FeedPreferences,
+    optionalDriveActivation: OptionalDriveActivation,
+    filesyncPreferences: FilesyncPreferences,
+    feedPreferences: FeedPreferences,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+
+    val activatedDestinations: Flow<List<ShareDestination>> = combine(
+        optionalDriveActivation.isActivatedFlow(vaultLabeledDrive),
+        filesyncPreferences.iconVisible,
+        feedPreferences.iconVisible,
+        optionalDriveActivation.isActivatedFlow(webDropLabeledDrive),
+        ::activatedShareDestinations,
+    ).distinctUntilChanged()
 
     fun updateCache(
         conversations: List<ShareableConversation>,
         userDomain: String,
         momentsActivated: Boolean,
+        activatedDestinations: List<ShareDestination>,
         ownerDisplayName: String? = null,
     ) {
         try {
@@ -41,12 +50,7 @@ class ShareConversationCacheWriter(
                 userDomain = userDomain,
                 momentsActivated = momentsActivated,
                 ownerDisplayName = ownerDisplayName,
-                activatedDestinations = activatedShareDestinations(
-                    vault = optionalDriveActivation.isActivated(vaultLabeledDrive),
-                    filesync = filesyncPreferences.iconVisible.value,
-                    feed = feedPreferences.iconVisible.value,
-                    webDrop = optionalDriveActivation.isActivated(webDropLabeledDrive),
-                ),
+                activatedDestinations = activatedDestinations,
             )
             val encoded = json.encodeToString(data)
             cacheStorage.writeConversationCache(encoded)

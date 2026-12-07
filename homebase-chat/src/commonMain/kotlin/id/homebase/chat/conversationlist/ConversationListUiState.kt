@@ -14,7 +14,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.image.ImageMetadata
 import id.homebase.chat.event.EventDescriptor
 import id.homebase.api.video.VideoProcessingPhase
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
@@ -499,8 +499,6 @@ sealed class AttachmentPendingFile(val attachmentId: Uuid) {
         val forceSticker: Boolean = false,
         /** See [File.sourceContentType]. */
         val sourceContentType: String? = null,
-        /** See [File.sourceFileName]. */
-        val sourceFileName: String? = null,
     ) : AttachmentPendingFile(id)
     data class FileVideo(
         val id: Uuid,
@@ -533,8 +531,6 @@ sealed class AttachmentPendingFile(val attachmentId: Uuid) {
         // message as a thumbnail-less generic file chip (#1149). Null falls back to resolving from
         // [file] (share-received / already-local files, whose names carry extensions).
         val sourceContentType: String? = null,
-        /** The name its sending app gave a shared-in file, which [file] (our staged copy) doesn't carry. */
-        val sourceFileName: String? = null,
     ) : AttachmentPendingFile(id)
     data class Gallery(
         val id: Uuid,

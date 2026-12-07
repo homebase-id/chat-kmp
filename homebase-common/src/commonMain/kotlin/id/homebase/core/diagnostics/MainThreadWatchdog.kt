@@ -16,7 +16,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
-import kotlin.time.TimeSource
 
 /**
  * Cross-platform main/UI-thread and whole-process stall detector.
@@ -77,10 +76,9 @@ class MainThreadWatchdog(
     // wedge would exhaust, so it could go silent exactly when it is needed.
     private val workDispatcher: CoroutineDispatcher = workDispatcher ?: sharedWatchdogDispatcher
     private val scope = CoroutineScope(SupervisorJob() + this.workDispatcher)
-    private val timeOrigin = TimeSource.Monotonic.markNow()
-    private fun nowMs(): Long = timeOrigin.elapsedNow().inWholeMilliseconds
+    private val nowMs = monotonicMsClock()
 
-    private val reporter = StallReporter(throttleMs = throttleMs, nowMs = ::nowMs, log = log)
+    private val reporter = StallReporter(throttleMs = throttleMs, nowMs = nowMs, log = log)
     private var livenessHandle: MainThreadLivenessProbe.Handle? = null
 
     @Volatile

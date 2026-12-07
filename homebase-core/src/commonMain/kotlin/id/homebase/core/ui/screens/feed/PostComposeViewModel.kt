@@ -6,8 +6,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.contacts.ContactInfoGateway
+import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
+import id.homebase.core.contacts.ContactService
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.video.VideoThumbnailService
@@ -23,6 +24,10 @@ import id.homebase.core.feed.services.PostAudience
 import id.homebase.core.feed.services.postAcl
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.ui.screens.moments.toAttachmentInput
+import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.SharedContentDescriptor
+import id.homebase.core.session.getOrNull
 import id.homebase.resources.MR
 import id.homebase.resources.feed_compose_channel_public
 import id.homebase.resources.feed_compose_post_failed
@@ -44,11 +49,18 @@ class PostComposeViewModel(
     private val postSender: FeedPostSenderService,
     private val channelService: ChannelDefinitionService,
     private val credentialsManager: CredentialsManager,
-    private val contactInfo: ContactInfoGateway,
+    private val contactService: ContactService,
+    private val ownerSession: OwnerSessionRepository,
     private val fileOperationsProvider: FileOperationsProvider,
+    identitySession: IdentitySessionScope,
+    private val shareContentProcessor: ShareContentProcessor,
 ) : ViewModel() {
 
-    private val embeddedPost: EmbeddedPost? = savedStateHandle.toRoute<Route.PostCompose>()
+    private var share: SharedContentDescriptor? = null
+
+    private val route = savedStateHandle.toRoute<Route.PostCompose>()
+
+    private val embeddedPost: EmbeddedPost? = route
         .embeddedPostJson?.let { json ->
             runCatching { OdinSystemSerializer.json.decodeFromString<EmbeddedPost>(json) }
                 .onFailure { e -> Logger.w(throwable = e, tag = TAG) { "failed to decode embeddedPost" } }
@@ -62,22 +74,27 @@ class PostComposeViewModel(
     val events: SharedFlow<PostComposeEvent> = _events.asSharedFlow()
 
     init {
+        if (route.fromShare) identitySession.getOrNull<PostComposeShareFlowState>()?.consume()?.let { shared ->
+            share = shared.share
+            onCaptionChange(shared.text)
+            addAttachments(shared.attachments)
+        }
         loadChannels()
         resolveAuthor()
     }
 
-    // You aren't in your own contacts, so the author name comes from the public profile.
+    // You aren't in your own contacts, so your name comes from your own site data.
     private fun resolveAuthor() {
         viewModelScope.launch {
             val self = credentialsManager.getActiveCredentials()?.domain ?: return@launch
             _uiState.update { it.copy(selfOdinId = self) }
-            val name = runCatching { contactInfo.displayName(self) }.getOrNull()
-            if (!name.isNullOrBlank()) _uiState.update { it.copy(selfName = name) }
+            ownerSession.ownName.collect { name -> _uiState.update { it.copy(selfName = name) } }
         }
         embeddedPost?.authorOdinId?.takeIf { OdinId.isValid(it) }?.let { quoted ->
             viewModelScope.launch {
-                val name = runCatching { contactInfo.displayName(OdinId(quoted)) }.getOrNull()
-                if (!name.isNullOrBlank()) _uiState.update { it.copy(embeddedAuthorName = name) }
+                namesWithYou(contactService, ownerSession).collect { names ->
+                    _uiState.update { it.copy(embeddedAuthorName = names[OdinId(quoted)]) }
+                }
             }
         }
     }
@@ -132,6 +149,16 @@ class PostComposeViewModel(
         state.copy(attachments = state.attachments.filterNot { it.attachmentId == attachmentId })
     }
 
+    // createPost has read the attachments into its upload by the time it returns.
+    private fun releaseShare() {
+        share?.let(shareContentProcessor::cleanup)
+        share = null
+    }
+
+    override fun onCleared() {
+        releaseShare()
+    }
+
     fun submit() {
         val state = _uiState.value
         if (!state.canPost) return
@@ -146,6 +173,7 @@ class PostComposeViewModel(
                     acl = postAcl(PostAudience.Public),
                     embeddedPost = embeddedPost,
                 )
+                releaseShare()
                 _events.tryEmit(PostComposeEvent.Dismiss)
             } catch (e: CancellationException) {
                 throw e

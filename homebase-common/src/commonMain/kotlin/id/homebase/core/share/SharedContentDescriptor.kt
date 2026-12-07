@@ -16,7 +16,7 @@ data class SharedContentDescriptor(
     val url: String? = null,
     val fileNames: List<String> = emptyList(),
     val mimeTypes: List<String> = emptyList(),
-    /** The name the sending app gave each of [fileNames], which are staging names of our own; null where it gave none. */
+    /** The iOS extension's record of the name the sending app gave each of [fileNames]; null where it gave none. */
     val originalNames: List<String?> = emptyList(),
     val targetConversationId: String = "",
     val targetConversationIds: List<String> = emptyList(),
@@ -24,7 +24,7 @@ data class SharedContentDescriptor(
 )
 
 /** File [index]'s name to upload or save under, cleaned: it comes from another app. */
-fun SharedContentDescriptor.originalName(index: Int): String? =
+internal fun SharedContentDescriptor.originalName(index: Int): String? =
     originalNames.getOrNull(index)?.takeIf { it.isNotBlank() }?.let { safeFileName(it) }
 
 /** Every conversation to send to, in picked order; reads iOS's single-id descriptors too. */
@@ -88,4 +88,4 @@ enum class ShareDestination {
 }
 
 // Add an app once ShareRouter opens its flow; until then its row would hand off to the generic picker.
-val routedShareDestinations = setOf(ShareDestination.WebDrop)
+val routedShareDestinations = setOf(ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed, ShareDestination.WebDrop)

@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.filesync
 
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.common.SecureByteArray
+import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.filesync.FilesyncProtocol
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -18,8 +19,8 @@ class FilesyncMoveTest {
     private val here = Uuid.random()
     private val target = Uuid.random()
 
-    private fun node(name: String, folder: Boolean = false, parent: Uuid = here, version: Int = 1, removed: Boolean = false): FilesyncNode {
-        val node = FilesyncNode(Uuid.random(), parent, isFolder = folder, name = name, modifiedMs = null, sizeBytes = null, removed = removed)
+    private fun node(name: String, folder: Boolean = false, parent: Uuid = here, version: Int = 1, removed: Boolean = false, id: Uuid = Uuid.random()): FilesyncNode {
+        val node = FilesyncNode(id, parent, isFolder = folder, name = name, modifiedMs = null, sizeBytes = null, removed = removed)
         handles[node.nodeId] = FilesyncHandle(Uuid.random(), Uuid.random(), FilesyncProtocol.FileFileType, key, JsonObject(emptyMap()), null, version = version)
         return node
     }
@@ -32,6 +33,40 @@ class FilesyncMoveTest {
         val plan = plan(node("a.txt"), node("A.TXT"), node("b.txt"), taken = setOf("a.txt"))
         assertEquals(listOf("a (1).txt", "A (2).TXT", "b.txt"), plan.moves.map { it.second })
         assertEquals(0, plan.skipped)
+    }
+
+    @Test
+    fun aSpecialFolderBelowTheTopMovesOnlyBackToTheTop() {
+        val desktops = node("Desktops", folder = true, id = FilesyncProtocol.DesktopsNodeId)
+        assertEquals(1, plan(desktops).skipped)
+        assertEquals(listOf("Desktops"), plan(desktops, path = listOf(FilesyncProtocol.RootNodeId)).moves.map { it.second })
+    }
+
+    @Test
+    fun aComputersDesktopNeverMoves() {
+        val laptop = node("Laptop", folder = true, parent = FilesyncProtocol.DesktopsNodeId)
+        assertEquals(1, plan(laptop).skipped)
+        assertEquals(1, plan(laptop, path = listOf(FilesyncProtocol.RootNodeId)).skipped)
+    }
+
+    @Test
+    fun onlyFilesGoIntoDesktopsWhereTheComputersMakeTheFolders() {
+        val intoDesktops = listOf(FilesyncProtocol.RootNodeId, FilesyncProtocol.DesktopsNodeId)
+        val plan = plan(node("Photos 2019", folder = true), node("note.txt"), path = intoDesktops)
+        assertEquals(listOf("note.txt"), plan.moves.map { it.second })
+        assertEquals(1, plan.skipped)
+    }
+
+    @Test
+    fun thePickerTakesFilesIntoDesktopsButNotAFolderAlone() {
+        fun picker(vararg nodes: FilesyncNode) = FilesyncMovePicker(
+            nodes.toList(),
+            listOf(FilesyncCrumb(FilesyncProtocol.RootNodeId, null), FilesyncCrumb(FilesyncProtocol.DesktopsNodeId, "Desktops")),
+            loading = false,
+        )
+        assertEquals(false, picker(node("Photos 2019", folder = true)).canMoveHere)
+        assertEquals(true, picker(node("note.txt")).canMoveHere)
+        assertEquals(true, picker(node("Photos 2019", folder = true), node("note.txt")).canMoveHere, "the plan skips the folder")
     }
 
     @Test
@@ -86,6 +121,17 @@ class FilesyncMoveTest {
         assertFalse(picker.copy(path = listOf(root, FilesyncCrumb(folder.nodeId, "Docs"))).canMoveHere, "into a folder being moved")
         assertFalse(picker.copy(path = listOf(root, FilesyncCrumb(target, "Other")), loading = true).canMoveHere)
         assertTrue(picker.isMoving(folder.nodeId))
+    }
+
+    @Test
+    fun aSharePickerUploadsAnywhereButAStateFolderOrWhileListing() {
+        val root = FilesyncCrumb(here, null)
+        val picker = FilesyncMovePicker(emptyList(), listOf(root), incoming = listOf(platformFileFromPath("/tmp/a.txt")), loading = false)
+        assertTrue(picker.canMoveHere, "the root takes an upload")
+        assertTrue(picker.copy(path = listOf(root, FilesyncCrumb(target, "Other"))).canMoveHere)
+        assertFalse(picker.copy(path = listOf(root, FilesyncCrumb(target, ".hbsync"))).canMoveHere)
+        assertFalse(picker.copy(loading = true).canMoveHere)
+        assertFalse(picker.copy(loadFailed = true).canMoveHere)
     }
 
     @Test

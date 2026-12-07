@@ -3,7 +3,7 @@
 package id.homebase.core.ui.screens.contactbook.detail
 
 import id.homebase.chat.services.convo.ConversationService
-import id.homebase.chat.services.requests.RequestDirection
+import id.homebase.core.contacts.RequestDirection
 import androidx.compose.runtime.Immutable
 import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.client.contacts.ContactExperience

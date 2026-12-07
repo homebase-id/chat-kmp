@@ -6,7 +6,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.connections.EnrollmentOutcomeKind
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.chat.services.ChatProtocol
-import id.homebase.chat.services.convo.contact.ConnectionService
+import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.ui.screens.contactbook.model.toContactBookEntry
 import id.homebase.core.ui.screens.contactbook.resolveCircleDrives
 import id.homebase.api.youauth.DrivePermission

@@ -12,6 +12,7 @@ import id.homebase.core.crash.CrashReporting
 import id.homebase.core.location.tracking.LocationTrackingCoordinator
 import id.homebase.core.logging.StartupLogger
 import id.homebase.core.notifications.NotificationService
+import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.startup.ForegroundSession
 import id.homebase.core.util.PlatformInfo
 import chat_kmp.homebase_common.BuildConfig
@@ -52,7 +53,10 @@ object AppStartup {
         val info = koin.get<PlatformInfo>()
         StartupLogger.logAppStartupInfo(info.versionName, info.versionCode, BuildConfig.APP_BUILD_TIME)
         val sweep = koin.get<StartupCacheSweep>()
-        CoroutineScope(Dispatchers.Default).launch { sweep.sweepPlaintextTemps(processStartEpochMs) }
+        CoroutineScope(Dispatchers.Default).launch {
+            sweep.sweepPlaintextTemps(processStartEpochMs)
+            koin.get<ShareContentProcessor>().sweepUnreferencedShares(processStartEpochMs)
+        }
         // After the startup header: it may log the post-mortem of the process before.
         koin.get<ForegroundSession>().apply {
             oncePerProcess("cache sweep") { sweep.sweepUntracked(processStartEpochMs) }

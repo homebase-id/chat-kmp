@@ -20,7 +20,7 @@ fun SettingsOptionRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     supportingText: String? = null,
-    containerColor: Color = ListItemDefaults.containerColor,
+    containerColor: Color = settingsRowColor(),
 ) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = containerColor),

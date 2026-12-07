@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.resources.filesync_kept_within
+import id.homebase.resources.filesync_special_folder_kept_in_trash
 import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.ui.Alignment
@@ -30,6 +32,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -48,6 +52,8 @@ import id.homebase.resources.filesync_delete_forever
 import id.homebase.resources.filesync_delete_forever_confirm
 import id.homebase.resources.filesync_delete_forever_confirm_many
 import id.homebase.resources.filesync_empty_trash
+import id.homebase.resources.filesync_deleting_progress
+import id.homebase.resources.filesync_deleting
 import id.homebase.resources.filesync_empty_trash_confirm
 import id.homebase.resources.filesync_empty_trash_confirm_count
 import id.homebase.resources.filesync_file_count
@@ -77,6 +83,10 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
 
     var askDelete by remember { mutableStateOf<Set<Uuid>?>(null) }
     var askEmpty by remember { mutableStateOf(false) }
+    uiState.keptFolders?.let { kept ->
+        val names = kept.map { if (it.within == null) it.folder.name else stringResource(MR.string.filesync_kept_within, it.folder.name, it.within.name) }
+        KeptFoldersDialog(pluralOfNames(MR.plurals.filesync_special_folder_kept_in_trash, names).orEmpty()) { viewModel.onAction(FilesyncTrashAction.DismissKeptFolders) }
+    }
     askDelete?.let { ids ->
         val name = uiState.items.firstOrNull { it.node.nodeId in ids }?.node?.name.orEmpty()
         ConfirmDialog(
@@ -84,7 +94,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                 stringResource(MR.string.filesync_delete_forever_confirm, name)
             } else {
                 pluralStringResource(MR.plurals.filesync_delete_forever_confirm_many, ids.size, ids.size)
-            } + roleFoldersReturn(uiState.items.map { it.node }.filter { it.nodeId in ids }),
+            } + specialFoldersReturn(uiState.items.map { it.node }.filter { it.nodeId in ids }),
             confirmLabel = stringResource(MR.string.filesync_delete_forever),
             destructive = true,
             onConfirm = {
@@ -107,7 +117,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                         formatBytes(gone.bytes),
                     )
                 }
-            } + roleFoldersReturn(uiState.items.map { it.node }),
+            } + specialFoldersReturn(uiState.items.map { it.node }),
             confirmLabel = stringResource(MR.string.filesync_empty_trash),
             destructive = true,
             onConfirm = {
@@ -145,7 +155,17 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
     }
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxSize()) {
-            if (uiState.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            val deleting = uiState.deleting
+            if (deleting != null) {
+                val counted = deleting.total > 0
+                FilesyncProgressBar(
+                    label = if (counted) stringResource(MR.string.filesync_deleting_progress, deleting.answered, deleting.total) else stringResource(MR.string.filesync_deleting),
+                    fraction = (deleting.answered / deleting.total.toFloat()).takeIf { counted },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            } else if (uiState.busy) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
             TouchPullToRefreshBox(
                 isRefreshing = uiState.isLoading && uiState.items.isNotEmpty(),
                 onRefresh = { viewModel.onAction(FilesyncTrashAction.Refresh) },

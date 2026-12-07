@@ -726,10 +726,16 @@
     <string name="share_picker_title">Del til</string>
     <string name="share_picker_next">Næste</string>
     <string name="share_picker_send">Send</string>
+    <string name="share_picker_filesync">Upload til Drive</string>
+    <string name="share_picker_filesync_subtitle">Vælg en mappe til filerne</string>
     <string name="share_picker_new_webdrop">Nyt WebDrop</string>
     <string name="share_picker_new_webdrop_subtitle">Del som et selvdestruerende link</string>
+    <string name="share_picker_add_to_vault">Føj til Vault</string>
+    <string name="share_picker_add_to_vault_subtitle">Gem filerne i en Vault-sektion</string>
     <string name="share_picker_new_moment">Nyt øjeblik</string>
     <string name="share_picker_new_moment_subtitle">Del til dine Moments</string>
+    <string name="share_picker_new_post">Nyt opslag</string>
+    <string name="share_picker_new_post_subtitle">Del til dit Feed</string>
     <string name="chat_message_emoji_options">Emoji menu</string>
     <string name="chat_message_edited">Redigeret</string>
     <string name="chat_message_deleted">Denne besked blev slettet</string>
@@ -986,8 +992,8 @@
     <string name="chat_message_video_thumbnail">Videoeksempel</string>
     <string name="chat_message_play_video">Afspil video</string>
     <string name="moment_video_mute">Slå videolyd fra</string>
-    <string name="moment_video_unmute">Slå videolyd til</string>
     <string name="moment_video_pause">Sæt video på pause</string>
+    <string name="moment_video_unmute">Slå videolyd til</string>
     <string name="moment_video_watch_again">Se igen</string>
     <string name="moment_video_fill_screen">Fyld skærmen</string>
     <string name="moment_video_fit_screen">Tilpas til skærmen</string>
@@ -1058,6 +1064,8 @@
 
     <!-- Vault -->
     <string name="vault_label">Vault</string>
+    <string name="vault_share_pick_section">Føj til hvilken sektion?</string>
+    <string name="vault_share_no_section">Opret først en sektion i Vault, og del derefter igen.</string>
     <string name="vault_home_subtitle">Dit sikre dokumentarkiv</string>
     <string name="vault_onboarding_title">Din personlige dokumentboks</string>
     <string name="vault_onboarding_body_1">Her kan du sikkert opbevare billeder af dine pas, kørekort, certifikater, kreditkort og andre vigtige dokumenter.</string>
@@ -1338,6 +1346,8 @@
     <string name="dev_menu_force_sync">Gennemtving fuld synkronisering</string>
     <string name="dev_menu_profile_card">Profilkort</string>
     <string name="dev_menu_profile_card_desc">Vis dit profilkort i Indstillinger og profileditoren.</string>
+    <string name="dev_menu_frame_hitch_logging">Log hak i brugerfladen</string>
+    <string name="dev_menu_frame_hitch_logging_desc">Skriv en linje i loggen for hvert 10. sekund, hvor skærmen hakkede. Bruger lidt batteri.</string>
     <string name="dev_menu_clear_data">Ryd alle data</string>
     <string name="dev_menu_test_notification">Test rig notifikation</string>
     <string name="dev_menu_test_temporal_read">Test tidsbestemt placeringslæsning (Frodo)</string>
@@ -2621,6 +2631,9 @@
     <string name="chat_contact_card_merge_body">Føj oplysningerne på dette kort til %1$s. Alt, hvad %1$s allerede har, bevares.</string>
     <string name="video_error_generic">Kan ikke afspille denne video på denne enhed</string>
     <string name="video_error_ten_bit">Kan ikke afspille 10-bit-video på denne enhed</string>
+    <string name="video_error_unreachable">Kunne ikke nå din Homebase. Tjek din forbindelse og prøv igen.</string>
+    <string name="video_error_busy">Din Homebase har travlt og kunne ikke sende videoen. Prøv igen om lidt.</string>
+    <string name="video_error_try_again">Prøv igen</string>
     <string name="chat_pin_message">Fastgør</string>
     <string name="chat_unpin_message">Frigør</string>
     <string name="chat_pinned_messages_title">Fastgjorte beskeder</string>
@@ -3261,6 +3274,7 @@
     <string name="filesync_share_other">Andre apps</string>
     <string name="filesync_move_title">Flyt %1$s til</string>
     <string name="filesync_move_here">Flyt hertil</string>
+    <string name="filesync_upload_here">Upload hertil</string>
     <string name="filesync_moved">Flyttet til %1$s</string>
     <string name="filesync_replace">Erstat %1$s med en anden fil</string>
     <string name="filesync_peer_added">%1$s ligger nu i %2$ss mappe.</string>
@@ -3299,6 +3313,7 @@
     <string name="filesync_download_linux_arm">Linux på ARM (Ubuntu, Debian)</string>
     <string name="filesync_download_other">Andre downloads</string>
     <string name="filesync_folder_empty">Denne mappe er tom</string>
+    <string name="filesync_sign_in_again_files">Dine filer vises her, når du har logget ind igen.</string>
     <string name="filesync_load_failed">Kunne ikke indlæse denne mappe.</string>
     <string name="filesync_retry">Prøv igen</string>
     <string name="filesync_more">Flere muligheder</string>
@@ -3361,6 +3376,7 @@
     <string name="filesync_share_access_edit">Kan redigere og kommentere</string>
     <string name="filesync_share_send">Del</string>
     <string name="filesync_shared">Delt.</string>
+    <string name="filesync_group_gone">Denne gruppe er slået fra eller slettet, så intet blev delt med den.</string>
     <string name="filesync_sharing_failed">Kunne ikke dele.</string>
     <string name="filesync_unshare_failed">Kunne ikke stoppe delingen.</string>
     <string name="filesync_expiry_failed">Kunne ikke ændre, hvornår delingen slutter.</string>
@@ -3396,7 +3412,7 @@
     <string name="filesync_access_edit">Kan redigere og kommentere</string>
     <string name="filesync_shared_with_me">Delt med mig</string>
     <string name="filesync_sync_sharer">Synkroniser til mine computere</string>
-    <string name="filesync_sync_sharer_hint">Filer, som %1$s deler, vises i Homebase/Shared/%1$s på dine computere</string>
+    <string name="filesync_sync_sharer_hint">Filer, som %1$s deler, vises i Homebase/Shared/%2$s på dine computere</string>
     <string name="filesync_sync_sharer_failed">Kunne ikke ændre, om dine computere synkroniserer disse filer.</string>
     <string name="filesync_shared_badge">Delt</string>
     <string name="filesync_inherit_failed">Uploadet, men den kunne ikke deles som sin mappe. Del den igen fra dens menu.</string>
@@ -3431,6 +3447,8 @@
     <string name="filesync_deleted_forever">Slettet permanent</string>
     <string name="filesync_delete_failed">Kunne ikke slette den.</string>
     <string name="filesync_empty_trash">Tøm papirkurven</string>
+    <string name="filesync_deleting_progress">Sletter %1$d af %2$d</string>
+    <string name="filesync_deleting">Sletter…</string>
     <string name="filesync_empty_trash_confirm">Alt i papirkurven bliver slettet permanent fra alle dine enheder.</string>
     <string name="filesync_empty_trash_confirm_count">%1$s (%2$s) i papirkurven bliver slettet permanent fra alle dine enheder.</string>
     <string name="filesync_drop_title">Slip for at uploade</string>
@@ -3459,9 +3477,13 @@
     <string name="photobase_backup_quality_note">Gælder nye backups. Det, der allerede er taget backup af, forbliver som det er.</string>
     <string name="photobase_backup_albums_default">Kamera</string>
     <string name="photobase_backup_albums_all">Alle albummer</string>
+    <string name="photobase_backup_album_add">Tag backup</string>
+    <string name="photobase_backup_album_add_named">Tag backup af %1$s</string>
     <string name="photobase_backup_wifi_only">Kun Wi-Fi</string>
     <string name="photobase_backup_videos_cellular">Videoer over mobildata</string>
     <string name="photobase_backup_charging_only">Kun under opladning</string>
+    <string name="photobase_backup_keep_cool">Hold telefonen kølig</string>
+    <string name="photobase_backup_keep_cool_desc">Tager backup langsommere, når telefonen er varm eller kører på batteri</string>
     <string name="photobase_backup_newest_first">Nyeste billeder først</string>
     <string name="photobase_backup_newest_first_desc">Rækkefølgen for din første backup. Derefter kommer nye billeder altid først.</string>
     <string name="photobase_backup_only_new">Kun nye elementer fra nu af</string>
@@ -3479,6 +3501,7 @@
     <string name="photobase_library_allow_all">Tillad alle billeder</string>
     <string name="photobase_location_withheld">Backups indeholder ikke, hvor dine billeder blev taget.</string>
     <string name="photobase_location_allow">Medtag placeringer</string>
+    <string name="photobase_location_included">Placeringer kommer med i backups</string>
     <string name="photobase_status_title">Backupstatus</string>
     <string name="photobase_status_running">Tager backup</string>
     <string name="photobase_status_up_to_date">Venter på næste backup</string>
@@ -3568,6 +3591,23 @@
     <string name="photobase_album_new">Nyt album</string>
     <string name="photobase_album_name">Albummets navn</string>
     <string name="photobase_album_add">Føj til album</string>
+    <string name="photobase_action_add_to">Føj til</string>
+    <string name="photobase_share_preparing">Deler…</string>
+    <string name="photobase_share_title">Del</string>
+    <string name="photobase_share_size_about">Cirka %1$s</string>
+    <string name="photobase_share_location">Medtag placering</string>
+    <string name="photobase_share_location_off">Hvor og hvornår det blev taget, og kameraets oplysninger, bliver hos dig.</string>
+    <string name="photobase_share_location_on">Hvor og hvornår det blev taget, følger med.</string>
+    <string name="photobase_share_original_video_keeps">En original video beholder sin placering og sine oplysninger. Vælg HD eller Standard for at udelade dem.</string>
+    <string name="photobase_share_unreachable">Kunne ikke nå din Homebase for at hente originalen. Tjek din forbindelse, og prøv igen.</string>
+    <string name="photobase_share_missing">Kunne ikke dele: originalen findes ikke længere på din Homebase.</string>
+    <string name="photobase_share_failed">Kunne ikke dele den: %1$s</string>
+    <string name="photobase_share_only_original">Der kan ikke laves en mindre kopi af denne. Vælg Original for at dele den.</string>
+    <string name="photobase_share_keeps_metadata">Kunne ikke fjerne filens placering, så den blev ikke delt. Slå Medtag placering til, eller vælg HD eller Standard.</string>
+    <string name="photobase_share_no_access">Kunne ikke dele: Photos har ikke længere adgang til originalen. Giv Photos adgang igen i dine Homebase-indstillinger.</string>
+    <string name="photobase_share_sign_in">Kunne ikke dele: log ind igen for at nå din Homebase.</string>
+    <string name="photobase_share_busy">Din Homebase har travlt og kunne ikke sende originalen. Prøv igen om lidt.</string>
+    <string name="photobase_share_menu_failed">Kunne ikke åbne delemenuen: %1$s</string>
     <string name="photobase_album_remove">Fjern fra album</string>
     <string name="photobase_album_rename">Omdøb album</string>
     <string name="photobase_album_delete">Slet album</string>
@@ -3594,4 +3634,9 @@
     <string name="photobase_keep_open_body">Tager backup. Lad denne skærm være åben, og sæt din telefon til opladning: skærmen forbliver tændt og mørk.</string>
     <string name="photobase_keep_open_progress">%1$s af %2$s</string>
     <string name="photobase_keep_open_done">Færdig</string>
+    <string name="filesync_desktops_description">Dine computeres skriveborde</string>
+    <string name="filesync_desktops_kept">Desktops indeholder dine computeres skriveborde, så den kan ikke slettes, mens der er noget i den. Tøm og slet hver computers mappe, når den computer ikke længere synkroniserer sit skrivebord, og slet eventuelle filer i den. Når Desktops er tom, kan du slette den her.</string>
+    <string name="filesync_kept_rest">Du bliver spurgt om resten af dit valg bagefter.</string>
+    <string name="filesync_delete_check_failed">Kunne ikke tjekke, hvad der er i mappen, så intet blev slettet.</string>
+    <string name="filesync_kept_within">%1$s (i %2$s)</string>
 </resources>

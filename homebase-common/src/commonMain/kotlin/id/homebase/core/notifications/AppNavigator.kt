@@ -11,5 +11,11 @@ interface AppNavigator {
 
     fun navigateToWebDropCompose()
 
+    fun navigateToPostCompose()
+
+    fun navigateToFilesyncShare()
+
+    fun navigateToVaultAdd()
+
     fun navigateToSharePicker()
 }

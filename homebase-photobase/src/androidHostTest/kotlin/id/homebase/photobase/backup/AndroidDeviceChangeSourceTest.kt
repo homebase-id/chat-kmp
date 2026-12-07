@@ -63,17 +63,28 @@ class AndroidDeviceChangeSourceTest {
     class Selections : FakeMediaStore() {
         override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor {
             seen += selection.orEmpty()
+            seenArgs += args.orEmpty().toList()
             return MatrixCursor(projection)
         }
 
         companion object {
             val seen = mutableListOf<String>()
+            val seenArgs = mutableListOf<List<String>>()
+        }
+    }
+
+    // Folders outside the camera roll: three in Download (one a video), one in Pictures.
+    class Folders : FakeMediaStore() {
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor {
+            val rows = if (uri.pathSegments.contains("video")) listOf("d" to "Download") else listOf("d" to "Download", "d" to "Download", "p" to "Pictures")
+            return MatrixCursor(projection).apply { rows.forEach { (id, name) -> addRow(arrayOf(id, name)) } }
         }
     }
 
     // One volume, two kinds: albums, the scan and the deletion listing make six queries.
     private suspend fun selections(): List<String> {
         Selections.seen.clear()
+        Selections.seenArgs.clear()
         Robolectric.setupContentProvider(Selections::class.java, MediaStore.AUTHORITY)
         val source = AndroidDeviceChangeSource(context)
         source.albums()
@@ -82,10 +93,37 @@ class AndroidDeviceChangeSourceTest {
         return Selections.seen.toList()
     }
 
+    private fun addPrimaryVolume() {
+        val primary = StorageVolumeBuilder("primary", File("/sdcard"), "Internal", Process.myUserHandle(), Environment.MEDIA_MOUNTED)
+            .setIsPrimary(true).build()
+        shadowOf(context.getSystemService(StorageManager::class.java)).addStorageVolume(primary)
+    }
+
     private suspend fun factsOf(folder: String, kind: String = "images"): LibraryFacts {
         Media.folder = folder
         Robolectric.setupContentProvider(Media::class.java, MediaStore.AUTHORITY)
         return AndroidDeviceChangeSource(context).export("external/$kind/5", BackupMediaType.Image).facts
+    }
+
+    @Test
+    fun theDefaultScopeIsTheCameraRollAndTheFolderListLeavesItOut() = runTest {
+        addPrimaryVolume()
+        val all = selections()
+        val cameraRoll = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+        assertTrue(all.all { it.contains(cameraRoll) })
+        assertTrue(all.take(2).all { it.contains("NOT IFNULL($cameraRoll, 0)") })
+        assertTrue(all.drop(2).none { it.contains("NOT IFNULL") })
+        assertTrue(Selections.seenArgs.all { "DCIM/%" in it })
+    }
+
+    @Test
+    fun eachFolderCountsItsPhotosAndVideos() = runTest {
+        addPrimaryVolume()
+        Robolectric.setupContentProvider(Folders::class.java, MediaStore.AUTHORITY)
+        assertEquals(
+            listOf(DeviceAlbum("d", "Download", 3), DeviceAlbum("p", "Pictures", 1)),
+            AndroidDeviceChangeSource(context).albums(),
+        )
     }
 
     @Test
@@ -113,9 +151,7 @@ class AndroidDeviceChangeSourceTest {
 
     @Test
     fun android10AndUpQueriesLeaveOutPendingRows() = runTest {
-        val primary = StorageVolumeBuilder("primary", File("/sdcard"), "Internal", Process.myUserHandle(), Environment.MEDIA_MOUNTED)
-            .setIsPrimary(true).build()
-        shadowOf(context.getSystemService(StorageManager::class.java)).addStorageVolume(primary)
+        addPrimaryVolume()
         (selectionsAt(Build.VERSION_CODES.Q) + selections()).forEach {
             assertTrue(it, it.contains("${MediaStore.MediaColumns.IS_PENDING} = 0"))
         }

@@ -23,6 +23,8 @@ import id.homebase.api.common.OdinId
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.media.subsample.SubSamplingImageSource
+import id.homebase.core.image.uprightAspect
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.resources.MR
 import id.homebase.resources.avatar_contact
 import org.jetbrains.compose.resources.stringResource
@@ -72,6 +74,7 @@ fun IdentityAvatar(
             error = { SideEffect { storedFailed = true } },
             onClick = onClick,
             sharedTransitionScope = sharedTransitionScope,
+            flightEnd = FlightEnd.ofTile(imageData.uprightAspect()),
             animatedVisibilityScope = animatedVisibilityScope,
         )
         return

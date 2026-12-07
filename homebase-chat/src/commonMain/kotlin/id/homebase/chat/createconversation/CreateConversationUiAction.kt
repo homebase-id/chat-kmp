@@ -1,6 +1,6 @@
 package id.homebase.chat.createconversation
 
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import kotlin.uuid.Uuid
 
 sealed interface CreateConversationUiAction {

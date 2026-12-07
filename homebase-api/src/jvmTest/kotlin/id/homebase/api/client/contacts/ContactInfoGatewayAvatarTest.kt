@@ -63,6 +63,17 @@ class ContactInfoGatewayAvatarTest {
     private var headerReads = 0
 
     @Test
+    fun aStrangersNameAsksNoServer() = runBlocking<Unit> {
+        val gateway = gateway(
+            synced = contactFile(isEncrypted = false, iv = null, lastModified = 1L),
+            payload = { error("no payload read for a name") },
+        )
+
+        assertEquals(null, gateway.displayName(OdinId("stranger.demo.rocks")))
+        assertEquals(0, publicRequests)
+    }
+
+    @Test
     fun unencryptedPayloadIsReadPlainWithoutAKeyHeader() = runBlocking<Unit> {
         val gateway = gateway(
             synced = contactFile(isEncrypted = false, iv = null, lastModified = 1L),
@@ -196,6 +207,10 @@ class ContactInfoGatewayAvatarTest {
                 path.contains("/pub/image") -> {
                     publicRequests++
                     respond(initials, HttpStatusCode.OK)
+                }
+                path.contains("/pub/profile") -> {
+                    publicRequests++
+                    respond("""{"name":"From their server"}""", HttpStatusCode.OK)
                 }
                 else -> error("unexpected request $path")
             }

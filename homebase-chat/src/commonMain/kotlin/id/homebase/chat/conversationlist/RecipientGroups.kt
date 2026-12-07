@@ -1,6 +1,6 @@
 package id.homebase.chat.conversationlist
 
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 
 internal fun recipientGroups(conversations: List<EnrichedConversationUiModel>, contacts: List<ContactUiModel>): List<RecipientGroupModel> {

@@ -137,6 +137,7 @@ class MomentsPostSenderService(
         // Used both for the immediate local preview and as the optimistic row's
         // embedded video thumbnail, so the tile never renders black.
         posterByAttachment: List<ByteArray?>? = null,
+        afterSourcesRead: () -> Unit = {},
     ): PostMomentResult {
         Logger.d(tag = TAG) {
             "postMomentAsync: enqueueing moment=$momentUniqueId attachments=${attachments.size} recipients=${recipients.size} source=$source"
@@ -222,21 +223,25 @@ class MomentsPostSenderService(
         // Heavy work — build/encrypt/enqueue/finalize — runs on the service's
         // singleton scope so it survives the dialog's ViewModel being cleared.
         scope.launch {
-            finalizeMomentSend(
-                momentUniqueId = momentUniqueId,
-                optimisticFileId = optimisticFileId,
-                attachments = attachments,
-                description = description,
-                recipients = recipients,
-                userDate = effectiveUserDate,
-                source = source,
-                mediaInfoByAttachment = mediaInfoByAttachment,
-                commentsEnabled = commentsEnabled,
-                keyHeader = keyHeader,
-                tags = tags,
-                isLocalOnly = isLocalOnly,
-                posterByAttachment = posterByAttachment,
-            )
+            try {
+                finalizeMomentSend(
+                    momentUniqueId = momentUniqueId,
+                    optimisticFileId = optimisticFileId,
+                    attachments = attachments,
+                    description = description,
+                    recipients = recipients,
+                    userDate = effectiveUserDate,
+                    source = source,
+                    mediaInfoByAttachment = mediaInfoByAttachment,
+                    commentsEnabled = commentsEnabled,
+                    keyHeader = keyHeader,
+                    tags = tags,
+                    isLocalOnly = isLocalOnly,
+                    posterByAttachment = posterByAttachment,
+                )
+            } finally {
+                afterSourcesRead()
+            }
         }
 
         return PostMomentResult(uniqueId = momentUniqueId)

@@ -4,12 +4,17 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasScrollAction
@@ -28,7 +33,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -48,7 +55,6 @@ import coil3.intercept.Interceptor
 import coil3.request.ErrorResult
 import coil3.request.SuccessResult
 import com.russhwolf.settings.PreferencesSettings
-import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.video.VideoPrefetchDriveAccess
 import id.homebase.api.video.VideoPreloadService
@@ -56,8 +62,9 @@ import id.homebase.api.video.VideoPreloader
 import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
-import id.homebase.api.common.OdinId
+import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.serialization.Base64Bytes
+import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.core.image.HomebaseImageData
@@ -66,6 +73,7 @@ import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.core.settings.UserPreferences
+import id.homebase.core.ui.ViewerHost
 import id.homebase.core.ui.theme.HomebaseTheme
 import java.awt.GradientPaint
 import java.awt.image.BufferedImage
@@ -83,6 +91,7 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.time.Instant
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image as SkiaImage
 import sun.misc.Unsafe
@@ -139,29 +148,15 @@ class MomentsWideScreenshotTest {
     private fun moment(index: Int): MomentFeedItem {
         val fixture = Fixture.entries[(index - 1) % Fixture.entries.size]
         val atMs = 1_790_000_000_000L - index * 20 * 3_600_000L
-        return MomentFeedItem(
-            id = Uuid.random(),
-            fileId = Uuid.random(),
-            driveId = Uuid.random(),
-            keyHeader = KeyHeader.empty(),
-            isEncrypted = false,
+        return testMoment(
             payloads = if (fixture.type == null) emptyList() else List(fixture.pages) { payload(fixture, index, it) },
             description = "Moment $index on the ridge at first light",
-            userDateMs = atMs,
-            createdMs = atMs,
-            previewThumbnail = null,
-            reactionPreview = null,
-            senderOdinId = null,
-            originalAuthor = OdinId("frodo.baggins.demo.rocks"),
-            source = null,
-            recipients = emptyList(),
-            commentsEnabled = true,
-            versionTag = null,
-            ownReactions = emptyList(),
+            atMs = atMs,
         )
     }
 
     private val moments = (1..14).map(::moment)
+    private val video = moments.first { it.payloads.singleOrNull()?.contentType == "video/mp4" }
     private val talkFirst = moments.sortedBy { it.payloads.isNotEmpty() }
     private val tallFirst = moments.sortedByDescending {
         it.payloads.singleOrNull()?.previewThumbnail?.pixelHeight == Fixture.Tall.height
@@ -193,6 +188,9 @@ class MomentsWideScreenshotTest {
                     single { unwiredImageLoader() }
                     single { VideoPreloader({ unreachable<VideoPrefetchDriveAccess>() }, unreachable<FileOperationsProvider>()) }
                     single { VideoPreloadService(get()) }
+                    // A started tile mounts the player, which fails to its message without a drive.
+                    single<FileOperationsProvider> { unreachable() }
+                    single { unwired<PayloadReader>() }
                 },
             )
          }
@@ -234,22 +232,27 @@ class MomentsWideScreenshotTest {
                     onFeedPaneWidthChange = onFeedPaneWidthChange,
                     detailPane = { id ->
                         onDetail(id)
-                        val moment = items.first { it.id == id }
-                        SharedTransitionLayout {
-                            AnimatedContent(targetState = Unit) { _ ->
-                                DetailContent(
-                                    uiState = MomentDetailUiState(moment = moment, isLoading = false),
-                                    onAction = {},
-                                    onNavigateBack = null,
-                                    snackbarHostState = remember { SnackbarHostState() },
-                                    sharedTransitionScope = this@SharedTransitionLayout,
-                                    animatedVisibilityScope = this@AnimatedContent,
-                                    isActivePage = false,
-                                    commentsDocked = true,
-                                )
-                            }
-                        }
+                        Detail(items.first { it.id == id }, isActivePage = false, commentsDocked = true)
                     },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun Detail(moment: MomentFeedItem, isActivePage: Boolean, commentsDocked: Boolean, isShownPage: Boolean = true) {
+        SharedTransitionLayout {
+            AnimatedContent(targetState = Unit) { _ ->
+                DetailContent(
+                    uiState = MomentDetailUiState(moment = moment, isLoading = false),
+                    onAction = {},
+                    onNavigateBack = null,
+                    snackbarHostState = remember { SnackbarHostState() },
+                    sharedTransitionScope = this@SharedTransitionLayout,
+                    animatedVisibilityScope = this@AnimatedContent,
+                    isActivePage = isActivePage,
+                    isShownPage = isShownPage,
+                    commentsDocked = commentsDocked,
                 )
             }
         }
@@ -262,9 +265,11 @@ class MomentsWideScreenshotTest {
     ) { _, _, _ -> throw UnsupportedOperationException("no drive in this test") } as T
 
     // Only held by the zoom image; the base image comes through the fixture Coil loader.
-    private fun unwiredImageLoader(): HomebaseImageLoader {
+    private fun unwiredImageLoader(): HomebaseImageLoader = unwired()
+
+    private inline fun <reified T : Any> unwired(): T {
         val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as Unsafe
-        return unsafe.allocateInstance(HomebaseImageLoader::class.java) as HomebaseImageLoader
+        return unsafe.allocateInstance(T::class.java) as T
     }
 
     private fun ComposeUiTest.save(name: String) {
@@ -339,7 +344,6 @@ class MomentsWideScreenshotTest {
 
     @Test
     fun clickingASingleVideoCardSelectsItInThePane() = runDesktopComposeUiTest(1135, 800) {
-        val video = moments.first { it.payloads.singleOrNull()?.contentType == "video/mp4" }
         val items = listOf(moments.first { it.payloads.singleOrNull()?.contentType == "image/jpeg" }, video)
         val shown = mutableListOf<Uuid>()
         show(items, MomentsViewMode.Timeline, dark = false, onDetail = { if (shown.lastOrNull() != it) shown += it })
@@ -351,6 +355,137 @@ class MomentsWideScreenshotTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
         assertEquals(video.id, shown.last())
+    }
+
+    private val playButton = hasContentDescription("Play video") and hasClickAction()
+
+    private fun ComposeUiTest.showReel(moment: MomentFeedItem, autoplays: Boolean, isShownPage: Boolean = true) = setContent {
+        HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+            Detail(moment, isActivePage = autoplays, commentsDocked = false, isShownPage = isShownPage)
+        }
+    }
+
+    // The player has no drive here: waiting for its message lets it finish its setup before the test disposes it.
+    private fun ComposeUiTest.awaitPlayerFailure() = waitUntil(timeoutMillis = 10_000) {
+        onAllNodes(hasText("Unable to play", substring = true) or hasText("VLC", substring = true)).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun aNeighbourMomentIgnoresItsPlayButton() = runDesktopComposeUiTest(390, 844) {
+        showReel(video, autoplays = false, isShownPage = false)
+        onNode(playButton).performClick()
+        waitForIdle()
+        onAllNodes(playButton).assertCountEquals(1)
+    }
+
+    @Test
+    fun aCarouselPageNotYetCurrentIgnoresItsPlayButton() = runDesktopComposeUiTest(390, 844) {
+        showReel(video.copy(payloads = List(2) { payload(Fixture.Video, 20, it) }), autoplays = false)
+        onRoot().performTouchInput {
+            down(center)
+            moveBy(Offset(-width * 0.3f, 0f))
+        }
+        waitForIdle()
+        val nextPages = playButton and SemanticsMatcher("on the next page") { it.positionInRoot.x > 195f }
+        onNode(nextPages).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        onNode(nextPages).assertExists()
+        onRoot().performTouchInput { cancel() }
+    }
+
+    @Test
+    fun theDesktopPanesPlayButtonStartsItsVideo() = runDesktopComposeUiTest(390, 844) {
+        showReel(video, autoplays = false)
+        onNode(playButton).performClick()
+        awaitPlayerFailure()
+        onAllNodes(playButton).assertCountEquals(0)
+    }
+
+    private val photo = moments.first { it.payloads.singleOrNull()?.contentType == "image/jpeg" }
+    private val photoOverlay = FullScreenOverlay.ViewMessageData(
+        messageId = photo.id,
+        title = "Frodo",
+        userDate = Instant.fromEpochMilliseconds(photo.userDateMs),
+        content = "",
+        fileId = photo.fileId,
+        driveId = photo.driveId,
+        payloads = photo.payloads,
+        keyHeader = photo.keyHeader,
+        selectedPayloadKey = photo.payloads.single().key,
+        isEncrypted = false,
+    )
+
+    private fun ComposeUiTest.showViewer(
+        actions: MutableList<MomentDetailUiAction>,
+        notice: String? = null,
+        isSaving: Boolean = false,
+    ) = setContent {
+        HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+            val snackbar = remember { SnackbarHostState() }
+            if (notice != null) LaunchedEffect(Unit) { snackbar.showSnackbar(notice) }
+            SharedTransitionLayout {
+                AnimatedContent(targetState = Unit) {
+                    MomentViewer(
+                        overlay = photoOverlay,
+                        isSaving = isSaving,
+                        snackbarHostState = snackbar,
+                        onAction = { actions += it },
+                        sharedTransitionScope = this@SharedTransitionLayout,
+                        animatedVisibilityScope = this@AnimatedContent,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theViewersSaveSavesThePhotoAndNoDeleteIsOffered() = runDesktopComposeUiTest(390, 844) {
+        val actions = mutableListOf<MomentDetailUiAction>()
+        showViewer(actions)
+        onNode(hasContentDescription("Conversation options")).performClick()
+        onAllNodes(hasText("Delete")).assertCountEquals(0)
+        onNode(hasText("Save")).performClick()
+        assertEquals<List<MomentDetailUiAction>>(listOf(MomentDetailUiAction.SaveMedia(photo.payloads.single().key)), actions)
+    }
+
+    @Test
+    fun whileASaveRunsTheViewerOffersNoSecondOne() = runDesktopComposeUiTest(390, 844) {
+        showViewer(mutableListOf(), isSaving = true)
+        // Save was the menu's one item.
+        onAllNodes(hasContentDescription("Conversation options")).assertCountEquals(0)
+    }
+
+    @Test
+    fun aSavesMessageIsDrawnOverTheViewer() = runDesktopComposeUiTest(390, 844) {
+        showViewer(mutableListOf(), notice = "Saved to Pictures")
+        waitForIdle()
+        val text = onNode(hasText("Saved to Pictures")).fetchSemanticsNode().boundsInRoot
+        val drawn = onRoot().captureToImage().toAwtImage()
+        // In the light theme the viewer's surface is near white and the snackbar's container dark.
+        val beside = java.awt.Color(drawn.getRGB((text.left - 4).toInt(), text.center.y.toInt()))
+        assertTrue(beside.red < 128, "the snackbar's container, not the viewer's backdrop: $beside")
+    }
+
+    @Test
+    fun whileTheViewerFadesOutTheMessageIsDrawnOnce() = runDesktopComposeUiTest(390, 844) {
+        val open = mutableStateOf<FullScreenOverlay?>(photoOverlay)
+        mainClock.autoAdvance = false
+        setContent {
+            HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+                val snackbar = remember { SnackbarHostState() }
+                LaunchedEffect(Unit) { snackbar.showSnackbar("Saved to Pictures", duration = SnackbarDuration.Indefinite) }
+                ViewerHost(
+                    open = open.value,
+                    onClose = {},
+                    viewer = { overlay, shared, animated -> MomentViewer(overlay, false, snackbar, {}, shared, animated) },
+                ) { _, _ -> SnackbarHost(snackbar) }
+            }
+        }
+        mainClock.advanceTimeBy(1_000)
+        onAllNodes(hasText("Saved to Pictures")).assertCountEquals(1)
+        open.value = null
+        mainClock.advanceTimeBy(100)
+        onAllNodes(hasText("Saved to Pictures")).assertCountEquals(1)
     }
 
     @Test

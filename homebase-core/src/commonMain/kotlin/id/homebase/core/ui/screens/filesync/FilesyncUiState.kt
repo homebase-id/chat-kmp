@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.filePreviewKind
 import androidx.compose.runtime.Immutable
@@ -53,6 +54,8 @@ data class FilesyncMovePicker(
     val folders: List<FilesyncNode> = emptyList(),
     val loading: Boolean = true,
     val loadFailed: Boolean = false,
+    /** Files shared from another app, uploaded into the folder picked instead of [nodes] being moved. */
+    val incoming: List<PlatformFile> = emptyList(),
 ) {
     private val movingIds = nodes.mapTo(HashSet()) { it.nodeId }
 
@@ -61,7 +64,13 @@ data class FilesyncMovePicker(
 
     // Moved into a folder computers leave out, an item is deleted on every computer that synced it.
     val canMoveHere: Boolean
-        get() = !loading && !loadFailed && path.none { isMoving(it.nodeId) || it.notOnComputers } && nodes.any { it.parentId != path.last().nodeId }
+        get() = !loading && !loadFailed && path.none { isMoving(it.nodeId) || it.notOnComputers } &&
+            (incoming.isNotEmpty() || nodes.any { it.parentId != path.last().nodeId }) &&
+            // A top folder below the top may only go back to it; a folder in Desktops is a computer's, which only it makes.
+            (nodes.none { it.isTopFolder } || path.last().nodeId == FilesyncProtocol.RootNodeId) &&
+            (incoming.isNotEmpty() || nodes.any { !it.isFolder } || !inDesktops)
+
+    val inDesktops: Boolean get() = path.last().nodeId == FilesyncProtocol.DesktopsNodeId
 }
 
 @Immutable
@@ -73,6 +82,8 @@ data class FilesyncUiState(
     val nodes: List<FilesyncNode> = emptyList(),
     val isLoading: Boolean = false,
     val loadFailed: Boolean = false,
+    /** The load failed for want of the drive's key on this device. */
+    val keyMissing: Boolean = false,
     val transfer: FilesyncTransfer? = null,
     val showDeleted: Boolean = false,
     val sort: FilesyncSort = FilesyncSort(),
@@ -86,6 +97,10 @@ data class FilesyncUiState(
     val privateDrive: PrivateDriveState = PrivateDriveState(),
     /** Asked about before they go to Recently deleted. */
     val confirmDelete: List<FilesyncNode>? = null,
+    /** Special folders a delete left alone because they hold something, found before the confirmation or during it. */
+    val keptFolders: FilesyncKept? = null,
+    /** Special folders in a delete being checked for contents; a second delete is ignored meanwhile. */
+    val checkingDelete: Boolean = false,
     val restoring: Set<Uuid> = emptySet(),
     val movePicker: FilesyncMovePicker? = null,
     /** What Share asks a target for. */
@@ -126,6 +141,12 @@ data class FilesyncUiState(
     }
 
     val inDeletedFolder: Boolean get() = path.lastOrNull()?.removedMs != null
+
+    /** No retry: only for the failure it can't help, and only while the banner offers the sign-in. */
+    val signInNotRetry: Boolean get() = keyMissing && privateDrive.needsSignIn
+
+    /** Only the computers make folders in Desktops: each is one computer's Desktop. */
+    val inDesktops: Boolean get() = path.lastOrNull()?.nodeId == FilesyncProtocol.DesktopsNodeId
 
     /** One download at a time; a move, delete or restore can go alongside. */
     fun isEnabled(bulk: FilesyncBulkAction): Boolean =
@@ -255,6 +276,7 @@ sealed interface FilesyncUiAction {
     data class PreviewGone(val path: String) : FilesyncUiAction
     data class FilesPicked(val files: List<PlatformFile>) : FilesyncUiAction
     data class CreateFolder(val name: String) : FilesyncUiAction
+    data class CreateFolderInPicker(val name: String) : FilesyncUiAction
     data class RetryUpload(val id: Uuid) : FilesyncUiAction
     data class DismissUpload(val id: Uuid) : FilesyncUiAction
     data object ToggleShowDeleted : FilesyncUiAction
@@ -271,6 +293,7 @@ sealed interface FilesyncUiAction {
     data class Bulk(val bulk: FilesyncBulkAction) : FilesyncUiAction
     data class AskDelete(val nodes: List<FilesyncNode>) : FilesyncUiAction
     data object ConfirmDelete : FilesyncUiAction
+    data object DismissKeptFolders : FilesyncUiAction
     data object DismissDelete : FilesyncUiAction
     data class AskMove(val nodes: List<FilesyncNode>) : FilesyncUiAction
     data object ConfirmLosingAccess : FilesyncUiAction
@@ -314,10 +337,13 @@ sealed interface FilesyncUiAction {
 /** What the info pane does in place: the phone's info sheet stays open for these. */
 sealed interface FilesyncDiscussionAction : FilesyncUiAction
 
+/** [rest] leaves out a folder that a kept one is in. */
+data class FilesyncKept(val folders: List<FilesyncNode>, val rest: List<FilesyncNode> = emptyList())
+
 enum class FilesyncError {
-    MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed,
+    MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed, DeleteCheckFailed,
     SignInAgainFailed, ReactionFailed, CommentFailed, SharingFailed, InheritFailed,
-    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, ExpiryFailed, GroupFailed, PermissionStillMissing,
+    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, ExpiryFailed, GroupFailed, GroupGone, PermissionStillMissing,
 }
 
 /** What a finished restore or delete tells the user; [ChangedElsewhere] when some items were skipped. */

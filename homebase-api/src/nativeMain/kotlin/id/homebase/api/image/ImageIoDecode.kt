@@ -3,6 +3,7 @@
 package id.homebase.api.image
 
 import id.homebase.api.file.nsFileUrl
+import id.homebase.api.foundation.toByteArray
 import co.touchlab.kermit.Logger
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -13,7 +14,6 @@ import kotlinx.cinterop.convert
 import kotlinx.cinterop.interpretCPointer
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
-import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
@@ -261,7 +261,7 @@ private fun NSDictionary.toGainmap(metadata: GainmapMetadata, orientation: Int, 
     val height = int("Height") ?: return null
     val rowBytes = int("BytesPerRow") ?: return null
     if (height <= 0 || rowBytes <= 0 || data.length.toLong() < rowBytes.toLong() * height) return null
-    val pixels = GainmapPixels(data.bytes!!.reinterpret<ByteVar>().readBytes(rowBytes * height), int("Width") ?: return null, height, rowBytes, channels)
+    val pixels = GainmapPixels(data.toByteArray(), int("Width") ?: return null, height, rowBytes, channels)
     return pixels.toGainmap(metadata, orientation, lut)
 }
 
