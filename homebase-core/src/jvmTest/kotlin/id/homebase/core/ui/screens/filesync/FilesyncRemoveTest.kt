@@ -25,8 +25,10 @@ class FilesyncRemoveTest {
     private val listed = mutableListOf<List<String>>()
     private var refuse: (String) -> OdinClientErrorCode? = { null }
 
-    private fun node(name: String, folder: Boolean = false, removed: Boolean = false, parent: Uuid = Uuid.random()): FilesyncNode {
-        val node = FilesyncNode(Uuid.random(), parent, isFolder = folder, name = name, modifiedMs = null, sizeBytes = null, removed = removed)
+    private val askedHolding = mutableListOf<List<String>>()
+
+    private fun node(name: String, folder: Boolean = false, removed: Boolean = false, parent: Uuid = Uuid.random(), id: Uuid = Uuid.random()): FilesyncNode {
+        val node = FilesyncNode(id, parent, isFolder = folder, name = name, modifiedMs = null, sizeBytes = null, removed = removed)
         val handle = FilesyncHandle(Uuid.random(), Uuid.random(), FilesyncProtocol.FileFileType, key, JsonObject(emptyMap()), null)
         handles[node.nodeId] = handle
         names[handle.fileId] = name
@@ -40,6 +42,10 @@ class FilesyncRemoveTest {
             listed += ids.map { names.getValue(handles.getValue(it).fileId) }
             val inside = ids.flatMap { children[it].orEmpty() }
             FilesyncNodes(inside.associateBy { it.nodeId }, inside.associate { it.nodeId to handles.getValue(it.nodeId) })
+        },
+        holding = { ids ->
+            askedHolding += ids.map { names.getValue(handles.getValue(it).fileId) }
+            ids.filterTo(mutableSetOf()) { children[it].orEmpty().isNotEmpty() }
         },
         mark = { files: List<FileVersionTag> ->
             sent += files.map { names.getValue(it.fileId) }
@@ -59,6 +65,29 @@ class FilesyncRemoveTest {
         assertEquals(listOf(listOf("Docs"), listOf("Sub")), listed)
         assertEquals(5, result.done)
         assertEquals(0, result.skipped)
+    }
+
+    @Test
+    fun aSpecialFolderHoldingSomethingStaysWithItEvenInsideADeletedFolder() = runTest {
+        val old = node("Old stuff", folder = true)
+        val desktops = node("Desktops", folder = true, parent = old.nodeId, id = FilesyncProtocol.DesktopsNodeId)
+        val music = node("Music", folder = true, parent = old.nodeId, id = id.homebase.core.filesync.FilesyncRoleFolder.Music.nodeId)
+        children[old.nodeId] = listOf(desktops, music, node("a.txt", parent = old.nodeId))
+        children[desktops.nodeId] = listOf(node("Laptop", folder = true, parent = desktops.nodeId))
+        val result = remove(old)
+
+        assertEquals(listOf(listOf("Old stuff"), listOf("Music", "a.txt")), sent)
+        assertEquals(listOf(listOf("Desktops", "Music")), askedHolding)
+        assertEquals(listOf(desktops), result.kept)
+        assertEquals(3, result.done)
+    }
+
+    @Test
+    fun aPlainSelectionAsksNothingAboutHolding() = runTest {
+        val docs = node("Docs", folder = true)
+        children[docs.nodeId] = listOf(node("a.txt", parent = docs.nodeId))
+        remove(docs)
+        assertEquals(emptyList(), askedHolding)
     }
 
     @Test

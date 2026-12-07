@@ -92,6 +92,10 @@
         <item quantity="one">A computer that syncs %2$s brings it back, with what was in it, at its next sync. To delete it for good, stop syncing it on every computer first.</item>
         <item quantity="other">A computer that syncs %2$s brings them back, with what was in them, at its next sync. To delete them for good, stop syncing them on every computer first.</item>
     </plurals>
+    <plurals name="filesync_special_folder_kept">
+        <item quantity="one">%2$s is synced with your computers, so it can't be deleted while it holds anything. Stop syncing it in Homebase Drive on each computer and delete what's in it. Once it's empty, you can delete it here.</item>
+        <item quantity="other">%2$s are synced with your computers, so they can't be deleted while they hold anything. Stop syncing them in Homebase Drive on each computer and delete what's in them. Once they're empty, you can delete them here.</item>
+    </plurals>
     <plurals name="photobase_backup_albums_some">
         <item quantity="one">%1$d album</item>
         <item quantity="other">%1$d albums</item>
@@ -259,5 +263,13 @@
     <plurals name="photobase_drop_failed">
         <item quantity="one">Couldn't add %1$d: %2$s</item>
         <item quantity="other">Couldn't add %1$d: %2$s</item>
+    </plurals>
+    <plurals name="filesync_computer_desktop_kept">
+        <item quantity="one">%2$s is a computer's Desktop, so it can't be deleted while it holds anything. Stop syncing the Desktop in Homebase Drive on that computer and delete what's in it. Once it's empty, you can delete it here.</item>
+        <item quantity="other">%2$s are computers' Desktops, so they can't be deleted while they hold anything. Stop syncing the Desktop in Homebase Drive on each of those computers and delete what's in them. Once they're empty, you can delete them here.</item>
+    </plurals>
+    <plurals name="filesync_special_folder_kept_in_trash">
+        <item quantity="one">%2$s is synced with your computers and was deleted with things in it, so it stays in Recently deleted. Restore it, stop syncing it in Homebase Drive on each computer and delete what's in it. Once it's empty, you can delete it for good.</item>
+        <item quantity="other">%2$s are synced with your computers and were deleted with things in them, so they stay in Recently deleted. Restore them, stop syncing them in Homebase Drive on each computer and delete what's in them. Once they're empty, you can delete them for good.</item>
     </plurals>
 </resources>

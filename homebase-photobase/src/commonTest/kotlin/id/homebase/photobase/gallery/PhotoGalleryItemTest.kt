@@ -39,6 +39,20 @@ class PhotoGalleryItemTest {
     }
 
     @Test
+    fun anUntouchedOriginalVideosLengthComesFromItsCopy() {
+        fun video(key: String, type: String, video: DescriptorContentV1.Video) = PayloadDescriptor(
+            key = key,
+            contentType = type,
+            descriptorContent = DescriptorContentV1(kind = DescriptorContentV1.Kind.VIDEO, video = video).encode(),
+        )
+        val original = video(PhotobaseProtocol.VideoPayloadKey, "video/quicktime", DescriptorContentV1.Video(playableCopyKey = "vcp_0000"))
+        val copy = video("vcp_0000", "video/mp4", DescriptorContentV1.Video(durationMs = 83_000))
+        val file = galleryTestFile(1).let { it.copy(fileMetadata = it.fileMetadata.copy(payloads = listOf(original, copy))) }
+
+        assertEquals(83_000, file.toGalleryItem()!!.videoLengthMs)
+    }
+
+    @Test
     fun itsDatesSpaceAndShelfComeFromItsRecord() {
         val payload = PayloadDescriptor(
             key = PhotobaseProtocol.ImagePayloadKey,
