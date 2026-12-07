@@ -89,7 +89,7 @@ data class FilesyncUiState(
     val privateDrive: PrivateDriveState = PrivateDriveState(),
     /** Asked about before they go to Recently deleted. */
     val confirmDelete: List<FilesyncNode>? = null,
-    /** Shown instead of [confirmDelete] when a special folder holds something. */
+    /** Special folders a delete left alone because they hold something, found before the confirmation or during it. */
     val keptFolders: FilesyncKept? = null,
     /** Special folders in a delete being checked for contents; a second delete waits for it. */
     val checkingDelete: Boolean = false,

@@ -19,8 +19,8 @@ class FilesyncMoveTest {
     private val here = Uuid.random()
     private val target = Uuid.random()
 
-    private fun node(name: String, folder: Boolean = false, parent: Uuid = here, version: Int = 1, removed: Boolean = false): FilesyncNode {
-        val node = FilesyncNode(Uuid.random(), parent, isFolder = folder, name = name, modifiedMs = null, sizeBytes = null, removed = removed)
+    private fun node(name: String, folder: Boolean = false, parent: Uuid = here, version: Int = 1, removed: Boolean = false, id: Uuid = Uuid.random()): FilesyncNode {
+        val node = FilesyncNode(id, parent, isFolder = folder, name = name, modifiedMs = null, sizeBytes = null, removed = removed)
         handles[node.nodeId] = FilesyncHandle(Uuid.random(), Uuid.random(), FilesyncProtocol.FileFileType, key, JsonObject(emptyMap()), null, version = version)
         return node
     }
@@ -33,6 +33,13 @@ class FilesyncMoveTest {
         val plan = plan(node("a.txt"), node("A.TXT"), node("b.txt"), taken = setOf("a.txt"))
         assertEquals(listOf("a (1).txt", "A (2).TXT", "b.txt"), plan.moves.map { it.second })
         assertEquals(0, plan.skipped)
+    }
+
+    @Test
+    fun aSpecialFolderBelowTheTopMovesOnlyBackToTheTop() {
+        val desktops = node("Desktops", folder = true, id = FilesyncProtocol.DesktopsNodeId)
+        assertEquals(1, plan(desktops).skipped)
+        assertEquals(listOf("Desktops"), plan(desktops, path = listOf(FilesyncProtocol.RootNodeId)).moves.map { it.second })
     }
 
     @Test

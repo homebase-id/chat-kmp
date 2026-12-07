@@ -45,7 +45,7 @@ class FilesyncSpecialFoldersTest {
     fun onlyTheSpecialFoldersHoldingSomethingAreKept() = runTest {
         val holding = setOf(documents.nodeId, desktops.nodeId, plain.nodeId)
         val asked = mutableListOf<Uuid>()
-        val kept = specialFoldersInUse(listOf(documents, pictures, desktops, plain)) { asked += it; it in holding }
+        val kept = specialFoldersInUse(listOf(documents, pictures, desktops, plain)) { ids -> asked += ids; ids.filterTo(mutableSetOf()) { it in holding } }
         assertEquals(listOf(documents, desktops), kept)
         assertEquals(listOf(documents.nodeId, pictures.nodeId, desktops.nodeId), asked)
     }

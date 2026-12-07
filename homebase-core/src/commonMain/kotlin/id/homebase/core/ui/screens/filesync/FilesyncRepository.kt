@@ -106,12 +106,13 @@ class FilesyncRepository(
      * call, but [except] at their versions. A row that doesn't read (no groupId) is there all the same, so its chunk's
      * folders all hold.
      */
-    suspend fun holding(folderIds: List<Uuid>, except: Set<FileVersionTag>): Set<Uuid> {
+    suspend fun holding(folderIds: List<Uuid>, except: Set<FileVersionTag>, liveOnly: Boolean = false): Set<Uuid> {
         // The server's queries leave out what changed in their last second.
         delay(QUERY_HOLD_BACK)
         val holding = mutableSetOf<Uuid>()
+        val live = FilesyncStatus.Live.archivalStatus.takeIf { liveOnly }
         for (chunk in folderIds.chunked(PAGE_SIZE)) {
-            forEachPage(FileQueryParams(groupId = chunk, fileState = listOf(FileState.Active)), QueryBatchResultOptionsRequest(maxRecords = PAGE_SIZE)) { page ->
+            forEachPage(FileQueryParams(groupId = chunk, fileState = listOf(FileState.Active), archivalStatus = live), QueryBatchResultOptionsRequest(maxRecords = PAGE_SIZE)) { page ->
                 for (file in page.searchResults) {
                     if (file.fileVersionTag() in except) continue
                     val folder = file.fileMetadata.appData.groupId

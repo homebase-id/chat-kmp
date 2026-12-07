@@ -61,7 +61,7 @@ data class FilesyncNode(
     internal val topRank: Int? = role?.ordinal ?: if (isDesktops) FilesyncRoleFolder.entries.size else null
     /** A folder computers sync in place, so it stays at the top and is deleted only when empty. */
     internal val isSpecial: Boolean get() = role != null || isDesktops
-    /** A special folder moved below the top before it was pinned may go back; Recovered files is only moved out of. */
+    /** A special folder moved below the top before it was pinned may go back to the top; Recovered files is only moved out of. */
     internal val movable: Boolean get() = !(isSpecial && parentId == FilesyncProtocol.RootNodeId) && nodeId != FilesyncProtocol.RecoveredFilesNodeId
 
     /** A folder things may be moved into: not Recovered files, not a state folder, and not from a newer content version. */
@@ -198,5 +198,9 @@ private fun tagsOf(content: JsonObject): List<FilesyncTag> =
         .distinctSorted()
 
 /** The special folders among [nodes] that hold anything: only an empty one may be deleted. */
-internal suspend fun specialFoldersInUse(nodes: List<FilesyncNode>, holdsAny: suspend (Uuid) -> Boolean): List<FilesyncNode> =
-    nodes.filter { it.isSpecial && holdsAny(it.nodeId) }
+internal suspend fun specialFoldersInUse(nodes: List<FilesyncNode>, holding: suspend (List<Uuid>) -> Set<Uuid>): List<FilesyncNode> {
+    val special = nodes.filter { it.isSpecial }
+    if (special.isEmpty()) return emptyList()
+    val inUse = holding(special.map { it.nodeId })
+    return special.filter { it.nodeId in inUse }
+}

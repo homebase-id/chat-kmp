@@ -327,7 +327,7 @@ class FilesyncViewModel(
                 _uiState.update { it.copy(checkingDelete = true) }
                 viewModelScope.launch {
                     val inUse = try {
-                        specialFoldersInUse(action.nodes) { repository.holdsAny(it, includeRemoved = false) }
+                        specialFoldersInUse(action.nodes) { repository.holding(it, emptySet(), liveOnly = true) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

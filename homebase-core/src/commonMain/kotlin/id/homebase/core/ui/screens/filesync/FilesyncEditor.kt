@@ -252,10 +252,17 @@ class FilesyncEditor(
     suspend fun remove(nodes: List<FilesyncNode>, handles: Map<Uuid, FilesyncHandle>): FilesyncWriteResult = writeLock.withLock {
         var sent = false
         try {
-            removeInOrder(nodes, handles, repository::listFolders, holding = { repository.holding(it, emptySet()) }) { files ->
+            val result = removeInOrder(nodes, handles, repository::listFolders, holding = { repository.holding(it, emptySet(), liveOnly = true) }) { files ->
                 sent = true
                 driveFileProvider.updateArchivalStatus(FilesyncProtocol.DriveAlias, ArchivalStatus.Removed, files)
             }
+            // A special folder kept inside a deleted one would be hidden in Recently deleted: it goes back to the top.
+            val stranded = result.kept.filter { it.parentId != FilesyncProtocol.RootNodeId }
+            if (stranded.isNotEmpty()) {
+                val found = repository.findNodes(stranded.map { it.nodeId }, FilesyncStatus.Live)
+                moveLocked(stranded, found.handles, listOf(FilesyncProtocol.RootNodeId))
+            }
+            result
         } finally {
             // A failed request may still have removed some of its files.
             if (sent) {
@@ -268,20 +275,22 @@ class FilesyncEditor(
     /** Moves [nodes] into the last folder of [folderPath] as [planMove] plans it; one changed since stays where it is. */
     /** [moved] gets each node as it moves, so a move that fails partway still says which did. */
     suspend fun move(nodes: List<FilesyncNode>, handles: Map<Uuid, FilesyncHandle>, folderPath: List<Uuid>, moved: MutableList<Uuid> = mutableListOf()): FilesyncWriteResult =
-        writeLock.withLock {
-            val folderId = folderPath.last()
-            val plan = planMove(nodes, handles, folderPath, repository.takenNames(folderId))
-            var skipped = plan.skipped
-            try {
-                for ((node, name) in plan.moves) {
-                    val handle = handles.getValue(node.nodeId)
-                    if (write(node.nodeId, handle, renamedContent(handle.content, name), folderId)) moved += node.nodeId else skipped++
-                }
-            } finally {
-                if (plan.moves.isNotEmpty()) _changed.tryEmit(Unit)
+        writeLock.withLock { moveLocked(nodes, handles, folderPath, moved) }
+
+    private suspend fun moveLocked(nodes: List<FilesyncNode>, handles: Map<Uuid, FilesyncHandle>, folderPath: List<Uuid>, moved: MutableList<Uuid> = mutableListOf()): FilesyncWriteResult {
+        val folderId = folderPath.last()
+        val plan = planMove(nodes, handles, folderPath, repository.takenNames(folderId))
+        var skipped = plan.skipped
+        try {
+            for ((node, name) in plan.moves) {
+                val handle = handles.getValue(node.nodeId)
+                if (write(node.nodeId, handle, renamedContent(handle.content, name), folderId)) moved += node.nodeId else skipped++
             }
-            FilesyncWriteResult(moved.size, skipped)
+        } finally {
+            if (plan.moves.isNotEmpty()) _changed.tryEmit(Unit)
         }
+        return FilesyncWriteResult(moved.size, skipped)
+    }
 
     /** Empties [items], each with everything removed below it; one not in [seen], or changed since, stays. */
     internal suspend fun deleteForGood(
@@ -535,11 +544,19 @@ internal suspend fun reportWrite(
         send(failed.dueTo(e))
         return false
     }
+    val shown = when {
+        result.kept.isEmpty() -> done
+        result.done == 0 -> null
+        done is FilesyncUiEvent.Removed -> FilesyncUiEvent.Removed(done.nodeIds - result.kept.mapTo(mutableSetOf()) { it.nodeId })
+        else -> done
+    }
     // Nothing lists those until a computer syncs, so saying where comes first; a retry won't plan them, so it's said now.
     if (result.recovered > 0) send(FilesyncUiEvent.Notice(FilesyncNotice.RestoredToRecovered))
     if (result.tryAgainSoon) send(FilesyncUiEvent.Notice(FilesyncNotice.TryAgainSoon))
     if (result.loopsIntoRecovered) send(FilesyncUiEvent.Notice(FilesyncNotice.RestoredIntoRecovered))
-    if (result.recovered == 0 && !result.tryAgainSoon && (result.skipped > 0 || !result.loopsIntoRecovered)) send(if (result.skipped > 0) FilesyncUiEvent.Notice(FilesyncNotice.ChangedElsewhere) else done)
+    if (result.recovered == 0 && !result.tryAgainSoon && (result.skipped > 0 || !result.loopsIntoRecovered)) {
+        if (result.skipped > 0) send(FilesyncUiEvent.Notice(FilesyncNotice.ChangedElsewhere)) else shown?.let { send(it) }
+    }
     return result.skipped == 0
 }
 
@@ -620,7 +637,8 @@ internal fun planMove(
     for (node in nodes) {
         if (node.parentId == folderId || node.removedMs != null) continue
         val handle = handles[node.nodeId]
-        if (handle?.fileVersionTag == null || !handle.writable || !node.movable || node.nodeId in folderPath) {
+        val offTheTop = node.isSpecial && folderId != FilesyncProtocol.RootNodeId
+        if (handle?.fileVersionTag == null || !handle.writable || !node.movable || offTheTop || node.nodeId in folderPath) {
             skipped++
             continue
         }
