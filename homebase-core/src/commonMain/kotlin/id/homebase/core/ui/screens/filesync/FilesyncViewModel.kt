@@ -6,6 +6,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
@@ -13,6 +14,8 @@ import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
@@ -20,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +46,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
+
 private const val TAG = "FilesyncViewModel"
 private const val ARCHIVE_FALLBACK_NAME = "Filesync"
 private val FOLDER_REFRESH_DEBOUNCE = 500.milliseconds
@@ -57,6 +62,7 @@ class FilesyncViewModel(
     private val eventBus: EventBus,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val filesyncShareFlowState: FilesyncShareFlowState,
+    private val shareContentProcessor: ShareContentProcessor,
     private val privateDriveOptIn: PrivateDriveOptIn,
     private val discussions: FilesyncDiscussions,
     filesyncSharing: FilesyncSharing,
@@ -87,16 +93,32 @@ class FilesyncViewModel(
         uploadQueue.errors,
     )
 
+    // The incoming share whose files the folder picker holds, until they are copied for upload or dismissed.
+    private var incomingShare: SharedContentDescriptor? = null
+
+    private fun releaseIncomingShare() {
+        incomingShare?.let(shareContentProcessor::cleanup)
+        incomingShare = null
+    }
+
+    override fun onCleared() {
+        releaseIncomingShare()
+    }
+
     // Collected only while the screen is started, and once Filesync is installed: onboarding comes first.
     suspend fun receiveSharedFiles() {
         filesyncShareFlowState.pending.filterNotNull().collect {
             _uiState.first { it.installed == true }
             val shared = filesyncShareFlowState.consume() ?: return@collect
-            showMoveFolder(FilesyncMovePicker(emptyList(), listOf(FilesyncCrumb(FilesyncProtocol.RootNodeId, null)), incoming = shared))
+            releaseIncomingShare()
+            incomingShare = shared.share
+            showMoveFolder(FilesyncMovePicker(emptyList(), listOf(FilesyncCrumb(FilesyncProtocol.RootNodeId, null)), incoming = shared.files))
         }
     }
 
     private var loadJob: Job? = null
+
+    private val missingKey = MissingKeyRead(viewModelScope, { privateDriveOptIn.reread(FilesyncPrivateDrive) }, onOpened = ::loadCurrentFolder)
     private val transfers = FilesyncTransfers(
         viewModelScope,
         repository,
@@ -242,7 +264,10 @@ class FilesyncViewModel(
 
             FilesyncUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
 
-            FilesyncUiAction.Refresh -> loadCurrentFolder()
+            FilesyncUiAction.Refresh -> {
+                missingKey.reset()
+                loadCurrentFolder()
+            }
 
             FilesyncUiAction.NavigateUp -> {
                 val path = _uiState.value.path
@@ -381,7 +406,10 @@ class FilesyncViewModel(
                 showMoveFolder(picker.copy(path = picker.path.take(action.index + 1)))
             }
 
-            FilesyncUiAction.DismissMove -> closeMovePicker()
+            FilesyncUiAction.DismissMove -> {
+                releaseIncomingShare()
+                closeMovePicker()
+            }
 
             is FilesyncUiAction.CreateFolderInPicker -> _uiState.value.movePicker?.takeUnless { it.inDesktops }?.let { picker ->
                 uploadQueue.createFolder(picker.path.last().nodeId, action.name)
@@ -391,7 +419,10 @@ class FilesyncViewModel(
                 val picker = _uiState.value.movePicker?.takeIf { it.canMoveHere } ?: return
                 closeMovePicker()
                 if (picker.incoming.isNotEmpty()) {
+                    val share = incomingShare.also { incomingShare = null }
+                    // add() has copied every file into the upload sandbox when it completes.
                     uploadQueue.add(picker.path.last().nodeId, picker.incoming)
+                        .invokeOnCompletion { share?.let(shareContentProcessor::cleanup) }
                     return
                 }
                 val handles = transfers.handles
@@ -566,12 +597,13 @@ class FilesyncViewModel(
     private fun updateDiscussion(nodeId: Uuid, change: (FilesyncDiscussion) -> FilesyncDiscussion) =
         _uiState.update { s -> s.discussion?.takeIf { it.nodeId == nodeId }?.let { s.copy(discussion = change(it)) } ?: s }
 
+
     private fun loadCurrentFolder() {
         val path = _uiState.value.path
         val folderId = path.last().nodeId
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, loadFailed = false) }
+            _uiState.update { it.copy(isLoading = true, loadFailed = false, keyMissing = false) }
             try {
                 val removed = path.filter { it.removedMs != null }.map { it.nodeId }
                 val showDeleted = _uiState.value.showDeleted
@@ -598,12 +630,16 @@ class FilesyncViewModel(
                 val folderDeletedMs = current.last().removedMs
                 val nodes = listed.values.filter { folderDeletedMs == null || it.removed || !FilesyncTrash.wentWith(it, folderDeletedMs) }
                 arrange { state -> state.copy(isLoading = false, path = if (state.path == path) current else state.path).withNodes(nodes) }
+                missingKey.reset()
                 sharing.loadSharedIn(folderId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "listing folder $folderId failed" }
-                _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+                missingKey.read(e, knownLocked = _uiState.value.privateDrive.needsSignIn)
+                // The key came, and the folder is being listed again.
+                ensureActive()
+                _uiState.update { it.copy(isLoading = false, loadFailed = true, keyMissing = e.isMissingDriveKey()) }
             }
         }
     }

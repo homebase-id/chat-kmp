@@ -214,7 +214,7 @@ class DefaultProfileCardSource(
 
     private val postDrives = object : CardPostDrives {
         override suspend fun channelIds(): List<Uuid> =
-            driveQueryProvider.getChannelDrives().results.map { it.targetDrive.alias }
+            driveQueryProvider.getChannelDrives().map { it.targetDrive.alias }
 
         override suspend fun query(channelId: Uuid, request: QueryBatchRequest) =
             driveQueryProvider.queryBatch(channelId, request)

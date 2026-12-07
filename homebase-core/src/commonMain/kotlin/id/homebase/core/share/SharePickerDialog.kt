@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -35,6 +36,8 @@ import id.homebase.core.widget.SegmentGap
 import id.homebase.core.widget.segmentedShape
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
+import id.homebase.resources.share_picker_add_to_vault
+import id.homebase.resources.share_picker_add_to_vault_subtitle
 import id.homebase.resources.share_picker_filesync
 import id.homebase.resources.share_picker_filesync_subtitle
 import id.homebase.resources.share_picker_new_moment
@@ -65,9 +68,22 @@ private val feedRow =
 private val filesyncRow =
     PickerRow(ShareDestination.Filesync, HomebaseIcons.FilesyncOutlined, MR.string.share_picker_filesync, MR.string.share_picker_filesync_subtitle)
 
+private val vaultRow =
+    PickerRow(ShareDestination.Vault, Icons.Outlined.Lock, MR.string.share_picker_add_to_vault, MR.string.share_picker_add_to_vault_subtitle)
+
 @Composable
-fun SharePickerDialog(filesyncAvailable: Boolean, offerFeed: Boolean, onPick: (ShareDestination) -> Unit, onDismiss: () -> Unit) {
-    val rows = pickerRows + listOfNotNull(feedRow.takeIf { offerFeed }, filesyncRow.takeIf { filesyncAvailable })
+fun SharePickerDialog(
+    filesyncAvailable: Boolean,
+    vaultAvailable: Boolean,
+    offerFeed: Boolean,
+    onPick: (ShareDestination) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val rows = pickerRows + listOfNotNull(
+        feedRow.takeIf { offerFeed },
+        filesyncRow.takeIf { filesyncAvailable },
+        vaultRow.takeIf { vaultAvailable },
+    )
     AdaptiveSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier

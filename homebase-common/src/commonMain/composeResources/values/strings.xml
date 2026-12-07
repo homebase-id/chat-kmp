@@ -783,6 +783,8 @@
     <string name="share_picker_filesync_subtitle">Pick a folder for the files</string>
     <string name="share_picker_new_webdrop">New WebDrop</string>
     <string name="share_picker_new_webdrop_subtitle">Share as a self-destructing link</string>
+    <string name="share_picker_add_to_vault">Add to Vault</string>
+    <string name="share_picker_add_to_vault_subtitle">Keep the files in a Vault section</string>
     <string name="share_picker_new_moment">New Moment</string>
     <string name="share_picker_new_moment_subtitle">Share to your Moments</string>
     <string name="share_picker_new_post">New post</string>
@@ -1475,6 +1477,8 @@
 
     <!-- Vault -->
     <string name="vault_label">Vault</string>
+    <string name="vault_share_pick_section">Add to which section?</string>
+    <string name="vault_share_no_section">Create a section in Vault first, then share again.</string>
     <string name="vault_home_subtitle">Your secure document store</string>
     <string name="vault_onboarding_title">Your personal document vault</string>
     <string name="vault_onboarding_body_1">Here you can safely store images of your passports, driver's license, certificates, credit cards, or any other important documents.</string>
@@ -3262,6 +3266,7 @@
     <string name="filesync_download_linux_arm">Linux on ARM (Ubuntu, Debian)</string>
     <string name="filesync_download_other">Other downloads</string>
     <string name="filesync_folder_empty">This folder is empty</string>
+    <string name="filesync_sign_in_again_files">Your files will show here once you've signed in again.</string>
     <string name="filesync_load_failed">Couldn't load this folder.</string>
     <string name="filesync_retry">Try again</string>
     <string name="filesync_more">More options</string>
@@ -3325,6 +3330,7 @@
     <string name="filesync_share_access_edit">Can edit and comment</string>
     <string name="filesync_share_send">Share</string>
     <string name="filesync_shared">Shared.</string>
+    <string name="filesync_group_gone">This group is turned off or was deleted, so nothing was shared with it.</string>
     <string name="filesync_sharing_failed">Couldn't share.</string>
     <string name="filesync_unshare_failed">Couldn't stop sharing it.</string>
     <string name="filesync_expiry_failed">Couldn't change when sharing ends.</string>

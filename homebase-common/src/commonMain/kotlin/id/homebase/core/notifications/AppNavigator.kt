@@ -15,5 +15,7 @@ interface AppNavigator {
 
     fun navigateToFilesyncShare()
 
+    fun navigateToVaultAdd()
+
     fun navigateToSharePicker()
 }

@@ -201,6 +201,7 @@ import id.homebase.core.ui.screens.filesync.FilesyncShareMessages
 import id.homebase.core.ui.screens.filesync.FilesyncShareUpkeep
 import id.homebase.core.ui.screens.filesync.FilesyncUploader
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.filesync.FilesyncUploadQueue
 import id.homebase.core.ui.screens.filesync.FilesyncMemberWrites
 import id.homebase.core.ui.screens.filesync.FilesyncPeerSends
@@ -369,6 +370,7 @@ import org.koin.core.module.dsl.viewModelOf
 import org.koin.core.qualifier.named
 import org.koin.dsl.bind
 import org.koin.dsl.module
+import org.koin.dsl.onClose
 import id.homebase.core.config.getLocationPermissionExtensionConfig
 import id.homebase.core.config.getCirclePermissionExtensionConfig
 import id.homebase.core.config.getVaultPermissionExtensionConfig
@@ -729,6 +731,7 @@ val appModule = module {
                 // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.
                 get<WebDropShareFlowState>().clear()
                 get<FilesyncShareFlowState>().clear()
+                get<VaultShareFlowState>().clear()
             },
             clearPlatformCaches = {
                 // Logout sweep. In dry-run for the broader cleanup; the orphan
@@ -789,9 +792,9 @@ val appModule = module {
         // composer to the audience picker. Cleared on a successful post — but abandoning the
         // flow and logging out used to leave it in memory for the next identity, whose composer
         // reads it on construction. See MomentDraftSurvivesLogoutTest.
-        scoped { MomentCreateFlowState() }
+        scoped { MomentCreateFlowState(get()) }.onClose { it?.clear() }
         viewModelOf(::MomentComposeViewModel)
-        scoped { PostComposeShareFlowState() }
+        scoped { PostComposeShareFlowState(get()) }.onClose { it?.clear() }
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::MomentAudienceViewModel)
@@ -1137,7 +1140,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(
@@ -1214,8 +1217,9 @@ val appModule = module {
     single { FilesyncUploadQueue(get(), get(), get(), get(), get<FilesyncSharing>()::inherit, get(), get()) }
     single { FilesyncEditor(get(), get(), get(), get()) }
     single { WebDropService(get(), get(), get()) }
-    single { WebDropShareFlowState() }
-    single { FilesyncShareFlowState() }
+    single { WebDropShareFlowState(get()) }
+    single { FilesyncShareFlowState(get()) }
+    single { VaultShareFlowState(get()) }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it
@@ -1733,6 +1737,7 @@ val appModule = module {
             eventBus = get(),
             webDropShareFlowState = get(),
             filesyncShareFlowState = get(),
+            shareContentProcessor = get(),
             privateDriveOptIn = get(),
             discussions = get(),
             filesyncSharing = get(),
@@ -1752,6 +1757,7 @@ val appModule = module {
             webDropPermissionViewModel = get(WebDropPermissionQualifier),
             optionalDriveActivation = get(),
             webDropShareFlowState = get(),
+            shareContentProcessor = get(),
         )
     }
     viewModel {
@@ -1770,6 +1776,8 @@ val appModule = module {
             cropResultBus = get(),
             drawResultBus = get(),
             webDropShareFlowState = get(),
+            vaultShareFlowState = get(),
+            shareContentProcessor = get(),
             privateDriveOptIn = get(),
         )
     }

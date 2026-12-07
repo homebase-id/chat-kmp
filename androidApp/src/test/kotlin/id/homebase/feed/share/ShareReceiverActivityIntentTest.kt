@@ -2,6 +2,7 @@ package id.homebase.feed.share
 
 import android.app.Application
 import android.content.Intent
+import id.homebase.core.share.ShareDestination
 import id.homebase.feed.MainActivity
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -89,8 +90,8 @@ class ShareReceiverActivityIntentTest {
     }
 
     @Test
-    fun `openMomentComposeIntent targets MainActivity with the moment-compose deep link`() {
-        val intent = activity.openMomentComposeIntent()
+    fun `openShareToIntent targets MainActivity with the share-to link`() {
+        val intent = activity.openShareToIntent(ShareDestination.Moments)
 
         assertEquals(
             MainActivity::class.java.name,
@@ -98,10 +99,9 @@ class ShareReceiverActivityIntentTest {
             "The New-Moment hand-off intent must land in MainActivity.",
         )
         assertEquals(
-            "homebase-fchat://moment-compose",
+            "homebase-fchat://share-to/moments",
             intent.data?.toString(),
-            "MainActivity.handleIntent() matches host == \"moment-compose\" to steer the " +
-                "nav stack into the composer; the deep link must encode exactly that.",
+            "IncomingLinks parses the host as the destination the ShareRouter claims the share for.",
         )
         assertTrue(
             intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TOP != 0 &&

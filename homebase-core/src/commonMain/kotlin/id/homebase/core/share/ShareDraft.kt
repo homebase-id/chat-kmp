@@ -10,19 +10,22 @@ import kotlinx.coroutines.flow.getAndUpdate
  * never resurface on a later, unrelated visit. Each app's subclass is a Koin singleton, cleared on
  * logout.
  */
-open class ShareDraft<T> {
+open class ShareDraft<T>(private val shares: ShareContentProcessor) {
 
-    private val _pending = MutableStateFlow<List<T>?>(null)
+    /** [share] is the incoming share the files came from: whoever takes the draft cleans it up. */
+    data class Draft<T>(val files: List<T>, val share: SharedContentDescriptor? = null)
 
-    val pending: StateFlow<List<T>?> = _pending.asStateFlow()
+    private val _pending = MutableStateFlow<Draft<T>?>(null)
 
-    fun setDraft(files: List<T>) {
-        _pending.value = files.takeIf { it.isNotEmpty() }
+    val pending: StateFlow<Draft<T>?> = _pending.asStateFlow()
+
+    fun setDraft(files: List<T>, share: SharedContentDescriptor? = null) {
+        _pending.getAndUpdate { Draft(files, share).takeIf { files.isNotEmpty() } }?.share?.let(shares::cleanup)
     }
 
-    fun consume(): List<T>? = _pending.getAndUpdate { null }
+    fun consume(): Draft<T>? = _pending.getAndUpdate { null }
 
     fun clear() {
-        _pending.value = null
+        consume()?.share?.let(shares::cleanup)
     }
 }

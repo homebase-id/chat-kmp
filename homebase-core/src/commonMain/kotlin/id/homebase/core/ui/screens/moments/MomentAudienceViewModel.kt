@@ -184,6 +184,7 @@ class MomentAudienceViewModel(
         } else null
 
         _uiState.update { it.copy(isPosting = true) }
+        val cleanupShare = flowState.takeShareCleanup()
 
         viewModelScope.launch {
             try {
@@ -220,6 +221,7 @@ class MomentAudienceViewModel(
                         .map { (it as? AttachmentPendingFile.FileVideo)?.thumbnailBytes }
                         .takeIf { list -> list.any { it != null } },
                     commentsEnabled = state.commentsEnabled,
+                    afterSourcesRead = cleanupShare,
                 )
                 // recordUsed is fire-and-forget on the lookup service's own
                 // singleton scope — see its KDoc. Calling it from
