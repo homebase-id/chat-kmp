@@ -86,13 +86,9 @@ import id.homebase.imageeditor.ui.DrawResultBus
 import id.homebase.imageeditor.ui.DrawScreen
 import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.sync.OptionalDriveActivation
-import id.homebase.core.moments.services.MomentCreateFlowState
-import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.config.webDropLabeledDrive
-import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.feed.FeedPreferences
 import id.homebase.core.share.feedShareDraft
-import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import id.homebase.core.settings.ThemeState
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.contactbook.ContactOverrideStore
@@ -114,10 +110,7 @@ import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
-import org.koin.core.error.ClosedScopeException
-import kotlin.time.Duration.Companion.seconds
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
@@ -125,7 +118,6 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 private const val COLD_TAG = "ShareCold"
-private val SCOPE_WAIT = 10.seconds
 
 /**
  * Activity that handles incoming share intents from other apps.
@@ -145,9 +137,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
     private val userPreferences: UserPreferences by inject()
     private val shareContentProcessor: ShareContentProcessor by inject()
     private val authConnectionCoordinator: AuthConnectionCoordinator by inject()
-    private val identitySession: IdentitySessionScope by inject()
     private val optionalDriveActivation: OptionalDriveActivation by inject()
-    private val webDropShareFlowState: WebDropShareFlowState by inject()
     private val feedPreferences: FeedPreferences by inject()
     private val cropResultBus: CropResultBus by inject()
     private val drawResultBus: DrawResultBus by inject()
@@ -586,81 +576,11 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         }
     }
 
-    /**
-     * Terminal dispatch for the [ShareTarget.NewMoment] branch. Reuses the same
-     * `convertToAttachmentFiles` step the chat path uses, seeds the moments
-     * composer draft ([MomentCreateFlowState] is identity-scoped, so it is resolved
-     * through [IdentitySessionScope] rather than injected as a field), then hands off to
-     * `Route.MomentCompose` in the main app. The moments composer is the editor
-     * here — trim/crop/description/audience all live there — so there's no
-     * in-activity preview step on this path.
-     */
-    private fun startNewMoment(content: SharedContent) {
-        if (!content.hasFiles) {
-            finish()
-            return
-        }
-        isProcessing = true
-        lifecycleScope.launch {
-            // The share can outlive the session that started it (logout), and a cold share can get here
-            // before the identity scope opens; the draft dies with the scope, so resolve it before the IO step.
-            // Resolved off the scope rather than the getOrNull<T>() extension: that one is inline
-            // reified in homebase-common (JVM target 21) and androidApp builds at 11.
-            val scope = withTimeoutOrNull(SCOPE_WAIT) { identitySession.currentScope.first { it != null && !it.closed } }
-            val momentCreateFlowState = try {
-                scope?.get<MomentCreateFlowState>()
-            } catch (_: ClosedScopeException) {
-                null
-            }
-            if (momentCreateFlowState == null) {
-                Toast.makeText(this@ShareReceiverActivity, getString(R.string.share_auth_required), Toast.LENGTH_LONG).show()
-                finish()
-                return@launch
-            }
-            val attachments = withContext(Dispatchers.IO) {
-                convertToAttachmentFiles(content.files)
-            }
-            momentCreateFlowState.setDraft(
-                MomentCreateFlowState.Draft(
-                    attachments = attachments,
-                    description = content.text ?: "",
-                )
-            )
-            Logger.d(tag = COLD_TAG) { "startNewMoment: seeded draft with ${attachments.size} attachments" }
-            // The moments composer owns the temp files now; don't reap share-inbound.
-            startActivity(openMomentComposeIntent())
-            finish()
-        }
-    }
+    private fun startNewMoment(content: SharedContent) =
+        if (content.hasFiles) startApp(ShareDestination.Moments, content) else finish()
 
-    /**
-     * Terminal dispatch for the [ShareTarget.NewWebDrop] branch. The shared
-     * files are already materialized to real paths, which is exactly what
-     * [PickedDropFile] wants - seed [WebDropShareFlowState] (a process-wide
-     * Koin singleton the WebDrop screen takes once started) and hand off to
-     * `Route.WebDrop`; the compose sheet opens there with the files picked, and
-     * TTL / recipient / terms / theme all live in that sheet.
-     */
-    private fun startNewWebDrop(content: SharedContent) {
-        if (!content.hasFiles) {
-            finish()
-            return
-        }
-        webDropShareFlowState.setDraft(
-            content.files.map { shared ->
-                PickedDropFile(
-                    path = shared.path,
-                    name = shared.displayName,
-                    contentType = shared.mimeType,
-                    size = java.io.File(shared.path).length(),
-                )
-            }
-        )
-        Logger.d(tag = COLD_TAG) { "startNewWebDrop: seeded draft with ${content.files.size} files" }
-        // The WebDrop composer owns the temp files now; don't reap share-inbound.
-        startActivity(openWebDropComposeIntent())
-        finish()
-    }
+    private fun startNewWebDrop(content: SharedContent) =
+        if (content.hasFiles) startApp(ShareDestination.WebDrop, content) else finish()
 
     private fun startApp(destination: ShareDestination, content: SharedContent) {
         if (isSending) return
@@ -668,8 +588,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    shareContentProcessor.sweepOrphanedShares()
                     shareContentProcessor.writeContent(stageForApp(destination, content))
+                    cleanupTempFiles()
                 }
                 startActivity(openShareToIntent(destination))
                 finish()
@@ -706,7 +626,6 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    shareContentProcessor.sweepOrphanedShares()
                     shareContentProcessor.writeContent(
                         SharedContentDescriptor(
                             contentType = SharedContentType.TEXT,
@@ -845,33 +764,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             putExtra(ShareShortcutPublisher.EXTRA_FROM_SHARE_SHORTCUT, true)
         }
 
-    /**
-     * Re-opens [MainActivity] on the moments composer. The draft has already
-     * been seeded into [MomentCreateFlowState]; MainActivity.handleIntent reads
-     * this `homebase-fchat://moment-compose` deep link and emits the
-     * OpenMomentCompose navigation event that AppNavHost routes to
-     * `Route.MomentCompose`.
-     */
-    internal fun openMomentComposeIntent(): Intent =
-        Intent(this, MainActivity::class.java).apply {
-            data = "homebase-fchat://moment-compose".toUri()
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-
-    /**
-     * Re-opens [MainActivity] on the WebDrop screen. The draft has already been
-     * seeded into [WebDropShareFlowState]; MainActivity.handleIntent reads this
-     * `homebase-fchat://web-drop-compose` deep link and emits the
-     * OpenWebDropCompose navigation event that AppNavHost routes to
-     * `Route.WebDrop`.
-     */
-    internal fun openWebDropComposeIntent(): Intent =
-        Intent(this, MainActivity::class.java).apply {
-            data = "homebase-fchat://web-drop-compose".toUri()
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-
-    private fun openShareToIntent(destination: ShareDestination): Intent =
+    internal fun openShareToIntent(destination: ShareDestination): Intent =
         Intent(this, MainActivity::class.java).apply {
             data = "homebase-fchat://share-to/${destination.name.lowercase()}".toUri()
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -1096,7 +989,6 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                 }
 
                 withContext(Dispatchers.IO) {
-                    shareContentProcessor.sweepOrphanedShares()
                     shareContentProcessor.writeContent(stageSharedFiles(conversationIds, caption, attachments))
                     cleanupTempFiles()
                 }

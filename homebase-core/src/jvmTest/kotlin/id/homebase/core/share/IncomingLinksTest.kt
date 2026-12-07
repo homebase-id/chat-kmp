@@ -63,8 +63,8 @@ class IncomingLinksTest {
     private val eventBus = EventBus()
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
-    private val webDropFlow = WebDropShareFlowState()
-    private val filesyncFlow = FilesyncShareFlowState()
+    private val webDropFlow = WebDropShareFlowState(processor)
+    private val filesyncFlow = FilesyncShareFlowState(processor)
     private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, VaultShareFlowState(processor), MutableStateFlow(true), session, CoroutineScope(Dispatchers.Unconfined))
     private val links = IncomingLinks(navigator, router, eventBus)
 
@@ -161,14 +161,6 @@ class IncomingLinksTest {
         links.handle("homebase-share://moment")
 
         assertNull(nothingMore())
-    }
-
-    @Test
-    fun composeLinksQueueTheirEvents() = runBlocking<Unit> {
-        links.handle("homebase-fchat://moment-compose")
-        links.handle("homebase-fchat://web-drop-compose")
-        assertEquals(NotificationNavigationEvent.OpenMomentCompose, next())
-        assertEquals(NotificationNavigationEvent.OpenWebDropCompose, next())
     }
 
     @Test

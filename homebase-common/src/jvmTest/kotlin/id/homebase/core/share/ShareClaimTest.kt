@@ -60,30 +60,61 @@ class ShareClaimTest {
     private fun exists(share: SharedContentDescriptor) = File(processor.resolveFilePath(share.fileNames.single())).exists()
 
     @Test
-    fun sweepRemovesAbandonedSharesButKeepsTheClaimedOne() = runBlocking<Unit> {
-        val abandoned = stage("a", "report.pdf")
-        val inFlight = stage("b", "report.pdf")
-        val claimed = processor.claimPendingContent()!!
-        val replaced = stage("c", "report.pdf")
+    fun aClaimNeverDeletesAnotherSharesFiles() = runBlocking<Unit> {
+        val replaced = stage("a", "report.pdf")
+        val claimed = stage("b", "report.pdf")
+        val staging = File(processor.resolveFilePath("c/0/report.pdf")).apply { parentFile.mkdirs() }.apply { writeText("x") }
 
-        processor.sweepOrphanedShares()
+        assertEquals(claimed, processor.claimPendingContent())
 
-        assertTrue(!exists(abandoned))
-        assertTrue(!exists(replaced))
-        assertTrue(exists(inFlight))
-        processor.cleanup(claimed)
-        assertTrue(!exists(inFlight))
+        assertTrue(exists(replaced))
+        assertTrue(exists(claimed))
+        assertTrue(staging.exists())
     }
 
     @Test
-    fun sweepCanKeepThePendingShare() = runBlocking<Unit> {
-        stage("a", "report.pdf")
+    fun cleanupOfFlatNamesLeavesAnotherSharesFlatFiles() = runBlocking<Unit> {
+        listOf("share_1.pdf", "share_2.jpg").forEach { File(processor.resolveFilePath(it)).writeText("x") }
+        val first = SharedContentDescriptor(SharedContentType.FILE, fileNames = listOf("share_1.pdf"), mimeTypes = listOf("application/pdf"))
+
+        processor.cleanup(first)
+
+        assertTrue(!File(processor.resolveFilePath("share_1.pdf")).exists())
+        assertTrue(File(processor.resolveFilePath("share_2.jpg")).exists())
+    }
+
+    @Test
+    fun startupRemovesUnreferencedSharesAndKeepsThePendingOne() = runBlocking<Unit> {
+        val replaced = stage("a", "report.pdf")
+        File(processor.resolveFilePath("share_1.pdf")).writeText("x")
         val pending = stage("b", "report.pdf")
 
-        processor.sweepOrphanedShares(keepPending = true)
+        processor.sweepUnreferencedShares(processStartEpochMs = Long.MAX_VALUE)
 
+        assertTrue(!exists(replaced))
+        assertTrue(!File(processor.resolveFilePath("share_1.pdf")).exists())
         assertTrue(exists(pending))
-        assertTrue(processor.readPendingContent() != null)
+        assertEquals(pending, processor.readPendingContent())
+    }
+
+    @Test
+    fun startupKeepsAShareThisProcessAlreadyClaimed() = runBlocking<Unit> {
+        val claimed = stage("a", "report.pdf")
+        processor.claimPendingContent()
+
+        processor.sweepUnreferencedShares(processStartEpochMs = Long.MAX_VALUE)
+
+        assertTrue(exists(claimed))
+    }
+
+    @Test
+    fun startupKeepsWhatThisProcessWrote() = runBlocking<Unit> {
+        val replaced = stage("a", "report.pdf")
+        stage("b", "report.pdf")
+
+        processor.sweepUnreferencedShares(processStartEpochMs = 0)
+
+        assertTrue(exists(replaced))
     }
 
     @Test
