@@ -1,7 +1,6 @@
 package id.homebase.core.share
 
 import co.touchlab.kermit.Logger
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.feed.FeedPreferences
@@ -26,25 +25,25 @@ fun activatedShareDestinations(vault: Boolean, filesync: Boolean, feed: Boolean,
  */
 class ShareConversationCacheWriter(
     private val cacheStorage: ShareCacheStorage,
-    private val optionalDriveActivation: OptionalDriveActivation,
-    private val filesyncPreferences: FilesyncPreferences,
-    private val feedPreferences: FeedPreferences,
+    optionalDriveActivation: OptionalDriveActivation,
+    filesyncPreferences: FilesyncPreferences,
+    feedPreferences: FeedPreferences,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Changes when an app the share sheet offers is switched on or off, so the cache is rewritten then. */
-    val activations: Flow<List<Boolean>> = combine(
-        optionalDriveActivation.isActivatedFlow(momentsLabeledDrive),
+    val activatedDestinations: Flow<List<ShareDestination>> = combine(
         optionalDriveActivation.isActivatedFlow(vaultLabeledDrive),
         filesyncPreferences.iconVisible,
         feedPreferences.iconVisible,
         optionalDriveActivation.isActivatedFlow(webDropLabeledDrive),
-    ) { it.toList() }.distinctUntilChanged()
+        ::activatedShareDestinations,
+    ).distinctUntilChanged()
 
     fun updateCache(
         conversations: List<ShareableConversation>,
         userDomain: String,
         momentsActivated: Boolean,
+        activatedDestinations: List<ShareDestination>,
         ownerDisplayName: String? = null,
     ) {
         try {
@@ -54,12 +53,7 @@ class ShareConversationCacheWriter(
                 userDomain = userDomain,
                 momentsActivated = momentsActivated,
                 ownerDisplayName = ownerDisplayName,
-                activatedDestinations = activatedShareDestinations(
-                    vault = optionalDriveActivation.isActivated(vaultLabeledDrive),
-                    filesync = filesyncPreferences.iconVisible.value,
-                    feed = feedPreferences.iconVisible.value,
-                    webDrop = optionalDriveActivation.isActivated(webDropLabeledDrive),
-                ),
+                activatedDestinations = activatedDestinations,
             )
             val encoded = json.encodeToString(data)
             cacheStorage.writeConversationCache(encoded)

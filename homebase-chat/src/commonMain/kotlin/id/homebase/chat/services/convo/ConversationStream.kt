@@ -30,6 +30,7 @@ import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.image.ImageSize
 import id.homebase.core.share.ShareCacheStorage
 import id.homebase.core.share.ShareConversationCacheWriter
+import id.homebase.core.share.ShareDestination
 import id.homebase.core.share.ShareableConversation
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.util.initials
@@ -1420,12 +1421,14 @@ class ConversationStream(
                 combine(
                     _conversations,
                     contactService.contacts,
-                    shareCacheWriter.activations,
-                ) { convos, contacts, _ -> Pair(convos, contacts) }
+                    shareCacheWriter.activatedDestinations,
+                    optionalDriveActivation.isActivatedFlow(momentsLabeledDrive).distinctUntilChanged(),
+                    ::ShareCacheInputs,
+                )
                     .debounce(500) // Avoid rapid writes during initial load
-                    .collect { (convos, contacts) ->
-                        if (convos.dataReady) {
-                            updateShareCache(convos.items, contacts)
+                    .collect { inputs ->
+                        if (inputs.convos.dataReady) {
+                            updateShareCache(inputs)
                         }
                     }
             }
@@ -1553,10 +1556,16 @@ class ConversationStream(
         return first ?: emptyList()
     }
 
-    private suspend fun updateShareCache(
-        conversations: List<ConversationUiModel>,
-        contacts: List<id.homebase.core.contacts.ContactUiModel>,
-    ) {
+    private class ShareCacheInputs(
+        val convos: ConversationsData,
+        val contacts: List<id.homebase.core.contacts.ContactUiModel>,
+        val destinations: List<ShareDestination>,
+        val momentsActivated: Boolean,
+    )
+
+    private suspend fun updateShareCache(inputs: ShareCacheInputs) {
+        val conversations = inputs.convos.items
+        val contacts = inputs.contacts
         try {
             val activeDomain = credentialsManager.getActiveDomain() ?: return
             val domain = activeDomain.domainName
@@ -1588,11 +1597,11 @@ class ConversationStream(
                 )
             }
             _shareableConversations.value = shareable
-            val momentsActivated = optionalDriveActivation.isActivated(momentsLabeledDrive)
             shareCacheWriter.updateCache(
                 shareable,
                 domain,
-                momentsActivated,
+                inputs.momentsActivated,
+                inputs.destinations,
                 ownerDisplayName = ownerSessionRepository.user.value?.ownName,
             )
 
