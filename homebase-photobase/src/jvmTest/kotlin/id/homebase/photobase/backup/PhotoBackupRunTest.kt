@@ -302,6 +302,25 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aPushWakeStopsHashingOnceThePhoneIsFull() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        hashGates["a"] = gate
+        hashTime = 1.seconds
+        source.next = fullListing(asset("a"), asset("b"), asset("c"))
+        val uploader = uploader()
+        val (run, _) = newRun(uploader)
+
+        val going = launch { run.run(request(limit = 25.seconds, trigger = BackupTrigger.Push)) }
+        advanceTimeBy(100)
+        storageFull = true
+        gate.complete(Unit)
+        going.join()
+
+        assertTrue(uploader.handedOff.isEmpty())
+        assertEquals(1, listOf("a", "b", "c").count { state(it) != BackupState.New.code })
+    }
+
+    @Test
     fun aForegroundRunStillHashesAhead() = runTest {
         assertEquals(8, hashedAheadOfPreparing(BackupTrigger.Foreground, limit = null))
     }

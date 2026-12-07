@@ -360,7 +360,7 @@ class PhotoBackupRun(
         val interactive = request.isInteractive
         Logger.i(tag = TAG) { "start trigger=${request.trigger} budget=${request.budget.remaining}" }
 
-        // Finding and hashing photos are local, so a slow login restore mustn't hold them up in a short wake.
+        // Finding and hashing photos are local, so a slow login restore mustn't hold them up.
         val signedIn = async { timed(BackupStage.Login) { auth.awaitSignedIn() } }
         val current = settings()
         val deviceState = probe.state()
