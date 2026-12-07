@@ -12,6 +12,7 @@ import id.homebase.api.client.RetryResult
 import id.homebase.api.client.ServerException
 import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.connections.RedactedCircleDefinition
+import id.homebase.api.client.connections.grantsReadable
 import id.homebase.api.client.connections.widenedTo
 import id.homebase.api.client.connections.withDrivePermission
 import id.homebase.api.client.errorCodeEnum
@@ -274,20 +275,25 @@ class FilesyncSharing(
 
     // A group's circle must grant Write itself; its members join editors too, as a new grant can take an hour to reach them.
     private suspend fun writeRows(files: List<FilesyncHandle>, audience: FilesyncAudience, circleId: Uuid, access: FilesyncAccess, expiresAt: Long?) {
-        // No rows, no Write for anyone.
-        if (files.isEmpty()) return
+        val toGroup = audience is FilesyncAudience.Group
+        // No rows, no Write for the group.
+        if (toGroup && files.isEmpty()) return
         try {
             if (access == FilesyncAccess.Edit) {
                 // Locked so syncEditors can't take the Write back before the rows land.
                 editing.withLock {
                     // The group as it is now, not as the screen read it: someone who left it mustn't become an editor.
-                    val group = if (audience is FilesyncAudience.Group) {
+                    val group = if (toGroup) {
                         filesyncCircles().firstOrNull { Uuid.parse(it.circle.id) == circleId && !it.circle.disabled } ?: throw FilesyncSharingException.GroupGone(circleId)
                     } else {
                         null
                     }
+                    // Straight after the read: the update rewrites the whole circle.
+                    group?.let {
+                        if (!it.circle.grantsReadable) Logger.w(tag = TAG) { "group $circleId's grants can't be read: no Write given" }
+                        setGroupWrite(it.circle, true)
+                    }
                     enroll(editorsCircle(), group?.members ?: audience.members).takeIf { it.isNotEmpty() }?.let { throw FilesyncSharingException.RecipientNotAdded(it.toList()) }
-                    group?.let { setGroupWrite(it.circle, true) }
                     putRows(files, circleId, access, expiresAt)
                 }
             } else {
@@ -295,7 +301,7 @@ class FilesyncSharing(
             }
         } catch (e: Exception) {
             // A failed or cancelled share mustn't leave anyone Write on the whole drive.
-            withContext(NonCancellable) { editorsMayHaveChanged(removalsOnly = true) }
+            if (access == FilesyncAccess.Edit || toGroup) withContext(NonCancellable) { editorsMayHaveChanged(removalsOnly = true) }
             throw e
         }
         // Sharing as View may have replaced an Edit. Only now may Write go: a row still asking it would be refused.
@@ -310,12 +316,7 @@ class FilesyncSharing(
     }
 
     private suspend fun setGroupWrite(group: RedactedCircleDefinition, granted: Boolean) {
-        val update = group.withDrivePermission(filesyncLabeledDrive.drive, DrivePermission.Write, granted)
-        if (update != null) return asFilesync.updateCircle(update)
-        // Null is also "already so": only a circle that could be changed neither way has grants this version can't read.
-        if (group.withDrivePermission(filesyncLabeledDrive.drive, DrivePermission.Write, !granted) == null) {
-            Logger.w(tag = TAG) { "group ${group.id}'s grants can't be read: its Write is left as it is" }
-        }
+        group.withDrivePermission(filesyncLabeledDrive.drive, DrivePermission.Write, granted)?.let { asFilesync.updateCircle(it) }
     }
 
     /** Seals each circle's key to the members who have set up Filesync since they were shared with. */
@@ -352,13 +353,14 @@ class FilesyncSharing(
         val current = (listed?.members.orEmpty() + listed?.pendingMembers.orEmpty().map { it.odinId }).toSet()
         val shared = audiencesOf(circles)
         // Disabled groups too: a group keeps Write while its rows ask it, enabled or not, and has it back when enabled.
-        val groups = circles.filter { it.circle.isGroup() }.associate { Uuid.parse(it.circle.id) to it.circle }
-        // The groups Write can be taken from: one whose grants can't be read is left alone.
+        val (readable, unreadable) = circles.filter { it.circle.isGroup() }.partition { it.circle.grantsReadable }
+        if (unreadable.isNotEmpty()) Logger.w(tag = TAG) { "groups ${unreadable.map { it.circle.id }}: grants can't be read, their Write is left as it is" }
+        val groups = readable.associate { Uuid.parse(it.circle.id) to it.circle }
         val writing = groups.filterValues { it.withDrivePermission(filesyncLabeledDrive.drive, DrivePermission.Write, granted = false) != null }.keys
         // When an Edit share can only have ended, there's nothing to read unless Write could be taken from someone.
         if (removalsOnly && current.isEmpty() && writing.isEmpty()) return@withLock
         val audiences = if (removalsOnly) shared.filter { (id, a) -> id in writing || a.members.any { it in current } } else shared
-        val scanned = audiences.keys + if (removalsOnly) writing else groups.keys
+        val scanned = audiences.keys + writing
         val editingCircles = HashSet<Uuid>()
         val confirmed = HashSet<OdinId>()
         if (scanned.isNotEmpty()) {
@@ -383,7 +385,8 @@ class FilesyncSharing(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.w(e, TAG) { what() }
+            // Without its trace: the first failure is thrown at the end, and logged there.
+            Logger.w(tag = TAG) { "${what()}: ${e.message}" }
             failed = failed ?: e
         }
         val add = if (removalsOnly) emptySet() else confirmed - current
@@ -554,7 +557,7 @@ class FilesyncSharing(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.w(e, TAG) { "editors not brought up to date" }
+            Logger.w(e, TAG) { "Write on the drive not brought up to date" }
         }
     }
 

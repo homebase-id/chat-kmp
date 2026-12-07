@@ -607,6 +607,21 @@ class FilesyncSharingTest {
     }
 
     @Test
+    fun aViewShareLeavesTheGroupItsWriteWhileAnotherOfItsSharesIsStillEdit() = runTest {
+        ceiling = true
+        groupWrites = true
+        editorsAre("merry.test", "sam.test")
+        // The Edit row is on the second page: the check reads on until every group with Write is accounted for.
+        sharedPages += """{"searchResults":[${sharedFile("plan.pdf", groupCircle, "read")}],"cursorState":"next","hasMoreRows":true}"""
+        sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "readWrite")}],"hasMoreRows":false}"""
+
+        sharing.share(listOf(file), hikingBoth, FilesyncAccess.View, expiresAt = null)
+
+        assertEquals(emptyList(), groupGrants())
+        assertEquals(setOf("merry.test", "sam.test"), editors)
+    }
+
+    @Test
     fun anEditShareOfNothingGivesNoOneWrite() = runTest {
         ceiling = true
         editorsAre()
