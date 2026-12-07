@@ -631,6 +631,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
     }
 
     private fun startNewPost(content: SharedContent) {
+        if (isProcessing) return
+        isProcessing = true
         // Resolved off scopeOrNull for the same reason as startNewMoment.
         val postComposeShareFlowState = identitySession.scopeOrNull?.get<PostComposeShareFlowState>()
         if (postComposeShareFlowState == null) {

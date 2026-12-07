@@ -27,6 +27,7 @@ class ShareRouter(
 ) {
     fun route(destination: ShareDestination?, conversationIds: List<String> = emptyList()) {
         Logger.i(tag = TAG) { "Share route: ${destination ?: "picker"}" }
+        waitingForSession?.cancel()
         when (destination) {
             null -> navigator.navigateToSharePicker()
             ShareDestination.Chat -> chat(conversationIds)
@@ -74,7 +75,6 @@ class ShareRouter(
         }
     }
 
-    /** Whether the share picker should offer Feed for the pending share. */
     fun feedCanTakePendingShare(): Boolean = shareContentProcessor.readPendingContent()?.let(::feedDraft) != null
 
     private fun feedDraft(descriptor: SharedContentDescriptor): PostComposeShareFlowState.Draft? =
@@ -90,10 +90,8 @@ class ShareRouter(
 
     private var waitingForSession: Job? = null
 
-    // The drafts are identity-scoped: on a cold start the share arrives before the session opens. A newer share
-    // replaces one still waiting.
+    // The drafts are identity-scoped: on a cold start the share arrives before the session opens.
     private inline fun <reified T : Any> whenSessionOpen(crossinline block: (T) -> Unit) {
-        waitingForSession?.cancel()
         identitySession.getOrNull<T>()?.let { return block(it) }
         waitingForSession = scope.launch { block(identitySession.currentScope.filterNotNull().first().get<T>()) }
     }

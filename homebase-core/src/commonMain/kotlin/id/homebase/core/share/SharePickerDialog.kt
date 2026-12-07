@@ -29,13 +29,13 @@ private val pickerRows = listOf(
 )
 
 @Composable
-fun SharePickerDialog(feedEnabled: Boolean, onPick: (ShareDestination) -> Unit, onDismiss: () -> Unit) {
+fun SharePickerDialog(offerFeed: Boolean, onPick: (ShareDestination) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(MR.string.share_picker_title)) },
         text = {
             Column {
-                pickerRows.filter { feedEnabled || it.destination != ShareDestination.Feed }.forEach { row ->
+                pickerRows.filter { offerFeed || it.destination != ShareDestination.Feed }.forEach { row ->
                     ListItem(
                         headlineContent = { Text(stringResource(row.title)) },
                         supportingContent = { Text(stringResource(row.subtitle)) },

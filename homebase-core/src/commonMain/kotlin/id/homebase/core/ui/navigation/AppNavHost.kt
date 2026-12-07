@@ -545,7 +545,7 @@ fun AppNavHost(
     val shareRouter = koinInject<ShareRouter>()
     if (sharePickerOpen) {
         SharePickerDialog(
-            feedEnabled = sharePickerOffersFeed,
+            offerFeed = sharePickerOffersFeed,
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
         )

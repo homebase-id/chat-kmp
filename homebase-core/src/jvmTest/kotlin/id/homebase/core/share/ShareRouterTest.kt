@@ -195,6 +195,18 @@ class ShareRouterTest {
     }
 
     @Test
+    fun anotherShareCancelsOneStillWaitingForTheSession() = runBlocking<Unit> {
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "first"))
+        router.route(ShareDestination.Feed)
+        router.route(ShareDestination.WebDrop)
+        assertEquals(NotificationNavigationEvent.OpenWebDropCompose, next())
+
+        session.open("frodo.dotyou.cloud")
+
+        assertNull(nothingMore())
+    }
+
+    @Test
     fun thePickerOffersFeedOnlyForWhatFeedCanPost() {
         processor.writeContent(
             SharedContentDescriptor(contentType = SharedContentType.FILE, fileNames = listOf("s1/0/a.zip"), mimeTypes = listOf("application/zip"))
@@ -233,20 +245,38 @@ class ShareRouterTest {
     }
 
     @Test
-    fun feedKeepsOnlyWhatAPostCanCarry() = runBlocking<Unit> {
+    fun feedTakesPhotosVideosAndPdfs() = runBlocking<Unit> {
         session.open("frodo.dotyou.cloud")
         processor.writeContent(
             SharedContentDescriptor(
                 contentType = SharedContentType.FILE,
-                fileNames = listOf("s1/0/photo.jpg", "s1/0/report.pdf", "s1/0/notes.docx"),
-                mimeTypes = listOf("image/jpeg", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+                fileNames = listOf("s1/0/photo.jpg", "s1/0/clip.mkv", "s1/0/report.pdf"),
+                mimeTypes = listOf("image/jpeg", "video/x-matroska", "application/pdf"),
             )
         )
 
         router.route(ShareDestination.Feed)
 
-        assertEquals(2, postDraft()?.attachments?.size)
+        assertEquals(3, postDraft()?.attachments?.size)
         assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+    }
+
+    @Test
+    fun feedWithAFileItCantPostOpensThePickerEvenWithText() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        processor.writeContent(
+            SharedContentDescriptor(
+                contentType = SharedContentType.FILE,
+                text = "notes",
+                fileNames = listOf("s1/0/photo.jpg", "s1/0/notes.docx"),
+                mimeTypes = listOf("image/jpeg", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            )
+        )
+
+        router.route(ShareDestination.Feed)
+
+        assertNull(postDraft())
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
     }
 
     @Test

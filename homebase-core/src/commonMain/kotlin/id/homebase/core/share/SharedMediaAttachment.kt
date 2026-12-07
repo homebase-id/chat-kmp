@@ -21,11 +21,11 @@ fun sharedMediaAttachment(path: String, mimeType: String): AttachmentPendingFile
     }
 }
 
-/** The post composer's draft for a share of [files] (path to MIME type); null when it leaves Feed nothing to post. */
+/** The post composer's draft for a share of [files] (path to MIME type); null when Feed can't post all of it. */
 fun feedShareDraft(text: String?, files: List<Pair<String, String>>): PostComposeShareFlowState.Draft? {
-    val attachments = files.filter { (_, mime) -> feedCanPost(mime) }.map { (path, mime) -> sharedMediaAttachment(path, mime) }
-    return PostComposeShareFlowState.Draft(attachments, text.orEmpty())
-        .takeIf { attachments.isNotEmpty() || it.text.isNotBlank() }
+    if (!files.all { (_, mime) -> feedCanPost(mime) }) return null
+    return PostComposeShareFlowState.Draft(files.map { (path, mime) -> sharedMediaAttachment(path, mime) }, text.orEmpty())
+        .takeIf { it.attachments.isNotEmpty() || it.text.isNotBlank() }
 }
 
 // What the composer's own pickers take.
