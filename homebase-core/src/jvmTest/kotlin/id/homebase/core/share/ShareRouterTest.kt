@@ -222,6 +222,21 @@ class ShareRouterTest {
     }
 
     @Test
+    fun vaultTakesAnIosAppShareWithThePlaceholderTarget() = runBlocking<Unit> {
+        processor.writeContent(
+            SharedContentDescriptor(
+                SharedContentType.IMAGE, fileNames = listOf("share_1.jpg"), mimeTypes = listOf("image/jpeg"),
+                targetConversationId = "__moment__",
+            )
+        )
+
+        router.route(ShareDestination.Vault)
+
+        assertNotNull(vaultFlow.consume())
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+    }
+
+    @Test
     fun vaultLeavesAPendingChatShareForItsConversation() = runBlocking<Unit> {
         processor.writeContent(
             SharedContentDescriptor(
