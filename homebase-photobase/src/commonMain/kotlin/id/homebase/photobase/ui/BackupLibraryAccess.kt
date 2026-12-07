@@ -10,6 +10,7 @@ import id.homebase.core.permissions.PermissionStatus
 import id.homebase.core.permissions.PermissionType
 import id.homebase.core.permissions.PermissionsManager
 import id.homebase.core.permissions.createPermissionsManager
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Asks for the photo library, then for the original-location grant; a permanent "no" opens system settings. */
@@ -23,22 +24,26 @@ fun rememberBackupLibraryAccess(onChanged: () -> Unit): () -> Unit {
         onChanged()
     }
     manager = permissions
-    return rememberAskOrOpenSettings(permissions, PermissionType.GALLERY)
+    val ask = rememberAskOrOpenSettings(permissions, PermissionType.GALLERY)
+    return { ask(true) }
 }
 
-/** Asks for Android's original-location grant; a permanent "no" opens system settings. */
+/** Asks for Android's original-location grant; after a tap, a permanent "no" opens system settings. */
 @Composable
-fun rememberPhotoLocationAccess(onAnswered: (Boolean) -> Unit): () -> Unit {
+fun rememberPhotoLocationAccess(onAnswered: (Boolean) -> Unit): (tapped: Boolean) -> Unit {
     val permissions = createPermissionsManager { _, status, _ -> onAnswered(status == PermissionStatus.GRANTED) }
     return rememberAskOrOpenSettings(permissions, PermissionType.MEDIA_LOCATION)
 }
 
 @Composable
-private fun rememberAskOrOpenSettings(permissions: PermissionsManager, type: PermissionType): () -> Unit {
+private fun rememberAskOrOpenSettings(permissions: PermissionsManager, type: PermissionType): (tapped: Boolean) -> Unit {
     val scope = rememberCoroutineScope()
-    return {
-        scope.launch {
-            if (permissions.isPermanentlyDenied(type)) permissions.launchSettings() else permissions.askPermission(type)
+    val inFlight = remember { mutableStateOf<Job?>(null) }
+    return { tapped ->
+        if (inFlight.value?.isActive != true) {
+            inFlight.value = scope.launch {
+                if (tapped && permissions.isPermanentlyDenied(type)) permissions.launchSettings() else permissions.askPermission(type)
+            }
         }
     }
 }
