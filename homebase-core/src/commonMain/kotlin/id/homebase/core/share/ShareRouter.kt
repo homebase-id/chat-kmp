@@ -6,9 +6,15 @@ import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.session.getOrNull
+import id.homebase.core.clipboard.platformFileFromPath
+import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
+import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -20,17 +26,22 @@ class ShareRouter(
     private val navigator: AppNavigator,
     private val shareContentProcessor: ShareContentProcessor,
     private val webDropShareFlowState: WebDropShareFlowState,
+    private val filesyncShareFlowState: FilesyncShareFlowState,
+    private val feedEnabled: StateFlow<Boolean>,
     private val identitySession: IdentitySessionScope,
     private val scope: CoroutineScope,
 ) {
     fun route(destination: ShareDestination?, conversationIds: List<String> = emptyList()) {
         Logger.i(tag = TAG) { "Share route: ${destination ?: "picker"}" }
+        waitingForSession?.cancel()
         when (destination) {
             null -> navigator.navigateToSharePicker()
             ShareDestination.Chat -> chat(conversationIds)
             ShareDestination.Moments -> scope.launch { moments() }
             ShareDestination.WebDrop -> scope.launch { webDrop() }
-            ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed -> navigator.navigateToSharePicker()
+            ShareDestination.Feed -> feed()
+            ShareDestination.Filesync -> scope.launch { filesync() }
+            ShareDestination.Vault -> navigator.navigateToSharePicker()
         }
     }
 
@@ -45,14 +56,51 @@ class ShareRouter(
             Logger.w(tag = TAG) { "Moment share: no pending media to compose" }
             return
         }
-        val attachments = descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
+        val draft = MomentCreateFlowState.Draft(attachments = sharedAttachments(descriptor), description = descriptor.text ?: "", share = descriptor)
+        whenSessionOpen<MomentCreateFlowState> {
+            it.setDraft(draft)
+            navigator.navigateToMomentCompose()
+        }
+    }
+
+    private fun feed() {
+        val pending = shareContentProcessor.readPendingContent()
+        if (pending == null || !pending.hasSendableContent()) {
+            Logger.w(tag = TAG) { "Feed share: no pending content to compose" }
+            return
+        }
+        whenSessionOpen<PostComposeShareFlowState> { state ->
+            scope.launch {
+                val descriptor = shareContentProcessor.claimPendingContent { isForAnApp(it) && feedDraft(it) != null }
+                if (descriptor == null) {
+                    Logger.w(tag = TAG) { "Feed share: Feed is off or can't post this share" }
+                    return@launch navigator.navigateToSharePicker()
+                }
+                state.setDraft(feedDraft(descriptor)!!.copy(share = descriptor))
+                navigator.navigateToPostCompose()
+            }
+        }
+    }
+
+    fun feedCanTakePendingShare(): Boolean = shareContentProcessor.readPendingContent()?.let(::feedDraft) != null
+
+    private fun feedDraft(descriptor: SharedContentDescriptor): PostComposeShareFlowState.Draft? =
+        if (!feedEnabled.value) null else feedShareDraft(
+            descriptor.resolveMessageBody(),
+            descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) -> shareContentProcessor.resolveFilePath(name) to mime },
+        )
+
+    private fun sharedAttachments(descriptor: SharedContentDescriptor) =
+        descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
             sharedMediaAttachment(shareContentProcessor.resolveFilePath(name), mime)
         }
-        val draft = MomentCreateFlowState.Draft(attachments = attachments, description = descriptor.text ?: "", share = descriptor)
-        // The draft is identity-scoped; on a cold start the session is not open yet.
-        val session = identitySession.currentScope.filterNotNull().first()
-        session.get<MomentCreateFlowState>().setDraft(draft)
-        navigator.navigateToMomentCompose()
+
+    private var waitingForSession: Job? = null
+
+    // The drafts are identity-scoped: on a cold start the share arrives before the session opens.
+    private inline fun <reified T : Any> whenSessionOpen(crossinline block: (T) -> Unit) {
+        identitySession.getOrNull<T>()?.let { return block(it) }
+        waitingForSession = scope.launch { block(identitySession.currentScope.filterNotNull().first().get<T>()) }
     }
 
     private suspend fun webDrop() {
@@ -69,6 +117,16 @@ class ShareRouter(
         navigator.navigateToWebDropCompose()
     }
 
+    private suspend fun filesync() {
+        val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
+        if (descriptor == null) {
+            Logger.w(tag = TAG) { "Filesync share: no pending files" }
+            return navigator.navigateToSharePicker()
+        }
+        filesyncShareFlowState.setDraft(descriptor.fileNames.map { platformFileFromPath(shareContentProcessor.resolveFilePath(it)) }, share = descriptor)
+        navigator.navigateToFilesyncShare()
+    }
+
     private companion object {
         const val TAG = "ShareRouter"
     }
@@ -76,5 +134,6 @@ class ShareRouter(
 
 // A share with target conversations is the chat's to send, whichever link reaches the router. The iOS
 // extension fills the target with a placeholder for app shares, so only conversation ids count.
-private fun isAppShare(d: SharedContentDescriptor) =
-    d.fileNames.isNotEmpty() && d.allTargetConversationIds().none { Uuid.parseOrNull(it) != null }
+private fun isForAnApp(d: SharedContentDescriptor) = d.allTargetConversationIds().none { Uuid.parseOrNull(it) != null }
+
+private fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && isForAnApp(d)

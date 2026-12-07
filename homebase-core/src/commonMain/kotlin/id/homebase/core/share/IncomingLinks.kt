@@ -59,6 +59,9 @@ class IncomingLinks(
                 "homebase-fchat" -> when (parsed.host) {
                     "conversation" -> parsed.segments.firstOrNull()?.takeIf { it.isNotBlank() }
                         ?.let(IncomingLink::Conversation)
+                    "share-to" -> parsed.segments.firstOrNull()
+                        ?.let { name -> ShareDestination.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
+                        ?.let(IncomingLink::ShareTo)
                     "permission-callback" -> IncomingLink.Permission(url)
                     "data-upgrade-callback" -> IncomingLink.DataUpgrade
                     else -> null

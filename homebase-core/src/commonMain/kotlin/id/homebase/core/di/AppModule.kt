@@ -200,6 +200,7 @@ import id.homebase.core.ui.screens.filesync.FilesyncSharing
 import id.homebase.core.ui.screens.filesync.FilesyncShareMessages
 import id.homebase.core.ui.screens.filesync.FilesyncShareUpkeep
 import id.homebase.core.ui.screens.filesync.FilesyncUploader
+import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.filesync.FilesyncUploadQueue
 import id.homebase.core.ui.screens.filesync.FilesyncMemberWrites
 import id.homebase.core.ui.screens.filesync.FilesyncPeerSends
@@ -301,6 +302,7 @@ import id.homebase.core.feed.services.PostReactionService
 import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.ui.screens.feed.ArticleWebViewModel
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
+import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.feed.PostComposeViewModel
 import id.homebase.core.ui.screens.feed.PostDetailViewModel
 import id.homebase.core.ui.screens.feed.following.FollowGraph
@@ -725,6 +727,9 @@ val appModule = module {
             contactInfo = get(),
             beforeLogout = { hasSession ->
                 get<PhotoBackupEntry>().onBeforeLogout(hasSession)
+                // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.
+                get<WebDropShareFlowState>().clear()
+                get<FilesyncShareFlowState>().clear()
             },
             clearPlatformCaches = {
                 // Logout sweep. In dry-run for the broader cleanup; the orphan
@@ -787,6 +792,7 @@ val appModule = module {
         // reads it on construction. See MomentDraftSurvivesLogoutTest.
         scoped { MomentCreateFlowState(get()) }.onClose { it?.clear() }
         viewModelOf(::MomentComposeViewModel)
+        scoped { PostComposeShareFlowState(get()) }.onClose { it?.clear() }
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::MomentAudienceViewModel)
@@ -927,7 +933,6 @@ val appModule = module {
             get<EmailStream>().apply { reset(); start() }
                 get<VaultStream>().apply { reset(); start() }
                 get<WebDropStream>().apply { reset(); start() }
-                get<WebDropShareFlowState>().clear()
                 get<FilesyncPreferences>().reset()
                 get<FeedPreferences>().reset()
                 get<DeveloperPreferences>().reload()
@@ -1133,7 +1138,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(
@@ -1211,6 +1216,7 @@ val appModule = module {
     single { FilesyncEditor(get(), get(), get(), get()) }
     single { WebDropService(get(), get(), get()) }
     single { WebDropShareFlowState(get()) }
+    single { FilesyncShareFlowState(get()) }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it
@@ -1727,6 +1733,8 @@ val appModule = module {
             extendPermissionViewModel = get(FilesyncPermissionQualifier),
             eventBus = get(),
             webDropShareFlowState = get(),
+            filesyncShareFlowState = get(),
+            shareContentProcessor = get(),
             privateDriveOptIn = get(),
             discussions = get(),
             filesyncSharing = get(),

@@ -99,7 +99,7 @@ class ShareReceiverActivityIntentTest {
             "The New-Moment hand-off intent must land in MainActivity.",
         )
         assertEquals(
-            "homebase-share://moments",
+            "homebase-fchat://share-to/moments",
             intent.data?.toString(),
             "IncomingLinks parses the host as the destination the ShareRouter claims the share for.",
         )

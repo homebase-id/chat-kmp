@@ -76,6 +76,10 @@
         <item quantity="one">Move %1$d item to</item>
         <item quantity="other">Move %1$d items to</item>
     </plurals>
+    <plurals name="filesync_upload_to_title">
+        <item quantity="one">Upload %1$d file to</item>
+        <item quantity="other">Upload %1$d files to</item>
+    </plurals>
     <plurals name="filesync_remove_confirm_many">
         <item quantity="one">Delete %1$d item? It goes to Recently deleted on every device, where it can be restored for 30 days.</item>
         <item quantity="other">Delete %1$d items? They go to Recently deleted on every device, where they can be restored for 30 days.</item>

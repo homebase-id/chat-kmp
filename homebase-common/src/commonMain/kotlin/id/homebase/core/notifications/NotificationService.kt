@@ -892,6 +892,14 @@ class NotificationService(
         emitNavigationEvent(NotificationNavigationEvent.OpenWebDropCompose)
     }
 
+    override fun navigateToPostCompose() {
+        emitNavigationEvent(NotificationNavigationEvent.OpenPostCompose)
+    }
+
+    override fun navigateToFilesyncShare() {
+        emitNavigationEvent(NotificationNavigationEvent.OpenFilesyncShare)
+    }
+
     override fun navigateToSharePicker() {
         emitNavigationEvent(NotificationNavigationEvent.OpenSharePicker)
     }
