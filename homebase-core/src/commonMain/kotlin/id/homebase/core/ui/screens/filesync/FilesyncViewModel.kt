@@ -352,7 +352,7 @@ class FilesyncViewModel(
                 _uiState.update { it.copy(checkingDelete = true) }
                 viewModelScope.launch {
                     val kept = try {
-                        specialFoldersInUse(
+                        keptSpecialFolders(
                             action.nodes,
                             find = { repository.findNodes(it, FilesyncStatus.Live).nodes.values },
                             holding = { repository.holding(it, emptySet(), liveOnly = true) },

@@ -564,8 +564,7 @@ internal suspend fun removeInOrder(
     nodes: List<FilesyncNode>,
     handles: Map<Uuid, FilesyncHandle>,
     list: suspend (folderIds: List<Uuid>) -> FilesyncNodes,
-    // Asked here, not only before the confirmation, so a file synced in meanwhile and a special folder inside a deleted
-    // one are both kept.
+    // Asked here, not only before the confirmation, so a file synced in meanwhile keeps its folder.
     holding: suspend (folderIds: List<Uuid>) -> Set<Uuid>,
     mark: suspend (List<FileVersionTag>) -> PerFileBatchResult,
 ): FilesyncWriteResult {
