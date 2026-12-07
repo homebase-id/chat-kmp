@@ -126,7 +126,8 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         val waiting = jobScheduler.getPendingJob(USER_INITIATED_JOB_ID) ?: return
         if (UserJobRuns.isRunning(waiting.runId)) return
-        if (waiting.requiredNetwork == userJobNetwork(settings)) return
+        // Not NetworkRequest equality: the system adds the app's uid to the copy it keeps.
+        if (waiting.requiredNetwork?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == settings.wifiOnly) return
         scheduleUserJob(settings)
     }
 

@@ -50,7 +50,7 @@ class AndroidBackupTriggersTest {
 
     @After
     fun tearDown() {
-        userJob?.let { UserJobRuns.end(it.runId) }
+        userJob?.let { UserJobRuns.stopped(it.runId) }
     }
 
     @Test
@@ -79,21 +79,34 @@ class AndroidBackupTriggersTest {
     fun aSecondBackUpNowWhileOneRunsMakesItRunAgain() {
         backUpNow(settings)
         val running = userJob!!
-        UserJobRuns.start(running.runId)
+        val start = UserJobRuns.start(running.runId)
 
         assertTrue(backUpNow(settings))
 
         assertSame(running, userJob)
-        assertTrue(UserJobRuns.another(running.runId))
-        assertFalse(UserJobRuns.another(running.runId))
+        assertTrue(UserJobRuns.another(running.runId, start))
+        assertFalse(UserJobRuns.another(running.runId, start))
+    }
+
+    @Test
+    fun aStoppedJobsLateEndLeavesItsRestartRunning() {
+        backUpNow(settings.copy(wifiOnly = true))
+        val running = userJob!!
+        val first = UserJobRuns.start(running.runId)
+        UserJobRuns.stopped(running.runId)
+        UserJobRuns.start(running.runId)
+        UserJobRuns.end(running.runId, first)
+
+        triggers.rearm(settings.copy(wifiOnly = false))
+
+        assertSame(running, userJob)
     }
 
     @Test
     fun aBackUpNowAfterTheLastPassSchedulesANewJob() {
         backUpNow(settings)
         val finished = userJob!!
-        UserJobRuns.start(finished.runId)
-        UserJobRuns.another(finished.runId)
+        UserJobRuns.another(finished.runId, UserJobRuns.start(finished.runId))
 
         assertTrue(backUpNow(settings))
 
