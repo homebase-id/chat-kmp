@@ -8,7 +8,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.v2.runComposeUiTest
 import coil3.ImageLoader
@@ -70,6 +74,29 @@ class AvatarViewerHostTest {
 
     @Test
     fun `the backdrop is the theme's surface down to the bottom edge, dark`() = backdropIsTheSurface(dark = true)
+
+    // A tall profile photo flies over the bar's place.
+    @Test
+    fun `the bar comes in once the photo has landed and goes at once on closing`() = runComposeUiTest {
+        var avatar by mutableStateOf<SubSamplingImageSource?>(null)
+        mainClock.autoAdvance = false
+        setContent {
+            HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+                AvatarViewerHost(avatar, title = "Sam", onClose = {}) { _, _ -> }
+            }
+        }
+        fun noBarForThreeFrames() = repeat(3) {
+            mainClock.advanceTimeByFrame()
+            onAllNodesWithText("Sam").assertCountEquals(0)
+        }
+        mainClock.advanceTimeByFrame()
+        avatar = SubSamplingImageSource.LocalFile("no-such-file.jpg")
+        noBarForThreeFrames()
+        mainClock.advanceTimeBy(3_000)
+        onNodeWithText("Sam").assertIsDisplayed()
+        avatar = null
+        noBarForThreeFrames()
+    }
 
     @Test
     fun `an open avatar viewer has the bottom inset left to it`() = runComposeUiTest {

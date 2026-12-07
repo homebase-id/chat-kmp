@@ -349,6 +349,9 @@ private fun <T> flightSpec() = tween<T>(HomebaseConstants.Animation.CHAT_IMAGE_F
 val Transition<EnterExitState>.landed: Boolean
     get() = currentState == EnterExitState.Visible && targetState == EnterExitState.Visible
 
+/** A viewer shown without a transition has landed. */
+val AnimatedVisibilityScope?.landed: Boolean get() = this?.transition?.landed ?: true
+
 /**
  * A photo flying between its tile and a viewer that waits hidden: a box of the photo's shape, or the whole viewer
  * when that isn't known, always there so a close has bounds to fly from, drawn by [image] only while it [shows].

@@ -1,6 +1,5 @@
 package id.homebase.chat.widget
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
@@ -197,14 +196,12 @@ fun FullScreenMediaViewer(
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
     var showUI by showUIState
     val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
-    val landed = animatedVisibilityScope?.transition?.landed ?: true
-    // The flying photo is drawn above the viewer: bars shown during the flight show through, vanish under it, then return.
-    val barsWait = barsHeld || !landed
+    val landed = animatedVisibilityScope.landed
     // A tap mid-flight would hide bars that haven't come in yet, and they'd never come. Judged at the press: a
     // photo reports its tap only once a double-tap is ruled out, which can be after the flight lands.
-    val held by rememberUpdatedState(barsWait)
-    var pressedWhileHeld by remember { mutableStateOf(false) }
-    val toggleUI = { if (!held && !pressedWhileHeld) showUI = !showUI }
+    val barsWait by rememberUpdatedState(barsHeld || !landed)
+    var pressedWhileWaiting by remember { mutableStateOf(false) }
+    val toggleUI = { if (!barsWait && !pressedWhileWaiting) showUI = !showUI }
     var showMenu by remember { mutableStateOf(false) }
 
     val initialPage = remember(data) {
@@ -241,7 +238,7 @@ fun FullScreenMediaViewer(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    pressedWhileHeld = held
+                    pressedWhileWaiting = barsWait
                 }
             }
             .focusRequester(focusRequester)
@@ -331,18 +328,8 @@ fun FullScreenMediaViewer(
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
 
-        val barsShown = showUI && !barsWait
-
-        AnimatedVisibility(
-            visible = barsShown,
-            modifier = Modifier.align(Alignment.TopCenter),
-            enter = fadeIn() + slideInVertically(),
-            exit = fadeOut() + slideOutVertically()
-        ) {
-            // Gone at once, not fading: a close can start while they're still coming in, and they'd fly with it.
-            if (barsWait) return@AnimatedVisibility
+        ViewerBar(visible = showUI, waiting = barsWait, modifier = Modifier.align(Alignment.TopCenter)) {
             TopAppBar(
-                modifier = Modifier.align(Alignment.TopCenter),
                 title = { ViewerTitle(data.title, data.userDate, currentPayload?.badgedQuality()?.let { stringResource(it.label) }, titledByDay) },
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
@@ -420,18 +407,17 @@ fun FullScreenMediaViewer(
             )
         }
 
-        AnimatedVisibility(
-            visible = barsShown && hasBottomChrome(data.content, data.payloads.size, onShare != null, actions.isNotEmpty()),
+        ViewerBar(
+            visible = showUI && hasBottomChrome(data.content, data.payloads.size, onShare != null, actions.isNotEmpty()),
+            waiting = barsWait,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
             enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it }
         ) {
-            if (barsWait) return@AnimatedVisibility
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
                     .windowInsetsPadding(
