@@ -19,7 +19,7 @@ expect fun CallVideoView(handle: VideoHandle?, modifier: Modifier = Modifier, co
 
 /**
  * One native renderer per track, re-parented as the call moves between full screen, tile and PiP; without it in [LocalCallVideoRenderers] each view owns its own. Holds nothing on desktop and web.
- * So a track is composed in one place at a time: on Android and iOS the newest place takes the view, and the one it left stays black.
+ * Callers compose a track in one place at a time.
  */
 expect class CallVideoRenderers() {
     /** Releases every renderer whose track is not among [handles]. */
