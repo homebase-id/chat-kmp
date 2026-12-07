@@ -147,5 +147,6 @@ class ShareRouter(
 
 // A share with target conversations is the chat's to send, whichever link reaches the router. The iOS
 // extension fills the target with a placeholder for app shares, so only conversation ids count.
-private fun isAppShare(d: SharedContentDescriptor) =
-    d.fileNames.isNotEmpty() && d.allTargetConversationIds().none { Uuid.parseOrNull(it) != null }
+private fun isForAnApp(d: SharedContentDescriptor) = d.allTargetConversationIds().none { Uuid.parseOrNull(it) != null }
+
+private fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && isForAnApp(d)
