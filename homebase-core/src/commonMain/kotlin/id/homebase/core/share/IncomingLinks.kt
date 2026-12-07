@@ -34,10 +34,15 @@ class IncomingLinks(
             is IncomingLink.ShareTo -> shareRouter.route(link.destination)
             IncomingLink.MomentCompose -> navigator.navigateToMomentCompose()
             IncomingLink.WebDropCompose -> navigator.navigateToWebDropCompose()
-            is IncomingLink.Permission -> eventBus.tryEmit(PermissionCallback.parse(link.url).event)
+            is IncomingLink.Permission -> permissionReturned(link.url)
             IncomingLink.DataUpgrade -> eventBus.tryEmit(BackendEvent.DataUpgradeReturned)
         }
         return true
+    }
+
+    /** The owner page's answer, whatever URL brought it: the web app's is a page of its own, which [handle] takes for no link of ours. */
+    fun permissionReturned(url: String) {
+        eventBus.tryEmit(PermissionCallback.parse(url).event)
     }
 
     companion object {
@@ -72,8 +77,6 @@ class IncomingLinks(
                     "data-upgrade-callback" -> IncomingLink.DataUpgrade
                     else -> null
                 }
-                // The web app's return URL is a path on its own origin: a browser drops a redirect to a custom scheme.
-                "http", "https" -> IncomingLink.Permission(url).takeIf { parsed.segments.lastOrNull() == "permission-callback" }
                 else -> null
             }
         }
