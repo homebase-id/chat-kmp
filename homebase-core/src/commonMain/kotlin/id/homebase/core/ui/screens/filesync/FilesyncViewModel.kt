@@ -6,6 +6,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
@@ -603,6 +604,8 @@ class FilesyncViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "listing folder $folderId failed" }
+                // The key store learns a drive is locked only at its next read of the grants: without it no banner says to sign in.
+                if (e is FileDecryptionException.NoDriveKey && !_uiState.value.privateDrive.needsSignIn) privateDriveOptIn.reread()
                 _uiState.update { it.copy(isLoading = false, loadFailed = true) }
             }
         }

@@ -30,6 +30,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -202,6 +203,20 @@ class ZkDriveKeyRereadTest {
         val failure = assertFailsWith<ZkKeyStore.DriveKeysNotRead> { lockNewFile() }
 
         assertTrue(failure.cause is NotFoundException, "the outbox would drop an upload for its own 404")
+    }
+
+    // A sync client makes its drive private before the app's device ever signs in for it: the app's key copy waits on
+    // the server, and this device, signed in earlier, holds no app key to open it.
+    @Test
+    fun aDrivePrivateSinceThisDeviceSignedInShowsAsLockedOnlyOnceTheGrantsAreReadAgain() = runTest {
+        server = grant(newKey)
+        assertEquals(emptySet(), ZkKeyStore.lockedDrives.value)
+        assertNull(ZkKeyStore.driveKey(photos), "a read of its files fails with NoDriveKey")
+
+        ZkKeyStore.reread()
+
+        assertEquals(setOf(photos), ZkKeyStore.lockedDrives.value)
+        assertNull(ZkKeyStore.driveKey(photos))
     }
 
     @Test

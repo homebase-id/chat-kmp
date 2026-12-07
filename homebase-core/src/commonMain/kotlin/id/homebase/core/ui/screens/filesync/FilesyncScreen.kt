@@ -130,6 +130,7 @@ import id.homebase.resources.filesync_make_private
 import id.homebase.resources.filesync_sign_in_again_body
 import id.homebase.resources.filesync_sign_in_again_title
 import id.homebase.resources.filesync_load_failed
+import id.homebase.resources.filesync_locked
 import id.homebase.resources.filesync_move_anyway
 import id.homebase.resources.filesync_move_losing_body
 import id.homebase.resources.filesync_move_losing_title
@@ -541,9 +542,10 @@ internal fun BrowserListBody(scope: FilesyncBrowserScope, content: @Composable (
         isEmpty = uiState.visible.isEmpty() && scope.uploads.isEmpty() && uiState.rootSharers.isEmpty(),
         isLoading = uiState.isLoading,
         loadFailed = uiState.loadFailed,
-        failedMessage = MR.string.filesync_load_failed,
+        // The banner above has the sign-in.
+        failedMessage = if (uiState.lockedOut) MR.string.filesync_locked else MR.string.filesync_load_failed,
         emptyMessage = if (uiState.nodes.isEmpty()) MR.string.filesync_folder_empty else MR.string.filesync_no_matches,
-        onRetry = { scope.onAction(FilesyncUiAction.Refresh) },
+        onRetry = if (uiState.lockedOut) null else ({ scope.onAction(FilesyncUiAction.Refresh) }),
         content = content,
     )
 }

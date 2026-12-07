@@ -69,6 +69,11 @@ class PrivateDriveOptIn(
         userPreferences.preferenceState.value.showDeveloperMenu,
     )
 
+    /** Reads the app's grants now: a drive made private since the last read shows as needing a sign-in at once. */
+    suspend fun reread() {
+        ZkKeyStore.reread()
+    }
+
     private val signedInIdentity get() = (youAuthFlowManager.authState.value as? YouAuthState.Authenticated)?.identity
 
     /** A new token, asked with the same permissions as at login, brings the key; the current one keeps working. Nothing happens when signed out. */
