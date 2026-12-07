@@ -40,6 +40,7 @@ import platform.Photos.PHAssetResourceTypeFullSizeVideo
 import platform.Photos.PHAssetResourceTypePairedVideo
 import platform.Photos.PHAssetResourceTypePhoto
 import platform.Photos.PHAssetResourceTypeVideo
+import platform.Photos.PHAssetSourceType
 import platform.Photos.PHAssetSourceTypeCloudShared
 import platform.Photos.PHAssetSourceTypeUserLibrary
 import platform.Photos.PHAssetSourceTypeiTunesSynced
@@ -86,12 +87,11 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         return DeviceListing(onDevice, inChoiceIds)
     }
 
-    // Without options PhotoKit leaves out synced albums' assets, which the album picker offers.
-    private fun libraryIds(): Set<String> = PHAsset.fetchAssetsWithOptions(
-        PHFetchOptions().apply {
-            includeAssetSourceTypes = PHAssetSourceTypeUserLibrary or PHAssetSourceTypeiTunesSynced or PHAssetSourceTypeCloudShared
-        },
-    ).localIdentifiers()
+    private fun libraryIds(): Set<String> = fetchLibrary(CHOOSABLE_SOURCES or PHAssetSourceTypeCloudShared).localIdentifiers()
+
+    // Without source types PhotoKit leaves out synced albums' assets, which the album picker offers.
+    private fun fetchLibrary(sourceTypes: PHAssetSourceType): PHFetchResult =
+        PHAsset.fetchAssetsWithOptions(PHFetchOptions().apply { includeAssetSourceTypes = sourceTypes })
 
     private fun PHFetchResult.localIdentifiers(): Set<String> =
         (0 until count.toInt()).mapTo(mutableSetOf()) { (objectAtIndex(it.toULong()) as PHAsset).localIdentifier }
@@ -182,7 +182,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
 
     private fun listAll(albumIds: Set<String>): List<DeviceAsset> {
         val scope = AlbumScope.of(albumIds)
-        if (scope.coversAll(cameraCoversAllAlbums)) return PHAsset.fetchAssetsWithOptions(null).toDeviceAssets()
+        if (scope.coversAll(cameraCoversAllAlbums)) return fetchLibrary(CHOOSABLE_SOURCES).toDeviceAssets()
         val albums = PHAssetCollection.fetchAssetCollectionsWithLocalIdentifiers(scope.albumIds.toList(), null)
         val assets = linkedMapOf<String, DeviceAsset>()
         for (index in 0 until albums.count.toInt()) {
@@ -232,6 +232,8 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     }
 
     private companion object {
+        // iCloud shared albums are left out, as the album picker leaves them out.
+        val CHOOSABLE_SOURCES: PHAssetSourceType = PHAssetSourceTypeUserLibrary or PHAssetSourceTypeiTunesSynced
         val SUBTYPE_KINDS = listOf(
             PHAssetMediaSubtypePhotoScreenshot to PhotoKinds.SCREENSHOT,
             PHAssetMediaSubtypePhotoPanorama to PhotoKinds.PANORAMA,
