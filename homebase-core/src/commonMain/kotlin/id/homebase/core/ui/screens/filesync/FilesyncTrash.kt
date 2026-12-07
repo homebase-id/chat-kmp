@@ -1,7 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
 import androidx.compose.runtime.Immutable
-import id.homebase.core.filesync.FilesyncProtocol
 import kotlin.uuid.Uuid
 
 /** An item of Recently deleted, deleted on its own; [count] is how many removed nodes are below it, whenever each was removed. */
@@ -142,7 +141,7 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
                 // ancestorsOf ends where a parent repeats: then the walk went round a loop back to [again] (the top itself too).
                 val again = (walked.lastOrNull() ?: top).parentId.takeIf { walked.size == up.size }
                 val round = if (again == top.nodeId) listOf(top) + walked else walked.dropWhile { it.nodeId != again }
-                val fixed = round.filter { !it.movable || it.nodeId == FilesyncProtocol.DesktopsNodeId }
+                val fixed = round.filter { !it.movable || it.isDesktops }
                 if (round.isNotEmpty() && fixed.isEmpty()) toExit += round.first().nodeId
                 fixed.mapTo(atTop) { it.nodeId }
             }

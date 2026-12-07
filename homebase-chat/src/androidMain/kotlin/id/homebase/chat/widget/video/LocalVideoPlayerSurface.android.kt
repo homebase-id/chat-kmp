@@ -6,10 +6,12 @@ import android.view.SurfaceView
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import android.os.Looper
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import co.touchlab.kermit.Logger
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -19,6 +21,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -30,8 +33,12 @@ actual fun LocalVideoPlayerSurface(
     filePath: String,
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
+    playback: VideoPlayback?,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
     val context = LocalContext.current
+    val playbackFailure = rememberPlaybackFailure()
+    val currentOnError by rememberUpdatedState(onError)
     val player = remember(filePath) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(filePath.toUri()))
@@ -40,15 +47,17 @@ actual fun LocalVideoPlayerSurface(
         }
     }
 
+    val fitted = rememberFittedSurface(filePath, onFirstFrameRendered)
+
     // Keep the screen awake only while actually playing (#1025).
     val playing = remember(filePath) { mutableStateOf(false) }
     KeepScreenOn(playing.value)
+    BindExoPlayback(player, playback)
 
     DisposableEffect(filePath) {
         val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() {
-                onFirstFrameRendered?.invoke()
-            }
+            override fun onRenderedFirstFrame() = fitted.firstFrame.rendered()
+            override fun onVideoSizeChanged(videoSize: VideoSize) = fitted.firstFrame.resized()
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     player.seekTo(0)
@@ -58,24 +67,37 @@ actual fun LocalVideoPlayerSurface(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing.value = isPlaying
             }
+            override fun onPlayerError(error: PlaybackException) {
+                Logger.e(tag = "VideoIO", throwable = error) { "local player error: code=${error.errorCodeName} file=$filePath" }
+                currentOnError?.invoke(playbackFailure(error))
+            }
         }
         player.addListener(listener)
         onDispose {
+            fitted.firstFrame.close()
             player.removeListener(listener)
             playing.value = false
             player.release()
         }
     }
 
-    AndroidView(
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                this.player = player
-                this.useController = true
-            }
-        },
-        modifier = modifier,
-    )
+    // Keyed so a new path gets a view bound to its own player and gate.
+    key(filePath) {
+        AndroidView(
+            // Not a SurfaceView: the compositor moves it frames after the layout, so a cover lifted on time still shows
+            // the stretched frame.
+            factory = { ctx ->
+                fitted.inflate(ctx).apply {
+                    this.player = player
+                    useController = playback == null
+                    isClickable = playback == null
+                    isFocusable = playback == null
+                }
+            },
+            onRelease = { fitted.release() },
+            modifier = modifier,
+        )
+    }
 }
 
 @Composable
@@ -89,9 +111,12 @@ actual fun TrimmableVideoPlayerSurface(
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
     hideWhenPaused: Boolean,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
     val context = LocalContext.current
     val onPositionMsState = rememberUpdatedState(onPositionMs)
+    val playbackFailure = rememberPlaybackFailure()
+    val currentOnError by rememberUpdatedState(onError)
 
     val player = remember(filePath) {
         ExoPlayer.Builder(context).build().apply {
@@ -129,6 +154,11 @@ actual fun TrimmableVideoPlayerSurface(
                     player.seekTo(0)
                     player.playWhenReady = true
                 }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Logger.e(tag = "VideoIO", throwable = error) { "local player error: code=${error.errorCodeName} file=$filePath" }
+                currentOnError?.invoke(playbackFailure(error))
             }
         }
         player.addListener(listener)

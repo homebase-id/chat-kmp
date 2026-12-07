@@ -79,3 +79,6 @@ enum class ShareDestination {
     Feed,
     WebDrop,
 }
+
+// Add an app once ShareRouter opens its flow; until then its row would hand off to the generic picker.
+val routedShareDestinations = setOf(ShareDestination.Filesync, ShareDestination.Feed, ShareDestination.WebDrop)

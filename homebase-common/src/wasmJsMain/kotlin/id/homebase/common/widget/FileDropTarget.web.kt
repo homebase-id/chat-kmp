@@ -31,6 +31,7 @@ actual fun Modifier.fileDropTarget(
     enabled: Boolean,
     onDragPreviewChanged: (FileDropPreview?) -> Unit,
     onFilesDropped: (List<PlatformFile>) -> Unit,
+    acceptFolders: Boolean,
 ): Modifier {
     val previewChanged = rememberUpdatedState(onDragPreviewChanged)
     val filesDropped = rememberUpdatedState(onFilesDropped)

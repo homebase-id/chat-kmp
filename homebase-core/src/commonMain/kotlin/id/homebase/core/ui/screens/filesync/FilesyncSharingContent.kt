@@ -1,5 +1,14 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.LocalPeopleNames
+import id.homebase.core.contacts.PeopleNames
+import id.homebase.core.widget.ScrollbarLazyColumn
+import id.homebase.resources.filesync_sharing_turning_on
+import id.homebase.core.widget.BusyIcon
+import id.homebase.core.widget.BusyLabel
+import id.homebase.resources.filesync_share_changing
+import id.homebase.resources.filesync_sharing_opening
+import id.homebase.resources.filesync_share_sending
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.fileshare.FileShareDescriptor
 import androidx.compose.foundation.clickable
@@ -17,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -78,7 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.common.OdinId
-import id.homebase.chat.services.convo.contact.ConnectionService
+import id.homebase.core.contacts.ConnectionService
 import id.homebase.common.util.formatBytes
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.IdentityAvatar
@@ -191,7 +199,7 @@ internal const val FILESYNC_SHARED_WITH_FAILED_TAG = "filesyncSharedWithFailed"
 /** Whom to share the files with, and how; first asks to turn sharing on when it's off. */
 @Composable
 internal fun FilesyncShareWithSheet(sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
-    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissShareWith) }, expandFully = true, maxWidth = 420.dp) {
+    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissShareWith) }, dismissible = !sharing.sending, expandFully = true, maxWidth = 420.dp) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (sharing.on) {
                 PersonPicker(sharing, onAction)
@@ -210,8 +218,7 @@ private fun TurnOnSharing(turningOn: Boolean, onAction: (FilesyncUiAction) -> Un
         TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }) { Text(stringResource(MR.string.cancel)) }
         // Clickable again while waiting: back from the browser or the owner's page, it carries on.
         Button(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) {
-            if (turningOn) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-            else Text(stringResource(MR.string.filesync_sharing_turn_on))
+            BusyLabel(turningOn, MR.string.filesync_sharing_turn_on, MR.string.filesync_sharing_turning_on)
         }
     }
 }
@@ -227,12 +234,13 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
     var expiry by rememberSaveable { mutableStateOf(FilesyncExpiry.Default) }
     var note by rememberSaveable { mutableStateOf("") }
     val query = search.text.toString().trim()
-    val groups = remember(sharing.recipients, query) {
+    val names = LocalPeopleNames.current
+    val groups = remember(sharing.recipients, query, names) {
         sharing.recipients.filterIsInstance<FilesyncAudience.Group>().filter { group ->
-            query.isEmpty() || group.name.contains(query, ignoreCase = true) || group.members.any { it.domainName.contains(query, ignoreCase = true) }
+            query.isEmpty() || group.name.contains(query, ignoreCase = true) || group.members.any { names.matches(it, query) }
         }
     }
-    val people = rememberPeople(query, first = sharing.recipients.filterIsInstance<FilesyncAudience.Person>().mapTo(HashSet()) { it.odinId.domainName })
+    val people = rememberPeople(query, names, first = sharing.recipients.filterIsInstance<FilesyncAudience.Person>().mapTo(HashSet()) { it.odinId.domainName })
     // Picking the people of a group already made shares with it, unless a new one is asked for.
     val sameGroup = remember(sharing.recipients, chosenPeople) {
         chosenPeople.toSet().takeIf { it.size > 1 }?.let { picked ->
@@ -259,18 +267,18 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
         if (groups.isEmpty() && people.isEmpty()) {
             Text(stringResource(MR.string.filesync_share_no_people), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+        ScrollbarLazyColumn(Modifier.heightIn(max = 320.dp)) {
             if (groups.isNotEmpty()) {
                 item(key = "groups") { PickerHeading(MR.string.filesync_share_groups) }
                 items(groups, key = { it.circleId.toString() }) { group ->
                     val selected = chosenGroup == group.circleId.toString()
-                    val members = group.members.joinToString { it.domainName }
+                    val members = names.of(group.members)
                     ListItem(
                         supportingContent = { Text(members, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingContent = { AudienceAvatar(group, 36.dp) },
                         trailingContent = { RadioButton(selected = selected, onClick = null) },
                         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) {
+                        modifier = Modifier.selectable(selected = selected, enabled = !sharing.sending, role = Role.RadioButton) {
                             chosenGroup = group.circleId.toString()
                             chosenPeople = emptyList()
                         },
@@ -281,7 +289,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
                 item(key = "people") { PickerHeading(MR.string.filesync_share_people) }
                 items(people, key = { it.domainName }) { person ->
                     val checked = person.domainName in chosenPeople
-                    PersonCheckRow(person, checked) {
+                    PersonCheckRow(person, names[person], checked, enabled = !sharing.sending) {
                         chosenGroup = null
                         newGroupInstead = false
                         chosenPeople = if (checked) chosenPeople - person.domainName else chosenPeople + person.domainName
@@ -291,13 +299,14 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
         }
         if (sameGroup != null && !newGroupInstead) {
             Text(stringResource(MR.string.filesync_group_same_people, sameGroup.name), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { newGroupInstead = true }) { Text(stringResource(MR.string.filesync_group_new_instead)) }
+            TextButton(onClick = { newGroupInstead = true }, enabled = !sharing.sending) { Text(stringResource(MR.string.filesync_group_new_instead)) }
         }
         if (makesGroup) {
             OutlinedTextField(
                 value = groupName,
                 onValueChange = { groupName = it },
                 label = { Text(stringResource(MR.string.filesync_group_name)) },
+                enabled = !sharing.sending,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -306,8 +315,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
             sharing.offerFailed -> {
                 Text(stringResource(MR.string.filesync_share_options_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) {
-                    if (sharing.turningOn) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else Text(stringResource(MR.string.filesync_share_options_retry))
+                    BusyLabel(sharing.turningOn, MR.string.filesync_share_options_retry, MR.string.filesync_sharing_turning_on)
                 }
             }
             sharing.offered == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
@@ -315,15 +323,14 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
                 Text(stringResource(MR.string.filesync_share_needs_permission), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 // Clickable again while waiting, as turning on is: back from the owner's page, it carries on.
                 TextButton(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) {
-                    if (sharing.turningOn) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else Text(stringResource(MR.string.filesync_share_grant))
+                    BusyLabel(sharing.turningOn, MR.string.filesync_share_grant, MR.string.filesync_sharing_opening)
                 }
             }
         }
         offered.forEach { option ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().selectable(selected = access == option, role = Role.RadioButton) { access = option },
+                modifier = Modifier.fillMaxWidth().selectable(selected = access == option, enabled = !sharing.sending, role = Role.RadioButton) { access = option },
             ) {
                 RadioButton(selected = access == option, onClick = null)
                 Text(stringResource(option.choice), modifier = Modifier.padding(start = 8.dp))
@@ -332,7 +339,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
         Text(stringResource(MR.string.filesync_expiry_title), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilesyncExpiry.entries.forEach { option ->
-                FilterChip(selected = expiry == option, onClick = { expiry = option }, label = { Text(stringResource(option.choice)) })
+                FilterChip(selected = expiry == option, onClick = { expiry = option }, enabled = !sharing.sending, label = { Text(stringResource(option.choice)) })
             }
         }
         OutlinedTextField(
@@ -340,12 +347,13 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
             // The chat message carries no more.
             onValueChange = { note = it.truncateToCodePoints(FileShareDescriptor.MAX_NOTE_CODEPOINTS) },
             label = { Text(stringResource(MR.string.filesync_share_note)) },
+            enabled = !sharing.sending,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth(),
         )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
-        TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }) { Text(stringResource(MR.string.cancel)) }
+        TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }, enabled = !sharing.sending) { Text(stringResource(MR.string.cancel)) }
         Button(
             modifier = Modifier.testTag(FILESYNC_SHARE_SEND_TAG),
             enabled = (audience != null || (makesGroup && groupName.isNotBlank())) && access in offered && !sharing.sending,
@@ -356,8 +364,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
                 }
             },
         ) {
-            if (sharing.sending) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-            else Text(stringResource(MR.string.filesync_share_send))
+            BusyLabel(sharing.sending, MR.string.filesync_share_send, MR.string.filesync_share_sending)
         }
     }
 }
@@ -365,6 +372,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
 /** The info pane's "Shared with": the people the file is shared with, each with a way to stop. */
 @Composable
 internal fun FilesyncSharedWithSection(node: FilesyncNode, sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
+    val names = LocalPeopleNames.current
     LaunchedEffect(node.nodeId) { onAction(FilesyncUiAction.ShowSharedWith(node.nodeId)) }
     val shown = sharing.sharedWith?.takeIf { it.nodeId == node.nodeId }
     val recipients = shown?.recipients
@@ -384,11 +392,11 @@ internal fun FilesyncSharedWithSection(node: FilesyncNode, sharing: FilesyncShar
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            else -> recipients.forEach { recipient ->
+            else -> remember(recipients, names) { recipients.sortedWith(compareBy(names.audienceOrder) { it.audience }) }.forEach { recipient ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     AudienceAvatar(recipient.audience, 32.dp)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(recipient.audience.label, style = MaterialTheme.typography.bodyMedium)
+                        Text(names[recipient.audience], style = MaterialTheme.typography.bodyMedium)
                         val terms = listOf(stringResource(recipient.access.label), expiryText(recipient.expiresAt)).joinToString(" · ")
                         Text(
                             terms,
@@ -396,8 +404,8 @@ internal fun FilesyncSharedWithSection(node: FilesyncNode, sharing: FilesyncShar
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = { onAction(FilesyncUiAction.Unshare(node, recipient.audience)) }) {
-                        Icon(Icons.Outlined.Close, contentDescription = stringResource(MR.string.filesync_unshare, recipient.audience.label))
+                    UnshareButton(names[recipient.audience], busy = (node.nodeId to recipient.audience.id) in sharing.working) {
+                        onAction(FilesyncUiAction.Unshare(node, recipient.audience))
                     }
                 }
             }
@@ -410,7 +418,7 @@ internal fun FilesyncSharedWithSection(node: FilesyncNode, sharing: FilesyncShar
 }
 
 /** Below the root's own nodes: the people who share files with this identity, each opened like a folder. */
-internal fun LazyListScope.sharerRows(sharers: List<OdinId>, onAction: (FilesyncUiAction) -> Unit) {
+internal fun LazyListScope.sharerRows(sharers: List<OdinId>, names: PeopleNames, onAction: (FilesyncUiAction) -> Unit) {
     if (sharers.isEmpty()) return
     item(key = "sharers") {
         Column {
@@ -435,17 +443,18 @@ internal fun LazyListScope.sharerRows(sharers: List<OdinId>, onAction: (Filesync
                 .padding(horizontal = 16.dp),
         ) {
             IdentityAvatar(sharer, AvatarOptions(size = FilesyncTileSize))
-            Text(sharer.domainName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(names[sharer], style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun SharerSyncSwitch(sharer: OdinId, synced: Boolean, onAction: (FilesyncUiAction) -> Unit, modifier: Modifier = Modifier) {
+private fun SharerSyncSwitch(sharer: OdinId, name: String, synced: Boolean, onAction: (FilesyncUiAction) -> Unit, modifier: Modifier = Modifier) {
     SettingsRow(
         icon = Icons.Outlined.Computer,
         title = stringResource(MR.string.filesync_sync_sharer),
-        supportingText = stringResource(MR.string.filesync_sync_sharer_hint, sharer.domainName),
+        // The folder on computers is named after the Homebase ID, not the contact name.
+        supportingText = stringResource(MR.string.filesync_sync_sharer_hint, name, sharer.domainName),
         action = SettingsRowAction.Toggle(synced) { onAction(FilesyncUiAction.SetSharerSync(sharer, it)) },
         containerColor = Color.Transparent,
         modifier = modifier,
@@ -479,6 +488,7 @@ internal fun AudienceAvatar(audience: FilesyncAudience, size: Dp) {
 @Composable
 internal fun ColumnScope.FilesyncRecipientsSidebar(sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
     if (sharing.recipients.isEmpty()) return
+    val names = LocalPeopleNames.current
     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp))
     Text(
         text = stringResource(MR.string.filesync_you_shared_with),
@@ -486,9 +496,12 @@ internal fun ColumnScope.FilesyncRecipientsSidebar(sharing: FilesyncSharingState
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
     )
-    sharing.recipients.forEach { recipient ->
+    val sorted = remember(sharing.recipients, names) {
+        sharing.recipients.sortedWith(names.audienceOrder)
+    }
+    sorted.forEach { recipient ->
         NavigationDrawerItem(
-            label = { Text(recipient.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            label = { Text(names[recipient], maxLines = 1, overflow = TextOverflow.Ellipsis) },
             icon = { AudienceAvatar(recipient, 24.dp) },
             selected = sharing.recipient == recipient,
             onClick = { onAction(FilesyncUiAction.OpenRecipient(recipient)) },
@@ -506,7 +519,9 @@ internal fun FilesyncShareView(
     onAction: (FilesyncUiAction) -> Unit,
 ) {
     val shown = sharing.sharer?.let { FilesyncAudience.Person(it) } ?: sharing.recipient ?: return
+    val names = LocalPeopleNames.current
     val incoming = sharing.sharer != null
+    val shownName = names[shown]
     val writes = rememberSharedWrites(onAction)
     var editingMembers by rememberSaveable { mutableStateOf(false) }
     if (editingMembers && shown is FilesyncAudience.Group) {
@@ -521,7 +536,7 @@ internal fun FilesyncShareView(
                 AudienceAvatar(shown, 40.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        stringResource(if (incoming) MR.string.filesync_view_from_title else MR.string.filesync_view_to_title, shown.label),
+                        stringResource(if (incoming) MR.string.filesync_view_from_title else MR.string.filesync_view_to_title, shownName),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
@@ -529,7 +544,7 @@ internal fun FilesyncShareView(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (!incoming && shown is FilesyncAudience.Group) {
-                        val members = shown.members.joinToString { it.domainName }
+                        val members = names.of(shown.members)
                         Text(members, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { editingMembers = true }) { Text(stringResource(MR.string.filesync_group_edit_members)) }
                     }
@@ -539,21 +554,20 @@ internal fun FilesyncShareView(
             }
         }
         // Below the card, not on it: the row's surface roles don't sit on secondaryContainer.
-        sharing.syncSwitchFor?.let { SharerSyncSwitch(it, it in sharing.syncedSharers, onAction, modifier = Modifier.padding(horizontal = 8.dp)) }
+        sharing.syncSwitchFor?.let { SharerSyncSwitch(it, names[it], it in sharing.syncedSharers, onAction, modifier = Modifier.padding(horizontal = 8.dp)) }
         if (incoming) {
             IncomingFiles(sharing, transfer, uploads, writes, onAction, gutter = 16.dp, listModifier = Modifier.fillMaxSize().padding(horizontal = 8.dp))
         } else SharedFilesBody(sharing.recipientFilesFailed, sharing.recipientFiles?.size, MR.string.filesync_view_to_none) {
-            LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+            ScrollbarLazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 items(sharing.recipientFiles.orEmpty(), key = { it.node.nodeId }) { share ->
                     FilesyncNodeRow(
                         node = share.node,
                         details = listOf(stringResource(share.access.label), expiryText(share.expiresAt), share.node.sharedDetails())
                             .filter { it.isNotEmpty() }.joinToString(" · "),
                         trailing = {
-                            ExpiryMenu(onPick = { onAction(FilesyncUiAction.ChangeExpiry(share.node.nodeId, it)) })
-                            IconButton(onClick = { onAction(FilesyncUiAction.StopSharing(share.node.nodeId)) }) {
-                                Icon(Icons.Outlined.Close, contentDescription = stringResource(MR.string.filesync_unshare, shown.label))
-                            }
+                            val busy = (share.node.nodeId to shown.id) in sharing.working
+                            ExpiryMenu(enabled = !busy, onPick = { onAction(FilesyncUiAction.ChangeExpiry(share.node.nodeId, it)) })
+                            UnshareButton(shownName, busy) { onAction(FilesyncUiAction.StopSharing(share.node.nodeId)) }
                         },
                     )
                 }
@@ -562,26 +576,28 @@ internal fun FilesyncShareView(
     }
 }
 
-/** Connected people whose name has [query], and [extra] who may no longer be connected; those in [first] first. */
+/** Connected people whose name or Homebase ID has [query], and [extra] who may no longer be connected; those in [first] first, then by name. */
 @Composable
-private fun rememberPeople(query: String, first: Set<String>, extra: List<OdinId> = emptyList()): List<OdinId> {
+private fun rememberPeople(query: String, names: PeopleNames, first: Set<String>, extra: List<OdinId> = emptyList()): List<OdinId> {
     val connectionService: ConnectionService = koinInject()
     val connections by connectionService.connections.collectAsStateWithLifecycle()
-    return remember(connections, query, first, extra) {
+    return remember(connections, query, names, first, extra) {
         (connections.map.values.filter { it.status == ConnectionStatus.Connected }.map { it.odinId } + extra).distinct()
-            .filter { query.isEmpty() || it.domainName.contains(query, ignoreCase = true) }
-            .sortedWith(compareBy<OdinId> { it.domainName !in first }.thenBy { it.domainName })
+            .filter { names.matches(it, query) }
+            .sortedWith(compareBy<OdinId> { it.domainName !in first }.then(names.personOrder))
     }
 }
 
 @Composable
-private fun PersonCheckRow(person: OdinId, checked: Boolean, onToggle: () -> Unit) {
+private fun PersonCheckRow(person: OdinId, name: String, checked: Boolean, enabled: Boolean = true, onToggle: () -> Unit) {
     ListItem(
         leadingContent = { IdentityAvatar(person, AvatarOptions(size = 36.dp)) },
         trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.toggleable(value = checked, role = Role.Checkbox) { onToggle() },
-    ) { Text(person.domainName) }
+        modifier = Modifier.toggleable(value = checked, enabled = enabled, role = Role.Checkbox) { onToggle() },
+        // The ID under a name, as Contacts shows it: two contacts can share a name.
+        supportingContent = if (!name.equals(person.domainName, ignoreCase = true)) ({ Text(person.domainName) }) else null,
+    ) { Text(name) }
 }
 
 // A shared list's failure, loading and empty states; [list] once there is something to show.
@@ -604,7 +620,8 @@ private fun SharedFilesBody(failed: Boolean, count: Int?, empty: StringResource,
 internal fun GroupMembersSheet(group: FilesyncAudience.Group, onDismiss: () -> Unit, onSave: (List<OdinId>) -> Unit) {
     val search = rememberTextFieldState()
     var chosen by rememberSaveable { mutableStateOf(group.members.map { it.domainName }) }
-    val people = rememberPeople(search.text.toString().trim(), first = group.members.mapTo(HashSet()) { it.domainName }, extra = group.members)
+    val names = LocalPeopleNames.current
+    val people = rememberPeople(search.text.toString().trim(), names, first = group.members.mapTo(HashSet()) { it.domainName }, extra = group.members)
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true, maxWidth = 420.dp) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Everything but the buttons scrolls, so a short sheet (a small window, a keyboard) never squeezes them.
@@ -615,10 +632,10 @@ internal fun GroupMembersSheet(group: FilesyncAudience.Group, onDismiss: () -> U
                 Text(stringResource(MR.string.filesync_group_members_title, group.name), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(MR.string.filesync_group_members_body, group.name), style = MaterialTheme.typography.bodyMedium)
                 MinimalSearchTextField(textFieldState = search, placeHolderText = stringResource(MR.string.filesync_share_search), modifier = Modifier.fillMaxWidth())
-                LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                ScrollbarLazyColumn(Modifier.heightIn(max = 320.dp)) {
                     items(people, key = { it.domainName }) { person ->
                         val checked = person.domainName in chosen
-                        PersonCheckRow(person, checked) { chosen = if (checked) chosen - person.domainName else chosen + person.domainName }
+                        PersonCheckRow(person, names[person], checked) { chosen = if (checked) chosen - person.domainName else chosen + person.domainName }
                     }
                 }
             }
@@ -685,7 +702,7 @@ private fun IncomingFiles(
     if (uploads.isNotEmpty()) UploadStrip(uploads, onAction, Modifier.padding(horizontal = gutter).padding(bottom = 8.dp))
     if (sharing.sharerPath.any { it.notOnComputers }) NotOnComputersBanner()
     SharedFilesBody(sharing.sharedFilesFailed, sharing.sharedFiles?.size, MR.string.filesync_shared_by_none) {
-        LazyColumn(modifier = listModifier) {
+        ScrollbarLazyColumn(listModifier) {
             items(sharing.sharedFiles.orEmpty(), key = { it.nodeId }) { node ->
                 IncomingRow(node, sharing.sharerPath, transfer, onAction, onReplace = writes.pickToReplace.takeIf { node.nodeId in sharing.editableIds })
             }
@@ -725,10 +742,10 @@ internal fun FilesyncUploadButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun ExpiryMenu(onPick: (FilesyncExpiry) -> Unit) {
+private fun ExpiryMenu(enabled: Boolean, onPick: (FilesyncExpiry) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) {
+        IconButton(onClick = { open = true }, enabled = enabled) {
             Icon(Icons.Outlined.Schedule, contentDescription = stringResource(MR.string.filesync_change_expiry))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -755,6 +772,7 @@ internal fun FilesyncSharedFilesSheet(
     onAction: (FilesyncUiAction) -> Unit,
 ) {
     val sharer = sharing.sharer ?: return
+    val sharerName = LocalPeopleNames.current[sharer]
     val writes = rememberSharedWrites(onAction)
     AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.CloseShareView) }, maxWidth = 520.dp) {
         Column(modifier = Modifier.padding(bottom = 16.dp)) {
@@ -766,11 +784,19 @@ internal fun FilesyncSharedFilesSheet(
                     }
                 }
                 IdentityAvatar(sharer, AvatarOptions(size = 36.dp))
-                Text(path.lastOrNull()?.name ?: sharer.domainName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(path.lastOrNull()?.name ?: sharerName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (sharing.canAddHere) FilesyncUploadButton(writes.pickToAdd)
             }
-            sharing.syncSwitchFor?.let { SharerSyncSwitch(it, it in sharing.syncedSharers, onAction, modifier = Modifier.padding(horizontal = 8.dp)) }
+            sharing.syncSwitchFor?.let { SharerSyncSwitch(it, sharerName, it in sharing.syncedSharers, onAction, modifier = Modifier.padding(horizontal = 8.dp)) }
             IncomingFiles(sharing, transfer, uploads, writes, onAction, gutter = 24.dp, listModifier = Modifier.heightIn(max = 480.dp))
         }
+    }
+}
+
+@Composable
+private fun UnshareButton(audience: String, busy: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = !busy) {
+        if (busy) BusyIcon(MR.string.filesync_share_changing)
+        else Icon(Icons.Outlined.Close, contentDescription = stringResource(MR.string.filesync_unshare, audience))
     }
 }

@@ -3,10 +3,7 @@ package id.homebase.chat.conversationlist
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -88,7 +85,6 @@ import id.homebase.chat.widget.ConversationMessagesPane
 import id.homebase.chat.widget.EmptyDetailPane
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.chat.widget.StickerCreatorSheet
-import id.homebase.core.HomebaseConstants
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.api.common.OdinId
@@ -103,10 +99,12 @@ import id.homebase.core.widget.DialogButtons
 import id.homebase.core.widget.DialogCard
 import id.homebase.core.widget.DialogText
 import id.homebase.core.widget.DialogTitle
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.SnackbarAboveInput
 import id.homebase.resources.MR
 import id.homebase.resources.action_cannot_be_undone
 import id.homebase.resources.cancel
+import id.homebase.resources.copied_to_clipboard
 import id.homebase.resources.chat_delete
 import id.homebase.resources.chat_delete_conversation_title
 import id.homebase.resources.chat_message_delete_dialog_title
@@ -308,7 +306,14 @@ fun ConversationListScreen(
                     event.message.fileId,
                 )
 
-                is ConversationListUiEvent.ShareText -> fileSystemHandler.shareText(event.text)
+                is ConversationListUiEvent.ShareText -> fileSystemHandler.shareText(
+                    event.text,
+                    onCopied = {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(TranslationUtil.getString(MR.string.copied_to_clipboard))
+                        }
+                    },
+                )
 
                 is ConversationListUiEvent.ShareFile -> fileSystemHandler.shareFile(
                     file = Path(event.filePath),
@@ -888,7 +893,7 @@ fun ConversationListUi(
     LaunchedEffect(scaffoldValue) { scaffoldState.animateTo(scaffoldValue) }
 
     val hasOverlay = messagesUiState.fullScreenOverlay != null
-    @Suppress("DEPRECATION") BackHandler(detail is ChatDetail.Open && hasOverlay) {
+    ScreenBackHandler(detail is ChatDetail.Open && hasOverlay) {
         onUiAction(ConversationListUiAction.CloseFullScreenOverlay)
     }
     @Suppress("DEPRECATION") PredictiveBackHandler(detail is ChatDetail.Open && !hasOverlay && !isExpanded) { progress ->
@@ -1030,7 +1035,7 @@ fun ConversationListUi(
 
             // Inside SnackbarAboveInput, whose host draws after it, so snackbars still show above it. The bubble that opened it
             // belongs to the pane's SharedTransitionLayout, out of reach of this one, so what is
-            // left here is a crossfade run in step with the pane's.
+            // left here is a fade over the pane, which stays opaque under it.
             if (isExpanded) {
                 SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
                     AnimatedContent(
@@ -1046,11 +1051,7 @@ fun ConversationListUi(
                                 is FullScreenOverlay.AttachmentData -> "attachment"
                             }
                         },
-                        transitionSpec = {
-                            val duration =
-                                HomebaseConstants.Animation.CHAT_IMAGE_FULL_SCREEN_TRANSITION_DURATION
-                            fadeIn(tween(duration)) togetherWith fadeOut(tween(duration))
-                        },
+                        transitionSpec = { viewerOverScreen(opening = targetState != null) },
                     ) { overlay ->
                         when (overlay) {
                             null -> Unit

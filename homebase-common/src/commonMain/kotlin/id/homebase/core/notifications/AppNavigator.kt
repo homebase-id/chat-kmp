@@ -10,6 +10,11 @@ interface AppNavigator {
     fun navigateToMomentCompose()
 
     fun navigateToWebDropCompose()
+
+    fun navigateToPostCompose()
+
+    fun navigateToFilesyncShare()
+
     fun navigateToVaultAdd()
 
     fun navigateToSharePicker()

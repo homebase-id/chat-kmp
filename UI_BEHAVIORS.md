@@ -26,7 +26,8 @@ sign-in) shows that it's working, every time.
     events on a `SharedFlow` or `Channel`, not `UiState`.
   - The screen never just stops spinning.
 - **Leaving mid-work.** Work the user would expect to finish (a send, an upload, a share) runs in a
-  scope that outlives the screen. Work that only feeds the screen is cancelled with it.
+  scope that outlives the screen. Work that only feeds the screen is cancelled with it. One exception: a share
+  that ends in the system share menu (Photos' Share) is cancelled with its screen, which alone can open the menu.
 
 Example: `AlbumShareScreen`'s Share button and `AlbumShareViewModel.busy`.
 
@@ -89,8 +90,10 @@ throws that away.
   and quotes the server: "Couldn't share the album: <server's message>." A "Details" action shows
   the error code, status and correlation ID, so the user can send them on. Never replace a server's
   reason with a generic "Something went wrong."
-- **No reason at all** (no network, timeout, a crash in the app's own code) says that: "Couldn't
-  reach your Homebase. Check your connection and try again."
+- **A lost connection** (no network, a timeout, a transfer that stalled or was cut off) says so:
+  "Couldn't reach your Homebase. Check your connection and try again." Only then: a failure on the
+  device (a file that's gone, a full disk, a crash in the app's own code) names the step that failed
+  and never blames the connection, which would send the user looking in the wrong place.
 - **"Try again" only when trying again can help**: a network failure, a timeout, a server that's
   busy. A refusal that will happen again the same way (a permission, a rule, invalid input) says
   what to change instead.

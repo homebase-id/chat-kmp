@@ -24,3 +24,5 @@ actual fun observeAppForeground(onChange: (Boolean) -> Unit) {
         queue = NSOperationQueue.mainQueue,
     ) { _ -> onChange(false) }
 }
+
+actual val appBackgroundIsReported: Boolean = true

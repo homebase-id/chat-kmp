@@ -1,5 +1,8 @@
 package id.homebase.photobase.ui
 
+import id.homebase.api.client.FailureKind
+import id.homebase.api.client.NetworkException
+import id.homebase.api.image.MediaQuality
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.HomebaseFile
@@ -20,6 +23,7 @@ import id.homebase.photobase.RecordGoneException
 import id.homebase.photobase.gallery.PhotoAlbum
 import id.homebase.photobase.gallery.PhotoShelf
 import id.homebase.photobase.gallery.galleryTestFile
+import id.homebase.photobase.gallery.addedAt
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.api.client.drives.files.PerFileResult
@@ -44,6 +48,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
+import kotlin.time.Clock
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -269,6 +274,20 @@ class PhotoGalleryViewModelTest {
     }
 
     @Test
+    fun recentlyAddedPutsAnArrivingPhotoFirstByWhenItWasAddedHoweverOldItIs() = runTest {
+        val library = Library(1..1, perDay = 200)
+        val (viewModel, screen) = viewModel(library, gallery = PhotoGallery.RecentlyAdded)
+        val now = Clock.System.now().toEpochMilliseconds()
+        val dropped = galleryTestFile(0).addedAt(now)
+
+        library.touched.emit(mapOf(1 to listOf(dropped)))
+        advanceUntilIdle()
+
+        assertEquals(dropped.fileId, viewModel.uiState.value.loaded.getValue(1).first().fileId, "taken long ago, added just now")
+        screen.cancel()
+    }
+
+    @Test
     fun aFileThatArrivesTwiceIsHeldOnceAsItsLastVersion() = runTest {
         val library = Library(1..1, perDay = 200)
         val (viewModel, screen) = viewModel(library)
@@ -480,7 +499,8 @@ class PhotoGalleryViewModelTest {
         assertEquals(photo.fileId, viewer.messageId)
         assertEquals(photo.fileId, viewer.fileId)
         assertEquals(photo.payload.key, viewer.selectedPayloadKey)
-        assertEquals("IMG.jpg", viewer.title, "the name comes from the payload's descriptor")
+        assertEquals("", viewer.title, "a photo is titled by its day and time, not its file name")
+        assertEquals(photo.capturedAtMs, viewer.userDate.toEpochMilliseconds())
 
         viewModel.onAction(PhotoGalleryUiAction.CloseViewer)
         assertNull(viewModel.uiState.value.openedFileId)
@@ -616,6 +636,67 @@ class PhotoGalleryViewModelTest {
         viewModel.onAction(PhotoGalleryUiAction.ToggleDay(3))
         assertEquals(emptySet(), viewModel.uiState.value.selected, "and a day picked whole is let go")
         screen.cancel()
+    }
+
+    private fun TestScope.sharingViewModel(export: suspend (PhotoGalleryItem, ShareChoice) -> String?): PhotoGalleryViewModel {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        return PhotoGalleryViewModel({ _, _ -> emptyMap() }, noMover(), reading = StandardTestDispatcher(testScheduler), exportForShare = export)
+    }
+
+    @Test
+    fun shareAsksFirstThenHandsTheChosenFileToTheShareMenuOnce() = runTest {
+        val photo = item(1)
+        val release = CompletableDeferred<Unit>()
+        val exported = mutableListOf<Pair<Uuid, ShareChoice>>()
+        val viewModel = sharingViewModel { item, choice -> exported += item.fileId to choice; release.await(); "/tmp/share.webp" }
+        val events = mutableListOf<PhotoGalleryEvent>()
+        val listening = launch { viewModel.events.collect { events += it } }
+
+        viewModel.onAction(PhotoGalleryUiAction.Share(photo))
+        assertEquals(photo, viewModel.uiState.value.shareOffer, "the sheet asks before anything is fetched")
+        assertEquals(emptyList(), exported)
+        viewModel.onAction(PhotoGalleryUiAction.DismissShare)
+        assertNull(viewModel.uiState.value.shareOffer)
+
+        val choice = ShareChoice(MediaQuality.STANDARD, location = false)
+        viewModel.onAction(PhotoGalleryUiAction.Share(photo))
+        viewModel.onAction(PhotoGalleryUiAction.ShareAs(choice))
+        viewModel.onAction(PhotoGalleryUiAction.Share(item(2)))
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.shareOffer, "a share under way holds a second one back")
+        assertEquals(photo.fileId, viewModel.uiState.value.sharing, "busy until the file is ready")
+        assertEquals(listOf(photo.fileId to choice), exported)
+
+        release.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf<PhotoGalleryEvent>(PhotoGalleryEvent.ShareReady("/tmp/share.webp")), events)
+        assertNull(viewModel.uiState.value.sharing)
+        listening.cancel()
+    }
+
+    @Test
+    fun aShareThatFailsSaysWhyAndLetsGo() = runTest {
+        val causes = listOf<suspend (PhotoGalleryItem, ShareChoice) -> String?>(
+            { _, _ -> null },
+            { _, _ -> throw NetworkException(kotlinx.io.IOException("offline")) },
+            { _, _ -> throw IllegalStateException("disk full") },
+        )
+        val expected = listOf(
+            PhotoGalleryEvent.ShareMissing,
+            PhotoGalleryEvent.ShareFailed(FailureKind.Network, "Network failure: offline"),
+            PhotoGalleryEvent.ShareFailed(FailureKind.Other, "disk full"),
+        )
+        causes.zip(expected).forEach { (export, failure) ->
+            val viewModel = sharingViewModel(export)
+            val events = mutableListOf<PhotoGalleryEvent>()
+            val listening = launch { viewModel.events.collect { events += it } }
+            viewModel.onAction(PhotoGalleryUiAction.Share(item(1)))
+            viewModel.onAction(PhotoGalleryUiAction.ShareAs(DefaultShareChoice))
+            advanceUntilIdle()
+            assertEquals(listOf(failure), events)
+            assertNull(viewModel.uiState.value.sharing, "the button comes back")
+            listening.cancel()
+        }
     }
 
     @Test

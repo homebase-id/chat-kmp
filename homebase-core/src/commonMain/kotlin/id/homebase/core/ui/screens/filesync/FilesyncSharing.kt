@@ -61,6 +61,7 @@ import id.homebase.api.youauth.DrivePermissionSet
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.config.filesyncAppRegistration
 import id.homebase.core.config.filesyncLabeledDrive
+import id.homebase.core.contacts.PeopleNames
 import id.homebase.core.filesync.FilesyncProtocol
 import io.ktor.client.HttpClient
 import kotlin.coroutines.cancellation.CancellationException
@@ -110,11 +111,23 @@ sealed interface FilesyncAudience {
     data class Group(val circleId: Uuid, val name: String, override val members: List<OdinId>) : FilesyncAudience
 }
 
-val FilesyncAudience.label: String
+/** Who this is, whatever its members: a group's members can change while it's shown. */
+val FilesyncAudience.id: String
     get() = when (this) {
         is FilesyncAudience.Person -> odinId.domainName
-        is FilesyncAudience.Group -> name
+        is FilesyncAudience.Group -> circleId.toString()
     }
+
+internal operator fun PeopleNames.get(audience: FilesyncAudience): String = when (audience) {
+    is FilesyncAudience.Person -> get(audience.odinId)
+    is FilesyncAudience.Group -> audience.name
+}
+
+/** Groups first, then people, each by name. */
+internal val PeopleNames.audienceOrder: Comparator<FilesyncAudience>
+    get() = compareBy<FilesyncAudience> { it is FilesyncAudience.Person }
+        .thenBy { this[it].lowercase() }
+        .thenBy { (it as? FilesyncAudience.Person)?.odinId?.domainName }
 
 data class FilesyncShareRecipient(val audience: FilesyncAudience, val access: FilesyncAccess, val expiresAt: Long?)
 
@@ -517,7 +530,8 @@ class FilesyncSharing(
     suspend fun audiences(): List<FilesyncAudience> {
         requireSignedIn()
         return audienceCircles().values.sortedWith(
-            compareBy<FilesyncAudience> { it is FilesyncAudience.Person }.thenBy { it.label.lowercase() }
+            // People sort where they're shown, by name; that order isn't known here.
+            compareBy<FilesyncAudience> { it is FilesyncAudience.Person }.thenBy { (it as? FilesyncAudience.Group)?.name?.lowercase() }
         )
     }
 

@@ -7,7 +7,7 @@ import id.homebase.api.client.drives.files.TransferStatus
 import id.homebase.api.client.peer.FileExistsOnPeerResponse
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationsettings.ConversationOverview
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.toErrorDetailRes
 import kotlin.uuid.Uuid

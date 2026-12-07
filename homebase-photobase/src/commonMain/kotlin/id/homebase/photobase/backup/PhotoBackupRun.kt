@@ -1,5 +1,6 @@
 package id.homebase.photobase.backup
 
+import id.homebase.api.coroutines.CpuWork
 import id.homebase.api.video.BackgroundVideoWork
 import id.homebase.api.video.VideoWorkYieldedException
 import co.touchlab.kermit.Logger
@@ -9,6 +10,7 @@ import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.sync.database.DeviceBackupAsset
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.ensureActive
@@ -57,7 +60,8 @@ enum class BackupRunOutcome {
  * trigger only costs latency: all it trusts is the ledger, the checkpoint and the server.
  *
  * Only one runs at a time. A trigger meeting a run that's going:
- * - "Back up now" stops it and runs instead, so the user's run is the one left going when the app closes;
+ * - "Back up now" stops it and runs instead; where the platform takes the user's run over (Android 14+'s
+ *   user-initiated job, iOS's continued processing) it is the one left going when the app closes;
  * - opening the app waits for a background or user run, then runs after it;
  * - every other trigger does nothing, since the run going covers it.
  */
@@ -74,9 +78,12 @@ class PhotoBackupRun(
     private val scheduler: BackupScheduler,
     private val isStorageFull: suspend (interactive: Boolean) -> Boolean,
     private val drive: BackupDrive = BackupDrive.Ready,
+    private val workDispatcher: CoroutineDispatcher? = null,
 ) {
     private val mutex = Mutex()
     private val videoPrepare = Mutex()
+    private val pace = MutableStateFlow(BackupPace.Full)
+    private val videosPreparing = MutableStateFlow(0)
 
     private val _status = MutableStateFlow(BackupStatus())
     val status: StateFlow<BackupStatus> = _status.asStateFlow()
@@ -132,14 +139,18 @@ class PhotoBackupRun(
 
     suspend fun hasUnsentWork(): Boolean = ledger.counts().unsent > 0
 
-    suspend fun refreshStatus() {
+    fun videoHoldLeft(): Duration? = ledger.videoHoldLeft()
+
+    suspend fun isOnMobileData(): Boolean = !probe.isUnmetered()
+
+    suspend fun refreshStatus(): BackupStatus {
         val counts = ledger.counts()
         val failures = ledger.failures(MAX_FAILURES_SHOWN)
         val lastSuccess = ledger.lastSuccessMs()
         val access = probe.libraryAccess()
         val refreshOff = settings().enabled && probe.isBackgroundRefreshOff()
         val heldVideos = if (counts.pending > 0 && counts.inOutbox == 0L) heldVideos() else null
-        _status.update {
+        return _status.updateAndGet {
             it.copy(
                 pendingCount = counts.pending + counts.inOutbox,
                 queuedCount = (ledger.sendingCount() - counts.uploading).coerceAtLeast(0),
@@ -188,6 +199,7 @@ class PhotoBackupRun(
 
     suspend fun recheckDrive() {
         ledger.recheckDone()
+        ledger.requestDeletionCheck()
         refreshStatus()
     }
 
@@ -208,17 +220,23 @@ class PhotoBackupRun(
         val timings = BackupTimings()
         val started = TimeSource.Monotonic.markNow()
         return try {
-            val context = if (request.mayDownloadFromCloud) timings else timings + NoCloudDownloads
+            val downloads = if (request.mayDownloadFromCloud) timings else timings + NoCloudDownloads
+            val context = workDispatcher?.let { downloads + it + CpuWork(it) } ?: downloads
             val outcome = try {
                 coroutineScope {
-                    val work = async(context) { followingTheNetwork { runLocked(request) } }
-                    admission.withLock {
-                        activeTrigger = request.trigger
-                        activeWork = work
-                        // A "Back up now" that arrived while this one waited for the lock.
-                        if (userRequestsWaiting > 0) work.cancel(Superseded())
+                    val progress = launch { logProgress(timings) }
+                    try {
+                        val work = async(context) { followingTheDevice { runLocked(request) } }
+                        admission.withLock {
+                            activeTrigger = request.trigger
+                            activeWork = work
+                            // A "Back up now" that arrived while this one waited for the lock.
+                            if (userRequestsWaiting > 0) work.cancel(Superseded())
+                        }
+                        work.await()
+                    } finally {
+                        progress.cancel()
                     }
-                    work.await()
                 }
             } catch (e: Superseded) {
                 currentCoroutineContext().ensureActive()
@@ -239,6 +257,20 @@ class PhotoBackupRun(
             activeJob = null
             _status.update { it.copy(isRunning = false, userRunGoing = false) }
             mutex.unlock()
+        }
+    }
+
+    private suspend fun logProgress(timings: BackupTimings) {
+        var prepared = 0L
+        var done = ledger.counts().done
+        while (true) {
+            delay(PROGRESS_LOG_GAP)
+            val preparedNow = timings.count(BackupStage.Prepare)
+            val doneNow = ledger.counts().done
+            val charging = probe.state().isCharging
+            Logger.i(tag = TAG) { "progress sending=${ledger.sendingCount()} prepared=+${preparedNow - prepared} done=+${doneNow - done} charging=$charging" }
+            prepared = preparedNow
+            done = doneNow
         }
     }
 
@@ -280,20 +312,20 @@ class PhotoBackupRun(
     }
 
     /**
-     * The network settings, free space and heat hold for the whole run, not just its start. Turning backup off, losing
+     * The network settings, free space and heat hold for the whole run, not just its start, and set its [pace]. Turning backup off, losing
      * Wi-Fi under Wi-Fi only, running low on space or getting too hot pauses it. Losing what videos need starts it over, which
      * leaves videos out and carries on with photos. A send already under way isn't recalled.
      */
-    private suspend fun followingTheNetwork(run: suspend () -> BackupRunOutcome): BackupRunOutcome {
+    private suspend fun followingTheDevice(run: suspend () -> BackupRunOutcome): BackupRunOutcome {
         while (true) {
-            runUntilNetworkChange(run)?.let { return it }
+            runUntilDeviceChange(run)?.let { return it }
         }
     }
 
     /** Null: run it again. */
-    private suspend fun runUntilNetworkChange(run: suspend () -> BackupRunOutcome): BackupRunOutcome? = coroutineScope {
+    private suspend fun runUntilDeviceChange(run: suspend () -> BackupRunOutcome): BackupRunOutcome? = coroutineScope {
         val running = async { run() }
-        val change = async { awaitNetworkChange() }
+        val change = async { watchDevice() }
         select {
             running.onAwait { outcome ->
                 change.cancel()
@@ -310,12 +342,13 @@ class PhotoBackupRun(
     }
 
     /** The reason to pause, or null when only what videos need was lost. */
-    private suspend fun awaitNetworkChange(): BackupPauseReason? {
+    private suspend fun watchDevice(): BackupPauseReason? {
         val videosWereAllowed = networkAllowsVideos(settings(), probe.state())
         while (true) {
-            delay(NETWORK_RECHECK)
+            delay(DEVICE_RECHECK)
             val current = settings()
             val state = probe.state()
+            setPace(backupPace(current, state))
             if (!current.enabled) return BackupPauseReason.BackupOff
             val reason = backupPauseReason(current, state, interactive = true)
             if (reason in PAUSES_MID_RUN) return reason
@@ -331,6 +364,7 @@ class PhotoBackupRun(
         val signedIn = async { timed(BackupStage.Login) { auth.awaitSignedIn() } }
         val current = settings()
         val deviceState = probe.state()
+        setPace(backupPace(current, deviceState))
         val localPause = when {
             !current.enabled -> BackupPauseReason.BackupOff
             probe.libraryAccess() == LibraryAccess.None -> BackupPauseReason.NoLibraryAccess
@@ -348,9 +382,14 @@ class PhotoBackupRun(
         // Limited access can grow without the change counters saying so, and a new album scope brings in old assets.
         val fullScan = request.forceFullScan || probe.libraryAccess() == LibraryAccess.Limited
         timed(BackupStage.Scan) {
-            val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, request.findDeletions || fullScan)
+            // Read once, before listing: a press during the listing stays for the next run.
+            val pendingRequest = ledger.deletionCheckRequest()
+            val findDeletions = interactive && (pendingRequest != null || ledger.deletionCheckDue())
+            val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, findDeletions || fullScan)
             ledger.apply(changes, current.onlyNewFromMs)
             ledger.saveDeviceCheckpoint(changes.newCheckpoint, current.albumIds)
+            // A full scan lists every id anyway, so it counts as the day's check.
+            if (changes.currentIds != null) ledger.markDeletionsChecked(answered = pendingRequest)
         }
         if (interactive) ledger.requeueFailed()
         if (request.mayDownloadFromCloud) ledger.clearNotOnDeviceDeferrals()
@@ -417,6 +456,12 @@ class PhotoBackupRun(
         if ((outcome == BackupRunOutcome.OutOfTime || videosLeft) && counts.unsent > 0 && madeProgress) {
             Logger.i(tag = TAG) { "continuing: ${counts.unsent} left" }
             scheduler.continueSoon(settings())
+        } else if (request.trigger != BackupTrigger.Foreground) {
+            // Nothing else runs when a hold for video work ends; in the app, the controller runs again itself.
+            ledger.videoHoldLeft()?.let { left ->
+                Logger.i(tag = TAG) { "continuing when a photo held for video work is due, in $left" }
+                scheduler.continueSoon(settings(), after = left)
+            }
         }
         outcome
     }
@@ -449,6 +494,8 @@ class PhotoBackupRun(
         hashing: Job,
     ) = coroutineScope {
         val toPrepare = Channel<Pair<DeviceBackupAsset, Uuid>>()
+        // A video's transcode doesn't take a photo's turn: photos would wait minutes behind it.
+        val paced = PacedChannel(toPrepare, pace, videosPreparing) { it.prepare }
         launch {
             try {
                 dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)
@@ -456,10 +503,11 @@ class PhotoBackupRun(
                 toPrepare.close()
             }
         }
-        repeat(PREPARE_PARALLELISM) {
+        repeat(BackupPace.Full.prepare) { worker ->
             // On the worker, not withContext around the hand-off: that would throw away a result if cancelled on the way out.
             launch(BackgroundVideoWork) {
-                for ((row, uniqueId) in toPrepare) {
+                while (true) {
+                    val (row, uniqueId) = paced.receive(worker) ?: break
                     if (request.budget.isExpired || !timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive) } || isStorageFull(false)) {
                         toPrepare.cancel()
                         return@launch
@@ -476,9 +524,10 @@ class PhotoBackupRun(
         var waitForExportRoom = true
         coroutineScope {
             val slots = Channel<DeviceBackupAsset>()
-            repeat(HASH_PARALLELISM) {
+            val paced = PacedChannel(slots, pace) { it.hash }
+            repeat(BackupPace.Full.hash) { worker ->
                 launch {
-                    for (row in slots) hash(row)
+                    while (true) hash(paced.receive(worker) ?: break)
                 }
             }
             while (!request.budget.isExpired) {
@@ -570,7 +619,12 @@ class PhotoBackupRun(
         try {
             guarded(row) {
                 if (isVideo) {
-                    crashGuarded(row, uniqueId) { handOff(row, uniqueId, Unguarded) } ?: ledger.markCrashedPreparing(row.deviceAssetId)
+                    videosPreparing.update { it + 1 }
+                    try {
+                        crashGuarded(row, uniqueId) { handOff(row, uniqueId, Unguarded) } ?: ledger.markCrashedPreparing(row.deviceAssetId)
+                    } finally {
+                        videosPreparing.update { it - 1 }
+                    }
                 } else {
                     var clipHeld = false
                     handOff(row, uniqueId) { transcode ->
@@ -684,6 +738,12 @@ class PhotoBackupRun(
         } ?: false
     }
 
+    private fun setPace(next: BackupPace) {
+        if (pace.value == next) return
+        pace.value = next
+        Logger.i(tag = TAG) { "pace hash=${next.hash} prepare=${next.prepare}" }
+    }
+
     private suspend fun awaitActivity(): Boolean = withTimeoutOrNull(NO_PROGRESS_LIMIT) {
         combine(results.progress, results.unsettled, ledger.changes) { _, _, _ -> Unit }.drop(1).first()
         true
@@ -692,16 +752,14 @@ class PhotoBackupRun(
     companion object {
         private const val TAG = "PhotoBackupRun"
         private const val DELETED_FOR_GOOD = "deleted for good from the bin"
-        private const val HASH_PARALLELISM = 3
         private const val HASH_BATCH = 16
-        private const val DEDUPE_BATCH = 20
-        private const val PREPARE_PARALLELISM = 2
         private val DRIVE_CHECK_LIMIT = 15.seconds
         private const val MAX_UNFINISHED_PREPARES = 2
         private const val MAX_FAILURES_SHOWN = 20
         private val NO_PROGRESS_LIMIT: Duration = 2.minutes
         private val STATUS_REFRESH_GAP: Duration = 1.seconds
-        private val NETWORK_RECHECK: Duration = 5.seconds
+        private val DEVICE_RECHECK: Duration = 5.seconds
+        private val PROGRESS_LOG_GAP: Duration = 30.seconds
         private val DEVICE_PAUSES = setOf(BackupPauseReason.PhoneStorageLow, BackupPauseReason.TooHot)
         private val PAUSES_MID_RUN = DEVICE_PAUSES + BackupPauseReason.WaitingForWifi
 

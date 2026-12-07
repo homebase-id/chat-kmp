@@ -1,29 +1,25 @@
 package id.homebase.chat.widget.video
 
 import android.net.Uri
-import android.view.LayoutInflater
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.video.videoAccess
-import id.homebase.chat.R
 import kotlin.time.measureTimedValue
 import kotlinx.coroutines.CancellationException
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -39,7 +35,6 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import id.homebase.resources.MR
-import id.homebase.resources.video_error_generic
 import id.homebase.resources.video_error_ten_bit
 import org.jetbrains.compose.resources.stringResource
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -50,7 +45,7 @@ import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.video.VideoContent
 import id.homebase.api.video.VideoPrefetchDriveAccess
 import id.homebase.api.video.hls.HlsSegments
-import id.homebase.api.video.hls.readHls
+import id.homebase.api.video.hls.readHlsOrThrow
 import id.homebase.api.video.VideoPreloader
 import id.homebase.api.video.resolveVideoContent
 import id.homebase.chat.conversationlist.FullScreenOverlay
@@ -65,7 +60,6 @@ import org.koin.compose.koinInject
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.util.UUID
 import kotlin.uuid.Uuid
 
 private sealed interface VpsState {
@@ -84,7 +78,7 @@ private sealed interface VpsState {
      * stays the visible content until a real video pixel exists.
      */
     data object Active : VpsState
-    data class Error(val message: String) : VpsState
+    data class Error(val failure: VideoFailure) : VpsState
 }
 
 @OptIn(UnstableApi::class)
@@ -103,8 +97,11 @@ actual fun VideoPlayerSurface(
     onEnded: () -> Unit,
     replayToken: Int,
     paused: Boolean,
-    onError: (String) -> Unit,
+    onError: (VideoFailure) -> Unit,
+    onRetry: (() -> Unit)?,
+    playback: VideoPlayback?,
 ) {
+    val nativeControls = useNativeControls && playback == null
     // useInlineOptimizations is a no-op on Android — the player pool, audio
     // track disable, and first-frame paint already apply unconditionally to
     // every caller of this actual (see ExoPlayerPool / VpsState.Active /
@@ -117,7 +114,7 @@ actual fun VideoPlayerSurface(
     val playerPool = koinInject<ExoPlayerPool>()
     val scope = rememberCoroutineScope()
     var state by remember(data) { mutableStateOf<VpsState>(VpsState.Loading) }
-    var firstFramePainted by remember(data) { mutableStateOf(false) }
+    val fitted = rememberFittedSurface(data, onFirstFrame)
     var tempDir by remember(data) { mutableStateOf<File?>(null) }
     // Streamed-to-file MP4 temp (hbvid_res_*, #845) — the surface owns deleting
     // it on dispose; the startup sweep is the backstop.
@@ -141,10 +138,9 @@ actual fun VideoPlayerSurface(
     // can detach it alongside the diagnostics listener.
     var firstFrameListener by remember(data) { mutableStateOf<Player.Listener?>(null) }
 
-    // Resolved once in composable scope (stringResource can't run inside the remembered
-    // listener) and captured by the diagnostics listener's onPlayerError below (#959).
-    val genericPlaybackError = stringResource(MR.string.video_error_generic)
-    val tenBitPlaybackError = stringResource(MR.string.video_error_ten_bit)
+    // Read in composition: stringResource can't run inside the remembered listeners.
+    val failures = rememberVideoFailures()
+    val playbackFailure = rememberPlaybackFailure()
 
     // Persistent diagnostics listener — fires for the entire lifetime of the
     // player in this composition. The per-content-type listeners below remove
@@ -158,16 +154,12 @@ actual fun VideoPlayerSurface(
                 Logger.e(tag = "VideoIO", throwable = error) {
                     "player error: fileId=${data.fileId} key=${data.payloadKey} code=${error.errorCodeName} message=${error.message}"
                 }
-                // Surface a visible message instead of a dead/black player (#959). A 10-bit source
-                // this device can't decode (e.g. a 10-bit HLG capture from a sender that shipped it
-                // un-downconverted) gets a specific message; everything else a generic one.
-                val format = (error as? ExoPlaybackException)?.rendererFormat
-                val message =
-                    if (isTenBitFormat(format)) tenBitPlaybackError else genericPlaybackError
-                state = VpsState.Error(message)
+                // A visible message instead of a dead, black player.
+                val failure = playbackFailure(error)
+                state = VpsState.Error(failure)
                 // Callers that cover this surface with a thumbnail render the
                 // message themselves — ours is invisible under it (#959).
-                onError(message)
+                onError(failure)
             }
             override fun onPlayerErrorChanged(error: PlaybackException?) {
                 if (error == null) {
@@ -192,6 +184,8 @@ actual fun VideoPlayerSurface(
                 isPlayingState = isPlaying
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
+                // A pooled player's last size may have fitted the view already: it must fit this one.
+                fitted.firstFrame.resized()
                 Logger.d(tag = "VideoIO") {
                     "player video size: ${videoSize.width}x${videoSize.height} fileId=${data.fileId} key=${data.payloadKey}"
                 }
@@ -201,9 +195,11 @@ actual fun VideoPlayerSurface(
 
     // Hold the screen awake on the window while this surface is actively playing (#1025).
     KeepScreenOn(isPlayingState)
+    BindExoPlayback(exoPlayer, playback)
 
     DisposableEffect(data) {
         onDispose {
+            fitted.release()
             val p = exoPlayer
             Logger.d(tag = "VideoIO") {
                 "surface dispose: fileId=${data.fileId} key=${data.payloadKey} hadPlayer=${p != null}"
@@ -375,8 +371,7 @@ actual fun VideoPlayerSurface(
                                 override fun onRenderedFirstFrame() {
                                     Logger.d(tag = "VideoIO") { "HLS first-frame: ${clickMark.elapsedNow()}" }
                                     completeProgress("first-frame")
-                                    firstFramePainted = true
-                                    onFirstFrame()
+                                    fitted.firstFrame.rendered()
                                     player.removeListener(this)
                                     firstFrameListener = null
                                 }
@@ -424,8 +419,7 @@ actual fun VideoPlayerSurface(
                                 override fun onRenderedFirstFrame() {
                                     Logger.d(tag = "VideoIO") { "mp4 first-frame: ${clickMark.elapsedNow()}" }
                                     completeProgress("first-frame")
-                                    firstFramePainted = true
-                                    onFirstFrame()
+                                    fitted.firstFrame.rendered()
                                     player.removeListener(this)
                                     firstFrameListener = null
                                 }
@@ -444,28 +438,23 @@ actual fun VideoPlayerSurface(
                 Logger.e(tag = "VideoIO", throwable = e) {
                     "playback setup error: fileId=${data.fileId} key=${data.payloadKey} message=${e.message}"
                 }
-                state = VpsState.Error(genericPlaybackError)
-                onError(genericPlaybackError)
+                val failure = failures.of(e)
+                state = VpsState.Error(failure)
+                onError(failure)
             }
         }
     }
 
     Box(modifier) {
         when (val s = state) {
-            VpsState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            is VpsState.Error -> Text(text = s.message, color = Color.White, modifier = Modifier.align(Alignment.Center))
+            // A viewer with its own controls rings its play button instead.
+            VpsState.Loading -> if (playback == null) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            is VpsState.Error -> VideoErrorMessage(s.failure, Modifier.align(Alignment.Center), onRetry)
             VpsState.Active -> {
                 AndroidView(
                     factory = { ctx ->
-                        // Inflate the layout instead of constructing PlayerView()
-                        // directly so we can opt into `surface_type=texture_view`
-                        // + transparent shutter. Programmatic construction would
-                        // give us the default SurfaceView, which renders as a
-                        // black hole until the first frame paints (and ignores
-                        // the thumbnail layered beneath this composable in
-                        // MomentInlineVideoTile).
-                        (LayoutInflater.from(ctx)
-                            .inflate(R.layout.homebase_video_player_view, null) as PlayerView)
+                        // A SurfaceView would be a black hole until the first frame, hiding MomentInlineVideoTile's thumbnail.
+                        fitted.inflate(ctx)
                             .apply {
                                 player = exoPlayer!!
                                 // Native PlayerView's tap-to-show-controls captures
@@ -473,7 +462,7 @@ actual fun VideoPlayerSurface(
                                 // receiving the horizontal drag. Disable when the
                                 // host UI provides its own pause affordance (the
                                 // moments-feed inline tile in carousel mode).
-                                useController = useNativeControls
+                                useController = nativeControls
                                 // PlayerView's constructor unconditionally calls
                                 // setClickable(true) + setFocusable(true), so even
                                 // with useController=false the View still consumes
@@ -482,8 +471,8 @@ actual fun VideoPlayerSurface(
                                 // MomentPostCard never fires for double/triple-
                                 // tap-react over the video surface. Flip both off
                                 // when we own the gesture stack ourselves.
-                                isClickable = useNativeControls
-                                isFocusable = useNativeControls
+                                isClickable = nativeControls
+                                isFocusable = nativeControls
                                 // Resize is driven solely by [useZoomFill]:
                                 // ZOOM (crop-to-fill, Reels-style) when set, FIT
                                 // (whole frame visible, letterbox bars on
@@ -497,30 +486,13 @@ actual fun VideoPlayerSurface(
                                 } else {
                                     AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
-                                // Leave the underlying TextureView at its
-                                // default `isOpaque = true`. The earlier code
-                                // here flipped it to false so the thumbnail
-                                // drawn *underneath* the player could show
-                                // through during decoder warm-up — but the
-                                // pre-first-frame texture state isn't cleanly
-                                // alpha=0; some Adreno/Mali drivers hand back
-                                // uninitialized GL memory and the compositor
-                                // reads that garbage as per-pixel alpha,
-                                // bleeding thin slices of the thumbnail
-                                // *through* the decoded video frame for the
-                                // first ~1–2 frames. With an opaque texture
-                                // the slices can't happen; the empty/garbage
-                                // window is hidden instead by the thumbnail
-                                // overlay drawn *over* this surface in
-                                // [id.homebase.core.ui.screens.moments.widget.MomentInlineVideoTile]
-                                // (controlled by the onFirstFrame callback).
                                 playerView = this
                             }
                     },
                     update = { view ->
-                        view.useController = useNativeControls
-                        view.isClickable = useNativeControls
-                        view.isFocusable = useNativeControls
+                        view.useController = nativeControls
+                        view.isClickable = nativeControls
+                        view.isFocusable = nativeControls
                         view.resizeMode = if (useZoomFill) {
                             AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         } else {
@@ -533,7 +505,7 @@ actual fun VideoPlayerSurface(
                 // frame to the TextureView. Player.STATE_READY only means
                 // "enough buffered to start" — there is still a measurable gap
                 // before the first decoded pixel reaches the surface.
-                if (!firstFramePainted) {
+                if (!fitted.painted && playback == null) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
             }
@@ -594,12 +566,15 @@ private class HomebaseVideoDataSource(
             Logger.d(tag = "VideoHLS") { "exo chunk request: fileId=$fileId key=$payloadKey chunkStart=$chunkStart chunkLength=$chunkLength path=$path" }
             // Media3 cancels a load (a seek, a release) by interrupting this thread: a cancel, not a failure.
             val read = try {
-                runBlocking(Dispatchers.IO) { videoAccess.readHls(segments, driveId, fileId, payloadKey, keyHeader, chunkStart, chunkLength) }
+                runBlocking(Dispatchers.IO) { videoAccess.readHlsOrThrow(segments, driveId, fileId, payloadKey, keyHeader, chunkStart, chunkLength) }
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
             } catch (_: CancellationException) {
                 throw InterruptedIOException("Video chunk load cancelled at position=$chunkStart")
+            } catch (e: Exception) {
+                // The cause tells a lost connection from a segment that can't be read.
+                throw IOException("Failed to fetch video chunk at position=$chunkStart", e)
             }
             read ?: throw IOException("Failed to fetch video chunk at position=$chunkStart")
         }
@@ -622,6 +597,19 @@ private class HomebaseVideoDataSource(
     override fun close() { buffer = ByteArray(0) }
 }
 
-actual val nativeVideoControlsOwnTopCorners: Boolean = false
+actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Android
 
 actual val playsMotionClips: Boolean = true
+
+/**
+ * What a player error is reported as. A 10-bit source this device can't decode (a 10-bit HLG capture a sender shipped
+ * un-downconverted, or a just-sent one played from the sender's own file) gets its own message.
+ */
+@Composable
+internal fun rememberPlaybackFailure(): (PlaybackException) -> VideoFailure {
+    val failures = rememberVideoFailures()
+    val tenBit = stringResource(MR.string.video_error_ten_bit)
+    return remember(failures, tenBit) {
+        { error -> if (isTenBitFormat((error as? ExoPlaybackException)?.rendererFormat)) VideoFailure(tenBit) else failures.of(error) }
+    }
+}

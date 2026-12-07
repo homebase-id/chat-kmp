@@ -17,7 +17,7 @@ import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.ResendOutcome
 import id.homebase.chat.services.toChatDeliveryStatus
 import id.homebase.chat.services.toErrorDetailRes
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.ui.navigation.Route
 import id.homebase.resources.MR

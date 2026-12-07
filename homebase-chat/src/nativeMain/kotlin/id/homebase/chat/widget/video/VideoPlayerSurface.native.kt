@@ -2,10 +2,10 @@
 
 package id.homebase.chat.widget.video
 
+import id.homebase.api.file.nsFileUrl
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitViewController
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.payload.PayloadReader
@@ -26,10 +27,7 @@ import id.homebase.api.video.resolveVideoContent
 import id.homebase.api.video.videoAccess
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.core.audio.AudioSession
-import id.homebase.resources.MR
-import id.homebase.resources.video_error_generic
 import id.homebase.core.util.KeepScreenOn
-import org.jetbrains.compose.resources.stringResource
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -116,7 +114,7 @@ private sealed interface VpsState {
         val sessionId: String? = null,
     ) : VpsState
 
-    data class Error(val message: String) : VpsState
+    data class Error(val failure: VideoFailure) : VpsState
 }
 
 @Composable
@@ -134,8 +132,11 @@ actual fun VideoPlayerSurface(
     onEnded: () -> Unit,
     replayToken: Int,
     paused: Boolean,
-    onError: (String) -> Unit,
+    onError: (VideoFailure) -> Unit,
+    onRetry: (() -> Unit)?,
+    playback: VideoPlayback?,
 ) {
+    val nativeControls = useNativeControls && playback == null
     val fileOperationsProvider = koinInject<id.homebase.api.file.FileOperationsProvider>()
     val payloadReader = koinInject<PayloadReader>()
     val videoPreloader = koinInject<VideoPreloader>()
@@ -151,9 +152,7 @@ actual fun VideoPlayerSurface(
     // paused=false, so the keep-awake below needs this to release on finish.
     var ended by remember(data) { mutableStateOf(false) }
 
-    // Resolved in composable scope — stringResource can't run inside the
-    // LaunchedEffect's catch block below (#959).
-    val genericPlaybackError = stringResource(MR.string.video_error_generic)
+    val failures = rememberVideoFailures()
 
     DisposableEffect(data) {
         onDispose {
@@ -245,7 +244,8 @@ actual fun VideoPlayerSurface(
         }
     }
 
-    KeepScreenOn(state is VpsState.Playing && !paused && !ended)
+    KeepScreenOn(state is VpsState.Playing && if (playback != null) playback.isPlaying else !paused && !ended)
+    BindAvPlayback((state as? VpsState.Playing)?.player, playback)
 
     LaunchedEffect(data) {
         onProgress(0f)
@@ -340,7 +340,7 @@ actual fun VideoPlayerSurface(
                         // resolver (#845) — no whole-payload RAM buffer, no second
                         // temp-file write. Deleted on dispose (see tempFilePath).
                         tempFilePath = content.filePath
-                        val mp4Url = NSURL.fileURLWithPath(content.filePath)
+                        val mp4Url = nsFileUrl(content.filePath)
                         onProgress(0.8f)
                         val player = if (useInlineOptimizations) {
                             val item = AVPlayerItem(uRL = mp4Url)
@@ -375,16 +375,18 @@ actual fun VideoPlayerSurface(
                 Logger.e(tag = "VideoIO", throwable = e) {
                     "playback setup error: fileId=${data.fileId} key=${data.payloadKey} message=${e.message}"
                 }
-                state = VpsState.Error(genericPlaybackError)
-                onError(genericPlaybackError)
+                val failure = failures.of(e)
+                state = VpsState.Error(failure)
+                onError(failure)
             }
         }
     }
 
     Box(modifier) {
         when (val s = state) {
-            VpsState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            is VpsState.Error -> Text(text = s.message, modifier = Modifier.align(Alignment.Center))
+            // A viewer with its own controls rings its play button instead.
+            VpsState.Loading -> if (playback == null) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            is VpsState.Error -> VideoErrorMessage(s.failure, Modifier.align(Alignment.Center), onRetry)
             // UIKitViewController (not UIKitView) — Compose handles the
             // addChild/didMove(toParent:) containment dance UIViewControllers
             // require. AVPlayerViewController will not initialize its secure
@@ -402,7 +404,7 @@ actual fun VideoPlayerSurface(
                         // the horizontal drag. Suppress when the host renders
                         // its own play/pause affordance (moments-feed
                         // carousel).
-                        showsPlaybackControls = useNativeControls
+                        showsPlaybackControls = nativeControls
                         // Fit-with-letterbox vs crop-to-fill, driven solely by
                         // [useZoomFill]. Inline tiles request crop-to-fill
                         // explicitly to match their crop-to-fill thumbnail; the
@@ -432,6 +434,8 @@ actual fun VideoPlayerSurface(
                         }
                 },
                 modifier = Modifier.fillMaxSize(),
+                // With app-drawn controls, taps and drags over the video belong to Compose.
+                properties = if (playback != null) UIKitInteropProperties(interactionMode = null) else UIKitInteropProperties(),
             )
         }
     }
@@ -704,6 +708,6 @@ private fun kickAssetMetadataLoad(asset: AVURLAsset, fileId: String) {
     Logger.d(tag = "VideoHLS") { "asset.loadValuesAsynchronouslyForKeys kicked for fileId=$fileId at ${kickedAtMs.toLong()}ms" }
 }
 
-actual val nativeVideoControlsOwnTopCorners: Boolean = true
+actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Ios
 
 actual val playsMotionClips: Boolean = true

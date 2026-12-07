@@ -1,5 +1,6 @@
 package id.homebase.chat.widget
 
+import id.homebase.core.widget.rememberContactName
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -113,7 +114,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
 import id.homebase.chat.services.sticker.StickerStream
 import com.mohamedrejeb.richeditor.model.RichTextState
-import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.agentui.AgentUiTreeLoader
 import id.homebase.chat.agentui.LocalAgentUiConversation
@@ -176,7 +176,6 @@ import id.homebase.core.util.keyboardPanelSlot
 import id.homebase.core.util.rememberKeyboardPanelState
 import id.homebase.core.util.programmaticBackspace
 import id.homebase.core.util.toMessageMarkdown
-import id.homebase.core.widget.ContactName
 import id.homebase.core.widget.ReactionsBottomSheet
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import id.homebase.core.widget.MinimalSearchTextField
@@ -2054,15 +2053,7 @@ private fun ConnectIdentityRow(
     odinId: OdinId,
     onConnect: () -> Unit,
 ) {
-    val contactInfo = koinInject<ContactInfoGateway>()
-    var resolvedName by remember(odinId) { mutableStateOf(odinId.domainName) }
-
-    LaunchedEffect(odinId) {
-        runCatching { contactInfo.displayName(odinId) }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { resolvedName = it }
-    }
+    val resolvedName = rememberContactName(odinId)
 
     Row(
         modifier = Modifier
@@ -2078,10 +2069,11 @@ private fun ConnectIdentityRow(
             animatedVisibilityScope = null,
         )
         Spacer(modifier = Modifier.width(12.dp))
-        ContactName(
-            odinId = odinId,
-            knownName = resolvedName,
+        Text(
+            text = resolvedName,
             style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Spacer(modifier = Modifier.width(8.dp))

@@ -33,6 +33,8 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.TestScope
+import kotlinx.io.asSource
+import kotlinx.io.buffered
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -338,7 +340,8 @@ internal class DiskFileOperationsProvider : FileOperationsProvider, AutoCloseabl
     }
     val inMemoryWrites = mutableListOf<String>()
     override fun getCacheDirectory() = dir
-    override fun openFileInput(path: String) = error("not used")
+    override fun openFileInput(path: String) =
+        io.ktor.client.request.forms.InputProvider(java.io.File(path).length()) { java.io.File(path).inputStream().asSource().buffered() }
     override suspend fun readFileBytes(path: String): ByteArray = java.io.File(path).readBytes()
     override fun deleteTempFile(path: String): Boolean = java.io.File(path).delete()
     override fun getFileSize(path: String): Long = java.io.File(path).length()

@@ -2,6 +2,13 @@ package id.homebase.core.ui.screens.feed
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
@@ -77,6 +84,7 @@ import id.homebase.core.ui.screens.feed.widget.rememberCommentThreadState
 import id.homebase.core.ui.screens.feed.widget.threadOf
 import id.homebase.core.ui.screens.feed.widget.FeedMediaFullScreenHost
 import id.homebase.core.ui.screens.feed.widget.PostCard
+import id.homebase.core.ui.screens.feed.widget.PostCardPart
 import id.homebase.core.ui.screens.feed.widget.feedMediaOverlay
 import id.homebase.core.ui.screens.feed.widget.PostReactionsSheet
 import id.homebase.core.ui.screens.feed.widget.rememberShareLink
@@ -117,9 +125,8 @@ fun PostDetailScreen(
     // Pure view state; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
     var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
-    // Hoisted above [FeedMediaFullScreenHost]: opening the viewer swaps this screen out of the composition, so
-    // a state remembered inside it would come back scrolled to the top.
     val postListState = rememberLazyListState()
+    // Above [FeedMediaFullScreenHost]: it isn't saved, so the swap would lose it.
     val threadState = rememberCommentThreadState()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
     val composerFocus = remember { ComposerFocusRequest() }
@@ -272,7 +279,6 @@ fun PostDetailScreen(
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
                 displayNames = uiState.displayNames,
-                onShowReactor = viewModel::resolveReactorName,
                 onContactClick = { onAuthorClick(OdinId(it)) },
                 onDismiss = viewModel::dismissReactors,
             )
@@ -295,6 +301,8 @@ internal fun PostDetailBody(
     articlePage: (@Composable (FeedPostItem) -> Unit)? = null,
     onPostClick: () -> Unit = {},
     inDialog: Boolean = false,
+    // The post on one side, its thread and composer on the other; a post with nothing to show beside the thread stays one column.
+    sideBySide: Boolean = false,
     // Opened from the comment button: start at the thread once, then report it done.
     openAtThread: Boolean = false,
     onOpenedAtThread: () -> Unit = {},
@@ -316,6 +324,34 @@ internal fun PostDetailBody(
     val canComment = !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false
     val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact)
     val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
+    val split = sideBySide && post?.splitsFromThread() == true
+
+    val composer: @Composable () -> Unit = {
+        if (canComment) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth().keepSnackbarsAbove(),
+            ) {
+                CommentComposer(
+                    // With the composer's own 12dp start and 8dp end, the avatar and the icon glyphs sit on the dialog's 24dp line.
+                    modifier = if (inDialog) {
+                        Modifier.padding(start = 12.dp, end = 4.dp)
+                    } else {
+                        Modifier.wrapContentWidth().widthIn(max = FeedContentMaxWidth)
+                    },
+                    onSend = actions.postComment,
+                    replyingToName = uiState.replyingTo
+                        ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
+                    replyMention = uiState.replyMention,
+                    onCancelReply = actions.cancelReply,
+                    focusRequest = composerFocus,
+                    selfOdinId = uiState.selfOdinId,
+                    selfName = uiState.selfOdinId?.let(displayNameFor),
+                    draft = draft,
+                )
+            }
+        }
+    }
 
     CommentsInputHost(modifier.fillMaxSize()) { Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
@@ -360,48 +396,43 @@ internal fun PostDetailBody(
                             onOpenedAtThread()
                         }
                     }
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(horizontal = side),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        item(key = "post") {
-                            val authorOdinId = post.originalAuthor ?: post.senderOdinId
-                            val isPublicChannel = post.channelId.isBlank() ||
-                                post.channelId == FeedProtocol.PublicChannelDriveAlias.toString()
-                            val channelName = post.channelId
-                                .takeUnless { isPublicChannel }
-                                ?.let { channels[it]?.name }
-                            PostCard(
-                                post = post,
-                                displayName = displayNameFor(authorOdinId),
-                                channelName = channelName,
-                                isPublic = isPublicChannel,
-                                onPostClick = onPostClick,
-                                onAuthorClick = actions.navigateToAuthor,
-                                onMediaClick = { index -> onMediaClick(post, index, displayNameFor(authorOdinId)) },
-                                onToggleReaction = actions.togglePostReaction,
-                                onOpenComments = {
-                                    actions.cancelReply()
-                                    composerFocus.request()
-                                },
-                                onShowReactors = actions.showReactors,
-                                permission = uiState.canReact,
-                                sharedTransitionScope = sharedTransitionScope,
-                                animatedVisibilityScope = animatedVisibilityScope,
-                                displayNames = uiState.displayNames,
-                                // Unvalidated wire data — OdinId() throws on a non-domain.
-                                embeddedAuthorName = post.embeddedPost?.authorOdinId
-                                    ?.takeIf { OdinId.isValid(it) }
-                                    ?.let { displayNameFor(OdinId(it)) },
-                                selfOdinId = uiState.selfOdinId,
-                                onShare = shareLink?.let { post.shareAction(it) },
-                                showCommentPreview = false,
-                                textInset = textInset,
-                            )
-
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = if (inDialog) textInset else 0.dp, vertical = 8.dp))
-                        }
+                    val postCard: @Composable (PostCardPart) -> Unit = { part ->
+                        val authorOdinId = post.originalAuthor ?: post.senderOdinId
+                        val isPublicChannel = post.channelId.isBlank() ||
+                            post.channelId == FeedProtocol.PublicChannelDriveAlias.toString()
+                        val channelName = post.channelId
+                            .takeUnless { isPublicChannel }
+                            ?.let { channels[it]?.name }
+                        PostCard(
+                            post = post,
+                            displayName = displayNameFor(authorOdinId),
+                            channelName = channelName,
+                            isPublic = isPublicChannel,
+                            onPostClick = onPostClick,
+                            onAuthorClick = actions.navigateToAuthor,
+                            onMediaClick = { index -> onMediaClick(post, index, displayNameFor(authorOdinId)) },
+                            onToggleReaction = actions.togglePostReaction,
+                            onOpenComments = {
+                                actions.cancelReply()
+                                composerFocus.request()
+                            },
+                            onShowReactors = actions.showReactors,
+                            permission = uiState.canReact,
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            displayNames = uiState.displayNames,
+                            // Unvalidated wire data — OdinId() throws on a non-domain.
+                            embeddedAuthorName = post.embeddedPost?.authorOdinId
+                                ?.takeIf { OdinId.isValid(it) }
+                                ?.let { displayNameFor(OdinId(it)) },
+                            selfOdinId = uiState.selfOdinId,
+                            onShare = shareLink?.let { post.shareAction(it) },
+                            showCommentPreview = false,
+                            textInset = textInset,
+                            part = part,
+                        )
+                    }
+                    val threadItems: LazyListScope.() -> Unit = {
                         if (uiState.isLoadingComments) {
                             item(key = "skeleton") { CommentSkeletons(Modifier.padding(horizontal = threadInset)) }
                         } else if (uiState.comments.isEmpty()) {
@@ -433,36 +464,51 @@ internal fun PostDetailBody(
                             item(key = "denial") { CommentDenialNote(commentDenial, Modifier.padding(horizontal = threadInset)) }
                         }
                     }
+                    if (split) {
+                        Row(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                Column(Modifier.verticalScroll(rememberScrollState())) { postCard(PostCardPart.MediaOnly) }
+                            }
+                            VerticalDivider()
+                            Column(Modifier.width(SplitCommentsPaneWidth).fillMaxHeight()) {
+                                LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    item(key = "post") {
+                                        postCard(PostCardPart.WithoutMedia)
+                                        HorizontalDivider(modifier = Modifier.padding(horizontal = textInset, vertical = 8.dp))
+                                    }
+                                    threadItems()
+                                }
+                                composer()
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(horizontal = side),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            item(key = "post") {
+                                postCard(PostCardPart.Whole)
+
+                                HorizontalDivider(modifier = Modifier.padding(horizontal = if (inDialog) textInset else 0.dp, vertical = 8.dp))
+                            }
+                            threadItems()
+                        }
+                    }
                 }
             }
         }
 
-        if (canComment) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth().keepSnackbarsAbove(),
-            ) {
-                CommentComposer(
-                    // With the composer's own 12dp start and 8dp end, the avatar and the icon glyphs sit on the dialog's 24dp line.
-                    modifier = if (inDialog) {
-                        Modifier.padding(start = 12.dp, end = 4.dp)
-                    } else {
-                        Modifier.wrapContentWidth().widthIn(max = FeedContentMaxWidth)
-                    },
-                    onSend = actions.postComment,
-                    replyingToName = uiState.replyingTo
-                        ?.let { displayNameFor(it.originalAuthor ?: it.senderOdinId) },
-                    replyMention = uiState.replyMention,
-                    onCancelReply = actions.cancelReply,
-                    focusRequest = composerFocus,
-                    selfOdinId = uiState.selfOdinId,
-                    selfName = uiState.selfOdinId?.let(displayNameFor),
-                    draft = draft,
-                )
-            }
-        }
+        if (!split) composer()
     } }
 }
+
+internal val SplitCommentsPaneWidth = 400.dp
+internal val SplitDialogMaxWidth = 1120.dp
+
+// A text-only post stays one column, as the web client does: media is what the pane beside the thread is for.
+internal fun FeedPostItem.splitsFromThread(): Boolean =
+    type != PostType.Article && payloads.any { it.key.startsWith(FeedProtocol.MediaPayloadKeyPrefix) }
 
 internal class PostDetailActions(
     val navigateToAuthor: () -> Unit,

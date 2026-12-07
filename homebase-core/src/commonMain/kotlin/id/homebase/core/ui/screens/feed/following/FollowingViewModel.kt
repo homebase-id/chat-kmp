@@ -6,17 +6,14 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.client.follow.FollowProvider
 import id.homebase.api.common.OdinId
-import id.homebase.chat.services.convo.contact.ConnectionService
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ContactService
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.update
@@ -44,10 +41,7 @@ class FollowingViewModel(
     private val _events = MutableSharedFlow<FollowingEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<FollowingEvent> = _events.asSharedFlow()
 
-    val displayNames: StateFlow<Map<OdinId, String>> =
-        contactService.contacts
-            .map { contacts -> contacts.associate { it.odinId to it.name } }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val displayNames: StateFlow<Map<OdinId, String>> = contactService.names
 
     companion object {
         private const val TAG = "FollowingViewModel"

@@ -44,8 +44,11 @@ uses its control and stores the canonical form.
 - **Choosing people:** `RecipientPicker` (homebase-chat `chat/widget/ConversationContent.kt`) for a
   "send to" sheet; `CircleMemberPickerScreen` and `ShareContactPickerScreen` (homebase-core
   `core/ui/screens/contactbook/`) for circles and for sharing a contact.
-- **A person's name:** `ContactName` (homebase-common `core/widget/ContactName.kt`), from their
-  `OdinId` and the name we know, if any.
+- **A person's name:** from `ContactService` (homebase-common `core/contacts/`), which holds your saved
+  contacts and connections; anyone else shows as their Homebase ID. On a screen, wrap its root in
+  `ProvidePeopleNames` and read `LocalPeopleNames` where a name is shown; in a view model, collect
+  `ContactService.names`; for one name now, `resolveByOdinId`. Your own name is `OwnerSession.ownName` (`OwnerSessionRepository.ownName` as a flow).
+  Never fetch a name from another identity's server (`/pub/profile`).
 - **Avatars** (homebase-common `core/avatars/`): `OwnerAvatar` for the signed-in identity, with
   its connection and sync badge; `ConversationAvatar` and `GroupAvatar` for conversations;
   `FallbackAvatar` for initials. Chat's name-and-avatar header is `AvatarNameDisplay` (homebase-chat
@@ -65,6 +68,8 @@ what a picked file becomes.
   for images, with `ZoomableSubSamplingImage` (homebase-common `core/media/subsample/`) for
   zooming into large ones; `FullScreenVideoPlayer` (homebase-chat `chat/widget/`) for video. Add
   buttons to the viewer's top bar through its `extraActions`.
+- **Paging through media:** `MediaPager` (homebase-common `core/media/MediaPager.kt`), which
+  keeps a fast flick made while the last page is still settling.
 - **Playing video inline:** `VideoPlayerSurface` (homebase-chat `chat/widget/video/`), the
   platform's own player on all four platforms; trimming uses `VideoTrimScrubber` beside it.
 - **Taking a photo or video:** `CameraCaptureDialog` (homebase-common `core/camera/`), in its own

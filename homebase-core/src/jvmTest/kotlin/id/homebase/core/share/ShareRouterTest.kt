@@ -1,17 +1,22 @@
 package id.homebase.core.share
 
+import id.homebase.core.clipboard.platformFileFromPath
+import io.github.vinceglb.filekit.name
 import id.homebase.core.di.allModules
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
+import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
@@ -21,8 +26,11 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ShareRouterTest {
 
@@ -36,6 +44,12 @@ class ShareRouterTest {
         }
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
+        }
+        override fun navigateToPostCompose() {
+            events.trySend(NotificationNavigationEvent.OpenPostCompose)
+        }
+        override fun navigateToFilesyncShare() {
+            events.trySend(NotificationNavigationEvent.OpenFilesyncShare)
         }
         override fun navigateToVaultAdd() {
             events.trySend(NotificationNavigationEvent.OpenVaultAdd)
@@ -51,8 +65,10 @@ class ShareRouterTest {
     private val koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
     private val session = IdentitySessionScope(koin)
     private val webDropFlow = WebDropShareFlowState()
-    private val vaultFlow = VaultShareFlowState()
-    private val router = ShareRouter(navigator, processor, webDropFlow, vaultFlow, session, CoroutineScope(Dispatchers.Unconfined))
+    private val filesyncFlow = FilesyncShareFlowState()
+    private val vaultFlow = VaultShareFlowState(processor)
+    private val feedEnabled = MutableStateFlow(true)
+    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, vaultFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -64,6 +80,7 @@ class ShareRouterTest {
     }
 
     private suspend fun next() = navigator.events.receiveAsFlow().first()
+    private fun postDraft() = session.get<PostComposeShareFlowState>().consume()
     private suspend fun nothingMore() = withTimeoutOrNull(100) { navigator.events.receive() }
 
     @Test
@@ -77,6 +94,30 @@ class ShareRouterTest {
     fun chatWithoutConversationsOpensThePicker() = runBlocking<Unit> {
         router.route(ShareDestination.Chat)
         assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
+    }
+
+    @Test
+    fun everyRoutedAppOpensItsOwnFlow() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        processor.writeContent(
+            SharedContentDescriptor(contentType = SharedContentType.FILE, text = "x", fileNames = listOf("s1/0/a.pdf"), mimeTypes = listOf("application/pdf"))
+        )
+        routedShareDestinations.forEach { destination ->
+            router.route(destination)
+            assertNotEquals(NotificationNavigationEvent.OpenSharePicker, next(), "$destination")
+        }
+    }
+
+    @Test
+    fun androidShareToLinkNamesTheAppTheShareWasStagedFor() {
+        ShareDestination.entries.forEach {
+            assertEquals(
+                IncomingLink.ShareTo(it),
+                IncomingLinks.parse("homebase-fchat://share-to/${it.name.lowercase()}"),
+            )
+        }
+        assertNull(IncomingLinks.parse("homebase-fchat://share-to/nowhere"))
+        assertNull(IncomingLinks.parse("homebase-fchat://share-to"))
     }
 
     @Test
@@ -125,35 +166,239 @@ class ShareRouterTest {
     }
 
     @Test
-    fun vaultSeedsImagesAndDocumentsSeparatelyAndOpensTheAddFlow() = runBlocking<Unit> {
+    fun filesyncSeedsEveryStagedFileAndOpensFilesync() = runBlocking<Unit> {
         processor.writeContent(
             SharedContentDescriptor(
                 contentType = SharedContentType.FILE,
-                fileNames = listOf("s1/0/photo.jpg", "s1/1/report.pdf"),
-                mimeTypes = listOf("image/jpeg", "application/pdf"),
+                fileNames = listOf("s1/0/report.pdf", "s1/1/photo.jpg"),
+                mimeTypes = listOf("application/pdf", "image/jpeg"),
             )
         )
 
-        router.route(ShareDestination.Vault)
+        router.route(ShareDestination.Filesync)
 
-        val seeded = vaultFlow.pending.value
-        assertEquals(1, seeded?.images?.size)
-        assertEquals(1, seeded?.documents?.size)
-        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
-    }
-
-    @Test
-    fun vaultWithNothingStagedOpensNothing() = runBlocking<Unit> {
-        router.route(ShareDestination.Vault)
-        assertNull(vaultFlow.pending.value)
+        val seeded = filesyncFlow.consume()
+        assertEquals(listOf("report.pdf", "photo.jpg"), seeded?.map { it.name })
+        assertEquals(NotificationNavigationEvent.OpenFilesyncShare, next())
         assertNull(nothingMore())
     }
 
     @Test
-    fun destinationsWithoutAHandlerYetOpenThePicker() = runBlocking<Unit> {
-        listOf(ShareDestination.Filesync, ShareDestination.Feed).forEach {
-            router.route(it)
-            assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
-        }
+    fun filesyncWithNothingStagedOpensThePicker() = runBlocking<Unit> {
+        router.route(ShareDestination.Filesync)
+        assertNull(filesyncFlow.consume())
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
+    }
+
+    @Test
+    fun aSecondShareReplacesTheFirstInsteadOfQueueingBehindIt() {
+        val flow = FilesyncShareFlowState()
+        flow.setDraft(listOf(platformFileFromPath("/tmp/a.txt")))
+        flow.setDraft(listOf(platformFileFromPath("/tmp/b.txt")))
+        assertEquals(listOf("b.txt"), flow.consume()?.map { it.name })
+        assertNull(flow.consume())
+    }
+
+    @Test
+    fun vaultSeedsImagesAndDocumentsSeparatelyAndOpensTheAddFlow() = runBlocking<Unit> {
+        val descriptor = SharedContentDescriptor(
+            contentType = SharedContentType.FILE,
+            fileNames = listOf("s1/0/photo.jpg", "s1/1/report.pdf"),
+            mimeTypes = listOf("image/jpeg", "application/pdf"),
+        )
+        processor.writeContent(descriptor)
+
+        router.route(ShareDestination.Vault)
+
+        val seeded = vaultFlow.consume()
+        assertEquals(listOf("photo.jpg"), seeded?.images?.map { it.name })
+        assertEquals(listOf("report.pdf"), seeded?.documents?.map { it.name })
+        assertEquals(descriptor, seeded?.share)
+        assertNull(processor.readPendingContent(), "the router claims the share")
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+        assertNull(nothingMore())
+    }
+
+    @Test
+    fun vaultWithNothingStagedOpensThePicker() = runBlocking<Unit> {
+        router.route(ShareDestination.Vault)
+        assertNull(vaultFlow.consume())
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
+    }
+
+    @Test
+    fun feedSeedsTheMediaAndTextAndOpensThePostComposer() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        processor.writeContent(
+            SharedContentDescriptor(
+                contentType = SharedContentType.FILE,
+                text = "holiday https://example.org",
+                fileNames = listOf("s1/0/photo.jpg"),
+                mimeTypes = listOf("image/jpeg"),
+            )
+        )
+
+        router.route(ShareDestination.Feed)
+
+        val seeded = postDraft()
+        assertEquals("holiday https://example.org", seeded?.text)
+        assertEquals(1, seeded?.attachments?.size)
+        assertNull(postDraft())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+    }
+
+    @Test
+    fun feedOnAColdStartWaitsForTheSession() = runBlocking<Unit> {
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "https://example.org"))
+
+        router.route(ShareDestination.Feed)
+        assertNull(nothingMore())
+        session.open("frodo.dotyou.cloud")
+
+        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals("https://example.org", postDraft()?.text)
+    }
+
+    @Test
+    fun feedOnAColdStartOpensOnlyTheNewestShare() = runBlocking<Unit> {
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "first"))
+        router.route(ShareDestination.Feed)
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "second"))
+        router.route(ShareDestination.Feed)
+
+        session.open("frodo.dotyou.cloud")
+
+        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals("second", postDraft()?.text)
+        assertNull(nothingMore())
+    }
+
+    @Test
+    fun anotherShareCancelsOneStillWaitingForTheSession() = runBlocking<Unit> {
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "first"))
+        router.route(ShareDestination.Feed)
+        router.route(ShareDestination.WebDrop)
+        assertEquals(NotificationNavigationEvent.OpenWebDropCompose, next())
+
+        session.open("frodo.dotyou.cloud")
+
+        assertNull(nothingMore())
+    }
+
+    @Test
+    fun thePickerOffersFeedOnlyForWhatFeedCanPost() {
+        processor.writeContent(
+            SharedContentDescriptor(contentType = SharedContentType.FILE, fileNames = listOf("s1/0/a.zip"), mimeTypes = listOf("application/zip"))
+        )
+        assertFalse(router.feedCanTakePendingShare())
+
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "https://example.org"))
+        assertTrue(router.feedCanTakePendingShare())
+
+        feedEnabled.value = false
+        assertFalse(router.feedCanTakePendingShare())
+    }
+
+    @Test
+    fun feedWithTextOnlyStillOpensThePostComposer() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "https://example.org"))
+
+        router.route(ShareDestination.Feed)
+
+        assertEquals("https://example.org", postDraft()?.text)
+        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+    }
+
+    @Test
+    fun feedKeepsTheLinkOfAPageShare() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        processor.writeContent(
+            SharedContentDescriptor(contentType = SharedContentType.URL, text = "Example Domain", url = "https://example.org/")
+        )
+
+        router.route(ShareDestination.Feed)
+
+        assertEquals("Example Domain\nhttps://example.org/", postDraft()?.text)
+        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+    }
+
+    @Test
+    fun feedTakesPhotosVideosAndPdfs() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        processor.writeContent(
+            SharedContentDescriptor(
+                contentType = SharedContentType.FILE,
+                fileNames = listOf("s1/0/photo.jpg", "s1/0/clip.mkv", "s1/0/report.pdf"),
+                mimeTypes = listOf("image/jpeg", "video/x-matroska", "application/pdf"),
+            )
+        )
+
+        router.route(ShareDestination.Feed)
+
+        assertEquals(3, postDraft()?.attachments?.size)
+        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+    }
+
+    @Test
+    fun feedWithAFileItCantPostOpensThePickerEvenWithText() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        processor.writeContent(
+            SharedContentDescriptor(
+                contentType = SharedContentType.FILE,
+                text = "notes",
+                fileNames = listOf("s1/0/photo.jpg", "s1/0/notes.docx"),
+                mimeTypes = listOf("image/jpeg", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            )
+        )
+
+        router.route(ShareDestination.Feed)
+
+        assertNull(postDraft())
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
+    }
+
+    @Test
+    fun feedWithNothingItCanPostOpensThePicker() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        processor.writeContent(
+            SharedContentDescriptor(contentType = SharedContentType.FILE, fileNames = listOf("s1/0/a.zip"), mimeTypes = listOf("application/zip"))
+        )
+
+        router.route(ShareDestination.Feed)
+
+        assertNull(postDraft())
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
+    }
+
+    @Test
+    fun feedWithAnEmptyShareOpensNothing() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = " "))
+
+        router.route(ShareDestination.Feed)
+
+        assertNull(postDraft())
+        assertNull(nothingMore())
+    }
+
+    @Test
+    fun feedWithNothingStagedOpensNothing() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        router.route(ShareDestination.Feed)
+        assertNull(postDraft())
+        assertNull(nothingMore())
+    }
+
+    @Test
+    fun feedTurnedOffOpensThePickerAndSeedsNothing() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        feedEnabled.value = false
+        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "https://example.org"))
+
+        router.route(ShareDestination.Feed)
+
+        assertNull(postDraft())
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.PhotoCamera
 import id.homebase.resources.call_lab_title
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
@@ -92,6 +93,9 @@ import id.homebase.resources.dev_menu_crash_confirm_action
 import id.homebase.resources.dev_menu_crash_confirm_message
 import id.homebase.resources.dev_menu_crash_confirm_title
 import id.homebase.resources.dev_menu_force_sync
+import id.homebase.core.location.tracking.appBackgroundIsReported
+import id.homebase.resources.dev_menu_frame_hitch_logging
+import id.homebase.resources.dev_menu_frame_hitch_logging_desc
 import id.homebase.resources.dev_menu_profile_card
 import id.homebase.resources.dev_menu_profile_card_desc
 import id.homebase.resources.dev_menu_network_captive_portal
@@ -293,6 +297,18 @@ fun DeveloperMenuUi(
                     checked = uiState.profileCardEnabled,
                     onCheckedChange = {
                         onAction(DeveloperMenuUiAction.SetProfileCardEnabled(it))
+                    },
+                ),
+            )
+            // Off where hiding the app isn't reported (desktop, web), so the switch would do nothing there.
+            if (appBackgroundIsReported) SettingsRow(
+                icon = Icons.Outlined.Speed,
+                title = stringResource(MR.string.dev_menu_frame_hitch_logging),
+                supportingText = stringResource(MR.string.dev_menu_frame_hitch_logging_desc),
+                action = SettingsRowAction.Toggle(
+                    checked = uiState.frameHitchLoggingEnabled,
+                    onCheckedChange = {
+                        onAction(DeveloperMenuUiAction.SetFrameHitchLoggingEnabled(it))
                     },
                 ),
             )

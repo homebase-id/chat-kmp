@@ -12,6 +12,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -23,7 +24,7 @@ class PhotoDaysWrapperTest {
 
     private fun runDbTest(body: suspend TestScope.(DatabaseManager) -> Unit) = runTest {
         val dbDispatcher = StandardTestDispatcher(testScheduler)
-        val db = DatabaseManager({ createInMemoryDatabase() }, dispatcher = dbDispatcher, readDispatcher = dbDispatcher)
+        val db = DatabaseManager({ SqlCapture(createInMemoryDatabase()) }, dispatcher = dbDispatcher, readDispatcher = dbDispatcher)
         try {
             body(db)
         } finally {
@@ -173,6 +174,53 @@ class PhotoDaysWrapperTest {
         assertEquals(listOf(binned), bin)
     }
 
+    @Test
+    fun recentlyAddedHoldsTheLibrarysPhotosCreatedFromTheCutoffOnTheDaysTheyWereAddedNewestAddedFirst() = runDbTest { db ->
+        val since = local(2024, 3, 9, 22, 0)
+        val lateOnTheNinth = local(2024, 3, 9, 23, 30)
+        val tenthMorning = local(2024, 3, 10, 8, 0)
+        val tenthEvening = local(2024, 3, 10, 20, 0)
+        val takenToday = db.add(local(2024, 3, 10, 7, 0), created = tenthMorning)
+        val droppedOld = db.add(local(2019, 6, 1, 12, 0), created = tenthEvening)
+        val ninth = db.add(local(2024, 3, 10, 6, 0), created = lateOnTheNinth)
+        db.add(local(2024, 3, 9, 12, 0), created = since)
+        db.add(local(2024, 3, 9, 12, 0), created = since - 1)
+        db.add(local(2024, 3, 10, 9, 0), created = tenthMorning, archivalStatus = ARCHIVED)
+        db.add(local(2024, 3, 10, 9, 0), created = tenthMorning, archivalStatus = BIN)
+        db.add(local(2024, 3, 10, 9, 0), created = tenthMorning, state = "deleted")
+        db.add(local(2024, 3, 10, 9, 0), created = tenthMorning, drive = Uuid.random())
+        val tenth = tenthMorning.localDay()
+        val added = PhotoFilter.AddedSince(since, LIBRARY)
+
+        assertEquals(listOf(DayCount(tenth, 2), DayCount(tenth - 1, 2)), db.photoDays.dayCounts(identity, photos, added), "from the cutoff on, only the library's, by the day added")
+        assertEquals(2, db.photoDays.photosOn(identity, photos, added, tenth))
+        assertEquals(2, db.photoDays.photosOn(identity, photos, added, tenth - 1))
+        val page = db.photoDays.headersOnDays(identity, photos, added, tenth - 1, tenth)
+        assertEquals(listOf(tenth, tenth, tenth - 1, tenth - 1), page.map { it.day })
+        assertEquals(listOf(droppedOld, takenToday, ninth), page.take(3).map { OdinSystemSerializer.deserialize<HomebaseFile>(it.jsonHeader).fileId }, "newest added first")
+        assertEquals(listOf(DayCount(tenth, 1)), db.photoDays.dayCounts(identity, photos, PhotoFilter.AddedSince(tenthMorning + 1, LIBRARY)))
+    }
+
+    @Test
+    fun recentlyAddedWalksTheCreatedIndexForCountsDaysAndPages() = runDbTest { db ->
+        db.add(local(2024, 3, 9, 12, 0), created = 1)
+        val added = PhotoFilter.AddedSince(0, LIBRARY)
+        val capture = db.driver as SqlCapture
+
+        db.photoDays.dayCounts(identity, photos, added)
+        val counts = capture.lastPlan()
+        db.photoDays.photosOn(identity, photos, added, 0)
+        val oneDay = capture.lastPlan()
+        db.photoDays.headersOnDays(identity, photos, added, 0, 1)
+        val page = capture.lastPlan()
+
+        val byCreated = "SEARCH DriveMainIndex USING INDEX Idx0DriveMainIndex (identityId=? AND driveId=? AND fileSystemType=? AND created>?"
+        assertEquals("$byCreated) | USE TEMP B-TREE FOR GROUP BY", counts)
+        assertTrue(oneDay.startsWith(byCreated), oneDay)
+        assertTrue(page.startsWith(byCreated), page)
+        assertTrue("TEMP B-TREE" !in page, "in created order straight off the index: $page")
+    }
+
     private fun local(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
         LocalDateTime(year, month, day, hour, minute).toInstant(zone).toEpochMilliseconds()
 
@@ -180,6 +228,7 @@ class PhotoDaysWrapperTest {
 
     private suspend fun DatabaseManager.add(
         userDate: Long,
+        created: Long = userDate,
         state: String = "active",
         fileType: Long = PHOTO_TYPE,
         drive: Uuid = photos,
@@ -187,7 +236,7 @@ class PhotoDaysWrapperTest {
         localTags: List<Uuid> = emptyList(),
     ): Uuid {
         val processor = MainIndexMetaHelpers.HomebaseFileProcessor(this)
-        val file = file(drive, userDate, state, fileType, archivalStatus, localTags)
+        val file = file(drive, userDate, created, state, fileType, archivalStatus, localTags)
         // As the sync writes a file: with its local tags.
         if (localTags.isEmpty()) {
             MainIndexMetaHelpers.upsertDriveMainIndex(this, processor.convertFileHeaderToDriveMainIndexRecord(identity, drive, file))
@@ -197,13 +246,13 @@ class PhotoDaysWrapperTest {
         return file.fileId
     }
 
-    private fun file(drive: Uuid, userDate: Long, state: String, fileType: Long, archivalStatus: Long, localTags: List<Uuid>): HomebaseFile = OdinSystemSerializer.deserialize(
+    private fun file(drive: Uuid, userDate: Long, created: Long, state: String, fileType: Long, archivalStatus: Long, localTags: List<Uuid>): HomebaseFile = OdinSystemSerializer.deserialize(
         """{
             "fileId": "${Uuid.random()}", "driveId": "$drive", "fileState": "$state", "fileSystemType": "standard",
             "serverFileIsEncrypted": false,
             "keyHeader": {"iv": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], "aesKey": {"bytes": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}},
             "fileMetadata": {
-                "globalTransitId": "${Uuid.random()}", "created": $userDate, "updated": $userDate,
+                "globalTransitId": "${Uuid.random()}", "created": $created, "updated": $created,
                 "transitCreated": 0, "transitUpdated": 0, "isEncrypted": false,
                 "senderOdinId": "test.sender", "originalAuthor": "test.sender",
                 "appData": {"uniqueId": "${Uuid.random()}", "tags": null, "fileType": $fileType, "dataType": 0, "groupId": null,

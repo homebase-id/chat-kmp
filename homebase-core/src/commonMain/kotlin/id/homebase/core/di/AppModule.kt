@@ -2,9 +2,12 @@
 
 package id.homebase.core.di
 
+import id.homebase.api.client.drives.files.PayloadDownloadService
+import id.homebase.api.coroutines.backgroundCpuDispatcher
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.core.startup.ForegroundSession
+import id.homebase.photobase.ui.PhotoShareExport
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.common.time.UnixTimeUtc
@@ -13,6 +16,7 @@ import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
@@ -43,6 +47,7 @@ import id.homebase.api.client.upgrade.IdentityUpgradeProvider
 import id.homebase.core.config.dataUpgradeReturnUrl
 
 import id.homebase.api.client.auth.OwnerSessionRepository
+import id.homebase.api.client.auth.ownName
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
@@ -130,11 +135,11 @@ import id.homebase.chat.services.convo.LocalLastReadUpdater
 import id.homebase.chat.services.convo.StatusMessageSender
 import id.homebase.chat.services.MessageLookup
 import id.homebase.chat.services.convo.PostCreateIntroductionPreflightBus
-import id.homebase.chat.services.convo.contact.ConnectionCacheRepository
-import id.homebase.chat.services.convo.contact.ConnectionService
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ConnectionCacheRepository
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
-import id.homebase.chat.services.requests.ConnectionRequestService
+import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.core.ChatNotificationActions
 import id.homebase.core.NotificationActionBridge
 import id.homebase.core.NotificationActions
@@ -177,7 +182,6 @@ import id.homebase.core.vault.VaultFileSaver
 import id.homebase.core.ui.screens.vault.VaultViewModel
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.ui.screens.webdrop.WebDropService
-import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropStream
 import id.homebase.core.ui.screens.webdrop.WebDropViewModel
@@ -196,6 +200,8 @@ import id.homebase.core.ui.screens.filesync.FilesyncSharing
 import id.homebase.core.ui.screens.filesync.FilesyncShareMessages
 import id.homebase.core.ui.screens.filesync.FilesyncShareUpkeep
 import id.homebase.core.ui.screens.filesync.FilesyncUploader
+import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.filesync.FilesyncUploadQueue
 import id.homebase.core.ui.screens.filesync.FilesyncMemberWrites
 import id.homebase.core.ui.screens.filesync.FilesyncPeerSends
@@ -243,6 +249,8 @@ import id.homebase.photobase.backup.BackupSettingsStore
 import id.homebase.photobase.backup.HashedExports
 import id.homebase.photobase.backup.OutboxBackupUploader
 import id.homebase.photobase.backup.PhotoBackupController
+import id.homebase.photobase.backup.PhotoDrops
+import id.homebase.photobase.backup.droppedFileReader
 import id.homebase.photobase.backup.PhotoBackupEntry
 import id.homebase.photobase.backup.PhotoBackupRun
 import id.homebase.photobase.backup.ServerBackupDedupe
@@ -295,6 +303,7 @@ import id.homebase.core.feed.services.PostReactionService
 import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.ui.screens.feed.ArticleWebViewModel
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
+import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.feed.PostComposeViewModel
 import id.homebase.core.ui.screens.feed.PostDetailViewModel
 import id.homebase.core.ui.screens.feed.following.FollowGraph
@@ -718,6 +727,10 @@ val appModule = module {
             contactInfo = get(),
             beforeLogout = { hasSession ->
                 get<PhotoBackupEntry>().onBeforeLogout(hasSession)
+                // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.
+                get<WebDropShareFlowState>().clear()
+                get<FilesyncShareFlowState>().clear()
+                get<VaultShareFlowState>().clear()
             },
             clearPlatformCaches = {
                 // Logout sweep. In dry-run for the broader cleanup; the orphan
@@ -780,6 +793,7 @@ val appModule = module {
         // reads it on construction. See MomentDraftSurvivesLogoutTest.
         scoped { MomentCreateFlowState() }
         viewModelOf(::MomentComposeViewModel)
+        scoped { PostComposeShareFlowState() }
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::MomentAudienceViewModel)
@@ -920,8 +934,6 @@ val appModule = module {
             get<EmailStream>().apply { reset(); start() }
                 get<VaultStream>().apply { reset(); start() }
                 get<WebDropStream>().apply { reset(); start() }
-                get<WebDropShareFlowState>().clear()
-                get<VaultShareFlowState>().clear()
                 get<FilesyncPreferences>().reset()
                 get<FeedPreferences>().reset()
                 get<DeveloperPreferences>().reload()
@@ -1048,7 +1060,7 @@ val appModule = module {
         ChatMessageStream(
             credentialsManager = get(),
             contactService = get(),
-            ownerDisplayName = { ownerSession.user.value?.displayName },
+            ownerDisplayName = { ownerSession.user.value?.ownName },
             dbm = get(),
             eventBus = get(),
             scope = get(),
@@ -1127,7 +1139,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(
@@ -1169,6 +1181,7 @@ val appModule = module {
     single { FeedPreferences(get()) }
     single { photoBackupController() }
     single { PhotoBackupEntry { get<PhotoBackupController>() } }
+    single { photoDrops() }
     single<PhotoBackupTrigger> { PhotoBackupTrigger { remaining, isBackupPush -> get<PhotoBackupEntry>().onWake(remaining, isBackupPush) } }
     single { PhotobasePreferences(get()) }
     // Far bigger than chat's 300 MB because it holds a library: at Small's measured 14-20 KB
@@ -1204,7 +1217,8 @@ val appModule = module {
     single { FilesyncEditor(get(), get(), get(), get()) }
     single { WebDropService(get(), get(), get()) }
     single { WebDropShareFlowState() }
-    single { VaultShareFlowState() }
+    single { FilesyncShareFlowState() }
+    single { VaultShareFlowState(get()) }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it
@@ -1279,7 +1293,12 @@ val appModule = module {
         )
     }
 
-    single { ForegroundSession(heartbeat = getOrNull()) }
+    single {
+        val prefs = get<UserPreferences>()
+        // Hiding the developer menu hides the switch, so it turns the logging off too.
+        val hitchLogging = combine(prefs.frameHitchLogging, prefs.preferenceState) { on, state -> on && state.showDeveloperMenu }
+        ForegroundSession(heartbeat = getOrNull(), hitchLogging = hitchLogging)
+    }
     viewModelOf(::AppViewModel)
     viewModelOf(::AppLoadingViewModel)
     viewModel { CallViewModel(get<CallService>()) }
@@ -1479,7 +1498,7 @@ val appModule = module {
             channelService = get(),
             contactService = get(),
             credentialsManager = get(),
-            contactInfo = get(),
+            ownerSession = get(),
             senderService = get(),
             reportingUrlProvider = get(),
             feedPermissionViewModel = get(FeedPermissionQualifier),
@@ -1498,7 +1517,7 @@ val appModule = module {
             credentialsManager = get(),
             contactService = get(),
             stickerStream = get(),
-            contactInfo = get(),
+            ownerSession = get(),
             reportingUrlProvider = get(),
             permissionService = get(),
             driveSyncManager = get(),
@@ -1716,6 +1735,7 @@ val appModule = module {
             extendPermissionViewModel = get(FilesyncPermissionQualifier),
             eventBus = get(),
             webDropShareFlowState = get(),
+            filesyncShareFlowState = get(),
             privateDriveOptIn = get(),
             discussions = get(),
             filesyncSharing = get(),
@@ -1754,6 +1774,7 @@ val appModule = module {
             drawResultBus = get(),
             webDropShareFlowState = get(),
             vaultShareFlowState = get(),
+            shareContentProcessor = get(),
             privateDriveOptIn = get(),
         )
     }
@@ -1866,6 +1887,7 @@ private fun Scope.photoBackupController(): PhotoBackupController {
                 storageQuota.state.value.isFull
             },
             drive = PhotosDrive,
+            workDispatcher = backgroundCpuDispatcher,
         )
     }
     val configFile = PhotobaseConfigFile(get())
@@ -1888,6 +1910,22 @@ private fun Scope.photoBackupController(): PhotoBackupController {
             }
     }
     return controller
+}
+
+private fun Scope.photoDrops(): PhotoDrops {
+    val storageQuota = get<StorageQuota>()
+    return PhotoDrops(
+        reader = droppedFileReader(),
+        fileOps = get(),
+        settings = { get<PhotoBackupController>().settings.value },
+        dedupe = ServerBackupDedupe(get()),
+        drive = PhotosDrive,
+        isStorageFull = { storageQuota.refresh(); storageQuota.state.value.isFull },
+        outboxSync = get(),
+        uploadService = get(),
+        eventBus = get(),
+        scope = supervisedScope("photo-drops", ioDispatcher),
+    )
 }
 
 private object PhotosDrive : BackupDrive {
@@ -1917,6 +1955,7 @@ private fun Scope.syncPhotos() {
 /** Each gallery has its own store and day index. */
 private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryViewModel {
     val drives = get<DriveSyncManager>()
+    val downloads = get<PayloadDownloadService>()
     val opened = get<PhotoGalleries>().of(gallery)
     val index = opened.days
     return PhotoGalleryViewModel(
@@ -1934,5 +1973,6 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         comments = get(),
         actions = get(),
         photoInfo = get(),
+        exportForShare = PhotoShareExport(downloads, get())::export,
     )
 }

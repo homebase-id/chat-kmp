@@ -37,6 +37,9 @@ import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.ui.screens.feed.PostDetailBody
+import id.homebase.core.ui.screens.feed.SplitDialogMaxWidth
+import id.homebase.core.ui.screens.feed.splitsFromThread
+import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.ui.screens.feed.PostDetailEvent
 import id.homebase.core.ui.screens.feed.displayNameFor
 import id.homebase.core.ui.screens.feed.PostDetailViewModel
@@ -69,7 +72,9 @@ internal fun CommentsDialog(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val composerFocus = remember { ComposerFocusRequest() }
 
+    val split = isExpandedLayout() && uiState.post?.splitsFromThread() == true
     FeedDialog(
+        maxWidth = if (split) SplitDialogMaxWidth else 680.dp,
         title = uiState.post?.authorOdinId
             ?.let { stringResource(MR.string.feed_comments_dialog_title, uiState.displayNameFor(it)) }
             ?: stringResource(MR.string.feed_comments_title),
@@ -78,6 +83,7 @@ internal fun CommentsDialog(
         SnackbarAboveInput(snackbarHostState) {
             PostDetailBody(
                 inDialog = true,
+                sideBySide = split,
                 openAtThread = openAtThread,
                 onOpenedAtThread = onOpenedAtThread,
                 uiState = uiState,
@@ -99,7 +105,6 @@ internal fun CommentsDialog(
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
                 displayNames = uiState.displayNames,
-                onShowReactor = viewModel::resolveReactorName,
                 onContactClick = {
                     onDismiss()
                     onAuthorClick(OdinId(it))

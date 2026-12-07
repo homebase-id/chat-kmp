@@ -4,10 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.contacts.ContactInfoGateway
+import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.config.publicChannelLabeledDrive
 import id.homebase.core.feed.services.ChannelDefinitionService
@@ -36,7 +36,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -54,7 +53,7 @@ class FeedTimelineViewModel(
     private val channelService: ChannelDefinitionService,
     private val contactService: ContactService,
     private val credentialsManager: CredentialsManager,
-    private val contactInfo: ContactInfoGateway,
+    private val ownerSession: OwnerSessionRepository,
     private val senderService: FeedPostSenderService,
     private val reportingUrlProvider: ReportingUrlProvider,
     private val feedPermissionViewModel: ExtendPermissionViewModel,
@@ -69,17 +68,8 @@ class FeedTimelineViewModel(
 
     val channels: StateFlow<Map<String, ChannelDefinition>> = channelService.channels
 
-    // You aren't in your own ContactService contacts, so your own posts need this to show a name not a domain.
-    private val _selfName = MutableStateFlow<Pair<OdinId, String>?>(null)
-
-    private val authorNames = FeedAuthorNames(viewModelScope, contactInfo)
-
-    val displayNames: StateFlow<Map<OdinId, String>> =
-        combine(contactService.contacts, _selfName, authorNames.names) { contacts, self, resolved ->
-            val names = FeedAuthorNames.withContactNames(resolved, contacts)
-            if (self != null) names[self.first] = self.second
-            names.toMap()
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val displayNames: StateFlow<Map<OdinId, String>> = namesWithYou(contactService, ownerSession)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     fun channelNameFor(channelId: String): String? =
         if (isPublicChannel(channelId)) {
@@ -120,13 +110,10 @@ class FeedTimelineViewModel(
         viewModelScope.launch {
             val self = credentialsManager.getActiveCredentials()?.domain ?: return@launch
             _uiState.update { it.copy(selfOdinId = self) }
-            val name = runCatching { contactInfo.displayName(self) }.getOrNull()
-            if (!name.isNullOrBlank()) _selfName.value = self to name
         }
         viewModelScope.launch {
             timelineService.timeline.collect { posts ->
                 rawPosts = posts
-                authorNames.resolveAuthorsOf(posts)
                 _uiState.update {
                     it.copy(
                         posts = overlayOwnReactions(posts),
@@ -260,7 +247,8 @@ class FeedTimelineViewModel(
                 val reactors = reactionService.listReactors(post, null).map {
                     ReactionDisplayItem(
                         odinId = it.odinId.domainName,
-                        displayName = contactService.resolveByOdinId(it.odinId).name.ifBlank { it.odinId.domainName },
+                        // The sheet shows the name from displayNames.
+                        displayName = it.odinId.domainName,
                         emoji = it.emoji,
                     )
                 }
@@ -279,8 +267,6 @@ class FeedTimelineViewModel(
             }
         }
     }
-
-    fun resolveReactorName(id: OdinId) = authorNames.resolveReactor(id)
 
     fun dismissReactors() {
         _uiState.update {

@@ -5,7 +5,7 @@ import id.homebase.api.client.connections.CircleGrantOn
 import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.RedactedIdentityConnectionRegistration
-import id.homebase.chat.services.convo.contact.CircleMembershipState
+import id.homebase.core.contacts.CircleMembershipState
 
 /**
  * What a connection has been granted, as the contact book shows it.

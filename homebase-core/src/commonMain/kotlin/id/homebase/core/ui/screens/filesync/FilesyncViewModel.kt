@@ -27,8 +27,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withTimeoutOrNull
@@ -55,6 +56,7 @@ class FilesyncViewModel(
     val extendPermissionViewModel: ExtendPermissionViewModel,
     private val eventBus: EventBus,
     private val webDropShareFlowState: WebDropShareFlowState,
+    private val filesyncShareFlowState: FilesyncShareFlowState,
     private val privateDriveOptIn: PrivateDriveOptIn,
     private val discussions: FilesyncDiscussions,
     filesyncSharing: FilesyncSharing,
@@ -82,8 +84,17 @@ class FilesyncViewModel(
     // Queue errors skip the buffer: one raised while another screen was in front was shown there.
     val events: Flow<FilesyncUiEvent> = merge(
         _events.receiveAsFlow(),
-        uploadQueue.errors.map { FilesyncUiEvent.Error(it) },
+        uploadQueue.errors,
     )
+
+    // Collected only while the screen is started, and once Filesync is installed: onboarding comes first.
+    suspend fun receiveSharedFiles() {
+        filesyncShareFlowState.pending.filterNotNull().collect {
+            _uiState.first { it.installed == true }
+            val shared = filesyncShareFlowState.consume() ?: return@collect
+            showMoveFolder(FilesyncMovePicker(emptyList(), listOf(FilesyncCrumb(FilesyncProtocol.RootNodeId, null)), incoming = shared))
+        }
+    }
 
     private var loadJob: Job? = null
     private val transfers = FilesyncTransfers(
@@ -159,6 +170,14 @@ class FilesyncViewModel(
 
         viewModelScope.launch {
             editor.changed.collect { loadCurrentFolder() }
+        }
+
+        viewModelScope.launch {
+            // A folder made from the picker, or a file landing in the one shown: relisted in place, so a confirm isn't lost.
+            uploadQueue.changedFolders
+                .filter { it == _uiState.value.movePicker?.path?.last()?.nodeId }
+                .debounce(FOLDER_REFRESH_DEBOUNCE)
+                .collect { _uiState.value.movePicker?.let { showMoveFolder(it, relist = true) } }
         }
 
         viewModelScope.launch {
@@ -293,8 +312,11 @@ class FilesyncViewModel(
                 loadCurrentFolder()
             }
 
-            is FilesyncUiAction.Restore -> viewModelScope.launch {
-                reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(action.nodeIds) }
+            is FilesyncUiAction.Restore -> {
+                val ids = action.nodeIds - _uiState.value.restoring
+                if (ids.isNotEmpty()) viewModelScope.launchBusy({ on -> _uiState.update { it.copy(restoring = if (on) it.restoring + ids else it.restoring - ids) } }) {
+                    reportWrite(FilesyncUiEvent.Notice(FilesyncNotice.Restored), FilesyncError.RestoreFailed, _events::send) { editor.restore(ids) }
+                }
             }
 
             is FilesyncUiAction.AskDelete -> if (action.nodes.isNotEmpty() && !_uiState.value.inDeletedFolder) _uiState.update { it.copy(confirmDelete = action.nodes) }
@@ -326,9 +348,17 @@ class FilesyncViewModel(
 
             FilesyncUiAction.DismissMove -> closeMovePicker()
 
+            is FilesyncUiAction.CreateFolderInPicker -> _uiState.value.movePicker?.let { picker ->
+                uploadQueue.createFolder(picker.path.last().nodeId, action.name)
+            }
+
             FilesyncUiAction.ConfirmMove -> {
                 val picker = _uiState.value.movePicker?.takeIf { it.canMoveHere } ?: return
                 closeMovePicker()
+                if (picker.incoming.isNotEmpty()) {
+                    uploadQueue.add(picker.path.last().nodeId, picker.incoming)
+                    return
+                }
                 val handles = transfers.handles
                 val target = picker.path.last()
                 sharing.move(picker.nodes, target.nodeId) {
@@ -402,14 +432,14 @@ class FilesyncViewModel(
         _uiState.update { it.copy(movePicker = null) }
     }
 
-    private fun showMoveFolder(picker: FilesyncMovePicker) {
-        _uiState.update { it.copy(movePicker = picker.copy(folders = emptyList(), loading = true, loadFailed = false)) }
+    private fun showMoveFolder(picker: FilesyncMovePicker, relist: Boolean = false) {
+        if (!relist) _uiState.update { it.copy(movePicker = picker.copy(folders = emptyList(), loading = true, loadFailed = false)) }
         moveListJob?.cancel()
         moveListJob = viewModelScope.launch {
             val shown = try {
                 val listed = repository.listFolder(picker.path.last().nodeId)
                 val folders = listed.nodes.values.filter { it.takesMoves(listed.handles[it.nodeId]?.writable == true) }
-                picker.copy(folders = folders.sortedBy { it.nameKey }, loading = false)
+                picker.copy(folders = folders.sortedBy { it.nameKey }, loading = false, loadFailed = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -469,7 +499,7 @@ class FilesyncViewModel(
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "${if (adding) "adding" else "removing"} a reaction on ${shown.nodeId} failed" }
                 updateDiscussion(shown.nodeId) { it.toggled(emoji) }
-                _events.send(FilesyncUiEvent.Error(FilesyncError.ReactionFailed))
+                _events.send(FilesyncError.ReactionFailed.dueTo(e))
             }
         }
     }
@@ -485,7 +515,7 @@ class FilesyncViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.e(e, TAG) { "commenting on ${shown.nodeId} failed" }
-                _events.send(FilesyncUiEvent.Error(FilesyncError.CommentFailed))
+                _events.send(FilesyncError.CommentFailed.dueTo(e))
                 null
             }
             if (added != null && commentDraft.text.toString().trim() == body) commentDraft.clearText()

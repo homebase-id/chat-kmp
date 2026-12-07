@@ -37,6 +37,8 @@ import id.homebase.core.ui.screens.vault.model.VaultSectionContent
 import id.homebase.api.file.contentType
 import id.homebase.core.vault.VaultPreferences
 import id.homebase.core.scan.ScannedDocumentType
+import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.scan.classifyScan
 import id.homebase.resources.MR
 import id.homebase.resources.vault_scan_type_card
@@ -66,6 +68,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.uuid.ExperimentalUuidApi
@@ -91,6 +94,7 @@ class VaultViewModel(
     private val drawResultBus: DrawResultBus,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val vaultShareFlowState: VaultShareFlowState,
+    private val shareContentProcessor: ShareContentProcessor,
     private val privateDriveOptIn: PrivateDriveOptIn,
 ) : ViewModel() {
 
@@ -102,6 +106,9 @@ class VaultViewModel(
     private val _preparingShareKeys = MutableStateFlow<Set<String>>(emptySet())
     private val _webDropActivated = MutableStateFlow(false)
     private val _pendingEditor = MutableStateFlow<VaultPendingEditor?>(null)
+
+    // The share the open add editor's images came from, and the add of that share's documents.
+    private var editorShare: Pair<SharedContentDescriptor, Job?>? = null
 
     // Paths the staged-image editor wrote; the only files this screen may delete from a staged list, which can hold a person's own picked file.
     private val editCopies = mutableSetOf<String>()
@@ -311,6 +318,7 @@ class VaultViewModel(
             is VaultUiAction.MoveSectionUp,
             is VaultUiAction.MoveSectionDown,
             is VaultUiAction.AddEntryToSection,
+            is VaultUiAction.AddSharedFiles,
             is VaultUiAction.AppendPages,
             is VaultUiAction.ConfirmAddEditor,
             is VaultUiAction.EditStagedImage,
@@ -373,6 +381,8 @@ class VaultViewModel(
             is VaultUiAction.ConfirmAddEditor -> handleConfirmAddEditor(action)
             VaultUiAction.DismissAddEditor -> {
                 imageEditNavInFlight = false
+                editorShare?.let { (share, documentsAdded) -> cleanupAfter(share, documentsAdded) }
+                editorShare = null
                 val editor = _pendingEditor.value
                 editor?.let { deleteEditCopies(it.stagedFiles()) }
                 _pendingEditor.update { null }
@@ -507,9 +517,9 @@ class VaultViewModel(
 
     // region Entry handlers
 
-    private fun handleAddEntryToSection(action: VaultUiAction.AddEntryToSection) {
+    private fun handleAddEntryToSection(action: VaultUiAction.AddEntryToSection): Job? {
         val files = action.files
-        if (files.isEmpty()) return
+        if (files.isEmpty()) return null
 
         val firstName = files.first().name
         // The user-typed value is the entry's editable label, NOT its file name.
@@ -552,7 +562,7 @@ class VaultViewModel(
         }
         vaultStream.insertOptimisticEntry(pendingItem, action.sectionId)
 
-        viewModelScope.launch {
+        return viewModelScope.launch {
             var fileData: List<Pair<String, String>> = emptyList()
             try {
                 fileData = files.mapIndexed { index, file -> file.uploadCopy() to fileContentTypes[index] }
@@ -783,8 +793,19 @@ class VaultViewModel(
 
     private fun handleAddSharedFiles(action: VaultUiAction.AddSharedFiles) {
         val draft = vaultShareFlowState.consume() ?: return
-        if (draft.documents.isNotEmpty()) onAction(VaultUiAction.AddEntryToSection(action.sectionId, draft.documents))
-        if (draft.images.isNotEmpty()) onAction(VaultUiAction.OpenAddEditor(draft.images, action.sectionId, appendTo = null))
+        val documentsAdded = handleAddEntryToSection(VaultUiAction.AddEntryToSection(action.sectionId, draft.documents))
+        if (draft.images.isEmpty()) return cleanupAfter(draft.share, documentsAdded)
+        editorShare?.let { (share, earlierDocuments) -> cleanupAfter(share, earlierDocuments) }
+        editorShare = draft.share to documentsAdded
+        handleOpenAddEditor(VaultUiAction.OpenAddEditor(draft.images, action.sectionId, appendTo = null))
+    }
+
+    // Each add copies the shared files before it uploads them, so the share's own copies can go once the adds end.
+    private fun cleanupAfter(share: SharedContentDescriptor, vararg adds: Job?) {
+        viewModelScope.launch {
+            adds.forEach { it?.join() }
+            shareContentProcessor.cleanup(share)
+        }
     }
 
     private fun handleAddToEditor(action: VaultUiAction.AddToEditor) {
@@ -847,8 +868,12 @@ class VaultViewModel(
         val editor = _pendingEditor.value ?: return
         imageEditNavInFlight = false
         _pendingEditor.update { null }
+        val share = editorShare.also { editorShare = null }
         val files = editor.stagedFiles()
-        if (files.isEmpty()) return
+        if (files.isEmpty()) {
+            share?.let { (descriptor, documentsAdded) -> cleanupAfter(descriptor, documentsAdded) }
+            return
+        }
         val appendTo = editor.appendTo
         val sectionId = editor.sectionId
         if (appendTo != null) {
@@ -867,7 +892,8 @@ class VaultViewModel(
                 onAction(VaultUiAction.AddEntryToSection(sectionId, files, getString(type.labelRes()), deleteSources = true))
             }
         } else if (sectionId != null) {
-            onAction(VaultUiAction.AddEntryToSection(sectionId, files, action.entryName, deleteSources = editor.isScan))
+            val added = handleAddEntryToSection(VaultUiAction.AddEntryToSection(sectionId, files, action.entryName, deleteSources = editor.isScan))
+            share?.let { (descriptor, documentsAdded) -> cleanupAfter(descriptor, documentsAdded, added) }
         }
     }
 

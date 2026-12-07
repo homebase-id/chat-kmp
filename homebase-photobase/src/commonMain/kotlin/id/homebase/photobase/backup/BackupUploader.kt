@@ -1,6 +1,7 @@
 package id.homebase.photobase.backup
 
 import id.homebase.api.sync.database.DeviceBackupAsset
+import kotlin.time.Duration
 import kotlin.uuid.Uuid
 
 sealed interface HandOffResult {
@@ -45,7 +46,11 @@ interface BackupUploader {
 }
 
 /** Of the photos asked about, those the Photos drive [has], and those [deletedForGood] from its bin: neither is sent. */
-data class OnServer(val has: Set<Uuid>, val deletedForGood: Set<Uuid> = emptySet())
+data class OnServer(val has: Set<Uuid>, val deletedForGood: Set<Uuid> = emptySet()) {
+    operator fun plus(other: OnServer) = OnServer(has + other.has, deletedForGood + other.deletedForGood)
+}
+
+const val DEDUPE_BATCH = 20
 
 fun interface BackupDedupe {
     suspend fun existing(uniqueIds: List<Uuid>): OnServer
@@ -84,7 +89,7 @@ fun interface BackupScheduler {
      * closed. Arranges one more run under [settings]' constraints, never more than one waiting. A platform whose
      * background runs have no time limit has nothing to do.
      */
-    fun continueSoon(settings: BackupSettings) {}
+    fun continueSoon(settings: BackupSettings, after: Duration = Duration.ZERO) {}
 
     /** Paused runs have kept backup from running for a day, on a platform that needs a run to say so. */
     suspend fun alertBackupStuck() {}

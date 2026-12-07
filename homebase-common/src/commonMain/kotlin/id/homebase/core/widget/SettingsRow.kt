@@ -70,7 +70,7 @@ fun SettingsRow(
     supportingText: String? = null,
     isDestructive: Boolean = false,
     status: (@Composable () -> Unit)? = null,
-    containerColor: Color = MaterialTheme.colorScheme.surface,
+    containerColor: Color = settingsRowColor(),
 ) {
     val contentColor = if (isDestructive) {
         MaterialTheme.colorScheme.error

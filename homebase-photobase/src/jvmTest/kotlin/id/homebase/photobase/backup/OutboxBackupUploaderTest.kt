@@ -39,7 +39,6 @@ import id.homebase.api.video.VideoCompressionFailedException
 import id.homebase.api.video.VideoCompressor
 import id.homebase.api.video.VideoProber
 import id.homebase.api.video.VideoProgressListener
-import id.homebase.api.video.VideoTrackInfo
 import id.homebase.api.video.VideoPayloadProcessor
 import id.homebase.api.video.VideoQuality
 import id.homebase.core.photobase.PhotobaseProtocol
@@ -567,12 +566,6 @@ class OutboxBackupUploaderTest {
         return withApp1(jpeg(400, 300), "Exif\u0000\u0000".encodeToByteArray() + tiff.array().copyOf(end))
     }
 
-    private fun jpeg(width: Int, height: Int): ByteArray {
-        val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
-        for (x in 0 until width) for (y in 0 until height) image.setRGB(x, y, (x * 31 + y * 17) and 0xFFFFFF)
-        return ByteArrayOutputStream().also { ImageIO.write(image, "jpg", it) }.toByteArray()
-    }
-
     // Queued readable, with the provider asked to seal it on the way out.
     private fun UploadFileRequest.opened(payload: PayloadFile): DescriptorContentV1? {
         assertTrue(sealDescriptorContent, "Photos writes the current format ahead of the switch, so it asks for the seal")
@@ -1023,7 +1016,6 @@ private object CopyingCompressor : VideoCompressor {
 private object NoProbe : VideoProber {
     override suspend fun getDurationMs(inputPath: String) = 0L
     override suspend fun getFfmpegVersion(): String? = null
-    override suspend fun probeVideo(inputPath: String): VideoTrackInfo? = null
     override fun canRead(contentType: String) = true
 }
 

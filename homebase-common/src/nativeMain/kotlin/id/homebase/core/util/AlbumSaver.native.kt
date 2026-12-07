@@ -1,5 +1,6 @@
 package id.homebase.core.util
 
+import id.homebase.api.file.nsFileUrl
 import co.touchlab.kermit.Logger
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.util.freeFileName
@@ -54,7 +55,7 @@ object IosAlbumSaver : AlbumSaver {
         onSuccess: (String) -> Unit,
         onError: (Throwable) -> Unit,
     ) {
-        val fileUrl = NSURL.fileURLWithPath(file.toString())
+        val fileUrl = nsFileUrl(file.toString())
         val safeName = suggestedName
         val extension = safeName.substringAfterLast('.', "").lowercase()
         val isImage =

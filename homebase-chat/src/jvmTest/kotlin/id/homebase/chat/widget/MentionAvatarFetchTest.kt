@@ -27,7 +27,7 @@ import id.homebase.api.client.contacts.ContactImageRef
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.core.image.HomebaseImageData
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.util.initials
 import id.homebase.core.widget.ComposerAutocompleteTag
 import id.homebase.core.widget.rememberComposerAutocompleteController

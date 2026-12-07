@@ -1,5 +1,6 @@
 package id.homebase.upload
 
+import id.homebase.api.coroutines.cpuDispatcher
 import id.homebase.api.image.withSourceMetadata
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.file.extensionForContentType
@@ -15,7 +16,6 @@ import id.homebase.api.image.createMediaImages
 import id.homebase.api.image.createThumbnails
 import id.homebase.api.lib.image.ImageFormatDetector
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val TAG = "UploadImages"
@@ -72,7 +72,7 @@ object UploadImages {
      * without downloading the PDF. Null, for the icon row, when [render] can't render it.
      */
     suspend fun fromPdf(filePath: String, payloadKey: String, render: PdfPageRenderer): ThumbnailResult? {
-        val pageJpeg = withContext(Dispatchers.Default) {
+        val pageJpeg = withContext(cpuDispatcher()) {
             try {
                 render(filePath, PDF_PAGE_RENDER_WIDTH)
             } catch (e: CancellationException) {
@@ -132,7 +132,7 @@ object UploadImages {
 // Fail-soft like the strip: a source that can't be read leaves the final image without metadata, loudly.
 private suspend fun withMetadataOf(source: String, image: RenderedImage, fileOps: FileOperationsProvider): ByteArray? = try {
     val original = fileOps.readFileBytes(source)
-    withContext(Dispatchers.Default) { withSourceMetadata(image.bytes, image.format, original, image.width, image.height) }
+    withContext(cpuDispatcher()) { withSourceMetadata(image.bytes, image.format, original, image.width, image.height) }
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
