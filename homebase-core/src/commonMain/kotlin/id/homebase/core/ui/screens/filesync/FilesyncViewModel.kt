@@ -302,7 +302,7 @@ class FilesyncViewModel(
 
             is FilesyncUiAction.DismissUpload -> uploadQueue.dismiss(action.id)
 
-            is FilesyncUiAction.CreateFolder -> uploadQueue.createFolder(_uiState.value.path.last().nodeId, action.name)
+            is FilesyncUiAction.CreateFolder -> if (!_uiState.value.inDesktops) uploadQueue.createFolder(_uiState.value.path.last().nodeId, action.name)
 
             FilesyncUiAction.ToggleShowDeleted -> {
                 val show = !_uiState.value.showDeleted
@@ -347,7 +347,7 @@ class FilesyncViewModel(
                 }
             }
 
-            FilesyncUiAction.DismissKeptFolders -> _uiState.update { it.copy(keptFolders = null, confirmDelete = it.keptFolders?.rest?.ifEmpty { null }) }
+            FilesyncUiAction.DismissKeptFolders -> _uiState.update { it.copy(keptFolders = null, confirmDelete = it.keptFolders?.rest?.ifEmpty { null } ?: it.confirmDelete) }
 
             FilesyncUiAction.DismissDelete -> _uiState.update { it.copy(confirmDelete = null) }
 
@@ -358,7 +358,8 @@ class FilesyncViewModel(
                     val removed = FilesyncUiEvent.Removed(nodes.mapTo(mutableSetOf()) { it.nodeId })
                     reportWrite(removed, FilesyncError.DeleteFailed, _events::send) {
                         editor.remove(nodes, handles).also { result ->
-                            if (result.kept.isNotEmpty()) _uiState.update { it.copy(keptFolders = FilesyncKept(result.kept)) }
+                            // Not over a kept dialog whose rest is still to be asked about.
+                            if (result.kept.isNotEmpty()) _uiState.update { if (it.keptFolders?.rest.isNullOrEmpty()) it.copy(keptFolders = FilesyncKept(result.kept)) else it }
                         }
                     }
                 }
@@ -380,7 +381,7 @@ class FilesyncViewModel(
 
             FilesyncUiAction.DismissMove -> closeMovePicker()
 
-            is FilesyncUiAction.CreateFolderInPicker -> _uiState.value.movePicker?.let { picker ->
+            is FilesyncUiAction.CreateFolderInPicker -> _uiState.value.movePicker?.takeUnless { it.inDesktops }?.let { picker ->
                 uploadQueue.createFolder(picker.path.last().nodeId, action.name)
             }
 

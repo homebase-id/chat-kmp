@@ -649,8 +649,11 @@ internal object FinderTagColors {
 }
 
 @Composable
-internal fun namedPlural(plural: PluralStringResource, nodes: List<FilesyncNode>): String? =
-    nodes.takeIf { it.isNotEmpty() }?.let { pluralStringResource(plural, it.size, it.size, it.joinToString(", ") { node -> node.name }) }
+internal fun namedPlural(plural: PluralStringResource, nodes: List<FilesyncNode>): String? = pluralOfNames(plural, nodes.map { it.name })
+
+@Composable
+internal fun pluralOfNames(plural: PluralStringResource, names: List<String>): String? =
+    names.takeIf { it.isNotEmpty() }?.let { pluralStringResource(plural, it.size, it.size, it.joinToString(", ")) }
 
 /** Each kind of special folder has its own way out. */
 @Composable

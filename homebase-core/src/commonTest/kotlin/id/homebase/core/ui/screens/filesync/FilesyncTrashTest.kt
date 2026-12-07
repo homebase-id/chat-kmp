@@ -61,6 +61,10 @@ class FilesyncTrashTest {
 
         assertEquals(mapOf(oldStuff.nodeId to listOf(desktops)), trash.keptSpecial(setOf(oldStuff.nodeId)))
         assertEquals(mapOf(desktops.nodeId to listOf(desktops)), trash.keptSpecial(setOf(desktops.nodeId)))
+        // Both chosen, as Empty trash does: the outer one stays too, or emptying it would take the inner one.
+        assertEquals(setOf(oldStuff.nodeId, desktops.nodeId), trash.keptSpecial(setOf(oldStuff.nodeId, desktops.nodeId)).keys)
+        assertEquals(oldStuff, trash.itemHolding(desktops, setOf(oldStuff.nodeId, desktops.nodeId)))
+        assertEquals(null, trash.itemHolding(desktops, setOf(desktops.nodeId)))
     }
 
     @Test

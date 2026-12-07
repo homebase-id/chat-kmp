@@ -52,8 +52,13 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
     fun keptSpecial(items: Set<Uuid>): Map<Uuid, List<FilesyncNode>> =
         all.nodes.values
             .filter { folder -> folder.removed && folder.isSpecial && children[folder.nodeId].orEmpty().any { it.nodeId in wentWithParent } }
-            .mapNotNull { folder -> (listOf(folder) + ancestorsOf(folder)).firstOrNull { it.nodeId in items }?.let { it.nodeId to folder } }
+            // Every chosen item it is in: emptying an outer one would take it through an inner one.
+            .flatMap { folder -> (listOf(folder) + ancestorsOf(folder)).filter { it.nodeId in items }.map { it.nodeId to folder } }
             .groupBy({ it.first }, { it.second })
+
+    /** The outermost of [items] that [folder] is in, when it isn't one itself. */
+    fun itemHolding(folder: FilesyncNode, items: Set<Uuid>): FilesyncNode? =
+        ancestorsOf(folder).lastOrNull { it.nodeId in items }
 
     /** [items] and every removed node below them through removed folders, whenever each was removed: what emptying them takes. */
     fun inside(items: Set<Uuid>): Set<Uuid> =

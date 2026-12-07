@@ -26,9 +26,11 @@ data class FilesyncTrashUiState(
     val selection: FilesyncSelection = FilesyncSelection(),
     val busy: Boolean = false,
     val deleting: FilesyncProgress? = null,
-    /** Special folders a delete for good left in Recently deleted, because they went there with something in them. */
-    val keptFolders: List<FilesyncNode>? = null,
+    val keptFolders: List<FilesyncKeptInTrash>? = null,
 )
+
+/** A special folder a delete for good left, and the listed item it is in when that isn't itself. */
+data class FilesyncKeptInTrash(val folder: FilesyncNode, val within: FilesyncNode?)
 
 sealed interface FilesyncTrashAction {
     data object Refresh : FilesyncTrashAction
@@ -84,7 +86,7 @@ class FilesyncTrashViewModel(
 
     private fun deleteForGood(items: Set<Uuid>) = write(FilesyncNotice.DeletedForever, FilesyncError.DeleteFailed, deleting = true) {
         editor.deleteForGood(items, shown.all.handles, ::showDeleting).also { result ->
-            if (result.kept.isNotEmpty()) _uiState.update { it.copy(keptFolders = result.kept) }
+            if (result.kept.isNotEmpty()) _uiState.update { it.copy(keptFolders = result.kept.map { folder -> FilesyncKeptInTrash(folder, shown.itemHolding(folder, items)) }) }
         }
     }
 

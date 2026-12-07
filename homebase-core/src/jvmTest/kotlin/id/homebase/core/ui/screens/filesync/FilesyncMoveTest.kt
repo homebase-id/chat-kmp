@@ -50,6 +50,14 @@ class FilesyncMoveTest {
     }
 
     @Test
+    fun onlyFilesGoIntoDesktopsWhereTheComputersMakeTheFolders() {
+        val intoDesktops = listOf(FilesyncProtocol.RootNodeId, FilesyncProtocol.DesktopsNodeId)
+        val plan = plan(node("Photos 2019", folder = true), node("note.txt"), path = intoDesktops)
+        assertEquals(listOf("note.txt"), plan.moves.map { it.second })
+        assertEquals(1, plan.skipped)
+    }
+
+    @Test
     fun aFolderNeverGoesIntoItselfOrBelowItself() {
         val outer = node("Outer", folder = true)
         val plan = plan(outer, path = listOf(FilesyncProtocol.RootNodeId, outer.nodeId, target))

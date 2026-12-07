@@ -66,8 +66,11 @@ data class FilesyncMovePicker(
     val canMoveHere: Boolean
         get() = !loading && !loadFailed && path.none { isMoving(it.nodeId) || it.notOnComputers } &&
             (incoming.isNotEmpty() || nodes.any { it.parentId != path.last().nodeId }) &&
-            // A special folder below the top may only go back to it.
-            (nodes.none { it.isTopFolder } || path.last().nodeId == FilesyncProtocol.RootNodeId)
+            // A top folder below the top may only go back to it; a folder in Desktops is a computer's, which only it makes.
+            (nodes.none { it.isTopFolder } || path.last().nodeId == FilesyncProtocol.RootNodeId) &&
+            (incoming.isNotEmpty() || nodes.none { it.isFolder } || !inDesktops)
+
+    val inDesktops: Boolean get() = path.last().nodeId == FilesyncProtocol.DesktopsNodeId
 }
 
 @Immutable
@@ -136,6 +139,9 @@ data class FilesyncUiState(
     }
 
     val inDeletedFolder: Boolean get() = path.lastOrNull()?.removedMs != null
+
+    /** Only the computers make folders in Desktops: each is one computer's Desktop. */
+    val inDesktops: Boolean get() = path.lastOrNull()?.nodeId == FilesyncProtocol.DesktopsNodeId
 
     /** One download at a time; a move, delete or restore can go alongside. */
     fun isEnabled(bulk: FilesyncBulkAction): Boolean =
@@ -326,7 +332,7 @@ sealed interface FilesyncUiAction {
 /** What the info pane does in place: the phone's info sheet stays open for these. */
 sealed interface FilesyncDiscussionAction : FilesyncUiAction
 
-/** Special folders a delete leaves alone, and the [rest] of the selection (without a folder one of them is in), asked about once this is read. */
+/** [rest] leaves out a folder that a kept one is in. */
 data class FilesyncKept(val folders: List<FilesyncNode>, val rest: List<FilesyncNode> = emptyList())
 
 enum class FilesyncError {
