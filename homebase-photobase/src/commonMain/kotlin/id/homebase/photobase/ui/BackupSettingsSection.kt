@@ -105,15 +105,7 @@ fun BackupSettingsSection(
     val onAction = viewModel::onAction
 
     val onPermissionChanged = { onAction(BackupSettingsUiAction.PermissionChanged) }
-    val currentRequestPhotoLocations by rememberUpdatedState(
-        rememberPhotoLocationAccess { granted -> onAction(BackupSettingsUiAction.LocationAnswered(granted)) },
-    )
-    LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
-    // A grant made in system settings sends no answer.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onAction(BackupSettingsUiAction.Resumed) }
-    LaunchedEffect(viewModel, snackbar) {
-        viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(getString(MR.string.photobase_location_included)) }
-    }
+    PhotoLocationRequests(viewModel, snackbar)
     // Without photo access there is nothing to count, and asking could raise the system prompt.
     val canLeaveAlbumsOut = settings.enabled && !uiState.cameraCoversAllAlbums && !AlbumScope.of(settings.albumIds).all &&
         uiState.status.libraryAccess != LibraryAccess.None
@@ -127,7 +119,7 @@ fun BackupSettingsSection(
         )
     }
     LibraryAccessRow(uiState.status.libraryAccess, onPermissionChanged)
-    if (settings.enabled && uiState.status.photoLocationsWithheld) PhotoLocationRow(enabled = !uiState.locationRequestOpen) { onAction(BackupSettingsUiAction.IncludeLocations) }
+    PhotoLocationRow(uiState, onAction)
     RowGroup {
         SettingsRow(
             icon = Icons.Outlined.CloudUpload,
@@ -270,11 +262,31 @@ private fun LibraryAccessRow(access: LibraryAccess, onChanged: () -> Unit) {
     }
 }
 
+/** Asks for photo locations when [viewModel] says to, and says on [snackbar] once they're included. */
 @Composable
-private fun PhotoLocationRow(enabled: Boolean, onAllow: () -> Unit) {
+internal fun PhotoLocationRequests(viewModel: BackupSettingsViewModel, snackbar: SnackbarHostState) {
+    val onAction = viewModel::onAction
+    val currentRequestPhotoLocations by rememberUpdatedState(
+        rememberPhotoLocationAccess { granted -> onAction(BackupSettingsUiAction.LocationAnswered(granted)) },
+    )
+    LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { currentRequestPhotoLocations() } }
+    // A grant made in system settings sends no answer.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onAction(BackupSettingsUiAction.Resumed) }
+    LaunchedEffect(viewModel, snackbar) {
+        viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(getString(MR.string.photobase_location_included)) }
+    }
+}
+
+/** Shown for as long as backup sends photos without their location; needs [PhotoLocationRequests] on the same screen. */
+@Composable
+internal fun PhotoLocationRow(uiState: BackupSettingsUiState, onAction: (BackupSettingsUiAction) -> Unit) {
+    if (!uiState.settings.enabled || !uiState.status.photoLocationsWithheld) return
     ListItem(
+        modifier = Modifier.testTag("photoLocationsWithheld"),
         supportingContent = {
-            Button(onClick = onAllow, enabled = enabled) { Text(stringResource(MR.string.photobase_location_allow)) }
+            Button(onClick = { onAction(BackupSettingsUiAction.IncludeLocations) }, enabled = !uiState.locationRequestOpen) {
+                Text(stringResource(MR.string.photobase_location_allow))
+            }
         },
     ) { Text(stringResource(MR.string.photobase_location_withheld)) }
 }

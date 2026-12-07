@@ -243,6 +243,7 @@ class DatabaseManager(
             "ConnectionCache",
             "DeviceBackupAsset",
             "DeviceBackupPrepareStart",
+            "DeviceBackupLocationWithheld",
             "DriveLocalTagIndex",
             "DriveMainIndex",
             "DriveTagIndex",

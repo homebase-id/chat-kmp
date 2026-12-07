@@ -27,6 +27,12 @@ CREATE TABLE IF NOT EXISTS DeviceBackupPrepareStart(
   starts INTEGER NOT NULL
 );
 
+-- A file sent while the OS withheld the photo's location: its header gets it once access is granted.
+CREATE TABLE IF NOT EXISTS DeviceBackupLocationWithheld(
+  uniqueId TEXT NOT NULL PRIMARY KEY,
+  deviceAssetId TEXT NOT NULL
+);
+
 insertOrIgnore:
 INSERT OR IGNORE INTO DeviceBackupAsset(deviceAssetId, albumIds, mediaType, createdAt, modifiedAt, size, state, attempts, nextAttemptAt)
 VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0);
@@ -146,3 +152,15 @@ DELETE FROM DeviceBackupPrepareStart WHERE uniqueId = ?;
 
 clearAllPrepareStarts:
 DELETE FROM DeviceBackupPrepareStart;
+
+markLocationWithheld:
+INSERT OR REPLACE INTO DeviceBackupLocationWithheld(uniqueId, deviceAssetId) VALUES (?, ?);
+
+selectLocationsWithheld:
+SELECT * FROM DeviceBackupLocationWithheld LIMIT ?;
+
+clearLocationWithheld:
+DELETE FROM DeviceBackupLocationWithheld WHERE uniqueId = ?;
+
+clearAllLocationsWithheld:
+DELETE FROM DeviceBackupLocationWithheld;

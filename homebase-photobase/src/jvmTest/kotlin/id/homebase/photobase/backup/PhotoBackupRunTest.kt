@@ -3,7 +3,12 @@ package id.homebase.photobase.backup
 import id.homebase.api.client.NetworkException
 import id.homebase.api.client.ServerException
 import id.homebase.api.client.drives.FileDecryptionException
+import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
 import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.media.MediaLocation
+import id.homebase.photobase.gallery.galleryTestFile
+import id.homebase.photobase.gallery.newVersion
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.crypto.Blake3Hasher
 import id.homebase.api.crypto.PhotoUniqueId
@@ -80,7 +85,7 @@ class PhotoBackupRunTest {
         return PhotoUniqueId.fromContentDigests(listOf(hasher.digest()))
     }
 
-    private fun TestScope.newRun(uploader: FakeUploader): Pair<PhotoBackupRun, BackupOutboxResults> {
+    private fun TestScope.newRun(uploader: FakeUploader, locations: LocationRepair? = null): Pair<PhotoBackupRun, BackupOutboxResults> {
         val results = BackupOutboxResults(ledger, eventBus, PhotobaseProtocol.DriveAlias, backgroundScope)
         val run = PhotoBackupRun(
             settings = { settings },
@@ -110,6 +115,7 @@ class PhotoBackupRunTest {
                 override val notReady get() = BackupPauseReason.NeedsSignIn.takeIf { keyMissing }
                 override suspend fun notReadyNow() = BackupPauseReason.NeedsSignIn.takeIf { keyMissingNow }
             },
+            locations = locations,
         )
         return run to results
     }
@@ -1274,6 +1280,36 @@ class PhotoBackupRunTest {
         probe.access = LibraryAccess.None
         run.refreshStatus()
         assertFalse(run.status.value.photoLocationsWithheld)
+    }
+
+    @Test
+    fun aPhotoSentWithoutItsLocationGetsItOnceLocationsAreAllowed() = runTest {
+        source.next = fullListing(asset("withheld"))
+        val headers = mutableMapOf<Uuid, HomebaseFile>()
+        val sent = mutableListOf<UpdateFileByFileIdRequest>()
+        val locations = LocationRepair(
+            ledger, source, NoFileOps,
+            header = { uniqueId -> headers[uniqueId] },
+            update = { sent += it },
+            sync = {},
+            location = { _, _ -> MediaLocation(55.67, 12.56) },
+        )
+        val (run, _) = newRun(uploader(), locations)
+
+        probe.locationsWithheld = true
+        run.run(request())
+        assertEquals(BackupState.Done.code, state("withheld"))
+        assertEquals(listOf("withheld"), ledger.locationsWithheld(10).map { it.deviceAssetId })
+        assertTrue(sent.isEmpty(), "nothing to read while it's still withheld")
+
+        source.next = fullListing(asset("withheld"), asset("allowed"))
+        probe.locationsWithheld = false
+        headers[idOf("withheld")] = galleryTestFile(1_000).newVersion()
+        run.run(request())
+
+        assertEquals(BackupState.Done.code, state("allowed"))
+        assertEquals(headers.getValue(idOf("withheld")).fileId, sent.single().fileId)
+        assertTrue(ledger.locationsWithheld(10).isEmpty(), "a photo sent with its location was never marked")
     }
 
     @Test

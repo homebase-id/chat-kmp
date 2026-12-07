@@ -79,6 +79,7 @@ class PhotoBackupRun(
     private val isStorageFull: suspend (interactive: Boolean) -> Boolean,
     private val drive: BackupDrive = BackupDrive.Ready,
     private val workDispatcher: CoroutineDispatcher? = null,
+    private val locations: LocationRepair? = null,
 ) {
     private val mutex = Mutex()
     private val videoPrepare = Mutex()
@@ -436,6 +437,7 @@ class PhotoBackupRun(
         }
         uploader.kick()
         val settled = timed(BackupStage.Settle) { awaitUploadsSettled(request) }
+        if (drive.notReady == null && !probe.photoLocationsWithheld()) locations?.repair { request.budget.isExpired }
 
         val counts = ledger.counts()
         if (finished && settled && counts.pending == 0L && counts.inOutbox + counts.uploading == 0L) {
@@ -673,6 +675,8 @@ class PhotoBackupRun(
     }
 
     private suspend fun handOff(row: DeviceBackupAsset, uniqueId: Uuid, transcoding: TranscodeGuard) {
+        // Before the export: a process death after the send must not leave the photo unmarked.
+        if (probe.photoLocationsWithheld()) ledger.markLocationWithheld(row.deviceAssetId, uniqueId)
         val handedOff = timed(BackupStage.Prepare) { uploader.handOff(row, uniqueId, transcoding) }
         // Leaving the app cancels the run. A row left unmarked is sent again, over a body file the session is still reading.
         withContext(NonCancellable) {

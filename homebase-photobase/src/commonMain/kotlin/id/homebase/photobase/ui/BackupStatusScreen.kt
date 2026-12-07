@@ -23,6 +23,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -108,6 +110,8 @@ import org.jetbrains.compose.resources.stringResource
 fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, banner: @Composable () -> Unit = {}) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val onAction = viewModel::onAction
+    val snackbar = remember { SnackbarHostState() }
+    PhotoLocationRequests(viewModel, snackbar)
     var showAlbums by remember { mutableStateOf(false) }
     var confirmCheckMissing by remember { mutableStateOf(false) }
     // Names are needed only for albums chosen by id; the camera roll says so itself.
@@ -132,6 +136,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -141,6 +146,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                 .verticalScroll(rememberScrollState()),
         ) {
             banner()
+            PhotoLocationRow(uiState, onAction)
             BackupStatusContent(
                 uiState.status,
                 enabled,
