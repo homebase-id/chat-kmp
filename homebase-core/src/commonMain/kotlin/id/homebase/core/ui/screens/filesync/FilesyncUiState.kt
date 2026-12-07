@@ -89,7 +89,7 @@ data class FilesyncUiState(
     val privateDrive: PrivateDriveState = PrivateDriveState(),
     /** Asked about before they go to Recently deleted. */
     val confirmDelete: List<FilesyncNode>? = null,
-    /** Special folders a delete was refused for, because they hold something. */
+    /** Shown instead of [confirmDelete] when a special folder holds something. */
     val keptFolders: List<FilesyncNode>? = null,
     val restoring: Set<Uuid> = emptySet(),
     val movePicker: FilesyncMovePicker? = null,

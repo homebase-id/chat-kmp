@@ -319,21 +319,17 @@ class FilesyncViewModel(
                 }
             }
 
-            is FilesyncUiAction.AskDelete -> if (action.nodes.isNotEmpty() && !_uiState.value.inDeletedFolder) {
-                if (action.nodes.none { it.isSpecial }) {
-                    _uiState.update { it.copy(confirmDelete = action.nodes) }
-                } else viewModelScope.launch {
-                    val inUse = try {
-                        specialFoldersInUse(action.nodes) { repository.listFolders(it) }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Logger.e(e, TAG) { "listing special folders before a delete failed" }
-                        _events.send(FilesyncError.DeleteFailed.dueTo(e))
-                        return@launch
-                    }
-                    _uiState.update { if (inUse.isEmpty()) it.copy(confirmDelete = action.nodes) else it.copy(keptFolders = inUse) }
+            is FilesyncUiAction.AskDelete -> if (action.nodes.isNotEmpty() && !_uiState.value.inDeletedFolder) viewModelScope.launch {
+                val inUse = try {
+                    specialFoldersInUse(action.nodes) { repository.holdsAny(it, includeRemoved = false) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.e(e, TAG) { "checking special folders before a delete failed" }
+                    _events.send(FilesyncError.DeleteFailed.dueTo(e))
+                    return@launch
                 }
+                _uiState.update { if (inUse.isEmpty()) it.copy(confirmDelete = action.nodes) else it.copy(keptFolders = inUse) }
             }
 
             FilesyncUiAction.DismissKeptFolders -> _uiState.update { it.copy(keptFolders = null) }

@@ -642,8 +642,8 @@ internal object FinderTagColors {
 
 // Deleting one lasts only while no computer syncs it: one that does makes it again.
 @Composable
-internal fun roleFoldersReturn(nodes: List<FilesyncNode>): String {
-    val names = nodes.mapNotNull { node -> node.takeIf { it.isSpecial }?.name }
+internal fun specialFoldersReturn(nodes: List<FilesyncNode>): String {
+    val names = nodes.filter { it.isSpecial }.map { it.name }
     return if (names.isEmpty()) "" else "\n\n" + pluralStringResource(MR.plurals.filesync_role_folder_returns, names.size, names.size, names.joinToString(", "))
 }
 

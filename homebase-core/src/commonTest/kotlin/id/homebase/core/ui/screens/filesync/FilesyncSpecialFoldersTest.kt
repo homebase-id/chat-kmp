@@ -23,10 +23,8 @@ class FilesyncSpecialFoldersTest {
     private val desktops = folder(FilesyncProtocol.DesktopsNodeId, "Desktops")
     private val plain = folder(Uuid.random(), "Documents")
 
-    private fun listing(vararg nodes: FilesyncNode) = FilesyncNodes(nodes.associateBy { it.nodeId }, emptyMap())
-
     @Test
-    fun theRoleFoldersAndDesktopsAreSpecialAndPinnedToldApartByIdNotName() {
+    fun specialAndPinnedByIdNotName() {
         listOf(documents, pictures, desktops).forEach {
             assertTrue(it.isSpecial, it.name)
             assertFalse(it.movable, it.name)
@@ -38,17 +36,15 @@ class FilesyncSpecialFoldersTest {
 
     @Test
     fun onlyTheSpecialFoldersHoldingSomethingAreKept() = runTest {
-        var asked: List<Uuid>? = null
-        val kept = specialFoldersInUse(listOf(documents, pictures, desktops, plain)) { ids ->
-            asked = ids
-            listing(file(documents.nodeId), folder(Uuid.random(), "Laptop", parentId = desktops.nodeId))
-        }
+        val holding = setOf(documents.nodeId, desktops.nodeId, plain.nodeId)
+        val asked = mutableListOf<Uuid>()
+        val kept = specialFoldersInUse(listOf(documents, pictures, desktops, plain)) { asked += it; it in holding }
         assertEquals(listOf(documents, desktops), kept)
         assertEquals(listOf(documents.nodeId, pictures.nodeId, desktops.nodeId), asked)
     }
 
     @Test
     fun withNoSpecialFolderNothingIsListed() = runTest {
-        assertEquals(emptyList(), specialFoldersInUse(listOf(plain, file(plain.nodeId))) { fail("listed $it") })
+        assertEquals(emptyList(), specialFoldersInUse(listOf(plain, file(plain.nodeId))) { fail("asked about $it") })
     }
 }

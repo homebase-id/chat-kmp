@@ -265,7 +265,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
                 stringResource(MR.string.filesync_remove_confirm, nodes.single().name)
             } else {
                 pluralStringResource(MR.plurals.filesync_remove_confirm_many, nodes.size, nodes.size)
-            } + roleFoldersReturn(nodes),
+            } + specialFoldersReturn(nodes),
             confirmLabel = stringResource(MR.string.delete),
             destructive = true,
             onConfirm = { viewModel.onAction(FilesyncUiAction.ConfirmDelete) },
