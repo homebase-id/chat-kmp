@@ -82,6 +82,8 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
             return Connection.createCanceledConnection()
         }
         val connection = CallConnection(callId, extras?.getString(EXTRA_LABEL).orEmpty()).apply { setDialing() }
+        // The router routed the call before Telecom took it; a ringing call's clear would cut a voice note's earpiece.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getSystemService(AudioManager::class.java).clearCommunicationDevice()
         hold(callId, connection)
         if (state.phase == CallPhase.Connected) connection.setActive()
         return connection
@@ -99,8 +101,6 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
     private fun hold(callId: String, connection: CallConnection) {
         connections[callId] = connection
         TelecomCallAudio.holdsCall = true
-        // The router may have routed an outgoing call before Telecom took it.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getSystemService(AudioManager::class.java).clearCommunicationDevice()
         wanted[callId]?.let { (route, video) -> connection.want(route, video) }
     }
 
