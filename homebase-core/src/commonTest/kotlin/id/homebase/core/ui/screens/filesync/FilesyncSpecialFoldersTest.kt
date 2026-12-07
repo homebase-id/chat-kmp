@@ -54,16 +54,11 @@ class FilesyncSpecialFoldersTest {
     }
 
     @Test
-    fun onlyTheSpecialFoldersHoldingSomethingAreKept() = runTest {
-        val holding = setOf(documents.nodeId, desktops.nodeId, plain.nodeId)
-        val asked = mutableListOf<Uuid>()
-        val check = specialFoldersInUse(listOf(documents, pictures, desktops, plain), find = { listOf(documents, pictures, desktops) }) { ids ->
-            asked += ids
-            ids.filterTo(mutableSetOf()) { it in holding }
-        }
-        assertEquals(listOf(documents, desktops), check.folders)
-        assertEquals(listOf(pictures, plain), check.rest, "the rest of the selection may go")
-        assertEquals(listOf(documents.nodeId, pictures.nodeId, desktops.nodeId), asked)
+    fun aTopFolderIsKeptEvenEmptyAndNothingIsAskedAboutIt() = runTest {
+        val music = folder(FilesyncRoleFolder.Music.nodeId, "Music")
+        val check = specialFoldersInUse(listOf(documents, music, desktops, plain), find = { listOf(documents, music, desktops) }) { fail("asked about $it") }
+        assertEquals(listOf(documents, music, desktops), check.folders)
+        assertEquals(listOf(plain), check.rest, "the rest of the selection may go")
     }
 
     @Test
@@ -81,7 +76,7 @@ class FilesyncSpecialFoldersTest {
         val middle = folder(Uuid.random(), "2019", parentId = old.nodeId)
         val nested = folder(FilesyncProtocol.DesktopsNodeId, "Desktops", parentId = middle.nodeId)
         val live = listOf(documents, nested, middle, old).associateBy { it.nodeId }
-        val check = specialFoldersInUse(listOf(old, plain), find = { ids -> ids.mapNotNull { live[it] } }) { ids -> ids.toSet() }
+        val check = specialFoldersInUse(listOf(old, plain), find = { ids -> ids.mapNotNull { live[it] } }) { fail("asked about $it") }
         assertEquals(listOf(nested), check.folders)
         assertEquals(listOf(plain), check.rest, "the folder it is in stays; the other selected folder may go")
     }

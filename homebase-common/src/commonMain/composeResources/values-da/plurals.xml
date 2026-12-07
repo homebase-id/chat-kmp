@@ -81,8 +81,8 @@
         <item quantity="other">Upload %1$d filer til</item>
     </plurals>
     <plurals name="filesync_special_folder_kept">
-        <item quantity="one">%2$s synkroniseres med dine computere, så den kan ikke slettes, mens der er noget i den. Stop synkroniseringen af den i Homebase Drive på hver computer, og slet det, der er i den. Når den er tom, kan du slette den her.</item>
-        <item quantity="other">%2$s synkroniseres med dine computere, så de kan ikke slettes, mens der er noget i dem. Stop synkroniseringen af dem i Homebase Drive på hver computer, og slet det, der er i dem. Når de er tomme, kan du slette dem her.</item>
+        <item quantity="one">%2$s synkroniseres med dine computere, så den kan ikke slettes. Slå den fra i Homebase Drive på hver computer for at stoppe synkroniseringen af den.</item>
+        <item quantity="other">%2$s synkroniseres med dine computere, så de kan ikke slettes. Slå dem fra i Homebase Drive på hver computer for at stoppe synkroniseringen af dem.</item>
     </plurals>
     <plurals name="filesync_computer_desktop_kept">
         <item quantity="one">%2$s er en computers skrivebord, så den kan ikke slettes, mens der er noget i den. Stop synkroniseringen af skrivebordet i Homebase Drive på den computer, og slet det, der er i den. Når den er tom, kan du slette den her.</item>

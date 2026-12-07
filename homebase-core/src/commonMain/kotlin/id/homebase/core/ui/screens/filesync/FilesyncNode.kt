@@ -62,7 +62,7 @@ data class FilesyncNode(
     internal val isTopFolder: Boolean get() = topRank != null
     /** One computer's Desktop: a folder in Desktops, known by where it is (its id is the computer's own). */
     internal val isComputerDesktop: Boolean get() = isFolder && parentId == FilesyncProtocol.DesktopsNodeId && !isTopFolder
-    /** A folder computers sync in place, so it stays where it is and is deleted only when empty. */
+    /** A folder computers sync in place, so it stays where it is; a top one is never deleted, a computer's Desktop only when empty. */
     internal val isSpecial: Boolean get() = isTopFolder || isComputerDesktop
     /** A top folder moved below the top before it was pinned may go back to the top; Recovered files is only moved out of. */
     internal val movable: Boolean
@@ -204,8 +204,8 @@ private fun tagsOf(content: JsonObject): List<FilesyncTag> =
 private val TopFolderIds: List<Uuid> = FilesyncRoleFolder.entries.map { it.nodeId } + FilesyncProtocol.DesktopsNodeId
 
 /**
- * The special folders deleting [nodes] would take, selected or anywhere below a selected folder, that hold anything:
- * only an empty one may be deleted. [find] gives the live nodes among some ids.
+ * The special folders deleting [nodes] would take, selected or anywhere below a selected folder, that stay: every top
+ * folder, and a computer's Desktop that holds anything. [find] gives the live nodes among some ids.
  */
 internal suspend fun specialFoldersInUse(
     nodes: List<FilesyncNode>,
@@ -231,7 +231,13 @@ internal suspend fun specialFoldersInUse(
         }
     }
     if (selectedFor.isEmpty()) return FilesyncKept(emptyList(), nodes)
-    val inUse = holding(selectedFor.keys.map { it.nodeId })
-    val kept = selectedFor.filterKeys { it.nodeId in inUse }
+    val staying = keptOf(selectedFor.keys, holding)
+    val kept = selectedFor.filterKeys { it.nodeId in staying }
     return FilesyncKept(kept.keys.toList(), rest = nodes.filter { it.nodeId !in kept.values })
+}
+
+/** Of [special], the ids that stay: a top folder always, since a computer makes it again; any other only while it holds something. */
+internal suspend fun keptOf(special: Collection<FilesyncNode>, holding: suspend (List<Uuid>) -> Set<Uuid>): Set<Uuid> {
+    val asked = special.filter { !it.isTopFolder }.map { it.nodeId }
+    return special.filter { it.isTopFolder }.mapTo(mutableSetOf()) { it.nodeId } + if (asked.isEmpty()) emptySet() else holding(asked)
 }
