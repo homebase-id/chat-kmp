@@ -1,7 +1,6 @@
 package id.homebase.photobase.ui
 
-import id.homebase.api.client.drives.files.PayloadDescriptor
-import id.homebase.api.client.drives.files.DescriptorContent
+import androidx.compose.ui.graphics.TransformOrigin
 import id.homebase.core.util.formatHms
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
@@ -1217,21 +1216,24 @@ private fun PlaceholderCell(modifier: Modifier) {
 private fun Modifier.galleryTile(): Modifier = aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceContainerHighest)
 
 
-internal const val VideoBadgeTag = "galleryVideoBadge"
+internal const val VIDEO_BADGE_TAG = "galleryVideoBadge"
+private val VIDEO_BADGE_ICON = 18.dp
+private val VIDEO_BADGE_EDGE = 4.dp
+private val VIDEO_BADGE_GAP = 3.dp
+private val VIDEO_BADGE_FADE = 8.dp
+private const val VIDEO_BADGE_SCRIM = 0.45f
 
-private fun PayloadDescriptor.videoDurationMs(): Long? = (descriptorInfo() as? DescriptorContent.VideoFile)?.durationMs?.takeIf { it > 0 }
-
-/** Google Photos' mark on a video tile: its length, where the tile is wide enough for it, and a small play icon. */
+/** A video tile's length and play icon; at a large font scale a length that doesn't fit is dropped, not clipped. */
 @Composable
 internal fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier) {
     // White on a scrim that fades down, whatever the theme: it sits over a photo.
     val scrim = MaterialTheme.colorScheme.scrim
     Layout(
         content = {
-            Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(VideoBadgeIcon))
+            Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(VIDEO_BADGE_ICON))
             if (durationMs != null) {
                 Text(
-                    text = remember(durationMs) { formatHms(durationMs) },
+                    text = formatHms(durationMs),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
                     color = Color.White,
                     maxLines = 1,
@@ -1239,27 +1241,21 @@ internal fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier) {
             }
         },
         modifier = modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(0f to scrim.copy(alpha = 0.45f), 1f to Color.Transparent))
-            .testTag(VideoBadgeTag),
+            .background(Brush.verticalGradient(0f to scrim.copy(alpha = VIDEO_BADGE_SCRIM), 1f to Color.Transparent))
+            .testTag(VIDEO_BADGE_TAG),
     ) { measurables, constraints ->
-        val edge = VideoBadgeEdge.roundToPx()
-        val gap = VideoBadgeGap.roundToPx()
+        val edge = VIDEO_BADGE_EDGE.roundToPx()
+        val gap = VIDEO_BADGE_GAP.roundToPx()
         val icon = measurables[0].measure(Constraints())
         val length = measurables.getOrNull(1)?.measure(Constraints())?.takeIf { it.width + gap + icon.width + 2 * edge <= constraints.maxWidth }
         val height = maxOf(icon.height, length?.height ?: 0)
-        // Twice the edge below, so the scrim has faded out by the time the photo is clear of the mark.
-        layout(constraints.maxWidth, height + 3 * edge) {
+        layout(constraints.maxWidth, edge + height + VIDEO_BADGE_FADE.roundToPx()) {
             val iconX = constraints.maxWidth - edge - icon.width
             icon.placeRelative(iconX, edge + (height - icon.height) / 2)
             length?.placeRelative(iconX - gap - length.width, edge + (height - length.height) / 2)
         }
     }
 }
-
-private val VideoBadgeIcon = 18.dp
-private val VideoBadgeEdge = 4.dp
-private val VideoBadgeGap = 3.dp
 
 @Composable
 private fun PhotoCell(
@@ -1322,7 +1318,17 @@ private fun PhotoCell(
                 flightEnd = FlightEnd.ofTile(item.payload.uprightAspect()),
             )
         }
-        if (isVideo) VideoBadge(item.payload.videoDurationMs(), Modifier.align(Alignment.TopEnd))
+        if (isVideo) {
+            VideoBadge(
+                item.videoLengthMs,
+                // Drawn in with a picked tile's photo, about the tile's centre: tiles are square, as wide as the mark.
+                if (scale == 1f) Modifier else Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0.5f, size.width / 2 / size.height)
+                },
+            )
+        }
         if (item.favorite) {
             Icon(
                 imageVector = Icons.Filled.Favorite,
