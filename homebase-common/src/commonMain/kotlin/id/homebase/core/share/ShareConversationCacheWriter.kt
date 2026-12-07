@@ -1,11 +1,15 @@
 package id.homebase.core.share
 
 import co.touchlab.kermit.Logger
+import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.feed.FeedPreferences
 import id.homebase.core.filesync.FilesyncPreferences
 import id.homebase.core.sync.OptionalDriveActivation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.serialization.json.Json
 
 fun activatedShareDestinations(vault: Boolean, filesync: Boolean, feed: Boolean, webDrop: Boolean): List<ShareDestination> =
@@ -27,6 +31,15 @@ class ShareConversationCacheWriter(
     private val feedPreferences: FeedPreferences,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Changes when an app the share sheet offers is switched on or off, so the cache is rewritten then. */
+    val activations: Flow<List<Boolean>> = combine(
+        optionalDriveActivation.isActivatedFlow(momentsLabeledDrive),
+        optionalDriveActivation.isActivatedFlow(vaultLabeledDrive),
+        filesyncPreferences.iconVisible,
+        feedPreferences.iconVisible,
+        optionalDriveActivation.isActivatedFlow(webDropLabeledDrive),
+    ) { it.toList() }.distinctUntilChanged()
 
     fun updateCache(
         conversations: List<ShareableConversation>,

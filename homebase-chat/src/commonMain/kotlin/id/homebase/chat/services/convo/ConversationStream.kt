@@ -1412,7 +1412,7 @@ class ConversationStream(
         initialLoad.seed(optionalDriveActivation.syncState(chatLabeledDrive))
         scope.launch { runInitialLoad() }
 
-        // Reactively update share cache when conversations or contacts change,
+        // Reactively update share cache when conversations, contacts or the share apps switched on change,
         // so the iOS share extension always has resolved display names.
         // Only launch once — subsequent start() calls reuse the existing collector.
         if (shareCacheJob == null) {
@@ -1421,7 +1421,8 @@ class ConversationStream(
                 combine(
                     _conversations,
                     contactService.contacts,
-                ) { convos, contacts -> Pair(convos, contacts) }
+                    shareCacheWriter.activations,
+                ) { convos, contacts, _ -> Pair(convos, contacts) }
                     .debounce(500) // Avoid rapid writes during initial load
                     .collect { (convos, contacts) ->
                         if (convos.dataReady) {
