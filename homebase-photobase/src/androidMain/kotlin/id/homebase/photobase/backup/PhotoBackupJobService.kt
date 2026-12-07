@@ -78,10 +78,7 @@ class PhotoBackupJobService : JobService(), KoinComponent {
     }
 }
 
-/**
- * The user-initiated jobs this process is running, by the run id each was scheduled with. JobScheduler's
- * pending job is also the running one, and scheduling over it stops it: this tells the two apart.
- */
+/** The user-initiated jobs this process is running, by run id: JobScheduler's pending job is also the running one. */
 internal object UserJobRuns {
     private val askedAgain = mutableMapOf<String?, Boolean>()
 
@@ -91,7 +88,6 @@ internal object UserJobRuns {
 
     @Synchronized fun isRunning(runId: String?): Boolean = runId in askedAgain
 
-    /** False once the job is past its last pass, so the caller schedules a new job instead. */
     @Synchronized fun askAgain(runId: String?): Boolean {
         if (runId !in askedAgain) return false
         askedAgain[runId] = true

@@ -126,18 +126,19 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         val waiting = jobScheduler.getPendingJob(USER_INITIATED_JOB_ID) ?: return
         if (UserJobRuns.isRunning(waiting.runId)) return
-        if (waiting.requiredNetwork?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == settings.wifiOnly) return
+        if (waiting.requiredNetwork == userJobNetwork(settings)) return
         scheduleUserJob(settings)
     }
 
+    private fun userJobNetwork(settings: BackupSettings): NetworkRequest = NetworkRequest.Builder()
+        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
+        .build()
+
     private fun scheduleUserJob(settings: BackupSettings): Boolean {
-        val network = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
-            .build()
         val job = JobInfo.Builder(USER_INITIATED_JOB_ID, ComponentName(context, PhotoBackupJobService::class.java))
             .setUserInitiated(true)
-            .setRequiredNetwork(network)
+            .setRequiredNetwork(userJobNetwork(settings))
             .setExtras(PersistableBundle().apply { putString(RUN_ID_KEY, UUID.randomUUID().toString()) })
             .build()
         val scheduled = jobScheduler.schedule(job)
