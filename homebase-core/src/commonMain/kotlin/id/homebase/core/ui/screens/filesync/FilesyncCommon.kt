@@ -1,5 +1,11 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.resources.ok
+import androidx.compose.material3.AlertDialog
+import id.homebase.resources.filesync_kept_rest
+import id.homebase.resources.filesync_computer_desktop_kept
+import id.homebase.resources.filesync_desktops_kept
+import id.homebase.resources.filesync_special_folder_kept
 import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.contacts.PeopleNames
 import androidx.compose.runtime.rememberUpdatedState
@@ -103,6 +109,7 @@ import id.homebase.resources.filesync_changed_elsewhere
 import id.homebase.resources.filesync_comment_failed
 import id.homebase.resources.filesync_damaged
 import id.homebase.resources.filesync_day_time
+import id.homebase.resources.filesync_delete_check_failed
 import id.homebase.resources.filesync_delete_failed
 import id.homebase.resources.filesync_deleted
 import id.homebase.resources.filesync_deleted_forever
@@ -197,6 +204,7 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.FolderFailed -> MR.string.filesync_folder_failed
     FilesyncError.RestoreFailed -> MR.string.filesync_restore_failed
     FilesyncError.DeleteFailed -> MR.string.filesync_delete_failed
+    FilesyncError.DeleteCheckFailed -> MR.string.filesync_delete_check_failed
     FilesyncError.SignInAgainFailed -> MR.string.sign_in_again_failed
     FilesyncError.ReactionFailed -> MR.string.filesync_reaction_failed
     FilesyncError.CommentFailed -> MR.string.filesync_comment_failed
@@ -640,12 +648,35 @@ internal object FinderTagColors {
     fun of(c: Int): Color? = colours.getOrNull(c - 1)
 }
 
+@Composable
+internal fun namedPlural(plural: PluralStringResource, nodes: List<FilesyncNode>): String? = pluralOfNames(plural, nodes.map { it.name })
+
+@Composable
+internal fun pluralOfNames(plural: PluralStringResource, names: List<String>): String? =
+    names.takeIf { it.isNotEmpty() }?.let { pluralStringResource(plural, it.size, it.size, it.joinToString(", ")) }
+
+/** Each kind of special folder has its own way out. */
+@Composable
+internal fun keptFoldersText(folders: List<FilesyncNode>, restFollows: Boolean): String = listOfNotNull(
+    namedPlural(MR.plurals.filesync_special_folder_kept, folders.filter { it.role != null }),
+    stringResource(MR.string.filesync_desktops_kept).takeIf { folders.any { it.isDesktops } },
+    namedPlural(MR.plurals.filesync_computer_desktop_kept, folders.filter { it.isComputerDesktop }),
+    stringResource(MR.string.filesync_kept_rest).takeIf { restFollows },
+).joinToString("\n\n")
+
+@Composable
+internal fun KeptFoldersDialog(text: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.string.ok)) } },
+    )
+}
+
 // Deleting one lasts only while no computer syncs it: one that does makes it again.
 @Composable
-internal fun roleFoldersReturn(nodes: List<FilesyncNode>): String {
-    val names = nodes.mapNotNull { node -> node.takeIf { it.role != null }?.name }
-    return if (names.isEmpty()) "" else "\n\n" + pluralStringResource(MR.plurals.filesync_role_folder_returns, names.size, names.size, names.joinToString(", "))
-}
+internal fun specialFoldersReturn(nodes: List<FilesyncNode>): String =
+    namedPlural(MR.plurals.filesync_role_folder_returns, nodes.filter { it.isSpecial })?.let { "\n\n" + it }.orEmpty()
 
 /** A checkbox without the 48dp touch minimum, so it fits a row's icon place; the row does the picking. */
 @Composable

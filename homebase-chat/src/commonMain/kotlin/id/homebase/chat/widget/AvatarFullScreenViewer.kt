@@ -25,6 +25,7 @@ import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.image.uprightAspect
+import id.homebase.core.media.subsample.landed
 import id.homebase.core.media.subsample.sharedElementKey
 import id.homebase.core.ui.ViewerHost
 import id.homebase.resources.MR
@@ -92,26 +93,27 @@ private fun AvatarFullScreenViewer(
             roundTile = true,
         )
 
-        TopAppBar(
-            modifier = Modifier.align(Alignment.TopCenter),
-            title = {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            navigationIcon = {
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(MR.string.menu_back),
+        ViewerBar(visible = true, waiting = !animatedVisibilityScope.landed, modifier = Modifier.align(Alignment.TopCenter)) {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-            },
-            colors = viewerTopBarColors(),
-        )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(MR.string.menu_back),
+                        )
+                    }
+                },
+                colors = viewerTopBarColors(),
+            )
+        }
     }
 }

@@ -519,7 +519,7 @@ private fun CallStage(
             if (videoMode && chrome != null) Modifier.pointerInput(chrome) { detectTapGestures(onTap = { chrome.onTapVideo() }) } else Modifier,
         ),
     ) {
-        if (videoMode) VideoStage(ui, large, avatar, chromeVisible)
+        if (videoMode) VideoStage(ui, ui.videos.remote.takeUnless { swapped }, large, avatar, chromeVisible)
         if (swapped) SelfStage(local)
         AnimatedVisibility(previewFills, Modifier.zIndex(ChromeLayer), enter = fadeIn(), exit = fadeOut()) {
             Box(
@@ -649,11 +649,11 @@ internal fun RemoteVideo(handle: VideoHandle?) {
 }
 
 @Composable
-private fun VideoStage(ui: CallUiState, large: Boolean, avatar: @Composable (Dp) -> Unit, chromeVisible: Boolean) {
+private fun VideoStage(ui: CallUiState, remote: VideoHandle?, large: Boolean, avatar: @Composable (Dp) -> Unit, chromeVisible: Boolean) {
     val reconnecting = ui.phase == CallPhase.Reconnecting
     Box(Modifier.fillMaxSize()) {
         if (ui.remoteShowing()) {
-            RemoteVideo(ui.videos.remote)
+            remote?.let { RemoteVideo(it) }
             ChromeScrim()
         } else {
             BoxWithConstraints(

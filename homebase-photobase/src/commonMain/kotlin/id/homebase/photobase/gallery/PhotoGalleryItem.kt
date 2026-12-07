@@ -3,6 +3,7 @@ package id.homebase.photobase.gallery
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.media.MediaLocation
 import id.homebase.photobase.backup.PhotoContent
@@ -43,6 +44,9 @@ data class PhotoGalleryItem(
 
     /** What the gallery shows and plays. */
     val shown: PayloadDescriptor get() = playableCopy ?: payload
+
+    /** A video's length: from [shown], as an untouched original isn't probed and its copy is. */
+    val videoLengthMs: Long? get() = (shown.descriptorInfo() as? DescriptorContent.VideoFile)?.durationMs
 }
 
 fun interface PhotoGallerySource {
@@ -73,7 +77,8 @@ internal fun HomebaseFile.toGalleryItem(): PhotoGalleryItem? {
         archived = appData.archivalStatus == ArchivalStatus.Archived,
         uniqueId = appData.uniqueId,
         globalTransitId = fileMetadata.globalTransitId,
-    )
+        // Parsed here, off Main, so a tile reading its video's length doesn't decode the copy's descriptor as it composes.
+    ).also { it.videoLengthMs }
 }
 
 private fun PayloadDescriptor.storedBytes(): Long = (bytesWritten ?: 0) + thumbnails.orEmpty().sumOf { it.bytesWritten ?: 0 }

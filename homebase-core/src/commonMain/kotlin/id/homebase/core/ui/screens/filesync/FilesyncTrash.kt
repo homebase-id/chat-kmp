@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.filesync.FilesyncProtocol
 import androidx.compose.runtime.Immutable
 import kotlin.uuid.Uuid
 
@@ -43,6 +44,21 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
         itemOf.filter { (node, item) -> node == item }.keys.map { all.nodes.getValue(it) }
             .sortedWith(compareByDescending<FilesyncNode> { it.removedMs }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
             .map { FilesyncTrashItem(it, inside(setOf(it.nodeId)).size - 1) }
+
+    /**
+     * Of [items], those a delete for good leaves, each with the special folders in it that went to Recently deleted
+     * with something in them. What was deleted from one earlier doesn't count: emptied first, it goes.
+     */
+    fun keptSpecial(items: Set<Uuid>): Map<Uuid, List<FilesyncNode>> =
+        all.nodes.values
+            .filter { folder -> folder.removed && folder.isSpecial && children[folder.nodeId].orEmpty().any { it.nodeId in wentWithParent } }
+            // Every chosen item it is in: emptying an outer one would take it through an inner one.
+            .flatMap { folder -> (listOf(folder) + ancestorsOf(folder)).filter { it.nodeId in items }.map { it.nodeId to folder } }
+            .groupBy({ it.first }, { it.second })
+
+    /** The outermost of [items] that [folder] is in, when it isn't one itself. */
+    fun itemHolding(folder: FilesyncNode, items: Set<Uuid>): FilesyncNode? =
+        ancestorsOf(folder).lastOrNull { it.nodeId in items }
 
     /** [items] and every removed node below them through removed folders, whenever each was removed: what emptying them takes. */
     fun inside(items: Set<Uuid>): Set<Uuid> =
@@ -114,8 +130,11 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
         return doomed
     }
 
-    /** What emptying the trash deletes. */
-    fun emptying(): FilesyncTotals = doomed(deletes(itemOf.values.toSet())).values.toList().totals()
+    /** What emptying the trash deletes: not the items [keptSpecial] leaves. */
+    fun emptying(): FilesyncTotals {
+        val items = itemOf.values.toSet()
+        return doomed(deletes(items - keptSpecial(items).keys)).values.toList().totals()
+    }
 
     /**
      * What restoring [node] writes, in order: the removed folders above it alone, outermost first, up to the first live
@@ -141,7 +160,7 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
                 // ancestorsOf ends where a parent repeats: then the walk went round a loop back to [again] (the top itself too).
                 val again = (walked.lastOrNull() ?: top).parentId.takeIf { walked.size == up.size }
                 val round = if (again == top.nodeId) listOf(top) + walked else walked.dropWhile { it.nodeId != again }
-                val fixed = round.filter { !it.movable || it.isDesktops }
+                val fixed = round.filter { it.isTopFolder || it.nodeId == FilesyncProtocol.RecoveredFilesNodeId }
                 if (round.isNotEmpty() && fixed.isEmpty()) toExit += round.first().nodeId
                 fixed.mapTo(atTop) { it.nodeId }
             }
