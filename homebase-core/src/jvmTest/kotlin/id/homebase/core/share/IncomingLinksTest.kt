@@ -180,6 +180,18 @@ class IncomingLinksTest {
         assertEquals(BackendEvent.DataUpgradeReturned, withTimeoutOrNull(1000) { eventBus.events.first() })
     }
 
+    // A browser drops a redirect to a custom scheme, so the web app's return URL is a path on its own origin.
+    @Test
+    fun theWebAppsPermissionCallbackIsHeardToo() = runBlocking<Unit> {
+        val url = "https://frodo.dotyou.cloud/apps/chat/permission-callback?for=filesync"
+        assertTrue(links.handle(url))
+        assertEquals(
+            id.homebase.api.youauth.PermissionCallback.parse(url).event,
+            withTimeoutOrNull(1000) { eventBus.events.first() },
+        )
+        assertFalse(links.handle("https://frodo.dotyou.cloud/apps/chat/"), "any other page of the web app isn't a link of ours")
+    }
+
     @Test
     fun oneHandleGivesOneEvent() = runBlocking<Unit> {
         links.handle("homebase-share://send?conversationIds=$a")

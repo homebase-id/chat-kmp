@@ -72,6 +72,8 @@ class IncomingLinks(
                     "data-upgrade-callback" -> IncomingLink.DataUpgrade
                     else -> null
                 }
+                // The web app's return URL is a path on its own origin: a browser drops a redirect to a custom scheme.
+                "http", "https" -> IncomingLink.Permission(url).takeIf { parsed.segments.lastOrNull() == "permission-callback" }
                 else -> null
             }
         }
