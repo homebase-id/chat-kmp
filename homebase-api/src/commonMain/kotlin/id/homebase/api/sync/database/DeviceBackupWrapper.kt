@@ -98,10 +98,6 @@ class DeviceBackupWrapper(
     suspend fun requeueFailedByErrorPrefix(failedState: Long, newState: Long, hashedState: Long, prefix: String): Long =
         databaseManager.withWriteValue { assets.requeueFailedByErrorPrefix(newState, hashedState, failedState, prefix).value }
 
-    suspend fun recheckDone(doneState: Long, newState: Long, hashedState: Long) {
-        databaseManager.withWriteValue { assets.recheckDone(newState, hashedState, doneState) }
-    }
-
     suspend fun prepareStarts(uniqueId: String): Long =
         databaseManager.readValue("deviceBackup.prepareStarts") { assets.prepareStarts(uniqueId).executeAsOneOrNull() ?: 0 }
 

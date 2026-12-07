@@ -499,6 +499,29 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun checkingForMissingBackupsLeavesOutPhotosOutsideTheAlbumChoiceEvenIfABackgroundRunGoesFirst() = runTest {
+        source.next = fullListing(asset("camera"), asset("left"))
+        val uploader = uploader()
+        val (run, _) = newRun(uploader)
+        run.run(request())
+        advanceUntilIdle()
+        uploader.handedOff.clear()
+        source.next = DeviceChanges(
+            listOf(asset("camera")), emptyList(), mapOf("volume" to "1"),
+            DeviceListing(onDevice = setOf("camera", "left"), inChoice = setOf("camera")),
+        )
+
+        run.recheckDrive()
+        run.run(request(trigger = BackupTrigger.Periodic))
+        assertTrue(uploader.handedOff.isEmpty(), "only the press's own listing knows the album choice")
+        run.run(request(trigger = BackupTrigger.UserRequested))
+        advanceUntilIdle()
+
+        assertEquals(listOf("camera"), uploader.handedOff)
+        assertEquals(BackupState.Done.code, state("left"))
+    }
+
+    @Test
     fun forgettingTheDriveEmptiesTheLedgerSoEveryPhotoIsAskedAboutAgain() = runTest {
         source.next = fullListing(asset("a"), asset("b"))
         val uploader = uploader()

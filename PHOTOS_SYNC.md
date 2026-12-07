@@ -277,7 +277,8 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   their state, and exporting one waits for the card. Android 9 has one volume name for all
   storage, so it can't tell a card that is out from deleted photos.
 - A photo outside the album choice isn't deleted: a backed-up one stays done, and one in the Outbox
-  is still sent. One not yet handed to the Outbox (new, hashed or failed) is forgotten, and comes
+  is still sent. "Check for missing backups" sends done photos back through the server check from
+  the listing of the run that answers it, so only those in the album choice go. One not yet handed to the Outbox (new, hashed or failed) is forgotten, and comes
   back as new when the choice includes it again; one that crashed the app while preparing stays
   failed, and "Retry failures" leaves it out until the choice includes it again.
 - Permissions: `READ_MEDIA_IMAGES` + `READ_MEDIA_VIDEO` (13+), `ACCESS_MEDIA_LOCATION` plus

@@ -141,7 +141,7 @@ WHERE state = :failedState AND lastError LIKE :prefix || '%';
 recheckDone:
 UPDATE DeviceBackupAsset
 SET state = CASE WHEN uniqueId IS NULL THEN :newState ELSE :hashedState END, attempts = 0, nextAttemptAt = 0, lastError = NULL
-WHERE state = :doneState;
+WHERE deviceAssetId = :id AND state = :doneState;
 
 deleteAll:
 DELETE FROM DeviceBackupAsset;

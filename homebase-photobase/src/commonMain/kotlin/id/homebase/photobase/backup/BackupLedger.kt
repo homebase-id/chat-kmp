@@ -409,9 +409,12 @@ class BackupLedger(
         changed()
     }
 
-    /** Done is only what the phone remembers: this sends every Done row back through the server check. */
-    suspend fun recheckDone() {
-        store.recheckDone(BackupState.Done.code, BackupState.New.code, BackupState.Hashed.code)
+    /** Done is only what the phone remembers: this sends the Done rows in [inChoice] back through the server check. */
+    suspend fun recheckDone(inChoice: Set<String>) {
+        val done = store.selectIdsInStates(listOf(BackupState.Done.code)).map { it.deviceAssetId }.filter { it in inChoice }
+        store.inTransaction {
+            for (id in done) recheckDone(BackupState.New.code, BackupState.Hashed.code, id, BackupState.Done.code)
+        }
         changed()
     }
 
