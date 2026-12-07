@@ -8,6 +8,8 @@ import co.touchlab.kermit.Logger
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.config.webDropLabeledDrive
+import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.webdrop.model.WebDropTtlChoice
 import id.homebase.core.webdrop.WebDropProtocol
@@ -32,7 +34,16 @@ class WebDropViewModel(
     private val webDropPermissionViewModel: ExtendPermissionViewModel,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val webDropShareFlowState: WebDropShareFlowState,
+    private val shareContentProcessor: ShareContentProcessor,
 ) : ViewModel() {
+
+    private var share: SharedContentDescriptor? = null
+
+    // A running create reads its share's files and cleans them up itself; the sheet only lets go of them.
+    private fun releaseShare() {
+        if (!_uiState.value.isCreating) share?.let(shareContentProcessor::cleanup)
+        share = null
+    }
 
     private val _uiState = MutableStateFlow(WebDropUiState())
     val uiState: StateFlow<WebDropUiState> = _uiState.asStateFlow()
@@ -48,7 +59,9 @@ class WebDropViewModel(
     suspend fun receiveSharedFiles() {
         webDropShareFlowState.pending.filterNotNull().collect {
             val shared = webDropShareFlowState.consume() ?: return@collect
-            _uiState.update { it.copy(composeOpen = true, pickedFiles = shared, createdUrl = null, error = null) }
+            releaseShare()
+            share = shared.share
+            _uiState.update { it.copy(composeOpen = true, pickedFiles = shared.files, createdUrl = null, error = null) }
         }
     }
 
@@ -146,7 +159,10 @@ class WebDropViewModel(
             is WebDropUiAction.ViewOnlyToggled ->
                 _uiState.update { it.copy(viewOnly = action.enabled) }
 
-            WebDropUiAction.ComposeDismissed -> _uiState.update { it.afterComposeDismissed() }
+            WebDropUiAction.ComposeDismissed -> {
+                releaseShare()
+                _uiState.update { it.afterComposeDismissed() }
+            }
 
             is WebDropUiAction.CopyLinkClicked ->
                 _events.tryEmit(WebDropUiEvent.CopyLink(action.url))
@@ -166,17 +182,21 @@ class WebDropViewModel(
         _uiState.update { it.copy(isCreating = true, error = null) }
 
         val request = state.toCreateRequest()
+        val sending = share
 
         viewModelScope.launch {
             webDropService.createDrop(
                 request.files, request.ttlChoice, request.intro, request.theme, request.viewOnly,
             )
                 .onSuccess { created ->
+                    sending?.let(shareContentProcessor::cleanup)
+                    if (share === sending) share = null
                     _uiState.update { it.copy(isCreating = false, createdUrl = created.url) }
                     webDropStream.loadAll()
                     _events.tryEmit(WebDropUiEvent.ShareLink(created.url))
                 }
                 .onFailure { e ->
+                    if (share !== sending) sending?.let(shareContentProcessor::cleanup)
                     if (e is WebDropSourceReadException) {
                         // Name the file and clear it from the pick list - the path is dead, so
                         // "pick it again" is the only way forward (#1420).
@@ -192,6 +212,10 @@ class WebDropViewModel(
                     }
                 }
         }
+    }
+
+    override fun onCleared() {
+        releaseShare()
     }
 
     private fun revoke(dropId: Uuid) {

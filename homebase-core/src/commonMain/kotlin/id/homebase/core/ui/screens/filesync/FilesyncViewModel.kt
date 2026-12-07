@@ -13,6 +13,8 @@ import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
@@ -57,6 +59,7 @@ class FilesyncViewModel(
     private val eventBus: EventBus,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val filesyncShareFlowState: FilesyncShareFlowState,
+    private val shareContentProcessor: ShareContentProcessor,
     private val privateDriveOptIn: PrivateDriveOptIn,
     private val discussions: FilesyncDiscussions,
     filesyncSharing: FilesyncSharing,
@@ -87,12 +90,26 @@ class FilesyncViewModel(
         uploadQueue.errors,
     )
 
+    // The incoming share whose files the folder picker holds, until they are copied for upload or dismissed.
+    private var incomingShare: SharedContentDescriptor? = null
+
+    private fun releaseIncomingShare() {
+        incomingShare?.let(shareContentProcessor::cleanup)
+        incomingShare = null
+    }
+
+    override fun onCleared() {
+        releaseIncomingShare()
+    }
+
     // Collected only while the screen is started, and once Filesync is installed: onboarding comes first.
     suspend fun receiveSharedFiles() {
         filesyncShareFlowState.pending.filterNotNull().collect {
             _uiState.first { it.installed == true }
             val shared = filesyncShareFlowState.consume() ?: return@collect
-            showMoveFolder(FilesyncMovePicker(emptyList(), listOf(FilesyncCrumb(FilesyncProtocol.RootNodeId, null)), incoming = shared))
+            releaseIncomingShare()
+            incomingShare = shared.share
+            showMoveFolder(FilesyncMovePicker(emptyList(), listOf(FilesyncCrumb(FilesyncProtocol.RootNodeId, null)), incoming = shared.files))
         }
     }
 
@@ -381,7 +398,10 @@ class FilesyncViewModel(
                 showMoveFolder(picker.copy(path = picker.path.take(action.index + 1)))
             }
 
-            FilesyncUiAction.DismissMove -> closeMovePicker()
+            FilesyncUiAction.DismissMove -> {
+                releaseIncomingShare()
+                closeMovePicker()
+            }
 
             is FilesyncUiAction.CreateFolderInPicker -> _uiState.value.movePicker?.takeUnless { it.inDesktops }?.let { picker ->
                 uploadQueue.createFolder(picker.path.last().nodeId, action.name)
@@ -391,7 +411,10 @@ class FilesyncViewModel(
                 val picker = _uiState.value.movePicker?.takeIf { it.canMoveHere } ?: return
                 closeMovePicker()
                 if (picker.incoming.isNotEmpty()) {
+                    val share = incomingShare.also { incomingShare = null }
+                    // add() has copied every file into the upload sandbox when it completes.
                     uploadQueue.add(picker.path.last().nodeId, picker.incoming)
+                        .invokeOnCompletion { share?.let(shareContentProcessor::cleanup) }
                     return
                 }
                 val handles = transfers.handles
