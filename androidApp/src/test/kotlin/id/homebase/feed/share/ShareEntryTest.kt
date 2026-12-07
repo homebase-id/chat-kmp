@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import id.homebase.core.share.ShareDestination
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,7 +38,7 @@ class ShareEntryTest {
     }
 
     @Test
-    fun `an alias is enabled only while its app is activated and Chat always`() {
+    fun `an alias is enabled only while its app takes shares and Chat always`() {
         val pm = context.packageManager
         val sync = ShareAliasSync(context)
 
@@ -45,7 +46,7 @@ class ShareEntryTest {
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, pm.getComponentEnabledSetting(aliasComponent(ShareEntry.Chat)))
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DISABLED, pm.getComponentEnabledSetting(aliasComponent(ShareEntry.Vault)))
 
-        sync.apply(setOf(ShareEntry.Vault))
+        sync.apply(setOf(ShareDestination.Vault))
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, pm.getComponentEnabledSetting(aliasComponent(ShareEntry.Vault)))
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DISABLED, pm.getComponentEnabledSetting(aliasComponent(ShareEntry.Filesync)))
 
@@ -55,26 +56,26 @@ class ShareEntryTest {
 
     @Test
     fun `each alias takes only the mime types its app can use`() {
-        ShareAliasSync(context).apply(setOf(ShareEntry.Filesync, ShareEntry.Vault, ShareEntry.Moments, ShareEntry.Feed))
+        ShareAliasSync(context).apply(ShareEntry.entries.mapNotNull { it.destination }.toSet())
 
         assertEquals(
             setOf(ShareEntry.Homebase, ShareEntry.Chat, ShareEntry.Feed),
             targetsFor(Intent.ACTION_SEND, "text/plain"),
         )
         assertEquals(
-            setOf(ShareEntry.Homebase, ShareEntry.Chat, ShareEntry.Filesync, ShareEntry.Vault, ShareEntry.Moments, ShareEntry.Feed),
+            ShareEntry.entries.toSet(),
             targetsFor(Intent.ACTION_SEND, "image/jpeg"),
         )
         assertEquals(
-            setOf(ShareEntry.Homebase, ShareEntry.Chat, ShareEntry.Filesync, ShareEntry.Vault),
+            setOf(ShareEntry.Homebase, ShareEntry.Chat, ShareEntry.Filesync, ShareEntry.Vault, ShareEntry.WebDrop),
             targetsFor(Intent.ACTION_SEND, "application/pdf"),
         )
         assertEquals(
-            setOf(ShareEntry.Homebase, ShareEntry.Chat, ShareEntry.Filesync, ShareEntry.Vault),
+            setOf(ShareEntry.Homebase, ShareEntry.Chat, ShareEntry.Filesync, ShareEntry.Vault, ShareEntry.WebDrop),
             targetsFor(Intent.ACTION_SEND_MULTIPLE, "application/pdf"),
         )
         assertEquals(
-            setOf(ShareEntry.Homebase, ShareEntry.Chat, ShareEntry.Filesync, ShareEntry.Vault, ShareEntry.Moments, ShareEntry.Feed),
+            ShareEntry.entries.toSet(),
             targetsFor(Intent.ACTION_SEND_MULTIPLE, "image/png"),
         )
     }

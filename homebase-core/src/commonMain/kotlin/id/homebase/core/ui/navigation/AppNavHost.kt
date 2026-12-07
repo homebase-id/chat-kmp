@@ -309,7 +309,7 @@ import id.homebase.resources.filesync_label
 import id.homebase.resources.openedfile_open_failed
 import id.homebase.resources.feed_open_link_failed
 import org.jetbrains.compose.resources.stringResource
-import id.homebase.core.share.SharePickerSheet
+import id.homebase.core.share.SharePickerDialog
 import id.homebase.core.share.ShareRouter
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
@@ -543,7 +543,7 @@ fun AppNavHost(
     var sharePickerOpen by remember { mutableStateOf(false) }
     val shareRouter = koinInject<ShareRouter>()
     if (sharePickerOpen) {
-        SharePickerSheet(
+        SharePickerDialog(
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
         )

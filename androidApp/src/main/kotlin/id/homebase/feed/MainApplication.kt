@@ -31,7 +31,6 @@ import id.homebase.core.notifications.RichNotificationDisplayer
 import id.homebase.core.settings.UserPreferences
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.feed.share.ShareShortcutAvatarLoader
-import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.feed.share.ShareAliasSync
 import id.homebase.feed.share.ShareShortcutPublisher
 import id.homebase.api.coroutines.supervisedScope
@@ -120,7 +119,7 @@ class MainApplication : Application(), KoinComponent {
 
         // Publish share shortcuts when conversations change
         initShareShortcuts()
-        ShareAliasSync(this).start(appScope) { get<OptionalDriveActivation>() }
+        appScope.launch { ShareAliasSync(this@MainApplication).follow(get(), get(), get()) }
 
         // Reap cleartext share-OUT temps every time the app reaches the
         // foreground. The chat "Share to other app" flow writes decrypted

@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="share_label_homebase">Homebase</string>
-    <string name="share_label_chat">Homebase Chat</string>
-    <string name="share_label_filesync">Homebase Filesync</string>
-    <string name="share_label_vault">Homebase Vault</string>
-    <string name="share_label_moments">Homebase Moments</string>
-    <string name="share_label_feed">Homebase Feed</string>
-</resources>
