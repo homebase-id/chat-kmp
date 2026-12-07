@@ -115,6 +115,7 @@ actual fun VideoPlayerSurface(
     onRetry: (() -> Unit)?,
     playback: VideoPlayback?,
     @Suppress("UNUSED_PARAMETER") alpha: () -> Float,
+    @Suppress("UNUSED_PARAMETER") decorative: Boolean,
 ) {
     // ponytail: no keep-screen-awake on Desktop. There is no portable JDK API to
     // inhibit display sleep — it needs per-OS native calls (Windows

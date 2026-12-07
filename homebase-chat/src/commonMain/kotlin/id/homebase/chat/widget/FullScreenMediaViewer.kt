@@ -48,6 +48,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -267,6 +268,10 @@ fun FullScreenMediaViewer(
 
             val localContext by localAttachmentStore.collectContext(data.messageId, payload.key)
             val motion = rememberMotionState(data, data.motionClips[payload.key], isSettled && isFocused, motionReplay, landed)
+            // Arrow keys, the rail and the wheel move the page without a touch; web's clip, above the page, would ride along.
+            if (motion != null) LaunchedEffect(motion) {
+                snapshotFlow { pagerState.isScrollInProgress }.collect { if (it) motion.stop() }
+            }
             val resolved = resolveMediaPageSource(localContext, payload.iv != null, payloadIv, data.isEncrypted)
             val source = when (resolved) {
                 is MediaPageSource.LocalFile -> remember(resolved.path) {
@@ -302,7 +307,11 @@ fun FullScreenMediaViewer(
                     heroContentAspect = payload.uprightAspect().takeIf { uncropsTile },
                     // A video's tile always hides: the player's stand-in draws its crop whatever its shape.
                     flightEnd = if (uncropsTile && !payload.isVideo()) FlightEnd.ofViewer(payload.uprightAspect()) else FlightEnd.Viewer,
-                    onZoomedChanged = onZoomedChanged.takeIf { isSettled },
+                    onZoomedChanged = { zoomed: Boolean ->
+                        if (zoomed) motion?.stop()
+                        onZoomedChanged?.invoke(zoomed)
+                        Unit
+                    }.takeIf { isSettled },
                     showsHdr = isSettled && isFocused && motion?.shown != true,
                     underPhoto = motion?.takeIf { it.mounted }?.let { m -> { placed -> MotionClipUnderPhoto(m, placed) } },
                     photoAlpha = { motion?.photoAlpha() ?: 1f },

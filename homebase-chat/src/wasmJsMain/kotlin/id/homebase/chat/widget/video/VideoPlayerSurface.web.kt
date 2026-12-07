@@ -55,7 +55,7 @@ actual fun VideoPlayerSurface(
     modifier: Modifier,
     onProgress: (Float) -> Unit,
     muted: Boolean,
-    useNativeControls: Boolean,
+    @Suppress("UNUSED_PARAMETER") useNativeControls: Boolean,
     @Suppress("UNUSED_PARAMETER") useInlineOptimizations: Boolean,
     @Suppress("UNUSED_PARAMETER") startPositionMs: Long,
     @Suppress("UNUSED_PARAMETER") onPositionUpdate: (Long) -> Unit,
@@ -72,6 +72,7 @@ actual fun VideoPlayerSurface(
     // The browser's own controls stand in for the caller's on web (see VideoPlayback).
     @Suppress("UNUSED_PARAMETER") playback: VideoPlayback?,
     alpha: () -> Float,
+    decorative: Boolean,
 ) {
     val payloadReader = koinInject<PayloadReader>()
     val density = LocalDensity.current.density
@@ -112,7 +113,7 @@ actual fun VideoPlayerSurface(
                     val mime = content.metadata.mimeType.ifBlank { "video/mp4" }
                     val url = content.bytes.toBlobObjectUrl(mime)
                     objectUrl = url
-                    val el = createVideoOverlay(muted, controls = useNativeControls)
+                    val el = createVideoOverlay(muted, controls = !decorative)
                     if (useZoomFill) setVideoOverlayCover(el)
                     setVideoOverlayOpacity(el, currentAlpha().toDouble())
                     addVideoOverlayFirstFrameListener(el) { guardJsCallback("video.firstFrame") { onFirstFrame() } }
@@ -160,7 +161,7 @@ actual fun VideoPlayerSurface(
 
     // Keep the DOM <video> aligned with this composable's on-screen bounds — runs once the element
     // exists and again on every layout change. Compose px -> CSS px via density. When the surface
-    // is ~full viewport (the full-screen player) with controls, reserve the top app-bar height so its
+    // is ~full viewport (the full-screen player) and not decorative, reserve the top app-bar height so its
     // back/menu stay tappable, since the DOM video always paints above the Compose canvas.
     LaunchedEffect(element, bounds) {
         val el = element ?: return@LaunchedEffect
@@ -169,14 +170,14 @@ actual fun VideoPlayerSurface(
         var topCss = (b.top / density).toDouble()
         val widthCss = (b.width / density).toDouble()
         var heightCss = (b.height / density).toDouble()
-        if (useNativeControls && heightCss >= viewportHeightPx() * 0.8) {
+        if (!decorative && heightCss >= viewportHeightPx() * 0.8) {
             val appBarInset = 56.0
             topCss += appBarInset
             heightCss -= appBarInset
         }
         showHtmlOverlay(el, leftCss, topCss, widthCss, heightCss)
         // Autoplay only once the element is actually on screen. Native controls remain as a
-        // fallback if the browser blocks the programmatic play() (no recent user gesture).
+        // fallback if the browser blocks the programmatic play(); a decorative clip is muted, which autoplays.
         if (!started && widthCss > 0.0 && heightCss > 0.0) {
             started = true
             playVideoOverlay(el)

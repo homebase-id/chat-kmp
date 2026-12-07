@@ -136,6 +136,7 @@ actual fun VideoPlayerSurface(
     onRetry: (() -> Unit)?,
     playback: VideoPlayback?,
     @Suppress("UNUSED_PARAMETER") alpha: () -> Float,
+    @Suppress("UNUSED_PARAMETER") decorative: Boolean,
 ) {
     val nativeControls = useNativeControls && playback == null
     val fileOperationsProvider = koinInject<id.homebase.api.file.FileOperationsProvider>()

@@ -17,7 +17,7 @@ import id.homebase.api.browser.guardJsCallback
 /**
  * Create a hidden fixed-position <video> appended to <body>; returns the handle. [controls] toggles
  * the browser's native control bar — on for plain playback, off for the trim surface (which draws
- * its own scrubber).
+ * its own scrubber) and a decorative clip.
  */
 internal fun createVideoOverlay(muted: Boolean, controls: Boolean): JsAny = js(
     """{

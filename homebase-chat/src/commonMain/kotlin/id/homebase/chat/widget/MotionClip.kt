@@ -112,6 +112,7 @@ internal fun MotionClipUnderPhoto(motion: MotionState, modifier: Modifier) {
             onEnded = motion::stop,
             onError = { motion.stop() },
             alpha = motion::clipAlpha,
+            decorative = true,
         )
     }
 }

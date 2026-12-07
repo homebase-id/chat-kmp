@@ -70,8 +70,9 @@ expect fun VideoPlayerSurface(
      * the thumbnail visible until this fires so the user never sees the
      * empty/garbage texture state during decoder warm-up.
      *
-     * Best-effort on platforms without an exact first-frame callback (iOS):
-     * may fire on "ready to play" instead, which is a few frames early.
+     * Best-effort on platforms without an exact first-frame callback (iOS, and
+     * browsers without `requestVideoFrameCallback`): may fire on "ready to
+     * play" instead, which is a few frames early.
      */
     onFirstFrame: () -> Unit = {},
     /**
@@ -120,8 +121,10 @@ expect fun VideoPlayerSurface(
     onRetry: (() -> Unit)? = null,
     /** Non-null: the caller draws the controls; see [VideoPlayback] for what the surface owes it. Overrides [useNativeControls]. */
     playback: VideoPlayback? = null,
-    /** Read every frame; applied only where [videoPaintsAbovePage]. */
+    /** Observed as state; applied only where [videoPaintsAbovePage]. */
     alpha: () -> Float = { 1f },
+    /** Nothing to control or click (a Live photo's clip): web, which otherwise keeps the browser's controls, drops them. */
+    decorative: Boolean = false,
 )
 
 /** Whether a Live or motion photo's clip plays under the photo: desktop's player always shows its play bar. */
