@@ -68,7 +68,7 @@ data class FilesyncMovePicker(
             (incoming.isNotEmpty() || nodes.any { it.parentId != path.last().nodeId }) &&
             // A top folder below the top may only go back to it; a folder in Desktops is a computer's, which only it makes.
             (nodes.none { it.isTopFolder } || path.last().nodeId == FilesyncProtocol.RootNodeId) &&
-            (incoming.isNotEmpty() || nodes.none { it.isFolder } || !inDesktops)
+            (incoming.isNotEmpty() || nodes.any { !it.isFolder } || !inDesktops)
 
     val inDesktops: Boolean get() = path.last().nodeId == FilesyncProtocol.DesktopsNodeId
 }

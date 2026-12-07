@@ -210,6 +210,22 @@ class FilesyncRestoreTest {
     private fun Row.isLiveIn(folder: Uuid) = live(this) && parent == folder
 
     @Test
+    fun emptyingTheTrashLeavesASpecialFolderDeletedWithSomethingInItAndTakesTheRest() = runTest {
+        val documents = add("Documents", FilesyncProtocol.RootNodeId, removedAt = 100, id = FilesyncRoleFolder.Documents.nodeId)
+        val letter = add("letter.txt", documents.nodeId, folder = false, removedAt = 100)
+        val music = add("Music", FilesyncProtocol.RootNodeId, removedAt = 100, id = FilesyncRoleFolder.Music.nodeId)
+        add("loose.txt", FilesyncProtocol.RootNodeId, folder = false, removedAt = 100)
+        val trash = FilesyncTrash(repository.listDeleted())
+
+        val result = editor.deleteForGood(trash.itemOf.values.toSet(), trash.all.handles) {}
+
+        assertEquals(setOf(documents.nodeId, letter.nodeId), rows.keys, "the kept folder and what went with it stay")
+        assertEquals(listOf(documents.nodeId), result.kept.map { it.nodeId })
+        assertEquals(2, result.done, "the empty special folder and the loose file go")
+        assertEquals(2, trash.emptying().files + trash.emptying().folders, "and the total said so: ${trash.emptying()}")
+    }
+
+    @Test
     fun emptyingTheTrashDeletesAHundredFilesACallAndCountsEachAnswer() = runTest {
         repeat(250) { add("f$it.txt", FilesyncProtocol.RootNodeId, folder = false, removedAt = 100) }
         val trash = FilesyncTrash(repository.listDeleted())

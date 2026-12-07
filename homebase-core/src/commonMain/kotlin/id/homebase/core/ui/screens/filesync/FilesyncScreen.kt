@@ -414,8 +414,8 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                             IconButton(onClick = { searching = true }) {
                                 Icon(Icons.Default.Search, contentDescription = stringResource(MR.string.filesync_search))
                             }
-                            if (!scope.currentRemoved) {
-                                IconButton(onClick = scope.onNewFolder, enabled = !uiState.inDesktops) {
+                            if (!scope.currentRemoved && !uiState.inDesktops) {
+                                IconButton(onClick = scope.onNewFolder) {
                                     Icon(Icons.Outlined.CreateNewFolder, contentDescription = stringResource(MR.string.filesync_new_folder))
                                 }
                             }

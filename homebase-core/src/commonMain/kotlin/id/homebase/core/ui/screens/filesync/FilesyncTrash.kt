@@ -130,8 +130,11 @@ internal class FilesyncTrash(val all: FilesyncNodes) {
         return doomed
     }
 
-    /** What emptying the trash deletes. */
-    fun emptying(): FilesyncTotals = doomed(deletes(itemOf.values.toSet())).values.toList().totals()
+    /** What emptying the trash deletes: not the items [keptSpecial] leaves. */
+    fun emptying(): FilesyncTotals {
+        val items = itemOf.values.toSet()
+        return doomed(deletes(items - keptSpecial(items).keys)).values.toList().totals()
+    }
 
     /**
      * What restoring [node] writes, in order: the removed folders above it alone, outermost first, up to the first live

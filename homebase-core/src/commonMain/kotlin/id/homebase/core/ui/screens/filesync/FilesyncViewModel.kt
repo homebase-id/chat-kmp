@@ -358,8 +358,10 @@ class FilesyncViewModel(
                     val removed = FilesyncUiEvent.Removed(nodes.mapTo(mutableSetOf()) { it.nodeId })
                     reportWrite(removed, FilesyncError.DeleteFailed, _events::send) {
                         editor.remove(nodes, handles).also { result ->
-                            // Not over a kept dialog whose rest is still to be asked about.
-                            if (result.kept.isNotEmpty()) _uiState.update { if (it.keptFolders?.rest.isNullOrEmpty()) it.copy(keptFolders = FilesyncKept(result.kept)) else it }
+                            // Joins a kept dialog that is open, whose rest is still to be asked about.
+                            if (result.kept.isNotEmpty()) _uiState.update {
+                                it.copy(keptFolders = FilesyncKept((it.keptFolders?.folders.orEmpty() + result.kept).distinct(), it.keptFolders?.rest.orEmpty()))
+                            }
                         }
                     }
                 }

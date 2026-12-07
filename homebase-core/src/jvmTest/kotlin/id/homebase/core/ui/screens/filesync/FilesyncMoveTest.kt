@@ -58,6 +58,18 @@ class FilesyncMoveTest {
     }
 
     @Test
+    fun thePickerTakesFilesIntoDesktopsButNotAFolderAlone() {
+        fun picker(vararg nodes: FilesyncNode) = FilesyncMovePicker(
+            nodes.toList(),
+            listOf(FilesyncCrumb(FilesyncProtocol.RootNodeId, null), FilesyncCrumb(FilesyncProtocol.DesktopsNodeId, "Desktops")),
+            loading = false,
+        )
+        assertEquals(false, picker(node("Photos 2019", folder = true)).canMoveHere)
+        assertEquals(true, picker(node("note.txt")).canMoveHere)
+        assertEquals(true, picker(node("Photos 2019", folder = true), node("note.txt")).canMoveHere, "the plan skips the folder")
+    }
+
+    @Test
     fun aFolderNeverGoesIntoItselfOrBelowItself() {
         val outer = node("Outer", folder = true)
         val plan = plan(outer, path = listOf(FilesyncProtocol.RootNodeId, outer.nodeId, target))
