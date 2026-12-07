@@ -265,40 +265,40 @@ class FilesyncSharing(
         }
         sealCircleKey(circleId, points)
 
-        val permissions = DrivePermission.combine(access.permissions)
-        writeRows(audience, circleId, access) {
-            files.chunked(DriveShareProvider.MAX_SHARES_PER_REQUEST).forEach { chunk ->
-                filesyncShares.share(FilesyncProtocol.DriveAlias, chunk.map { shareRequest(it.fileId, it.keyHeader, circleId, permissions, expiresAt) })
-            }
-        }
+        writeRows(files, audience, circleId, access, expiresAt)
         return FilesyncShared(circleId, waiting = members.filter { keys[it] == RecipientKey.NoDrive })
     }
 
-    /**
-     * Runs [write], which writes [audience]'s rows on [circleId] at [access]. The server takes a row's Write only from
-     * what its circle can give: one person's circle grants nothing, so theirs comes from the editors circle; a group's
-     * circle must grant it itself. A group's members join editors too: a circle's new grant can take an hour to reach
-     * their servers.
-     */
-    private suspend fun writeRows(audience: FilesyncAudience, circleId: Uuid, access: FilesyncAccess, write: suspend () -> Unit) {
-        if (access != FilesyncAccess.Edit) {
-            write()
-            // Sharing as View may have replaced an Edit: only now may Write go, or a row still asking it would be refused.
-            return editorsMayHaveChanged(removalsOnly = true)
-        }
-        try {
-            // Locked so syncEditors can't take the Write back before the rows land.
-            editing.withLock {
-                enroll(editorsCircle(), audience.members).takeIf { it.isNotEmpty() }?.let { throw FilesyncSharingException.RecipientNotAdded(it.toList()) }
-                if (audience is FilesyncAudience.Group) {
-                    filesyncCircles().firstOrNull { Uuid.parse(it.circle.id) == circleId }?.circle?.let { setGroupWrite(it, true) }
+    // The server takes a row's Write only from what its circle can give: a person's circle grants nothing, so theirs comes
+    // from the editors circle; a group's circle must grant it itself. A group's members join editors too: a circle's new
+    // grant can take an hour to reach their servers.
+    private suspend fun writeRows(files: List<FilesyncHandle>, audience: FilesyncAudience, circleId: Uuid, access: FilesyncAccess, expiresAt: Long?) {
+        if (access == FilesyncAccess.Edit) {
+            try {
+                // Locked so syncEditors can't take the Write back before the rows land.
+                editing.withLock {
+                    enroll(editorsCircle(), audience.members).takeIf { it.isNotEmpty() }?.let { throw FilesyncSharingException.RecipientNotAdded(it.toList()) }
+                    if (audience is FilesyncAudience.Group) {
+                        filesyncCircles().map { it.circle }.firstOrNull { Uuid.parse(it.id) == circleId }?.let { setGroupWrite(it, true) }
+                    }
+                    putRows(files, circleId, access, expiresAt)
                 }
-                write()
+            } catch (e: Exception) {
+                // A cancelled share mustn't leave anyone Write on the whole drive.
+                withContext(NonCancellable) { editorsMayHaveChanged(removalsOnly = true) }
+                throw e
             }
-        } catch (e: Exception) {
-            // A cancelled share mustn't leave anyone Write on the whole drive.
-            withContext(NonCancellable) { editorsMayHaveChanged(removalsOnly = true) }
-            throw e
+        } else {
+            putRows(files, circleId, access, expiresAt)
+            // Sharing as View may have replaced an Edit. Only now may Write go: a row still asking it would be refused.
+            editorsMayHaveChanged(removalsOnly = true)
+        }
+    }
+
+    private suspend fun putRows(files: List<FilesyncHandle>, circleId: Uuid, access: FilesyncAccess, expiresAt: Long?) {
+        val permissions = DrivePermission.combine(access.permissions)
+        files.chunked(DriveShareProvider.MAX_SHARES_PER_REQUEST).forEach { chunk ->
+            filesyncShares.share(FilesyncProtocol.DriveAlias, chunk.map { shareRequest(it.fileId, it.keyHeader, circleId, permissions, expiresAt) })
         }
     }
 
@@ -338,12 +338,13 @@ class FilesyncSharing(
         val listed = circles.firstOrNull { it.circle.slug == FilesyncProtocol.EditorsCircleSlug }
         // One deposited joins at their next call: counted, so they're neither added again nor left in.
         val current = (listed?.members.orEmpty() + listed?.pendingMembers.orEmpty().map { it.odinId }).toSet()
-        val all = audiencesOf(circles)
-        val groups = circles.filter { all[Uuid.parse(it.circle.id)] is FilesyncAudience.Group }.associate { Uuid.parse(it.circle.id) to it.circle }
-        val writing = groups.filterValues { DrivePermission.Write in it.filesyncGrant() }.keys
+        val shared = audiencesOf(circles)
+        val groups = circles.associate { Uuid.parse(it.circle.id) to it.circle }.filterKeys { shared[it] is FilesyncAudience.Group }
+        // The groups Write can be taken from: one whose grants can't be read is left alone.
+        val writing = groups.filterValues { it.withDrivePermission(filesyncLabeledDrive.drive, DrivePermission.Write, granted = false) != null }.keys
         // When an Edit share can only have ended, there's nothing to read unless Write could be taken from someone.
         if (removalsOnly && current.isEmpty() && writing.isEmpty()) return@withLock
-        val audiences = if (removalsOnly) all.filter { (id, a) -> id in writing || a.members.any { it in current } } else all
+        val audiences = if (removalsOnly) shared.filter { (id, a) -> id in writing || a.members.any { it in current } } else shared
         val editingCircles = HashSet<Uuid>()
         val confirmed = HashSet<OdinId>()
         if (audiences.isNotEmpty()) {
@@ -357,7 +358,7 @@ class FilesyncSharing(
                         if (editingCircles.add(row.circleId)) confirmed += audiences.getValue(row.circleId).members
                     }
                 }
-                if (removalsOnly) !(confirmed.containsAll(current) && editingCircles.containsAll(writing)) else editingCircles.size < audiences.size
+                if (removalsOnly) !confirmed.containsAll(current) || !editingCircles.containsAll(writing) else editingCircles.size < audiences.size
             }
         }
         val add = if (removalsOnly) emptySet() else confirmed - current
@@ -367,10 +368,8 @@ class FilesyncSharing(
             enroll(circleId, add)
             remove.forEach { asFilesync.removeFromCircle(circleId, it) }
         }
-        for ((id, group) in groups) {
-            val edits = id in editingCircles
-            if (id in audiences && (!edits || !removalsOnly)) setGroupWrite(group, edits)
-        }
+        (writing - editingCircles).forEach { setGroupWrite(groups.getValue(it), false) }
+        if (!removalsOnly) (groups.keys intersect editingCircles).forEach { setGroupWrite(groups.getValue(it), true) }
     }
 
     /**
@@ -428,9 +427,9 @@ class FilesyncSharing(
     suspend fun renew(file: FilesyncHandle, audience: FilesyncAudience, access: FilesyncAccess, expiresAt: Long?) {
         requireSignedIn()
         val circleId = circleOf(audience) ?: error("no circle for $audience")
-        writeRows(audience, circleId, access) {
-            filesyncShares.share(FilesyncProtocol.DriveAlias, listOf(shareRequest(file.fileId, file.keyHeader, circleId, DrivePermission.combine(access.permissions), expiresAt)))
-        }
+        // A group's circle may have lost Write since the row was written; one person's renewal is as it was.
+        if (audience is FilesyncAudience.Group) writeRows(listOf(file), audience, circleId, access, expiresAt)
+        else putRows(listOf(file), circleId, access, expiresAt)
     }
 
     /** Stops sharing [tree] (node id to handle, a folder's contents included) with [audience] wherever it is; the nodes it stopped. */
@@ -876,15 +875,13 @@ class FilesyncSharing(
 
     // Widened in place to the declaration first; the server refuses while Filesync's own drive grant is narrower.
     private suspend fun recipientsGrant(circle: RedactedCircleDefinition): List<DrivePermission> {
-        val update = circle.widenedTo(recipientsDeclared) ?: return circle.filesyncGrant()
+        val update = circle.widenedTo(recipientsDeclared) ?: return circle.driveGrants.orEmpty()
+            .mapNotNull { it.permissionedDrive }
+            .filter { compareStringUuId(it.drive?.alias.orEmpty(), FilesyncProtocol.DriveAlias.toString()) }
+            .flatMap { DrivePermission.fromNames(it.permission.orEmpty()) }
         asFilesync.updateCircle(update)
         return update.driveGrants.map { it.permissionedDrive }.filter { it.drive.alias == FilesyncProtocol.DriveAlias }.flatMap { it.permission.values }
     }
-
-    private fun RedactedCircleDefinition.filesyncGrant(): List<DrivePermission> = driveGrants.orEmpty()
-        .mapNotNull { it.permissionedDrive }
-        .filter { compareStringUuId(it.drive?.alias.orEmpty(), FilesyncProtocol.DriveAlias.toString()) }
-        .flatMap { DrivePermission.fromNames(it.permission.orEmpty()) }
 
     private fun declaredGrant() =
         recipientsDeclared.drives.filter { compareStringUuId(it.alias, FilesyncProtocol.DriveAlias.toString()) }.flatMap { it.permissions }
