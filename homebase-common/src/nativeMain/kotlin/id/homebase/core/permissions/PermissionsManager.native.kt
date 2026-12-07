@@ -5,8 +5,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.core.util.presentWhenMainWindowIsKey
 import platform.AVFoundation.AVAuthorizationStatus
 import platform.AVFoundation.AVAuthorizationStatusAuthorized
-import platform.AVFoundation.AVAuthorizationStatusDenied
-import platform.AVFoundation.AVAuthorizationStatusRestricted
 import platform.AVFoundation.AVAuthorizationStatusNotDetermined
 import platform.AVFoundation.AVCaptureDevice
 import platform.AVFoundation.AVMediaType
@@ -39,14 +37,11 @@ import platform.UserNotifications.UNAuthorizationOptionAlert
 import platform.UserNotifications.UNAuthorizationOptionBadge
 import platform.UserNotifications.UNAuthorizationOptionSound
 import platform.UserNotifications.UNAuthorizationStatusAuthorized
-import platform.UserNotifications.UNAuthorizationStatusDenied
 import platform.UserNotifications.UNAuthorizationStatusEphemeral
 import platform.UserNotifications.UNAuthorizationStatusNotDetermined
 import platform.UserNotifications.UNAuthorizationStatusProvisional
 import platform.UserNotifications.UNUserNotificationCenter
 import platform.CoreMotion.CMAuthorizationStatusAuthorized
-import platform.CoreMotion.CMAuthorizationStatusDenied
-import platform.CoreMotion.CMAuthorizationStatusRestricted
 import platform.CoreMotion.CMPedometer
 import platform.Foundation.NSDate
 import platform.Foundation.dateWithTimeIntervalSince1970
@@ -223,8 +218,14 @@ class IOSPermissionsManager(val onPermissionResult: (PermissionType, PermissionS
                 status == PHAuthorizationStatusLimited
             }
 
-            PermissionType.NOTIFICATION -> notificationStatus().let {
-                it == UNAuthorizationStatusAuthorized || it == UNAuthorizationStatusProvisional || it == UNAuthorizationStatusEphemeral
+            PermissionType.NOTIFICATION -> suspendCoroutine { cont ->
+                UNUserNotificationCenter.currentNotificationCenter()
+                    .getNotificationSettingsWithCompletionHandler { settings ->
+                        val status = settings?.authorizationStatus
+                        val granted =
+                            status == UNAuthorizationStatusAuthorized || status == UNAuthorizationStatusProvisional || status == UNAuthorizationStatusEphemeral
+                        cont.resume(granted)
+                    }
             }
 
             PermissionType.LOCATION -> {
@@ -238,33 +239,6 @@ class IOSPermissionsManager(val onPermissionResult: (PermissionType, PermissionS
             }
 
             PermissionType.ACTIVITY -> MotionPermissionRequester.isAuthorized()
-        }
-    }
-
-    override suspend fun isPermanentlyDenied(permission: PermissionType): Boolean = when (permission) {
-        PermissionType.MEDIA_LOCATION -> false
-        PermissionType.CAMERA -> AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo).let {
-            it == AVAuthorizationStatusDenied || it == AVAuthorizationStatusRestricted
-        }
-        PermissionType.RECORD_AUDIO -> AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeAudio).let {
-            it == AVAuthorizationStatusDenied || it == AVAuthorizationStatusRestricted
-        }
-        PermissionType.GALLERY, PermissionType.GALLERY_LIMITED ->
-            PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite).let {
-                it == PHAuthorizationStatusDenied || it == PHAuthorizationStatusRestricted
-            }
-        PermissionType.NOTIFICATION -> notificationStatus() == UNAuthorizationStatusDenied
-        PermissionType.LOCATION, PermissionType.LOCATION_ALWAYS -> LocationPermissionRequester.status.let {
-            it == kCLAuthorizationStatusDenied || it == kCLAuthorizationStatusRestricted
-        }
-        PermissionType.ACTIVITY -> CMPedometer.authorizationStatus().let {
-            it == CMAuthorizationStatusDenied || it == CMAuthorizationStatusRestricted
-        }
-    }
-
-    private suspend fun notificationStatus(): Long? = suspendCoroutine { cont ->
-        UNUserNotificationCenter.currentNotificationCenter().getNotificationSettingsWithCompletionHandler { settings ->
-            cont.resume(settings?.authorizationStatus)
         }
     }
 

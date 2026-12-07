@@ -39,9 +39,6 @@ actual fun createPermissionsManager(
                     notificationGranted = bridge?.capability() == WebPushCapability.GRANTED,
                 )
 
-            override suspend fun isPermanentlyDenied(permission: PermissionType): Boolean =
-                permission == PermissionType.NOTIFICATION && bridge?.capability() == WebPushCapability.DENIED
-
             override fun launchSettings() {}
         }
     }

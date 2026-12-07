@@ -29,13 +29,11 @@ internal object MacNotificationAuthorization {
 
     suspend fun isGranted(): Boolean {
         if (!applies) return true
-        val status = status()
-        return status == AuthorizationStatus.AUTHORIZED || status == AuthorizationStatus.PROVISIONAL
-    }
-
-    suspend fun isDenied(): Boolean = applies && status() == AuthorizationStatus.DENIED
-
-    private suspend fun status(): AuthorizationStatus = suspendCancellableCoroutine { cont ->
-        NotificationCenter.getNotificationSettings { settings -> cont.resume(settings.authorizationStatus) }
+        return suspendCancellableCoroutine { cont ->
+            NotificationCenter.getNotificationSettings { settings ->
+                val status = settings.authorizationStatus
+                cont.resume(status == AuthorizationStatus.AUTHORIZED || status == AuthorizationStatus.PROVISIONAL)
+            }
+        }
     }
 }

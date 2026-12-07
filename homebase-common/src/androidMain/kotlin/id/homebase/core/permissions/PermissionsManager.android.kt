@@ -1,7 +1,6 @@
 package id.homebase.core.permissions
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,13 +12,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 actual fun createPermissionsManager(
@@ -27,7 +22,6 @@ actual fun createPermissionsManager(
 ): PermissionsManager {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val denials = remember(context) { PermanentDenials(context) }
     val genericPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -41,7 +35,6 @@ actual fun createPermissionsManager(
             println(
                 "Permission: $key status: $value (isPermanentlyDenied: $isPermanentlyDenied)"
             )
-            denials.record(activity, key, value)
 
             key.toPermissionType()?.let {
                 onPermissionResult(
@@ -53,54 +46,7 @@ actual fun createPermissionsManager(
         }
     }
 
-    return AndroidPermissionsManager(context, activity, denials, genericPermissionLauncher)
-}
-
-// "Never asked", a dismissed dialog and "denied for good" all show no rationale; only a denial that ends one marks the last.
-internal class PermanentDenials(context: Context) {
-    private val prefs = context.getSharedPreferences("permanent_permission_denials", Context.MODE_PRIVATE)
-
-    fun beforeRequest(activity: Activity?, permissions: Array<String>) {
-        if (activity == null) return
-        prefs.edit {
-            permissions.forEach { putBoolean(RATIONALE + it, ActivityCompat.shouldShowRequestPermissionRationale(activity, it)) }
-        }
-    }
-
-    fun record(activity: Activity?, permission: String, granted: Boolean) {
-        val rationaleAfter = activity != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
-        val rationaleBefore = prefs.getBoolean(RATIONALE + permission, false)
-        prefs.edit {
-            if (granted || rationaleAfter) remove(permission) else if (rationaleBefore) putBoolean(permission, true)
-            remove(RATIONALE + permission)
-        }
-    }
-
-    fun recorded(permission: String): Boolean = prefs.getBoolean(permission, false)
-
-    fun forget(permission: String) = prefs.edit { remove(permission) }
-
-    private companion object {
-        const val RATIONALE = "rationale_before:"
-    }
-}
-
-private fun PermissionType.deniableManifestPermission(): String? = when (this) {
-    PermissionType.CAMERA -> Manifest.permission.CAMERA
-    PermissionType.RECORD_AUDIO -> Manifest.permission.RECORD_AUDIO
-    PermissionType.MEDIA_LOCATION -> Manifest.permission.ACCESS_MEDIA_LOCATION.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q }
-    PermissionType.GALLERY ->
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES
-        else Manifest.permission.READ_EXTERNAL_STORAGE
-    PermissionType.GALLERY_LIMITED ->
-        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE }
-    PermissionType.NOTIFICATION ->
-        Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU }
-    PermissionType.LOCATION -> Manifest.permission.ACCESS_FINE_LOCATION
-    PermissionType.LOCATION_ALWAYS ->
-        Manifest.permission.ACCESS_BACKGROUND_LOCATION.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q }
-    PermissionType.ACTIVITY ->
-        Manifest.permission.ACTIVITY_RECOGNITION.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q }
+    return AndroidPermissionsManager(context, genericPermissionLauncher)
 }
 
 private fun String.toPermissionType(): PermissionType? {
@@ -124,36 +70,28 @@ private fun String.toPermissionType(): PermissionType? {
     return null
 }
 
-class AndroidPermissionsManager internal constructor(
-    val context: Context,
-    private val activity: Activity?,
-    private val denials: PermanentDenials,
-    val genericPermissionLauncher: ActivityResultLauncher<Array<String>>,
+class AndroidPermissionsManager(
+    val context: Context, val genericPermissionLauncher: ActivityResultLauncher<Array<String>>
 ) : PermissionsManager {
-    private fun request(permissions: Array<String>) {
-        denials.beforeRequest(activity, permissions)
-        genericPermissionLauncher.launch(permissions)
-    }
-
     override fun askPermission(permission: PermissionType) {
         when (permission) {
             PermissionType.CAMERA -> {
-                request(arrayOf(Manifest.permission.CAMERA))
+                genericPermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
             }
 
             PermissionType.RECORD_AUDIO -> {
-                request(arrayOf(Manifest.permission.RECORD_AUDIO))
+                genericPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
             }
 
             PermissionType.MEDIA_LOCATION -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    request(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION))
+                    genericPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION))
                 }
             }
 
             PermissionType.GALLERY -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    request(
+                    genericPermissionLauncher.launch(
                         arrayOf(
                             Manifest.permission.READ_MEDIA_IMAGES,
                             Manifest.permission.READ_MEDIA_VIDEO,
@@ -161,14 +99,14 @@ class AndroidPermissionsManager internal constructor(
                         )
                     )
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    request(
+                    genericPermissionLauncher.launch(
                         arrayOf(
                             Manifest.permission.READ_MEDIA_IMAGES,
                             Manifest.permission.READ_MEDIA_VIDEO,
                         )
                     )
                 } else {
-                    request(
+                    genericPermissionLauncher.launch(
                         arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                     )
                 }
@@ -176,7 +114,7 @@ class AndroidPermissionsManager internal constructor(
 
             PermissionType.GALLERY_LIMITED -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    request(
+                    genericPermissionLauncher.launch(
                         arrayOf(
                             Manifest.permission.READ_MEDIA_IMAGES,
                             Manifest.permission.READ_MEDIA_VIDEO,
@@ -188,14 +126,14 @@ class AndroidPermissionsManager internal constructor(
 
             PermissionType.NOTIFICATION -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    request(
+                    genericPermissionLauncher.launch(
                         arrayOf(Manifest.permission.POST_NOTIFICATIONS)
                     )
                 }
             }
 
             PermissionType.LOCATION -> {
-                request(
+                genericPermissionLauncher.launch(
                     arrayOf(
                         Manifest.permission.ACCESS_FINE_LOCATION,
                         Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -208,7 +146,7 @@ class AndroidPermissionsManager internal constructor(
                 // may only be requested once foreground location is already granted —
                 // callers gate the request on isPermissionGranted(LOCATION).
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    request(
+                    genericPermissionLauncher.launch(
                         arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                     )
                 }
@@ -218,7 +156,7 @@ class AndroidPermissionsManager internal constructor(
                 // Runtime permission from API 29; below that the step sensor
                 // needs no grant.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    request(
+                    genericPermissionLauncher.launch(
                         arrayOf(Manifest.permission.ACTIVITY_RECOGNITION)
                     )
                 }
@@ -314,18 +252,6 @@ class AndroidPermissionsManager internal constructor(
                 }
             }
         }
-    }
-
-    override suspend fun isPermanentlyDenied(permission: PermissionType): Boolean {
-        val key = permission.deniableManifestPermission() ?: return false
-        if (isPermissionGranted(permission)) {
-            withContext(Dispatchers.IO) { denials.forget(key) }
-            return false
-        }
-        // Android 14 shows its photo picker again to a partial grant.
-        if (permission == PermissionType.GALLERY && isPermissionGranted(PermissionType.GALLERY_LIMITED)) return false
-        return withContext(Dispatchers.IO) { denials.recorded(key) } &&
-            (activity == null || !ActivityCompat.shouldShowRequestPermissionRationale(activity, key))
     }
 
     override fun launchSettings() {
