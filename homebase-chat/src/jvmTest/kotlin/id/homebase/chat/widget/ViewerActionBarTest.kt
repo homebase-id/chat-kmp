@@ -1,5 +1,9 @@
 package id.homebase.chat.widget
 
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -57,21 +61,22 @@ class ViewerActionBarTest {
         onNodeWithTag("bar").assertHeightIsEqualTo(58.dp)
     }
 
-    @Test
-    fun `the photo viewer adds nothing around the bar`() = runDesktopComposeUiTest(390, 844) {
-        val koin = koinApplication {
-            modules(module {
-                single { AvatarResolver(MutableStateFlow(emptyList())) }
-                single { UserPreferences(PreferencesSettings(Preferences.userRoot().node("/id/homebase/test"))) }
-                single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
-                single { LocalAttachmentContextStore(EventBus(), CoroutineScope(SupervisorJob())) }
-            })
-        }
+    private fun viewerKoin() = koinApplication {
+        modules(module {
+            single { AvatarResolver(MutableStateFlow(emptyList())) }
+            single { UserPreferences(PreferencesSettings(Preferences.userRoot().node("/id/homebase/test"))) }
+            single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
+            single { LocalAttachmentContextStore(EventBus(), CoroutineScope(SupervisorJob())) }
+        })
+    }
+
+    private fun ComposeUiTest.showViewer(visible: () -> Boolean = { true }) {
+        val koin = viewerKoin()
         setContent {
             KoinIsolatedContext(koin) {
                 HomebaseTheme(darkTheme = true) {
                     SharedTransitionLayout {
-                        AnimatedVisibility(visible = true) {
+                        AnimatedVisibility(visible = visible()) {
                             FullScreenMediaViewer(
                                 data = FullScreenOverlay.ViewMessageData(
                                     messageId = Uuid.random(), title = "Nov 23", userDate = Instant.fromEpochMilliseconds(0), content = "",
@@ -89,7 +94,31 @@ class ViewerActionBarTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `the photo viewer adds nothing around the bar`() = runDesktopComposeUiTest(390, 844) {
+        showViewer()
         assertActionsEndSixAboveTheBottom()
+    }
+
+    // The flying photo is drawn above the viewer, so bars shown mid-flight show, vanish under it and return.
+    @Test
+    fun `the bars come in once the open has landed and go as a close starts`() = runDesktopComposeUiTest(390, 844) {
+        var open by mutableStateOf(false)
+        mainClock.autoAdvance = false
+        showViewer { open }
+        fun bars() = onAllNodesWithText("Add to").fetchSemanticsNodes().size
+
+        open = true
+        repeat(3) { mainClock.advanceTimeByFrame() }
+        assertEquals(0, bars(), "during the open")
+        mainClock.advanceTimeBy(2_000)
+        assertEquals(1, bars(), "landed")
+
+        open = false
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertEquals(0, bars(), "as the close starts")
     }
 
     @Test
