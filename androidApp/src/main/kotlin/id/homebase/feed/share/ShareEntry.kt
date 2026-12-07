@@ -26,7 +26,7 @@ internal enum class ShareEntry(val alias: String?, val destination: ShareDestina
     Feed("ShareAliasFeed", ShareDestination.Feed),
     WebDrop("ShareAliasWebDrop", ShareDestination.WebDrop);
 
-    // A mixed share has the wildcard type, which Android matches to every row, so Moments takes it only when its files are all media.
+    // A mixed share has the wildcard type, which Android matches to every row.
     fun destinationFor(content: SharedContent): ShareDestination? =
         destination.takeUnless { this == Moments && !content.filesAreAllMedia }
 

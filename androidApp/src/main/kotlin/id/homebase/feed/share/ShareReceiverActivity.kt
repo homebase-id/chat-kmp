@@ -355,7 +355,6 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             sharedContent = sharedContent,
                             hasFiles = sharedContent.hasFiles,
                             isSending = isSending,
-                            // Moments take only images and videos.
                             showNewMomentOption = !chatOnly && sharedContent.hasFiles &&
                                 sharedContent.filesAreAllMedia && momentsActivated,
                             // Same rule for WebDrop: a drop IS its files.
