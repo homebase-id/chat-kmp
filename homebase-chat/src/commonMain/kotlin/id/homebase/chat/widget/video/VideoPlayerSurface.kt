@@ -82,9 +82,6 @@ expect fun VideoPlayerSurface(
      * `RESIZE_MODE_ZOOM` / iOS `.resizeAspectFill`): the video fills the
      * surface edge-to-edge; portions that don't match the surface aspect are
      * cropped off the edges.
-     *
-     * Ignored when [useNativeControls] is false — that branch is the feed
-     * carousel, which always crops to its own locked aspect.
      */
     useZoomFill: Boolean = false,
     /**
@@ -123,20 +120,14 @@ expect fun VideoPlayerSurface(
     onRetry: (() -> Unit)? = null,
     /** Non-null: the caller draws the controls; see [VideoPlayback] for what the surface owes it. Overrides [useNativeControls]. */
     playback: VideoPlayback? = null,
-    /**
-     * How opaque the video is, 0..1, read every frame so a fade doesn't recompose. Applied only where the video paints
-     * above the page ([videoPaintsAbovePage]); elsewhere the page draws over the surface, and a fade is done there.
-     */
+    /** Read every frame; applied only where [videoPaintsAbovePage]. */
     alpha: () -> Float = { 1f },
 )
 
 /** Whether a Live or motion photo's clip plays under the photo: desktop's player always shows its play bar. */
 expect val playsMotionClips: Boolean
 
-/**
- * Whether the video paints above the Compose page (web's `<video>`), so nothing drawn over it can cover or fade it: a
- * caller fades it with [VideoPlayerSurface]'s `alpha`, and with `useNativeControls = false` touches pass through it to the page.
- */
+/** Web's `<video>` paints above the Compose page: nothing drawn over it covers it, so a caller fades it with `alpha`. */
 expect val videoPaintsAbovePage: Boolean
 
 fun FullScreenOverlay.VideoPlayerData.toVideoData() = VideoPlayerData(

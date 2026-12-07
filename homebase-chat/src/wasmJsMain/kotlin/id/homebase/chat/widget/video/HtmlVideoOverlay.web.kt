@@ -1,5 +1,7 @@
 package id.homebase.chat.widget.video
 
+import id.homebase.api.browser.guardJsCallback
+
 /*
  * DOM bridge for web video playback.
  *
@@ -121,3 +123,11 @@ internal fun removeVideoOverlay(el: JsAny): Unit = js(
 internal fun viewportHeightPx(): Double = js("window.innerHeight")
 
 internal fun revokeObjectUrlJs(url: String): Unit = js("{ URL.revokeObjectURL(url); }")
+
+// The caller shows the failure; the <video> sits above the canvas and would cover it.
+internal fun reportFailures(el: JsAny, tag: String, report: () -> Unit) = addVideoOverlayErrorListener(el) {
+    guardJsCallback(tag) {
+        setVideoOverlayHidden(el, true)
+        report()
+    }
+}

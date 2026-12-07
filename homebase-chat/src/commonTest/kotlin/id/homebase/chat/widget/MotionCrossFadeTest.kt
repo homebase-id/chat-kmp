@@ -7,8 +7,8 @@ class MotionCrossFadeTest {
 
     /** How much of the clip and of the photo is seen, with the top layer drawn over an opaque bottom one. */
     private fun seen(clipShown: Float, clipAbovePage: Boolean): Pair<Float, Float> {
-        val photo = photoAlpha(clipShown, clipAbovePage)
-        val clip = clipAlpha(clipShown, clipAbovePage)
+        val photo = photoAlpha({ clipShown }, clipAbovePage)
+        val clip = clipAlpha({ clipShown }, clipAbovePage)
         return if (clipAbovePage) clip to photo * (1f - clip) else clip * (1f - photo) to photo
     }
 

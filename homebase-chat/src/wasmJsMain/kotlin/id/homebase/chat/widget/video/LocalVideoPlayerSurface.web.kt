@@ -80,7 +80,7 @@ actual fun LocalVideoPlayerSurface(
         }
         if (src.createdByUs) createdUrl = src.url
         val el = createVideoOverlay(muted = false, controls = true)
-        if (onError != null) reportFailures(el, reportUnplayable)
+        if (onError != null) reportFailures(el, "localVideo.error", reportUnplayable)
         setVideoOverlaySrc(el, src.url)
         element = el
     }
@@ -147,7 +147,7 @@ actual fun TrimmableVideoPlayerSurface(
         if (src.createdByUs) createdUrl = src.url
         // No native controls — the trim screen draws its own scrubber.
         val el = createVideoOverlay(muted = false, controls = false)
-        if (onError != null) reportFailures(el, reportUnplayable)
+        if (onError != null) reportFailures(el, "localVideo.error", reportUnplayable)
         addVideoOverlayProgressListener(el) { currentSec, _ ->
             guardJsCallback("trimVideo.progress") {
                 val ms = (currentSec * 1000).toLong()
@@ -205,12 +205,4 @@ actual fun TrimmableVideoPlayerSurface(
     }
 
     Box(modifier = modifier.onGloballyPositioned { bounds = it.boundsInWindow() })
-}
-
-// The caller shows the failure; the <video> sits above the canvas and would cover it.
-private fun reportFailures(el: JsAny, report: () -> Unit) = addVideoOverlayErrorListener(el) {
-    guardJsCallback("localVideo.error") {
-        setVideoOverlayHidden(el, true)
-        report()
-    }
 }

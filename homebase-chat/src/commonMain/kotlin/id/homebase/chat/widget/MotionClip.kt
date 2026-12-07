@@ -41,8 +41,8 @@ internal class MotionState(val clip: FullScreenOverlay.VideoPlayerData, play: Bo
     val alpha = Animatable(0f)
     val shown by derivedStateOf { playing || alpha.value > 0f }
     val mounted get() = shown && preloaded && arrived
-    fun photoAlpha() = photoAlpha(alpha.value, videoPaintsAbovePage)
-    fun clipAlpha() = clipAlpha(alpha.value, videoPaintsAbovePage)
+    fun photoAlpha() = photoAlpha({ alpha.value }, videoPaintsAbovePage)
+    fun clipAlpha() = clipAlpha({ alpha.value }, videoPaintsAbovePage)
 
     fun onFirstFrame() {
         if (playing) visible = true
@@ -54,9 +54,9 @@ internal class MotionState(val clip: FullScreenOverlay.VideoPlayerData, play: Bo
     }
 }
 
-// The photo fades out over the clip; where the clip paints above the page, the clip fades in over the photo instead.
-internal fun photoAlpha(clipShown: Float, clipAbovePage: Boolean) = if (clipAbovePage) 1f else 1f - clipShown
-internal fun clipAlpha(clipShown: Float, clipAbovePage: Boolean) = if (clipAbovePage) clipShown else 1f
+// Read only where it applies, so the photo's layers don't redraw every frame of a fade that leaves them at 1.
+internal fun photoAlpha(clipShown: () -> Float, clipAbovePage: Boolean) = if (clipAbovePage) 1f else 1f - clipShown()
+internal fun clipAlpha(clipShown: () -> Float, clipAbovePage: Boolean) = if (clipAbovePage) clipShown() else 1f
 
 internal fun FullScreenOverlay.ViewMessageData.motionPlayer(clip: PayloadDescriptor) = FullScreenOverlay.VideoPlayerData(
     fileId = fileId,

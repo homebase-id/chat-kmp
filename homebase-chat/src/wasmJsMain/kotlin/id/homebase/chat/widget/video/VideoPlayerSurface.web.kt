@@ -112,19 +112,14 @@ actual fun VideoPlayerSurface(
                     val mime = content.metadata.mimeType.ifBlank { "video/mp4" }
                     val url = content.bytes.toBlobObjectUrl(mime)
                     objectUrl = url
-                    // Without controls the element takes no touches, so the page under it gets them.
                     val el = createVideoOverlay(muted, controls = useNativeControls)
-                    if (useZoomFill || !useNativeControls) setVideoOverlayCover(el)
+                    if (useZoomFill) setVideoOverlayCover(el)
                     setVideoOverlayOpacity(el, currentAlpha().toDouble())
                     addVideoOverlayFirstFrameListener(el) { guardJsCallback("video.firstFrame") { onFirstFrame() } }
-                    addVideoOverlayErrorListener(el) {
-                        guardJsCallback("video.error") {
-                            // The <video> sits above the canvas and would cover the message.
-                            setVideoOverlayHidden(el, true)
-                            val failure = failures.of(null)
-                            state = WebVps.Error(failure)
-                            onError(failure)
-                        }
+                    reportFailures(el, "video.error") {
+                        val failure = failures.of(null)
+                        state = WebVps.Error(failure)
+                        onError(failure)
                     }
                     addVideoOverlayProgressListener(el) { _, _ ->
                         guardJsCallback("video.progress") { onProgress(1f) }
