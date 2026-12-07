@@ -514,6 +514,7 @@ class PhotoBackupRun(
                     val (row, uniqueId) = paced.receive(worker) ?: break
                     if (request.budget.isExpired || !timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive) } || isStorageFull(false)) {
                         toPrepare.cancel()
+                        if (request.hashesOneAhead) hashing.cancel()
                         return@launch
                     }
                     prepare(row, uniqueId)
@@ -533,9 +534,8 @@ class PhotoBackupRun(
         val claimed = mutableSetOf<String>()
         var waitForExportRoom = true
         coroutineScope {
-            val slots = Channel<DeviceBackupAsset>()
-            val paced = PacedChannel(slots, pace) { it.hash }
-            if (!request.hashesOneAhead) {
+            val slots = if (request.hashesOneAhead) null else Channel<DeviceBackupAsset>().also { slots ->
+                val paced = PacedChannel(slots, pace) { it.hash }
                 repeat(BackupPace.Full.hash) { worker ->
                     launch {
                         while (true) hash(paced.receive(worker) ?: break)
@@ -551,7 +551,7 @@ class PhotoBackupRun(
                     if (waitForExportRoom && row.mediaType != BackupMediaType.Video.code) {
                         waitForExportRoom = hasher.awaitExportRoom(NO_PROGRESS_LIMIT)
                     }
-                    if (request.hashesOneAhead) {
+                    if (slots == null) {
                         hash(row)
                         val hashedAt = ledger.changes.value
                         // Caught up since the hash landed: this photo is being prepared or needs no upload.
@@ -561,7 +561,7 @@ class PhotoBackupRun(
                     }
                 }
             }
-            slots.close()
+            slots?.close()
         }
     }
 

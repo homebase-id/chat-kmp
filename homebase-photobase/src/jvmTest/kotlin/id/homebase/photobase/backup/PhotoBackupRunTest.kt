@@ -282,6 +282,26 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun anAndroidPushRunWithAWorkersMinutesStillHashesAhead() = runTest {
+        assertEquals(8, hashedAheadOfPreparing(BackupTrigger.Push, limit = 9.minutes))
+    }
+
+    @Test
+    fun anOutageInAPushWakeEndsTheRunBeforeItsBudget() = runTest {
+        dedupeFailure = NetworkException(IOException("no route to host"))
+        source.next = fullListing(asset("a"), asset("b"), asset("c"))
+        val uploader = uploader()
+        val (run, _) = newRun(uploader)
+        val started = testTimeSource.markNow()
+
+        run.run(request(limit = 25.seconds, trigger = BackupTrigger.Push))
+
+        assertTrue(started.elapsedNow() < 25.seconds)
+        assertTrue(uploader.handedOff.isEmpty())
+        assertEquals(1, listOf("a", "b", "c").count { state(it) != BackupState.New.code })
+    }
+
+    @Test
     fun aForegroundRunStillHashesAhead() = runTest {
         assertEquals(8, hashedAheadOfPreparing(BackupTrigger.Foreground, limit = null))
     }
