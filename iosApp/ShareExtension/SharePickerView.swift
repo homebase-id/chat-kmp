@@ -18,6 +18,9 @@ struct SharePickerView: View {
     var ownerDomain: String = ""
     let onSelect: ([String]) -> Void
     var onSelectMoment: () -> Void = {}
+    /// Activated apps to offer as destination rows, in display order.
+    var destinations: [ShareDestinationRow] = []
+    var onSelectDestination: (String) -> Void = { _ in }
     let onCancel: () -> Void
 
     @State private var searchText = ""
@@ -92,6 +95,10 @@ struct SharePickerView: View {
                     newMomentButton
                     Divider()
                 }
+                ForEach(destinations) { row in
+                    destinationButton(row) { onSelectDestination(row.id) }
+                    Divider()
+                }
 
                 conversationContent
             }
@@ -117,24 +124,22 @@ struct SharePickerView: View {
         }
     }
 
-    /// "New Moment" destination row, shown above the conversation list when the
-    /// share carries media and Moments is activated. Mirrors the Android picker.
-    private var newMomentButton: some View {
-        Button(action: onSelectMoment) {
+    private func destinationButton(_ row: ShareDestinationRow, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 12) {
                 ZStack {
                     Circle().fill(Color.accentColor.opacity(0.15))
-                    Image(systemName: "sparkles")
+                    Image(systemName: row.symbol)
                         .foregroundColor(.accentColor)
                         .imageScale(.large)
                 }
                 .frame(width: 40, height: 40)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("New Moment")
+                    Text(row.title)
                         .font(.body)
                         .fontWeight(.medium)
-                    Text("Share to your Moments")
+                    Text(row.subtitle)
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -150,6 +155,15 @@ struct SharePickerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// "New Moment" destination row, shown above the conversation list when the
+    /// share carries media and Moments is activated. Mirrors the Android picker.
+    private var newMomentButton: some View {
+        destinationButton(
+            ShareDestinationRow(id: "Moments", title: "New Moment", subtitle: "Share to your Moments", symbol: "sparkles"),
+            action: onSelectMoment
+        )
     }
 
     @ViewBuilder

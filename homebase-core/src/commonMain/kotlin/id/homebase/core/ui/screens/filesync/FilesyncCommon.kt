@@ -1,5 +1,21 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.LocalPeopleNames
+import id.homebase.core.contacts.PeopleNames
+import androidx.compose.runtime.rememberUpdatedState
+import id.homebase.core.widget.BusyIcon
+import id.homebase.resources.filesync_restoring
+import id.homebase.resources.filesync_unshare_failed
+import id.homebase.resources.filesync_expiry_failed
+import id.homebase.resources.filesync_group_failed
+import id.homebase.resources.filesync_permission_still_missing
+import id.homebase.resources.filesync_error_with_reason
+import id.homebase.resources.filesync_error_unreachable
+import id.homebase.resources.details
+import id.homebase.api.client.ServerAnswer
+import id.homebase.core.clipboard.rememberCopyToClipboard
+import id.homebase.core.widget.ServerAnswerDialog
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import id.homebase.api.common.OdinId
@@ -20,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -75,6 +92,7 @@ import id.homebase.core.util.formatTime
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
+import id.homebase.resources.filesync_desktops_description
 import id.homebase.resources.filesync_root
 import id.homebase.resources.filesync_archive_cancel
 import id.homebase.resources.filesync_archive_damaged
@@ -152,6 +170,7 @@ import id.homebase.resources.time_yesterday
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -186,6 +205,10 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.MoveCheckFailed -> MR.string.filesync_move_check_failed
     FilesyncError.MoveSharingFailed -> MR.string.filesync_move_sharing_failed
     FilesyncError.SyncChoiceFailed -> MR.string.filesync_sync_sharer_failed
+    FilesyncError.UnshareFailed -> MR.string.filesync_unshare_failed
+    FilesyncError.ExpiryFailed -> MR.string.filesync_expiry_failed
+    FilesyncError.GroupFailed -> MR.string.filesync_group_failed
+    FilesyncError.PermissionStillMissing -> MR.string.filesync_permission_still_missing
 }
 
 internal val FilesyncRowInset = 8.dp
@@ -209,11 +232,33 @@ internal fun FilesyncEventsEffect(
 ) {
     val fileSystemHandler = getUriHandler()
     val scope = rememberCoroutineScope()
+    // The event collector below outlives a composition; it reads the names current when an event lands.
+    val names by rememberUpdatedState(LocalPeopleNames.current)
     fun show(message: StringResource) {
         scope.launch { snackbarHostState.showSnackbar(getString(message)) }
     }
+    var answerShown by remember { mutableStateOf<ServerAnswer?>(null) }
+    // Outside the dialog: closing it on Copy must not cancel the copy's confirmation.
+    val copy = rememberCopyToClipboard(snackbarHostState)
+    answerShown?.let { ServerAnswerDialog(it, onCopy = copy, onDismiss = { answerShown = null }) }
+    // The newest failure replaces the last, shown or waiting; other snackbars (an Undo) are left alone.
+    val lastError = remember { arrayOfNulls<Job>(1) }
+    fun showError(event: FilesyncUiEvent.Error) {
+        lastError[0]?.cancel()
+        lastError[0] = scope.launch {
+            val text = getString(event.error.message())
+            val told = when {
+                event.reason != null -> getString(MR.string.filesync_error_with_reason, text, event.reason)
+                event.unreachable -> getString(MR.string.filesync_error_unreachable, text)
+                else -> text
+            }
+            val details = event.answer?.let { getString(MR.string.details) }
+            val result = snackbarHostState.showSnackbar(told, details, duration = if (details != null) SnackbarDuration.Long else SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) answerShown = event.answer
+        }
+    }
     fun showAbout(message: StringResource, people: List<OdinId>) {
-        scope.launch { snackbarHostState.showSnackbar(getString(message, people.joinToString { it.domainName })) }
+        scope.launch { snackbarHostState.showSnackbar(getString(message, names.of(people))) }
     }
     var preview by remember { mutableStateOf<FilesyncPreviewFile?>(null) }
     preview?.let { file -> FilePreviewDialog(file.path, file.name, file.kind, onClose = { preview = null }, onGone = onPreviewGone) }
@@ -240,7 +285,7 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.SendToChat -> onSendToChat(event.path, event.name)
                 is FilesyncUiEvent.OpenSignIn -> onOpenSignIn(event.url)
                 is FilesyncUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
-                is FilesyncUiEvent.Error -> show(event.error.message())
+                is FilesyncUiEvent.Error -> showError(event)
                 is FilesyncUiEvent.Notice -> show(
                     when (event.notice) {
                         FilesyncNotice.Restored -> MR.string.filesync_restored
@@ -267,7 +312,7 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.Waiting -> showAbout(MR.string.filesync_share_waiting, event.recipients)
                 is FilesyncUiEvent.NotReviewedBy -> showAbout(MR.string.filesync_not_reviewed_by, listOf(event.owner))
                 is FilesyncUiEvent.NotTold -> showAbout(MR.string.filesync_share_not_told, event.recipients)
-                is FilesyncUiEvent.PeerSent -> scope.launch { snackbarHostState.showSnackbar(event.outcomes.message()) }
+                is FilesyncUiEvent.PeerSent -> scope.launch { snackbarHostState.showSnackbar(event.outcomes.message(names)) }
             }
         }
     }
@@ -298,9 +343,9 @@ internal val FilesyncPeerOutcome.message: FilesyncPeerMessage
         is FilesyncPeerOutcome.NotConfirmed -> FilesyncPeerMessage.NotConfirmed
     }
 
-private suspend fun List<FilesyncPeerOutcome>.message(): String {
+private suspend fun List<FilesyncPeerOutcome>.message(names: PeopleNames): String {
     val first = first()
-    val owner = first.send.owner.domainName
+    val owner = names[first.send.owner]
     return if (size == 1) getString(first.message.one, first.send.name, owner) else getPluralString(first.message.many, size, size, owner)
 }
 
@@ -370,7 +415,7 @@ internal fun NodeName(
         node.addedBy?.let { by ->
             Icon(
                 Icons.Outlined.MoveToInbox,
-                contentDescription = stringResource(MR.string.filesync_added_by, by.domainName),
+                contentDescription = stringResource(MR.string.filesync_added_by, LocalPeopleNames.current[by]),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),
             )
@@ -401,8 +446,13 @@ internal fun FileTypeTile(node: FilesyncNode, modifier: Modifier = Modifier, siz
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = node.role?.let(::roleFolderIcon) ?: node.kind?.let(::fileKindIcon) ?: Icons.Outlined.Folder,
-            contentDescription = null,
+            imageVector = when {
+                node.role != null -> roleFolderIcon(node.role)
+                node.isDesktops -> Icons.Outlined.DesktopWindows
+                else -> node.kind?.let(::fileKindIcon) ?: Icons.Outlined.Folder
+            },
+            // A plain folder may share its name: only the icon tells the computers' one apart.
+            contentDescription = if (node.isDesktops) stringResource(MR.string.filesync_desktops_description) else null,
             tint = content,
             modifier = Modifier.size(size * 0.55f),
         )
@@ -528,9 +578,10 @@ internal fun CancelTransferButton(progress: Float, onCancel: () -> Unit) {
 }
 
 @Composable
-internal fun RestoreButton(enabled: Boolean = true, onRestore: () -> Unit) {
-    IconButton(onClick = onRestore, enabled = enabled) {
-        Icon(Icons.Outlined.RestoreFromTrash, contentDescription = stringResource(MR.string.filesync_restore))
+internal fun RestoreButton(enabled: Boolean = true, busy: Boolean = false, onRestore: () -> Unit) {
+    IconButton(onClick = onRestore, enabled = enabled && !busy) {
+        if (busy) BusyIcon(MR.string.filesync_restoring)
+        else Icon(Icons.Outlined.RestoreFromTrash, contentDescription = stringResource(MR.string.filesync_restore))
     }
 }
 
@@ -612,27 +663,33 @@ internal fun totalsLabel(totals: FilesyncTotals): String = stringResource(
     formatBytes(totals.bytes),
 )
 
+/** A line saying how far a long Drive job has got, over its bar; [fraction] null while the total isn't known. */
+@Composable
+internal fun FilesyncProgressBar(label: String, fraction: Float?, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (fraction == null) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        } else {
+            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
 /** A ZIP being made: how far it has got, and a way to stop it. */
 @Composable
 internal fun FilesyncArchiveBar(transfer: FilesyncTransfer, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val total = transfer.totalBytes
     Row(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = if (total == null) {
-                    stringResource(MR.string.filesync_archive_listing)
-                } else {
-                    stringResource(MR.string.filesync_archive_progress, formatBytes((transfer.progress * total).toLong()), formatBytes(total))
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (total == null || total == 0L) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        FilesyncProgressBar(
+            label = if (total == null) {
+                stringResource(MR.string.filesync_archive_listing)
             } else {
-                LinearProgressIndicator(progress = { transfer.progress }, modifier = Modifier.fillMaxWidth())
-            }
-        }
+                stringResource(MR.string.filesync_archive_progress, formatBytes((transfer.progress * total).toLong()), formatBytes(total))
+            },
+            fraction = transfer.progress.takeIf { total != null && total > 0L },
+            modifier = Modifier.weight(1f),
+        )
         IconButton(onClick = onCancel) {
             Icon(Icons.Default.Close, contentDescription = stringResource(MR.string.filesync_archive_cancel))
         }

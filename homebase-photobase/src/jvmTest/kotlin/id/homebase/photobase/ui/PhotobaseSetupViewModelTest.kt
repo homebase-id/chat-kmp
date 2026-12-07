@@ -9,7 +9,7 @@ import id.homebase.core.config.getPhotobasePermissionExtensionConfig
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.backup.RecordingTriggers
-import id.homebase.photobase.backup.backupControllerWithoutRun
+import id.homebase.photobase.backup.backupController
 import id.homebase.photobase.backup.testDatabase
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -61,7 +61,7 @@ class PhotobaseSetupViewModelTest {
     }
 
     private fun TestScope.newInstall(): Pair<PhotobaseSetupViewModel, PhotoBackupController> {
-        val controller = backupControllerWithoutRun(db, triggers, backgroundScope)
+        val controller = backupController(db, triggers, backgroundScope)
         controller.update { it.copy(qualityUnconfirmed = true) }
         runCurrent()
         triggers.armed.clear()
@@ -130,7 +130,7 @@ class PhotobaseSetupViewModelTest {
 
     @Test
     fun continueTurnsBackupOnAgainAfterAReinstall() = runTest {
-        val controller = backupControllerWithoutRun(db, triggers, backgroundScope)
+        val controller = backupController(db, triggers, backgroundScope)
         controller.update { it.copy(qualityUnconfirmed = true, enabled = false) }
         runCurrent()
         val viewModel = PhotobaseSetupViewModel(permissions, backup = controller)

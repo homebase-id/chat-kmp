@@ -2,7 +2,7 @@ package id.homebase.chat.createconversation
 
 import androidx.compose.runtime.Immutable
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.avatars.ConversationAvatarModel
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf

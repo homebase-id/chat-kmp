@@ -14,7 +14,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.image.ImageMetadata
 import id.homebase.chat.event.EventDescriptor
 import id.homebase.api.video.VideoProcessingPhase
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
@@ -412,6 +412,12 @@ sealed interface FullScreenOverlay {
         val peer: PeerFileRef? = null,
         /** Where the decrypted MP4 temp goes; view-once keeps its own so the startup sweep can reap it. */
         val scratchSub: String = AppCacheDirs.EXPORT,
+        /** The chat message holding the video, for the viewer's Share and Forward. */
+        val messageId: Uuid? = null,
+        /** The viewer's top bar: who sent or posted it, and when. */
+        val title: String = "",
+        val userDate: Instant? = null,
+        val caption: String = "",
     ) : FullScreenOverlay.MediaViewer
 
     @Immutable

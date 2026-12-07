@@ -100,8 +100,8 @@ class SendAsIsRuleTest {
         assertFalse(meetsWithoutTranscode(parsed(icc, nclx(primaries = 9, transfer = 18)), bitrate, VideoQuality.STANDARD), "HLG after an ICC profile")
         assertFalse(meetsWithoutTranscode(parsed(box("mdcv", ByteArray(24))), bitrate, VideoQuality.STANDARD), "mastering metadata")
         // The sent file's own flag goes by its tags: a transcode relabelled BT.709 may still carry the source's mdcv.
-        assertFalse(Mp4Movie.videoTaggedHdr(moovWithSampleEntryBoxes(box("mdcv", ByteArray(24)))))
-        assertTrue(Mp4Movie.videoTaggedHdr(moovWithSampleEntryBoxes(nclx(primaries = 9, transfer = 16))))
+        assertFalse(assertNotNull(Mp4Movie.h264Video(moovWithSampleEntryBoxes(box("mdcv", ByteArray(24))))).taggedHdr)
+        assertTrue(assertNotNull(Mp4Movie.h264Video(moovWithSampleEntryBoxes(nclx(primaries = 9, transfer = 16)))).taggedHdr)
     }
 
     @Test

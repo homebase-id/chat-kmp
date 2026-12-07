@@ -43,7 +43,7 @@ import androidx.compose.ui.window.DialogProperties
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.common.OdinId
 import id.homebase.chat.services.ChatMessageActionService
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.resources.MR
 import id.homebase.resources.chat_event_organized_by
 import id.homebase.resources.chat_groodle_closed

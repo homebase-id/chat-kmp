@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Photos pages its photos with a pager whose every page is a one-photo [MediaPager] holding a zoomable. */
+/** Photos pages its photos with a pager whose every page is a nested one-photo [MediaPager] holding a zoomable. */
 @OptIn(ExperimentalTestApi::class)
 class MediaPagerSwipeTest {
 
@@ -44,7 +44,7 @@ class MediaPagerSwipeTest {
         millis: Long,
         zoomedTo: Float? = null,
         pager: @Composable (PagerState, Modifier, @Composable () -> Unit) -> Unit = { state, modifier, photo ->
-            HorizontalPager(state, modifier, pageSpacing = 24.dp) { MediaPager(pageCount = 1) { photo() } }
+            HorizontalPager(state, modifier, pageSpacing = 24.dp) { MediaPager(pageCount = 1, nested = true) { photo() } }
         },
     ): Int {
         lateinit var state: PagerState

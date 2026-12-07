@@ -11,7 +11,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +53,11 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,14 +65,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.DescriptorContent
+import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.core.image.HomebaseImage
@@ -73,8 +87,12 @@ import id.homebase.core.media.MediaPendingOverlay
 import id.homebase.core.media.MediaRail
 import id.homebase.core.media.MediaRailItem
 import id.homebase.core.media.MediaUnavailablePlaceholder
+import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
+import id.homebase.core.media.subsample.landed
+import id.homebase.core.util.formatMomentDate
+import id.homebase.core.util.formatTime
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.isCopyChord
 import id.homebase.core.settings.label
@@ -95,23 +113,41 @@ import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 import id.homebase.chat.services.collectContext
 import id.homebase.core.image.mediaSharedKey
+import kotlin.time.Instant
 
 /**
  * Black and no system bars while the chrome is hidden, the theme surface and bars otherwise (see [HideSystemBars]).
  * [barsMayHide] is false for a neighbouring page or a closing viewer, which must not keep the bars hidden.
+ * [onBarsRevealed]: the user pulled the system bars back out, so the chrome belongs with them.
  */
 @Composable
-internal fun viewerBackdrop(showUI: Boolean, barsMayHide: Boolean = true, systemBars: SystemBarsRegistry = SystemBars): Color {
+internal fun viewerBackdrop(
+    showUI: Boolean,
+    barsMayHide: Boolean = true,
+    systemBars: SystemBarsRegistry = SystemBars,
+    onBarsRevealed: () -> Unit = {},
+): Color {
     ViewerPresence.Hold()
-    HideSystemBars(hidden = !showUI && barsMayHide, registry = systemBars)
+    HideSystemBars(hidden = !showUI && barsMayHide, registry = systemBars, onRevealed = onBarsRevealed)
+    return viewerBackdropColor(showUI)
+}
+
+/** The viewers' top bar: the surface, see-through over the media under it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun viewerTopBarColors() = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
+
+/** The viewer's backdrop alone, for what stands in its place. */
+@Composable
+fun viewerBackdropColor(showUI: Boolean): Color {
     // Immersive media sits on black in light and dark alike, like Google Photos and iOS Photos.
     val target = if (showUI) MaterialTheme.colorScheme.surface else Color.Black
     return animateColorAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "viewerBackdrop").value
 }
 
 // An empty bar still paints its translucent surface, padding and home-indicator inset: a light strip.
-internal fun hasBottomChrome(caption: String, payloadCount: Int, canShare: Boolean): Boolean =
-    caption.isNotBlank() || payloadCount > 1 || canShare
+internal fun hasBottomChrome(caption: String, payloadCount: Int, canShare: Boolean, hasActions: Boolean = false): Boolean =
+    caption.isNotBlank() || payloadCount > 1 || canShare || hasActions
 
 internal fun imageOnlyAction(contentType: String?, action: (() -> Unit)?): (() -> Unit)? =
     action.takeIf { contentType?.startsWith("image/") == true }
@@ -136,6 +172,7 @@ fun FullScreenMediaViewer(
     onNavigateToMessage: (() -> Unit)? = null,
     extraActions: @Composable () -> Unit = {},
     menuItems: List<ViewerMenuItem> = emptyList(),
+    actions: List<ViewerAction> = emptyList(),
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     // A host paging several viewers shares one, so hidden chrome stays hidden across a swipe.
@@ -147,10 +184,23 @@ fun FullScreenMediaViewer(
     onZoomedChanged: ((Boolean) -> Unit)? = null,
     // On the media alone, under the bars.
     mediaModifier: Modifier = Modifier,
+    // Hidden while a host's open or close flight runs, so they come in once the photo has landed.
+    barsHeld: Boolean = false,
+    // Titled with the photo's day and time rather than a name (Photos).
+    titledByDay: Boolean = false,
+    // The tiles it opens from are cropped (chat's): the photo's own shape flies, so they uncrop into it.
+    uncropsTile: Boolean = false,
+    // Paged inside a host's own pager (Photos), whose flight would restart in a nested one.
+    insidePager: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
     var showUI by showUIState
+    // A tap mid-flight would hide bars that haven't come in yet, and they'd never come. Judged at the press: a
+    // photo reports its tap only once a double-tap is ruled out, which can be after the flight lands.
+    val held by rememberUpdatedState(barsHeld)
+    var pressedWhileHeld by remember { mutableStateOf(false) }
+    val toggleUI = { if (!held && !pressedWhileHeld) showUI = !showUI }
     var showMenu by remember { mutableStateOf(false) }
 
     val initialPage = remember(data) {
@@ -176,7 +226,8 @@ fun FullScreenMediaViewer(
     LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
 
     val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
-    val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing)
+    val landed = animatedVisibilityScope?.transition?.landed ?: true
+    val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing, onBarsRevealed = { showUI = true })
 
     BoxWithConstraints(
         // Deliberate divergence from the chat bubble: the bubble renders stickers transparently,
@@ -185,6 +236,12 @@ fun FullScreenMediaViewer(
         modifier = modifier
             .fillMaxSize()
             .background(backdrop)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    pressedWhileHeld = held
+                }
+            }
             .focusRequester(focusRequester)
             .pagerArrowKeys(pagerState)
             .onKeyEvent { event ->
@@ -192,7 +249,8 @@ fun FullScreenMediaViewer(
                 copy()
                 true
             }
-            .focusable()
+            // Not focusable(): on focus it scrolls a pager around the viewer to this page, cutting off a fling under way.
+            .focusTarget()
     ) {
         val maxCaptionHeight = (maxHeight * 0.15f).coerceAtLeast(60.dp)
 
@@ -200,6 +258,7 @@ fun FullScreenMediaViewer(
             pageCount = data.payloads.size,
             modifier = Modifier.fillMaxSize().then(mediaModifier),
             state = pagerState,
+            nested = insidePager,
         ) { page ->
             val payload = data.payloads[page]
             val isSettled = page == pagerState.settledPage
@@ -208,7 +267,7 @@ fun FullScreenMediaViewer(
             }
 
             val localContext by localAttachmentStore.collectContext(data.messageId, payload.key)
-            val motion = rememberMotionState(data, data.motionClips[payload.key], isSettled && isFocused, motionReplay)
+            val motion = rememberMotionState(data, data.motionClips[payload.key], isSettled && isFocused, motionReplay, landed)
             val resolved = resolveMediaPageSource(localContext, payload.iv != null, payloadIv, data.isEncrypted)
             val source = when (resolved) {
                 is MediaPageSource.LocalFile -> remember(resolved.path) {
@@ -237,10 +296,13 @@ fun FullScreenMediaViewer(
                     source = source,
                     modifier = Modifier.stopsMotionOnTouch(motion),
                     contentDescription = stringResource(MR.string.chat_message_image_attachment),
-                    onTap = { showUI = !showUI },
+                    onTap = toggleUI,
                     sharedTransitionScope = if (isSettled) sharedTransitionScope else null,
                     animatedVisibilityScope = if (isSettled) animatedVisibilityScope else null,
                     sharedContentStateKey = mediaSharedKey(data.fileId, payload.key),
+                    heroContentAspect = payload.uprightAspect().takeIf { uncropsTile },
+                    // A video's tile always hides: the player's stand-in draws its crop whatever its shape.
+                    flightEnd = if (uncropsTile && !payload.isVideo()) FlightEnd.ofViewer(payload.uprightAspect()) else FlightEnd.Viewer,
                     onZoomedChanged = onZoomedChanged.takeIf { isSettled },
                     showsHdr = isSettled && isFocused && motion?.shown != true,
                     underPhoto = motion?.takeIf { it.mounted }?.let { m -> { placed -> MotionClipUnderPhoto(m, placed) } },
@@ -249,7 +311,7 @@ fun FullScreenMediaViewer(
 
                 // Payload not uploaded yet (no iv): show a spinner like the
                 // vault viewer, not a failure — and keep it tappable.
-                resolved == MediaPageSource.Pending -> MediaPendingOverlay(onTap = { showUI = !showUI })
+                resolved == MediaPageSource.Pending -> MediaPendingOverlay(onTap = toggleUI)
 
                 // iv present but undecodable (corrupt): keep the page
                 // tappable so the user can still toggle the chrome (and reach
@@ -257,7 +319,7 @@ fun FullScreenMediaViewer(
                 else -> MediaUnavailablePlaceholder(
                     message = stringResource(MR.string.chat_image_unavailable),
                     icon = Icons.Default.BrokenImage,
-                    onTap = { showUI = !showUI },
+                    onTap = toggleUI,
                     contentColor = if (showUI) MaterialTheme.colorScheme.onSurface else Color.White,
                 )
             }
@@ -267,29 +329,19 @@ fun FullScreenMediaViewer(
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
 
+        val barsShown = showUI && !barsHeld
+
         AnimatedVisibility(
-            visible = showUI,
+            visible = barsShown,
             modifier = Modifier.align(Alignment.TopCenter),
             enter = fadeIn() + slideInVertically(),
             exit = fadeOut() + slideOutVertically()
         ) {
+            // Gone at once, not fading: a close can start while they're still coming in, and they'd fly with it.
+            if (barsHeld) return@AnimatedVisibility
             TopAppBar(
                 modifier = Modifier.align(Alignment.TopCenter),
-                title = {
-                    Column {
-                        val qualityLabel = currentPayload?.badgedQuality()?.let { stringResource(it.label) }
-                        val timestamp = formatTimestamp(data.userDate)
-                        val shownDate = if (qualityLabel != null) "$timestamp · $qualityLabel" else timestamp
-                        // Without a name the date is the title, or the bar sits lopsided.
-                        if (data.title.isNotBlank()) {
-                            Text(text = data.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(text = shownDate, style = MaterialTheme.typography.labelMedium)
-                        } else {
-                            Text(text = shownDate, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                },
+                title = { ViewerTitle(data.title, data.userDate, currentPayload?.badgedQuality()?.let { stringResource(it.label) }, titledByDay) },
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
                         Icon(
@@ -362,108 +414,146 @@ fun FullScreenMediaViewer(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                ),
+                colors = viewerTopBarColors(),
             )
         }
 
         AnimatedVisibility(
-            visible = showUI && hasBottomChrome(data.content, data.payloads.size, onShare != null),
+            visible = barsShown && hasBottomChrome(data.content, data.payloads.size, onShare != null, actions.isNotEmpty()),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
             enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it }
         ) {
+            if (barsHeld) return@AnimatedVisibility
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
-                    .navigationBarsPadding()
-                    .padding(16.dp)
-            ) {
-                if (data.content.isNotBlank()) {
-                    ChatMarkdown(
-                        content = data.content,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = maxCaptionHeight)
-                            .verticalScroll(rememberScrollState())
+                    .windowInsetsPadding(
+                        WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                     )
-                }
-                // Gallery rail at bottom
-                val railItems = remember(data.payloads) {
-                    data.payloads.map { MediaRailItem(key = it.key) }
-                }
-                MediaRail(
-                    items = railItems,
-                    selectedIndex = pagerState.currentPage,
-                    onItemSelected = { index ->
-                        scope.launch { pagerState.animateScrollToPage(index) }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { _, index, isSelected ->
-                    val payload = data.payloads[index]
-                    val railIv = remember(payload.iv) {
-                        payload.iv?.bytes
-                    }
-                    // Same plaintext rule as the page above: an unencrypted file has no
-                    // rail IV either, and still has bytes to show.
-                    if (railIv != null || !data.isEncrypted) {
-                        val thumbImageData = remember(
-                            data.driveId,
-                            data.fileId,
-                            payload.key,
-                            payload.lastModified,
-                            railIv,
-                            data.peer,
-                        ) {
-                            HomebaseImageData.from(
-                                driveId = data.driveId,
-                                fileId = data.fileId,
-                                descriptor = payload,
-                                availableThumbSizes = emptyList(),
-                                isEncrypted = railIv != null,
-                                keyHeader = railIv
-                                    ?.let { KeyHeader(iv = it, aesKey = data.keyHeader.aesKey) }
-                                    ?: KeyHeader.empty(),
-                                peer = data.peer,
-                            )
-                        }
-                        HomebaseImage(
-                            imageData = thumbImageData,
+            ) {
+                if (hasBottomChrome(data.content, data.payloads.size, onShare != null)) Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = if (actions.isEmpty()) 16.dp else 4.dp)) {
+                    if (data.content.isNotBlank()) {
+                        ChatMarkdown(
+                            content = data.content,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(
-                                    width = if (isSelected) 2.dp else 0.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    shape = RoundedCornerShape(8.dp)
-                                ),
-                            contentScale = ContentScale.Crop,
-                            contentDescription = stringResource(MR.string.chat_message_image_attachment),
-                            animatedVisibilityScope = animatedVisibilityScope,
-                            sharedTransitionScope = null,
+                                .fillMaxWidth()
+                                .heightIn(max = maxCaptionHeight)
+                                .verticalScroll(rememberScrollState())
                         )
                     }
-                }
-                if (data.payloads.size > 1) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-                if (onShare != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        IconButton(onClick = { onShare(data.messageId, currentPayloadKey) }) {
-                            Icon(Icons.Default.Share, contentDescription = stringResource(MR.string.share))
+                    // Gallery rail at bottom
+                    val railItems = remember(data.payloads) {
+                        data.payloads.map { MediaRailItem(key = it.key) }
+                    }
+                    MediaRail(
+                        items = railItems,
+                        selectedIndex = pagerState.currentPage,
+                        onItemSelected = { index ->
+                            scope.launch { pagerState.animateScrollToPage(index) }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { _, index, isSelected ->
+                        val payload = data.payloads[index]
+                        val railIv = remember(payload.iv) {
+                            payload.iv?.bytes
+                        }
+                        // Same plaintext rule as the page above: an unencrypted file has no
+                        // rail IV either, and still has bytes to show.
+                        if (railIv != null || !data.isEncrypted) {
+                            val thumbImageData = remember(
+                                data.driveId,
+                                data.fileId,
+                                payload.key,
+                                payload.lastModified,
+                                railIv,
+                                data.peer,
+                            ) {
+                                HomebaseImageData.from(
+                                    driveId = data.driveId,
+                                    fileId = data.fileId,
+                                    descriptor = payload,
+                                    availableThumbSizes = emptyList(),
+                                    isEncrypted = railIv != null,
+                                    keyHeader = railIv
+                                        ?.let { KeyHeader(iv = it, aesKey = data.keyHeader.aesKey) }
+                                        ?: KeyHeader.empty(),
+                                    peer = data.peer,
+                                )
+                            }
+                            HomebaseImage(
+                                imageData = thumbImageData,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(
+                                        width = if (isSelected) 2.dp else 0.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ),
+                                contentScale = ContentScale.Crop,
+                                contentDescription = stringResource(MR.string.chat_message_image_attachment),
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                sharedTransitionScope = null,
+                            )
+                        }
+                    }
+                    if (data.payloads.size > 1) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+                    if (onShare != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            IconButton(onClick = { onShare(data.messageId, currentPayloadKey) }) {
+                                Icon(Icons.Default.Share, contentDescription = stringResource(MR.string.share))
+                            }
                         }
                     }
                 }
+                if (actions.isNotEmpty()) ViewerActionBar(actions)
             }
         }
     }
 }
+
+// A photo app's title is its day over its time; a sender's, their name over when they sent it.
+@Composable
+internal fun ViewerTitle(name: String, at: Instant?, detail: String? = null, titledByDay: Boolean = false) {
+    Column {
+        when {
+            titledByDay && at != null -> {
+                OneLine(formatMomentDate(at), MaterialTheme.typography.titleMedium, FontWeight.SemiBold)
+                DateLine(formatTime(at), detail)
+            }
+            name.isNotBlank() -> {
+                OneLine(name, MaterialTheme.typography.titleMedium, FontWeight.SemiBold)
+                if (at != null || detail != null) DateLine(at?.let { formatTimestamp(it) }, detail)
+            }
+            // Without a name the date is the title, or the bar sits lopsided.
+            else -> DateLine(at?.let { formatTimestamp(it) }, detail, MaterialTheme.typography.titleMedium, FontWeight.SemiBold)
+        }
+    }
+}
+
+// The date gives way before the quality does.
+@Composable
+private fun DateLine(date: String?, detail: String?, style: TextStyle = MaterialTheme.typography.labelMedium, weight: FontWeight? = null) {
+    Row {
+        if (date != null) {
+            Text(date, Modifier.weight(1f, fill = false), style = style, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (detail != null) Text(if (date != null) " · $detail" else detail, style = style, fontWeight = weight, maxLines = 1)
+    }
+}
+
+@Composable
+private fun OneLine(text: String, style: TextStyle, weight: FontWeight? = null) =
+    Text(text, style = style, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -5,6 +5,7 @@ import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PhotoAlbum
+import androidx.compose.material.icons.outlined.Schedule
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.PhotosOutlined
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -21,6 +22,8 @@ import id.homebase.resources.photobase_favorites_empty_state
 import id.homebase.resources.photobase_favorites_title
 import id.homebase.resources.photobase_gallery_empty
 import id.homebase.resources.photobase_label
+import id.homebase.resources.photobase_recently_added_empty_state
+import id.homebase.resources.photobase_recently_added_title
 import org.jetbrains.compose.resources.StringResource
 
 internal class GalleryLook(val title: StringResource, val emptyText: StringResource, val icon: ImageVector)
@@ -33,6 +36,7 @@ internal val PhotoGallery.look: GalleryLook
             PhotoShelf.Bin -> GalleryLook(MR.string.photobase_bin_title, MR.string.photobase_bin_empty_state, Icons.Outlined.Delete)
         }
         PhotoGallery.Favorites -> GalleryLook(MR.string.photobase_favorites_title, MR.string.photobase_favorites_empty_state, Icons.Outlined.FavoriteBorder)
+        PhotoGallery.RecentlyAdded -> GalleryLook(MR.string.photobase_recently_added_title, MR.string.photobase_recently_added_empty_state, Icons.Outlined.Schedule)
         // Its own name, once the albums are read.
         is PhotoGallery.Album -> GalleryLook(MR.string.photobase_album_title, MR.string.photobase_album_empty_state, Icons.Outlined.PhotoAlbum)
     }

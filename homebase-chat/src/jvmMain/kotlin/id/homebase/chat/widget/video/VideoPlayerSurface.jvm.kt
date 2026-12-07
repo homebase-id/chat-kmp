@@ -59,7 +59,6 @@ import id.homebase.resources.MR
 import id.homebase.resources.cd_pause_video
 import id.homebase.resources.cd_play_video
 import id.homebase.resources.cd_video_frame
-import id.homebase.resources.video_error_generic
 import id.homebase.resources.vlc_required
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -91,7 +90,7 @@ import kotlin.time.measureTimedValue
 private sealed interface VpsState {
     data object Loading : VpsState
     data class Playing(val videoPath: String, val aspectRatio: Float? = null) : VpsState
-    data class Error(val message: String) : VpsState
+    data class Error(val failure: VideoFailure) : VpsState
 }
 
 @Composable
@@ -112,7 +111,9 @@ actual fun VideoPlayerSurface(
     // which the desktop never shows (it uses the wide split layout), so the
     // flag is accepted to satisfy the expect signature but not wired here.
     @Suppress("UNUSED_PARAMETER") paused: Boolean,
-    onError: (String) -> Unit,
+    onError: (VideoFailure) -> Unit,
+    onRetry: (() -> Unit)?,
+    playback: VideoPlayback?,
 ) {
     // ponytail: no keep-screen-awake on Desktop. There is no portable JDK API to
     // inhibit display sleep — it needs per-OS native calls (Windows
@@ -133,7 +134,8 @@ actual fun VideoPlayerSurface(
 
     // Resolved in composable scope — stringResource can't run inside the
     // LaunchedEffect's catch block below (#959).
-    val genericPlaybackError = stringResource(MR.string.video_error_generic)
+    val failures = rememberVideoFailures()
+    val vlcRequired = rememberVlcRequired()
 
     DisposableEffect(data) {
         onDispose {
@@ -147,6 +149,12 @@ actual fun VideoPlayerSurface(
 
     LaunchedEffect(data) {
         onProgress(0f)
+        // Nothing to play it with: say so before downloading and decrypting the whole video.
+        if (withContext(Dispatchers.IO) { !nativeBackendAvailable() && !vlcAvailable() }) {
+            state = VpsState.Error(vlcRequired)
+            onError(vlcRequired)
+            return@LaunchedEffect
+        }
         withContext(Dispatchers.IO) {
             try {
                 val dir = File(System.getProperty("java.io.tmpdir"), "hbvid_${UUID.randomUUID()}")
@@ -213,17 +221,20 @@ actual fun VideoPlayerSurface(
                 Logger.e(tag = "VideoIO", throwable = e) {
                     "playback setup error: fileId=${data.fileId} key=${data.payloadKey} message=${e.message}"
                 }
-                state = VpsState.Error(genericPlaybackError)
-                onError(genericPlaybackError)
+                val failure = failures.of(e)
+                state = VpsState.Error(failure)
+                onError(failure)
             }
         }
     }
 
     Box(modifier) {
         when (val s = state) {
-            VpsState.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            is VpsState.Error -> Text(text = s.message, modifier = Modifier.align(Alignment.Center))
+            // A viewer with its own controls rings its play button instead.
+            VpsState.Loading -> if (playback == null) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            is VpsState.Error -> VideoErrorMessage(s.failure, Modifier.align(Alignment.Center), onRetry)
             is VpsState.Playing -> DesktopVideoPlayer(
+                playback = playback,
                 videoPath = s.videoPath,
                 aspectRatio = s.aspectRatio,
                 modifier = Modifier.fillMaxSize(),
@@ -234,6 +245,10 @@ actual fun VideoPlayerSurface(
                 muted = muted,
                 onEnded = onEnded,
                 replayToken = replayToken,
+                onVlcMissing = {
+                    state = VpsState.Error(vlcRequired)
+                    onError(vlcRequired)
+                },
             )
         }
     }
@@ -293,11 +308,13 @@ internal fun HttpServer.playlistUrl(name: String): String {
 
 // Discovery dlopens libvlccore; a broken or ABI-mismatched JNA raises UnsatisfiedLinkError,
 // an Error that would otherwise escape composition and kill the Compose render loop.
-private val vlcNativesAvailable: Boolean by lazy {
+private val vlcNativesProbe: Boolean by lazy {
     runCatching { NativeDiscovery().discover() }
         .onFailure { Logger.e(tag = "VideoIO", throwable = it) { "libvlc discovery failed" } }
         .getOrDefault(false)
 }
+
+internal var vlcAvailable: () -> Boolean = { vlcNativesProbe }
 
 @Composable
 internal fun VlcjPlayer(
@@ -313,15 +330,20 @@ internal fun VlcjPlayer(
     muted: Boolean = false,
     onEnded: () -> Unit = {},
     replayToken: Int = 0,
+    playback: VideoPlayback? = null,
+    onVlcMissing: (() -> Unit)? = null,
+    onFailed: () -> Unit = {},
 ) {
     val vlcFound by produceState<Boolean?>(null) {
-        value = withContext(Dispatchers.IO) { vlcNativesAvailable }
+        value = withContext(Dispatchers.IO) { vlcAvailable() }
     }
 
     if (vlcFound != true) {
         Box(modifier, contentAlignment = Alignment.Center) {
             if (vlcFound == null) {
-                CircularProgressIndicator()
+                if (playback == null) CircularProgressIndicator()
+            } else if (onVlcMissing != null) {
+                LaunchedEffect(Unit) { onVlcMissing() }
             } else {
                 Text(stringResource(MR.string.vlc_required))
             }
@@ -340,6 +362,8 @@ internal fun VlcjPlayer(
     val pendingFrame = remember(videoPath) { AtomicReference<ImageBitmap?>(null) }
     var currentFrame by remember(videoPath) { mutableStateOf<ImageBitmap?>(null) }
     var isPlaying by remember(videoPath) { mutableStateOf(true) }
+    // VLC's status lags play()/setPause(), so the viewer is told the driver's intent.
+    var playbackWanted by remember(videoPath) { mutableStateOf(true) }
     var position by remember(videoPath) { mutableFloatStateOf(0f) }
     var duration by remember(videoPath) { mutableFloatStateOf(0f) }
     var isSeeking by remember { mutableStateOf(false) }
@@ -349,10 +373,12 @@ internal fun VlcjPlayer(
     val atomicPositionMs = remember { AtomicLong(0L) }
     val atomicDurationMs = remember { AtomicLong(0L) }
     val atomicFinished = remember { AtomicBoolean(false) }
+    val atomicFailed = remember { AtomicBoolean(false) }
 
     LaunchedEffect(Unit) {
         while (true) {
             withFrameNanos {
+                if (atomicFailed.getAndSet(false)) onFailed()
                 pendingFrame.getAndSet(null)?.let {
                     currentFrame = it
                     if (!firstFrameFired) {
@@ -384,6 +410,7 @@ internal fun VlcjPlayer(
                     mediaPlayer.controls().setTime(0)
                     position = 0f
                     isPlaying = false
+                    playbackWanted = false
                     // End-of-clip: let the host raise its "Watch again"
                     // affordance instead of looping.
                     onEnded()
@@ -392,6 +419,7 @@ internal fun VlcjPlayer(
                 isPlaying = mediaPlayer.status().isPlaying
             }
             onPositionMs?.invoke(atomicPositionMs.get())
+            playback?.publish(position.toLong(), duration.toLong(), playbackWanted, isBuffering = false)
             delay(33)
         }
     }
@@ -420,6 +448,32 @@ internal fun VlcjPlayer(
             mediaPlayer.controls().setTime(0)
             mediaPlayer.controls().play()
             isPlaying = true
+            playbackWanted = true
+        }
+    }
+
+    if (playback != null) {
+        DisposableEffect(playback, mediaPlayer) {
+            val driver = object : VideoPlaybackDriver {
+                override fun play() {
+                    mediaPlayer.controls().play()
+                    isPlaying = true
+                    playbackWanted = true
+                }
+
+                override fun pause() {
+                    mediaPlayer.controls().setPause(true)
+                    isPlaying = false
+                    playbackWanted = false
+                }
+
+                override fun seekTo(positionMs: Long) {
+                    position = positionMs.toFloat()
+                    mediaPlayer.controls().setTime(positionMs)
+                }
+            }
+            playback.attach(driver)
+            onDispose { playback.detach(driver) }
         }
     }
 
@@ -484,6 +538,9 @@ internal fun VlcjPlayer(
             override fun finished(mp: uk.co.caprica.vlcj.player.base.MediaPlayer) {
                 atomicFinished.set(true)
             }
+            override fun error(mp: uk.co.caprica.vlcj.player.base.MediaPlayer) {
+                atomicFailed.set(true)
+            }
         }
 
         mediaPlayer.videoSurface().set(surface)
@@ -527,11 +584,11 @@ internal fun VlcjPlayer(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
-        } else {
+        } else if (playback == null) {
             CircularProgressIndicator()
         }
 
-        if (showControls) TransportBar(
+        if (showControls && playback == null) TransportBar(
             isPlaying = isPlaying,
             position = position,
             duration = duration,
@@ -662,6 +719,12 @@ private fun formatMs(ms: Long): String {
     return "%d:%02d".format(minutes, seconds)
 }
 
-actual val nativeVideoControlsOwnTopCorners: Boolean = false
+actual val platformVideoControlsStyle: VideoControlsStyle? = VideoControlsStyle.Android
 
 actual val playsMotionClips: Boolean = false
+
+@Composable
+internal fun rememberVlcRequired(): VideoFailure {
+    val message = stringResource(MR.string.vlc_required)
+    return remember(message) { VideoFailure(message) }
+}

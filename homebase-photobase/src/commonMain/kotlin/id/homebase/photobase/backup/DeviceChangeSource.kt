@@ -30,7 +30,7 @@ data class DeviceChanges(
     val currentIds: Set<String>?,
 )
 
-data class DeviceAlbum(val id: String, val name: String)
+data class DeviceAlbum(val id: String, val name: String, val itemCount: Int)
 
 enum class ExportedPartRole { Primary, PairedVideo }
 
@@ -76,9 +76,9 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  * - An asset edited on the device comes back in `assets`, with a new `modifiedAtMs`. Where the platform can
  *   tell, `modifiedAtMs` stays put for changes that leave the exported bytes alone (favourite, album, analysis):
  *   a new value makes the ledger read the asset again.
- * - When [wantCurrentIds] is true, `currentIds` is the complete id set in scope, so deletions can
- *   be found even where the OS's own delta doesn't report them. It can be expensive; short budgets
- *   don't ask for it.
+ * - When [wantCurrentIds] is true, `currentIds` is not null. Whenever it's not null, whatever was asked, it is the
+ *   complete id set in scope, so deletions can be found even where the OS's own delta doesn't report them. It can
+ *   be expensive.
  * - `newCheckpoint` covers everything returned, and is safe to store only after the result has
  *   been committed to the ledger. Interrupted callers redo the work rather than skip it.
  * - [albumIds] is read with [AlbumScope.of]: the camera roll, every album, and albums by id, in any mix; empty is
@@ -86,6 +86,8 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  * - [albums] lists what can be chosen beside the camera roll. Android 10+: folders outside `DCIM/`, which the camera
  *   roll is; Android 9 has no folder paths, so the camera roll is the `Camera` folder and the rest of `DCIM/` is listed.
  *   iOS: the user's albums, leaving out iCloud shared albums (reduced copies, often of other people's photos).
+ *   Each carries `itemCount`, the photos and videos in it that the scan would list. Android's folders never share an
+ *   item; iOS albums can.
  * - An asset another app is still writing is left out where the platform marks it (Android 10+'s pending rows).
  *   Android 9 has no such mark, so it lists the asset as soon as MediaStore does.
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no

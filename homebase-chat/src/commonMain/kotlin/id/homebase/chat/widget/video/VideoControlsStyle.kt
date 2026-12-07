@@ -1,0 +1,70 @@
+package id.homebase.chat.widget.video
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * How the video viewer's controls look and behave on a platform, copied from Signal's own viewer there:
+ * Signal Android's `MediaPreviewPlayerControlView` and Signal iOS's `VideoPlaybackControls.swift`.
+ * Desktop takes the Android style.
+ */
+@Immutable
+data class VideoControlsStyle(
+    val padMinutes: Boolean,
+    val remainingPrefix: String,
+    val tabularTimeLabels: Boolean,
+    val timeInset: Dp,
+    val scrubberTrackHeight: Dp,
+    /** Null for iOS's thumbless track. */
+    val scrubberThumbRadius: Dp?,
+    val scrubberThumbDraggedRadius: Dp?,
+    val scrubberRowHeight: Dp,
+    val playPauseSwap: PlayPauseSwap,
+    /** Holding a skip button scans at ±2× instead of skipping. */
+    val holdToScan: Boolean,
+) {
+    enum class PlayPauseSwap { Rotate, Crossfade }
+
+    companion object {
+        val Android = VideoControlsStyle(
+            padMinutes = true,
+            remainingPrefix = "–",
+            tabularTimeLabels = false,
+            timeInset = 20.dp,
+            scrubberTrackHeight = 4.dp,
+            scrubberThumbRadius = 6.dp,
+            scrubberThumbDraggedRadius = 8.dp,
+            scrubberRowHeight = 55.dp,
+            playPauseSwap = PlayPauseSwap.Rotate,
+            holdToScan = false,
+        )
+
+        val Ios = VideoControlsStyle(
+            padMinutes = false,
+            remainingPrefix = "-",
+            tabularTimeLabels = true,
+            timeInset = 16.dp,
+            scrubberTrackHeight = 10.dp,
+            scrubberThumbRadius = null,
+            scrubberThumbDraggedRadius = null,
+            scrubberRowHeight = 36.dp,
+            playPauseSwap = PlayPauseSwap.Crossfade,
+            holdToScan = true,
+        )
+    }
+}
+
+/** The style for this platform, or null on web, where the browser's `<video>` draws its own controls. */
+expect val platformVideoControlsStyle: VideoControlsStyle?
+
+/** Signal's clock: minutes and seconds, minutes running past 59 rather than adding hours. */
+fun formatPlaybackTime(ms: Long, style: VideoControlsStyle): String {
+    val totalSeconds = ms.coerceAtLeast(0L) / 1000
+    val minutes = (totalSeconds / 60).toString()
+    val seconds = (totalSeconds % 60).toString().padStart(2, '0')
+    return "${if (style.padMinutes) minutes.padStart(2, '0') else minutes}:$seconds"
+}
+
+fun formatRemainingTime(positionMs: Long, durationMs: Long, style: VideoControlsStyle): String =
+    style.remainingPrefix + formatPlaybackTime((durationMs - positionMs).coerceAtLeast(0L), style)

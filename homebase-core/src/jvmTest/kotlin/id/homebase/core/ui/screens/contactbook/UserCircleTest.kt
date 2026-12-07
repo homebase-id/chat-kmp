@@ -10,7 +10,7 @@ import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileVisibility
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.services.convo.contact.CircleMembershipState
+import id.homebase.core.contacts.CircleMembershipState
 import id.homebase.core.config.AppConfig
 import id.homebase.core.config.CONTACTS_APP_ID
 import id.homebase.core.ui.screens.card.CardAudience

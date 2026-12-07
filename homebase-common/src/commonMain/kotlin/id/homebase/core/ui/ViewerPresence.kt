@@ -2,6 +2,12 @@ package id.homebase.core.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -17,6 +23,7 @@ object ViewerPresence {
 
     @Composable
     fun Hold() {
+        TakeWindow()
         DisposableEffect(Unit) {
             viewers++
             _open.value = true
@@ -26,4 +33,25 @@ object ViewerPresence {
             }
         }
     }
+
+    /** Gives the caller's screen the window while composed, without the inset hand-over [Hold] also makes. */
+    @Composable
+    fun TakeWindow() {
+        val screen = LocalScreenViewers.current
+        DisposableEffect(screen) {
+            screen?.let { it.count++ }
+            onDispose { screen?.let { it.count-- } }
+        }
+    }
 }
+
+/** The viewers open on one screen: the shell gives that screen the window, its navigation bar hidden. */
+class ScreenViewers : ViewModel() {
+    var count by mutableIntStateOf(0)
+        internal set
+
+    // Pages come and go as a pager swipes; readers hear only when the screen gains or loses its last viewer.
+    val open by derivedStateOf { count > 0 }
+}
+
+val LocalScreenViewers = staticCompositionLocalOf<ScreenViewers?> { null }

@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import id.homebase.api.common.OdinId
 import id.homebase.chat.calling.CallLogDirection
 import id.homebase.chat.calling.CallOutcome
-import id.homebase.chat.data.ContactUiModel
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.services.SeedableConversationLookup
 import id.homebase.chat.services.calling.AudioRoute
 import id.homebase.chat.services.calling.CallPhase
@@ -15,7 +15,7 @@ import id.homebase.chat.services.calling.CallState
 import id.homebase.chat.services.calling.CallVideos
 import id.homebase.chat.services.calling.history.CallHistoryEntry
 import id.homebase.chat.services.calling.history.CallHistorySource
-import id.homebase.chat.services.convo.contact.ContactConnectionState
+import id.homebase.core.contacts.ContactConnectionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow

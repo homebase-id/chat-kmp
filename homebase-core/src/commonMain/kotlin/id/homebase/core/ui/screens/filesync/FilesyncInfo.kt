@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.contacts.LocalPeopleNames
+import id.homebase.core.widget.BusyLabel
+import id.homebase.resources.filesync_restoring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -119,9 +122,11 @@ internal fun FilesyncInfoContent(
     discussion: FilesyncDiscussion?,
     commentDraft: TextFieldState,
     sharing: FilesyncSharingState,
+    restoring: Boolean,
     onAction: (FilesyncUiAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val names = LocalPeopleNames.current
     val discussed = !node.isFolder && node.removedMs == null
     if (discussed) LaunchedEffect(node.nodeId) { onAction(FilesyncUiAction.ShowDiscussion(node.nodeId)) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -146,8 +151,8 @@ internal fun FilesyncInfoContent(
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (node.removedMs != null) {
-                Button(onClick = { onAction(FilesyncUiAction.Restore(setOf(node.nodeId))) }, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(MR.string.filesync_restore))
+                Button(onClick = { onAction(FilesyncUiAction.Restore(setOf(node.nodeId))) }, enabled = !restoring, modifier = Modifier.weight(1f)) {
+                    BusyLabel(restoring, MR.string.filesync_restore, MR.string.filesync_restoring)
                 }
             } else {
                 if (node.isFolder) {
@@ -174,7 +179,7 @@ internal fun FilesyncInfoContent(
             node.modifiedMs?.let { InfoRow(MR.string.filesync_info_modified, formatDayTime(it)) }
             node.createdMs?.let { InfoRow(MR.string.filesync_info_created, formatDayTime(it)) }
             node.addedMs.takeIf { it > 0 }?.let { InfoRow(MR.string.filesync_info_added, formatDayTime(it)) }
-            node.addedBy?.let { InfoRow(MR.string.filesync_info_added_by, it.domainName) }
+            node.addedBy?.let { InfoRow(MR.string.filesync_info_added_by, names[it]) }
             node.uploadedMs?.let { InfoRow(MR.string.filesync_info_uploaded, formatDayTime(it)) }
             if (node.removed) InfoRow(MR.string.filesync_deleted, node.shownRemovedMs?.let { formatDayTime(it) }.orEmpty())
             InfoRow(MR.string.filesync_info_where, where.joinToString(" › "))

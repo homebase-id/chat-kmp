@@ -9,15 +9,14 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.client.profile.ProfileCard
 import id.homebase.api.client.profile.PublicProfileProviderCached
-import id.homebase.api.client.profile.displayName
 import id.homebase.api.common.OdinId
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.ExperimentalUuidApi
 
 private const val TAG = "ContactInfoGateway"
 
-// The one place that reaches /pub/profile and /pub/image. A known contact's name resolves from
-// the synced Contacts drive; the public endpoints serve everything else.
+// The one place that reaches /pub/profile and /pub/image. A name comes only from the synced Contacts drive, never
+// from the person's server: anyone else shows as their Homebase ID.
 class ContactInfoGateway internal constructor(
     // Resolved on demand: the Coil ImageLoader builds a PublicImageFetcher.Factory holding this
     // gateway before DatabaseManager.initialize() runs, and ContactRepository needs the database.
@@ -27,10 +26,7 @@ class ContactInfoGateway internal constructor(
     private val contactHeaders: ContactHeaderReader,
 ) {
 
-    suspend fun displayName(odinId: OdinId): String? {
-        localContact(odinId)?.content?.name.resolveDisplayName()?.let { return it }
-        return runCatching { publicProfiles.getPublicProfile(odinId)?.displayName() }.getOrNull()
-    }
+    suspend fun displayName(odinId: OdinId): String? = localContact(odinId)?.content?.name.resolveDisplayName()
 
     suspend fun avatarBytes(odinId: OdinId): ByteArray? {
         val repository = contactRepository()

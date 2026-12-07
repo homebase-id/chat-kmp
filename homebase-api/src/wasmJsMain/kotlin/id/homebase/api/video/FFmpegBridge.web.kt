@@ -30,8 +30,6 @@ private fun ffGetLog(): String = js("globalThis.__odinFfmpeg.getLog()")
 
 /** Container metadata read from mp4box, in the raw form the planner expects (pre-rotation dims). */
 internal data class VideoProbe(
-    /** Short codec form ("h264"/"hevc"/…) or null when no video track / unparseable. */
-    val codec: String?,
     /** Raw (pre-rotation) coded width/height in pixels, 0 if unknown. */
     val widthPx: Int,
     val heightPx: Int,
@@ -66,7 +64,6 @@ internal object FFmpegBridge {
         val parts = raw.split(";")
         if (parts.size < 5) return null
         return VideoProbe(
-            codec = parts[0].ifBlank { null },
             widthPx = parts[1].toIntOrNull() ?: 0,
             heightPx = parts[2].toIntOrNull() ?: 0,
             durationMs = parts[3].toLongOrNull() ?: 0L,

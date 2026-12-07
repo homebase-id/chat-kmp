@@ -8,8 +8,23 @@ actual fun LocalVideoPlayerSurface(
     filePath: String,
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
+    playback: VideoPlayback?,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
-    DesktopVideoPlayer(videoPath = filePath, modifier = modifier, onFirstFrameRendered = onFirstFrameRendered ?: {})
+    DesktopVideoPlayer(
+        videoPath = filePath,
+        modifier = modifier,
+        onFirstFrameRendered = onFirstFrameRendered ?: {},
+        playback = playback,
+        onVlcMissing = vlcMissingReport(onError),
+        onFailed = rememberUnplayableReport(onError),
+    )
+}
+
+@Composable
+private fun vlcMissingReport(onError: ((VideoFailure) -> Unit)?): (() -> Unit)? {
+    val vlcRequired = rememberVlcRequired()
+    return onError?.let { report -> { report(vlcRequired) } }
 }
 
 @Composable
@@ -23,6 +38,7 @@ actual fun TrimmableVideoPlayerSurface(
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
     hideWhenPaused: Boolean,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
     DesktopVideoPlayer(
         videoPath = filePath,
@@ -34,5 +50,7 @@ actual fun TrimmableVideoPlayerSurface(
         externalIsPlaying = isPlaying,
         seekRequestMs = seekRequestMs,
         onPositionMs = onPositionMs,
+        onVlcMissing = vlcMissingReport(onError),
+        onFailed = rememberUnplayableReport(onError),
     )
 }

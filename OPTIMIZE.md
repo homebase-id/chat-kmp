@@ -81,6 +81,19 @@ HASHER_BENCH=1 ./gradlew :homebase-api:wasmJsBrowserTest --tests '*HasherThrough
 - CI's debug builds, 2026-11-10: JVM BLAKE3 81 MB/s, SHA-256 75 MB/s; web BLAKE3 5 MB/s, SHA-256
   16 MB/s.
 
+### Server history page decode (desktop JVM, headless)
+
+```bash
+QUERY_BATCH_BENCH=1 ./gradlew :homebase-api:jvmTest --tests '*QueryBatchDecodeBench*' --rerun
+```
+
+- `QueryBatchDecodeBench` builds a query-batch response of 335 encrypted message headers (the page the
+  iPhone fetched scrolling to the top of a windowed-synced chat) and times the envelope decrypt, the header
+  decode (`mapQueryBatchResponse`) and the DB upsert. It also measures the CPU a single "main" thread spends
+  when `queryBatch` runs on it versus inside `withContext(Dispatchers.Default)`.
+- Results go to the test's stdout (`homebase-api/build/test-results/jvmTest/TEST-*QueryBatchDecodeBench.xml`).
+  Skipped unless `QUERY_BATCH_BENCH=1`.
+
 ### On a device
 
 `homebase.log` already carries:
@@ -161,9 +174,17 @@ share of MEDIA_BENCHMARKS.md:
 - for each file in the app's `Documents/bench`: a whole send of a video at Standard and HD, every shrink step of a
   GIF, and the image pipeline on a real photo.
 
-Each line comes out as `measured: …`. The test is skipped unless `MEDIA_BENCH=1`. Use the release Kotlin framework
-(`iosApp Dev`'s default; don't pass `KOTLIN_FRAMEWORK_BUILD_TYPE=debug`), because an unoptimised build is several
-times slower at the Kotlin parts: segmenting and the GIF codec.
+Each line comes out as `measured: …`. The test is skipped unless `MEDIA_BENCH=1`. It must run the release Kotlin
+framework: the debug one is 6–8× slower at the Kotlin parts (segmenting, the GIF codec). Three things get it there:
+
+- **`-configuration Dev`, never `Debug`.** The Kotlin Gradle plugin takes the build type from Xcode's
+  `CONFIGURATION` first and reads `KOTLIN_FRAMEWORK_BUILD_TYPE` only when that isn't `Debug` or `Release`, so
+  `-configuration Debug` links the debug framework whatever `Dev.xcconfig` says. Check the build log for
+  `linkReleaseFrameworkIosArm64`. Until 2026-12-03 this command said `Debug`, so earlier iPhone rows are debug.
+- **`ENABLE_TESTABILITY=YES`.** Only Debug turns it on, and `iosAppTests` uses `@testable import Homebase`.
+- **CI's release-link settings.** The release link of `homebase-core` runs out of memory without them
+  (IOS_RELEASE_LINK_OOM.md). Append them to `gradle.properties` for the run and remove them after. The first link
+  is long; a later run with the same settings reuses the framework.
 
 ```bash
 # Once, so the app and its container exist: build and run iosApp on the iPhone from Xcode.
@@ -172,9 +193,25 @@ for f in ~/media-bench/*; do
   xcrun devicectl device copy to --device <device id> --domain-type appDataContainer \
     --domain-identifier id.homebase.feed.dev --source "$f" --destination "Documents/bench/$(basename "$f")"
 done
-TEST_RUNNER_MEDIA_BENCH=1 xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug \
-  -destination 'id=<device UDID>' -only-testing:iosAppTests/MediaBenchmarkTests | grep 'measured:'
+cp gradle.properties /tmp/gradle.properties.bak
+cat >> gradle.properties <<'EOF'
+kotlin.native.gradle.workers.max=1
+kotlin.incremental.native=false
+kotlin.native.disableCompilerDaemon=true
+kotlin.native.jvmArgs=-Xmx12g
+homebase.native.disableDevirtualization=true
+EOF
+TEST_RUNNER_MEDIA_BENCH=1 xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Dev \
+  ENABLE_TESTABILITY=YES -destination 'id=<device UDID>' -only-testing:iosAppTests/MediaBenchmarkTests \
+  > /tmp/bench.log 2>&1
+cp /tmp/gradle.properties.bak gradle.properties
+grep -o 'link[A-Za-z]*FrameworkIosArm64' /tmp/bench.log | sort -u   # must say linkReleaseFrameworkIosArm64
+grep 'measured:' /tmp/bench.log
 ```
+
+`-configuration Debug` links the debug framework: the HDR photo rows of 2026-11-20 came out about 4× too slow that way.
+`ENABLE_TESTABILITY=YES` is needed because the tests `@testable import` the app. The release link needs CI's settings
+in `gradle.properties` for the run, added and restored above (IOS_RELEASE_LINK_OOM.md), or it can run out of memory.
 
 The inputs are MEDIA_BENCHMARKS.md's (its "Inputs" table has the ffmpeg commands), `homebase-api/src/nativeTest/test_videos`, and
 the iPhone's own camera videos, GIFs and photos. Plug in, keep the screen on and let the phone cool between runs: each
@@ -280,7 +317,7 @@ Small on Original was 14-20 KB across these fixtures, so a 1 GiB cache holds abo
 fixtures are small and already compressed, so real photos will probably cost more and hold fewer.
 Measure on a real library before trusting this.
 
-### 2026-11-20, 5a2c13b42 (ios-media-benchmarks), iPhone 15 (iPhone15,4, iOS 27.2.1, Xcode 27.2), release Kotlin framework (#2566)
+### 2026-11-20, 5a2c13b42 (ios-media-benchmarks), iPhone 15 (iPhone15,4, iOS 27.2.1, Xcode 27.2), debug Kotlin framework (#2566; the command said `-configuration Debug`, #2587)
 
 First real-iPhone run of `MediaBenchmarks`; all tables are in MEDIA_BENCHMARKS.md. Run 2, after the phone cooled; run 1 (same code) gave the same shape. Thermal state: 21 lines at 0, 61 at 1, none at 2, so even from cool the phone reaches 1 within a run. Two runs per video setting; GIF steps ran twice. `PhotoLibraryCheckTests` failed (#2569); `DisplayDecodeCheckTests` and `MediaBenchmarkTests` passed.
 
@@ -448,7 +485,7 @@ Still to measure, same three 48 MP photos:
 | iPhone 15, release framework, guard 100 MP | | |
 | 4 GB iPhone, release framework, guard 100 MP | | |
 
-One photo at a time, from `MediaBenchmarks` (iPhone 15 Plus, release framework, 2026-11-20, footprint peak;
+One photo at a time, from `MediaBenchmarks` (iPhone 15 Plus, debug framework (#2587), 2026-11-20, footprint peak;
 before `ce6f4e731`, after `836763240`; full lines on #2566). Generated 8000×6000 photos, no gain map:
 - **HD:** JPEG 1443 → 1286 ms and 1021 → 1112 MB; HEIC 1302 → 1395 ms and 820 → 1273 MB.
 - **Standard:** it decodes in full too (8000 → 2048 is under 4×). JPEG 590 → 1007 MB, HEIC 651 → 1222 MB, about 190 ms
@@ -586,3 +623,4 @@ decode comes on top. So decodes in which Lanczos reads more than 24 MP run one a
 | 2026-11-25 | Display shrink with Skia's linear with mipmaps | Smooth by eye on a photo shrunk about 4×, at half Lanczos' cost. Square 1-pixel stripes: 71 at 1.25×, 73 at 1.97×, 63 at 2.5×, 127 at 3×, 73 at 4.1×, 0 only from 6× | No |
 | 2026-11-25 | Mipmaps only above 24 MP, to bound memory | The photos it catches are shrunk less than 4×, where mipmaps alias; one large decode at a time bounds the memory and keeps Lanczos | No |
 | 2026-11-26 | OkHttp per-host limit (#2676): Ktor's OkHttp engine builds a default `Dispatcher` with `maxRequestsPerHost = 5`, so on Android, and on desktop since #2671, at most 5 requests per host ran at once while `DriveFileProviderCached.thumbnailSemaphore` allows 30 thumbnail fetches. Both `createPlatformHttpClient` actuals now set `maxRequests` and `maxRequestsPerHost` to `MAX_REQUESTS_PER_HOST` (64) | Compiled only; not measured on a device or in a media-heavy chat | Yes |
+| 2026-12-03 | Chat's server history page (`ChatServerHistory.fetchOlderPage`) runs on `Dispatchers.Default`. The chat screen calls it from `viewModelScope`, and `queryBatch` decrypts and decodes the response on the caller's dispatcher, so it all ran on Main (iPhone 15: a 230 ms frame gap before `loadOlderFromServer fetched=335`) | `QueryBatchDecodeBench` (above), 335 headers, Apple silicon: calling-thread CPU 9.4 → 0.2 ms; envelope decrypt 2.8 ms, header decode 7.0 ms. iPhone not remeasured yet. No change on web, where `Default` is the one JS thread | Yes |

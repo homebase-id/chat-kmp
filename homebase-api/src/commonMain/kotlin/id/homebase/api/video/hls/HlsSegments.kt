@@ -108,9 +108,10 @@ class HlsSegments(playlist: String) {
 
 /**
  * The bytes a player asked for at [start] (and [length]) of an HLS video, each segment read through
- * [VideoPrefetchDriveAccess.getSegmentDecrypted] under the IV the playlist gives it. A failed read is logged and null.
+ * [VideoPrefetchDriveAccess.getSegmentDecrypted] under the IV the playlist gives it. A failed read is logged and thrown,
+ * for a player that can say why it stopped.
  */
-suspend fun VideoPrefetchDriveAccess.readHls(
+suspend fun VideoPrefetchDriveAccess.readHlsOrThrow(
     segments: HlsSegments,
     driveId: Uuid,
     fileId: Uuid,
@@ -124,5 +125,22 @@ suspend fun VideoPrefetchDriveAccess.readHls(
     throw e
 } catch (e: Exception) {
     Logger.e(tag = "VideoHLS", throwable = e) { "segment read failed: fileId=$fileId key=$key start=$start length=$length" }
+    throw e
+}
+
+/** [readHlsOrThrow], with a failed read null. */
+suspend fun VideoPrefetchDriveAccess.readHls(
+    segments: HlsSegments,
+    driveId: Uuid,
+    fileId: Uuid,
+    key: String,
+    keyHeader: KeyHeader,
+    start: Long,
+    length: Long?,
+): ByteArray? = try {
+    readHlsOrThrow(segments, driveId, fileId, key, keyHeader, start, length)
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
     null
 }

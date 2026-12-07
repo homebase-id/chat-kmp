@@ -28,7 +28,7 @@ not a desktop.
 | Question | Gate | Decides |
 |---|---|---|
 | Is there room for a dialog? | `AdaptiveSheet`'s own check, 600dp and up | A sheet becomes a centred dialog (portrait iPad, small desktop window) |
-| Is there room for two panes? | `isExpandedLayout()`, 840dp and up | Navigation rail with list and detail, or bottom bar with one pane |
+| Is there room for two panes? | `isExpandedLayout()`, 840dp wide and at least 480dp tall | Navigation rail with list and detail, or bottom bar with one pane; a landscape phone is wide but short, so it keeps the bottom bar |
 | Is the main input a pointer? | `usesPointerUx()`, `supportsHoverActions()`, `supportsTouchGestures()` | Hover icons and right-click, or long-press and swipe; a hybrid device gets both |
 
 Read the gates live, never inside `remember { }`: a rotated phone kept showing wide dialogs (#1890), and a
@@ -47,7 +47,7 @@ Use the shared component in the first column; never a raw `ModalBottomSheet` or 
 | An overflow menu (⋮) | `DropdownMenu` | Same everywhere | | |
 | Emoji and attachment pickers in the composer | `usesComposerPopovers()` | Docked under the composer | Docked (touch) | Popover anchored to its button |
 | A confirmation | `ConfirmDialog` / `DiscardChangesDialog` / `AlertDialog` | Same everywhere | | |
-| Photo and video viewer, attachment editor | `SharedMediaOverlay` | The whole window, over every pane: never inside a pane (#2717) | | |
+| Photo and video viewer, attachment editor | `ViewerHost` where the viewer replaces the screen and a tile flies into it; `SharedMediaOverlay` where it is drawn over a screen that stays | The whole window, over every pane: never inside a pane (#2717) | | |
 | Date and time | M3 `DatePickerDialog` / `TimePicker` | Same everywhere | | |
 | A short message after an action | `SnackbarHost`; `SnackbarAboveInput` in a chat | Same everywhere | | |
 
@@ -59,8 +59,7 @@ Follow the table when fixing it.
   the Moments recipient sheet. Find them with `git grep -n "ModalBottomSheet("`.
 - Detail popups that are raw `Dialog`s (event, poll, Groodle, contact card), and hand-rolled confirmations
   in the conversation list and group settings.
-- Layout chosen by platform instead of a gate (#1320); landscape phones get the two-pane layout (#2414);
-  crossing 840dp rebuilds the pane and drops its dialog (#2645); right-click on a message shows the text
+- Layout chosen by platform instead of a gate (#1320); crossing 840dp rebuilds the pane and drops its dialog (#2645); right-click on a message shows the text
   menu (#2919); two snackbar mechanisms in chat (#2544).
 
 **Other rules:**

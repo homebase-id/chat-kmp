@@ -27,7 +27,6 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +62,6 @@ internal fun PostReactionsSheet(
     ownerOdinId: String?,
     summaryCounts: Map<String, Int>?,
     displayNames: Map<OdinId, String>,
-    onShowReactor: (OdinId) -> Unit,
     onContactClick: (odinId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -79,7 +77,7 @@ internal fun PostReactionsSheet(
             maxWidth = 520.dp,
             maxHeightFraction = 0.8f,
         ) {
-            PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, onShowReactor, openProfile, horizontalInset = 16.dp)
+            PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, openProfile, horizontalInset = 16.dp)
         }
     } else {
         ModalBottomSheet(
@@ -94,7 +92,7 @@ internal fun PostReactionsSheet(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(12.dp))
-                PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, onShowReactor, openProfile)
+                PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, openProfile)
             }
         }
     }
@@ -109,7 +107,6 @@ internal fun ColumnScope.PostReactions(
     ownerOdinId: String?,
     summaryCounts: Map<String, Int>?,
     displayNames: Map<OdinId, String>,
-    onShowReactor: (OdinId) -> Unit,
     onContactClick: (odinId: String) -> Unit,
     horizontalInset: Dp = 0.dp,
 ) {
@@ -158,8 +155,6 @@ internal fun ColumnScope.PostReactions(
     ) {
         items(visible, key = { it.odinId }) { reactor ->
             val id = remember(reactor.odinId) { OdinId(reactor.odinId) }
-            if (reactor.odinId != ownerOdinId) LaunchedEffect(id) { onShowReactor(id) }
-            // Non-contacts arrive named by their domain until their public profile resolves.
             val person = displayNames[id]?.let { reactor.copy(displayName = it) } ?: reactor
             ReactorRow(person, isOwner = person.odinId == ownerOdinId, onClick = { onContactClick(person.odinId) }, horizontalInset)
         }

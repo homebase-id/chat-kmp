@@ -30,28 +30,26 @@ import platform.AVKit.AVPlayerViewController
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMake
 import platform.Foundation.NSNotificationCenter
+import id.homebase.api.file.nsFileUrl
 import id.homebase.core.audio.AudioSession
 import id.homebase.core.util.KeepScreenOn
-import platform.Foundation.NSURL
 
 @Composable
 actual fun LocalVideoPlayerSurface(
     filePath: String,
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
+    playback: VideoPlayback?,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
     val player = remember(filePath) {
         AudioSession.ensurePlaybackCapable()
-        val url = if (filePath.startsWith("file://")) {
-            NSURL.URLWithString(filePath)!!
-        } else {
-            NSURL.fileURLWithPath(filePath)
-        }
-        AVPlayer(uRL = url)
+        AVPlayer(uRL = nsFileUrl(filePath))
     }
+    BindAvPlayback(player, playback)
 
     val controller = remember { mutableStateOf<AVPlayerViewController?>(null) }
-    if (onFirstFrameRendered != null) AwaitReadyForDisplay(controller.value, filePath, onFirstFrameRendered)
+    AwaitReadyForDisplay(controller.value, filePath, onFirstFrameRendered, onError)
 
     // Keep the screen awake while this local clip plays (#1025). It plays from
     // mount until it reaches the end (then seeks-to-0 + pauses), so the wake is
@@ -61,7 +59,7 @@ actual fun LocalVideoPlayerSurface(
     // battery cost in the uncommon "pause and leave it" case. KVO on rate if it
     // ever matters.
     val ended = remember(filePath) { mutableStateOf(false) }
-    KeepScreenOn(!ended.value)
+    KeepScreenOn(if (playback != null) playback.isPlaying else !ended.value)
 
     DisposableEffect(filePath) {
         val observer = NSNotificationCenter.defaultCenter.addObserverForName(
@@ -83,10 +81,12 @@ actual fun LocalVideoPlayerSurface(
         factory = {
             AVPlayerViewController().apply {
                 this.player = player
+                showsPlaybackControls = playback == null
                 player.play()
             }.also { controller.value = it }
         },
         modifier = modifier,
+        properties = if (playback != null) UIKitInteropProperties(interactionMode = null) else UIKitInteropProperties(),
     )
 }
 
@@ -101,23 +101,19 @@ actual fun TrimmableVideoPlayerSurface(
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
     hideWhenPaused: Boolean,
+    onError: ((VideoFailure) -> Unit)?,
 ) {
     val onPositionMsState = rememberUpdatedState(onPositionMs)
 
     val player = remember(filePath) {
         AudioSession.ensurePlaybackCapable()
-        val url = if (filePath.startsWith("file://")) {
-            NSURL.URLWithString(filePath)!!
-        } else {
-            NSURL.fileURLWithPath(filePath)
-        }
-        val asset = AVURLAsset.URLAssetWithURL(url, null)
+        val asset = AVURLAsset.URLAssetWithURL(nsFileUrl(filePath), null)
         val item = AVPlayerItem(asset)
         AVPlayer(playerItem = item)
     }
 
     val controller = remember { mutableStateOf<AVPlayerViewController?>(null) }
-    if (onFirstFrameRendered != null) AwaitReadyForDisplay(controller.value, filePath, onFirstFrameRendered)
+    AwaitReadyForDisplay(controller.value, filePath, onFirstFrameRendered, onError)
 
     // Keep the screen awake only while this clip is actively playing (#1025),
     // driven off the external isPlaying flag.
@@ -131,7 +127,7 @@ actual fun TrimmableVideoPlayerSurface(
     // External seek requests
     LaunchedEffect(seekRequestMs) {
         seekRequestMs?.let { ms ->
-            player.seekToTime(CMTimeMake(ms, 1000))
+            player.seekToTime(CMTimeMake(ms, 1000), toleranceBefore = CMTimeMake(0, 1), toleranceAfter = CMTimeMake(0, 1))
         }
     }
 
@@ -182,14 +178,24 @@ actual fun TrimmableVideoPlayerSurface(
 
 // readyForDisplay has no callback reachable from Kotlin (KVO is an NSObject category), so poll it.
 @Composable
-private fun AwaitReadyForDisplay(controller: AVPlayerViewController?, filePath: String, onReady: () -> Unit) {
+private fun AwaitReadyForDisplay(
+    controller: AVPlayerViewController?,
+    filePath: String,
+    onReady: (() -> Unit)?,
+    onError: ((VideoFailure) -> Unit)?,
+) {
+    if (onReady == null && onError == null) return
     val currentOnReady by rememberUpdatedState(onReady)
+    val reportUnplayable = rememberUnplayableReport(onError)
     LaunchedEffect(controller, filePath) {
         val c = controller ?: return@LaunchedEffect
         while (!c.readyForDisplay) {
-            if (c.player?.currentItem?.status == AVPlayerItemStatusFailed) return@LaunchedEffect
+            if (c.player?.currentItem?.status == AVPlayerItemStatusFailed) {
+                reportUnplayable()
+                return@LaunchedEffect
+            }
             delay(16)
         }
-        currentOnReady()
+        currentOnReady?.invoke()
     }
 }

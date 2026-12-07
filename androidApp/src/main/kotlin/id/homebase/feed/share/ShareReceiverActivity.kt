@@ -72,7 +72,7 @@ import id.homebase.core.share.ShareDestination
 import id.homebase.core.share.SharedContentType
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.ConversationStream
-import id.homebase.chat.services.convo.contact.ContactService
+import id.homebase.core.contacts.ContactService
 import id.homebase.chat.widget.MediaAttachmentEditor
 import id.homebase.chat.widget.MessageTextFieldForAttachment
 import id.homebase.core.auth.AuthConnectionCoordinator
@@ -622,7 +622,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
      * Terminal dispatch for the [ShareTarget.NewWebDrop] branch. The shared
      * files are already materialized to real paths, which is exactly what
      * [PickedDropFile] wants - seed [WebDropShareFlowState] (a process-wide
-     * Koin singleton the WebDrop view model consumes on init) and hand off to
+     * Koin singleton the WebDrop screen takes once started) and hand off to
      * `Route.WebDrop`; the compose sheet opens there with the files picked, and
      * TTL / recipient / terms / theme all live in that sheet.
      */
