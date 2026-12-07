@@ -62,10 +62,13 @@ internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChang
     var duringChanges: suspend () -> Unit = {}
     var failure: Exception? = null
     val onlyInCloud = mutableSetOf<String>()
+    /** Holds a run in its scan until completed, so a test can act while it's going. */
+    var scanGate: CompletableDeferred<Unit>? = null
 
     override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean): DeviceChanges {
         checkpointsSeen += checkpoint
         listingsAsked += wantCurrentIds
+        scanGate?.await()
         failure?.let { throw it }
         duringChanges()
         // A delta lists every id only when asked; a full scan (iOS album choices, a new MediaStore version) always does.

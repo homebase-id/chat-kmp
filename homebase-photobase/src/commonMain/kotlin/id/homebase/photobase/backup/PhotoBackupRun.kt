@@ -141,6 +141,8 @@ class PhotoBackupRun(
 
     fun videoHoldLeft(): Duration? = ledger.videoHoldLeft()
 
+    suspend fun isOnMobileData(): Boolean = !probe.isUnmetered()
+
     suspend fun refreshStatus(): BackupStatus {
         val counts = ledger.counts()
         val failures = ledger.failures(MAX_FAILURES_SHOWN)

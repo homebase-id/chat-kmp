@@ -15,6 +15,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,6 +45,7 @@ class PhotoBackupControllerTest {
     private val db = testDatabase()
     private val source = FakeSource()
     private val triggers = RecordingTriggers()
+    private val probe = FakeProbe()
 
     @AfterTest
     fun close() = db.close()
@@ -71,7 +73,7 @@ class PhotoBackupControllerTest {
             dedupe = { OnServer(emptySet()) },
             uploader = uploader,
             results = results,
-            probe = FakeProbe(),
+            probe = probe,
             auth = { true },
             scheduler = triggers,
             isStorageFull = { false },
@@ -197,6 +199,94 @@ class PhotoBackupControllerTest {
         controller.onAppForeground(runAfter = 10.seconds)
         runCurrent()
         assertTrue(scans() > afterFirst, "coming back later doesn't wait")
+    }
+
+    @Test
+    fun loosenedNetworkSettingsStartARunWhileTheAppIsOpenAndTightenedOnesDoNot() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            probe.state = probe.state.copy(isUnmetered = false)
+            val controller = controller()
+            enable(controller)
+            controller.onAppForeground()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertEquals(BackupPauseReason.WaitingForWifi, controller.status!!.value.pauseReason)
+            val scans = { source.checkpointsSeen.size }
+
+            val paused = scans()
+            controller.update { it.copy(wifiOnly = false) }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertTrue(scans() > paused, "Wi-Fi only off starts a run on mobile data")
+
+            val beforeVideos = scans()
+            controller.update { it.copy(videosOnCellular = true) }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertTrue(scans() > beforeVideos, "Videos on cellular on starts a run for the videos left out")
+
+            val beforeTightening = scans()
+            controller.update { it.copy(videosOnCellular = false) }
+            controller.update { it.copy(wifiOnly = true) }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertEquals(beforeTightening, scans(), "tightening starts nothing")
+
+            controller.onAppBackground()
+            controller.update { it.copy(wifiOnly = false) }
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertEquals(beforeTightening, scans(), "nothing starts in the app once it's left")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aLoosenedSettingDuringARunGetsARunOnceThatOneEndsOnMobileDataButNotOnWifi() = runTest {
+        for (onWifi in listOf(false, true)) {
+            assertEquals(!onWifi, runsAfterLooseningDuringARun(onWifi = onWifi) > 0, "on Wi-Fi: $onWifi")
+        }
+    }
+
+    @Test
+    fun forgettingTheDriveDropsARerunQueuedBehindARunGoing() = runTest {
+        assertEquals(0, runsAfterLooseningDuringARun(onWifi = false) { it.forgetDrive() })
+    }
+
+    /** Scans after a run going ends, once Videos on cellular was turned on during it and [then] ran. */
+    private suspend fun TestScope.runsAfterLooseningDuringARun(
+        onWifi: Boolean,
+        then: suspend (PhotoBackupController) -> Unit = {},
+    ): Int {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            probe.state = probe.state.copy(isUnmetered = onWifi)
+            val controller = controller()
+            settingsStore.update { it.copy(wifiOnly = false) }
+            enable(controller)
+            val scan = CompletableDeferred<Unit>().also { source.scanGate = it }
+            controller.onAppForeground()
+            runCurrent()
+            assertTrue(controller.status!!.value.isRunning, "the setting must change while a run is going")
+            val during = source.checkpointsSeen.size
+
+            controller.update { it.copy(videosOnCellular = true) }
+            runCurrent()
+            assertEquals(during, source.checkpointsSeen.size, "the run going isn't interrupted")
+            then(controller)
+            runCurrent()
+
+            scan.complete(Unit)
+            source.scanGate = null
+            advanceTimeBy(30.seconds)
+            runCurrent()
+            controller.onAppBackground()
+            return source.checkpointsSeen.size - during
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
