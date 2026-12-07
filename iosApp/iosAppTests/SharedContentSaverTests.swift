@@ -181,6 +181,12 @@ final class SharedContentSaverTests: XCTestCase {
         XCTAssertEqual(descriptor.originalNames, ["Ada Vance.vcf"])
     }
 
+    func testSuggestedNameWithADotStillGetsTheStagedExtension() throws {
+        let descriptor = try save([dataProvider(vcardBytes, .vCard, suggestedName: "St. John")])
+
+        XCTAssertEqual(descriptor.originalNames, ["St. John.vcf"])
+    }
+
     func testDataWithoutSuggestedNameHasNoOriginalName() throws {
         let descriptor = try save([dataProvider(vcardBytes, .vCard)])
 

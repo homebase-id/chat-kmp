@@ -35,10 +35,9 @@ class ShareContentProcessor(
     ): SharedContentDescriptor? = claimLock.withLock {
         val descriptor = readPendingContent() ?: return@withLock null
         if (!accept(descriptor)) return@withLock null
-        val claimed = underOriginalNames(descriptor)
-        claimedThisProcess += entriesOf(claimed)
+        // Cleared before the move: a pending descriptor must never name files that have moved.
         cacheStorage.clearSharedContentDescriptor()
-        claimed
+        underOriginalNames(descriptor).also { claimedThisProcess += entriesOf(it) }
     }
 
     // The iOS extension can't run safeFileName, so its flat staged files get their real names here.

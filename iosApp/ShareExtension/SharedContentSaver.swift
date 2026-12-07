@@ -302,11 +302,11 @@ struct SharedContentSaver {
         }
     }
 
-    /// Photos suggests "IMG_1234" without the extension.
+    /// Ends in the staged extension, which the MIME type came from: Photos suggests "IMG_1234", Contacts "St. John".
     private static func originalName(of provider: NSItemProvider, url: URL?, ext: String) -> String? {
         guard let name = provider.suggestedName ?? url?.lastPathComponent, !name.isEmpty else { return nil }
-        if (name as NSString).pathExtension.isEmpty && !ext.isEmpty { return "\(name).\(ext)" }
-        return name
+        if ext.isEmpty || (name as NSString).pathExtension.caseInsensitiveCompare(ext) == .orderedSame { return name }
+        return "\(name).\(ext)"
     }
 
     /// Only the extension is taken from `suggestedName`: it is cross-process input and must
