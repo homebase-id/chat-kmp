@@ -278,11 +278,14 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
 
         val entry = ShareEntry.of(intent.component)
         val entryDestination = entry.destination
-        if (entryDestination != null && entryDestination != ShareDestination.Chat && sharedContact == null) {
+        if (entryDestination != null && entryDestination != ShareDestination.Chat && sharedContact == null && directShareConvoId == null) {
             Logger.d(tag = COLD_TAG) { "initShareFlow: entry=$entry skips the picker" }
-            when (entryDestination) {
-                ShareDestination.Moments -> startNewMoment(sharedContent)
-                ShareDestination.WebDrop -> startNewWebDrop(sharedContent)
+            when {
+                !sharedContent.hasFiles && entryDestination != ShareDestination.Feed -> {
+                    Toast.makeText(this, getString(R.string.share_nothing_to_share), Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+                entryDestination == ShareDestination.WebDrop -> startNewWebDrop(sharedContent)
                 else -> startApp(entryDestination, sharedContent)
             }
             return

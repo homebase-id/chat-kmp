@@ -119,7 +119,7 @@ class MainApplication : Application(), KoinComponent {
 
         // Publish share shortcuts when conversations change
         initShareShortcuts()
-        appScope.launch { ShareAliasSync(this@MainApplication).follow(get(), get(), get()) }
+        followShareAliasesOnceForeground()
 
         // Reap cleartext share-OUT temps every time the app reaches the
         // foreground. The chat "Share to other app" flow writes decrypted
@@ -148,6 +148,16 @@ class MainApplication : Application(), KoinComponent {
                     runCatching { sweepShareOutbound(fileOps.getCacheDirectory()) }
                         .onFailure { Logger.w("share_outbound foreground sweep failed", it) }
                 }
+            }
+        })
+    }
+
+    // Not on a background wake: OptionalDriveActivation builds AuthConnectionCoordinator.
+    private fun followShareAliasesOnceForeground() {
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                owner.lifecycle.removeObserver(this)
+                appScope.launch { ShareAliasSync(this@MainApplication).follow(get(), get(), get()) }
             }
         })
     }
