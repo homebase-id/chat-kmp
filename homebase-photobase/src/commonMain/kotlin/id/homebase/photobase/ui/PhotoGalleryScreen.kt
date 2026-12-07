@@ -1,5 +1,8 @@
 package id.homebase.photobase.ui
 
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import id.homebase.core.util.formatHms
 import androidx.compose.ui.text.font.FontWeight
@@ -1217,40 +1220,64 @@ private fun Modifier.galleryTile(): Modifier = aspectRatio(1f).background(Materi
 
 
 internal const val VIDEO_BADGE_TAG = "galleryVideoBadge"
+internal const val VIDEO_BADGE_ICON_TAG = "galleryVideoBadgeIcon"
 private val VIDEO_BADGE_ICON = 18.dp
 private val VIDEO_BADGE_EDGE = 4.dp
 private val VIDEO_BADGE_GAP = 3.dp
 private val VIDEO_BADGE_FADE = 8.dp
-private const val VIDEO_BADGE_SCRIM = 0.45f
+// The selection mark's corner, which the length and the scrim keep out of.
+private val VIDEO_BADGE_MARK_ROOM = 30.dp
 
-/** A video tile's length and play icon; at a large font scale a length that doesn't fit is dropped, not clipped. */
+/**
+ * A video tile's length and play icon, across the tile's top. A length that doesn't fit beside the icon (a large font,
+ * or the selection mark while [selecting]) is dropped, not clipped.
+ */
 @Composable
-internal fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier) {
-    // White on a scrim that fades down, whatever the theme: it sits over a photo.
+internal fun VideoBadge(durationMs: Long?, modifier: Modifier = Modifier, selecting: Boolean = false) {
+    // White on a scrim, whatever the theme: it sits over a photo.
     val scrim = MaterialTheme.colorScheme.scrim
     Layout(
         content = {
-            Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(VIDEO_BADGE_ICON))
+            Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(VIDEO_BADGE_ICON).testTag(VIDEO_BADGE_ICON_TAG))
             if (durationMs != null) {
                 Text(
-                    text = formatHms(durationMs),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                    // A clip under a second isn't 0:00, which reads as no length.
+                    text = formatHms(durationMs.coerceAtLeast(1_000)),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                        shadow = Shadow(scrim.copy(alpha = 0.6f), blurRadius = 6f),
+                    ),
                     color = Color.White,
                     maxLines = 1,
                 )
             }
         },
         modifier = modifier
-            .background(Brush.verticalGradient(0f to scrim.copy(alpha = VIDEO_BADGE_SCRIM), 1f to Color.Transparent))
+            // A glow from the mark's own corner, gone by the selection mark's and by the mark's lower edge.
+            .drawWithCache {
+                val reach = (size.width - VIDEO_BADGE_MARK_ROOM.toPx()).coerceAtLeast(size.height)
+                val glow = Brush.radialGradient(
+                    0f to scrim.copy(alpha = 0.55f),
+                    0.6f to scrim.copy(alpha = 0.35f),
+                    1f to Color.Transparent,
+                    center = Offset(size.width, 0f),
+                    radius = size.height,
+                )
+                onDrawBehind { scale(reach / size.height, 1f, pivot = Offset(size.width, 0f)) { drawRect(glow) } }
+            }
             .testTag(VIDEO_BADGE_TAG),
     ) { measurables, constraints ->
         val edge = VIDEO_BADGE_EDGE.roundToPx()
         val gap = VIDEO_BADGE_GAP.roundToPx()
         val icon = measurables[0].measure(Constraints())
-        val length = measurables.getOrNull(1)?.measure(Constraints())?.takeIf { it.width + gap + icon.width + 2 * edge <= constraints.maxWidth }
+        val text = measurables.getOrNull(1)?.measure(Constraints())
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else (text?.width?.plus(gap) ?: 0) + icon.width + 2 * edge
+        val start = if (selecting) VIDEO_BADGE_MARK_ROOM.roundToPx() else edge
+        val length = text?.takeIf { start + it.width + gap + icon.width + edge <= width }
         val height = maxOf(icon.height, length?.height ?: 0)
-        layout(constraints.maxWidth, edge + height + VIDEO_BADGE_FADE.roundToPx()) {
-            val iconX = constraints.maxWidth - edge - icon.width
+        layout(width, edge + height + VIDEO_BADGE_FADE.roundToPx()) {
+            val iconX = width - edge - icon.width
             icon.placeRelative(iconX, edge + (height - icon.height) / 2)
             length?.placeRelative(iconX - gap - length.width, edge + (height - length.height) / 2)
         }
@@ -1327,6 +1354,7 @@ private fun PhotoCell(
                     scaleY = scale
                     transformOrigin = TransformOrigin(0.5f, size.width / 2 / size.height)
                 },
+                selecting = selecting,
             )
         }
         if (item.favorite) {

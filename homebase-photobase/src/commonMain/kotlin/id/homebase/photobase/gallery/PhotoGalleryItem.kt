@@ -77,7 +77,8 @@ internal fun HomebaseFile.toGalleryItem(): PhotoGalleryItem? {
         archived = appData.archivalStatus == ArchivalStatus.Archived,
         uniqueId = appData.uniqueId,
         globalTransitId = fileMetadata.globalTransitId,
-    )
+        // Parsed here, off Main, so a tile reading its video's length doesn't decode the copy's descriptor as it composes.
+    ).also { it.videoLengthMs }
 }
 
 private fun PayloadDescriptor.storedBytes(): Long = (bytesWritten ?: 0) + thumbnails.orEmpty().sumOf { it.bytesWritten ?: 0 }
