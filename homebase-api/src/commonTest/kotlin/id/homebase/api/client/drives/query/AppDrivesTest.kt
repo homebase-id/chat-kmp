@@ -62,4 +62,23 @@ class AppDrivesTest {
     fun anyOtherFailureSaysNothing() = runTest {
         assertFailsWith<ForbiddenException> { registered(HttpStatusCode.Forbidden, "") }
     }
+
+    @Test
+    fun channelDrivesAreTheFeedAppsDrivesOfTheChannelType() = runTest {
+        val credentials = CredentialsManager()
+        credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "token", SecureByteArray(ByteArray(16) { 5 })))
+        val http = HttpClient(MockEngine { request ->
+            assertEquals("/api/v2/apps/feed/drives", request.url.encodedPath)
+            assertTrue(request.url.parameters.contains("ss"))
+            respond(
+                """[{"targetDrive":{"alias":"e8475dc46cb4b6651c2d0dbd0f3aad5f","type":"8f448716e34cedf9014145e043ca6612"},"name":"Public Posts"}]""",
+                HttpStatusCode.OK,
+                headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        })
+
+        val drives = DriveQueryProvider(http, credentials).getChannelDrives()
+
+        assertEquals(listOf("e8475dc46cb4b6651c2d0dbd0f3aad5f"), drives.map { it.targetDrive.alias.toHexString() })
+    }
 }
