@@ -329,7 +329,6 @@ sealed interface FilesyncUiAction {
     data class OpenRecipient(val recipient: FilesyncAudience) : FilesyncUiAction
     data class SetGroupMembers(val group: FilesyncAudience.Group, val members: List<OdinId>) : FilesyncUiAction
     data class StopSharing(val nodeId: Uuid) : FilesyncUiAction
-    /** Ends everything shared with the audience shown, which then is no longer one. */
     data object StopSharingAll : FilesyncUiAction
     data class ChangeExpiry(val nodeId: Uuid, val expiry: FilesyncExpiry) : FilesyncUiAction
     data class SaveShared(val node: FilesyncNode) : FilesyncUiAction

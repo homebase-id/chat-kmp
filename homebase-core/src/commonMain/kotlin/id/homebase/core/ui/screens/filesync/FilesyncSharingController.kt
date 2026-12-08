@@ -248,11 +248,11 @@ internal class FilesyncSharingController(
 
     fun unshare(node: FilesyncNode, recipient: FilesyncAudience) {
         scope.launch {
-            working(node.nodeId to recipient.id, "withdrawing ${node.nodeId} from $recipient", FilesyncError.UnshareFailed) {
+            val stopped = working(node.nodeId to recipient.id, "withdrawing ${node.nodeId} from $recipient", FilesyncError.UnshareFailed) {
                 sharing.withdraw(withDescendants(listOf(node)), recipient)
             } ?: return@launch
             loadSharedWith(node.nodeId)
-            loadRecipients()
+            if (stopped.isNotEmpty()) loadRecipients()
             loadSharedIn()
         }
     }
@@ -364,7 +364,8 @@ internal class FilesyncSharingController(
                 sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient)
             } ?: return@launch
             update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
-            loadRecipients()
+            // Only the last file's stop changes who is shared with.
+            if (state().recipientFiles.isNullOrEmpty()) loadRecipients()
             loadSharedIn()
         }
     }
@@ -376,13 +377,15 @@ internal class FilesyncSharingController(
             val stopped = whileBusy({ on -> update { it.copy(stoppingAll = on) } }) {
                 attempt("ending everything shared with $recipient", FilesyncError.UnshareFailed) { sharing.stopSharingWith(recipient) }
             }
-            // Stopped part way, the view shows what's left.
-            if (stopped == null) return@launch run { if (state().recipient == recipient) openRecipient(recipient) }
-            if (state().recipient == recipient) closeViews()
+            val shown = state().recipient == recipient
+            if (stopped == null) {
+                // Stopped part way, the view shows what's left.
+                if (shown) openRecipient(recipient)
+                return@launch
+            }
+            if (shown) closeViews()
             send(FilesyncUiEvent.StoppedSharing(recipient))
-            loadRecipients()
-            loadSharedIn()
-            state().sharedWith?.nodeId?.let { loadSharedWith(it) }
+            reloadShown()
         }
     }
 

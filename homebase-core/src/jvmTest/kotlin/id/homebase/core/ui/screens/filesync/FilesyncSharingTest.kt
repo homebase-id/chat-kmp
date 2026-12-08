@@ -257,10 +257,11 @@ class FilesyncSharingTest {
                 if (filesyncRefused && call.asFilesync) return@MockEngine respond("""{"title":"Unauthorized"}""", io.ktor.http.HttpStatusCode.Unauthorized, json)
                 circles.also { afterCirclesRead?.let { change -> afterCirclesRead = null; change() } }
             }
-            path.endsWith("/query-batch") && call.sharesAnythingAsked() != null ->
-                if (call.sharesAnythingAsked() in nothingSharedWith) """{"searchResults":[],"hasMoreRows":false}"""
-                else """{"searchResults":[${sharedFile("any.txt", null, "read")}],"hasMoreRows":false}"""
-            path.endsWith("/query-batch") -> sharedPages.poll() ?: """{"searchResults":[],"hasMoreRows":false}"""
+            path.endsWith("/query-batch") -> when (call.sharesAnythingAsked()) {
+                null -> sharedPages.poll() ?: NO_FILES
+                in nothingSharedWith -> NO_FILES
+                else -> """{"searchResults":[${sharedFile("any.txt", null, "read")}],"hasMoreRows":false}"""
+            }
             path.endsWith("/files") -> """{"fileId":"${Uuid.random()}","driveId":"${SystemDriveConstants.transientTempDrive.alias}","newVersionTag":"${Uuid.random()}"}"""
             // Only a marker's in-place update is expected; any other PATCH falls through to "unexpected".
             request.method == HttpMethod.Patch && path.substringAfterLast('/').let { id -> markerFileIds.any { it.toString() == id } } ->
@@ -1351,7 +1352,6 @@ class FilesyncSharingTest {
         val asked = decrypted(calls.first { it.path.endsWith("/query-batch") }, filesyncSecret).jsonObject["queryParams"]!!.jsonObject
         assertEquals(samsCircle.toString(), asked["sharedWith"]!!.jsonArray.single().jsonPrimitive.content)
         assertTrue(asked["archivalStatus"].let { it == null || it is JsonNull }, "what's in Recently deleted stops being shared too")
-        // His computers hear that a share ended only while a row and a circle still name him.
         assertTrue(calls.none { "/connections/circles/delete" in it.path })
     }
 
@@ -1371,6 +1371,10 @@ class FilesyncSharingTest {
 
         assertEquals(emptyList(), sharing.audiences())
         assertEquals(hikingBoth, sharing.audienceOf(groupCircle), "the view of it, and an edit of its members, read it this way")
+    }
+
+    private companion object {
+        const val NO_FILES = """{"searchResults":[],"hasMoreRows":false}"""
     }
 
     private suspend fun decrypted(call: Call, secret: ByteArray): JsonElement =

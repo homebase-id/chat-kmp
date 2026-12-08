@@ -590,33 +590,28 @@ class FilesyncSharing(
         return shared
     }
 
-    /** The groups, by name, then the people something is shared with now. One with nothing shared isn't listed. */
+    /** The groups, by name, then the people something is shared with now. */
     suspend fun audiences(): List<FilesyncAudience> {
         requireSignedIn()
-        val all = audienceCircles()
-        val sharedWith = all.keys.chunked(PARALLEL).flatMap { chunk ->
-            coroutineScope { chunk.map { id -> async { id.takeIf { sharesAnything(it) } } }.awaitAll() }
+        val sharedWith = audienceCircles().entries.chunked(PARALLEL).flatMap { chunk ->
+            coroutineScope { chunk.map { (id, audience) -> async { audience.takeIf { sharesAnything(id) } } }.awaitAll() }
         }
-        return sharedWith.filterNotNull().mapNotNull(all::get).sortedWith(
+        return sharedWith.filterNotNull().sortedWith(
             // People sort where they're shown, by name; that order isn't known here.
             compareBy<FilesyncAudience> { it is FilesyncAudience.Person }.thenBy { (it as? FilesyncAudience.Group)?.name?.lowercase() }
         )
     }
 
     /**
-     * Ends everything shared with [audience], what's in Recently deleted too; with nothing shared it's no longer among
-     * the [audiences]. Its circle stays: a member's computer hears that a share ended only while a row and a circle
-     * still name them.
+     * Ends everything shared with [audience], what's in Recently deleted too. Its circle stays: a member's computer
+     * hears that a share ended only while a row and a circle still name them.
      */
     suspend fun stopSharingWith(audience: FilesyncAudience) {
         requireSignedIn()
         val circleId = circleOf(audience) ?: return
         val shared = mutableListOf<Uuid>()
-        filesyncQuery.forEachFilesyncPage(
-            FileQueryParams(fileType = listOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType), sharedWith = listOf(circleId)),
-            QueryBatchResultOptionsRequest(maxRecords = PAGE),
-        ) { page ->
-            page.searchResults.filter { it.fileState == FileState.Active }.forEach { shared += it.fileId }
+        filesyncQuery.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = PAGE)) { page ->
+            shared += page.searchResults.map { it.fileId }
             true
         }
         withdrawAll(shared.map { it to circleId })
@@ -626,16 +621,16 @@ class FilesyncSharing(
     private suspend fun sharesAnything(circleId: Uuid): Boolean =
         filesyncQuery.queryBatch(
             FilesyncProtocol.DriveAlias,
-            QueryBatchRequest(
-                FileQueryParams(
-                    fileType = listOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType),
-                    fileState = listOf(FileState.Active),
-                    sharedWith = listOf(circleId),
-                    archivalStatus = FilesyncStatus.Live.archivalStatus,
-                ),
-                QueryBatchResultOptionsRequest(maxRecords = 1),
-            ),
+            QueryBatchRequest(nodesSharedWith(circleId, liveOnly = true), QueryBatchResultOptionsRequest(maxRecords = 1)),
         ).searchResults.isNotEmpty()
+
+    // What's in Recently deleted too, unless [liveOnly].
+    private fun nodesSharedWith(circleId: Uuid, liveOnly: Boolean) = FileQueryParams(
+        fileType = listOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType),
+        fileState = listOf(FileState.Active),
+        sharedWith = listOf(circleId),
+        archivalStatus = FilesyncStatus.Live.archivalStatus.takeIf { liveOnly },
+    )
 
     /** Whom [circleId] shares with, when it's one of this identity's. */
     suspend fun audienceOf(circleId: Uuid): FilesyncAudience? {
@@ -649,14 +644,10 @@ class FilesyncSharing(
         val circleId = circleOf(audience) ?: return emptyList()
         val found = mutableListOf<FilesyncSharedFile>()
         filesyncQuery.forEachFilesyncPage(
-            FileQueryParams(
-                fileType = listOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType),
-                sharedWith = listOf(circleId),
-                archivalStatus = FilesyncStatus.Live.archivalStatus,
-            ),
+            nodesSharedWith(circleId, liveOnly = true),
             QueryBatchResultOptionsRequest(maxRecords = PAGE, includeMetadataHeader = true, includeShares = true),
         ) { page ->
-            page.searchResults.filter { it.fileState == FileState.Active }.forEach { file ->
+            page.searchResults.forEach { file ->
                 val row = file.shares.orEmpty().firstOrNull { it.circleId == circleId } ?: return@forEach
                 val access = row.access() ?: return@forEach
                 file.toFilesyncNode()?.let { (node, handle) -> found += FilesyncSharedFile(node, handle, access, row.expiresAt) }
