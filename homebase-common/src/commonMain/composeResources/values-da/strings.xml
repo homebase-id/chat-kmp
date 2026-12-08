@@ -3615,6 +3615,9 @@
     <string name="photobase_album_delete_confirm_text">Albummet forsvinder fra alle dine enheder. Billederne i det bliver, hvor de er.</string>
     <string name="photobase_album_empty_state">Vælg billeder i dit bibliotek, og tryk på Føj til album for at lægge dem her.</string>
     <string name="photobase_albums_none">Ingen albummer endnu.</string>
+    <string name="photobase_phone_folders_title">Telefon</string>
+    <string name="photobase_phone_folder_empty_state">Billeder, der er sikkerhedskopieret fra denne mappe på dine telefoner, vises her.</string>
+    <string name="photobase_phone_folder_to_timeline">Flyt til biblioteket</string>
     <string name="photobase_album_failed">Kunne ikke gemme albummet. Prøv igen.</string>
     <string name="photobase_archive_title">Arkiv</string>
     <string name="photobase_archive_empty_state">Billeder, du arkiverer, forlader dit bibliotek og venter her.</string>

@@ -22,6 +22,15 @@ object PhotobaseProtocol {
     /** An album: its unique id is also the local tag on its photos. */
     const val AlbumFileType = 7203
 
+    /** A phone app folder (WhatsApp, Screenshots): its unique id, the same from every phone, is its photos' groupId. */
+    const val PhoneFolderFileType = 7205
+
+    /**
+     * Added to a photo's archival status (0 library, 1 archive, 2 bin) when it came from a phone app folder: 10 in its
+     * folder and not on the timeline, 11 archived, 12 binned. The band 10-19 is the phone folders'.
+     */
+    const val PhoneFolderStatus = 10
+
     /** A comment on a photo; its groupId is the photo's unique id. */
     const val CommentFileType = 7204
     const val CommentVersion = 1
