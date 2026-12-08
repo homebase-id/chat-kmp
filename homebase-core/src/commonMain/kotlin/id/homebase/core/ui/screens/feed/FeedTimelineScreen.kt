@@ -499,7 +499,7 @@ internal fun FeedTimelineList(
             if (uiState.isLoadingMore) {
                 item(key = LOADING_MORE_KEY) {
                     Box(
-                        modifier = Modifier.animateItem(placementSpec = null).fillMaxWidth().padding(vertical = 8.dp),
+                        modifier = Modifier.animateItem(placementSpec = null, fadeOutSpec = null).fillMaxWidth().padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) { LoadingIndicator() }
                 }
