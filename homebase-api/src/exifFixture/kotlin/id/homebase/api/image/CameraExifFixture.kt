@@ -15,6 +15,7 @@ package id.homebase.api.image
  * - [exifPointerType]: the Exif IFD pointer's type, LONG (4) or IFD (13).
  * - [plainTimes]: DateTimeDigitized and OffsetTime in place of the two originals, as some editors leave them.
  * - [unicodeComment]: the comment as "UNICODE", UTF-16 in the block's byte order.
+ * - [commentBytes]: the whole UserComment, character code included, over [unicodeComment] and [commentText].
  */
 internal object CameraExifFixture {
     const val MAKE = "Canon"
