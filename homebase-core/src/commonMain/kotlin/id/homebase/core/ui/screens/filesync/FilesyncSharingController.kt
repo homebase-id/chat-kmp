@@ -97,6 +97,8 @@ internal class FilesyncSharingController(
 ) {
     private var awaitingOwner = false
     private var awaitingSignIn = false
+    // Whether the page now opening follows a press: the owner's page after the sign-in follows none.
+    private var pressed = false
     private var sharedWithJob: Job? = null
     private var offeredJob: Job? = null
     private var sharedFilesJob: Job? = null
@@ -136,12 +138,17 @@ internal class FilesyncSharingController(
     }
 
     // Pressable again while the browser is out: a sign-in or owner's page left unfinished sends nothing back.
-    fun turnOn() {
+    fun turnOn(opening: FilesyncSharingPage? = null) {
         if (state().turningOn && !awaitingOwner && !awaitingSignIn) return
-        val blocked = state().blocked
-        update { it.copy(turningOn = true, blocked = null) }
-        // The screen opens a blocked page inside this press: after a request, a browser may refuse it again.
-        if (blocked != null) return awaiting(blocked.kind, true)
+        update { it.copy(turningOn = true, pageFailed = false) }
+        pressed = true
+        if (opening != null) {
+            when (opening.kind) {
+                FilesyncSharingPage.Kind.SignIn -> awaitingSignIn = true
+                FilesyncSharingPage.Kind.Permission -> awaitingOwner = true
+            }
+            return
+        }
         scope.launch {
             if (FilesyncSession.signedIn.value) {
                 finishTurningOn()
@@ -150,7 +157,11 @@ internal class FilesyncSharingController(
             val url = guarded(onFailure = { failed(FilesyncError.SharingFailed, it) }) {
                 setup.signInUrl { ok ->
                     awaitingSignIn = false
-                    if (ok) finishTurningOn() else failed(FilesyncError.SharingFailed)
+                    pressed = false
+                    if (ok) return@signInUrl finishTurningOn()
+                    // Its answer is spent: the next press asks for a new one.
+                    update { it.copy(page = null) }
+                    failed(FilesyncError.SharingFailed)
                 }
             } ?: return@launch
             awaitingSignIn = true
@@ -158,22 +169,17 @@ internal class FilesyncSharingController(
         }
     }
 
-    // A browser opens a window only from a press, and the owner's page follows the sign-in with none.
+    /** [page] didn't open: it stops spinning, and the next press opens it. */
     fun pageBlocked(page: FilesyncSharingPage) {
-        val awaited = when (page.kind) {
-            FilesyncSharingPage.Kind.SignIn -> awaitingSignIn
-            FilesyncSharingPage.Kind.Permission -> awaitingOwner
+        when (page.kind) {
+            FilesyncSharingPage.Kind.SignIn -> {
+                if (!awaitingSignIn) return
+                awaitingSignIn = false
+            }
+            // Still awaited: the owner may grant it on a page opened another way.
+            FilesyncSharingPage.Kind.Permission -> if (!awaitingOwner) return
         }
-        if (!awaited) return
-        awaiting(page.kind, false)
-        update { it.copy(turningOn = false, blocked = page) }
-    }
-
-    private fun awaiting(kind: FilesyncSharingPage.Kind, on: Boolean) {
-        when (kind) {
-            FilesyncSharingPage.Kind.SignIn -> awaitingSignIn = on
-            FilesyncSharingPage.Kind.Permission -> awaitingOwner = on
-        }
+        update { it.copy(turningOn = false, page = page, pageFailed = pressed) }
     }
 
     /** Reads again what sharing shows, once a missing permission is granted: a read refused for want of it failed. */
@@ -519,14 +525,15 @@ internal class FilesyncSharingController(
             return failed(FilesyncError.SharingFailed, e)
         }
         if (permissionsUrl != null) {
+            val page = FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, permissionsUrl)
+            update { it.copy(page = page) }
             // The owner answered, yet the grant is still missing: trying again opens the same page.
             if (!openOwnerPage) return failed(FilesyncError.PermissionStillMissing)
             awaitingOwner = true
-            update { it.copy(needsPermission = true) }
-            send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, permissionsUrl)))
+            send(FilesyncUiEvent.OpenSharingPage(page))
             return
         }
-        update { it.copy(on = true, turningOn = false, needsPermission = false, blocked = null) }
+        update { it.copy(on = true, turningOn = false, page = null, pageFailed = false) }
         reloadShown()
     }
 
@@ -536,6 +543,8 @@ internal class FilesyncSharingController(
         offeredJob = scope.launch {
             // Without Filesync's own grant nothing can be offered or widened: offering nothing asks for the owner's page.
             val lacks = guarded { setup.lacksPermission() }
+            // Granted meanwhile: there's no page left to open.
+            if (lacks == false) update { it.copy(page = null, pageFailed = false) }
             val offered = when (lacks) {
                 true -> emptyList()
                 false -> guarded { sharing.offeredAccess() }?.takeIf { it.isNotEmpty() }
@@ -602,7 +611,7 @@ internal class FilesyncSharingController(
     // The owner revoked Filesync or its token ran out: sharing is off until the user turns it on and signs in again.
     private suspend fun forgetIfRevoked(e: Exception) {
         if (!sharing.signOutIfRefused(e)) return
-        update { it.copy(on = false, turningOn = false, needsPermission = false, blocked = null, offered = null) }
+        update { it.copy(on = false, turningOn = false, page = null, pageFailed = false, offered = null) }
     }
 
     private companion object {

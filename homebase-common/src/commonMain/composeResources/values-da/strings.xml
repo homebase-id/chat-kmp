@@ -3404,6 +3404,7 @@
     <string name="filesync_share_options_retry">Prøv igen</string>
     <string name="filesync_sharing_opening">Åbner din Homebase…</string>
     <string name="filesync_sharing_turning_on">Slår til…</string>
+    <string name="filesync_sharing_page_not_opened">Siden åbnede ikke. Tryk på knappen for at prøve igen.</string>
     <string name="filesync_share_sending">Deler…</string>
     <string name="filesync_share_changing">Ændrer deling…</string>
     <string name="filesync_shared_with_none">Ikke delt med nogen.</string>

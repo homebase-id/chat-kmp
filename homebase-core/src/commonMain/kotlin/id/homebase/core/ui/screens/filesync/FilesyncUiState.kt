@@ -182,10 +182,10 @@ data class FilesyncSharingState(
     /** Signed in to Filesync as well, which sharing writes as. */
     val on: Boolean = false,
     val turningOn: Boolean = false,
-    /** Signed in, and Filesync still lacks a permission only the owner's page grants. */
-    val needsPermission: Boolean = false,
-    /** The page the platform wouldn't open: the next press opens it, inside the press. */
-    val blocked: FilesyncSharingPage? = null,
+    /** The page turning on waits on, once it didn't open or the owner hasn't granted on it: the next press opens it. */
+    val page: FilesyncSharingPage? = null,
+    /** A press didn't open [page]: said until the next one. */
+    val pageFailed: Boolean = false,
     /** Asks whom to share these files with. */
     val shareWith: List<FilesyncNode>? = null,
     /** Null until read; empty then needs the owner's permission. */
@@ -320,7 +320,8 @@ sealed interface FilesyncUiAction {
     /** The info pane shows [nodeId]: who it's shared with loads. */
     data class ShowSharedWith(val nodeId: Uuid) : FilesyncDiscussionAction
     data class Unshare(val node: FilesyncNode, val recipient: FilesyncAudience) : FilesyncDiscussionAction
-    data object TurnOnSharing : FilesyncUiAction
+    /** [opening]: the page the screen opens inside this press, where a browser can't refuse it. */
+    data class TurnOnSharing(val opening: FilesyncSharingPage? = null) : FilesyncUiAction
     data class SharingPageBlocked(val page: FilesyncSharingPage) : FilesyncUiAction
     data class ShareWithConnection(val nodes: List<FilesyncNode>) : FilesyncUiAction
     data class ShareWith(val audience: FilesyncAudience, val access: FilesyncAccess, val expiry: FilesyncExpiry, val note: String) : FilesyncUiAction

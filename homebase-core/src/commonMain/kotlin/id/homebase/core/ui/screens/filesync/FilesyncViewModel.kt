@@ -444,7 +444,7 @@ class FilesyncViewModel(
                 if (url != null) _events.trySend(FilesyncUiEvent.OpenOwnerConsole(url))
             }
 
-            FilesyncUiAction.TurnOnSharing -> sharing.turnOn()
+            is FilesyncUiAction.TurnOnSharing -> sharing.turnOn(action.opening)
             is FilesyncUiAction.SharingPageBlocked -> sharing.pageBlocked(action.page)
 
             is FilesyncUiAction.ShareWithConnection -> sharing.ask(action.nodes)

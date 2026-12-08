@@ -42,13 +42,12 @@ class SignInAgainLauncher internal constructor(
     var blockedUrl by mutableStateOf<String?>(null)
         private set
 
-    /** Whether the window opened. */
-    fun open(url: String): Boolean {
-        val opened = launch(url)
-        if (opened) BrowserLauncher.onAuthBrowserOpened(url, onCallback)
-        blockedUrl = url.takeIf { !opened }
-        return opened
+    fun open(url: String) {
+        blockedUrl = url.takeIf { !tryOpen(url) }
     }
+
+    /** Whether the window opened; a blocked one isn't kept for the banner's next press. */
+    fun tryOpen(url: String): Boolean = launch(url).also { opened -> if (opened) BrowserLauncher.onAuthBrowserOpened(url, onCallback) }
 }
 
 @Composable

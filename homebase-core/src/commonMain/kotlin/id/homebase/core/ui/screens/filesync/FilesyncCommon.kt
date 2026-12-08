@@ -239,7 +239,7 @@ internal fun rememberSharingPageOpener(signIn: SignInAgainLauncher, onBlocked: (
     return remember(signIn) {
         { page ->
             when (page.kind) {
-                FilesyncSharingPage.Kind.SignIn -> if (!signIn.open(page.url)) blocked(page)
+                FilesyncSharingPage.Kind.SignIn -> if (!signIn.tryOpen(page.url)) blocked(page)
                 FilesyncSharingPage.Kind.Permission -> handler.openUrl(page.url) { blocked(page) }
             }
         }
