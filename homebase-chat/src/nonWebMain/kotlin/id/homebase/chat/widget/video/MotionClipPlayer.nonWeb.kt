@@ -11,4 +11,15 @@ internal actual fun MotionClipPlayer(
     onFirstFrame: () -> Unit,
     onEnded: () -> Unit,
     onError: () -> Unit,
-) = MotionClipOnVideoSurface(data, modifier, onFirstFrame, onEnded, onError)
+) = VideoPlayerSurface(
+    data = data,
+    modifier = modifier,
+    muted = true,
+    useNativeControls = false,
+    // iOS: report the first frame only once the clip is ready, and keep a muted clip's audio decoder off.
+    useInlineOptimizations = true,
+    useZoomFill = true,
+    onFirstFrame = onFirstFrame,
+    onEnded = onEnded,
+    onError = { onError() },
+)

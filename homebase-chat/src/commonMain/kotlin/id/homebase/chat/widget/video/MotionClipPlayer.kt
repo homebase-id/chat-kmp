@@ -4,7 +4,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import id.homebase.chat.conversationlist.FullScreenOverlay
 
-/** A Live or motion photo's clip: plays once, muted, without controls, cropped to fill the box; drawn in the page so a caller's alpha, z-order and touches reach it. */
+/**
+ * Plays a Live or motion photo's clip in [modifier]'s box, under its still. Every platform where
+ * [playsMotionClips] is true:
+ * - plays it once from the start, muted, with no controls, cropped to fill the box;
+ * - takes no touches and draws under whatever the caller draws over it, so a touch reaches the still;
+ * - calls [onFirstFrame] once, when the first decoded frame is ready to show (iOS: when the player is
+ *   ready, a moment earlier), [onEnded] when the clip ends, and [onError] when it can't be fetched,
+ *   decoded or started, a refused autoplay included; either one means the clip is done;
+ * - stops and frees the player when it leaves the composition.
+ */
 @Composable
 internal expect fun MotionClipPlayer(
     data: FullScreenOverlay.VideoPlayerData,
@@ -12,24 +21,4 @@ internal expect fun MotionClipPlayer(
     onFirstFrame: () -> Unit,
     onEnded: () -> Unit,
     onError: () -> Unit,
-)
-
-@Composable
-internal fun MotionClipOnVideoSurface(
-    data: FullScreenOverlay.VideoPlayerData,
-    modifier: Modifier,
-    onFirstFrame: () -> Unit,
-    onEnded: () -> Unit,
-    onError: () -> Unit,
-) = VideoPlayerSurface(
-    data = data,
-    modifier = modifier,
-    muted = true,
-    useNativeControls = false,
-    // iOS: report the first frame only once the clip is ready, and keep a muted clip's audio decoder off.
-    useInlineOptimizations = true,
-    useZoomFill = true,
-    onFirstFrame = onFirstFrame,
-    onEnded = onEnded,
-    onError = { onError() },
 )
