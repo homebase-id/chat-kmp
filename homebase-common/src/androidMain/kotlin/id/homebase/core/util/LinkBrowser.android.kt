@@ -12,15 +12,19 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.ActivityProvider
 
 actual object LinkBrowser {
-    private var connection: CustomTabsServiceConnection? = null
+    private val browser: String? by lazy {
+        runCatching { CustomTabsClient.getPackageName(ActivityProvider.requireApplicationContext(), null) }.getOrNull()
+    }
+    private var bindTried = false
     private var session: CustomTabsSession? = null
     private var wanted: List<String> = emptyList()
 
     actual fun open(url: String, onError: (Throwable) -> Unit) {
         runCatching {
             requireHttpUrl(url)
+            if (browser == null) return InAppBrowser.open(url, onError)
+            // From the Activity, without FLAG_ACTIVITY_NEW_TASK: the tab stays in the app's task, so Back returns here.
             val activity = checkNotNull(ActivityProvider.getActivity()) { "No activity to open $url from" }
-            if (CustomTabsClient.getPackageName(activity, null) == null) return InAppBrowser.open(url, onError)
             val builder = session?.let { CustomTabsIntent.Builder(it) } ?: CustomTabsIntent.Builder()
             builder.setColorScheme(CustomTabsIntent.COLOR_SCHEME_SYSTEM).setShowTitle(true).build()
                 .launchUrl(activity, url.toUri())
@@ -29,34 +33,35 @@ actual object LinkBrowser {
 
     actual fun warm(urls: List<String>) {
         wanted = urls.take(MAX_WARM_LINKS).filter(::isHttpUrl)
-        val current = session
-        if (current != null) return mayLaunch(current)
-        if (wanted.isNotEmpty() && connection == null) bind()
+        session?.let { return mayLaunch(it) }
+        if (wanted.isNotEmpty() && !bindTried) bind()
     }
 
     private fun bind() {
+        bindTried = true
+        val browser = browser ?: return
         runCatching {
-            val context = ActivityProvider.requireApplicationContext()
-            val browser = CustomTabsClient.getPackageName(context, null) ?: return
-            val newConnection = object : CustomTabsServiceConnection() {
-                override fun onCustomTabsServiceConnected(name: ComponentName, client: CustomTabsClient) {
-                    client.warmup(0)
-                    session = client.newSession(null)?.also(::mayLaunch)
-                }
+            CustomTabsClient.bindCustomTabsService(
+                ActivityProvider.requireApplicationContext(),
+                browser,
+                object : CustomTabsServiceConnection() {
+                    override fun onCustomTabsServiceConnected(name: ComponentName, client: CustomTabsClient) {
+                        client.warmup(0)
+                        session = client.newSession(null)?.also(::mayLaunch)
+                    }
 
-                override fun onServiceDisconnected(name: ComponentName) {
-                    session = null
-                    connection = null
-                }
-            }
-            if (CustomTabsClient.bindCustomTabsService(context, browser, newConnection)) connection = newConnection
+                    override fun onServiceDisconnected(name: ComponentName) {
+                        session = null
+                        bindTried = false
+                    }
+                },
+            )
         }.onFailure { Logger.w(it, tag = TAG) { "Couldn't bind the Custom Tabs service" } }
     }
 
     private fun mayLaunch(session: CustomTabsSession) {
-        val first = wanted.firstOrNull()?.toUri()
         val others = wanted.drop(1).map { bundleOf(CustomTabsService.KEY_URL to it.toUri()) }
-        runCatching { session.mayLaunchUrl(first, null, others) }
+        runCatching { session.mayLaunchUrl(wanted.firstOrNull()?.toUri(), null, others) }
             .onFailure { Logger.w(it, tag = TAG) { "mayLaunchUrl failed" } }
     }
 

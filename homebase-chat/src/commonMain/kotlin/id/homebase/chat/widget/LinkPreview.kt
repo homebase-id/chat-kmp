@@ -318,6 +318,7 @@ fun LinkPreviewCard(
     localImagePath: String? = null,
     modifier: Modifier = Modifier,
     imageMaxHeight: Dp = ImageMaxHeight,
+    onOpen: ((url: String) -> Unit)? = null,
 ) {
     val uriHandler = LocalUriHandler.current
     val domain = extractDomain(descriptor.url)
@@ -344,7 +345,7 @@ fun LinkPreviewCard(
         modifier = modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(Dimens.Message.cornerRadius))
             .clip(RoundedCornerShape(Dimens.Message.cornerRadius))
-            .clickable { uriHandler.openUri(descriptor.url) },
+            .clickable { onOpen?.invoke(descriptor.url) ?: uriHandler.openUri(descriptor.url) },
     ) {
         if (descriptor.hasImage) {
             if (pendingModel != null) {

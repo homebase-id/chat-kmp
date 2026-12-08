@@ -26,15 +26,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
-import co.touchlab.kermit.Logger
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -67,6 +63,7 @@ import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.ui.screens.moments.widget.feedMediaMaxHeight
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.LinkBrowser
+import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.WarmLinkWhileShown
 import id.homebase.core.util.getUriHandler
 import androidx.compose.foundation.BorderStroke
@@ -565,22 +562,17 @@ private fun PostLinkPreview(
     val keyHeader = remember(payload.iv, post.keyHeader) { payload.keyHeaderIn(post.keyHeader) }
 
     WarmLinkWhileShown(descriptor.url)
-    CompositionLocalProvider(LocalUriHandler provides LinkBrowserUriHandler) {
-        LinkPreviewCard(
-            descriptor = descriptor,
-            fileId = post.fileId,
-            driveId = post.driveId,
-            payloadKey = payload.key,
-            keyHeader = keyHeader,
-            previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb(),
-            modifier = modifier,
-            imageMaxHeight = feedMediaMaxHeight(),
-        )
-    }
-}
-
-private object LinkBrowserUriHandler : UriHandler {
-    override fun openUri(uri: String) = LinkBrowser.open(uri) { Logger.w(it, tag = "PostLinkPreview") { "Couldn't open $uri" } }
+    LinkPreviewCard(
+        descriptor = descriptor,
+        fileId = post.fileId,
+        driveId = post.driveId,
+        payloadKey = payload.key,
+        keyHeader = keyHeader,
+        previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb(),
+        modifier = modifier,
+        imageMaxHeight = feedMediaMaxHeight(),
+        onOpen = { url -> LinkBrowser.open(url) { OpenUrlFailures.report() } },
+    )
 }
 
 @Composable
