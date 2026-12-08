@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS DeviceBackupPrepareStart(
 -- A file sent while the OS withheld the photo's location: its header gets it once access is granted.
 CREATE TABLE IF NOT EXISTS DeviceBackupLocationWithheld(
   uniqueId TEXT NOT NULL PRIMARY KEY,
-  deviceAssetId TEXT NOT NULL
+  deviceAssetId TEXT NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0
 );
 
 insertOrIgnore:
@@ -154,10 +155,18 @@ clearAllPrepareStarts:
 DELETE FROM DeviceBackupPrepareStart;
 
 markLocationWithheld:
-INSERT OR REPLACE INTO DeviceBackupLocationWithheld(uniqueId, deviceAssetId) VALUES (?, ?);
+INSERT OR REPLACE INTO DeviceBackupLocationWithheld(uniqueId, deviceAssetId, tries) VALUES (?, ?, 0);
 
+-- A photo deleted on the phone keeps its mark but waits: restored from the trash, it is the same file again.
 selectLocationsWithheld:
-SELECT * FROM DeviceBackupLocationWithheld LIMIT ?;
+SELECT w.* FROM DeviceBackupLocationWithheld w
+LEFT JOIN DeviceBackupAsset a ON a.deviceAssetId = w.deviceAssetId
+WHERE a.state IS NULL OR a.state != :deletedState
+ORDER BY w.tries, w.rowid
+LIMIT :limit;
+
+deferLocationWithheld:
+UPDATE DeviceBackupLocationWithheld SET tries = tries + 1 WHERE uniqueId = ?;
 
 clearLocationWithheld:
 DELETE FROM DeviceBackupLocationWithheld WHERE uniqueId = ?;

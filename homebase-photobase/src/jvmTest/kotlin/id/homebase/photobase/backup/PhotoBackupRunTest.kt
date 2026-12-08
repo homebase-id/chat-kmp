@@ -1312,6 +1312,28 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aSlowLocationRepairDoesNotTurnAFinishedRunIntoOneOutOfTime() = runTest {
+        source.next = fullListing(asset("withheld"))
+        val locations = LocationRepair(
+            ledger, source, NoFileOps,
+            header = { uniqueId ->
+                delay(10.minutes)
+                galleryTestFile(1_000).newVersion()
+            },
+            update = {},
+            sync = {},
+            content = { _, _ -> PhotoContent(latitude = 55.67, longitude = 12.56) },
+        )
+        val (run, _) = newRun(uploader(), locations)
+        probe.locationsWithheld = true
+        run.run(request())
+        probe.locationsWithheld = false
+
+        assertEquals(BackupRunOutcome.Finished, run.run(request(limit = 5.minutes)))
+        assertEquals(0, continuations)
+    }
+
+    @Test
     fun statusSaysWhatVideosNoBackgroundRunTakesAreWaitingFor() = runTest {
         settings = settings.copy(wifiOnly = false, videosOnCellular = false)
         val large = DeviceAsset("large", BackupMediaType.Video, 1000, 1000, sizeBytes = MAX_BACKGROUND_VIDEO_BYTES + 1)

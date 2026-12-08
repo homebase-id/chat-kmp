@@ -33,7 +33,7 @@ class LocationRepair(
     private val update: suspend (UpdateFileByFileIdRequest) -> Unit,
     /** Brings the new headers into the local index. */
     private val sync: () -> Unit,
-    /** Null when the file couldn't be read. */
+    /** Null when the file has no metadata or couldn't be read. */
     private val content: suspend (path: String, mediaType: BackupMediaType) -> PhotoContent? = MediaMetadataReader(fileOps).let { reader ->
         { path, mediaType ->
             if (mediaType == BackupMediaType.Video) {
@@ -50,7 +50,8 @@ class LocationRepair(
 
     /**
      * Stops when [isExpired], after [MAX_READS] photos, or when the server can't be reached; what's left waits for a
-     * later run. With [limitedAccess] a photo outside the selection looks gone, so it keeps its mark.
+     * later run, the photos put off least often first. With [limitedAccess] a photo outside the selection looks gone,
+     * so it keeps its mark.
      */
     suspend fun repair(limitedAccess: Boolean, isExpired: () -> Boolean) {
         val later = mutableSetOf<String>()
@@ -72,7 +73,10 @@ class LocationRepair(
                         Outcome.Later
                     }
                     when (outcome) {
-                        Outcome.Later -> later += marked.uniqueId
+                        Outcome.Later -> {
+                            later += marked.uniqueId
+                            ledger.deferLocationWithheld(marked.uniqueId)
+                        }
                         Outcome.Written -> written++
                         Outcome.Settled -> {}
                     }
@@ -88,24 +92,27 @@ class LocationRepair(
     }
 
     private suspend fun repair(marked: DeviceBackupLocationWithheld, limitedAccess: Boolean): Outcome {
-        val gone = if (limitedAccess) Outcome.Later else Outcome.Settled
         val row = ledger.row(marked.deviceAssetId) ?: return Outcome.Settled
         if (row.state == BackupState.Skipped.code) return Outcome.Settled
-        if (row.state == BackupState.DeletedOnDevice.code) return gone
         // Until the send is confirmed there's no header to write to.
         if (row.state != BackupState.Done.code) return Outcome.Later
+        // Changed and sent again as another file: the phone's copy is no longer this one's.
+        if (row.uniqueId != marked.uniqueId) return Outcome.Settled
         reads++
         val onPhone = try {
             readContent(row.deviceAssetId, BackupMediaType.ofCode(row.mediaType))
         } catch (_: AssetPermanentlyUnavailableException) {
-            return gone
+            // With limited access a photo outside the selection looks gone.
+            return if (limitedAccess) Outcome.Later else Outcome.Settled
         } catch (_: AssetNotOnDeviceException) {
             return Outcome.Later
-        } ?: return Outcome.Later
-        val found = onPhone.location ?: return Outcome.Settled
+        }
+        val found = onPhone?.location ?: return Outcome.Settled
         val uniqueId = Uuid.parse(marked.uniqueId)
         return retryingConflicts("location of $uniqueId", TAG) {
-            val existing = header(uniqueId)?.takeIf { it.fileState != FileState.Deleted } ?: return@retryingConflicts Outcome.Settled
+            // Null can be a proxy's 404 as well as a file the identity no longer has.
+            val existing = header(uniqueId) ?: return@retryingConflicts Outcome.Later
+            if (existing.fileState == FileState.Deleted) return@retryingConflicts Outcome.Settled
             val content = withRestoredLocation(existing.fileMetadata.appData.content, found) ?: return@retryingConflicts Outcome.Settled
             update(headerUpdate(existing, content))
             Outcome.Written

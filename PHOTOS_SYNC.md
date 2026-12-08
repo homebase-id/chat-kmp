@@ -421,7 +421,11 @@ Background App Refresh off, battery optimisation on, limited library access, sto
 While Android withholds photo locations (no `ACCESS_MEDIA_LOCATION`), the status screen and the backup
 settings both say so, with **Include locations**. Each photo sent meanwhile is marked
 (`DeviceBackupLocationWithheld`); after the grant, every run puts the location from the photo still on
-the phone into its header (`LocationRepair`), so a late grant loses nothing but photos already gone.
+the phone into its header (`LocationRepair`). Only photos sent by a version that marks them are repaired: earlier
+backups have no marks and nothing goes back over them. A photo deleted on the phone keeps its mark and is repaired
+if it comes back from the trash; one changed and sent again as another file leaves the old file alone. A run repairs
+with the time it has left once its uploads settle, at most 100 photos, those put off least often first, and the repair
+never makes the run count as out of time.
 
 User guidance shown in-app (every serious app ends up here — Google Photos, Dropbox, OneDrive,
 Immich, Ente all say it): don't swipe the app away; keep Background App Refresh on; plug in and

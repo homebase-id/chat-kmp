@@ -365,7 +365,10 @@ class BackupLedger(
 
     suspend fun markLocationWithheld(deviceAssetId: String, uniqueId: Uuid) = store.markLocationWithheld(uniqueId.toString(), deviceAssetId)
 
-    suspend fun locationsWithheld(limit: Int): List<DeviceBackupLocationWithheld> = store.locationsWithheld(limit.toLong())
+    suspend fun locationsWithheld(limit: Int): List<DeviceBackupLocationWithheld> =
+        store.locationsWithheld(BackupState.DeletedOnDevice.code, limit.toLong())
+
+    suspend fun deferLocationWithheld(uniqueId: String) = store.deferLocationWithheld(uniqueId)
 
     suspend fun clearLocationWithheld(uniqueId: String) = store.clearLocationWithheld(uniqueId)
 

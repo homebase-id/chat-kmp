@@ -170,18 +170,76 @@ class LocationRepairTest {
     }
 
     @Test
-    fun aPhotoThatCouldntBeReadKeepsItsMark() = runTest {
+    fun aPhotoWithNoReadableMetadataIsSettled() = runTest {
         sentWithoutLocation("a")
         onPhone["a"] = MediaLocation(1.0, 2.0)
         unreadable += "a"
 
         repairAll()
+
         assertTrue(sent.isEmpty())
+        assertTrue(marked().isEmpty())
+    }
+
+    @Test
+    fun photosPutOffInOneRunGoLastInTheNext() = runTest {
+        repeat(100) {
+            sentWithoutLocation("unselected$it")
+            source.unavailable += "unselected$it"
+        }
+        sentWithoutLocation("selected")
+        onPhone["selected"] = MediaLocation(1.0, 2.0)
+
+        repairAll(limitedAccess = true)
+        assertTrue(sent.isEmpty())
+
+        repairAll(limitedAccess = true)
+        assertEquals(1, sent.size)
+        assertEquals(100, marked().size)
+    }
+
+    @Test
+    fun aPhotoRestoredFromTheTrashStillGetsItsLocation() = runTest {
+        val uniqueId = sentWithoutLocation("a")
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+        ledger.apply(DeviceChanges(emptyList(), deletedIds = listOf("a"), emptyMap(), currentIds = null), null)
+
+        repairAll()
+        assertTrue(sent.isEmpty())
+
+        ledger.apply(DeviceChanges(listOf(asset("a")), emptyList(), emptyMap(), currentIds = null), null)
+        ledger.markHashed("a", "ff", uniqueId, 10)
+        ledger.markDone("a")
+        repairAll()
+
+        assertEquals(headers.getValue(uniqueId).fileId, sent.single().fileId)
+        assertTrue(marked().isEmpty())
+    }
+
+    @Test
+    fun aHeaderThatCouldntBeFoundKeepsItsMark() = runTest {
+        val uniqueId = sentWithoutLocation("a")
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+        val header = headers.remove(uniqueId)!!
+
+        repairAll()
         assertEquals(listOf("a"), marked())
 
-        unreadable.clear()
+        headers[uniqueId] = header
         repairAll()
         assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun aPhotoChangedAndSentAgainLeavesTheOldFileAlone() = runTest {
+        sentWithoutLocation("a")
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+        ledger.markHashed("a", "ee", Uuid.random(), 10)
+        ledger.markDone("a")
+
+        repairAll()
+
+        assertTrue(sent.isEmpty())
         assertTrue(marked().isEmpty())
     }
 
@@ -212,7 +270,7 @@ class LocationRepairTest {
 
         repairAll(limitedAccess = true)
         assertEquals(1, sent.size)
-        assertEquals(setOf("unselected", "droppedFromScan"), marked().toSet())
+        assertEquals(listOf("unselected"), marked())
 
         repairAll(limitedAccess = false)
         assertEquals(1, sent.size)

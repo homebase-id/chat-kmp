@@ -440,6 +440,8 @@ class PhotoBackupRun(
         }
         uploader.kick()
         val settled = timed(BackupStage.Settle) { awaitUploadsSettled(request) }
+        // Taken before the repair, which only uses time left over and mustn't turn a finished run into a continuation.
+        val outcome = if (request.budget.isExpired) BackupRunOutcome.OutOfTime else BackupRunOutcome.Finished
         if (drive.notReady == null && !probe.photoLocationsWithheld()) {
             try {
                 locations?.repair(probe.libraryAccess() == LibraryAccess.Limited) { request.budget.isExpired }
@@ -461,7 +463,6 @@ class PhotoBackupRun(
             return@coroutineScope paused(it)
         }
         refreshStatus()
-        val outcome = if (request.budget.isExpired) BackupRunOutcome.OutOfTime else BackupRunOutcome.Finished
         Logger.i(tag = TAG) { "end trigger=${request.trigger} outcome=$outcome counts=$counts" }
         // A run that moved nothing would only loop; it waits for the usual triggers.
         val madeProgress = counts.done > before.done || counts.pending < before.pending
