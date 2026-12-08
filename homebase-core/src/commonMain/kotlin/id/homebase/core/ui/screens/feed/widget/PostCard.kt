@@ -451,7 +451,7 @@ internal fun QuotedPost(
 
     val uriHandler = getUriHandler()
     val permalink = embedded.permalink?.takeIf { it.startsWith("http", ignoreCase = true) }
-    val openSource = onOpen?.let { open -> embedded.detailRoute(author, permalink)?.let { route -> { open(route) } } }
+    val openSource = onOpen?.let { open -> embedded.detailRoute(author, selfOdinId, permalink)?.let { route -> { open(route) } } }
         ?: permalink?.let { link -> { uriHandler.openUrl(link) } }
     val shape = MaterialTheme.shapes.large
 
@@ -549,10 +549,12 @@ private fun QuotedPostHeader(
 }
 
 // The globalTransitId is what the author's channel can be queried by; the fileId is only the author's own.
-internal fun EmbeddedPost.detailRoute(author: OdinId?, permalink: String?): Route.PostDetail? {
+// Our own post is read where the app syncs it, the public channel; any other channel of ours opens on the web.
+internal fun EmbeddedPost.detailRoute(author: OdinId?, self: OdinId?, permalink: String?): Route.PostDetail? {
     val gtid = globalTransitId?.toUuidOrNull() ?: return null
     val channel = channelId?.toUuidOrNull() ?: return null
     if (author == null) return null
+    if (author == self) return Route.PostDetail(gtid.toString()).takeIf { channel == FeedProtocol.PublicChannelDriveAlias }
     return Route.PostDetail(gtid.toString(), author.domainName, channel.toString(), permalink)
 }
 

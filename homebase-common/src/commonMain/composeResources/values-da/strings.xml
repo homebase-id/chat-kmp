@@ -2802,7 +2802,7 @@
     <string name="feed_post_detail_not_found">Dette opslag er ikke længere tilgængeligt.</string>
     <string name="feed_post_detail_not_shared">%1$s har intet opslag her, som du kan se. Det kan være slettet eller kun delt med nogle personer.</string>
     <string name="feed_post_detail_unreachable">Kunne ikke nå din Homebase. Tjek din forbindelse, og prøv igen.</string>
-    <string name="feed_post_detail_author_down">%1$ss Homebase svarer ikke lige nu. Prøv igen om lidt.</string>
+    <string name="feed_post_detail_author_down">Homebase for %1$s svarer ikke lige nu. Prøv igen om lidt.</string>
     <string name="feed_post_detail_no_access">%1$s har ikke givet dig adgang til dette opslag.</string>
     <string name="feed_post_detail_load_failed">Kunne ikke hente opslaget fra %1$s: %2$s</string>
     <string name="feed_post_detail_load_failed_plain">Kunne ikke hente opslaget fra %1$s.</string>

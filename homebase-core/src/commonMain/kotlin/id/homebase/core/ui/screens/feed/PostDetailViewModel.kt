@@ -207,8 +207,7 @@ class PostDetailViewModel(
 
     private suspend fun fetchFromAuthor(origin: PostOrigin): FeedPostItem? =
         try {
-            val isSelf = origin.author == credentialsManager.getActiveCredentials()?.domain
-            channelPostQueryService.getPostFromAuthor(origin.author, isSelf, origin.channelId, postId).also {
+            channelPostQueryService.getPostFromAuthor(origin.author, origin.channelId, postId).also {
                 _authorRead.value = if (it == null) {
                     AuthorRead(failure = PostLoadFailure(origin.author, kind = null, reason = null))
                 } else {
@@ -276,7 +275,7 @@ class PostDetailViewModel(
             canReact = aux.canReact,
             errorMessage = null,
             loadFailure = aux.authorRead.failure.takeIf { post == null },
-            // Once a sync lands the post on our drives, the timeline's copy wins and comments open.
+            // Once the post is in the timeline, that copy wins and comments open; a copy past its loaded pages doesn't.
             readFromAuthor = aux.authorRead.loaded && postRaw != null && postRaw === _storedPost.value,
             webLink = origin?.webLink,
         )
