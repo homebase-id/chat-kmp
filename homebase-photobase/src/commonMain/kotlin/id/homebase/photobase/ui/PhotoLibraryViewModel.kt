@@ -21,10 +21,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/**
- * The galleries the library opens on their own, each with how many photos it holds, counted while shown; the albums;
- * and the phone app folders.
- */
+/** The galleries the library opens on their own, each with how many photos it holds, counted while shown; and the albums. */
 class PhotoLibraryViewModel(
     galleries: List<Pair<PhotoGallery, Flow<LibraryDays>>>,
     private val albumSource: PhotoAlbumSource? = null,

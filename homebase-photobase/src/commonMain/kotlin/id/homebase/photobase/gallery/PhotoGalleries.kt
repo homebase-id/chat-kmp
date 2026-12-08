@@ -53,4 +53,4 @@ class PhotoGalleries(
     }
 }
 
-private val PhotoGallery.oneOfMany: Boolean get() = this is PhotoGallery.Album || this is PhotoGallery.PhoneFolder
+private val PhotoGallery.oneOfMany: Boolean get() = this is PhotoGallery.OfRecord

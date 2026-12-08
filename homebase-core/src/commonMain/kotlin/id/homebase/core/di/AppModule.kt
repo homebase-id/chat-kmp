@@ -1949,7 +1949,6 @@ private fun Scope.syncPhotos() {
     if (photosMounted()) runCatching { get<DriveSyncManager>().syncDrive(PhotobaseProtocol.DriveAlias) }
 }
 
-/** Each gallery has its own store and day index. */
 private fun Scope.photoAlbums(kind: AlbumKind) = PhotoAlbums(
     store = get(),
     record = get(),
@@ -1961,6 +1960,7 @@ private fun Scope.photoAlbums(kind: AlbumKind) = PhotoAlbums(
     kind = kind,
 )
 
+/** Each gallery has its own store and day index. */
 private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryViewModel {
     val drives = get<DriveSyncManager>()
     val downloads = get<PayloadDownloadService>()

@@ -3,6 +3,7 @@ package id.homebase.photobase.gallery
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
@@ -53,13 +54,13 @@ interface PhotoAlbumSource {
 @Serializable
 private data class AlbumContent(val name: String)
 
-/** What a record on the Photos drive names, by its unique id. */
-enum class AlbumKind(val fileType: Int, internal val shown: List<Long>) {
+/** What a record on the Photos drive names, by its unique id; [byName] lists them by name rather than newest made first. */
+enum class AlbumKind(val fileType: Int, internal val shown: List<ArchivalStatus>, internal val byName: Boolean) {
     /** One the user makes: the local tag on its photos, in the library and the archive. */
-    Album(PhotobaseProtocol.AlbumFileType, TAGGED_STATUSES),
+    Album(PhotobaseProtocol.AlbumFileType, PhotoShelf.Library.statuses + PhotoShelf.Archive.statuses, byName = false),
 
     /** A phone app folder the backup fills: its photos' groupId, set as they're uploaded; it shows those still in it. */
-    PhoneFolder(PhotobaseProtocol.PhoneFolderFileType, listOf(PhotoShelf.Library.inPhoneFolder.value.toLong())),
+    PhoneFolder(PhotobaseProtocol.PhoneFolderFileType, listOf(PhotoShelf.Library.inPhoneFolder), byName = true),
 }
 
 class PhotoAlbums(
@@ -71,7 +72,7 @@ class PhotoAlbums(
     changes: Flow<PhotoChange>,
     scope: CoroutineScope,
     private val sync: () -> Unit,
-    private val kind: AlbumKind = AlbumKind.Album,
+    private val kind: AlbumKind,
 ) : PhotoAlbumSource {
     private val forgotten = MutableStateFlow(0)
     // Read on the one collector stateIn runs.
@@ -137,8 +138,7 @@ class PhotoAlbums(
 
     private suspend fun list(): List<PhotoAlbum> {
         val records = store.albumRecords(kind)
-        // A phone folder by its name: nobody made it.
-        val albums = if (kind == AlbumKind.PhoneFolder) records.mapNotNull { it.album() }.sortedBy { it.name.lowercase() }
+        val albums = if (kind.byName) records.mapNotNull { it.album() }.sortedBy { it.name.lowercase() }
         else records.sortedByDescending { it.fileMetadata.created.milliseconds }.mapNotNull { it.album() }
         val covers = store.albumCovers(kind, albums.map { it.id })
         return albums.map { album -> covers[album.id]?.let { album.copy(photos = it.photos, cover = it.cover) } ?: album }

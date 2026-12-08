@@ -90,7 +90,7 @@ fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
                     SettingsSectionHeader(stringResource(MR.string.photobase_phone_folders_title), Modifier.padding(start = 16.dp, top = 16.dp))
                 }
             }
-            items(phoneFolders.orEmpty(), key = { "phone-${it.id}" }) { folder ->
+            items(phoneFolders.orEmpty(), key = { PhotoGallery.PhoneFolder(it.id).key }) { folder ->
                 AlbumCard(folder, onOpen = { onOpen(PhotoGallery.PhoneFolder(folder.id)) }, modifier = Modifier.padding(8.dp))
             }
         }

@@ -143,7 +143,6 @@ class PhotoDaysWrapperTest {
         db.photoDays.headersOnDays(identity, photos, PhotoFilter.Shelf(LIBRARY), day, day)
         val libraryPage = capture.lastPlan()
 
-
         for (plan in listOf(binCounts, binPage, binDay, binAll, libraryCounts, libraryPage)) {
             assertTrue("IdxPhotoShelf (identityId=? AND driveId=? AND archivalStatus=?" in plan, plan)
         }
