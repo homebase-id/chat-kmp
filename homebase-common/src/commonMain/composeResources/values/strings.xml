@@ -2443,6 +2443,13 @@
     <string name="feed_post_delete_failed">Couldn't delete the post. Please try again.</string>
     <string name="feed_post_delete_confirm">Are you sure you want to delete this post? This can't be undone.</string>
     <string name="feed_post_detail_not_found">This post is no longer available.</string>
+    <string name="feed_post_detail_not_shared">%1$s has no post here that you can see. It may have been deleted, or shared only with some people.</string>
+    <string name="feed_post_detail_unreachable">Couldn't reach your Homebase. Check your connection and try again.</string>
+    <string name="feed_post_detail_author_down">%1$s's Homebase isn't answering right now. Try again in a moment.</string>
+    <string name="feed_post_detail_no_access">%1$s hasn't given you access to this post.</string>
+    <string name="feed_post_detail_load_failed">Couldn't load the post from %1$s: %2$s</string>
+    <string name="feed_post_detail_retry">Try again</string>
+    <string name="feed_post_detail_open_web">Open on the web</string>
     <string name="feed_post_detail_comments_disabled">Comments are turned off for this post.</string>
     <string name="feed_comment_denied_anonymous">Comments are disabled for anonymous users.</string>
     <string name="feed_comment_denied_no_access">You do not have the necessary access to comment on this post.</string>

@@ -3,7 +3,9 @@ package id.homebase.core.ui.screens.feed
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.serverReason
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
@@ -11,6 +13,7 @@ import id.homebase.api.sync.DriveSyncManager
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.sticker.StickerStream
+import id.homebase.core.feed.services.ChannelPostQueryService
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedTimelineService
@@ -71,6 +74,8 @@ class PostDetailViewModel(
     private val reportingUrlProvider: ReportingUrlProvider,
     private val permissionService: FeedPermissionService,
     private val driveSyncManager: DriveSyncManager,
+    private val channelPostQueryService: ChannelPostQueryService,
+    private val origin: PostOrigin? = null,
 ) : ViewModel() {
 
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)
@@ -104,6 +109,7 @@ class PostDetailViewModel(
     // A notification tap names the post by globalTransitId or fileId; it can sit past the loaded pages or not be synced yet.
     private val _storedPost = MutableStateFlow<FeedPostItem?>(null)
     private val _storedLookupDone = MutableStateFlow(false)
+    private val _loadFailure = MutableStateFlow<PostLoadFailure?>(null)
 
     private fun FeedPostItem.isThePost() = id == postId || globalTransitId == postId || fileId == postId
 
@@ -115,13 +121,7 @@ class PostDetailViewModel(
 
     init {
         timelineService.start()
-        viewModelScope.launch {
-            if (findPost(timelineService.timeline.value) == null) {
-                _storedPost.value = timelineService.findStoredPost(postId)
-                    ?: timelineService.syncUntilStored(postId, 15.seconds, driveSyncManager::syncDrive)
-            }
-            _storedLookupDone.value = true
-        }
+        viewModelScope.launch { lookUp() }
         // A refresh drops posts past the first page too, so only the store can tell a delete from that.
         viewModelScope.launch {
             var inFeed = false
@@ -181,6 +181,37 @@ class PostDetailViewModel(
         }
     }
 
+    private suspend fun lookUp() {
+        if (findPost(timelineService.timeline.value) == null) {
+            _storedPost.value = timelineService.findStoredPost(postId)
+                ?: if (origin != null) {
+                    fetchFromAuthor(origin)
+                } else {
+                    timelineService.syncUntilStored(postId, 15.seconds, driveSyncManager::syncDrive)
+                }
+        }
+        _storedLookupDone.value = true
+    }
+
+    fun retryLoad() {
+        _loadFailure.value = null
+        _storedLookupDone.value = false
+        viewModelScope.launch { lookUp() }
+    }
+
+    private suspend fun fetchFromAuthor(origin: PostOrigin): FeedPostItem? =
+        try {
+            channelPostQueryService.getPostFromAuthor(origin.author, origin.channelId, postId).also {
+                if (it == null) _loadFailure.value = PostLoadFailure(origin.author, kind = null, reason = null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(throwable = e, tag = TAG) { "post $postId from ${origin.author} channel=${origin.channelId} failed: ${e.message}" }
+            _loadFailure.value = PostLoadFailure(origin.author, FailureKind.of(e), e.serverReason() ?: e.message)
+            null
+        }
+
     // Folded so the main combine stays on the typed 5-arg overload.
     private val _detailAux = combine(
         _selfOdinId,
@@ -208,8 +239,8 @@ class PostDetailViewModel(
         _comments,
         _replyTarget,
         _detailAux,
-        combine(_timelineEmitted, _storedLookupDone, Boolean::and),
-    ) { postRaw, comments, replyTarget, aux, lookedUp ->
+        combine(_timelineEmitted, _storedLookupDone, _loadFailure) { emitted, done, failure -> (emitted && done) to failure },
+    ) { postRaw, comments, replyTarget, aux, (lookedUp, loadFailure) ->
         // Live tallies are trustworthy on OUR OWN post only — see [_liveReactionSummary]. A feed
         // reference's header preview is kept accurate by the author's distribution, so it wins elsewhere.
         val useLiveReactions = postRaw != null && postRaw.isAuthoredBy(aux.self)
@@ -232,6 +263,8 @@ class PostDetailViewModel(
             reactorsCounts = aux.reactors.counts,
             canReact = aux.canReact,
             errorMessage = null,
+            loadFailure = loadFailure.takeIf { post == null },
+            webLink = origin?.webLink,
         )
     }.stateIn(
         viewModelScope,
@@ -451,6 +484,12 @@ private data class DetailAux(
     val canReact: CanReact?,
     val ownReactions: List<String>?,
 )
+
+// A quoted post's author and channel, to read it over peer when it is on none of our drives.
+data class PostOrigin(val author: OdinId, val channelId: Uuid, val webLink: String?)
+
+// A null [kind] is the author's answer that there is no such post this viewer can see.
+data class PostLoadFailure(val author: OdinId, val kind: FailureKind?, val reason: String?)
 
 sealed interface PostDetailEvent {
     data object NavigateBack : PostDetailEvent

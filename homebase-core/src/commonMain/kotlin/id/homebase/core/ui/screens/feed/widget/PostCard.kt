@@ -66,6 +66,7 @@ import id.homebase.core.ui.screens.moments.widget.MaxFeedMediaAspect
 import id.homebase.core.ui.screens.moments.widget.MomentMediaItem
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.ui.screens.moments.widget.feedMediaMaxHeight
+import id.homebase.core.ui.navigation.Route
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.LinkBrowser
 import id.homebase.core.util.OpenUrlFailures
@@ -115,6 +116,8 @@ fun PostCard(
     onShare: (() -> Unit)? = null,
     onExpandFetchFullText: (suspend () -> String?)? = null,
     embeddedAuthorName: String? = null,
+    // Opens a quoted post in the app; without it, or when the embed can't name the post, its web page opens.
+    onOpenQuoted: ((Route.PostDetail) -> Unit)? = null,
     displayNames: Map<OdinId, String> = emptyMap(),
     isPublic: Boolean = false,
     isOwnPost: Boolean = false,
@@ -210,6 +213,7 @@ fun PostCard(
                     embedded = embedded,
                     authorName = embeddedAuthorName,
                     selfOdinId = selfOdinId,
+                    onOpen = onOpenQuoted,
                     modifier = textEdges.padding(vertical = 4.dp),
                 )
             }
@@ -428,6 +432,7 @@ internal fun QuotedPost(
     embedded: EmbeddedPost,
     authorName: String?,
     selfOdinId: OdinId? = null,
+    onOpen: ((Route.PostDetail) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     // Wire value, unvalidated: OdinId's constructor throws on a non-domain, which inside a LazyColumn item
@@ -446,7 +451,12 @@ internal fun QuotedPost(
 
     val uriHandler = getUriHandler()
     val permalink = embedded.permalink?.takeIf { it.startsWith("http", ignoreCase = true) }
-    val openSource = permalink?.let { link -> { uriHandler.openUrl(link) } }
+    val route = remember(embedded, author) { embedded.detailRoute(author, permalink) }
+    val openSource = if (onOpen != null && route != null) {
+        { onOpen(route) }
+    } else {
+        permalink?.let { link -> { uriHandler.openUrl(link) } }
+    }
     val shape = MaterialTheme.shapes.large
 
     Column(
@@ -542,6 +552,14 @@ private fun QuotedPostHeader(
             )
         }
     }
+}
+
+// The globalTransitId is what the author's channel can be queried by; the fileId is only the author's own.
+internal fun EmbeddedPost.detailRoute(author: OdinId?, permalink: String?): Route.PostDetail? {
+    val gtid = globalTransitId?.let { runCatching { Uuid.parse(it) }.getOrNull() } ?: return null
+    val channel = channelId?.let { runCatching { Uuid.parse(it) }.getOrNull() } ?: return null
+    if (author == null) return null
+    return Route.PostDetail(gtid.toString(), author.domainName, channel.toString(), permalink)
 }
 
 // An article's payloads are every image inside it; the card shows only the cover, or none.

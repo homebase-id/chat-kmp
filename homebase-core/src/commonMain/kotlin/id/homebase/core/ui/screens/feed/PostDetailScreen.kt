@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
+import id.homebase.core.ui.navigation.Route
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -29,7 +30,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.text.style.TextAlign
+import id.homebase.api.client.FailureKind
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -98,6 +103,13 @@ import id.homebase.resources.feed_post_report
 import id.homebase.resources.feed_post_detail_delete
 import id.homebase.resources.feed_post_detail_more_actions
 import id.homebase.resources.feed_post_detail_not_found
+import id.homebase.resources.feed_post_detail_not_shared
+import id.homebase.resources.feed_post_detail_unreachable
+import id.homebase.resources.feed_post_detail_author_down
+import id.homebase.resources.feed_post_detail_no_access
+import id.homebase.resources.feed_post_detail_load_failed
+import id.homebase.resources.feed_post_detail_retry
+import id.homebase.resources.feed_post_detail_open_web
 import id.homebase.resources.feed_post_detail_title
 import id.homebase.resources.menu_back
 import kotlinx.coroutines.flow.first
@@ -113,6 +125,7 @@ fun PostDetailScreen(
     viewModel: PostDetailViewModel = koinViewModel(),
     onBack: () -> Unit,
     onAuthorClick: (OdinId) -> Unit,
+    onOpenQuoted: (Route.PostDetail) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val channelService = koinInject<ChannelDefinitionService>()
@@ -266,6 +279,7 @@ fun PostDetailScreen(
                     articlePage = { article ->
                         ArticleWebContent(post = article, isSystemDark = isSystemInDarkTheme(), onClosed = onBack)
                     },
+                    onOpenQuoted = onOpenQuoted,
                     sharedTransitionScope = sharedScope,
                     animatedVisibilityScope = visibilityScope,
                 )
@@ -300,6 +314,7 @@ internal fun PostDetailBody(
     // Null shows an article as its card, as the feed does.
     articlePage: (@Composable (FeedPostItem) -> Unit)? = null,
     onPostClick: () -> Unit = {},
+    onOpenQuoted: ((Route.PostDetail) -> Unit)? = null,
     inDialog: Boolean = false,
     // The post on one side, its thread and composer on the other; a post with nothing to show beside the thread stays one column.
     sideBySide: Boolean = false,
@@ -362,16 +377,13 @@ internal fun PostDetailBody(
                     )
                 }
 
-                post == null -> {
-                    Text(
-                        text = stringResource(MR.string.feed_post_detail_not_found),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(24.dp),
-                    )
-                }
+                post == null -> PostNotLoaded(
+                    failure = uiState.loadFailure,
+                    webLink = uiState.webLink,
+                    onRetry = actions.retryLoad,
+                    onOpenWeb = { link -> uriHandler.openUrl(link) },
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                )
 
                 showsArticlePage -> articlePage(post)
 
@@ -427,6 +439,7 @@ internal fun PostDetailBody(
                                 ?.takeIf { OdinId.isValid(it) }
                                 ?.let { displayNameFor(OdinId(it)) },
                             selfOdinId = uiState.selfOdinId,
+                            onOpenQuoted = onOpenQuoted,
                             onShare = shareLink?.let { post.shareAction(it) },
                             showCommentPreview = false,
                             textInset = textInset,
@@ -521,6 +534,7 @@ internal class PostDetailActions(
     val editComment: (PostCommentItem, String) -> Unit,
     val deleteComment: (PostCommentItem) -> Unit,
     val postComment: (String, AttachmentInput?) -> Unit,
+    val retryLoad: () -> Unit,
 )
 
 internal fun PostDetailViewModel.actions() = PostDetailActions(
@@ -533,4 +547,46 @@ internal fun PostDetailViewModel.actions() = PostDetailActions(
     editComment = ::editComment,
     deleteComment = ::deleteComment,
     postComment = ::postComment,
+    retryLoad = ::retryLoad,
 )
+
+// The way out when a quoted post can't be read from its author: why, then Try again or the web page.
+@Composable
+private fun PostNotLoaded(
+    failure: PostLoadFailure?,
+    webLink: String?,
+    onRetry: () -> Unit,
+    onOpenWeb: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val author = failure?.author?.domainName.orEmpty()
+    val message = when (failure?.kind) {
+        null -> if (failure == null) {
+            stringResource(MR.string.feed_post_detail_not_found)
+        } else {
+            stringResource(MR.string.feed_post_detail_not_shared, author)
+        }
+        FailureKind.Network -> stringResource(MR.string.feed_post_detail_unreachable)
+        FailureKind.Server -> stringResource(MR.string.feed_post_detail_author_down, author)
+        FailureKind.PermissionDenied -> stringResource(MR.string.feed_post_detail_no_access, author)
+        else -> stringResource(MR.string.feed_post_detail_load_failed, author, failure?.reason.orEmpty())
+    }
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (failure?.kind?.clearsUpByItself == true) {
+            Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
+                Text(stringResource(MR.string.feed_post_detail_retry))
+            }
+        }
+        webLink?.let { link ->
+            OutlinedButton(onClick = { onOpenWeb(link) }, modifier = Modifier.padding(top = 8.dp)) {
+                Text(stringResource(MR.string.feed_post_detail_open_web))
+            }
+        }
+    }
+}

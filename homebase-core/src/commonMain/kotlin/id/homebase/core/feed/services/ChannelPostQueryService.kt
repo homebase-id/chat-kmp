@@ -13,6 +13,7 @@ import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.QueryBatch
+import id.homebase.core.config.feedLabeledDrive
 import kotlin.uuid.Uuid
 
 // The per-channel counterpart to FeedTimelineService. With [ownerOdinId] set it brokers a query-batch over
@@ -42,6 +43,27 @@ class ChannelPostQueryService(
         } else {
             getRemote(channelId, dataTypes, cursor, pageSize, ownerOdinId)
         }
+    }
+
+    // Shaped like a followed post on the feed drive, so media, comments and reactions read and write over peer.
+    suspend fun getPostFromAuthor(author: OdinId, channelId: Uuid, globalTransitId: Uuid): FeedPostItem? {
+        val request = QueryBatchRequest(
+            queryParams = FileQueryParams(
+                fileType = listOf(FeedProtocol.PostFileType),
+                globalTransitId = listOf(globalTransitId),
+            ),
+            resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1, includeMetadataHeader = true),
+        )
+        val file = driveQueryProvider.queryBatch(driveId = channelId, request = request, ownerOdinId = author)
+            .searchResults.firstOrNull { !it.isSoftDeleted() }
+        Logger.d(tag = TAG) { "getPostFromAuthor: owner=$author channel=$channelId gtid=$globalTransitId found=${file != null}" }
+        return file?.toFeedPostItem()?.copy(
+            id = globalTransitId,
+            driveId = feedLabeledDrive.drive.alias,
+            senderOdinId = author,
+            globalTransitId = globalTransitId,
+            channelId = channelId.toString(),
+        )
     }
 
     private suspend fun getLocal(
