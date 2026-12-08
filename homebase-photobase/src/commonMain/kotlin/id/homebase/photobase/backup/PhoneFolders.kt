@@ -24,7 +24,8 @@ class PhoneFolders(
 
     /** Null keeps the photo on the timeline. */
     suspend fun of(albumIds: List<String>): Uuid? {
-        if (albumIds.isEmpty() || albumIds.any { it in settings().timelineAlbumIds }) return null
+        val settings = settings()
+        if (albumIds.isEmpty() || albumIds.any { it in settings.timelineAlbumIds }) return null
         return lock.withLock {
             val unknown = albumIds.filter { it !in known && it !in askedFor }
             if (unknown.isNotEmpty()) {
@@ -32,8 +33,7 @@ class PhoneFolders(
                 askedFor += unknown
             }
             val listed = albumIds.mapNotNull { known[it] }.filter { it.name.isNotBlank() }
-            val sentToFolder = settings().folderAlbumIds
-            val album = listed.firstOrNull { it.id in sentToFolder }
+            val album = listed.firstOrNull { it.id in settings.folderAlbumIds }
                 ?: listed.takeIf { all -> all.none { it.libraryByDefault } }?.firstOrNull()
                 ?: return@withLock null
             val folder = phoneFolderName(album.name)
@@ -54,7 +54,6 @@ class PhoneFolders(
     }
 }
 
-/** The owner's choice where there is one, else [DeviceAlbum.libraryByDefault]. */
 internal fun BackupSettings.showsInLibrary(album: DeviceAlbum): Boolean =
     album.id in timelineAlbumIds || (album.libraryByDefault && album.id !in folderAlbumIds)
 
@@ -65,7 +64,6 @@ internal fun BackupSettings.withAlbumInLibrary(id: String, shown: Boolean): Back
 /** One folder per app across phones: Android's "WhatsApp Images" and "WhatsApp Video" are the iPhone's "WhatsApp". */
 internal fun phoneFolderName(album: String): String = appOf(album) ?: album.trim()
 
-/** The app whose own album this is, by name, or null. */
 internal fun appOf(album: String): String? = APP_ALBUMS[album.trim().lowercase()]
 
 /** The same id from every phone for a folder of that name. */

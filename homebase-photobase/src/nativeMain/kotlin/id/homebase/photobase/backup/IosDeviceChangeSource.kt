@@ -186,8 +186,8 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         return (0 until albums.count.toInt())
             .flatMap { PHAsset.fetchAssetsInAssetCollection(albums.objectAtIndex(it.toULong()) as PHAssetCollection, null).toDeviceAssets(albumsOf) }
             .distinctBy { it.id }
-            // A chosen album names the folder before one that isn't backed up.
-            .map { asset -> asset.copy(albumIds = asset.albumIds.sortedBy { it !in scope.albumIds }) }
+            // Only what is backed up decides where a photo goes: albums left out have no chip in the picker.
+            .map { asset -> asset.copy(albumIds = asset.albumIds.filter { it in scope.albumIds }) }
     }
 
     private fun PHFetchResult.toDeviceAssets(albumsOf: Lazy<Map<String, List<String>>>): List<DeviceAsset> = buildList(count.toInt()) {

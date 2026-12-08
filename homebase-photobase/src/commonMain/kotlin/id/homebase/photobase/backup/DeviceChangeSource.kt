@@ -19,7 +19,10 @@ data class DeviceAsset(
     val modifiedAtMs: Long,
     /** Null where the platform can't say before export; hashing fills it in. */
     val sizeBytes: Long?,
-    /** Every scope and pass, deltas too. Android: its folder (the camera roll's isn't listed). iOS: every listed album it's in. */
+    /**
+     * As of the asset's own change, deltas too. Android: its folder (the camera roll's isn't listed). iOS: the listed
+     * albums it's in, only the chosen ones when albums are chosen by id; a later album change shows at a full listing.
+     */
     val albumIds: List<String> = emptyList(),
 )
 
