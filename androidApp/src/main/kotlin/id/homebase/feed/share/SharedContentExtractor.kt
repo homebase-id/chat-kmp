@@ -124,6 +124,7 @@ data class SharedContent(
     val hasFiles: Boolean get() = files.isNotEmpty()
     val hasText: Boolean get() = !text.isNullOrBlank()
     val isEmpty: Boolean get() = !hasFiles && !hasText
+    val filesAreAllMedia: Boolean get() = files.all { it.mimeType.startsWith("image/") || it.mimeType.startsWith("video/") }
 }
 
 data class SharedFile(
