@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -13,26 +12,28 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import co.touchlab.kermit.Logger
 import id.homebase.api.browser.guardJsCallback
 import id.homebase.core.image.WritablePixels
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.jetbrains.skia.FilterMipmap
+import org.jetbrains.skia.FilterMode
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.MipmapMode
+import org.jetbrains.skia.Rect
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/**
- * Plays [url] once, muted, through a `<video>` that is never in the page: each decoded frame is cropped
- * to fill this box, scaled to its pixel size (or the clip's, if smaller) and painted by Compose, so the
- * clip fades, sits under menus, follows the pager and lets touches through like any composable.
- *
- * [onFirstFrame] fires once the first frame is in the bitmap being painted; [onEnded] and [onError] (the
- * element's `error` event or a refused `play()`) fire at most once between them.
- */
+/** Decodes through a `<video>` kept out of the page, since one in the page sits above the canvas, over menus and touches. */
 @Composable
 internal fun MotionClipFrames(
     url: String,
@@ -52,11 +53,7 @@ internal fun MotionClipFrames(
         val decoder = createClipDecoder(
             url,
             onVideoSize = { w, h -> guardJsCallback("motionClip.size") { clip.videoSize = IntSize(w, h) } },
-            onFrame = {
-                guardJsCallback("motionClip.frame") {
-                    scope.launch(start = CoroutineStart.UNDISPATCHED) { if (clip.commit()) firstFrame() }
-                }
-            },
+            onFrame = { guardJsCallback("motionClip.frame") { clip.onFrame(scope) { firstFrame() } } },
             onEnded = { guardJsCallback("motionClip.ended") { ended() } },
             onError = { reason ->
                 guardJsCallback("motionClip.error") {
@@ -79,13 +76,16 @@ internal fun MotionClipFrames(
     Box(
         modifier
             .onSizeChanged { box = it }
+            .graphicsLayer()
             .drawBehind {
-                if (clip.frame == 0) return@drawBehind
-                val image = clip.pixels?.image ?: return@drawBehind
-                drawImage(image, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+                val image = clip.image ?: return@drawBehind
+                val source = Rect.makeWH(image.width.toFloat(), image.height.toFloat())
+                drawIntoCanvas { it.nativeCanvas.drawImageRect(image, source, Rect.makeWH(size.width, size.height), LINEAR, null, true) }
             },
     )
 }
+
+private val LINEAR = FilterMipmap(FilterMode.LINEAR, MipmapMode.NONE)
 
 /** The box's size, unless the clip's cropped frame is smaller: Compose scales that up for nothing. */
 private fun frameSize(box: IntSize, video: IntSize): IntSize {
@@ -98,25 +98,36 @@ private fun frameSize(box: IntSize, video: IntSize): IntSize {
 private class ClipFrames {
     var decoder: JsAny? = null
     var videoSize by mutableStateOf(IntSize.Zero)
-    var frame by mutableIntStateOf(0)
+    var image by mutableStateOf<Image?>(null)
         private set
-    var pixels: WritablePixels? = null
-        private set
+    private var pixels: WritablePixels? = null
     // A commit off the in-place path suspends; the pixels it writes mustn't be swapped or freed under it.
     private val lock = Mutex()
     private var closed = false
 
-    /** True for the first frame. A frame that arrives while the last is still being committed is dropped. */
-    suspend fun commit(): Boolean {
-        if (!lock.tryLock()) return false
-        try {
-            val target = pixels ?: return false
-            target.commit()
-            return ++frame == 1
-        } finally {
-            if (closed) release()
-            lock.unlock()
+    /** Shows the frame just written; one that arrives while the last is still being committed is dropped. */
+    fun onFrame(scope: CoroutineScope, onFirst: () -> Unit) {
+        val target = pixels ?: return
+        if (closed) return
+        if (target.commitNow()) return show(target, onFirst)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (!lock.tryLock()) return@launch
+            try {
+                val current = pixels ?: return@launch
+                current.commit()
+                if (!closed) show(current, onFirst)
+            } finally {
+                if (closed) release()
+                lock.unlock()
+            }
         }
+    }
+
+    private fun show(pixels: WritablePixels, onFirst: () -> Unit) {
+        val previous = image
+        image = Image.makeFromBitmap(pixels.bitmap)
+        previous?.close()
+        if (previous == null) onFirst()
     }
 
     suspend fun resize(size: IntSize) = lock.withLock {
@@ -139,6 +150,8 @@ private class ClipFrames {
     private fun release() {
         pixels?.close()
         pixels = null
+        image?.close()
+        image = null
     }
 }
 
@@ -154,10 +167,9 @@ private fun createClipDecoder(
         v.muted = true;
         v.playsInline = true;
         v.preload = 'auto';
-        var s = { v: v, sink: null, w: 0, h: 0, done: false, ctx: null, handle: 0, last: -1 };
-        s.rvfc = typeof v.requestVideoFrameCallback === 'function';
+        var s = { v: v, sink: null, w: 0, h: 0, done: false, ctx: null, handle: 0 };
         var finish = function (report, reason) { if (!s.done) { s.done = true; report(reason); } };
-        var newCanvas = function () { return typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1, 1) : document.createElement('canvas'); };
+        if (typeof v.requestVideoFrameCallback !== 'function') { finish(onError, 'no requestVideoFrameCallback'); return s; }
 
         s.copy = function () {
             if (s.done || !s.sink || v.readyState < 2 || !v.videoWidth) return;
@@ -165,7 +177,7 @@ private fun createClipDecoder(
             var k = Math.max(s.w / vw, s.h / vh), sw = s.w / k, sh = s.h / k, sx = (vw - sw) / 2, sy = (vh - sh) / 2;
             try {
                 // Not willReadFrequently: that keeps the canvas on the CPU, 2-3x slower a frame in Chrome.
-                if (!s.ctx) s.ctx = newCanvas().getContext('2d', { alpha: false });
+                if (!s.ctx) s.ctx = new OffscreenCanvas(1, 1).getContext('2d', { alpha: false });
                 var canvas = s.ctx.canvas;
                 if (canvas.width !== s.w || canvas.height !== s.h) { canvas.width = s.w; canvas.height = s.h; }
                 s.ctx.drawImage(v, sx, sy, sw, sh, 0, 0, s.w, s.h);
@@ -179,15 +191,10 @@ private fun createClipDecoder(
 
         var tick = function () {
             if (s.done) return;
-            if (s.rvfc) {
-                s.copy();
-                s.handle = v.requestVideoFrameCallback(tick);
-            } else {
-                if (v.currentTime !== s.last) { s.last = v.currentTime; s.copy(); }
-                s.handle = requestAnimationFrame(tick);
-            }
+            s.copy();
+            s.handle = v.requestVideoFrameCallback(tick);
         };
-        s.handle = s.rvfc ? v.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
+        s.handle = v.requestVideoFrameCallback(tick);
         var size = function () { if (v.videoWidth) onVideoSize(v.videoWidth, v.videoHeight); };
         v.addEventListener('loadedmetadata', size);
         v.addEventListener('resize', size);
@@ -212,7 +219,8 @@ private fun disposeClipDecoder(decoder: JsAny): Unit = js(
     """{
         decoder.done = true;
         decoder.sink = null;
-        if (decoder.rvfc) decoder.v.cancelVideoFrameCallback(decoder.handle); else cancelAnimationFrame(decoder.handle);
+        if (decoder.handle) decoder.v.cancelVideoFrameCallback(decoder.handle);
+        if (decoder.ctx) { decoder.ctx.canvas.width = 0; decoder.ctx.canvas.height = 0; decoder.ctx = null; }
         decoder.v.pause();
         decoder.v.removeAttribute('src');
         decoder.v.load();

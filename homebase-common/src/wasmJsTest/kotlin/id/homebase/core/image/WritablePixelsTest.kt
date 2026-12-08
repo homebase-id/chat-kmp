@@ -17,21 +17,17 @@ import kotlin.test.assertTrue
 class WritablePixelsTest {
     @Test
     fun jsWritesLandInTheBitmapInPlace() = runTest {
-        val pixels = assertNotNull(WritablePixels.create(3, 2))
-        try {
+        assertNotNull(WritablePixels.create(3, 2)).use { pixels ->
             assertTrue(pixels.inPlace, "skiko's heap is no longer reachable: frames fall back to a copy and an allocation each")
             assertShows(pixels, seed = 1)
             assertShows(pixels, seed = 2)
-        } finally {
-            pixels.close()
         }
     }
 
     @OptIn(InternalSkikoApi::class)
     @Test
     fun writesStillLandAfterSkikosHeapGrows() = runTest {
-        val pixels = assertNotNull(WritablePixels.create(3, 2))
-        try {
+        assertNotNull(WritablePixels.create(3, 2)).use { pixels ->
             assertShows(pixels, seed = 1)
             val skiko = awaitSkiko.await<JsAny>()
             val before = heapBytes(skiko)
@@ -43,20 +39,15 @@ class WritablePixelsTest {
             } finally {
                 big.close()
             }
-        } finally {
-            pixels.close()
         }
     }
 
     @Test
     fun theFallbackShowsTheSameWrites() = runTest {
-        val pixels = assertNotNull(WritablePixels.create(3, 2, allowInPlace = false))
-        try {
+        assertNotNull(WritablePixels.create(3, 2, allowInPlace = false)).use { pixels ->
             assertFalse(pixels.inPlace)
             assertShows(pixels, seed = 1)
             assertShows(pixels, seed = 2)
-        } finally {
-            pixels.close()
         }
     }
 

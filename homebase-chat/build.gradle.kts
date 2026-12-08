@@ -121,16 +121,11 @@ kotlin {
             dependsOn(commonMain.get())
             dependencies { implementation(libs.webrtc.kmp) }
         }
-        // Where the platform's video player can play a motion photo's clip; the web draws its frames itself.
+        // Everything but the web: okio's openZip needs zlib, which wasmJs lacks, and the web draws motion clips' frames itself.
         val nonWebMain = create("nonWebMain") { dependsOn(commonMain.get()) }
         androidMain.get().dependsOn(nonWebMain)
         jvmMain.get().dependsOn(nonWebMain)
         nativeMain.get().dependsOn(nonWebMain)
-        // okio's openZip needs zlib, which wasmJs lacks.
-        val zipMain = create("zipMain") { dependsOn(commonMain.get()) }
-        androidMain.get().dependsOn(zipMain)
-        jvmMain.get().dependsOn(zipMain)
-        nativeMain.get().dependsOn(zipMain)
         androidMain.get().dependsOn(webrtcKmpMain)
         appleMain.get().dependsOn(webrtcKmpMain)
         getByName("androidHostTest").dependencies {

@@ -1,7 +1,5 @@
 package id.homebase.core.image
 
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asComposeImageBitmap
 import kotlinx.coroutines.await
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
@@ -12,33 +10,28 @@ import org.jetbrains.skiko.InternalSkikoApi
 import org.jetbrains.skiko.wasm.awaitSkiko
 import org.khronos.webgl.ArrayBuffer
 
-/**
- * An opaque RGBA_8888 bitmap that JavaScript refills, frame after frame. [jsSink] is a JS object whose
- * `pixels()` returns a `Uint8Array` of `width * height * 4` bytes, rows top-down with no padding; after
- * writing it, [commit] makes the bitmap show what was written.
- *
- * When [inPlace], that array is the bitmap's own memory in skiko's wasm heap, so a frame costs one
- * write and no allocation. Otherwise it is a buffer of its own that [commit] copies in with skiko's
- * public `installPixelsFromArrayBuffer`.
- */
+/** An opaque RGBA_8888 bitmap whose [jsSink]'s `pixels()` is a top-down, unpadded `Uint8Array` JavaScript writes frames into. */
 class WritablePixels private constructor(val bitmap: Bitmap, val jsSink: JsAny, val inPlace: Boolean) : AutoCloseable {
     val width get() = bitmap.width
     val height get() = bitmap.height
-    val image: ImageBitmap = bitmap.asComposeImageBitmap()
+
+    /** Makes the bitmap show what was written, if that needs no suspending; otherwise false, and [commit] must. */
+    fun commitNow(): Boolean {
+        if (inPlace) bitmap.notifyPixelsChanged()
+        return inPlace
+    }
 
     suspend fun commit() {
-        if (inPlace) {
-            bitmap.notifyPixelsChanged()
-        } else {
-            bitmap.installPixelsFromArrayBuffer(bitmap.imageInfo, ownBuffer(jsSink), bitmap.rowBytes)
-        }
+        if (!commitNow()) bitmap.installPixelsFromArrayBuffer(bitmap.imageInfo, ownBuffer(jsSink), bitmap.rowBytes)
     }
 
     override fun close() = bitmap.close()
 
     companion object {
         /** Null when skia can't allocate the pixels. */
-        suspend fun create(width: Int, height: Int, allowInPlace: Boolean = true): WritablePixels? {
+        suspend fun create(width: Int, height: Int): WritablePixels? = create(width, height, allowInPlace = true)
+
+        internal suspend fun create(width: Int, height: Int, allowInPlace: Boolean): WritablePixels? {
             val bitmap = Bitmap()
             if (!bitmap.allocPixels(ImageInfo(width, height, ColorType.RGBA_8888, ColorAlphaType.OPAQUE))) {
                 bitmap.close()
@@ -50,10 +43,7 @@ class WritablePixels private constructor(val bitmap: Bitmap, val jsSink: JsAny, 
     }
 }
 
-/**
- * The one place that reaches into skiko's internals: its wasm memory, where the bitmap's pixels are.
- * A probe write must come back through skia, so a skiko that moves or renames that memory falls back.
- */
+// A view into skiko's wasm memory, where the bitmap's pixels live; the probe makes a skiko that moves it fall back to a copy.
 @OptIn(InternalSkikoApi::class)
 private suspend fun heapSink(bitmap: Bitmap): JsAny? {
     val pixmap = bitmap.peekPixels() ?: return null
