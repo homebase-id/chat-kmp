@@ -9,6 +9,7 @@ import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +49,9 @@ class IncomingLinksTest {
         override fun navigateToFilesyncShare() {
             events.trySend(NotificationNavigationEvent.OpenFilesyncShare)
         }
+        override fun navigateToVaultAdd() {
+            events.trySend(NotificationNavigationEvent.OpenVaultAdd)
+        }
         override fun navigateToSharePicker() {
             events.trySend(NotificationNavigationEvent.OpenSharePicker)
         }
@@ -61,7 +65,7 @@ class IncomingLinksTest {
     private val session = IdentitySessionScope(koin)
     private val webDropFlow = WebDropShareFlowState(processor)
     private val filesyncFlow = FilesyncShareFlowState(processor)
-    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, MutableStateFlow(true), session, CoroutineScope(Dispatchers.Unconfined))
+    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, VaultShareFlowState(processor), MutableStateFlow(true), session, CoroutineScope(Dispatchers.Unconfined))
     private val links = IncomingLinks(navigator, router, eventBus)
 
     private val a = "11111111-1111-1111-1111-111111111111"
@@ -161,15 +165,24 @@ class IncomingLinksTest {
 
     @Test
     fun callbacksEmitTheEventsAppViewModelUsedTo() = runBlocking<Unit> {
-        val url = "homebase-fchat://permission-callback?status=canceled&for=vault"
-        links.handle(url)
-        assertEquals(
-            id.homebase.api.youauth.PermissionCallback.parse(url).event,
-            withTimeoutOrNull(1000) { eventBus.events.first() },
-        )
+        links.handle("homebase-fchat://permission-callback?status=canceled&for=vault")
+        assertEquals(BackendEvent.PermissionsExtensionCanceled("vault"), withTimeoutOrNull(1000) { eventBus.events.first() })
 
         links.handle("homebase-fchat://data-upgrade-callback")
         assertEquals(BackendEvent.DataUpgradeReturned, withTimeoutOrNull(1000) { eventBus.events.first() })
+    }
+
+    @Test
+    fun theWebAppsPermissionAnswerIsHeardThoughItsUrlIsNoLinkOfOurs() = runBlocking<Unit> {
+        val granted = "https://frodo.dotyou.cloud/apps/chat/permission-callback?for=filesync"
+        assertFalse(links.handle(granted))
+
+        links.permissionReturned(granted)
+        assertEquals(BackendEvent.PermissionsExtensionReturned("filesync"), withTimeoutOrNull(1000) { eventBus.events.first() })
+
+        // The dev server's form.
+        links.permissionReturned("http://localhost:8080/permission-callback?status=canceled&for=vault")
+        assertEquals(BackendEvent.PermissionsExtensionCanceled("vault"), withTimeoutOrNull(1000) { eventBus.events.first() })
     }
 
     @Test

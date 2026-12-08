@@ -30,10 +30,15 @@ class IncomingLinks(
             is IncomingLink.Conversation -> navigator.navigateToConversation(link.id, source)
             is IncomingLink.ShareSend -> shareRouter.route(ShareDestination.Chat, link.ids)
             is IncomingLink.ShareTo -> shareRouter.route(link.destination)
-            is IncomingLink.Permission -> eventBus.tryEmit(PermissionCallback.parse(link.url).event)
+            is IncomingLink.Permission -> permissionReturned(link.url)
             IncomingLink.DataUpgrade -> eventBus.tryEmit(BackendEvent.DataUpgradeReturned)
         }
         return true
+    }
+
+    /** The web's callback is an https page of its own, which [handle] rejects. */
+    fun permissionReturned(url: String) {
+        eventBus.tryEmit(PermissionCallback.parse(url).event)
     }
 
     companion object {
