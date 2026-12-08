@@ -89,8 +89,23 @@ class PhotoBackupRun(
     /** The video a foreground run is transcoding and handing off right now. */
     val videoPreparingInApp: StateFlow<Uuid?> = _videoPreparingInApp.asStateFlow()
 
-    /** The process may be killed now with no crash: the app was left while [video] transcodes. */
-    suspend fun mayBeKilledPreparing(video: Uuid) = ledger.prepareEnded(video)
+    // Orders the prepare count's changes: the start, the end, and taking back this attempt's count while held.
+    private val prepareCount = Mutex()
+    private var counted: Uuid? = null
+    private var uncounted = false
+
+    /** The app was left while [video] transcodes: a kill now is no crash, until [killIsCrashAgain]. Earlier ones still count. */
+    suspend fun mayBeKilledPreparing(video: Uuid) = prepareCount.withLock {
+        if (counted != video || uncounted) return@withLock
+        ledger.prepareUncounted(video)
+        uncounted = true
+    }
+
+    suspend fun killIsCrashAgain() = prepareCount.withLock {
+        val video = counted?.takeIf { uncounted } ?: return@withLock
+        ledger.prepareStarting(video)
+        uncounted = false
+    }
 
     private val _status = MutableStateFlow(BackupStatus())
     val status: StateFlow<BackupStatus> = _status.asStateFlow()
@@ -663,7 +678,10 @@ class PhotoBackupRun(
                 Logger.w(tag = TAG) { "asset ${row.deviceAssetId}: $unfinished prepares never ended" }
                 return@coroutineScope null
             }
-            ledger.prepareStarting(uniqueId)
+            prepareCount.withLock {
+                ledger.prepareStarting(uniqueId)
+                counted = uniqueId
+            }
             // Ended on cancel, not on return: a cancelled ffmpeg can take 30 s to stop, and the app being killed then is no crash.
             val ended = launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
@@ -671,7 +689,11 @@ class PhotoBackupRun(
                 } finally {
                     withContext(NonCancellable) {
                         try {
-                            ledger.prepareEnded(uniqueId)
+                            prepareCount.withLock {
+                                counted = null
+                                uncounted = false
+                                ledger.prepareEnded(uniqueId)
+                            }
                         } catch (e: Exception) {
                             Logger.w(tag = TAG, throwable = e) { "couldn't clear the prepare count of ${row.deviceAssetId}" }
                         }

@@ -248,6 +248,8 @@ class BackupLedger(
 
     suspend fun prepareStarting(uniqueId: Uuid) = store.countPrepareStart(uniqueId.toString())
 
+    suspend fun prepareUncounted(uniqueId: Uuid) = store.uncountPrepareStart(uniqueId.toString())
+
     suspend fun prepareEnded(uniqueId: Uuid) = store.clearPrepareStart(uniqueId.toString())
 
     /** Opening the app leaves it failed; only Retry on the status screen tries it again. */

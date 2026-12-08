@@ -106,6 +106,10 @@ class DeviceBackupWrapper(
         databaseManager.withWriteValue { assets.countPrepareStart(uniqueId) }
     }
 
+    suspend fun uncountPrepareStart(uniqueId: String) {
+        databaseManager.withWriteValue { assets.uncountPrepareStart(uniqueId) }
+    }
+
     suspend fun clearAllPrepareStarts() {
         databaseManager.withWriteValue { assets.clearAllPrepareStarts() }
     }

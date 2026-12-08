@@ -112,18 +112,18 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
 
     // Below Android 14 it stays in the app: queued work could start later in the background, refused a foreground service.
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean =
-        scheduleUserInitiated(USER_INITIATED_JOB_ID, settings)
+        scheduleUserInitiated(USER_INITIATED_JOB_ID, wifiOnly = settings.wifiOnly)
 
-    // Its own id, so it can't replace a "Back up now" waiting for its network.
-    override fun keepAppRunningForVideo(settings: BackupSettings): Boolean = scheduleUserInitiated(VIDEO_JOB_ID, settings)
+    // Its own id, so it can't replace a "Back up now" waiting for its network. Any network: it only keeps the process alive.
+    override fun keepAppRunningForVideo(settings: BackupSettings): Boolean = scheduleUserInitiated(VIDEO_JOB_ID, wifiOnly = false)
 
     override fun stopKeepingAppRunning() = jobScheduler.cancel(VIDEO_JOB_ID)
 
-    private fun scheduleUserInitiated(id: Int, settings: BackupSettings): Boolean {
+    private fun scheduleUserInitiated(id: Int, wifiOnly: Boolean): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
         val network = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
+            .apply { if (wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
             .build()
         val job = JobInfo.Builder(id, ComponentName(context, PhotoBackupJobService::class.java))
             .setUserInitiated(true)

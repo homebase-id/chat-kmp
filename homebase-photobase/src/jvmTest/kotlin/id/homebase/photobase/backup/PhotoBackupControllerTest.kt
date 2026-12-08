@@ -598,6 +598,13 @@ class PhotoBackupControllerTest {
     }
 
     @Test
+    fun aProcessStartWithdrawsAVideoHoldLeftByTheLastProcess() = runTest {
+        controller().onProcessStart()
+
+        assertEquals(1, triggers.videoKeepsStopped)
+    }
+
+    @Test
     fun aProcessStartLeavesTriggersAloneWhenBackupIsOff() = runTest {
         controller().onProcessStart()
 
@@ -786,7 +793,7 @@ class PhotoBackupControllerTest {
     }
 
     @Test
-    fun aBackgroundRunStartingMidTranscodeWaitsForTheVideoThenTakesOver() = runTest {
+    fun backUpNowsJobStartingMidTranscodeWaitsForTheVideoThenTakesOver() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             triggers.keepsAppForVideo = true
@@ -806,6 +813,37 @@ class PhotoBackupControllerTest {
             runCurrent()
 
             assertTrue(state(second) in setOf(BackupState.Queued, BackupState.Done), "the background run took the rest: ${state(second)}")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aWorkerStartingWhileHeldReturnsAtOnceAndTheHoldsEndArmsTheBackgroundAgain() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            val (first, second) = transcodingInApp(controller)
+
+            controller.onAppBackground()
+            runCurrent()
+            val armedAsLeft = triggers.continuations
+            val worker = backgroundScope.async {
+                controller.runFromBackground(BackupRunRequest(BackupTrigger.Continuation, BackupBudget(PhotoBackupRun.WORKER_BUDGET)))
+            }
+            runCurrent()
+            assertTrue(worker.isCompleted, "its window isn't spent waiting")
+            worker.await()
+            controller.onProcessStart()
+            assertEquals(0, triggers.videoKeepsStopped, "a process start in the same process keeps the hold")
+
+            transcodes.getValue(first).complete(Unit)
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertEquals(BackupState.Hashed, state(second))
+            assertTrue(triggers.continuations > armedAsLeft, "the hold's end arms the background again")
         } finally {
             Dispatchers.resetMain()
         }
@@ -890,6 +928,39 @@ class PhotoBackupControllerTest {
             assertEquals(0L, prepareStarts(first), "a kill once the app is left doesn't")
             transcodes.values.forEach { it.complete(Unit) }
             runCurrent()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun holdingForTheVideoKeepsItsEarlierCrashesAndReturningCountsAKillAgain() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            val (first, _) = transcodingInApp(controller)
+            ledger.prepareStarting(kotlin.uuid.Uuid.parse(ledger.row(first)!!.uniqueId!!))
+            assertEquals(2L, prepareStarts(first), "an earlier crash and this attempt")
+
+            controller.onAppBackground()
+            runCurrent()
+            assertEquals(1L, prepareStarts(first), "the earlier crash still counts")
+
+            controller.onAppForeground()
+            runCurrent()
+            assertEquals(2L, prepareStarts(first), "back in the app, a kill is a crash again")
+
+            controller.onAppBackground()
+            controller.onAppForeground()
+            controller.onAppBackground()
+            runCurrent()
+            assertEquals(1L, prepareStarts(first), "the last of quick leaves and returns wins")
+
+            transcodes.values.forEach { it.complete(Unit) }
+            advanceTimeBy(5.seconds)
+            runCurrent()
+            assertEquals(0L, prepareStarts(first), "the video was handed off")
         } finally {
             Dispatchers.resetMain()
         }

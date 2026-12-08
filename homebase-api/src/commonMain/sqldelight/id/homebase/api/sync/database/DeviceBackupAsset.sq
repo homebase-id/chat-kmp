@@ -138,6 +138,9 @@ countPrepareStart:
 INSERT INTO DeviceBackupPrepareStart(uniqueId, starts) VALUES (?, 1)
 ON CONFLICT(uniqueId) DO UPDATE SET starts = starts + 1;
 
+uncountPrepareStart:
+UPDATE DeviceBackupPrepareStart SET starts = starts - 1 WHERE uniqueId = ? AND starts > 0;
+
 prepareStarts:
 SELECT starts FROM DeviceBackupPrepareStart WHERE uniqueId = ?;
 

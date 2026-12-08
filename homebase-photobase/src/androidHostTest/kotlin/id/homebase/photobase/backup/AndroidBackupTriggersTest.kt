@@ -2,6 +2,7 @@ package id.homebase.photobase.backup
 
 import android.app.job.JobScheduler
 import android.content.Context
+import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.NetworkType
@@ -10,6 +11,7 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -137,6 +139,18 @@ class AndroidBackupTriggersTest {
         assertTrue(job.isUserInitiated)
         assertEquals(PhotoBackupJobService::class.java.name, job.service.className)
         assertNotNull("a Back up now waiting stays", jobs.getPendingJob(AndroidBackupTriggers.USER_INITIATED_JOB_ID))
+    }
+
+    @Test
+    fun theVideoJobTakesAnyNetworkThoughBackUpNowWaitsForWifi() {
+        val wifiOnly = settings.copy(wifiOnly = true)
+        triggers.startUserRequestedRun(wifiOnly, emptyFlow()) {}
+        triggers.keepAppRunningForVideo(wifiOnly)
+
+        fun network(id: Int) = jobs.getPendingJob(id)!!.requiredNetwork!!
+        assertTrue(network(AndroidBackupTriggers.USER_INITIATED_JOB_ID).hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+        assertFalse(network(AndroidBackupTriggers.VIDEO_JOB_ID).hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+        assertTrue(network(AndroidBackupTriggers.VIDEO_JOB_ID).hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
     }
 
     @Test

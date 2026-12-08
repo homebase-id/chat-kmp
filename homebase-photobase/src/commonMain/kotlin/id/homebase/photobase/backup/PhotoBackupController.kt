@@ -43,6 +43,8 @@ class PhotoBackupController(
     private var rerunJob: Job? = null
     // Stops the run kept going after the app was left once its video is handed off.
     @Volatile private var videoWatch: Job? = null
+    // Main only. Chained, so the held video's crash count ends as the last leave or return left it.
+    private var prepareCountChange: Job? = null
 
     private var inForeground = false
 
@@ -170,14 +172,25 @@ class PhotoBackupController(
         Logger.i(tag = TAG) { "left the app mid-transcode: the run goes on until the video is handed off" }
         // Armed now: the job may never start, and the process can die before the video is handed off.
         continueInBackground()
-        scope.launch { run.mayBeKilledPreparing(video) }
+        changePrepareCount { mayBeKilledPreparing(video) }
         videoWatch = scope.launch(Dispatchers.Main) {
             run.videoPreparingInApp.first { it != video }
             running.cancelAndJoin()
             videoWatch = null
             triggers?.stopKeepingAppRunning()
+            // Background runs turned away while held left the rest to this.
+            continueInBackground()
         }
         return true
+    }
+
+    private fun changePrepareCount(change: suspend PhotoBackupRun.() -> Unit) {
+        val run = run ?: return
+        val previous = prepareCountChange
+        prepareCountChange = scope.launch {
+            previous?.join()
+            run.change()
+        }
     }
 
     private fun letAppGo() {
@@ -185,6 +198,7 @@ class PhotoBackupController(
         watch.cancel()
         videoWatch = null
         triggers?.stopKeepingAppRunning()
+        changePrepareCount { killIsCrashAgain() }
     }
 
     private suspend fun letAppGoFromAnyThread() {
@@ -216,8 +230,12 @@ class PhotoBackupController(
     }
 
     suspend fun runFromBackground(request: BackupRunRequest) {
-        // The open app's run is finishing a video: this run would give way to it, or cut it off.
-        videoWatch?.join()
+        // The open app's run is finishing a video, and the hold's end arms the background again: a window isn't spent waiting.
+        val watch = videoWatch
+        if (watch != null) {
+            if (request.budget.remaining.isFinite()) return
+            watch.join()
+        }
         if (triggers?.rescansAfterBackgroundWake == true) run?.markWokenInBackground()
         // Another phone turning backup off or logging out cancels the identity's one schedule.
         if (settingsStore.settings.value.enabled && request.trigger.restoresPushSchedule) {
@@ -249,6 +267,8 @@ class PhotoBackupController(
 
     /** Re-arms what a process death can lose. */
     fun onProcessStart() {
+        // A new process has no run to hold for.
+        if (videoWatch == null) triggers?.stopKeepingAppRunning()
         val settings = settingsStore.settings.value
         if (settings.enabled) triggers?.rearm(settings)
     }

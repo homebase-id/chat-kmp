@@ -27,10 +27,12 @@ class PhotoBackupJobService : JobService(), KoinComponent {
                 setNotification(params, params.notificationId, backupNotification(this@PhotoBackupJobService), JOB_END_NOTIFICATION_POLICY_REMOVE)
             }
             val controller = get<PhotoBackupController>()
-            val reporter = launch { reportProgress(params, controller) }
+            val isHold = params.jobId == AndroidBackupTriggers.VIDEO_JOB_ID
+            // The hold waits on one video: the whole library's progress isn't its to report.
+            val reporter = if (isHold) null else launch { reportProgress(params, controller) }
             var failed = false
             try {
-                if (params.jobId == AndroidBackupTriggers.VIDEO_JOB_ID) {
+                if (isHold) {
                     controller.holdAppForVideo()
                 } else {
                     controller.runFromBackground(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)))
@@ -38,12 +40,12 @@ class PhotoBackupJobService : JobService(), KoinComponent {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logger.w(tag = TAG, throwable = e) { "user-initiated backup failed" }
+                Logger.w(tag = TAG, throwable = e) { "user-initiated job ${params.jobId} failed" }
                 failed = true
             } finally {
-                reporter.cancel()
+                reporter?.cancel()
             }
-            jobFinished(params, failed)
+            jobFinished(params, failed && !isHold)
         }
         return true
     }
@@ -67,7 +69,13 @@ class PhotoBackupJobService : JobService(), KoinComponent {
      * hold isn't rescheduled: the run it held has stopped.
      */
     override fun onStopJob(params: JobParameters): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Logger.i(tag = TAG) { "job ${params.jobId} stopped by the OS: reason=${params.stopReason}" }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (params.stopReason == JobParameters.STOP_REASON_CANCELLED_BY_APP) {
+                Logger.i(tag = TAG) { "job ${params.jobId} withdrawn by the app" }
+            } else {
+                Logger.i(tag = TAG) { "job ${params.jobId} stopped by the OS: reason=${params.stopReason}" }
+            }
+        }
         jobs.remove(params.jobId)?.cancel()
         return params.jobId != AndroidBackupTriggers.VIDEO_JOB_ID
     }
