@@ -28,6 +28,7 @@ import id.homebase.resources.MR
 import id.homebase.resources.feed_open_link_failed
 import id.homebase.resources.feed_post_delete_failed
 import id.homebase.resources.feed_reaction_failed
+import id.homebase.resources.feed_reactors_failed
 import id.homebase.resources.feed_timeline_refresh_failed
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -264,6 +265,7 @@ class FeedTimelineViewModel(
                     "showReactors failed for post=${post.id}: ${t.message}"
                 }
                 _uiState.update { it.copy(reactorsSheet = null, isReactorsLoading = false) }
+                _events.tryEmit(FeedTimelineEvent.ShowSnackbar(MR.string.feed_reactors_failed))
             }
         }
     }
