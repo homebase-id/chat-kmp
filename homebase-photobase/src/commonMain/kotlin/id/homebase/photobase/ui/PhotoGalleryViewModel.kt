@@ -113,7 +113,7 @@ sealed interface PhotoGalleryEvent {
     data object ShareOnlyOriginal : PhotoGalleryEvent
     data class ShareFailed(val kind: FailureKind, val reason: String?) : PhotoGalleryEvent
     data class Saved(val location: String) : PhotoGalleryEvent
-    /** The device's album refused it; the screen offers it another way (Android 9's share menu). */
+    /** The device's album refused it (Android 9 without storage access, iOS without Photos access); the screen offers it another way. */
     data class SaveRefused(val refused: AlbumSaveResult.Refused) : PhotoGalleryEvent
     data object SaveMissing : PhotoGalleryEvent
     /** A video kept as HLS that couldn't be made into an MP4. */
@@ -196,6 +196,8 @@ class PhotoGalleryViewModel(
     /** Null when the server has no file for the photo. */
     private val exportForShare: (suspend (PhotoGalleryItem, ShareChoice) -> String?)? = null,
     private val saveToDevice: (suspend (PhotoGalleryItem) -> AlbumSaveResult)? = null,
+    /** Deletes a refused save's file that no screen took: it's the decrypted original. */
+    private val discardRefused: (AlbumSaveResult.Refused) -> Unit = {},
 ) : ViewModel() {
     val canShare: Boolean get() = exportForShare != null
     val canSave: Boolean get() = saveToDevice != null
@@ -231,7 +233,7 @@ class PhotoGalleryViewModel(
     val uiState: StateFlow<PhotoGalleryUiState> = _uiState.asStateFlow()
 
     // Kept until the screen takes them: one that lands while the screen is away is shown when it's back.
-    private val _events = Channel<PhotoGalleryEvent>(Channel.BUFFERED)
+    private val _events = Channel<PhotoGalleryEvent>(Channel.BUFFERED) { (it as? PhotoGalleryEvent.SaveRefused)?.let { e -> discardRefused(e.refused) } }
     val events: Flow<PhotoGalleryEvent> = _events.receiveAsFlow()
 
     init {
@@ -329,29 +331,36 @@ class PhotoGalleryViewModel(
         }
     }
 
-    // The app's scope where there is one: a save the person started finishes even if they leave.
+    // The view model's scope, as for a share: a refused save ends in a share menu only this screen can open.
     private fun save(item: PhotoGalleryItem) {
         val saveIt = saveToDevice ?: return
         if (_uiState.value.saving != null) return
         _uiState.update { it.copy(saving = item.fileId) }
-        (moveScope ?: viewModelScope).launch {
+        viewModelScope.launch {
             try {
-                val event = when (val saved = saveIt(item)) {
-                    is AlbumSaveResult.Saved -> PhotoGalleryEvent.Saved(saved.location)
-                    is AlbumSaveResult.Refused -> PhotoGalleryEvent.SaveRefused(saved)
-                    AlbumSaveResult.WriteFailed -> if (item.payload.isHlsVideo) PhotoGalleryEvent.SaveNotConverted else PhotoGalleryEvent.SaveMissing
-                    AlbumSaveResult.Cancelled -> null
+                when (val saved = saveIt(item)) {
+                    is AlbumSaveResult.Saved -> _events.send(PhotoGalleryEvent.Saved(saved.location))
+                    // Not send: cancelled as the screen goes, it would drop the file without deleting it.
+                    is AlbumSaveResult.Refused -> if (_events.trySend(PhotoGalleryEvent.SaveRefused(saved)).isFailure) discardRefused(saved)
+                    AlbumSaveResult.WriteFailed ->
+                        _events.send(if (item.payload.isHlsVideo) PhotoGalleryEvent.SaveNotConverted else PhotoGalleryEvent.SaveMissing)
+                    AlbumSaveResult.Cancelled -> Unit
                 }
-                event?.let { _events.send(it) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable: a failed browser download throws a JsException, which isn't an Exception.
                 Logger.w(tag = TAG, throwable = e) { "save of ${item.fileId} failed" }
                 _events.send(PhotoGalleryEvent.SaveFailed(FailureKind.of(e), e.serverReason() ?: e.message))
             } finally {
                 _uiState.update { it.copy(saving = null) }
             }
         }
+    }
+
+    // What the screen never took: a refused save's file goes with it (onUndeliveredElement).
+    override fun onCleared() {
+        _events.cancel()
     }
 
     fun onAction(action: PhotoGalleryUiAction) {

@@ -11,6 +11,7 @@ import id.homebase.api.image.MediaQuality
 import id.homebase.api.video.playableContentType
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.util.AlbumSaver
+import id.homebase.core.util.deleteQuietly
 import id.homebase.core.util.saveReceived
 import id.homebase.core.util.stageForShare
 import id.homebase.photobase.gallery.PhotoGalleryItem
@@ -72,4 +73,6 @@ class PhotoDeviceSave(private val albumSaver: AlbumSaver, private val payloadRea
     suspend fun save(item: PhotoGalleryItem): AlbumSaveResult = withContext(ioDispatcher) {
         albumSaver.saveReceived(payloadReader, fileOps, item.driveId, item.fileId, item.payload, item.payload.keyHeaderIn(item.keyHeader), item.capturedAtMs)
     }
+
+    fun discard(refused: AlbumSaveResult.Refused) = fileOps.deleteQuietly(refused.file)
 }

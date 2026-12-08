@@ -1971,6 +1971,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
     val drives = get<DriveSyncManager>()
     val downloads = get<PayloadDownloadService>()
     val opened = get<PhotoGalleries>().of(gallery)
+    val deviceSave = PhotoDeviceSave(get(), get(), get())
     val index = opened.days
     return PhotoGalleryViewModel(
         source = opened.store,
@@ -1989,6 +1990,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         actions = get(),
         photoInfo = get(),
         exportForShare = PhotoShareExport(downloads, get())::export,
-        saveToDevice = PhotoDeviceSave(get(), get(), get())::save,
+        saveToDevice = deviceSave::save,
+        discardRefused = deviceSave::discard,
     )
 }

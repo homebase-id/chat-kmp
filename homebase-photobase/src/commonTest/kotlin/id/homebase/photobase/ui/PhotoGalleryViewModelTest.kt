@@ -58,6 +58,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import id.homebase.core.util.AlbumSaveResult
+import androidx.lifecycle.ViewModelStore
 import kotlin.uuid.Uuid
 
 class PhotoGalleryViewModelTest {
@@ -701,9 +702,29 @@ class PhotoGalleryViewModelTest {
         }
     }
 
-    private fun TestScope.savingViewModel(save: suspend (PhotoGalleryItem) -> AlbumSaveResult): PhotoGalleryViewModel {
+    private fun TestScope.savingViewModel(
+        discarded: MutableList<AlbumSaveResult.Refused> = mutableListOf(),
+        save: suspend (PhotoGalleryItem) -> AlbumSaveResult,
+    ): PhotoGalleryViewModel {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        return PhotoGalleryViewModel({ _, _ -> emptyMap() }, noMover(), reading = StandardTestDispatcher(testScheduler), saveToDevice = save)
+        return PhotoGalleryViewModel(
+            { _, _ -> emptyMap() }, noMover(), reading = StandardTestDispatcher(testScheduler), saveToDevice = save, discardRefused = { discarded += it },
+        )
+    }
+
+    @Test
+    fun aRefusedSaveTheScreenNeverTookIsDeletedWithTheViewModel() = runTest {
+        val refused = AlbumSaveResult.Refused("/tmp/IMG.jpg", "IMG.jpg", "no storage access")
+        val discarded = mutableListOf<AlbumSaveResult.Refused>()
+        val store = ViewModelStore()
+        val viewModel = savingViewModel(discarded) { refused }.also { store.put("gallery", it) }
+
+        viewModel.onAction(PhotoGalleryUiAction.Save(item(1)))
+        advanceUntilIdle()
+        assertEquals(emptyList(), discarded, "kept for the screen while the view model lives")
+
+        store.clear()
+        assertEquals(listOf(refused), discarded)
     }
 
     @Test
@@ -742,7 +763,7 @@ class PhotoGalleryViewModelTest {
             Triple(item(1), { throw IllegalStateException("disk full") }, PhotoGalleryEvent.SaveFailed(FailureKind.Other, "disk full")),
         )
         cases.forEach { (photo, save, outcome) ->
-            val viewModel = savingViewModel(save)
+            val viewModel = savingViewModel(save = save)
             val events = mutableListOf<PhotoGalleryEvent>()
             val listening = launch { viewModel.events.collect { events += it } }
             viewModel.onAction(PhotoGalleryUiAction.Save(photo))
