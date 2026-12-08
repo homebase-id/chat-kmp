@@ -39,8 +39,8 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Ticks are kept however the dialog closes: there is no Cancel to lose them to. A ticked album's photos go into its own
- * phone folder unless shown in the library ([showsInLibrary]).
+ * Ticks are kept however the dialog closes: there is no Cancel to lose them to. Each backed-up album's chip says
+ * whether its photos go on the timeline or into its phone folder ([showsInLibrary]).
  */
 @Composable
 internal fun BackupAlbumsDialog(
@@ -87,7 +87,7 @@ internal fun BackupAlbumsDialog(
                         enabled = !scope.all,
                         shownInLibrary = places.showsInLibrary(album)
                             .takeIf { checked || scope.coversAll(cameraCoversAllAlbums) },
-                        onShowInLibrary = { places = places.withAlbumInLibrary(album.id, it) },
+                        onShowInLibrary = { places = places.withAlbumInLibrary(album, it) },
                     ) { selected = toggle(album.id) }
                 }
             }

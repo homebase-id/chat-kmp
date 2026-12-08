@@ -57,9 +57,16 @@ class PhoneFolders(
 internal fun BackupSettings.showsInLibrary(album: DeviceAlbum): Boolean =
     album.id in timelineAlbumIds || (album.libraryByDefault && album.id !in folderAlbumIds)
 
-internal fun BackupSettings.withAlbumInLibrary(id: String, shown: Boolean): BackupSettings =
-    if (shown) copy(timelineAlbumIds = timelineAlbumIds + id, folderAlbumIds = folderAlbumIds - id)
-    else copy(timelineAlbumIds = timelineAlbumIds - id, folderAlbumIds = folderAlbumIds + id)
+/** A choice back to the album's default is no choice, so it routes as an untouched album does. */
+internal fun BackupSettings.withAlbumInLibrary(album: DeviceAlbum, shown: Boolean): BackupSettings {
+    val timeline = timelineAlbumIds - album.id
+    val folders = folderAlbumIds - album.id
+    return when {
+        shown == album.libraryByDefault -> copy(timelineAlbumIds = timeline, folderAlbumIds = folders)
+        shown -> copy(timelineAlbumIds = timeline + album.id, folderAlbumIds = folders)
+        else -> copy(timelineAlbumIds = timeline, folderAlbumIds = folders + album.id)
+    }
+}
 
 /** One folder per app across phones: Android's "WhatsApp Images" and "WhatsApp Video" are the iPhone's "WhatsApp". */
 internal fun phoneFolderName(album: String): String = appOf(album) ?: album.trim()

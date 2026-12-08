@@ -183,11 +183,16 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         val scope = AlbumScope.of(albumIds)
         if (scope.coversAll(cameraCoversAllAlbums)) return PHAsset.fetchAssetsWithOptions(null).toDeviceAssets(albumsOf)
         val albums = PHAssetCollection.fetchAssetCollectionsWithLocalIdentifiers(scope.albumIds.toList(), null)
-        return (0 until albums.count.toInt())
-            .flatMap { PHAsset.fetchAssetsInAssetCollection(albums.objectAtIndex(it.toULong()) as PHAssetCollection, null).toDeviceAssets(albumsOf) }
-            .distinctBy { it.id }
-            // Only what is backed up decides where a photo goes: albums left out have no chip in the picker.
-            .map { asset -> asset.copy(albumIds = asset.albumIds.filter { it in scope.albumIds }) }
+        // Only the chosen albums route a photo here: albums left out have no chip in the picker.
+        val assets = linkedMapOf<String, DeviceAsset>()
+        for (index in 0 until albums.count.toInt()) {
+            val album = albums.objectAtIndex(index.toULong()) as PHAssetCollection
+            PHAsset.fetchAssetsInAssetCollection(album, null).toDeviceAssets(lazyOf(emptyMap())).forEach { asset ->
+                val known = assets[asset.id]
+                assets[asset.id] = asset.copy(albumIds = known?.albumIds.orEmpty() + album.localIdentifier)
+            }
+        }
+        return assets.values.toList()
     }
 
     private fun PHFetchResult.toDeviceAssets(albumsOf: Lazy<Map<String, List<String>>>): List<DeviceAsset> = buildList(count.toInt()) {

@@ -109,7 +109,8 @@ class PhoneFoldersTest {
     @Test
     fun theOwnersChoiceOverridesEitherDefault() = runTest {
         deviceAlbums += listOf(iphoneAlbum("ios-wa", "WhatsApp"), iphoneAlbum("holiday", "Holiday"))
-        settings = settings.withAlbumInLibrary("ios-wa", true).withAlbumInLibrary("holiday", false)
+        val (wa, holiday) = deviceAlbums.takeLast(2)
+        settings = settings.withAlbumInLibrary(wa, true).withAlbumInLibrary(holiday, false)
 
         assertNull(folders.of(listOf("ios-wa")))
         assertEquals(phoneFolderId("Holiday"), folders.of(listOf("holiday")))
@@ -117,9 +118,9 @@ class PhoneFoldersTest {
         deviceAlbums += iphoneAlbum("trip", "Trip")
         assertEquals(phoneFolderId("Holiday"), folders.of(listOf("trip", "holiday")), "a folder the owner chose beats a library default")
 
-        settings = settings.withAlbumInLibrary("ios-wa", false)
+        settings = settings.withAlbumInLibrary(wa, false)
         assertEquals(phoneFolderId("WhatsApp"), folders.of(listOf("ios-wa")))
-        assertEquals(BackupSettings(folderAlbumIds = setOf("ios-wa", "holiday")), settings)
+        assertEquals(BackupSettings(folderAlbumIds = setOf("holiday")), settings, "back to its default is no choice")
     }
 
     @Test
