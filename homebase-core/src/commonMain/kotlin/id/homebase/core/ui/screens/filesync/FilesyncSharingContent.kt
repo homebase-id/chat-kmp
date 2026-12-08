@@ -221,7 +221,7 @@ private fun TurnOnSharing(sharing: FilesyncSharingState, onTurnOn: () -> Unit, o
     if (sharing.pageFailed) PageNotOpened()
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
         TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }) { Text(stringResource(MR.string.cancel)) }
-        // Clickable again while waiting: back from the browser or the owner's page, it carries on.
+        // Clickable again while waiting: a page left unfinished sends nothing back.
         Button(onClick = onTurnOn, modifier = Modifier.testTag(FILESYNC_TURN_ON_SHARING_TAG)) {
             if (sharing.needsPermission) BusyLabel(sharing.turningOn, MR.string.filesync_share_grant, MR.string.filesync_sharing_opening)
             else BusyLabel(sharing.turningOn, MR.string.filesync_sharing_turn_on, MR.string.filesync_sharing_turning_on)
@@ -338,7 +338,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onTurnOn: ()
             sharing.offered.isEmpty() -> {
                 Text(stringResource(MR.string.filesync_share_needs_permission), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 if (sharing.pageFailed) PageNotOpened()
-                // Clickable again while waiting, as turning on is: back from the owner's page, it carries on.
+                // Clickable again while waiting, as turning on is.
                 TextButton(onClick = onTurnOn) {
                     BusyLabel(sharing.turningOn, MR.string.filesync_share_grant, MR.string.filesync_sharing_opening)
                 }
