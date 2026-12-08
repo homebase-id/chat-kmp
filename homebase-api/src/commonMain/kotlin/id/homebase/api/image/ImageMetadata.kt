@@ -212,7 +212,7 @@ internal fun exifComment(raw: String?): String? =
     raw?.replace("\u0000", "")?.trim()?.takeIf { it.isNotEmpty() && !it.isBinary() }
 
 // Samsung fills an "ASCII" comment with its own binary camera data.
-private fun String.isBinary(): Boolean = any { it == '\uFFFD' || (it.isISOControl() && it != '\t' && it != '\n' && it != '\r') }
+private fun String.isBinary(): Boolean = any { it == '\uFFFD' || (it.isISOControl() && !it.isWhitespace()) }
 
 // Without the TIFF's byte order (a HEIC, or a reader that doesn't say), a byte-order mark, else Latin text's zero bytes.
 private fun utf16Text(text: ByteArray, littleEndian: Boolean?): String {
