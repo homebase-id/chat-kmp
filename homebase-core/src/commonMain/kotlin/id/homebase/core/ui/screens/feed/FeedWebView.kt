@@ -59,7 +59,7 @@ sealed interface FeedWebRequestDecision {
 interface FeedWebView {
     val state: FeedWebViewState
     val controller: FeedWebViewController
-    /** Takes effect from the next load; a no-op where [feedStartScriptSupported] is false. */
+    /** Takes effect from the next load; does nothing where [feedStartScriptSupported] is false. */
     fun replaceStartScript(startScript: FeedStartScript)
 }
 

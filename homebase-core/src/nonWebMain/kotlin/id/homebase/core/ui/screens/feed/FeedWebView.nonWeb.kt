@@ -69,6 +69,7 @@ internal class KdroidfilterFeedWebView(
     }
 
     override fun replaceStartScript(startScript: FeedStartScript) {
+        if (!feedStartScriptSupported()) return
         this.startScript = startScript
         val view = view ?: return
         registered?.remove()
@@ -114,7 +115,7 @@ internal fun interface StartScriptRegistration {
     fun remove()
 }
 
-/** Called before the first load. */
+/** Registers [startScript] for every later load, as [FeedStartScript] states, until the registration is removed. */
 internal expect fun addStartScript(view: NativeWebView, startScript: FeedStartScript): StartScriptRegistration
 
 /** Android's WebView ships with DOM storage (localStorage) off; desktop and iOS engines default it on. */

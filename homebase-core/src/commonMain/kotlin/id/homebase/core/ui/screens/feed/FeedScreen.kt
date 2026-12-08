@@ -180,10 +180,9 @@ internal fun FeedWebView(
         }
     }
 
-    // On first load completion: inject credentials into localStorage, then reload.
-    // evaluateJavaScript is async (callback-based, not suspend), so we reload
-    // in the callback to ensure localStorage is populated before the page reloads.
-    LaunchedEffect(webView.state.isLoading, injectionScript) {
+    // Without a start script: after the first load, inject into localStorage, then reload from the callback
+    // (evaluateJavaScript is async) so the reload sees it. With one: only a later, changed script lands here.
+    LaunchedEffect(webView.state.isLoading, injectionScript, handoffPending) {
         if (!webView.state.isLoading && injectionScript != null && injectionScript != lastInjectedScript && !handoffPending) {
             lastInjectedScript = injectionScript
             if (startScript != null) {
@@ -202,8 +201,8 @@ internal fun FeedWebView(
         }
     }
 
-    // The first load is unauthenticated, and isLoading can miss the reload entirely (desktop polls it), so ready
-    // means the reloaded document, the one without the marker, has finished loading.
+    // Without a start script the first load is unauthenticated, and isLoading can miss the reload entirely
+    // (desktop polls it), so ready means the reloaded document, the one without the marker, has finished loading.
     LaunchedEffect(reloadIssued) {
         if (!reloadIssued) return@LaunchedEffect
         val onFeedOrigin = startScript?.let { "${it.originCheck} && " }.orEmpty()
@@ -221,7 +220,8 @@ internal fun FeedWebView(
             onAction(FeedUiAction.PageStarted)
         } else {
             // With the start script, the first finished load was already signed in: that is the handoff.
-            if (handoffPending && webView.state.lastLoadedUrl != null) {
+            // Android finishes a failed load too; that one is left to the error reporting below.
+            if (handoffPending && webView.state.lastLoadedUrl != null && webView.state.mainFrameErrors.isEmpty()) {
                 lastInjectedScript = startScript?.injectionScript
             }
             if (lastInjectedScript != null) onAction(FeedUiAction.PageFinished)
