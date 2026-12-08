@@ -1,5 +1,6 @@
 package id.homebase.api.client.drives.files
 
+import kotlin.jvm.JvmInline
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -8,22 +9,20 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
-/** Archival status for files */
+/**
+ * A file's archival status. Each app gives the numbers their meaning; the server gives them none. A number this app
+ * doesn't name is kept as it came, so writing the header back doesn't change it.
+ */
 @Serializable(with = ArchivalStatusSerializer::class)
-enum class ArchivalStatus(val value: Int) {
-    None(0),
-    Archived(1),
-    Removed(2);
-
+@JvmInline
+value class ArchivalStatus(val value: Int) {
     companion object {
-        fun fromInt(value: Int): ArchivalStatus {
-            return entries.firstOrNull { it.value == value } ?: None
-        }
+        val None = ArchivalStatus(0)
+        val Archived = ArchivalStatus(1)
+        val Removed = ArchivalStatus(2)
     }
 }
 
-
-/** Custom serializer for ArchivalStatus that handles integer input (0, 1, 2) */
 object ArchivalStatusSerializer : KSerializer<ArchivalStatus> {
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("ArchivalStatus", PrimitiveKind.INT)
@@ -34,6 +33,6 @@ object ArchivalStatusSerializer : KSerializer<ArchivalStatus> {
 
     override fun deserialize(decoder: Decoder): ArchivalStatus {
         val intValue = decoder.decodeInt()
-        return ArchivalStatus.Companion.fromInt(intValue)
+        return ArchivalStatus(intValue)
     }
 }
