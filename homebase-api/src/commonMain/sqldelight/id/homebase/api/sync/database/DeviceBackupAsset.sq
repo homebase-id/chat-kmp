@@ -66,9 +66,6 @@ LIMIT :limit;
 anyWithVideosUpTo:
 SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND (mediaType != 1 OR size <= :maxVideoBytes));
 
-anyPhotoDue:
-SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND nextAttemptAt <= :now AND mediaType != 1);
-
 anyDue:
 SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND nextAttemptAt <= :now AND (mediaType != 1 OR size <= :maxVideoBytes));
 

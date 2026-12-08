@@ -203,7 +203,7 @@ class BackupLedger(
     suspend fun hasPendingWithin(maxVideoBytes: Long?): Boolean =
         store.anyWithVideosUpTo(PENDING, maxVideoBytes)
 
-    suspend fun hasPhotosDue(): Boolean = store.anyPhotoDue(PENDING, nowMs())
+    suspend fun hasPhotosDue(): Boolean = store.anyDue(PENDING, nowMs(), maxVideoBytes = null)
 
     /** Null while anything a run taking videos up to [maxVideoBytes] (null: none) would start on is due. */
     suspend fun retryWait(maxVideoBytes: Long?): BackupRetryWait? {
@@ -399,7 +399,7 @@ class BackupLedger(
         changed()
     }
 
-    suspend fun handedOffCount(): Long = store.countInStates(listOf(BackupState.Queued.code, BackupState.Uploading.code))
+    suspend fun handedOffCount(): Long = store.countInStates(IN_OUTBOX)
 
     suspend fun uploadingCount(): Long = store.countInStates(listOf(BackupState.Uploading.code))
 

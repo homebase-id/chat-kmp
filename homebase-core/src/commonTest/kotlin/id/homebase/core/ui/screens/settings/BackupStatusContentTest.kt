@@ -1,7 +1,7 @@
 package id.homebase.core.ui.screens.settings
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,8 +32,8 @@ import kotlin.test.assertEquals
 class BackupStatusContentTest {
     private var retries = 0
 
-    private fun ComposeUiTest.content(status: BackupStatus, backupEnabled: Boolean = true) = setContent {
-        MaterialTheme { BackupStatusContent(status, backupEnabled, onRetry = { retries++ }) }
+    private fun ComposeUiTest.content(status: BackupStatus, backupEnabled: Boolean = true, modifier: Modifier = Modifier) = setContent {
+        MaterialTheme { Box(modifier) { BackupStatusContent(status, backupEnabled, onRetry = { retries++ }) } }
     }
 
     @Test
@@ -99,9 +99,7 @@ class BackupStatusContentTest {
 
     @Test
     fun theThreeCountsHaveOneLineLabelsOnAPhone() = runComposeUiTest {
-        setContent {
-            MaterialTheme { Box(Modifier.width(360.dp)) { BackupStatusContent(BackupStatus(pendingCount = 2), backupEnabled = true, onRetry = {}) } }
-        }
+        content(BackupStatus(pendingCount = 2), modifier = Modifier.requiredWidth(360.dp))
         val heights = listOf("Backed up", "Waiting", "In progress").map { onNodeWithText(it).getBoundsInRoot().height }
         assertEquals(1, heights.distinct().size, "label heights $heights")
     }

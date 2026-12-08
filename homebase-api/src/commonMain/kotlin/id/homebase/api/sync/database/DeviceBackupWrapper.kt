@@ -34,9 +34,6 @@ class DeviceBackupWrapper(
             }
         }
 
-    suspend fun anyPhotoDue(states: Collection<Long>, now: Long): Boolean =
-        databaseManager.readValue("deviceBackup.anyPhotoDue") { assets.anyPhotoDue(states, now).executeAsOne() }
-
     suspend fun anyDue(states: Collection<Long>, now: Long, maxVideoBytes: Long?): Boolean =
         databaseManager.readValue("deviceBackup.anyDue") { assets.anyDue(states, now, maxVideoBytes.orNoVideos()).executeAsOne() }
 

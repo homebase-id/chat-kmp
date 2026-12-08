@@ -64,13 +64,11 @@ import id.homebase.resources.photobase_check_missing
 import id.homebase.resources.photobase_check_missing_desc
 import id.homebase.resources.photobase_check_missing_start
 import id.homebase.resources.photobase_status_all_backed_up
-import id.homebase.resources.photobase_status_background_refresh_caveat
 import id.homebase.resources.photobase_status_backed_up
-import id.homebase.resources.photobase_status_retry_after
-import id.homebase.resources.photobase_status_retry_reason
-import id.homebase.resources.photobase_status_retrying
+import id.homebase.resources.photobase_status_background_refresh_caveat
 import id.homebase.resources.photobase_status_failing
 import id.homebase.resources.photobase_status_failures
+import id.homebase.resources.photobase_status_in_progress
 import id.homebase.resources.photobase_status_last_success
 import id.homebase.resources.photobase_status_never
 import id.homebase.resources.photobase_status_paused_auth
@@ -92,12 +90,14 @@ import id.homebase.resources.photobase_status_preparing_photo
 import id.homebase.resources.photobase_status_preparing_video
 import id.homebase.resources.photobase_status_progress
 import id.homebase.resources.photobase_status_retry
+import id.homebase.resources.photobase_status_retry_after
+import id.homebase.resources.photobase_status_retry_reason
+import id.homebase.resources.photobase_status_retrying
 import id.homebase.resources.photobase_status_running
 import id.homebase.resources.photobase_status_size_backed_up
 import id.homebase.resources.photobase_status_size_left
 import id.homebase.resources.photobase_status_title
 import id.homebase.resources.photobase_status_up_to_date
-import id.homebase.resources.photobase_status_uploading
 import id.homebase.resources.photobase_status_uploading_photo
 import id.homebase.resources.photobase_status_uploading_video
 import id.homebase.resources.photobase_status_videos_app_open
@@ -214,7 +214,7 @@ fun BackupStatusContent(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile(status.backedUpCount, stringResource(MR.string.photobase_status_backed_up), Modifier.weight(1f))
             StatTile(status.waitingCount, stringResource(MR.string.photobase_status_pending), Modifier.weight(1f))
-            StatTile(status.inProgressCount, stringResource(MR.string.photobase_status_uploading), Modifier.weight(1f))
+            StatTile(status.inProgressCount, stringResource(MR.string.photobase_status_in_progress), Modifier.weight(1f))
         }
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
