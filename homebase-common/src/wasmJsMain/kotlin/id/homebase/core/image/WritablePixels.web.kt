@@ -1,7 +1,9 @@
 package id.homebase.core.image
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.await
+import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
@@ -23,8 +25,13 @@ class WritablePixels private constructor(val bitmap: Bitmap, val jsSink: JsAny, 
         return inPlace
     }
 
-    suspend fun commit() {
-        if (!commitNow()) bitmap.installPixelsFromArrayBuffer(bitmap.imageInfo, ownBuffer(jsSink), bitmap.rowBytes)
+    /** False when skia couldn't take the frame. */
+    suspend fun commit(): Boolean {
+        if (commitNow()) return true
+        // skiko mallocs the copy before it suspends: cancelled there, the copy would never be freed.
+        return withContext(NonCancellable) {
+            bitmap.installPixelsFromArrayBuffer(bitmap.imageInfo, ownBuffer(jsSink), bitmap.rowBytes)
+        }
     }
 
     override fun close() = bitmap.close()

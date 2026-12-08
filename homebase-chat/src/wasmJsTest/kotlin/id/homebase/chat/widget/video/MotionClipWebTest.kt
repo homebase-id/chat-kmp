@@ -48,9 +48,37 @@ class MotionClipWebTest {
     }
 
     @Test
+    fun itStartsFromTheClipsFirstFrameHoweverLateItsBoxIsSized() = runComposeUiTest {
+        val events = mutableListOf<String>()
+        var side by mutableStateOf(0.dp)
+        var firstShownAt = -1.0
+        captureNextVideo()
+        setContent { Clip({ tinyClipUrl() }, events, Modifier.size(side), onFirstFrame = { firstShownAt = capturedVideoTime() }) }
+        awaitRealTime { capturedVideoLoaded() }
+        awaitRealTime(timeoutMs = 300) { false }
+        side = 24.dp
+        awaitRealTime { "firstFrame" in events || "error" in events }
+        assertEquals(listOf("firstFrame"), events)
+        assertTrue(firstShownAt in 0.0..<0.1, "the first frame shown is at ${firstShownAt}s, not the clip's first")
+    }
+
+    @Test
+    fun pixelsThatCantBeAllocatedStopTheClip() = runTest {
+        val decoder = fakeDecoder()
+        ClipFrames().also { it.decoder = decoder }.resize(IntSize(1 shl 20, 1 shl 20))
+        assertNotNull(failure(decoder), "the clip waits for pixels that never come")
+
+        val playing = fakeDecoder()
+        val clip = ClipFrames().also { it.decoder = playing }
+        clip.resize(IntSize(3, 2))
+        clip.resize(IntSize(1 shl 20, 1 shl 20))
+        assertNull(failure(playing), "a clip with pixels stopped when a bigger size couldn't be had")
+    }
+
+    @Test
     fun aPauseTheAppDidNotAskForHandsBackToTheStill() = runComposeUiTest {
         val events = mutableListOf<String>()
-        captureNextPlayedVideo()
+        captureNextVideo()
         setContent { Clip({ tinyClipUrl() }, events) }
         awaitRealTime { "firstFrame" in events || "error" in events }
         assertEquals(listOf("firstFrame"), events)
@@ -76,11 +104,16 @@ class MotionClipWebTest {
 }
 
 @Composable
-private fun Clip(fetch: suspend () -> String?, events: MutableList<String>) = MotionClipFromBlobUrl(
+private fun Clip(
+    fetch: suspend () -> String?,
+    events: MutableList<String>,
+    modifier: Modifier = Modifier.size(32.dp, 24.dp),
+    onFirstFrame: () -> Unit = {},
+) = MotionClipFromBlobUrl(
     key = Unit,
     fetch = fetch,
-    modifier = Modifier.size(32.dp, 24.dp),
-    onFirstFrame = { events += "firstFrame" },
+    modifier = modifier,
+    onFirstFrame = { onFirstFrame(); events += "firstFrame" },
     onEnded = { events += "ended" },
     onError = { events += "error" },
 )
@@ -105,19 +138,27 @@ private fun tinyClipUrl(): String = js(
 private fun isRevoked(url: String): Promise<JsBoolean> =
     js("fetch(url).then(function () { return false; }, function () { return true; })")
 
-private fun captureNextPlayedVideo(): Unit = js(
+private fun captureNextVideo(): Unit = js(
     """{
-        var play = HTMLMediaElement.prototype.play;
-        HTMLMediaElement.prototype.play = function () {
-            HTMLMediaElement.prototype.play = play;
+        var request = HTMLVideoElement.prototype.requestVideoFrameCallback;
+        HTMLVideoElement.prototype.requestVideoFrameCallback = function () {
+            HTMLVideoElement.prototype.requestVideoFrameCallback = request;
             globalThis.__capturedVideo = this;
-            return play.apply(this, arguments);
+            return request.apply(this, arguments);
         };
     }"""
 )
 
+private fun capturedVideoLoaded(): Boolean = js("!!globalThis.__capturedVideo && globalThis.__capturedVideo.readyState >= 2")
+
+private fun capturedVideoTime(): Double = js("globalThis.__capturedVideo.currentTime")
+
 private fun pauseCapturedVideo(): Unit = js("globalThis.__capturedVideo.pause()")
 
-private fun fakeDecoder(): JsAny = js("({ sink: null, w: 0, h: 0, copy: function () {} })")
+private fun fakeDecoder(): JsAny = js(
+    "({ sink: null, w: 0, h: 0, failed: null, copy: function () {}, start: function () {}, fail: function (r) { this.failed = r; } })"
+)
+
+private fun failure(decoder: JsAny): String? = js("decoder.failed")
 
 private fun targetWidth(decoder: JsAny): Int = js("decoder.w")

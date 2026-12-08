@@ -55,6 +55,18 @@ class WritablePixelsTest {
     }
 
     @Test
+    fun aCancelledFallbackCommitStillHandsItsCopyToTheBitmap() = runTest {
+        assertNotNull(WritablePixels.create(3, 2, allowInPlace = false)).use { pixels ->
+            fill(pixels.jsSink, seed = 1)
+            val committing = launch(start = CoroutineStart.UNDISPATCHED) { pixels.commit() }
+            assertTrue(committing.isActive, "the commit didn't suspend, so this proves nothing")
+            committing.cancel()
+            committing.join()
+            assertEquals(expectedColor(0, seed = 1), pixels.bitmap.getColor(0, 0), "the cancelled commit dropped the copy skiko had allocated")
+        }
+    }
+
+    @Test
     fun cancellingCreateHandsBackNoPixels() = runTest {
         var created: WritablePixels? = null
         val job = launch(start = CoroutineStart.UNDISPATCHED) { created = WritablePixels.create(3, 2) }
@@ -79,13 +91,15 @@ class WritablePixelsTest {
 
     private suspend fun assertShows(pixels: WritablePixels, seed: Int) {
         fill(pixels.jsSink, seed)
-        pixels.commit()
+        assertTrue(pixels.commit())
         for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
             val i = y * pixels.width + x
-            val expected = (0xFF shl 24) or (channel(i, 0, seed) shl 16) or (channel(i, 1, seed) shl 8) or channel(i, 2, seed)
-            assertEquals(expected, pixels.bitmap.getColor(x, y), "pixel ($x, $y) after write $seed")
+            assertEquals(expectedColor(i, seed), pixels.bitmap.getColor(x, y), "pixel ($x, $y) after write $seed")
         }
     }
+
+    private fun expectedColor(pixel: Int, seed: Int) =
+        (0xFF shl 24) or (channel(pixel, 0, seed) shl 16) or (channel(pixel, 1, seed) shl 8) or channel(pixel, 2, seed)
 
     private fun channel(pixel: Int, c: Int, seed: Int) = (pixel * 40 + c * 7 + seed * 13) and 0xFF
 }

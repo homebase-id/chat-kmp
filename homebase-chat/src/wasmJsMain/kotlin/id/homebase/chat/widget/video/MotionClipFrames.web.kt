@@ -114,7 +114,7 @@ internal class ClipFrames {
             if (!lock.tryLock()) return@launch
             try {
                 val current = pixels ?: return@launch
-                current.commit()
+                if (!current.commit()) return@launch fail("skia couldn't take a frame")
                 if (!closed) show(current, onFirst)
             } finally {
                 if (closed) release()
@@ -130,20 +130,37 @@ internal class ClipFrames {
         if (previous == null) onFirst()
     }
 
-    suspend fun resize(size: IntSize) = lock.withLock {
-        try {
-            if (decoder == null || size == IntSize.Zero || size == pixels?.let { IntSize(it.width, it.height) }) return@withLock
-            val next = WritablePixels.create(size.width, size.height) ?: return@withLock
-            // close() may have run while create suspended.
-            val decoder = decoder ?: return@withLock next.close()
-            val old = pixels
-            pixels = next
-            // The decoder writes on its own schedule: it must point at the new pixels before the old ones are freed.
-            setClipTarget(decoder, next.jsSink, size.width, size.height)
-            old?.close()
-        } finally {
-            if (closed) release()
+    suspend fun resize(size: IntSize) {
+        val retargeted = lock.withLock {
+            try {
+                retarget(size)
+            } finally {
+                if (closed) release()
+            }
         }
+        // Copied once the lock is free: onFrame drops a fallback frame while the lock is held.
+        if (retargeted) decoder?.let(::copyClipFrame)
+    }
+
+    private suspend fun retarget(size: IntSize): Boolean {
+        if (decoder == null || size == IntSize.Zero || size == pixels?.let { IntSize(it.width, it.height) }) return false
+        val next = WritablePixels.create(size.width, size.height)
+        if (next == null) {
+            if (pixels == null) fail("no memory for ${size.width}x${size.height} pixels")
+            return false
+        }
+        // close() may have run while create suspended.
+        val decoder = decoder ?: return false.also { next.close() }
+        val old = pixels
+        pixels = next
+        // The decoder writes on its own schedule: it must point at the new pixels before the old ones are freed.
+        setClipTarget(decoder, next.jsSink, size.width, size.height)
+        old?.close()
+        return true
+    }
+
+    private fun fail(reason: String) {
+        decoder?.let { failClip(it, reason) }
     }
 
     fun close() {
@@ -174,7 +191,13 @@ private fun createClipDecoder(
         v.preload = 'auto';
         var s = { v: v, sink: null, w: 0, h: 0, done: false, ctx: null, handle: 0 };
         var finish = function (report, reason) { if (!s.done) { s.done = true; report(reason); } };
-        if (typeof v.requestVideoFrameCallback !== 'function') { finish(onError, 'no requestVideoFrameCallback'); return s; }
+        s.fail = function (reason) { finish(onError, reason); };
+        // Started by the first target: frames played before there is one are lost.
+        s.start = function () {
+            if (s.started || s.done) return;
+            s.started = true;
+            v.play().catch(function (e) { finish(onError, 'play() refused: ' + e); });
+        };
 
         s.copy = function () {
             if (s.done || !s.sink || v.readyState < 2 || !v.videoWidth) return;
@@ -194,6 +217,7 @@ private fun createClipDecoder(
             onFrame();
         };
 
+        if (typeof v.requestVideoFrameCallback !== 'function') { finish(onError, 'no requestVideoFrameCallback'); return s; }
         var tick = function () {
             if (s.done) return;
             s.copy();
@@ -208,7 +232,6 @@ private fun createClipDecoder(
         v.addEventListener('pause', function () { if (!v.ended) finish(onError, 'paused by the browser'); });
         v.addEventListener('error', function () { finish(onError, 'media error ' + (v.error ? v.error.code + ' ' + v.error.message : '')); });
         v.src = url;
-        v.play().catch(function (e) { finish(onError, 'play() refused: ' + e); });
         return s;
     }"""
 )
@@ -218,9 +241,13 @@ private fun setClipTarget(decoder: JsAny, sink: JsAny, width: Int, height: Int):
         decoder.sink = sink;
         decoder.w = width;
         decoder.h = height;
-        decoder.copy();
+        decoder.start();
     }"""
 )
+
+private fun copyClipFrame(decoder: JsAny): Unit = js("decoder.copy()")
+
+private fun failClip(decoder: JsAny, reason: String): Unit = js("decoder.fail(reason)")
 
 private fun disposeClipDecoder(decoder: JsAny): Unit = js(
     """{
