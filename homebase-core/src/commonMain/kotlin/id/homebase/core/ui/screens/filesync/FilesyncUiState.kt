@@ -209,6 +209,8 @@ data class FilesyncSharingState(
     val sharedIds: Set<Uuid> = emptySet(),
     /** The groups and people this identity shares files with. */
     val recipients: List<FilesyncAudience> = emptyList(),
+    /** Those of [recipients] something is shared with now: the ones listed beside the files. */
+    val sharedWithNow: List<FilesyncAudience> = emptyList(),
     /** Whom this identity's shared files are shown for. */
     val recipient: FilesyncAudience? = null,
     /** Null while they load. */

@@ -147,6 +147,7 @@ import id.homebase.resources.filesync_sharing_turn_on
 import id.homebase.resources.filesync_stop_all
 import id.homebase.resources.filesync_stop_all_body
 import id.homebase.resources.filesync_stop_all_body_groups
+import id.homebase.resources.filesync_stop_all_body_person
 import id.homebase.resources.filesync_stop_all_busy
 import id.homebase.resources.filesync_stop_all_title
 import id.homebase.resources.filesync_unshare
@@ -495,7 +496,7 @@ internal fun AudienceAvatar(audience: FilesyncAudience, size: Dp) {
 /** The wide sidebar's "Shared with": each group and person this identity shares files with; one shows those files. */
 @Composable
 internal fun ColumnScope.FilesyncRecipientsSidebar(sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
-    if (sharing.recipients.isEmpty()) return
+    if (sharing.sharedWithNow.isEmpty()) return
     val names = LocalPeopleNames.current
     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp))
     Text(
@@ -504,8 +505,8 @@ internal fun ColumnScope.FilesyncRecipientsSidebar(sharing: FilesyncSharingState
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
     )
-    val sorted = remember(sharing.recipients, names) {
-        sharing.recipients.sortedWith(names.audienceOrder)
+    val sorted = remember(sharing.sharedWithNow, names) {
+        sharing.sharedWithNow.sortedWith(names.audienceOrder)
     }
     sorted.forEach { recipient ->
         NavigationDrawerItem(
@@ -535,14 +536,16 @@ internal fun FilesyncShareView(
     var askStopAll by rememberSaveable { mutableStateOf(false) }
     val stopping = sharing.stoppingAll == shown.id
     if (askStopAll) {
-        // A person stays in the groups they're in: what those are given isn't ended here.
-        val groups = (shown as? FilesyncAudience.Person)?.let { person ->
-            sharing.recipients.filterIsInstance<FilesyncAudience.Group>().filter { person.odinId in it.members }.joinToString { it.name }
-        }.orEmpty()
+        // A person stays in their groups: what those are given isn't ended here, and the list of them may not be read yet.
+        val person = shown as? FilesyncAudience.Person
+        val groups = person?.let { sharing.sharedWithNow.filterIsInstance<FilesyncAudience.Group>().filter { g -> it.odinId in g.members }.joinToString { g -> g.name } }.orEmpty()
         ConfirmDialog(
             title = stringResource(MR.string.filesync_stop_all_title, shownName),
-            text = if (groups.isEmpty()) stringResource(MR.string.filesync_stop_all_body, shownName)
-            else stringResource(MR.string.filesync_stop_all_body_groups, shownName, groups),
+            text = when {
+                person == null -> stringResource(MR.string.filesync_stop_all_body, shownName)
+                groups.isEmpty() -> stringResource(MR.string.filesync_stop_all_body_person, shownName)
+                else -> stringResource(MR.string.filesync_stop_all_body_groups, shownName, groups)
+            },
             confirmLabel = stringResource(MR.string.filesync_stop_all),
             destructive = true,
             onConfirm = {
@@ -581,8 +584,8 @@ internal fun FilesyncShareView(
                             }
                             TextButton(
                                 onClick = { askStopAll = true },
-                                // Not while one of its rows changes: that write could land after the stop.
-                                enabled = !stopping && sharing.working.none { it.second == shown.id },
+                                // Not while a share is being written or another stop runs: that write could land after this one.
+                                enabled = sharing.stoppingAll == null && !sharing.sending && sharing.working.none { it.second == shown.id },
                                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                 modifier = Modifier.testTag(FILESYNC_STOP_ALL_TAG),
                             ) { BusyLabel(stopping, MR.string.filesync_stop_all, MR.string.filesync_stop_all_busy) }

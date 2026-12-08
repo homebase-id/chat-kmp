@@ -13,7 +13,6 @@ import id.homebase.api.client.ServerException
 import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.grantsReadable
-import id.homebase.api.client.connections.renamed
 import id.homebase.api.client.connections.widenedTo
 import id.homebase.api.client.connections.withDrivePermission
 import id.homebase.api.client.errorCodeEnum
@@ -416,7 +415,6 @@ class FilesyncSharing(
      */
     suspend fun createGroup(name: String, members: List<OdinId>): FilesyncAudience.Group {
         requireSignedIn()
-        idleGroupOf(name, members)?.let { return it }
         val circleId = asFilesync.createCircle(CreateAppCircleRequest(name = name, slug = groupSlug(), driveGrants = recipientsDriveGrants()))
         val refused = enroll(circleId, members)
         if (refused.isNotEmpty()) {
@@ -424,17 +422,6 @@ class FilesyncSharing(
             throw FilesyncSharingException.RecipientNotAdded(refused.toList())
         }
         return FilesyncAudience.Group(circleId, name, members.sortedBy { it.domainName })
-    }
-
-    // A group nothing is shared with isn't listed, so it can't be picked: asked for again by its people, it's taken up
-    // under the new name, not left behind beside a second one.
-    private suspend fun idleGroupOf(name: String, members: List<OdinId>): FilesyncAudience.Group? {
-        val idle = filesyncCircles().firstOrNull { c ->
-            !c.circle.disabled && c.circle.isGroup() && c.pendingMembers.isEmpty() && c.members.toSet() == members.toSet() &&
-                !sharesAnything(Uuid.parse(c.circle.id))
-        } ?: return null
-        if (idle.circle.name != name) asFilesync.updateCircle(idle.circle.renamed(name) ?: return null)
-        return FilesyncAudience.Group(Uuid.parse(idle.circle.id), name, members.sortedBy { it.domainName })
     }
 
     /**
@@ -603,16 +590,22 @@ class FilesyncSharing(
         return shared
     }
 
-    /** The groups, by name, then the people something is shared with now. */
+    /** The groups this identity made, by name, then the people it has shared files with. */
     suspend fun audiences(): List<FilesyncAudience> {
         requireSignedIn()
-        val sharedWith = audienceCircles().entries.chunked(PARALLEL).flatMap { chunk ->
-            coroutineScope { chunk.map { (id, audience) -> async { audience.takeIf { sharesAnything(id) } } }.awaitAll() }
-        }
-        return sharedWith.filterNotNull().sortedWith(
+        return audienceCircles().values.sortedWith(
             // People sort where they're shown, by name; that order isn't known here.
             compareBy<FilesyncAudience> { it is FilesyncAudience.Person }.thenBy { (it as? FilesyncAudience.Group)?.name?.lowercase() }
         )
+    }
+
+    /** Those of the [audiences] something is shared with now, Recently deleted counted: restored, its file is shared again. */
+    suspend fun sharedWithNow(): List<FilesyncAudience> {
+        requireSignedIn()
+        val sharing = audienceCircles().entries.chunked(PARALLEL).flatMap { chunk ->
+            coroutineScope { chunk.map { (id, audience) -> async { audience.takeIf { sharesAnything(id) } } }.awaitAll() }
+        }
+        return sharing.filterNotNull()
     }
 
     /**
@@ -622,29 +615,38 @@ class FilesyncSharing(
     suspend fun stopSharingWith(audience: FilesyncAudience) {
         requireSignedIn()
         val circleId = circleOf(audience) ?: return
+        var failed: Exception? = null
         try {
-            // Read again after each pass: a share written meanwhile (a new end date, a file landing in a shared folder)
-            // would outlive a single one.
-            repeat(STOP_PASSES) {
+            // Read again after each pass: a share written meanwhile would outlive a single one.
+            repeat(STOP_PASSES + 1) { pass ->
                 val shared = mutableListOf<Uuid>()
                 filesyncQuery.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = PAGE)) { page ->
                     shared += page.searchResults.map { it.fileId }
                     true
                 }
                 if (shared.isEmpty()) return
-                withdrawAll(shared.map { it to circleId })
+                if (pass == STOP_PASSES) throw failed ?: IllegalStateException("shares with $circleId keep being written")
+                failed = withdrawEach(shared, circleId) ?: failed
             }
-            error("shares with $circleId keep being written")
         } finally {
             // However it ended, nobody keeps Write on the drive for Edit shares that are gone.
             withContext(NonCancellable) { editorsMayHaveChanged(removalsOnly = true) }
         }
     }
 
+    // Every row is tried: one refused, its file deleted for good meanwhile, mustn't leave the rest shared. The first failure.
+    private suspend fun withdrawEach(fileIds: List<Uuid>, circleId: Uuid): Exception? =
+        fileIds.chunked(PARALLEL).flatMap { chunk ->
+            coroutineScope {
+                chunk.map { fileId ->
+                    async { (withRetryResult(RETRY, TAG) { filesyncShares.withdraw(FilesyncProtocol.DriveAlias, fileId, circleId) } as? RetryResult.Failure)?.exception }
+                }.awaitAll()
+            }
+        }.firstNotNullOfOrNull { it }
+
     private suspend fun sharesAnything(circleId: Uuid): Boolean =
         filesyncQuery.queryBatch(
             FilesyncProtocol.DriveAlias,
-            // Recently deleted counts: restored, its file is shared again, so the audience can still be stopped.
             QueryBatchRequest(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = 1)),
         ).searchResults.isNotEmpty()
 

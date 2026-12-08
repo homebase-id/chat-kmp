@@ -17,6 +17,9 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -278,26 +281,36 @@ class FilesyncSharingSheetsTest {
     }
 
     @Test
-    fun whileSomeoneElseIsBeingStoppedThisOneIsNotBusy() = runDesktopComposeUiTest(1024, 768) {
+    fun whileSomeoneElseIsBeingStoppedThisOneWaitsWithoutLookingBusy() = runDesktopComposeUiTest(1024, 768) {
         sharedWithView(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList(), stoppingAll = both.id))
 
-        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsEnabled()
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsNotEnabled()
         onNodeWithText("Stopping…").assertDoesNotExist()
     }
 
     @Test
-    fun stopSharingWaitsWhileOneOfTheirSharesIsBeingChanged() = runDesktopComposeUiTest(1024, 768) {
-        sharedWithView(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList(), working = setOf(Uuid.random() to todd.id)))
-
+    fun stopSharingWaitsWhileAShareIsBeingWrittenOrChanged() = runDesktopComposeUiTest(1024, 768) {
+        var sharing by mutableStateOf(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList(), working = setOf(Uuid.random() to todd.id)))
+        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareView(sharing, transfer = null, uploads = emptyList()) {} } } }
         onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsNotEnabled()
+
+        sharing = sharing.copy(working = emptySet(), sending = true)
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsNotEnabled()
+
+        sharing = sharing.copy(sending = false)
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsEnabled()
     }
 
     @Test
-    fun stoppingWithAPersonSaysWhichGroupsTheyStillSeeThrough() = runDesktopComposeUiTest(1024, 768) {
-        sharedWithView(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList(), recipients = listOf(both, todd)))
+    fun stoppingWithAPersonPromisesOnlyWhatIsSharedDirectlyAndNamesTheirGroups() = runDesktopComposeUiTest(1024, 768) {
+        var sharing by mutableStateOf(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList()))
+        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareView(sharing, transfer = null, uploads = emptyList()) {} } } }
 
         onNodeWithTag(FILESYNC_STOP_ALL_TAG).performClick()
+        onNodeWithText("directly will no longer be shared", substring = true).assertIsDisplayed()
+        onNodeWithText("still sees", substring = true).assertDoesNotExist()
 
+        sharing = sharing.copy(sharedWithNow = listOf(both, todd))
         onNodeWithText("still sees what you share with Todd and Bishwa", substring = true).assertIsDisplayed()
     }
 }

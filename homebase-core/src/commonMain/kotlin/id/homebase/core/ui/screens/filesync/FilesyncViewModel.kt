@@ -194,11 +194,7 @@ class FilesyncViewModel(
         }
 
         viewModelScope.launch {
-            // A delete or a restore can change who something is shared with.
-            editor.changed.collect {
-                loadCurrentFolder()
-                sharing.loadRecipients()
-            }
+            editor.changed.collect { loadCurrentFolder() }
         }
 
         viewModelScope.launch {
