@@ -464,7 +464,8 @@ internal fun FeedTimelineList(
                     ?.let { displayNames[it]?.takeIf { n -> n.isNotBlank() } ?: it.domainName }
                     .orEmpty()
                 PostCard(
-                    modifier = Modifier.animateItem().feedPostCard(wide),
+                    // No slide: Compose on iOS misplaces rows scrolling into view. No fade-out: unslid, it overlaps the next row.
+                    modifier = Modifier.animateItem(placementSpec = null, fadeOutSpec = null).feedPostCard(wide),
                     post = post,
                     displayName = displayName,
                     channelName = remember(channels, post.channelId) { channelNameFor(post.channelId) },
@@ -473,7 +474,7 @@ internal fun FeedTimelineList(
                     onRepost = if (!post.isEncrypted) ({ onRepost(post) }) else null,
                     onShare = shareLink?.let { post.shareAction(it) },
                     onOpenComments = { onOpenComments(post.id, true) },
-                    onShowReactors = { if (isArticle) onPostClick(post.id) else onShowReactors(post) },
+                    onShowReactors = { onShowReactors(post) },
                     onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id, false) },
                     onMediaClick = { index ->
                         if (isArticle) onPostClick(post.id)
@@ -498,7 +499,7 @@ internal fun FeedTimelineList(
             if (uiState.isLoadingMore) {
                 item(key = LOADING_MORE_KEY) {
                     Box(
-                        modifier = Modifier.animateItem().fillMaxWidth().padding(vertical = 8.dp),
+                        modifier = Modifier.animateItem(placementSpec = null, fadeOutSpec = null).fillMaxWidth().padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) { LoadingIndicator() }
                 }

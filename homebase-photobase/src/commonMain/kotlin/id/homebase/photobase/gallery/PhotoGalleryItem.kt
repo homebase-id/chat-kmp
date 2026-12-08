@@ -74,7 +74,7 @@ internal fun HomebaseFile.toGalleryItem(): PhotoGalleryItem? {
         backedUpAtMs = fileMetadata.created.milliseconds,
         changedAtMs = fileMetadata.updated.milliseconds,
         storedBytes = payloads.sumOf { it.storedBytes() }.takeIf { it > 0 },
-        archived = appData.archivalStatus == ArchivalStatus.Archived,
+        archived = PhotoShelf.of(appData.archivalStatus ?: ArchivalStatus.None) == PhotoShelf.Archive,
         uniqueId = appData.uniqueId,
         globalTransitId = fileMetadata.globalTransitId,
         // Parsed here, off Main, so a tile reading its video's length doesn't decode the copy's descriptor as it composes.

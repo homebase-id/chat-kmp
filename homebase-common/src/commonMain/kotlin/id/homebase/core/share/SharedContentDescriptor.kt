@@ -1,5 +1,6 @@
 package id.homebase.core.share
 
+import id.homebase.api.util.safeFileName
 import kotlinx.serialization.Serializable
 
 /**
@@ -15,10 +16,16 @@ data class SharedContentDescriptor(
     val url: String? = null,
     val fileNames: List<String> = emptyList(),
     val mimeTypes: List<String> = emptyList(),
+    /** Uncleaned, from the iOS extension. */
+    val originalNames: List<String?> = emptyList(),
     val targetConversationId: String = "",
     val targetConversationIds: List<String> = emptyList(),
     val destination: ShareDestination = ShareDestination.Chat,
 )
+
+/** File [index]'s name to upload or save under, cleaned: it comes from another app. */
+internal fun SharedContentDescriptor.originalName(index: Int): String? =
+    originalNames.getOrNull(index)?.takeIf { it.isNotBlank() }?.let { safeFileName(it) }
 
 /** Every conversation to send to, in picked order; reads iOS's single-id descriptors too. */
 fun SharedContentDescriptor.allTargetConversationIds(): List<String> =
