@@ -28,6 +28,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
@@ -50,11 +51,13 @@ class FilesyncSharingTurnOnTest {
         var readFails = false
         var reads = 0
         var built = 0
+        var gate: CompletableDeferred<Unit>? = null
 
         override suspend fun restore() = false
         override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit) = signInPage.also { signedIn = onDone }
         override suspend fun permission(): FilesyncSharingPermission? {
             reads++
+            gate?.await()
             if (readFails) return null
             return FilesyncSharingPermission(if (lacksPermission) ({ "https://frodo.test/owner/appupdate?return=${++built}" }) else null)
         }
@@ -140,7 +143,48 @@ class FilesyncSharingTurnOnTest {
         controller.resumed()
 
         assertTrue(state.on)
-        assertNull(controller.turnOn(), "no page is left to open")
+    }
+
+    @Test
+    fun anAnswerArrivingWhileTheReturnReadsFinishesTurningOnOnce() = runTest(UnconfinedTestDispatcher()) {
+        val controller = controller()
+        controller.signedInAndThePermissionPageBlocked()
+        steps.lacksPermission = false
+        val reads = steps.reads
+
+        steps.gate = CompletableDeferred()
+        controller.resumed()
+        controller.ownerAnswered(canceled = false)
+        steps.gate!!.complete(Unit)
+
+        assertTrue(state.on)
+        assertFalse(state.turningOn)
+        assertEquals(reads + 2, steps.reads, "the return's read and the answer's, with no third")
+    }
+
+    @Test
+    fun closingTheSheetForgetsAPageThatNeverOpenedAndStopsReadingAtEachReturn() = runTest(UnconfinedTestDispatcher()) {
+        val controller = controller()
+        controller.signedInAndThePermissionPageBlocked()
+
+        controller.dismiss()
+        val reads = steps.reads
+        controller.resumed()
+        assertEquals(reads, steps.reads)
+
+        assertNull(controller.turnOn(), "the press reads the permission first again")
+        assertEquals(FilesyncUiEvent.OpenSharingPage(permissionPage(2)), opened())
+    }
+
+    @Test
+    fun signedOutMeanwhileThePressSignsInInsteadOfOpeningTheOwnersPage() = runTest(UnconfinedTestDispatcher()) {
+        val controller = controller()
+        controller.signedInAndThePermissionPageBlocked()
+
+        FilesyncSession.forget()
+
+        assertNull(controller.turnOn())
+        assertEquals(FilesyncUiEvent.OpenSharingPage(signInPage), opened())
     }
 
     @Test
@@ -216,50 +260,25 @@ class FilesyncSharingTurnOnTest {
     }
 
     @Test
-    fun afterACancelThePressOpensThePageAtAFreshAddress() = runTest(UnconfinedTestDispatcher()) {
+    fun afterACancelThePressReadsThePermissionAgain() = runTest(UnconfinedTestDispatcher()) {
         val controller = controller()
         controller.turnOn()
         theSignInWindowReturns()
+        while (opened() != null) Unit
 
         controller.ownerAnswered(canceled = true)
         assertFalse(state.turningOn)
         assertTrue(state.needsPermission)
 
-        val reads = steps.reads
-        assertEquals(permissionPage(2), controller.turnOn())
-        assertEquals(reads, steps.reads)
-    }
+        assertNull(controller.turnOn())
+        assertEquals(FilesyncUiEvent.OpenSharingPage(permissionPage(2)), opened(), "still missing: its page, at a fresh address")
 
-    @Test
-    fun aGrantGivenElsewhereAfterACancelTurnsSharingOnAtTheReturnToAnOpenSheet() = runTest(UnconfinedTestDispatcher()) {
-        val controller = controller()
-        controller.turnOn()
-        theSignInWindowReturns()
+        // Granted elsewhere before the next press: sharing turns on and no page opens.
         controller.ownerAnswered(canceled = true)
-
-        val reads = steps.reads
-        controller.resumed()
-        assertEquals(reads, steps.reads, "with no sheet open, nothing is read at a return")
-
-        state = state.copy(shareWith = asked.shareWith)
         steps.lacksPermission = false
-        controller.resumed()
+        assertNull(controller.turnOn())
+        assertNull(opened())
         assertTrue(state.on)
-    }
-
-    @Test
-    fun withThePermissionKnownMissingAFailedReadStillAsksForTheGrant() = runTest(UnconfinedTestDispatcher()) {
-        val controller = controller()
-        signInToFilesync()
-        state = state.copy(on = true)
-        controller.ask(asked.shareWith!!)
-        assertEquals(emptyList(), state.offered)
-
-        steps.readFails = true
-        controller.ask(asked.shareWith!!)
-
-        assertEquals(emptyList(), state.offered, "its button opens the owner's page, so the sheet says what for")
-        assertFalse(state.offerFailed)
     }
 
     @Test

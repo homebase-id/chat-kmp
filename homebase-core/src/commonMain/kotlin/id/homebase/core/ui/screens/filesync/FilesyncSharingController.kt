@@ -94,9 +94,10 @@ internal class FilesyncSharingController(
     private var awaitingOwner = false
     private var awaitingSignIn = false
     private var pageFollowsPress = false
-    // What the next press opens itself: the sign-in window that didn't open, else the owner's page, as last read.
+    private var sentOwnerPage: (() -> String)? = null
+    // A page that didn't open, kept until it answers: the next press opens it itself.
     private var blockedSignIn: String? = null
-    private var permissionPage: (() -> String)? = null
+    private var blockedOwnerPage: (() -> String)? = null
     private var sharedWithJob: Job? = null
     private var offeredJob: Job? = null
     private var sharedFilesJob: Job? = null
@@ -132,7 +133,15 @@ internal class FilesyncSharingController(
 
     fun dismiss() {
         offeredJob?.cancel()
+        forgetBlockedOwnerPage()
         update { it.copy(shareWith = null) }
+    }
+
+    // Never opened, it has no answer to wait for.
+    private fun forgetBlockedOwnerPage() {
+        if (blockedOwnerPage == null) return
+        blockedOwnerPage = null
+        awaitingOwner = false
     }
 
     /**
@@ -148,10 +157,9 @@ internal class FilesyncSharingController(
             awaitingSignIn = true
             return FilesyncSharingPage(FilesyncSharingPage.Kind.SignIn, url)
         }
-        permissionPage?.let { build ->
-            awaitingOwner = true
-            return FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, build())
-        }
+        // Signed out meanwhile, the owner's page would grant nothing: the press signs in first.
+        if (!FilesyncSession.signedIn.value) forgetBlockedOwnerPage()
+        blockedOwnerPage?.let { build -> return FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, build()) }
         scope.launch {
             if (FilesyncSession.signedIn.value) {
                 finishTurningOn()
@@ -182,7 +190,10 @@ internal class FilesyncSharingController(
                 blockedSignIn = page.url
             }
             // Still awaited: the owner may grant it on a page opened another way.
-            FilesyncSharingPage.Kind.Permission -> if (!awaitingOwner) return
+            FilesyncSharingPage.Kind.Permission -> {
+                if (!awaitingOwner) return
+                blockedOwnerPage = sentOwnerPage
+            }
         }
         update { it.copy(turningOn = false, pageFailed = pageFollowsPress) }
     }
@@ -201,14 +212,13 @@ internal class FilesyncSharingController(
     }
 
     /**
-     * Back in the app while the owner's page is out, or with the sheet still asking for the grant: granted meanwhile
-     * (its answer lost, or given elsewhere), it turns on; otherwise it stops spinning, and a late answer still carries on.
+     * Back in the app while the owner's page is out: granted already (its answer lost), it turns on; otherwise it stops
+     * spinning, and a late answer still carries on.
      */
     fun resumed() {
-        val asking = permissionPage != null && state().shareWith != null && !state().turningOn
-        if (!awaitingOwner && !asking) return
+        if (!awaitingOwner) return
         scope.launch {
-            if (lacksPermission() == false) granted()
+            if (lacksPermission() == false) ownerAnswered(canceled = false)
             else if (awaitingOwner) update { it.copy(turningOn = false) }
         }
     }
@@ -216,15 +226,10 @@ internal class FilesyncSharingController(
     /** The owner's page answered: once granted it turns on; if not, the user turns it on again. */
     fun ownerAnswered(canceled: Boolean) {
         if (!awaitingOwner) return
-        if (!canceled) return granted()
         awaitingOwner = false
-        update { it.copy(turningOn = false, pageFailed = false) }
-    }
-
-    private fun granted() {
-        awaitingOwner = false
-        update { it.copy(turningOn = true, pageFailed = false) }
-        scope.launch { finishTurningOn(openOwnerPage = false) }
+        blockedOwnerPage = null
+        update { it.copy(turningOn = !canceled, pageFailed = false) }
+        if (!canceled) scope.launch { finishTurningOn(openOwnerPage = false) }
     }
 
     fun share(audience: FilesyncAudience, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) = share(access, expiry, note) { audience }
@@ -541,6 +546,8 @@ internal class FilesyncSharingController(
             // The owner answered, yet the grant is still missing: trying again opens the same page.
             if (!openOwnerPage) return failed(FilesyncError.PermissionStillMissing)
             awaitingOwner = true
+            sentOwnerPage = build
+            blockedOwnerPage = null
             send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, build())))
             return
         }
@@ -579,16 +586,14 @@ internal class FilesyncSharingController(
         }
     }
 
-    // Unreadable, it's as last read; null when that was never missing.
-    private suspend fun lacksPermission(): Boolean? {
-        val permission = guarded { setup.permission() } ?: return permissionPage?.let { true }
+    // Null when it couldn't be read.
+    private suspend fun lacksPermission(): Boolean? = guarded { setup.permission() }?.let { permission ->
         read(permission)
-        return permission.ownerPage != null
+        permission.ownerPage != null
     }
 
     // Missing, an open sheet asks for the grant, whatever it showed.
     private fun read(permission: FilesyncSharingPermission) {
-        permissionPage = permission.ownerPage
         update { if (permission.ownerPage != null) it.copy(needsPermission = true, offered = emptyList(), offerFailed = false) else it.copy(needsPermission = false) }
     }
 
@@ -634,7 +639,7 @@ internal class FilesyncSharingController(
     private suspend fun forgetIfRevoked(e: Exception) {
         if (!sharing.signOutIfRefused(e)) return
         blockedSignIn = null
-        permissionPage = null
+        blockedOwnerPage = null
         update { it.copy(on = false, turningOn = false, needsPermission = false, pageFailed = false, offered = null) }
     }
 

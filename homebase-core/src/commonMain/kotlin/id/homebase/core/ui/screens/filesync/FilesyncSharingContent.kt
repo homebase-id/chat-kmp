@@ -223,8 +223,8 @@ private fun TurnOnSharing(sharing: FilesyncSharingState, onTurnOn: () -> Unit, o
         TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }) { Text(stringResource(MR.string.cancel)) }
         // Clickable again while waiting: a page left unfinished sends nothing back.
         Button(onClick = onTurnOn, modifier = Modifier.testTag(FILESYNC_TURN_ON_SHARING_TAG)) {
-            if (sharing.needsPermission) BusyLabel(sharing.turningOn, MR.string.filesync_share_grant, MR.string.filesync_sharing_opening)
-            else BusyLabel(sharing.turningOn, MR.string.filesync_sharing_turn_on, MR.string.filesync_sharing_turning_on)
+            val idle = if (sharing.needsPermission) MR.string.filesync_share_grant else MR.string.filesync_sharing_turn_on
+            BusyLabel(sharing.turningOn, idle, MR.string.filesync_sharing_turning_on)
         }
     }
 }
