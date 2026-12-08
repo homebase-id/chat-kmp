@@ -125,6 +125,8 @@ class CallService(
     override fun setVideo(on: Boolean) { controller.value?.setVideo(on) }
     override fun switchCamera() { controller.value?.switchCamera() }
     override fun setAudioRoute(route: AudioRoute) { controller.value?.setAudioRoute(route) }
+    /** The route the OS moved the call to where it routes calls itself (Android Telecom). */
+    fun onPlatformRouteChanged(route: AudioRoute) { controller.value?.onPlatformRouteChanged(route) }
     fun onPermissionDenied() = controller.value?.onPermissionDenied()
     suspend fun endForQuit() { controller.value?.endForQuit() }
     override fun pushRing(callId: String, from: String, sentAtMs: Long): Deferred<CallState> =
