@@ -1,6 +1,7 @@
 package id.homebase.photobase.backup
 
 import id.homebase.api.client.NetworkException
+import id.homebase.api.client.ServerException
 import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
@@ -31,9 +32,11 @@ class LocationRepairTest {
     private val headers = mutableMapOf<Uuid, HomebaseFile>()
     private val onPhone = mutableMapOf<String, MediaLocation?>()
     private val unreadable = mutableSetOf<String>()
+    private val unopenable = mutableSetOf<String>()
     private val sent = mutableListOf<UpdateFileByFileIdRequest>()
     private var serverDown = false
     private var signedOut = false
+    private val serverFails = mutableSetOf<Uuid>()
     private var syncs = 0
 
     private val repair = LocationRepair(
@@ -43,11 +46,13 @@ class LocationRepairTest {
         header = { uniqueId ->
             if (serverDown) throw NetworkException(IOException("offline"))
             if (signedOut) throw UnauthorizedException()
+            if (uniqueId in serverFails) throw ServerException(500, null, null)
             headers[uniqueId]
         },
         update = { sent += it },
         sync = { syncs++ },
         content = { path, _ ->
+            if (path in unopenable) throw IOException("can't open")
             onPhone[path].let { PhotoContent(latitude = it?.latitude, longitude = it?.longitude, altitude = it?.altitude) }
                 .takeUnless { path in unreadable }
         },
@@ -264,6 +269,35 @@ class LocationRepairTest {
         signedOut = false
         repairAll()
         assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun aFileTheServerKeepsFailingOnDoesntHoldUpTheRest() = runTest {
+        serverFails += sentWithoutLocation("bad")
+        sentWithoutLocation("good")
+        onPhone["bad"] = MediaLocation(1.0, 2.0)
+        onPhone["good"] = MediaLocation(1.0, 2.0)
+
+        repeat(6) { repairAll() }
+
+        assertEquals(1, sent.size)
+        assertEquals(listOf("bad"), marked())
+    }
+
+    @Test
+    fun photosThePhoneCantReadAreNotDropped() = runTest {
+        sentWithoutLocation("a")
+        sentWithoutLocation("b")
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+        onPhone["b"] = MediaLocation(1.0, 2.0)
+        unopenable += listOf("a", "b")
+
+        repeat(6) { repairAll() }
+        assertEquals(setOf("a", "b"), marked().toSet())
+
+        unopenable.clear()
+        repairAll()
+        assertEquals(2, sent.size)
     }
 
     @Test

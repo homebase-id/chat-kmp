@@ -19,7 +19,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlin.uuid.Uuid
 
 /**
@@ -32,7 +31,6 @@ class LocationRepair(
     private val fileOps: FileOperationsProvider,
     private val header: suspend (uniqueId: Uuid) -> HomebaseFile?,
     private val update: suspend (UpdateFileByFileIdRequest) -> Unit,
-    /** Brings the new headers into the local index. */
     private val sync: () -> Unit,
     /** Null when the file has no metadata; throws when it can't be read. */
     private val content: suspend (path: String, mediaType: BackupMediaType) -> PhotoContent? = MediaMetadataReader(fileOps).let { reader ->
@@ -49,10 +47,7 @@ class LocationRepair(
 ) {
     private enum class Outcome { Written, Settled, Later, Waiting }
 
-    /**
-     * Repairs at most [MAX_READS] photos, the least tried first, and stops on a failure that isn't the photo's. A mark
-     * put off [MAX_TRIES] times is dropped. With [limitedAccess] a photo outside the selection looks gone, so it waits.
-     */
+    /** With [limitedAccess] a photo outside the selection looks gone, so it waits. */
     suspend fun repair(limitedAccess: Boolean) {
         ledger.settleLocationsWithheld(MAX_TRIES, limitedAccess)
         var written = 0
@@ -64,8 +59,12 @@ class LocationRepair(
                     throw e
                 } catch (e: Exception) {
                     Logger.w(tag = TAG, throwable = e) { "couldn't give ${marked.uniqueId} its location" }
-                    // Signed out, access revoked, no key, storage full or offline: not this photo's fault, so no try is charged.
-                    if (FailureKind.of(e) != FailureKind.Other) return
+                    // Can't tell this photo's fault from the phone's or server's: no try is charged, and it goes last so
+                    // it can't hold up the rest.
+                    if (e is UnreadablePhoto || FailureKind.of(e) != FailureKind.Other) {
+                        ledger.requeueLocationWithheld(marked.uniqueId)
+                        return
+                    }
                     Outcome.Later
                 }
                 when (outcome) {
@@ -97,8 +96,7 @@ class LocationRepair(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.w(tag = TAG, throwable = e) { "couldn't read ${marked.deviceAssetId}" }
-            return Outcome.Later
+            throw UnreadablePhoto(e)
         } finally {
             exported.deleteTemporaryParts(fileOps)
         }
@@ -114,6 +112,8 @@ class LocationRepair(
         }
     }
 
+    private class UnreadablePhoto(cause: Exception) : Exception(cause)
+
     private companion object {
         const val TAG = "LocationRepair"
         const val MAX_READS = 100
@@ -124,7 +124,7 @@ class LocationRepair(
 /** [stored] PhotoContent with [at] put in; null when it has a location already, a place set by hand, or can't be read. */
 internal fun withRestoredLocation(stored: String?, at: MediaLocation): String? {
     val fields = if (stored == null) emptyMap() else runCatching { Json.parseToJsonElement(stored).jsonObject }.getOrNull() ?: return null
-    if (fields["latitude"].let { it != null && it !is JsonNull } || fields["placeByHand"]?.jsonPrimitive?.booleanOrNull == true) return null
+    if (fields["latitude"].let { it != null && it !is JsonNull } || (fields["placeByHand"] as? JsonPrimitive)?.booleanOrNull == true) return null
     // Unversioned content gets 1, as an edit does: this writes only the location, not 2's every field.
     val version = if ("v" in fields) emptyMap() else mapOf("v" to JsonPrimitive(1))
     return JsonObject(fields + version + at.contentFields()).toString()

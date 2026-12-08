@@ -125,6 +125,10 @@ class DeviceBackupWrapper(
         databaseManager.withWriteValue { assets.settleLocationsWithheld(maxTries, settledStates) }
     }
 
+    suspend fun requeueLocationWithheld(uniqueId: String) {
+        databaseManager.withWriteValue { assets.requeueLocationWithheld(uniqueId) }
+    }
+
     suspend fun deferLocationWithheld(uniqueId: String) {
         databaseManager.withWriteValue { assets.deferLocationWithheld(uniqueId) }
     }

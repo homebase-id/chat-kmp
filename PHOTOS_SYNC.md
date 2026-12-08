@@ -426,8 +426,9 @@ backups have no marks and nothing goes back over them. A photo already gone from
 (one restored from the trash hashes to a new file, which is sent with it), as does one whose send failed or that was
 changed and sent again as another file. A run repairs once its uploads settle and only when it isn't paused, within the
 time it has left, after the run's own bookkeeping: at most 100 photos whose send is confirmed (any copy of the photo
-backed up as that file will do), those put off least often first. A photo put off 5 times (its header not found, or the
-photo unreadable, say) is dropped. Under limited access a photo outside the selection keeps its mark and isn't put off,
+backed up as that file will do), those put off least often first. A photo put off 5 times (its header not found, say)
+is dropped. A failure that may not be the photo's (the phone can't read it, signed out, offline, a server error) puts
+off no photo: the repair stops, and that photo goes last for the next run. Under limited access a photo outside the selection keeps its mark and isn't put off,
 though once chosen again it hashes to a new file, which is sent with its location. The repair never makes the run count
 as out of time.
 

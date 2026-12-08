@@ -166,7 +166,6 @@ JOIN DeviceBackupAsset a ON a.deviceAssetId = (
 ORDER BY w.tries, w.rowid
 LIMIT :limit;
 
--- Drops marks that tried too often, or whose photo is gone, failed, skipped or now another file.
 settleLocationsWithheld:
 DELETE FROM DeviceBackupLocationWithheld
 WHERE tries >= :maxTries OR NOT EXISTS (
@@ -174,6 +173,11 @@ WHERE tries >= :maxTries OR NOT EXISTS (
   WHERE a.uniqueId = DeviceBackupLocationWithheld.uniqueId
     AND a.state NOT IN :settledStates
 );
+
+-- A fresh rowid puts it last among marks tried as often.
+requeueLocationWithheld:
+INSERT OR REPLACE INTO DeviceBackupLocationWithheld(uniqueId, tries)
+SELECT uniqueId, tries FROM DeviceBackupLocationWithheld WHERE uniqueId = ?;
 
 deferLocationWithheld:
 UPDATE DeviceBackupLocationWithheld SET tries = tries + 1 WHERE uniqueId = ?;
