@@ -214,6 +214,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     val snackbarHostState = remember { SnackbarHostState() }
 
     val signIn = rememberSignInAgainLauncher()
+    val openSharingPage = rememberSharingPageOpener(signIn) { viewModel.onAction(FilesyncUiAction.SharingPageBlocked(it)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAction(FilesyncUiAction.Resumed) }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(viewModel, lifecycle) {
@@ -226,7 +227,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
         onSendToChat,
         onUndoRemove = { viewModel.onAction(FilesyncUiAction.Restore(it)) },
         onOpenSignIn = signIn::open,
-        onSharingPageBlocked = { viewModel.onAction(FilesyncUiAction.SharingPageBlocked(it)) },
+        onOpenSharingPage = openSharingPage,
     ) { viewModel.onAction(FilesyncUiAction.PreviewGone(it)) }
 
     // Where Up goes: in a share view, NavigateUp alone would move the path hidden under it.
@@ -278,7 +279,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
         )
     }
     uiState.shareChooser?.let { FilesyncShareSheet(it, onShare = { target -> viewModel.onAction(FilesyncUiAction.ShareTo(target)) }, onDismiss = { viewModel.onAction(FilesyncUiAction.DismissShare) }) }
-    if (uiState.sharing.shareWith != null) FilesyncShareWithSheet(uiState.sharing, viewModel::onAction)
+    if (uiState.sharing.shareWith != null) FilesyncShareWithSheet(uiState.sharing, openSharingPage, viewModel::onAction)
     // Wide windows show them in the browser's centre.
     // Inside one of the sharer's folders, what goes there; at their top, everything on its way to them.
     val sharer = uiState.sharing.sharer

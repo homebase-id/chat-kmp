@@ -138,7 +138,10 @@ internal class FilesyncSharingController(
     // Pressable again while the browser is out: a sign-in or owner's page left unfinished sends nothing back.
     fun turnOn() {
         if (state().turningOn && !awaitingOwner && !awaitingSignIn) return
-        update { it.copy(turningOn = true, signInBlocked = false) }
+        val blocked = state().blocked
+        update { it.copy(turningOn = true, blocked = null) }
+        // The screen opens a blocked page inside this press: after a request, a browser may refuse it again.
+        if (blocked != null) return awaiting(blocked.kind, true)
         scope.launch {
             if (FilesyncSession.signedIn.value) {
                 finishTurningOn()
@@ -151,26 +154,25 @@ internal class FilesyncSharingController(
                 }
             } ?: return@launch
             awaitingSignIn = true
-            send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage.SignIn, url))
+            send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage(FilesyncSharingPage.Kind.SignIn, url)))
         }
     }
 
-    /**
-     * [page] wasn't opened: a browser opens a window only from a press, and the owner's page follows the sign-in with
-     * none. It stops spinning, and the next press opens the page.
-     */
+    // A browser opens a window only from a press, and the owner's page follows the sign-in with none.
     fun pageBlocked(page: FilesyncSharingPage) {
-        when (page) {
-            FilesyncSharingPage.SignIn -> {
-                if (!awaitingSignIn) return
-                awaitingSignIn = false
-                update { it.copy(turningOn = false, signInBlocked = true) }
-            }
-            FilesyncSharingPage.Permission -> {
-                if (!awaitingOwner) return
-                awaitingOwner = false
-                update { it.copy(turningOn = false) }
-            }
+        val awaited = when (page.kind) {
+            FilesyncSharingPage.Kind.SignIn -> awaitingSignIn
+            FilesyncSharingPage.Kind.Permission -> awaitingOwner
+        }
+        if (!awaited) return
+        awaiting(page.kind, false)
+        update { it.copy(turningOn = false, blocked = page) }
+    }
+
+    private fun awaiting(kind: FilesyncSharingPage.Kind, on: Boolean) {
+        when (kind) {
+            FilesyncSharingPage.Kind.SignIn -> awaitingSignIn = on
+            FilesyncSharingPage.Kind.Permission -> awaitingOwner = on
         }
     }
 
@@ -521,10 +523,10 @@ internal class FilesyncSharingController(
             if (!openOwnerPage) return failed(FilesyncError.PermissionStillMissing)
             awaitingOwner = true
             update { it.copy(needsPermission = true) }
-            send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage.Permission, permissionsUrl))
+            send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, permissionsUrl)))
             return
         }
-        update { it.copy(on = true, turningOn = false, needsPermission = false) }
+        update { it.copy(on = true, turningOn = false, needsPermission = false, blocked = null) }
         reloadShown()
     }
 
@@ -600,7 +602,7 @@ internal class FilesyncSharingController(
     // The owner revoked Filesync or its token ran out: sharing is off until the user turns it on and signs in again.
     private suspend fun forgetIfRevoked(e: Exception) {
         if (!sharing.signOutIfRefused(e)) return
-        update { it.copy(on = false, turningOn = false, needsPermission = false, offered = null) }
+        update { it.copy(on = false, turningOn = false, needsPermission = false, blocked = null, offered = null) }
     }
 
     private companion object {

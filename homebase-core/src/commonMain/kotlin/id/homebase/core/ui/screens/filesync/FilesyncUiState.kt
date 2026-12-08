@@ -173,7 +173,9 @@ data class FilesyncUiState(
 }
 
 /** A page turning sharing on opens in the browser. */
-enum class FilesyncSharingPage { SignIn, Permission }
+data class FilesyncSharingPage(val kind: Kind, val url: String) {
+    enum class Kind { SignIn, Permission }
+}
 
 /** Sharing files with people, and what they share with this identity. */
 @Immutable
@@ -183,8 +185,8 @@ data class FilesyncSharingState(
     val turningOn: Boolean = false,
     /** Signed in, and Filesync still lacks a permission only the owner's page grants. */
     val needsPermission: Boolean = false,
-    /** The browser wouldn't open the sign-in window by itself: a press opens it. */
-    val signInBlocked: Boolean = false,
+    /** The page the platform wouldn't open: the next press opens it, inside the press. */
+    val blocked: FilesyncSharingPage? = null,
     /** Asks whom to share these files with. */
     val shareWith: List<FilesyncNode>? = null,
     /** Null until read; empty then needs the owner's permission. */
@@ -370,7 +372,7 @@ sealed interface FilesyncUiEvent {
     data class OpenSignIn(val url: String) : FilesyncUiEvent
     data class OpenOwnerConsole(val url: String) : FilesyncUiEvent
     /** Answered with [FilesyncUiAction.SharingPageBlocked] when the platform won't open it. */
-    data class OpenSharingPage(val page: FilesyncSharingPage, val url: String) : FilesyncUiEvent
+    data class OpenSharingPage(val page: FilesyncSharingPage) : FilesyncUiEvent
     /** [reason] is the server's own words, when it gave any (UI_BEHAVIORS.md §3). */
     data class Error(
         val error: FilesyncError,

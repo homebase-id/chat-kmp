@@ -42,8 +42,8 @@ import kotlinx.coroutines.test.runTest
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalTestApi::class)
 class FilesyncSharingTurnOnTest {
     private val frodo = OdinId("frodo.test")
-    private val signInPage = "https://frodo.test/api/v2/youauth/authorize"
-    private val permissionPage = "https://frodo.test/owner/appupdate"
+    private val signInPage = FilesyncSharingPage(FilesyncSharingPage.Kind.SignIn, "https://frodo.test/api/v2/youauth/authorize")
+    private val permissionPage = FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, "https://frodo.test/owner/appupdate")
 
     private class Steps(var missingPermissionsPage: String?, val signInPage: String) : FilesyncSharingSteps {
         var signedIn: (suspend (Boolean) -> Unit)? = null
@@ -54,7 +54,7 @@ class FilesyncSharingTurnOnTest {
         override suspend fun lacksPermission() = missingPermissionsPage != null
     }
 
-    private val steps = Steps(permissionPage, signInPage)
+    private val steps = Steps(permissionPage.url, signInPage.url)
     private var state = FilesyncSharingState()
     private val events = Channel<FilesyncUiEvent>(Channel.UNLIMITED)
 
@@ -108,21 +108,23 @@ class FilesyncSharingTurnOnTest {
         val controller = controller()
 
         controller.turnOn()
-        assertEquals(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage.SignIn, signInPage), opened())
+        assertEquals(FilesyncUiEvent.OpenSharingPage(signInPage), opened())
         assertTrue(state.turningOn)
 
         // Nothing is pressed in the app between the sign-in window closing and the owner's page opening.
         theSignInWindowReturns()
-        assertEquals(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage.Permission, permissionPage), opened())
-        controller.pageBlocked(FilesyncSharingPage.Permission)
+        assertEquals(FilesyncUiEvent.OpenSharingPage(permissionPage), opened())
+        controller.pageBlocked(permissionPage)
 
         assertFalse(state.turningOn, "it stops spinning")
-        assertTrue(state.needsPermission, "and asks for the press that opens the page")
+        assertTrue(state.needsPermission, "and asks for the press")
+        assertEquals(permissionPage, state.blocked, "which opens this page")
         assertFalse(state.on)
 
         controller.turnOn()
-        assertEquals(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage.Permission, permissionPage), opened())
+        assertNull(opened(), "the screen opens it inside the press: nothing is read first")
         assertTrue(state.turningOn)
+        assertNull(state.blocked)
 
         steps.missingPermissionsPage = null
         controller.ownerAnswered(canceled = false)
@@ -136,16 +138,34 @@ class FilesyncSharingTurnOnTest {
         val controller = controller()
 
         controller.turnOn()
-        assertEquals(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage.SignIn, signInPage), opened())
-        controller.pageBlocked(FilesyncSharingPage.SignIn)
+        assertEquals(FilesyncUiEvent.OpenSharingPage(signInPage), opened())
+        controller.pageBlocked(signInPage)
 
         assertFalse(state.turningOn)
-        assertTrue(state.signInBlocked)
+        assertEquals(signInPage, state.blocked)
 
         controller.turnOn()
-        assertEquals(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage.SignIn, signInPage), opened())
+        assertNull(opened())
         assertTrue(state.turningOn)
-        assertFalse(state.signInBlocked)
+
+        // The window the press opened is the one whose answer turns sharing on.
+        steps.missingPermissionsPage = null
+        theSignInWindowReturns()
+        assertTrue(state.on)
+    }
+
+    @Test
+    fun aPageBlockedAgainAtThePressIsKeptForTheNextOne() = runTest(UnconfinedTestDispatcher()) {
+        val controller = controller()
+        controller.turnOn()
+        opened()
+        controller.pageBlocked(signInPage)
+
+        controller.turnOn()
+        controller.pageBlocked(signInPage)
+
+        assertFalse(state.turningOn)
+        assertEquals(signInPage, state.blocked)
     }
 
     @Test
@@ -153,8 +173,8 @@ class FilesyncSharingTurnOnTest {
         val controller = controller()
         state = state.copy(turningOn = true)
 
-        controller.pageBlocked(FilesyncSharingPage.Permission)
-        controller.pageBlocked(FilesyncSharingPage.SignIn)
+        controller.pageBlocked(permissionPage)
+        controller.pageBlocked(signInPage)
 
         assertEquals(FilesyncSharingState(turningOn = true), state)
         assertNull(opened())
@@ -164,23 +184,37 @@ class FilesyncSharingTurnOnTest {
     private val spinners = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
 
     @Test
-    fun theDialogAsksForThePermissionWithAPressInsteadOfSpinning() = runDesktopComposeUiTest(1024, 768) {
-        val actions = mutableListOf<FilesyncUiAction>()
-        setContent { MaterialTheme { FilesyncShareWithSheet(asked.copy(needsPermission = true)) { actions += it } } }
+    fun theDialogAsksForThePermissionAndItsPressOpensTheBlockedPage() = runDesktopComposeUiTest(1024, 768) {
+        val done = mutableListOf<Any>()
+        setContent {
+            MaterialTheme { FilesyncShareWithSheet(asked.copy(needsPermission = true, blocked = permissionPage), onOpenPage = { done += it }) { done += it } }
+        }
 
         onNodeWithText("Drive needs more permission to share files. Your Homebase will ask you to grant it.").assertIsDisplayed()
         onAllNodes(spinners).assertCountEquals(0)
         onNodeWithText("Grant permission").assertIsDisplayed()
         onNodeWithTag(FILESYNC_TURN_ON_SHARING_TAG).performClick()
-        assertEquals(listOf<FilesyncUiAction>(FilesyncUiAction.TurnOnSharing), actions)
+        // In this order: the controller is waiting for the page's answer before the page can give one.
+        assertEquals(listOf(FilesyncUiAction.TurnOnSharing, permissionPage), done)
     }
 
     @Test
-    fun theDialogSaysTheSignInWindowWasBlockedAndOffersToContinue() = runDesktopComposeUiTest(1024, 768) {
-        setContent { MaterialTheme { FilesyncShareWithSheet(asked.copy(signInBlocked = true)) {} } }
+    fun theDialogSaysTheSignInWindowWasBlockedAndContinueOpensIt() = runDesktopComposeUiTest(1024, 768) {
+        val opened = mutableListOf<FilesyncSharingPage>()
+        setContent { MaterialTheme { FilesyncShareWithSheet(asked.copy(blocked = signInPage), onOpenPage = { opened += it }) {} } }
 
         onNodeWithTag(FILESYNC_SIGN_IN_BLOCKED_TAG).assertIsDisplayed()
         onAllNodes(spinners).assertCountEquals(0)
-        onNodeWithText("Continue").assertIsDisplayed()
+        onNodeWithText("Continue").performClick()
+        assertEquals(listOf(signInPage), opened)
+    }
+
+    @Test
+    fun withNothingBlockedThePressOnlyTurnsSharingOn() = runDesktopComposeUiTest(1024, 768) {
+        val done = mutableListOf<Any>()
+        setContent { MaterialTheme { FilesyncShareWithSheet(asked, onOpenPage = { done += it }) { done += it } } }
+
+        onNodeWithTag(FILESYNC_TURN_ON_SHARING_TAG).performClick()
+        assertEquals(listOf<Any>(FilesyncUiAction.TurnOnSharing), done)
     }
 }
