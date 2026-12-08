@@ -147,4 +147,15 @@ class AndroidBackupTriggersTest {
 
         assertNull(jobs.getPendingJob(AndroidBackupTriggers.VIDEO_JOB_ID))
     }
+
+    @Test
+    fun lettingTheAppGoWithdrawsAVideoJobStillWaitingAndNothingElse() {
+        triggers.startUserRequestedRun(settings, emptyFlow()) {}
+        triggers.keepAppRunningForVideo(settings)
+
+        triggers.stopKeepingAppRunning()
+
+        assertNull(jobs.getPendingJob(AndroidBackupTriggers.VIDEO_JOB_ID))
+        assertNotNull(jobs.getPendingJob(AndroidBackupTriggers.USER_INITIATED_JOB_ID))
+    }
 }

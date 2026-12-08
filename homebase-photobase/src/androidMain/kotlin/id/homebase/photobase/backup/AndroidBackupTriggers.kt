@@ -117,6 +117,8 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
     // Its own id, so it can't replace a "Back up now" waiting for its network.
     override fun keepAppRunningForVideo(settings: BackupSettings): Boolean = scheduleUserInitiated(VIDEO_JOB_ID, settings)
 
+    override fun stopKeepingAppRunning() = jobScheduler.cancel(VIDEO_JOB_ID)
+
     private fun scheduleUserInitiated(id: Int, settings: BackupSettings): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
         val network = NetworkRequest.Builder()

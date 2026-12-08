@@ -16,7 +16,7 @@ class BatteryGuidance(val openSettings: () -> Unit)
  *   running in the open app. Otherwise it has arranged the run, using [runInApp] or its own way.
  * - [keepAppRunningForVideo] is called on the main thread as the app is left: true when the platform keeps the
  *   process running while [PhotoBackupController.holdAppForVideo] waits (Android 14+), false where it can't (Android
- *   below 14, iOS), and the run is then cancelled.
+ *   below 14, iOS), and the run is then cancelled. [stopKeepingAppRunning] withdraws it, started or still waiting.
  * - [batteryGuidance] is null where there's nothing to advise.
  */
 interface BackupTriggers : BackupScheduler {
@@ -31,6 +31,8 @@ interface BackupTriggers : BackupScheduler {
     fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean
 
     fun keepAppRunningForVideo(settings: BackupSettings): Boolean
+
+    fun stopKeepingAppRunning()
 
     fun batteryGuidance(): BatteryGuidance?
 }

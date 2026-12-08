@@ -198,6 +198,12 @@ internal class RecordingTriggers : BackupTriggers {
         return keepsAppForVideo
     }
 
+    var videoKeepsStopped = 0
+
+    override fun stopKeepingAppRunning() {
+        videoKeepsStopped++
+    }
+
     override fun batteryGuidance(): BatteryGuidance? = null
 }
 
