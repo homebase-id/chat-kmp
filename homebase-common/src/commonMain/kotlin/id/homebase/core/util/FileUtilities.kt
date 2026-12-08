@@ -27,7 +27,8 @@ expect fun getUriHandler(): FileSystemHandler
 
 interface FileSystemHandler {
     /**
-     * Every failed open calls [onError]: a URL with no scheme, one the platform can't parse, or one no app can open.
+     * Every failed open calls [onError]: a URL with no scheme, one the platform can't parse, one no app can open, or a
+     * window a browser blocks because no press opened it.
      * The default [onError] reports to [OpenUrlFailures] so the top-level UI can show a Snackbar; callers that show
      * their own error should pass a custom [onError].
      */

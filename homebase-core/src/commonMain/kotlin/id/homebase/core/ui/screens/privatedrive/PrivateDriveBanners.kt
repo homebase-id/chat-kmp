@@ -43,13 +43,11 @@ class SignInAgainLauncher internal constructor(
         private set
 
     fun open(url: String) {
-        if (launch(url)) {
-            blockedUrl = null
-            BrowserLauncher.onAuthBrowserOpened(url, onCallback)
-        } else {
-            blockedUrl = url
-        }
+        blockedUrl = url.takeIf { !tryOpen(url) }
     }
+
+    /** Whether the window opened; a blocked one isn't kept for the banner's next press. */
+    fun tryOpen(url: String): Boolean = launch(url).also { opened -> if (opened) BrowserLauncher.onAuthBrowserOpened(url, onCallback) }
 }
 
 @Composable

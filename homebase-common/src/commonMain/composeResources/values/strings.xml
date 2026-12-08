@@ -3358,10 +3358,19 @@
     <string name="filesync_share_options_retry">Try again</string>
     <string name="filesync_sharing_opening">Opening your Homebase…</string>
     <string name="filesync_sharing_turning_on">Turning on…</string>
+    <string name="filesync_sharing_page_not_opened">The page didn't open. If your browser blocked it, press the button again.</string>
     <string name="filesync_share_sending">Sharing…</string>
     <string name="filesync_share_changing">Changing sharing…</string>
     <string name="filesync_shared_with_none">Not shared with anyone.</string>
     <string name="filesync_unshare">Stop sharing with %1$s</string>
+    <string name="filesync_stop_all">Stop sharing</string>
+    <string name="filesync_stop_all_busy">Stopping…</string>
+    <string name="filesync_stop_all_title">Stop sharing with %1$s?</string>
+    <string name="filesync_stop_all_body">Nothing of yours will be shared with %1$s any more. Your files stay where they are.</string>
+    <string name="filesync_stop_all_body_person">What you share with %1$s directly will no longer be shared. Your files stay where they are.</string>
+    <string name="filesync_stop_all_body_groups">What you share with %1$s directly will no longer be shared. %1$s still sees what you share with %2$s. Your files stay where they are.</string>
+    <string name="filesync_stop_all_done">Stopped sharing with %1$s.</string>
+    <string name="filesync_stop_all_failed">Couldn't stop sharing all of it. Some may still be shared.</string>
     <string name="filesync_access_view">Can view and comment</string>
     <string name="filesync_access_edit">Can edit and comment</string>
     <string name="filesync_shared_with_me">Shared with me</string>
@@ -3488,7 +3497,6 @@
     <string name="photobase_backup_albums_default">Camera</string>
     <string name="photobase_backup_albums_all">All albums</string>
     <string name="photobase_backup_albums_folders_note">Photos from another app's album go into a folder of their own under Phone in Albums, not your library.</string>
-    <string name="photobase_backup_album_in_library">Show in library</string>
     <string name="photobase_backup_album_add">Back up</string>
     <string name="photobase_backup_album_add_named">Back up %1$s</string>
     <string name="photobase_backup_wifi_only">Wi-Fi only</string>
@@ -3517,6 +3525,8 @@
     <string name="photobase_status_title">Backup status</string>
     <string name="photobase_status_running">Backing up</string>
     <string name="photobase_status_up_to_date">Waiting for the next backup</string>
+    <string name="photobase_status_retrying">Waiting to try again</string>
+    <string name="photobase_status_retry_after">Backup tries again after %1$s.</string>
     <string name="photobase_status_paused_off">Backup is off</string>
     <string name="photobase_status_paused_library">Paused: no access to your photos</string>
     <string name="photobase_status_paused_auth">Paused: signed out</string>
@@ -3548,7 +3558,7 @@
     <string name="photobase_status_progress">%1$d of %2$d backed up</string>
     <string name="photobase_status_size_backed_up">Size backed up</string>
     <string name="photobase_status_size_left">Left to back up</string>
-    <string name="photobase_status_uploading">Uploading now</string>
+    <string name="photobase_status_in_progress">In progress</string>
     <string name="photobase_status_preparing_photo">Preparing a photo</string>
     <string name="photobase_status_preparing_video">Preparing a video</string>
     <string name="photobase_status_uploading_photo">Uploading a photo</string>

@@ -88,8 +88,9 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   roll is; Android 9 has no folder paths, so the camera roll is the `Camera` folder and the rest of `DCIM/` is listed.
  *   iOS: the user's albums, leaving out iCloud shared albums (reduced copies, often of other people's photos).
  *   Each carries `itemCount`, the photos and videos in it that the scan would list. Android's folders never share an
- *   item; iOS albums can. A backed-up photo in one of them goes into that album's phone folder unless the owner shows
- *   it in the library, so the camera roll's own photos stay on the timeline.
+ *   item; iOS albums can. A backed-up photo goes into the phone folder of the first album it comes with, and the camera
+ *   roll's own photos come with none, so they stay on the timeline. iOS, where the camera roll holds every album,
+ *   gives a photo its albums only while the camera roll isn't backed up.
  * - An asset another app is still writing is left out where the platform marks it (Android 10+'s pending rows).
  *   Android 9 has no such mark, so it lists the asset as soon as MediaStore does.
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no

@@ -66,8 +66,15 @@ LIMIT :limit;
 anyWithVideosUpTo:
 SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND (mediaType != 1 OR size <= :maxVideoBytes));
 
-anyPhotoDue:
-SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND nextAttemptAt <= :now AND mediaType != 1);
+anyDue:
+SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND nextAttemptAt <= :now AND (mediaType != 1 OR size <= :maxVideoBytes));
+
+-- One state, so idx_device_backup_due gives the order and the read stops at the first row a run would take.
+nextRetry:
+SELECT nextAttemptAt, lastError FROM DeviceBackupAsset
+WHERE state = :state AND nextAttemptAt > :now AND (mediaType != 1 OR size <= :maxVideoBytes)
+ORDER BY nextAttemptAt ASC
+LIMIT 1;
 
 clearBackoffForReason:
 UPDATE DeviceBackupAsset

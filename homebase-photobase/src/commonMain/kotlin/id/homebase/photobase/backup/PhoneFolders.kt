@@ -6,12 +6,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
 /**
- * The phone app folder a photo is backed up into: the first of its device albums the owner hasn't kept in the library.
- * A photo of the camera's own folders has none, as the device lists no album for them.
+ * The phone app folder a photo is backed up into: the first of its device albums. A photo of the camera's own folders
+ * has none, as the device lists no album for them.
  */
 class PhoneFolders(
     private val albums: suspend () -> List<DeviceAlbum>,
-    private val settings: () -> BackupSettings,
     /** Writes the folder's record unless it has one; throws when it can't, so no photo goes into a folder with none. */
     private val ensure: suspend (id: Uuid, name: String) -> Unit,
 ) {
@@ -21,9 +20,9 @@ class PhoneFolders(
     private val askedFor = mutableSetOf<String>()
     private val ensured = mutableSetOf<Uuid>()
 
-    /** Null keeps the photo on the timeline: it's in no album listed, or in one the owner shows in the library. */
+    /** Null keeps the photo on the timeline: it's in no album listed. */
     suspend fun of(albumIds: List<String>): Uuid? {
-        if (albumIds.isEmpty() || albumIds.any { it in settings().timelineAlbumIds }) return null
+        if (albumIds.isEmpty()) return null
         return lock.withLock {
             val unknown = albumIds.filter { it !in names && it !in askedFor }
             if (unknown.isNotEmpty()) {

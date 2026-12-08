@@ -201,9 +201,18 @@ class BackupLedger(
 
     /** Whether a run that takes videos up to [maxVideoBytes] (null: none) has anything left to start on. */
     suspend fun hasPendingWithin(maxVideoBytes: Long?): Boolean =
-        store.anyWithVideosUpTo(listOf(BackupState.New.code, BackupState.Hashed.code), maxVideoBytes)
+        store.anyWithVideosUpTo(PENDING, maxVideoBytes)
 
-    suspend fun hasPhotosDue(): Boolean = store.anyPhotoDue(listOf(BackupState.New.code, BackupState.Hashed.code), nowMs())
+    suspend fun hasPhotosDue(): Boolean = store.anyDue(PENDING, nowMs(), maxVideoBytes = null)
+
+    /** When the first of what a run taking videos up to [maxVideoBytes] (null: none) would start on is tried again; null while any of it is due. */
+    suspend fun retryAt(maxVideoBytes: Long?): Long? {
+        val now = nowMs()
+        if (store.anyDue(PENDING, now, maxVideoBytes)) return null
+        val next = PENDING.mapNotNull { store.nextRetry(it, now, maxVideoBytes) }.minByOrNull { it.nextAttemptAt } ?: return null
+        // Most runs lift this hold before they look for work, so its end isn't when the photo is tried.
+        return next.nextAttemptAt.takeIf { next.lastError != NOT_ON_DEVICE }
+    }
 
     /** Up to [batch] due rows not in [seen]. Reads past only the seen rows still due, not every row seen this run. */
     suspend fun dueExcept(state: BackupState, maxVideoBytes: Long?, batch: Int, newestFirst: Boolean, seen: Set<String>): List<DeviceBackupAsset> {
@@ -390,7 +399,7 @@ class BackupLedger(
         changed()
     }
 
-    suspend fun handedOffCount(): Long = store.countInStates(listOf(BackupState.Queued.code, BackupState.Uploading.code))
+    suspend fun handedOffCount(): Long = store.countInStates(IN_OUTBOX)
 
     suspend fun uploadingCount(): Long = store.countInStates(listOf(BackupState.Uploading.code))
 
@@ -448,6 +457,7 @@ class BackupLedger(
         private const val MAX_EARLY_VERDICTS = 64
         private val EARLY_VERDICT_LIFETIME = 1.minutes
         private val IN_OUTBOX = listOf(BackupState.Queued.code, BackupState.Uploading.code)
+        private val PENDING = listOf(BackupState.New.code, BackupState.Hashed.code)
 
         fun backoff(attempts: Long): Duration {
             val doublings = (attempts - 1).coerceIn(0, 20).toInt()

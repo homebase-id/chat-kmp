@@ -3404,10 +3404,19 @@
     <string name="filesync_share_options_retry">Prøv igen</string>
     <string name="filesync_sharing_opening">Åbner din Homebase…</string>
     <string name="filesync_sharing_turning_on">Slår til…</string>
+    <string name="filesync_sharing_page_not_opened">Siden åbnede ikke. Hvis din browser blokerede den, så tryk på knappen igen.</string>
     <string name="filesync_share_sending">Deler…</string>
     <string name="filesync_share_changing">Ændrer deling…</string>
     <string name="filesync_shared_with_none">Ikke delt med nogen.</string>
     <string name="filesync_unshare">Stop deling med %1$s</string>
+    <string name="filesync_stop_all">Stop deling</string>
+    <string name="filesync_stop_all_busy">Stopper…</string>
+    <string name="filesync_stop_all_title">Stop deling med %1$s?</string>
+    <string name="filesync_stop_all_body">Intet af dit bliver delt med %1$s længere. Dine filer bliver, hvor de er.</string>
+    <string name="filesync_stop_all_body_person">Det, du deler direkte med %1$s, bliver ikke delt længere. Dine filer bliver, hvor de er.</string>
+    <string name="filesync_stop_all_body_groups">Det, du deler direkte med %1$s, bliver ikke delt længere. %1$s kan stadig se det, du deler med %2$s. Dine filer bliver, hvor de er.</string>
+    <string name="filesync_stop_all_done">Delingen med %1$s er stoppet.</string>
+    <string name="filesync_stop_all_failed">Kunne ikke stoppe al delingen. Noget er måske stadig delt.</string>
     <string name="filesync_access_view">Kan se og kommentere</string>
     <string name="filesync_access_edit">Kan redigere og kommentere</string>
     <string name="filesync_shared_with_me">Delt med mig</string>
@@ -3478,7 +3487,6 @@
     <string name="photobase_backup_albums_default">Kamera</string>
     <string name="photobase_backup_albums_all">Alle albummer</string>
     <string name="photobase_backup_albums_folders_note">Billeder fra en anden apps album lægges i deres egen mappe under Telefon i Albummer, ikke i dit bibliotek.</string>
-    <string name="photobase_backup_album_in_library">Vis i biblioteket</string>
     <string name="photobase_backup_album_add">Tag backup</string>
     <string name="photobase_backup_album_add_named">Tag backup af %1$s</string>
     <string name="photobase_backup_wifi_only">Kun Wi-Fi</string>
@@ -3507,6 +3515,8 @@
     <string name="photobase_status_title">Backupstatus</string>
     <string name="photobase_status_running">Tager backup</string>
     <string name="photobase_status_up_to_date">Venter på næste backup</string>
+    <string name="photobase_status_retrying">Venter på at prøve igen</string>
+    <string name="photobase_status_retry_after">Backup prøver igen efter %1$s.</string>
     <string name="photobase_status_paused_off">Backup er slået fra</string>
     <string name="photobase_status_paused_library">På pause: ingen adgang til dine billeder</string>
     <string name="photobase_status_paused_auth">På pause: logget ud</string>
@@ -3531,7 +3541,7 @@
     <string name="photobase_status_progress">%1$d af %2$d har backup</string>
     <string name="photobase_status_size_backed_up">Størrelse med backup</string>
     <string name="photobase_status_size_left">Tilbage at tage backup af</string>
-    <string name="photobase_status_uploading">Uploader nu</string>
+    <string name="photobase_status_in_progress">I gang</string>
     <string name="photobase_status_preparing_photo">Forbereder et billede</string>
     <string name="photobase_status_preparing_video">Forbereder en video</string>
     <string name="photobase_status_uploading_photo">Uploader et billede</string>
