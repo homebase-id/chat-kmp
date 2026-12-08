@@ -173,6 +173,12 @@ private fun PhotoChange.mayTouch(kind: AlbumKind): Boolean = when (this) {
     }
 }
 
+/** Writes phone folder [id]'s record, named [name], unless it has one. */
+suspend fun PhotobaseRecord.ensurePhoneFolder(id: Uuid, name: String) {
+    if (header(id)?.fileState == FileState.Active) return
+    write(id, PhotobaseProtocol.PhoneFolderFileType) { OdinSystemSerializer.serialize(AlbumContent(name)) }
+}
+
 /** Every file on the Photos drive carrying [tag], as the server has them. */
 suspend fun DriveQueryProvider.photosTagged(tag: Uuid): List<Uuid> = buildList {
     var cursor: String? = null

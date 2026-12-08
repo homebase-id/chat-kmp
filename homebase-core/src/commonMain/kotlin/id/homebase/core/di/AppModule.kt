@@ -239,6 +239,8 @@ import id.homebase.photobase.gallery.PhotoAlbums
 import id.homebase.photobase.gallery.photosTagged
 import id.homebase.photobase.gallery.OpenGallery
 import id.homebase.photobase.gallery.AlbumKind
+import id.homebase.photobase.backup.PhoneFolders
+import id.homebase.photobase.gallery.ensurePhoneFolder
 import id.homebase.photobase.gallery.PhotoGalleries
 import id.homebase.photobase.backup.AssetHasher
 import id.homebase.photobase.backup.BackgroundUploaderContext
@@ -1860,7 +1862,9 @@ private fun Scope.photoBackupController(): PhotoBackupController {
         }
         val exports = HashedExports(backup.source, get())
         val hasher = AssetHasher(exports, get())
-        val requests = BackupRequestBuilder(get(), hasher, settings = { settings.settings.value })
+        val record = get<PhotobaseRecord>()
+        val folders = PhoneFolders(albums = { backup.source.albums() }, settings = { settings.settings.value }, ensure = record::ensurePhoneFolder)
+        val requests = BackupRequestBuilder(get(), hasher, settings = { settings.settings.value }, phoneFolders = folders)
         val outbox = OutboxBackupUploader(get(), exports, hasher, requests, get(), get(), scope)
         val uploader = backup.uploader?.invoke(BackgroundUploaderContext(outbox, requests, exports, get(), get()) { settings.settings.value.wifiOnly }) ?: outbox
         val storageQuota = get<StorageQuota>()
