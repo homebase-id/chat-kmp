@@ -1,7 +1,14 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.connections.CircleShareKeyProvider
+import id.homebase.api.client.connections.ConnectionNetworkProvider
+import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.client.drives.upload.DriveUploadProvider
+import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.file.FileOperationsProvider
+import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.forms.InputProvider
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +32,24 @@ internal suspend fun uploadDescriptor(body: ByteArray, request: HttpRequestData,
     val parts = multipart(body, request)
     val transferIv = Base64.decode(Json.parseToJsonElement(parts.getValue("instructions").decodeToString()).jsonObject["transferIv"]!!.jsonPrimitive.content)
     return Json.parseToJsonElement(AesCbc.decrypt(parts.getValue("metadata"), secret, transferIv).decodeToString()).jsonObject
+}
+
+internal fun filesyncSharing(http: HttpClient, credentials: CredentialsManager, upload: DriveUploadProvider = DriveUploadProvider(http, credentials, NoFiles)) =
+    FilesyncSharing(
+        http, credentials,
+        ConnectionNetworkProvider(http, credentials), CircleShareKeyProvider(http, credentials),
+        PeerDriveQueryProvider(http, credentials), DriveQueryProvider(http, credentials),
+        upload,
+    )
+
+// Never the machine's real secure storage: a dev app's Filesync sign-in lives there.
+internal fun keepFilesyncSignInInMemory() {
+    val stored = mutableMapOf<String, String>()
+    FilesyncSession.store = object : FilesyncSession.Store {
+        override fun get(key: String) = stored[key]
+        override fun put(key: String, value: String) { stored[key] = value }
+        override fun remove(key: String) { stored.remove(key) }
+    }
 }
 
 internal object NoFiles : FileOperationsProvider {

@@ -10,6 +10,7 @@ import id.homebase.resources.filesync_top_folder_nested_kept
 import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.contacts.PeopleNames
 import androidx.compose.runtime.rememberUpdatedState
+import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import id.homebase.core.widget.BusyIcon
 import id.homebase.resources.filesync_restoring
 import id.homebase.resources.filesync_unshare_failed
@@ -233,6 +234,21 @@ internal val FilesyncTileSize = 40.dp
 internal fun animatedRowColor(target: Color): Color =
     animateColorAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec()).value
 
+/** Opens a page turning sharing on needs; one the platform won't open goes to [onBlocked]. */
+@Composable
+internal fun rememberSharingPageOpener(signIn: SignInAgainLauncher, onBlocked: (FilesyncSharingPage) -> Unit): (FilesyncSharingPage) -> Unit {
+    val handler by rememberUpdatedState(getUriHandler())
+    val blocked by rememberUpdatedState(onBlocked)
+    return remember(signIn) {
+        { page ->
+            when (page.kind) {
+                FilesyncSharingPage.Kind.SignIn -> if (!signIn.tryOpen(page.url)) blocked(page)
+                FilesyncSharingPage.Kind.Permission -> handler.openUrl(page.url) { blocked(page) }
+            }
+        }
+    }
+}
+
 /** Hands finished downloads to the OS or a preview, and shows every message a Filesync screen can get. */
 @Composable
 internal fun FilesyncEventsEffect(
@@ -242,6 +258,7 @@ internal fun FilesyncEventsEffect(
     onSendToChat: (path: String, name: String) -> Unit = { _, _ -> },
     onUndoRemove: (Set<Uuid>) -> Unit = {},
     onOpenSignIn: (String) -> Unit = {},
+    onOpenSharingPage: (FilesyncSharingPage) -> Unit = {},
     onPreviewGone: (String) -> Unit,
 ) {
     val fileSystemHandler = getUriHandler()
@@ -299,6 +316,7 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.SendToChat -> onSendToChat(event.path, event.name)
                 is FilesyncUiEvent.OpenSignIn -> onOpenSignIn(event.url)
                 is FilesyncUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
+                is FilesyncUiEvent.OpenSharingPage -> onOpenSharingPage(event.page)
                 is FilesyncUiEvent.Error -> showError(event)
                 is FilesyncUiEvent.Notice -> show(
                     when (event.notice) {

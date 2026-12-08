@@ -10,6 +10,7 @@ import id.homebase.core.widget.ConfirmDialog
 import androidx.compose.material3.ButtonDefaults
 import id.homebase.resources.filesync_share_changing
 import id.homebase.resources.filesync_sharing_opening
+import id.homebase.resources.filesync_sharing_page_not_opened
 import id.homebase.resources.filesync_share_sending
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.fileshare.FileShareDescriptor
@@ -202,38 +203,53 @@ private fun expiryText(expiresAt: Long?): String {
 
 internal const val FILESYNC_SHARE_SEND_TAG = "filesyncShareSend"
 internal const val FILESYNC_STOP_ALL_TAG = "filesyncStopAll"
+internal const val FILESYNC_TURN_ON_SHARING_TAG = "filesyncTurnOnSharing"
+internal const val FILESYNC_PAGE_NOT_OPENED_TAG = "filesyncPageNotOpened"
 internal const val FILESYNC_GROUP_SAVE_TAG = "filesyncGroupSave"
 internal const val FILESYNC_SHARED_WITH_FAILED_TAG = "filesyncSharedWithFailed"
 
 /** Whom to share the files with, and how; first asks to turn sharing on when it's off. */
 @Composable
-internal fun FilesyncShareWithSheet(sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
+internal fun FilesyncShareWithSheet(sharing: FilesyncSharingState, onTurnOn: () -> Unit, onAction: (FilesyncUiAction) -> Unit) {
     AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissShareWith) }, dismissible = !sharing.sending, expandFully = true, maxWidth = 420.dp) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (sharing.on) {
-                PersonPicker(sharing, onAction)
+                PersonPicker(sharing, onTurnOn, onAction)
             } else {
-                TurnOnSharing(sharing.turningOn, onAction)
+                TurnOnSharing(sharing, onTurnOn, onAction)
             }
         }
     }
 }
 
 @Composable
-private fun TurnOnSharing(turningOn: Boolean, onAction: (FilesyncUiAction) -> Unit) {
+private fun TurnOnSharing(sharing: FilesyncSharingState, onTurnOn: () -> Unit, onAction: (FilesyncUiAction) -> Unit) {
     Text(stringResource(MR.string.filesync_sharing_title), style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(MR.string.filesync_sharing_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val body = if (sharing.needsPermission) MR.string.filesync_share_needs_permission else MR.string.filesync_sharing_body
+    Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (sharing.pageFailed) PageNotOpened()
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
         TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }) { Text(stringResource(MR.string.cancel)) }
-        // Clickable again while waiting: back from the browser or the owner's page, it carries on.
-        Button(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) {
-            BusyLabel(turningOn, MR.string.filesync_sharing_turn_on, MR.string.filesync_sharing_turning_on)
+        // Clickable again while waiting: a page left unfinished sends nothing back.
+        Button(onClick = onTurnOn, modifier = Modifier.testTag(FILESYNC_TURN_ON_SHARING_TAG)) {
+            val idle = if (sharing.needsPermission) MR.string.filesync_share_grant else MR.string.filesync_sharing_turn_on
+            BusyLabel(sharing.turningOn, idle, MR.string.filesync_sharing_turning_on)
         }
     }
 }
 
 @Composable
-private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
+private fun PageNotOpened() {
+    Text(
+        stringResource(MR.string.filesync_sharing_page_not_opened),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.testTag(FILESYNC_PAGE_NOT_OPENED_TAG),
+    )
+}
+
+@Composable
+private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onTurnOn: () -> Unit, onAction: (FilesyncUiAction) -> Unit) {
     val search = rememberTextFieldState()
     var chosenGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var chosenPeople by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -323,15 +339,16 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
         when {
             sharing.offerFailed -> {
                 Text(stringResource(MR.string.filesync_share_options_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) {
+                TextButton(onClick = onTurnOn) {
                     BusyLabel(sharing.turningOn, MR.string.filesync_share_options_retry, MR.string.filesync_sharing_turning_on)
                 }
             }
             sharing.offered == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
             sharing.offered.isEmpty() -> {
                 Text(stringResource(MR.string.filesync_share_needs_permission), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                // Clickable again while waiting, as turning on is: back from the owner's page, it carries on.
-                TextButton(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) {
+                if (sharing.pageFailed) PageNotOpened()
+                // Clickable again while waiting, as turning on is.
+                TextButton(onClick = onTurnOn) {
                     BusyLabel(sharing.turningOn, MR.string.filesync_share_grant, MR.string.filesync_sharing_opening)
                 }
             }

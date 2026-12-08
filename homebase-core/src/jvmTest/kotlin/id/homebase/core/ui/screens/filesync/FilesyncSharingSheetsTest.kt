@@ -137,7 +137,7 @@ class FilesyncSharingSheetsTest {
             offered = FilesyncAccess.entries,
             recipients = (1..20).map { FilesyncAudience.Group(Uuid.random(), "Group $it", listOf(OdinId("member$it.example.com"))) },
         )
-        setContent { MaterialTheme { FilesyncShareWithSheet(sharing) {} } }
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onTurnOn = {}) {} } }
     }
 
     // boundsInRoot is what's left after clipping: a button cut by the sheet's edge shows less than it measures.
@@ -232,7 +232,7 @@ class FilesyncSharingSheetsTest {
             offered = FilesyncAccess.entries,
             recipients = listOf(FilesyncAudience.Group(Uuid.random(), "Team", listOf(OdinId("zzz.example.com"))), FilesyncAudience.Group(Uuid.random(), "Other", listOf(OdinId("b.example.com")))),
         )
-        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareWithSheet(sharing) {} } } }
+        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareWithSheet(sharing, onTurnOn = {}) {} } } }
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Alice").fetchSemanticsNodes().isNotEmpty() }
 
         onAllNodes(hasSetTextAction()).onFirst().performTextInput("Ali")
@@ -292,7 +292,7 @@ class FilesyncSharingSheetsTest {
     @Test
     fun aShareWithThoseBeingStoppedWaitsAndOneWithSomeoneElseDoesNot() = runDesktopComposeUiTest(1024, 768) {
         var sharing by mutableStateOf(FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(both), stoppingAll = both.id))
-        setContent { MaterialTheme { FilesyncShareWithSheet(sharing) {} } }
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onTurnOn = {}) {} } }
         onNodeWithText(both.name).performClick()
         onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsNotEnabled()
 
@@ -333,5 +333,16 @@ class FilesyncSharingSheetsTest {
 
         sharing = sharing.copy(sharedWithNow = listOf(both, todd))
         onNodeWithText("still sees what you share with Todd and Bishwa", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun grantPermissionInThePickerSaysItsLastPressOpenedNothing() = runDesktopComposeUiTest(1024, 768) {
+        var presses = 0
+        val sharing = FilesyncSharingState(on = true, offered = emptyList(), pageFailed = true)
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onTurnOn = { presses++ }) {} } }
+
+        onNodeWithTag(FILESYNC_PAGE_NOT_OPENED_TAG).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Grant permission").performScrollTo().performClick()
+        assertEquals(1, presses)
     }
 }
