@@ -29,11 +29,11 @@ internal interface FilesyncSharingSteps {
     /** The page that signs this device in to Filesync; [onDone] hears whether it did. */
     suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String
 
-    /** The owner's page granting Filesync what sharing needs, or null once it has it. */
-    suspend fun missingPermissionsUrl(): String?
-
-    /** Null when it couldn't be read. */
-    suspend fun lacksPermission(): Boolean?
+    /**
+     * Builds the owner's page granting Filesync what sharing needs; null once it has it. Built when it's opened: its
+     * return address is live only then. Throws when the permissions can't be read.
+     */
+    suspend fun missingPermissionsPage(): (() -> String)?
 }
 
 /** Turning sharing on: signing in to Filesync too ([FilesyncSession]), and the permission its registration may lack. */
@@ -49,17 +49,10 @@ class FilesyncSharingSetup(
     override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String =
         FilesyncSession.signInUrl(flow, checkNotNull(identity()) { "signed out" }, onDone)
 
-    override suspend fun missingPermissionsUrl(): String? = when (val result = check()) {
+    override suspend fun missingPermissionsPage(): (() -> String)? = when (val result = check()) {
         PermissionCheckResult.AllGranted -> null
-        is PermissionCheckResult.Missing -> result.details.buildExtendPermissionUrl()
+        is PermissionCheckResult.Missing -> result.details.buildExtendPermissionUrl
         PermissionCheckResult.Unknown -> error("couldn't read Filesync's permissions")
-    }
-
-    // Building the page's URL starts the desktop callback server: only when the page opens.
-    override suspend fun lacksPermission(): Boolean? = when (check()) {
-        is PermissionCheckResult.Missing -> true
-        PermissionCheckResult.AllGranted -> false
-        PermissionCheckResult.Unknown -> null
     }
 
     private suspend fun check(): PermissionCheckResult {
@@ -99,6 +92,9 @@ internal class FilesyncSharingController(
     private var awaitingSignIn = false
     // Whether the page now opening follows a press: the owner's page after the sign-in follows none.
     private var pressed = false
+    // What the next press opens itself: the sign-in window that didn't open, else the owner's page, as last read.
+    private var blockedSignIn: String? = null
+    private var permissionPage: (() -> String)? = null
     private var sharedWithJob: Job? = null
     private var offeredJob: Job? = null
     private var sharedFilesJob: Job? = null
@@ -128,7 +124,7 @@ internal class FilesyncSharingController(
     /** Asks whom to share [nodes]' files with, turning sharing on first when it's off. */
     fun ask(nodes: List<FilesyncNode>) {
         val live = nodes.filter { it.removedMs == null }.takeIf { it.isNotEmpty() } ?: return
-        update { it.copy(shareWith = live, offered = null, offerFailed = false) }
+        update { it.copy(shareWith = live, offered = null, offerFailed = false, pageFailed = false) }
         if (state().on) loadOffered()
     }
 
@@ -137,17 +133,22 @@ internal class FilesyncSharingController(
         update { it.copy(shareWith = null) }
     }
 
-    // Pressable again while the browser is out: a sign-in or owner's page left unfinished sends nothing back.
-    fun turnOn(opening: FilesyncSharingPage? = null) {
-        if (state().turningOn && !awaitingOwner && !awaitingSignIn) return
+    /**
+     * The page for the screen to open inside this press, when it's known already: after a request, a browser may
+     * refuse to open one. Otherwise null, and the page arrives as an event.
+     */
+    fun turnOn(): FilesyncSharingPage? {
+        // Pressable again while the browser is out: a sign-in or owner's page left unfinished sends nothing back.
+        if (state().turningOn && !awaitingOwner && !awaitingSignIn) return null
         update { it.copy(turningOn = true, pageFailed = false) }
         pressed = true
-        if (opening != null) {
-            when (opening.kind) {
-                FilesyncSharingPage.Kind.SignIn -> awaitingSignIn = true
-                FilesyncSharingPage.Kind.Permission -> awaitingOwner = true
-            }
-            return
+        blockedSignIn?.let { url ->
+            awaitingSignIn = true
+            return FilesyncSharingPage(FilesyncSharingPage.Kind.SignIn, url)
+        }
+        permissionPage?.let { build ->
+            awaitingOwner = true
+            return FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, build())
         }
         scope.launch {
             if (FilesyncSession.signedIn.value) {
@@ -157,16 +158,16 @@ internal class FilesyncSharingController(
             val url = guarded(onFailure = { failed(FilesyncError.SharingFailed, it) }) {
                 setup.signInUrl { ok ->
                     awaitingSignIn = false
+                    // Its answer is spent: a blocked one isn't opened again.
+                    blockedSignIn = null
                     pressed = false
-                    if (ok) return@signInUrl finishTurningOn()
-                    // Its answer is spent: the next press asks for a new one.
-                    update { it.copy(page = null) }
-                    failed(FilesyncError.SharingFailed)
+                    if (ok) finishTurningOn() else failed(FilesyncError.SharingFailed)
                 }
             } ?: return@launch
             awaitingSignIn = true
             send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage(FilesyncSharingPage.Kind.SignIn, url)))
         }
+        return null
     }
 
     /** [page] didn't open: it stops spinning, and the next press opens it. */
@@ -175,11 +176,12 @@ internal class FilesyncSharingController(
             FilesyncSharingPage.Kind.SignIn -> {
                 if (!awaitingSignIn) return
                 awaitingSignIn = false
+                blockedSignIn = page.url
             }
             // Still awaited: the owner may grant it on a page opened another way.
             FilesyncSharingPage.Kind.Permission -> if (!awaitingOwner) return
         }
-        update { it.copy(turningOn = false, page = page, pageFailed = pressed) }
+        update { it.copy(turningOn = false, pageFailed = pressed) }
     }
 
     /** Reads again what sharing shows, once a missing permission is granted: a read refused for want of it failed. */
@@ -202,7 +204,7 @@ internal class FilesyncSharingController(
     fun resumed() {
         if (!awaitingOwner) return
         scope.launch {
-            if (guarded { setup.lacksPermission() } == false) ownerAnswered(canceled = false)
+            if (lacksPermission() == false) ownerAnswered(canceled = false)
             else if (awaitingOwner) update { it.copy(turningOn = false) }
         }
     }
@@ -516,24 +518,26 @@ internal class FilesyncSharingController(
     fun sharedHandle(nodeId: Uuid): FilesyncHandle? = sharedHandles[nodeId]
 
     private suspend fun finishTurningOn(openOwnerPage: Boolean = true) {
-        val permissionsUrl = try {
-            setup.missingPermissionsUrl()
+        permissionPage = null
+        val build = try {
+            setup.missingPermissionsPage()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(e, TAG) { "checking Filesync's permissions failed" }
             return failed(FilesyncError.SharingFailed, e)
         }
-        if (permissionsUrl != null) {
-            val page = FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, permissionsUrl)
-            update { it.copy(page = page) }
+        permissionPage = build
+        if (build != null) {
+            // An open sheet moves on to asking for the grant, whatever it showed.
+            update { it.copy(needsPermission = true, offered = emptyList(), offerFailed = false) }
             // The owner answered, yet the grant is still missing: trying again opens the same page.
             if (!openOwnerPage) return failed(FilesyncError.PermissionStillMissing)
             awaitingOwner = true
-            send(FilesyncUiEvent.OpenSharingPage(page))
+            send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, build())))
             return
         }
-        update { it.copy(on = true, turningOn = false, page = null, pageFailed = false) }
+        update { it.copy(on = true, turningOn = false, needsPermission = false, pageFailed = false) }
         reloadShown()
     }
 
@@ -542,9 +546,7 @@ internal class FilesyncSharingController(
         update { it.copy(offered = null, offerFailed = false) }
         offeredJob = scope.launch {
             // Without Filesync's own grant nothing can be offered or widened: offering nothing asks for the owner's page.
-            val lacks = guarded { setup.lacksPermission() }
-            // Granted meanwhile: there's no page left to open.
-            if (lacks == false) update { it.copy(page = null, pageFailed = false) }
+            val lacks = lacksPermission()
             val offered = when (lacks) {
                 true -> emptyList()
                 false -> guarded { sharing.offeredAccess() }?.takeIf { it.isNotEmpty() }
@@ -568,6 +570,12 @@ internal class FilesyncSharingController(
                 s.sharedWith?.takeIf { it.nodeId == nodeId }?.let { s.copy(sharedWith = it.copy(recipients = recipients, failed = recipients == null)) } ?: s
             }
         }
+    }
+
+    // Null when it couldn't be read. The page is kept for the press that opens it, and dropped when it's no longer known.
+    private suspend fun lacksPermission(): Boolean? {
+        permissionPage = null
+        return guarded { setup.missingPermissionsPage().also { permissionPage = it } != null }
     }
 
     private suspend fun failed(error: FilesyncError, cause: Throwable? = null) {
@@ -611,7 +619,9 @@ internal class FilesyncSharingController(
     // The owner revoked Filesync or its token ran out: sharing is off until the user turns it on and signs in again.
     private suspend fun forgetIfRevoked(e: Exception) {
         if (!sharing.signOutIfRefused(e)) return
-        update { it.copy(on = false, turningOn = false, page = null, pageFailed = false, offered = null) }
+        blockedSignIn = null
+        permissionPage = null
+        update { it.copy(on = false, turningOn = false, needsPermission = false, pageFailed = false, offered = null) }
     }
 
     private companion object {

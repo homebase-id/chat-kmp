@@ -130,7 +130,7 @@ class FilesyncSharingSheetsTest {
             offered = FilesyncAccess.entries,
             recipients = (1..20).map { FilesyncAudience.Group(Uuid.random(), "Group $it", listOf(OdinId("member$it.example.com"))) },
         )
-        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onOpenPage = {}) {} } }
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onTurnOn = {}) {} } }
     }
 
     // boundsInRoot is what's left after clipping: a button cut by the sheet's edge shows less than it measures.
@@ -225,7 +225,7 @@ class FilesyncSharingSheetsTest {
             offered = FilesyncAccess.entries,
             recipients = listOf(FilesyncAudience.Group(Uuid.random(), "Team", listOf(OdinId("zzz.example.com"))), FilesyncAudience.Group(Uuid.random(), "Other", listOf(OdinId("b.example.com")))),
         )
-        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareWithSheet(sharing, onOpenPage = {}) {} } } }
+        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareWithSheet(sharing, onTurnOn = {}) {} } } }
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Alice").fetchSemanticsNodes().isNotEmpty() }
 
         onAllNodes(hasSetTextAction()).onFirst().performTextInput("Ali")
@@ -233,26 +233,14 @@ class FilesyncSharingSheetsTest {
         onNodeWithText("Other").assertDoesNotExist()
     }
 
-    private val permissionPage = FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, "https://self.example.com/owner/appupdate")
-
     @Test
-    fun grantPermissionInThePickerSaysItsLastPressOpenedNothingAndOpensThePage() = runDesktopComposeUiTest(1024, 768) {
-        val done = mutableListOf<Any>()
-        val sharing = FilesyncSharingState(on = true, offered = emptyList(), page = permissionPage, pageFailed = true)
-        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onOpenPage = { done += it }) { done += it } } }
+    fun grantPermissionInThePickerSaysItsLastPressOpenedNothing() = runDesktopComposeUiTest(1024, 768) {
+        var presses = 0
+        val sharing = FilesyncSharingState(on = true, offered = emptyList(), pageFailed = true)
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onTurnOn = { presses++ }) {} } }
 
         onNodeWithTag(FILESYNC_PAGE_NOT_OPENED_TAG).performScrollTo().assertIsDisplayed()
         onNodeWithText("Grant permission").performScrollTo().performClick()
-        assertEquals(listOf(FilesyncUiAction.TurnOnSharing(opening = permissionPage), permissionPage), done)
-    }
-
-    @Test
-    fun tryAgainInThePickerReadsTheOptionsAgainAndOpensNoPage() = runDesktopComposeUiTest(1024, 768) {
-        val done = mutableListOf<Any>()
-        val sharing = FilesyncSharingState(on = true, offerFailed = true, page = permissionPage)
-        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onOpenPage = { done += it }) { done += it } } }
-
-        onNodeWithText("Try again").performScrollTo().performClick()
-        assertEquals(listOf<Any>(FilesyncUiAction.TurnOnSharing()), done)
+        assertEquals(1, presses)
     }
 }

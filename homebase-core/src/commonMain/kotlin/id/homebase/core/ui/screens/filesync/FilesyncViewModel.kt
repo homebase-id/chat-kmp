@@ -239,6 +239,9 @@ class FilesyncViewModel(
         }
     }
 
+    /** The page for the screen to open inside this press, if any. */
+    fun turnOnSharing(): FilesyncSharingPage? = sharing.turnOn()
+
     fun onAction(action: FilesyncUiAction) {
         when (action) {
             FilesyncUiAction.SetupClicked -> {
@@ -444,7 +447,6 @@ class FilesyncViewModel(
                 if (url != null) _events.trySend(FilesyncUiEvent.OpenOwnerConsole(url))
             }
 
-            is FilesyncUiAction.TurnOnSharing -> sharing.turnOn(action.opening)
             is FilesyncUiAction.SharingPageBlocked -> sharing.pageBlocked(action.page)
 
             is FilesyncUiAction.ShareWithConnection -> sharing.ask(action.nodes)

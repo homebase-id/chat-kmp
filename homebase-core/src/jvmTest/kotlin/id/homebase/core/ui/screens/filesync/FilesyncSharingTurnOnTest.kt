@@ -40,18 +40,27 @@ import kotlinx.coroutines.test.runTest
 class FilesyncSharingTurnOnTest {
     private val frodo = OdinId("frodo.test")
     private val signInPage = FilesyncSharingPage(FilesyncSharingPage.Kind.SignIn, "https://frodo.test/api/v2/youauth/authorize")
-    private val permissionPage = FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, "https://frodo.test/owner/appupdate")
 
-    private class Steps(var missingPermissionsPage: String?, val signInPage: String) : FilesyncSharingSteps {
+    // As on desktop: each built address returns to a port that lives until its page answers.
+    private fun permissionPage(built: Int) = FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, "https://frodo.test/owner/appupdate?return=$built")
+
+    private class Steps(val signInPage: String) : FilesyncSharingSteps {
         var signedIn: (suspend (Boolean) -> Unit)? = null
+        var lacksPermission = true
+        var readFails = false
+        var reads = 0
+        var built = 0
 
         override suspend fun restore() = false
         override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit) = signInPage.also { signedIn = onDone }
-        override suspend fun missingPermissionsUrl() = missingPermissionsPage
-        override suspend fun lacksPermission() = missingPermissionsPage != null
+        override suspend fun missingPermissionsPage(): (() -> String)? {
+            reads++
+            check(!readFails) { "offline" }
+            return if (lacksPermission) ({ "https://frodo.test/owner/appupdate?return=${++built}" }) else null
+        }
     }
 
-    private val steps = Steps(permissionPage.url, signInPage.url)
+    private val steps = Steps(signInPage.url)
     private var state = FilesyncSharingState()
     private val events = Channel<FilesyncUiEvent>(Channel.UNLIMITED)
 
@@ -81,18 +90,21 @@ class FilesyncSharingTurnOnTest {
 
     private fun opened() = events.tryReceive().getOrNull()
 
-    private suspend fun theSignInWindowReturns() {
+    private suspend fun signInToFilesync() =
         FilesyncSession.use(ApiCredentials.create(frodo, "filesync-token", SecureByteArray(ByteArray(16) { 2 })), ByteArray(16) { 3 })
+
+    private suspend fun theSignInWindowReturns() {
+        signInToFilesync()
         steps.signedIn!!(true)
     }
 
     private suspend fun FilesyncSharingController.signedInAndThePermissionPageBlocked() {
-        turnOn()
+        assertNull(turnOn())
         assertEquals(FilesyncUiEvent.OpenSharingPage(signInPage), opened())
         // Nothing is pressed in the app between the sign-in window closing and the owner's page opening.
         theSignInWindowReturns()
-        assertEquals(FilesyncUiEvent.OpenSharingPage(permissionPage), opened())
-        pageBlocked(permissionPage)
+        assertEquals(FilesyncUiEvent.OpenSharingPage(permissionPage(1)), opened())
+        pageBlocked(permissionPage(1))
     }
 
     @Test
@@ -101,19 +113,21 @@ class FilesyncSharingTurnOnTest {
         controller.signedInAndThePermissionPageBlocked()
 
         assertFalse(state.turningOn, "it stops spinning")
-        assertEquals(permissionPage, state.page, "and the next press opens this page")
-        assertFalse(state.pageFailed, "which no press had tried to open")
+        assertTrue(state.needsPermission, "and asks for the press")
+        assertFalse(state.pageFailed, "no press had tried to open it")
         assertFalse(state.on)
 
-        controller.turnOn(opening = permissionPage)
-        assertNull(opened(), "the screen opens it inside the press: nothing is read first")
+        val reads = steps.reads
+        assertEquals(permissionPage(2), controller.turnOn(), "for the screen to open inside the press, at a fresh address")
+        assertEquals(reads, steps.reads, "nothing is read first")
+        assertNull(opened())
         assertTrue(state.turningOn)
 
-        steps.missingPermissionsPage = null
+        steps.lacksPermission = false
         controller.ownerAnswered(canceled = false)
         assertTrue(state.on)
         assertFalse(state.turningOn)
-        assertNull(state.page)
+        assertFalse(state.needsPermission)
     }
 
     @Test
@@ -122,73 +136,99 @@ class FilesyncSharingTurnOnTest {
         controller.signedInAndThePermissionPageBlocked()
 
         // Granted on a page opened another way, such as from the browser's own blocked-window notice.
-        steps.missingPermissionsPage = null
+        steps.lacksPermission = false
         controller.resumed()
 
         assertTrue(state.on)
-        assertNull(state.page)
+        assertNull(controller.turnOn(), "no page is left to open")
     }
 
     @Test
-    fun aPageBlockedAtAPressSaysSoAndIsKeptForTheNextOne() = runTest(UnconfinedTestDispatcher()) {
+    fun aPageBlockedAtAPressSaysSoUntilTheNextPress() = runTest(UnconfinedTestDispatcher()) {
         val controller = controller()
         controller.signedInAndThePermissionPageBlocked()
 
-        controller.turnOn(opening = permissionPage)
-        controller.pageBlocked(permissionPage)
-
+        controller.pageBlocked(controller.turnOn()!!)
         assertFalse(state.turningOn)
         assertTrue(state.pageFailed)
-        assertEquals(permissionPage, state.page)
 
-        controller.turnOn(opening = permissionPage)
-        assertFalse(state.pageFailed, "said until the next press")
+        assertEquals(permissionPage(3), controller.turnOn())
+        assertFalse(state.pageFailed)
     }
 
     @Test
     fun aSignInWindowBlockedAtItsPressOpensAtTheNextOne() = runTest(UnconfinedTestDispatcher()) {
         val controller = controller()
 
-        controller.turnOn()
+        assertNull(controller.turnOn())
         assertEquals(FilesyncUiEvent.OpenSharingPage(signInPage), opened())
         controller.pageBlocked(signInPage)
-
         assertFalse(state.turningOn)
         assertTrue(state.pageFailed)
-        assertEquals(signInPage, state.page)
 
-        controller.turnOn(opening = signInPage)
-        assertNull(opened())
+        assertEquals(signInPage, controller.turnOn())
         assertTrue(state.turningOn)
 
         // The window the press opened is the one whose answer turns sharing on.
-        steps.missingPermissionsPage = null
+        steps.lacksPermission = false
         theSignInWindowReturns()
         assertTrue(state.on)
     }
 
     @Test
-    fun aCancelledPermissionPageOpensAtTheNextPressWithNothingReadFirst() = runTest(UnconfinedTestDispatcher()) {
+    fun aSignInWindowThatAnsweredIsNeverOpenedAgain() = runTest(UnconfinedTestDispatcher()) {
+        val controller = controller()
+        controller.turnOn()
+        controller.pageBlocked(signInPage)
+        controller.turnOn()
+        steps.readFails = true
+        theSignInWindowReturns()
+        assertFalse(state.turningOn)
+        while (opened() != null) Unit
+
+        steps.readFails = false
+        assertNull(controller.turnOn(), "it reads the permissions again instead")
+        assertEquals(FilesyncUiEvent.OpenSharingPage(permissionPage(1)), opened())
+    }
+
+    @Test
+    fun afterACancelThePressOpensThePageAtAFreshAddress() = runTest(UnconfinedTestDispatcher()) {
         val controller = controller()
         controller.turnOn()
         theSignInWindowReturns()
 
         controller.ownerAnswered(canceled = true)
-
         assertFalse(state.turningOn)
-        assertEquals(permissionPage, state.page)
-        assertFalse(state.pageFailed)
+        assertTrue(state.needsPermission)
+
+        val reads = steps.reads
+        assertEquals(permissionPage(2), controller.turnOn())
+        assertEquals(reads, steps.reads)
     }
 
     @Test
-    fun aPermissionGrantedMeanwhileLeavesNoPageToOpen() = runTest(UnconfinedTestDispatcher()) {
+    fun tryAgainAfterAFailedReadReadsAgainAndMovesThePickerOnToTheGrant() = runTest(UnconfinedTestDispatcher()) {
         val controller = controller()
-        state = state.copy(on = true, page = permissionPage, pageFailed = true)
-        steps.missingPermissionsPage = null
+        signInToFilesync()
+        state = state.copy(on = true)
+        steps.readFails = true
+        controller.ask(asked.shareWith!!)
+        assertTrue(state.offerFailed)
+
+        steps.readFails = false
+        assertNull(controller.turnOn(), "the last read failed, so no page is known")
+        assertEquals(FilesyncUiEvent.OpenSharingPage(permissionPage(1)), opened())
+        assertEquals(emptyList(), state.offered, "the picker asks for the grant")
+        assertFalse(state.offerFailed)
+    }
+
+    @Test
+    fun askingAgainForgetsThatAPageDidntOpen() = runTest(UnconfinedTestDispatcher()) {
+        val controller = controller()
+        state = state.copy(pageFailed = true)
 
         controller.ask(asked.shareWith!!)
 
-        assertNull(state.page, "or a later Try again would open the owner's page")
         assertFalse(state.pageFailed)
     }
 
@@ -197,7 +237,7 @@ class FilesyncSharingTurnOnTest {
         val controller = controller()
         state = state.copy(turningOn = true)
 
-        controller.pageBlocked(permissionPage)
+        controller.pageBlocked(permissionPage(1))
         controller.pageBlocked(signInPage)
 
         assertEquals(FilesyncSharingState(turningOn = true), state)
@@ -208,37 +248,24 @@ class FilesyncSharingTurnOnTest {
     private val spinners = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
 
     @Test
-    fun theDialogAsksForThePermissionAndItsPressOpensThePage() = runDesktopComposeUiTest(1024, 768) {
-        val done = mutableListOf<Any>()
-        setContent { MaterialTheme { FilesyncShareWithSheet(asked.copy(page = permissionPage), onOpenPage = { done += it }) { done += it } } }
+    fun theDialogAsksForThePermissionWithAPressInsteadOfSpinning() = runDesktopComposeUiTest(1024, 768) {
+        var presses = 0
+        setContent { MaterialTheme { FilesyncShareWithSheet(asked.copy(needsPermission = true), onTurnOn = { presses++ }) {} } }
 
         onNodeWithText("Drive needs more permission to share files. Your Homebase will ask you to grant it.").assertIsDisplayed()
         onAllNodes(spinners).assertCountEquals(0)
         onAllNodes(hasTestTag(FILESYNC_PAGE_NOT_OPENED_TAG)).assertCountEquals(0)
         onNodeWithText("Grant permission").assertIsDisplayed()
         onNodeWithTag(FILESYNC_TURN_ON_SHARING_TAG).performClick()
-        // In this order: the controller is waiting for the page's answer before the page can give one.
-        assertEquals(listOf(FilesyncUiAction.TurnOnSharing(opening = permissionPage), permissionPage), done)
+        assertEquals(1, presses)
     }
 
     @Test
-    fun theDialogSaysAPressDidntOpenThePageAndTheNextPressOpensIt() = runDesktopComposeUiTest(1024, 768) {
-        val opened = mutableListOf<FilesyncSharingPage>()
-        setContent { MaterialTheme { FilesyncShareWithSheet(asked.copy(page = signInPage, pageFailed = true), onOpenPage = { opened += it }) {} } }
+    fun theDialogSaysAPressDidntOpenThePage() = runDesktopComposeUiTest(1024, 768) {
+        setContent { MaterialTheme { FilesyncShareWithSheet(asked.copy(pageFailed = true), onTurnOn = {}) {} } }
 
         onNodeWithTag(FILESYNC_PAGE_NOT_OPENED_TAG).assertIsDisplayed()
         onAllNodes(spinners).assertCountEquals(0)
-        onNodeWithTag(FILESYNC_TURN_ON_SHARING_TAG).performClick()
-        assertEquals(listOf(signInPage), opened)
-    }
-
-    @Test
-    fun withNoPageKnownThePressOnlyTurnsSharingOn() = runDesktopComposeUiTest(1024, 768) {
-        val done = mutableListOf<Any>()
-        setContent { MaterialTheme { FilesyncShareWithSheet(asked, onOpenPage = { done += it }) { done += it } } }
-
-        onNodeWithTag(FILESYNC_TURN_ON_SHARING_TAG).performClick()
-        assertEquals(listOf<Any>(FilesyncUiAction.TurnOnSharing()), done)
     }
 
     @Test
@@ -248,7 +275,7 @@ class FilesyncSharingTurnOnTest {
         lateinit var open: (FilesyncSharingPage) -> Unit
         setContent { open = rememberSharingPageOpener(signIn) { blocked += it } }
         // Desktop refuses a URL with no scheme: its openUrl failing, as a blocked window does on the web.
-        val unopenable = permissionPage.copy(url = "frodo.test/owner/appupdate")
+        val unopenable = permissionPage(1).copy(url = "frodo.test/owner/appupdate")
 
         runOnIdle {
             open(signInPage)
