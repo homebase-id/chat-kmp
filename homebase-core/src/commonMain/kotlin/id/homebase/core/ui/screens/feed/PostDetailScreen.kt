@@ -339,7 +339,7 @@ internal fun PostDetailBody(
     // Permissive while the verdict resolves: showing the composer and hiding it a beat later reads worse than
     // a denied user seeing it briefly.
     val canComment = !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false && !uiState.readFromAuthor
-    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact)
+    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact, uiState.readFromAuthor)
     val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
     val split = sideBySide && post?.splitsFromThread() == true
 
@@ -381,6 +381,7 @@ internal fun PostDetailBody(
 
                 post == null -> PostNotLoaded(
                     failure = uiState.loadFailure,
+                    authorName = displayNameFor(uiState.loadFailure?.author),
                     webLink = uiState.webLink,
                     onRetry = actions.retryLoad,
                     onOpenWeb = { link -> uriHandler.openUrl(link) },
@@ -459,7 +460,8 @@ internal fun PostDetailBody(
                             thread = thread,
                             state = threadState,
                             displayNameFor = displayNameFor,
-                            isMine = { !uiState.readFromAuthor && it.isAuthoredBy(uiState.selfOdinId) },
+                            isMine = { it.isAuthoredBy(uiState.selfOdinId) },
+                            canEditOwn = !uiState.readFromAuthor,
                             onToggleCommentReaction = actions.toggleCommentReaction,
                             onReply = { comment ->
                                 actions.startReply(comment)
@@ -555,12 +557,13 @@ internal fun PostDetailViewModel.actions() = PostDetailActions(
 @Composable
 private fun PostNotLoaded(
     failure: PostLoadFailure?,
+    authorName: String,
     webLink: String?,
     onRetry: () -> Unit,
     onOpenWeb: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val author = failure?.author?.domainName.orEmpty()
+    val author = authorName
     val message = when {
         failure == null -> stringResource(MR.string.feed_post_detail_not_found)
         failure.kind == null -> stringResource(MR.string.feed_post_detail_not_shared, author)

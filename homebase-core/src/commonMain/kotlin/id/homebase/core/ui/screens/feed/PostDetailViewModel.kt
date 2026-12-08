@@ -277,7 +277,8 @@ class PostDetailViewModel(
             canReact = aux.canReact,
             errorMessage = null,
             loadFailure = aux.authorRead.failure.takeIf { post == null },
-            readFromAuthor = aux.authorRead.loaded,
+            // Once a sync lands the post on our drives, the timeline's copy wins and comments open.
+            readFromAuthor = aux.authorRead.loaded && postRaw != null && postRaw === _storedPost.value,
             webLink = origin?.webLink,
         )
     }.stateIn(

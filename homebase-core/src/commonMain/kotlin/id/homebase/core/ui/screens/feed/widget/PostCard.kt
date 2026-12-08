@@ -522,25 +522,18 @@ private fun QuotedPostHeader(
             options = AvatarOptions(size = 20.dp),
         )
         Spacer(modifier = Modifier.width(6.dp))
+        val handleStyle = MaterialTheme.typography.bodySmall.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
-            text = name,
+            text = buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(name) }
+                handle?.let { append("  "); withStyle(handleStyle) { append(it) } }
+            },
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        handle?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 4.dp).weight(1f, fill = false),
-            )
-        }
         date?.let {
             Text(
                 text = stringResource(MR.string.feed_quoted_date, it),
