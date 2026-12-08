@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.filesync
 
 import id.homebase.resources.filesync_kept_within
 import id.homebase.resources.filesync_special_folder_kept_in_trash
+import id.homebase.resources.filesync_top_folder_kept_in_trash
 import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.ui.Alignment
@@ -84,8 +85,13 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
     var askDelete by remember { mutableStateOf<Set<Uuid>?>(null) }
     var askEmpty by remember { mutableStateOf(false) }
     uiState.keptFolders?.let { kept ->
-        val names = kept.map { if (it.within == null) it.folder.name else stringResource(MR.string.filesync_kept_within, it.folder.name, it.within.name) }
-        KeptFoldersDialog(pluralOfNames(MR.plurals.filesync_special_folder_kept_in_trash, names).orEmpty()) { viewModel.onAction(FilesyncTrashAction.DismissKeptFolders) }
+        // A top folder is never deleted from the browser, so emptying a restored one leads nowhere.
+        val (top, other) = kept.partition { it.folder.isTopFolder }
+        val text = listOfNotNull(
+            pluralOfNames(MR.plurals.filesync_top_folder_kept_in_trash, top.map { keptInTrashName(it) }),
+            pluralOfNames(MR.plurals.filesync_special_folder_kept_in_trash, other.map { keptInTrashName(it) }),
+        ).joinToString("\n\n")
+        KeptFoldersDialog(text) { viewModel.onAction(FilesyncTrashAction.DismissKeptFolders) }
     }
     askDelete?.let { ids ->
         val name = uiState.items.firstOrNull { it.node.nodeId in ids }?.node?.name.orEmpty()
@@ -273,3 +279,7 @@ private fun TrashRow(
         },
     )
 }
+
+@Composable
+private fun keptInTrashName(kept: FilesyncKeptInTrash): String =
+    kept.within?.let { stringResource(MR.string.filesync_kept_within, kept.folder.name, it.name) } ?: kept.folder.name
