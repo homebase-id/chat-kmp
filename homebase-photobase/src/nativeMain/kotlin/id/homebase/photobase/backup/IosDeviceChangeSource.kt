@@ -186,6 +186,8 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         return (0 until albums.count.toInt())
             .flatMap { PHAsset.fetchAssetsInAssetCollection(albums.objectAtIndex(it.toULong()) as PHAssetCollection, null).toDeviceAssets(albumsOf) }
             .distinctBy { it.id }
+            // A chosen album names the folder before one that isn't backed up.
+            .map { asset -> asset.copy(albumIds = asset.albumIds.sortedBy { it !in scope.albumIds }) }
     }
 
     private fun PHFetchResult.toDeviceAssets(albumsOf: Lazy<Map<String, List<String>>>): List<DeviceAsset> = buildList(count.toInt()) {
@@ -235,7 +237,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
             PHAssetMediaSubtypeVideoCinematic to PhotoKinds.CINEMATIC,
         )
         const val TAG = "IosDeviceChangeSource"
-        // Renamed when assets began carrying their albums: one full listing fills the rows listed before.
+        // A new key forces one full listing, which gives rows listed without their albums those albums.
         const val TOKEN_KEY = "ios.changeToken.albums"
         const val UNEDITED = 0L
     }

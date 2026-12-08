@@ -114,6 +114,9 @@ class PhoneFoldersTest {
         assertNull(folders.of(listOf("ios-wa")))
         assertEquals(phoneFolderId("Holiday"), folders.of(listOf("holiday")))
 
+        deviceAlbums += iphoneAlbum("trip", "Trip")
+        assertEquals(phoneFolderId("Holiday"), folders.of(listOf("trip", "holiday")), "a folder the owner chose beats a library default")
+
         settings = settings.withAlbumInLibrary("ios-wa", false)
         assertEquals(phoneFolderId("WhatsApp"), folders.of(listOf("ios-wa")))
         assertEquals(BackupSettings(folderAlbumIds = setOf("ios-wa", "holiday")), settings)

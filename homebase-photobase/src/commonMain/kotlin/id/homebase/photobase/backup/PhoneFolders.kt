@@ -6,8 +6,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
 /**
- * The phone app folder a photo is backed up into: its first listed album's, unless any of its albums shows in the
- * library. A photo of the camera's own folders has none, as the device lists no album for them.
+ * The phone app folder a photo is backed up into. The owner's choices decide first: an album shown in the library keeps
+ * it on the timeline, else the first album sent to its folder takes it. Otherwise any album whose default is the
+ * library keeps it there, else its first listed album's folder. The camera's own folders are listed as no album.
  */
 class PhoneFolders(
     private val albums: suspend () -> List<DeviceAlbum>,
@@ -21,7 +22,7 @@ class PhoneFolders(
     private val askedFor = mutableSetOf<String>()
     private val ensured = mutableSetOf<Uuid>()
 
-    /** Null keeps the photo on the timeline: it's in no album listed, or in one the owner shows in the library. */
+    /** Null keeps the photo on the timeline. */
     suspend fun of(albumIds: List<String>): Uuid? {
         if (albumIds.isEmpty() || albumIds.any { it in settings().timelineAlbumIds }) return null
         return lock.withLock {
@@ -30,10 +31,12 @@ class PhoneFolders(
                 known = albums().associateBy { it.id }
                 askedFor += unknown
             }
-            val listed = albumIds.mapNotNull { known[it] }
-            if (listed.any(settings()::showsInLibrary)) return@withLock null
-            val name = listed.firstNotNullOfOrNull { it.name.takeIf(String::isNotBlank) } ?: return@withLock null
-            val folder = phoneFolderName(name)
+            val listed = albumIds.mapNotNull { known[it] }.filter { it.name.isNotBlank() }
+            val sentToFolder = settings().folderAlbumIds
+            val album = listed.firstOrNull { it.id in sentToFolder }
+                ?: listed.takeIf { all -> all.none { it.libraryByDefault } }?.firstOrNull()
+                ?: return@withLock null
+            val folder = phoneFolderName(album.name)
             val id = phoneFolderId(folder)
             if (id !in ensured) {
                 ensure(id, folder)
