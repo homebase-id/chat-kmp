@@ -18,6 +18,7 @@ import io.github.kdroidfilter.webview.web.rememberWebViewState
 actual fun rememberFeedWebView(
     url: String,
     interceptor: (FeedWebRequest) -> FeedWebRequestDecision,
+    startScript: FeedStartScript?,
 ): FeedWebView {
     val surface = MaterialTheme.colorScheme.surface
     val state = rememberWebViewState(url)
@@ -25,7 +26,9 @@ actual fun rememberFeedWebView(
     remember(state) { state.webSettings.backgroundColor = surface }
     val nativeInterceptor = remember(interceptor) { interceptor.toRequestInterceptor() }
     val navigator = rememberWebViewNavigator(requestInterceptor = nativeInterceptor)
-    return remember(state, navigator) { KdroidfilterFeedWebView(state, navigator) }
+    return remember(state, navigator) {
+        KdroidfilterFeedWebView(state, navigator, startScript?.takeIf { startScriptSupported() })
+    }
 }
 
 @Composable
@@ -38,7 +41,10 @@ actual fun PlatformFeedWebView(
         state = handle.nativeState,
         modifier = modifier,
         navigator = handle.nativeNavigator,
-        onCreated = ::enableDomStorage,
+        onCreated = { view: NativeWebView ->
+            enableDomStorage(view)
+            handle.startScript?.let { addStartScript(view, it) }
+        },
     )
 }
 
@@ -52,7 +58,9 @@ actual fun PlatformFeedWebView(
 internal class KdroidfilterFeedWebView(
     val nativeState: WebViewState,
     val nativeNavigator: WebViewNavigator,
+    val startScript: FeedStartScript?,
 ) : FeedWebView {
+    override val runsStartScript: Boolean get() = startScript != null
     override val state: FeedWebViewState = object : FeedWebViewState {
         override val isLoading: Boolean get() = nativeState.isLoading
         override val lastLoadedUrl: String? get() = nativeState.lastLoadedUrl
@@ -87,6 +95,11 @@ internal fun ((FeedWebRequest) -> FeedWebRequestDecision).toRequestInterceptor()
             }
         }
     }
+
+internal expect fun startScriptSupported(): Boolean
+
+/** Called before the first load. */
+internal expect fun addStartScript(view: NativeWebView, startScript: FeedStartScript)
 
 /** Android's WebView ships with DOM storage (localStorage) off; desktop and iOS engines default it on. */
 internal expect fun enableDomStorage(view: NativeWebView)

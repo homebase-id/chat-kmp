@@ -186,6 +186,7 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.webkit)
             implementation(libs.koin.android)
             implementation(libs.play.app.update)
         }

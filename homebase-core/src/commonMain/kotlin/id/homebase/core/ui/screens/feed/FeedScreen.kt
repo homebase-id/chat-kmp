@@ -150,7 +150,9 @@ internal fun FeedWebView(
             openExternally = { externalUrl: String -> uriHandler.openUrl(externalUrl) },
         )
     }
-    val webView = rememberFeedWebView(url, interceptor)
+    // The first script only: a later one (theme change) goes through the inject-and-reload below.
+    val startScript = remember(url) { injectionScript?.let { feedStartScript(url, it) } }
+    val webView = rememberFeedWebView(url, interceptor, startScript)
     var minDisplayElapsed by remember { mutableStateOf(false) }
 
     LaunchedEffect(reloadKey) {
@@ -176,7 +178,8 @@ internal fun FeedWebView(
     // evaluateJavaScript is async (callback-based, not suspend), so we reload
     // in the callback to ensure localStorage is populated before the page reloads.
     LaunchedEffect(webView.state.isLoading, injectionScript) {
-        if (!webView.state.isLoading && injectionScript != null && injectionScript != lastInjectedScript) {
+        val handoffPending = webView.runsStartScript && lastInjectedScript == null
+        if (!webView.state.isLoading && injectionScript != null && injectionScript != lastInjectedScript && !handoffPending) {
             lastInjectedScript = injectionScript
             webView.controller.evaluateJavaScript("$injectionScript\nwindow.$PRE_AUTH_MARKER = true;") {
                 // Navigate explicitly rather than reload(): the SPA may have
@@ -190,12 +193,13 @@ internal fun FeedWebView(
 
     // The first load is unauthenticated, and isLoading can miss the reload entirely (desktop polls it), so ready
     // means the reloaded document, the one without the marker, has finished loading.
-    LaunchedEffect(reloadIssued) {
-        if (!reloadIssued) return@LaunchedEffect
+    val onFeedOrigin = startScript?.let { "location.origin === '${it.origin}' && " }.orEmpty()
+    LaunchedEffect(reloadIssued || webView.runsStartScript) {
+        if (!reloadIssued && !webView.runsStartScript) return@LaunchedEffect
         while (!isReady) {
             // A number, not a boolean: a boolean reads "1" on iOS but "true" elsewhere.
             webView.controller.evaluateJavaScript(
-                "!window.$PRE_AUTH_MARKER && document.readyState === 'complete' ? 1 : 0"
+                "$onFeedOrigin!window.$PRE_AUTH_MARKER && document.readyState === 'complete' ? 1 : 0"
             ) { if (isJsOne(it)) isReady = true }
             delay(100)
         }
@@ -204,8 +208,12 @@ internal fun FeedWebView(
     LaunchedEffect(webView.state.isLoading) {
         if (webView.state.isLoading) {
             onAction(FeedUiAction.PageStarted)
-        } else if (lastInjectedScript != null) {
-            onAction(FeedUiAction.PageFinished)
+        } else {
+            // With the start script, the first finished load was already signed in: that is the handoff.
+            if (webView.runsStartScript && lastInjectedScript == null && webView.state.lastLoadedUrl != null) {
+                lastInjectedScript = injectionScript
+            }
+            if (lastInjectedScript != null) onAction(FeedUiAction.PageFinished)
         }
     }
 
@@ -305,6 +313,13 @@ private fun FeedLoadingOverlay() {
 }
 
 private const val PRE_AUTH_MARKER = "homebasePreAuth"
+
+/** Null unless [url] is https: the credentials go to that one origin and nowhere else. */
+internal fun feedStartScript(url: String, injectionScript: String): FeedStartScript? {
+    if (!url.startsWith("https://")) return null
+    val origin = "https://" + (extractHost(url) ?: return null)
+    return FeedStartScript(origin, "if (location.origin === '$origin') {\n$injectionScript\n}")
+}
 
 private fun feedRequestInterceptor(
     allowedHost: String?,
