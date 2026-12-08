@@ -3,9 +3,11 @@ package id.homebase.core.util
 import android.content.ComponentName
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.browser.customtabs.CustomTabsService
 import androidx.browser.customtabs.CustomTabsServiceConnection
 import androidx.browser.customtabs.CustomTabsSession
 import androidx.core.net.toUri
+import androidx.core.os.bundleOf
 import co.touchlab.kermit.Logger
 import id.homebase.api.ActivityProvider
 
@@ -53,7 +55,7 @@ actual object LinkBrowser {
 
     private fun mayLaunch(session: CustomTabsSession) {
         val first = wanted.firstOrNull()?.toUri()
-        val others = wanted.drop(1).map { CustomTabsClient.createBundle(it.toUri()) }
+        val others = wanted.drop(1).map { bundleOf(CustomTabsService.KEY_URL to it.toUri()) }
         runCatching { session.mayLaunchUrl(first, null, others) }
             .onFailure { Logger.w(it, tag = TAG) { "mayLaunchUrl failed" } }
     }
