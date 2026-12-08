@@ -82,20 +82,30 @@ struct SharedContentSaver {
             return
         }
 
+        // The load completions run concurrently on arbitrary queues.
+        let lock = NSLock()
         var text: String?
         var url: String?
-        var staged: [CopyResult] = []
+        var slots: [CopyResult?] = []
         let group = DispatchGroup()
 
         for item in inputItems {
             // Check for text in attributedContentText
             if let attributedText = item.attributedContentText?.string, !attributedText.isEmpty {
-                text = attributedText
+                lock.withLock { text = attributedText }
             }
 
             guard let attachments = item.attachments else { continue }
 
             for provider in attachments {
+                let slot = lock.withLock {
+                    slots.append(nil)
+                    return slots.count - 1
+                }
+                func stage(_ result: CopyResult?) {
+                    lock.withLock { slots[slot] = result }
+                }
+
                 // Handle URLs
                 if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     group.enter()
@@ -103,11 +113,9 @@ struct SharedContentSaver {
                         if let shareURL = item as? URL {
                             if shareURL.isFileURL {
                                 // File URL — copy the file
-                                if let result = copyFile(from: shareURL, of: provider, to: filesDir) {
-                                    staged.append(result)
-                                }
+                                stage(copyFile(from: shareURL, of: provider, to: filesDir))
                             } else {
-                                url = shareURL.absoluteString
+                                lock.withLock { url = shareURL.absoluteString }
                             }
                         }
                         group.leave()
@@ -123,7 +131,7 @@ struct SharedContentSaver {
                         // a blank-but-non-nil text shadows `url` on the Kotlin side and sends an
                         // empty message. Mirrors the attributedContentText guard above (#1097).
                         if let string = item as? String, !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            text = string
+                            lock.withLock { text = string }
                         }
                         group.leave()
                     }
@@ -135,18 +143,16 @@ struct SharedContentSaver {
                     group.enter()
                     provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil) { item, _ in
                         if let imageURL = item as? URL {
-                            if let result = copyFile(from: imageURL, of: provider, to: filesDir) {
-                                staged.append(result)
-                            }
+                            stage(copyFile(from: imageURL, of: provider, to: filesDir))
                         } else if let imageData = item as? Data {
                             // Sniff the real type from the bytes — never blanket-label as JPEG
                             // (a shared PNG with alpha must keep image/png, etc.). #854.
                             let ext = imageExtensionForData(imageData)
-                            let name = "share_\(Int(Date().timeIntervalSince1970 * 1000)).\(ext)"
+                            let name = stagedName(ext)
                             let destURL = filesDir.appendingPathComponent(name)
                             do {
                                 try imageData.write(to: destURL)
-                                staged.append(CopyResult(
+                                stage(CopyResult(
                                     name: name,
                                     mimeType: mimeTypeForExtension(ext),
                                     originalName: originalName(of: provider, url: nil)
@@ -166,19 +172,15 @@ struct SharedContentSaver {
                     group.enter()
                     provider.loadItem(forTypeIdentifier: UTType.movie.identifier, options: nil) { item, _ in
                         if let videoURL = item as? URL {
-                            if let result = copyFile(from: videoURL, of: provider, to: filesDir) {
-                                staged.append(result)
-                            }
+                            stage(copyFile(from: videoURL, of: provider, to: filesDir))
                         } else if let videoData = item as? Data {
-                            if let result = writeData(
+                            stage(writeData(
                                 videoData,
                                 from: provider,
                                 conformingTo: .movie,
                                 fallbackExtension: "mov",
                                 to: filesDir
-                            ) {
-                                staged.append(result)
-                            }
+                            ))
                         }
                         group.leave()
                     }
@@ -190,19 +192,15 @@ struct SharedContentSaver {
                     group.enter()
                     provider.loadItem(forTypeIdentifier: UTType.data.identifier, options: nil) { item, _ in
                         if let fileURL = item as? URL {
-                            if let result = copyFile(from: fileURL, of: provider, to: filesDir) {
-                                staged.append(result)
-                            }
+                            stage(copyFile(from: fileURL, of: provider, to: filesDir))
                         } else if let fileData = item as? Data {
-                            if let result = writeData(
+                            stage(writeData(
                                 fileData,
                                 from: provider,
                                 conformingTo: .data,
                                 fallbackExtension: "dat",
                                 to: filesDir
-                            ) {
-                                staged.append(result)
-                            }
+                            ))
                         }
                         group.leave()
                     }
@@ -212,6 +210,7 @@ struct SharedContentSaver {
         }
 
         group.notify(queue: .main) {
+            let staged = slots.compactMap { $0 }
             let fileNames = staged.map { $0.name }
             let mimeTypes = staged.map { $0.mimeType }
             // Determine content type
@@ -265,7 +264,7 @@ struct SharedContentSaver {
 
     private static func copyFile(from sourceURL: URL, of provider: NSItemProvider, to directory: URL) -> CopyResult? {
         let ext = sourceURL.pathExtension
-        let name = "share_\(Int(Date().timeIntervalSince1970 * 1000))_\(Int.random(in: 0...9999)).\(ext)"
+        let name = stagedName(ext)
         let destURL = directory.appendingPathComponent(name)
 
         do {
@@ -293,7 +292,7 @@ struct SharedContentSaver {
         to directory: URL
     ) -> CopyResult? {
         let ext = dataExtension(for: provider, conformingTo: type, fallback: fallbackExtension)
-        let name = "share_\(Int(Date().timeIntervalSince1970 * 1000))_\(Int.random(in: 0...9999)).\(ext)"
+        let name = stagedName(ext)
         let destURL = directory.appendingPathComponent(name)
 
         do {
@@ -306,6 +305,11 @@ struct SharedContentSaver {
         } catch {
             return nil
         }
+    }
+
+    // Unique per file: a share's files are staged concurrently, often within the same millisecond.
+    private static func stagedName(_ ext: String) -> String {
+        "share_\(UUID().uuidString).\(ext)"
     }
 
     private static func originalName(of provider: NSItemProvider, url: URL?) -> String? {
