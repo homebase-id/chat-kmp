@@ -5,6 +5,10 @@
          Thunderbird reads as "not installed" even when it is there. -->
     <queries>
         <package android:name="net.thunderbird.android" />
+        <!-- LinkBrowser lists the installed Custom Tabs browsers it opens and warms links in. -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
     </queries>
 
     <!-- Location add-on background tracking. Both receivers merge into the app
