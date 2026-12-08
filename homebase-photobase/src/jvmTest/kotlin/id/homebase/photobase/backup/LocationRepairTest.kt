@@ -7,6 +7,7 @@ import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.FileRanges
 import id.homebase.api.media.MediaLocation
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.photobase.gallery.galleryTestFile
@@ -37,11 +38,17 @@ class LocationRepairTest {
     private var serverDown = false
     private var signedOut = false
     private val serverFails = mutableSetOf<Uuid>()
+    private var exportBroken = false
     private var syncs = 0
 
     private val repair = LocationRepair(
         ledger = ledger,
-        source = source,
+        source = object : DeviceChangeSource by source {
+            override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset {
+                if (exportBroken) throw SecurityException("MediaStore refused")
+                return source.export(assetId, mediaType)
+            }
+        },
         fileOps = NoFileOps,
         header = { uniqueId ->
             if (serverDown) throw NetworkException(IOException("offline"))
@@ -64,9 +71,14 @@ class LocationRepairTest {
     fun close() = db.close()
 
     /** A photo sent while its location was withheld, with [content] as its header holds it. */
-    private suspend fun sentWithoutLocation(id: String, content: String = """{"v":2,"cameraMake":"Pixel"}""", done: Boolean = true): Uuid {
+    private suspend fun sentWithoutLocation(
+        id: String,
+        content: String = """{"v":2,"cameraMake":"Pixel"}""",
+        done: Boolean = true,
+        mediaType: BackupMediaType = BackupMediaType.Image,
+    ): Uuid {
         val uniqueId = Uuid.random()
-        ledger.apply(DeviceChanges(listOf(asset(id)), emptyList(), emptyMap(), currentIds = null), null)
+        ledger.apply(DeviceChanges(listOf(asset(id, mediaType = mediaType)), emptyList(), emptyMap(), currentIds = null), null)
         ledger.markHashed(id, "ff", uniqueId, 10)
         ledger.markLocationWithheld(uniqueId)
         if (done) ledger.markDone(id)
@@ -400,6 +412,43 @@ class LocationRepairTest {
 
         assertTrue(sent.isEmpty())
         assertEquals(listOf("locked"), marked())
+    }
+
+    @Test
+    fun photosThePhoneWontExportAreNotDropped() = runTest {
+        sentWithoutLocation("a")
+        sentWithoutLocation("b")
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+        onPhone["b"] = MediaLocation(1.0, 2.0)
+        exportBroken = true
+
+        repeat(6) { repairAll() }
+        exportBroken = false
+        repairAll()
+
+        assertEquals(2, sent.size)
+    }
+
+    @Test
+    fun aPhotoWhoseMetadataFailsToReadAfterItOpensKeepsItsMark() = runTest {
+        sentWithoutLocation("photo")
+        sentWithoutLocation("video", mediaType = BackupMediaType.Video)
+        val failsAfterOpening = object : FileOperationsProvider by NoFileOps {
+            override suspend fun readFileHeaderBytes(path: String, maxBytes: Int) = ByteArray(1)
+            override suspend fun readFileBytes(path: String): ByteArray = throw IOException("read failed")
+            override suspend fun openRanges(path: String) = object : FileRanges {
+                override suspend fun read(offset: Long, length: Int): ByteArray = throw IOException("read failed")
+                override suspend fun size() = 1_000L
+            }
+        }
+        val reading = LocationRepair(ledger, source, failsAfterOpening, header = { headers[it] }, update = { sent += it }, sync = {})
+
+        reading.repair(limitedAccess = false)
+        assertEquals(setOf("photo", "video"), marked().toSet())
+        reading.repair(limitedAccess = false)
+
+        assertTrue(sent.isEmpty())
+        assertEquals(setOf("photo", "video"), marked().toSet())
     }
 
     @Test

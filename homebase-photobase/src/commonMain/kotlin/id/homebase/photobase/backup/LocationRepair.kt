@@ -35,12 +35,12 @@ class LocationRepair(
     /** Null when the file has no metadata; throws when it can't be read. */
     private val content: suspend (path: String, mediaType: BackupMediaType) -> PhotoContent? = MediaMetadataReader(fileOps).let { reader ->
         { path, mediaType ->
-            // The reader takes a file it can't open for one with no metadata; this throws instead.
+            // Android's EXIF read takes a file it can't open for one with no metadata; this throws instead.
             fileOps.readFileHeaderBytes(path, maxBytes = 1)
             if (mediaType == BackupMediaType.Video) {
-                reader.video(path)?.let { PhotoContent.of(it, LibraryFacts()) }
+                reader.videoOrThrow(path)?.let { PhotoContent.of(it, LibraryFacts()) }
             } else {
-                reader.image(path)?.let { PhotoContent.of(it, LibraryFacts()) }
+                reader.imageOrThrow(path)?.let { PhotoContent.of(it, LibraryFacts()) }
             }
         }
     },
@@ -90,6 +90,10 @@ class LocationRepair(
             return if (limitedAccess) Outcome.Waiting else Outcome.Settled
         } catch (_: AssetNotOnDeviceException) {
             return Outcome.Later
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw UnreadablePhoto(e)
         }
         val onPhone = try {
             content(exported.parts.first { it.role == ExportedPartRole.Primary }.path, mediaType)

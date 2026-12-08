@@ -18,15 +18,20 @@ internal const val TAG = "MediaMetadata"
  * platform allows, a video's box headers and its `moov`, never the media.
  *
  * Null, or empty, when the file has none, can't be read or isn't a format this knows; only cancellation and errors
- * such as running out of memory are thrown.
+ * such as running out of memory are thrown. The `OrThrow` reads throw, too, when the file can't be read, except where
+ * the platform's own reader takes that for no metadata (Android's EXIF).
  * The web has no EXIF reader of its own: a JPEG there reads its camera fields, capture time and orientation only
  * (see [readImageMetadata]), and any other image as null.
  */
 class MediaMetadataReader(private val fileOps: FileOperationsProvider) {
 
-    suspend fun image(path: String): ImageMetadata? = softly("image metadata of $path") { readImageMetadata(path, fileOps) }
+    suspend fun image(path: String): ImageMetadata? = softly("image metadata of $path") { imageOrThrow(path) }
 
-    suspend fun video(path: String): VideoCaptureMetadata? = softly("video metadata of $path") { readMoov(fileOps, path)?.let(::metadataInMoov) }
+    suspend fun video(path: String): VideoCaptureMetadata? = softly("video metadata of $path") { videoOrThrow(path) }
+
+    suspend fun imageOrThrow(path: String): ImageMetadata? = readImageMetadata(path, fileOps)
+
+    suspend fun videoOrThrow(path: String): VideoCaptureMetadata? = readMoov(fileOps, path)?.let(::metadataInMoov)
 
     suspend fun videoLocation(path: String): MediaLocation? = video(path)?.location
 }
