@@ -172,12 +172,20 @@ data class FilesyncUiState(
     }
 }
 
+data class FilesyncSharingPage(val kind: Kind, val url: String) {
+    enum class Kind { SignIn, Permission }
+}
+
 /** Sharing files with people, and what they share with this identity. */
 @Immutable
 data class FilesyncSharingState(
     /** Signed in to Filesync as well, which sharing writes as. */
     val on: Boolean = false,
     val turningOn: Boolean = false,
+    /** Signed in, and Filesync still lacks a permission only the owner's page grants. */
+    val needsPermission: Boolean = false,
+    /** A press didn't open its page: said until the next one. */
+    val pageFailed: Boolean = false,
     /** Asks whom to share these files with. */
     val shareWith: List<FilesyncNode>? = null,
     /** Null until read; empty then needs the owner's permission. */
@@ -312,7 +320,7 @@ sealed interface FilesyncUiAction {
     /** The info pane shows [nodeId]: who it's shared with loads. */
     data class ShowSharedWith(val nodeId: Uuid) : FilesyncDiscussionAction
     data class Unshare(val node: FilesyncNode, val recipient: FilesyncAudience) : FilesyncDiscussionAction
-    data object TurnOnSharing : FilesyncUiAction
+    data class SharingPageBlocked(val page: FilesyncSharingPage) : FilesyncUiAction
     data class ShareWithConnection(val nodes: List<FilesyncNode>) : FilesyncUiAction
     data class ShareWith(val audience: FilesyncAudience, val access: FilesyncAccess, val expiry: FilesyncExpiry, val note: String) : FilesyncUiAction
     data class ShareWithNewGroup(val name: String, val members: List<OdinId>, val access: FilesyncAccess, val expiry: FilesyncExpiry, val note: String) : FilesyncUiAction
@@ -361,6 +369,8 @@ sealed interface FilesyncUiEvent {
     data object OpenWebDrop : FilesyncUiEvent
     data class OpenSignIn(val url: String) : FilesyncUiEvent
     data class OpenOwnerConsole(val url: String) : FilesyncUiEvent
+    /** Answered with [FilesyncUiAction.SharingPageBlocked] when the platform won't open it. */
+    data class OpenSharingPage(val page: FilesyncSharingPage) : FilesyncUiEvent
     /** [reason] is the server's own words, when it gave any (UI_BEHAVIORS.md §3). */
     data class Error(
         val error: FilesyncError,

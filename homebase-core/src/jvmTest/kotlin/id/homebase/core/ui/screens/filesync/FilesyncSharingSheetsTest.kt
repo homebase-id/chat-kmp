@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -55,6 +56,7 @@ import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
@@ -128,7 +130,7 @@ class FilesyncSharingSheetsTest {
             offered = FilesyncAccess.entries,
             recipients = (1..20).map { FilesyncAudience.Group(Uuid.random(), "Group $it", listOf(OdinId("member$it.example.com"))) },
         )
-        setContent { MaterialTheme { FilesyncShareWithSheet(sharing) {} } }
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onTurnOn = {}) {} } }
     }
 
     // boundsInRoot is what's left after clipping: a button cut by the sheet's edge shows less than it measures.
@@ -223,11 +225,22 @@ class FilesyncSharingSheetsTest {
             offered = FilesyncAccess.entries,
             recipients = listOf(FilesyncAudience.Group(Uuid.random(), "Team", listOf(OdinId("zzz.example.com"))), FilesyncAudience.Group(Uuid.random(), "Other", listOf(OdinId("b.example.com")))),
         )
-        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareWithSheet(sharing) {} } } }
+        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareWithSheet(sharing, onTurnOn = {}) {} } } }
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Alice").fetchSemanticsNodes().isNotEmpty() }
 
         onAllNodes(hasSetTextAction()).onFirst().performTextInput("Ali")
         onNodeWithText("Team").assertIsDisplayed()
         onNodeWithText("Other").assertDoesNotExist()
+    }
+
+    @Test
+    fun grantPermissionInThePickerSaysItsLastPressOpenedNothing() = runDesktopComposeUiTest(1024, 768) {
+        var presses = 0
+        val sharing = FilesyncSharingState(on = true, offered = emptyList(), pageFailed = true)
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onTurnOn = { presses++ }) {} } }
+
+        onNodeWithTag(FILESYNC_PAGE_NOT_OPENED_TAG).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Grant permission").performScrollTo().performClick()
+        assertEquals(1, presses)
     }
 }

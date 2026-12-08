@@ -3358,6 +3358,7 @@
     <string name="filesync_share_options_retry">Try again</string>
     <string name="filesync_sharing_opening">Opening your Homebase…</string>
     <string name="filesync_sharing_turning_on">Turning on…</string>
+    <string name="filesync_sharing_page_not_opened">The page didn't open. If your browser blocked it, press the button again.</string>
     <string name="filesync_share_sending">Sharing…</string>
     <string name="filesync_share_changing">Changing sharing…</string>
     <string name="filesync_shared_with_none">Not shared with anyone.</string>
