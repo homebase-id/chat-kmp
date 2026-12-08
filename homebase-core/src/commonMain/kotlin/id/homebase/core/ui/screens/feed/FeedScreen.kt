@@ -42,6 +42,8 @@ import id.homebase.resources.MR
 import id.homebase.resources.feed_error_retry
 import id.homebase.resources.feed_error_title
 import id.homebase.resources.feed_loading
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
@@ -140,7 +142,6 @@ internal fun FeedWebView(
     val uriHandler = getUriHandler()
     val feedHost = remember(url) { extractHost(url) }
     var lastInjectedScript by remember { mutableStateOf<String?>(null) }
-    var reloadIssued by remember { mutableStateOf(false) }
     var isReady by remember { mutableStateOf(false) }
     val interceptor = remember(feedHost) {
         feedRequestInterceptor(
@@ -151,8 +152,13 @@ internal fun FeedWebView(
         )
     }
     // The first script only: a later one (theme change) goes through the inject-and-reload below.
-    val startScript = remember(url) { injectionScript?.let { feedStartScript(url, it) } }
+    val startScript = remember(url) {
+        injectionScript?.takeIf { feedStartScriptSupported() }?.let { feedStartScript(url, it) }
+    }
     val webView = rememberFeedWebView(url, interceptor, startScript)
+    // With a start script the first load is the signed-in one, so there is no reload to wait for.
+    var reloadIssued by remember { mutableStateOf(startScript != null) }
+    val handoffPending = startScript != null && lastInjectedScript == null
     var minDisplayElapsed by remember { mutableStateOf(false) }
 
     LaunchedEffect(reloadKey) {
@@ -178,7 +184,6 @@ internal fun FeedWebView(
     // evaluateJavaScript is async (callback-based, not suspend), so we reload
     // in the callback to ensure localStorage is populated before the page reloads.
     LaunchedEffect(webView.state.isLoading, injectionScript) {
-        val handoffPending = webView.runsStartScript && lastInjectedScript == null
         if (!webView.state.isLoading && injectionScript != null && injectionScript != lastInjectedScript && !handoffPending) {
             lastInjectedScript = injectionScript
             webView.controller.evaluateJavaScript("$injectionScript\nwindow.$PRE_AUTH_MARKER = true;") {
@@ -193,9 +198,9 @@ internal fun FeedWebView(
 
     // The first load is unauthenticated, and isLoading can miss the reload entirely (desktop polls it), so ready
     // means the reloaded document, the one without the marker, has finished loading.
-    val onFeedOrigin = startScript?.let { "location.origin === '${it.origin}' && " }.orEmpty()
-    LaunchedEffect(reloadIssued || webView.runsStartScript) {
-        if (!reloadIssued && !webView.runsStartScript) return@LaunchedEffect
+    LaunchedEffect(reloadIssued) {
+        if (!reloadIssued) return@LaunchedEffect
+        val onFeedOrigin = startScript?.let { "${it.originCheck} && " }.orEmpty()
         while (!isReady) {
             // A number, not a boolean: a boolean reads "1" on iOS but "true" elsewhere.
             webView.controller.evaluateJavaScript(
@@ -210,7 +215,7 @@ internal fun FeedWebView(
             onAction(FeedUiAction.PageStarted)
         } else {
             // With the start script, the first finished load was already signed in: that is the handoff.
-            if (webView.runsStartScript && lastInjectedScript == null && webView.state.lastLoadedUrl != null) {
+            if (handoffPending && webView.state.lastLoadedUrl != null) {
                 lastInjectedScript = injectionScript
             }
             if (lastInjectedScript != null) onAction(FeedUiAction.PageFinished)
@@ -316,9 +321,9 @@ private const val PRE_AUTH_MARKER = "homebasePreAuth"
 
 /** Null unless [url] is https: the credentials go to that one origin and nowhere else. */
 internal fun feedStartScript(url: String, injectionScript: String): FeedStartScript? {
-    if (!url.startsWith("https://")) return null
-    val origin = "https://" + (extractHost(url) ?: return null)
-    return FeedStartScript(origin, "if (location.origin === '$origin') {\n$injectionScript\n}")
+    val parsed = runCatching { Url(url) }.getOrNull()?.takeIf { it.protocol == URLProtocol.HTTPS } ?: return null
+    val port = if (parsed.port == URLProtocol.HTTPS.defaultPort) "" else ":${parsed.port}"
+    return FeedStartScript(origin = "https://${parsed.host.lowercase()}$port", injectionScript = injectionScript)
 }
 
 private fun feedRequestInterceptor(

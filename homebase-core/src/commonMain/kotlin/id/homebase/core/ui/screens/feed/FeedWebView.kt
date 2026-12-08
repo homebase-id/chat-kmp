@@ -59,8 +59,6 @@ sealed interface FeedWebRequestDecision {
 interface FeedWebView {
     val state: FeedWebViewState
     val controller: FeedWebViewController
-    /** True when the `startScript` given to [rememberFeedWebView] runs before the page's own scripts. */
-    val runsStartScript: Boolean
 }
 
 /**
@@ -76,13 +74,15 @@ expect fun rememberFeedWebView(
     startScript: FeedStartScript? = null,
 ): FeedWebView
 
-/**
- * Runs [script] at document start of every main-frame page from [origin] (`https://host`), and of no other
- * origin, where the engine can (iOS; Android with WebView's DOCUMENT_START_SCRIPT). Elsewhere
- * [FeedWebView.runsStartScript] is false and the caller injects after load.
- */
+/** [script] runs at document start, and only on [origin]: the engine filters where it can, the script always. */
 @Immutable
-data class FeedStartScript(val origin: String, val script: String)
+data class FeedStartScript(val origin: String, private val injectionScript: String) {
+    val originCheck: String get() = "location.origin === '$origin'"
+    val script: String get() = "if ($originCheck) {\n$injectionScript\n}"
+}
+
+/** Whether [rememberFeedWebView] can run a [FeedStartScript]; elsewhere the caller injects after load. */
+expect fun feedStartScriptSupported(): Boolean
 
 /**
  * Renders the platform WebView bound to [webView]. Must be called with the

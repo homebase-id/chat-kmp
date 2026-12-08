@@ -8,7 +8,7 @@ internal actual fun enableDomStorage(view: NativeWebView) {
     view.settings.domStorageEnabled = true
 }
 
-internal actual fun startScriptSupported(): Boolean =
+actual fun feedStartScriptSupported(): Boolean =
     WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
 
 internal actual fun addStartScript(view: NativeWebView, startScript: FeedStartScript) {

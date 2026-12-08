@@ -6,7 +6,7 @@ import platform.WebKit.WKUserScriptInjectionTime
 
 internal actual fun enableDomStorage(view: NativeWebView) = Unit
 
-internal actual fun startScriptSupported(): Boolean = true
+actual fun feedStartScriptSupported(): Boolean = true
 
 // WKUserScript has no origin filter, so the script checks location.origin itself; main frame only.
 internal actual fun addStartScript(view: NativeWebView, startScript: FeedStartScript) {

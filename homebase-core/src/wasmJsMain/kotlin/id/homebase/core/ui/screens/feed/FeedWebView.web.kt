@@ -47,8 +47,9 @@ actual fun PlatformFeedWebView(
     }
 }
 
+actual fun feedStartScriptSupported(): Boolean = false
+
 private object NoopFeedWebView : FeedWebView {
-    override val runsStartScript: Boolean = false
     override val state: FeedWebViewState = object : FeedWebViewState {
         override val isLoading: Boolean = false
         override val lastLoadedUrl: String? = null

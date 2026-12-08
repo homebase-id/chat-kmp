@@ -27,7 +27,7 @@ actual fun rememberFeedWebView(
     val nativeInterceptor = remember(interceptor) { interceptor.toRequestInterceptor() }
     val navigator = rememberWebViewNavigator(requestInterceptor = nativeInterceptor)
     return remember(state, navigator) {
-        KdroidfilterFeedWebView(state, navigator, startScript?.takeIf { startScriptSupported() })
+        KdroidfilterFeedWebView(state, navigator, startScript)
     }
 }
 
@@ -60,7 +60,6 @@ internal class KdroidfilterFeedWebView(
     val nativeNavigator: WebViewNavigator,
     val startScript: FeedStartScript?,
 ) : FeedWebView {
-    override val runsStartScript: Boolean get() = startScript != null
     override val state: FeedWebViewState = object : FeedWebViewState {
         override val isLoading: Boolean get() = nativeState.isLoading
         override val lastLoadedUrl: String? get() = nativeState.lastLoadedUrl
@@ -95,8 +94,6 @@ internal fun ((FeedWebRequest) -> FeedWebRequestDecision).toRequestInterceptor()
             }
         }
     }
-
-internal expect fun startScriptSupported(): Boolean
 
 /** Called before the first load. */
 internal expect fun addStartScript(view: NativeWebView, startScript: FeedStartScript)
