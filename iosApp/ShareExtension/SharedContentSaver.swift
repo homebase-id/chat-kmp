@@ -268,9 +268,6 @@ struct SharedContentSaver {
         let destURL = directory.appendingPathComponent(name)
 
         do {
-            if FileManager.default.fileExists(atPath: destURL.path) {
-                try FileManager.default.removeItem(at: destURL)
-            }
             try FileManager.default.copyItem(at: sourceURL, to: destURL)
 
             let mimeType = mimeTypeForExtension(ext)
