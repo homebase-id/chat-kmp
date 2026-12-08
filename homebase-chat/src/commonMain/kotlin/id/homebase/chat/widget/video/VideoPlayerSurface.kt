@@ -125,7 +125,7 @@ expect fun VideoPlayerSurface(
     playback: VideoPlayback? = null,
 )
 
-/** Whether a Live or motion photo's clip plays under the photo: web's `<video>` sits above the page and desktop's player always shows its play bar. */
+/** Whether a Live or motion photo's clip plays under the photo: desktop's player always shows its play bar. */
 expect val playsMotionClips: Boolean
 
 fun FullScreenOverlay.VideoPlayerData.toVideoData() = VideoPlayerData(

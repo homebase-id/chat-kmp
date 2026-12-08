@@ -202,4 +202,4 @@ actual fun VideoPlayerSurface(
 
 actual val platformVideoControlsStyle: VideoControlsStyle? = null
 
-actual val playsMotionClips: Boolean = false
+actual val playsMotionClips: Boolean = true
