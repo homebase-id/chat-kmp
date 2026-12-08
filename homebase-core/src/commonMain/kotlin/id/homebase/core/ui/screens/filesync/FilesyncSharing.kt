@@ -614,16 +614,19 @@ class FilesyncSharing(
      */
     suspend fun stopSharingWith(audience: FilesyncAudience) {
         requireSignedIn()
-        val circleId = circleOf(audience) ?: return
+        val circleId = circleOf(audience) ?: error("no circle of $audience")
         var failed: Exception? = null
         try {
             // Read again after each pass: a share written meanwhile would outlive a single one.
             repeat(STOP_PASSES + 1) { pass ->
-                val shared = mutableListOf<Uuid>()
-                filesyncQuery.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = PAGE)) { page ->
-                    shared += page.searchResults.map { it.fileId }
-                    true
-                }
+                val shared = withRetryResult(RETRY, TAG) {
+                    buildList {
+                        filesyncQuery.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = PAGE)) { page ->
+                            addAll(page.searchResults.map { it.fileId })
+                            true
+                        }
+                    }
+                }.getOrThrow().orEmpty()
                 if (shared.isEmpty()) return
                 if (pass == STOP_PASSES) throw failed ?: IllegalStateException("shares with $circleId keep being written")
                 failed = withdrawEach(shared, circleId) ?: failed
@@ -634,20 +637,20 @@ class FilesyncSharing(
         }
     }
 
-    // A row refused, its file deleted for good meanwhile, mustn't leave the rest shared: the first refusal, every row tried.
-    // A failure the retries didn't get past is thrown at once: each row after it would wait as long to fail.
+    // A row refused, its file deleted for good meanwhile, mustn't leave the rest shared: the first failure, every row tried.
+    // Unless none of a few went through: the server is out of reach, and each few after would wait as long to fail.
     private suspend fun withdrawEach(fileIds: List<Uuid>, circleId: Uuid): Exception? {
-        var refused: Exception? = null
+        var failed: Exception? = null
         fileIds.chunked(PARALLEL).forEach { chunk ->
             val failures = coroutineScope {
                 chunk.map { fileId ->
                     async { (withRetryResult(RETRY, TAG) { filesyncShares.withdraw(FilesyncProtocol.DriveAlias, fileId, circleId) } as? RetryResult.Failure)?.exception }
                 }.awaitAll()
             }.filterNotNull()
-            failures.firstOrNull(RETRIED)?.let { throw it }
-            refused = refused ?: failures.firstOrNull()
+            if (failures.size == chunk.size) throw failures.first()
+            failed = failed ?: failures.firstOrNull()
         }
-        return refused
+        return failed
     }
 
     // Retried: one of these failing hides the whole list.
@@ -1047,8 +1050,7 @@ class FilesyncSharing(
         private const val PAGE = 1000
         private const val MARKER_ATTEMPTS = 3
         private const val SYNC_KEY = "sync"
-        private val RETRIED: (Exception) -> Boolean = { it.isTransientNetworkFailure() || it is ServerException }
-        private val RETRY = RetryConfig(maxRetries = 3, retryOn = RETRIED)
+        private val RETRY = RetryConfig(maxRetries = 3, retryOn = { it.isTransientNetworkFailure() || it is ServerException })
         private const val ADD_MANY_LIMIT = 500
         private const val PARALLEL = 8
         private const val STOP_PASSES = 3

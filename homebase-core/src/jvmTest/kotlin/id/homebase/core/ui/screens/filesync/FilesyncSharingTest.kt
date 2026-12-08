@@ -111,6 +111,7 @@ class FilesyncSharingTest {
     @Volatile private var withdrawsRefusedFor = emptySet<Uuid>()
     @Volatile private var withdrawsTheServerFailsOn = emptySet<Uuid>()
     private val sharesAnythingFailures = AtomicInteger()
+    private val pageReadFailures = AtomicInteger()
 
     // The one circle a "does it share anything" query asks about: one record, shared with one circle.
     private suspend fun Call.sharesAnythingAsked(): Uuid? {
@@ -265,7 +266,9 @@ class FilesyncSharingTest {
                 circles.also { afterCirclesRead?.let { change -> afterCirclesRead = null; change() } }
             }
             path.endsWith("/query-batch") -> when (call.sharesAnythingAsked()) {
-                null -> sharedPages.poll() ?: NO_FILES
+                null ->
+                    if (pageReadFailures.getAndDecrement() > 0) return@MockEngine respond("""{"title":"down"}""", io.ktor.http.HttpStatusCode.InternalServerError, json)
+                    else sharedPages.poll() ?: NO_FILES
                 in nothingSharedWith -> NO_FILES
                 else ->
                     if (sharesAnythingFailures.getAndDecrement() > 0) return@MockEngine respond("""{"title":"down"}""", io.ktor.http.HttpStatusCode.InternalServerError, json)
@@ -1385,8 +1388,10 @@ class FilesyncSharingTest {
         val edited = Uuid.random()
         val stuck = Uuid.random()
         val stuckRow = sharedFile("stuck.pdf", samsCircle, "read", fileId = stuck)
-        sharedPages += """{"searchResults":[$stuckRow,${sharedFile("plan.pdf", samsCircle, "readWrite", fileId = edited)}],"hasMoreRows":false}"""
-        // Read again after each pass and once more at the end, then by the editors' check: the stuck share is all that's left.
+        // The stuck share first, the Edit share past the few ended at a time with it.
+        val between = List(7) { sharedFile("f.pdf", samsCircle, "read") }
+        sharedPages += """{"searchResults":[${(listOf(stuckRow) + between + sharedFile("plan.pdf", samsCircle, "readWrite", fileId = edited)).joinToString(",")}],"hasMoreRows":false}"""
+        // Every later read, the editors' check's too, finds only the stuck share.
         repeat(4) { sharedPages += """{"searchResults":[$stuckRow],"hasMoreRows":false}""" }
         withdrawsRefusedFor = setOf(stuck)
 
@@ -1397,16 +1402,41 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun aStopTheServerKeepsFailingEndsThereAndLeavesTheRowsAfterItUntried() = runTest {
+    fun aStopNoneOfWhoseFirstFewGoThroughEndsThereAndLeavesTheRowsAfterUntried() = runTest {
         val ids = List(9) { Uuid.random() }
         sharedPages += """{"searchResults":[${ids.joinToString(",") { sharedFile("f.pdf", samsCircle, "read", fileId = it) }}],"hasMoreRows":false}"""
-        withdrawsTheServerFailsOn = setOf(ids.first())
+        withdrawsTheServerFailsOn = ids.take(8).toSet()
 
         assertFailsWith<ServerException> { sharing.stopSharingWith(toSam) }
 
         val tried = calls.filter { it.request.method == HttpMethod.Delete }
         assertEquals(4, tried.count { "/files/${ids.first()}/" in it.path }, "tried and retried")
         assertTrue(tried.none { "/files/${ids.last()}/" in it.path }, "the next few at a time would each wait as long to fail")
+    }
+
+    @Test
+    fun sharesThatKeepBeingWrittenFailTheStopAfterItsLastPass() = runTest {
+        repeat(4) { sharedPages += """{"searchResults":[${sharedFile("f.pdf", samsCircle, "read")}],"hasMoreRows":false}""" }
+
+        assertFailsWith<IllegalStateException> { sharing.stopSharingWith(toSam) }
+
+        assertEquals(3, calls.count { it.request.method == HttpMethod.Delete })
+    }
+
+    @Test
+    fun aReadOfWhatIsSharedThatFailsOnceIsAskedAgain() = runTest {
+        sharedPages += """{"searchResults":[${sharedFile("f.pdf", samsCircle, "read")}],"hasMoreRows":false}"""
+        pageReadFailures.set(1)
+
+        sharing.stopSharingWith(toSam)
+
+        assertEquals(1, calls.count { it.request.method == HttpMethod.Delete })
+    }
+
+    @Test
+    fun stoppingWithSomeoneWhoseCircleIsNotFoundFailsAndDoesNotSayItStopped() = runTest {
+        assertFails { sharing.stopSharingWith(FilesyncAudience.Person(OdinId("nobody.test"))) }
+        assertTrue(calls.none { it.request.method == HttpMethod.Delete })
     }
 
     @Test

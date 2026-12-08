@@ -365,7 +365,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onAction: (F
         TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }, enabled = !sharing.sending) { Text(stringResource(MR.string.cancel)) }
         Button(
             modifier = Modifier.testTag(FILESYNC_SHARE_SEND_TAG),
-            enabled = (audience != null || (makesGroup && groupName.isNotBlank())) && access in offered && !sharing.sending && sharing.stoppingAll == null,
+            enabled = (audience != null || (makesGroup && groupName.isNotBlank())) && access in offered && !sharing.sending && (audience == null || audience.id != sharing.stoppingAll),
             onClick = {
                 when {
                     audience != null -> onAction(FilesyncUiAction.ShareWith(audience, access, expiry, note))

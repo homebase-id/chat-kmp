@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -289,14 +290,23 @@ class FilesyncSharingSheetsTest {
     }
 
     @Test
-    fun aShareWaitsWhileAStopRuns() = runDesktopComposeUiTest(1024, 768) {
-        var sharing by mutableStateOf(FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(both), stoppingAll = todd.id))
+    fun aShareWithThoseBeingStoppedWaitsAndOneWithSomeoneElseDoesNot() = runDesktopComposeUiTest(1024, 768) {
+        var sharing by mutableStateOf(FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(both), stoppingAll = both.id))
         setContent { MaterialTheme { FilesyncShareWithSheet(sharing) {} } }
         onNodeWithText(both.name).performClick()
         onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsNotEnabled()
 
-        sharing = sharing.copy(stoppingAll = null)
+        sharing = sharing.copy(stoppingAll = todd.id)
         onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsEnabled()
+    }
+
+    @Test
+    fun theSidebarListsOnlyThoseSomethingIsSharedWithNow() = runDesktopComposeUiTest(1024, 768) {
+        val idle = FilesyncAudience.Group(Uuid.random(), "Hiking", listOf(OdinId("todd.example.com")))
+        val sharing = FilesyncSharingState(on = true, recipients = listOf(both, idle), sharedWithNow = listOf(both))
+        setContent { MaterialTheme { ProvidePeopleNames { Column { FilesyncRecipientsSidebar(sharing) {} } } } }
+        onNodeWithText(both.name).assertIsDisplayed()
+        onNodeWithText(idle.name).assertDoesNotExist()
     }
 
     @Test

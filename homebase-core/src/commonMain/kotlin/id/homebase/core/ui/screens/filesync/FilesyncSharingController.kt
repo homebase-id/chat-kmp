@@ -180,15 +180,17 @@ internal class FilesyncSharingController(
         scope.launch { finishTurningOn(openOwnerPage = false) }
     }
 
-    fun share(audience: FilesyncAudience, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) = share(access, expiry, note) { audience }
+    fun share(audience: FilesyncAudience, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) {
+        // Their stop under way would end this share too.
+        if (state().stoppingAll == audience.id) return
+        share(access, expiry, note) { audience }
+    }
 
     fun shareWithNewGroup(name: String, members: List<OdinId>, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) =
         share(access, expiry, note) { sharing.createGroup(name, members) }
 
     private fun share(access: FilesyncAccess, expiry: FilesyncExpiry, note: String, audience: suspend () -> FilesyncAudience) {
         val files = state().shareWith ?: return
-        // A stop under way would end this share too.
-        if (state().stoppingAll != null) return
         update { it.copy(sending = true) }
         scope.launch {
             val expiresAt = expiry.expiresAt(Clock.System.now().toEpochMilliseconds())
