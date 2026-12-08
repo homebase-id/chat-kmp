@@ -7,6 +7,14 @@ import kotlinx.serialization.Serializable
 @Serializable
 @JvmInline
 value class ArchivalStatus(val value: Int) {
+    // Logs and audit lines grep for the old enum's names.
+    override fun toString(): String = when (value) {
+        0 -> "None"
+        1 -> "Archived"
+        2 -> "Removed"
+        else -> "ArchivalStatus($value)"
+    }
+
     companion object {
         val None = ArchivalStatus(0)
         val Archived = ArchivalStatus(1)
