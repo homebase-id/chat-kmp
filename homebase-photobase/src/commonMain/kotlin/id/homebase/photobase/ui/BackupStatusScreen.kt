@@ -226,9 +226,9 @@ fun BackupStatusContent(
                 )
             }
         }
-        // It comes and goes while backing up, so it sits below the panels that stay.
-        if (status.working.isNotEmpty()) WorkSection(status.working)
         if (status.failedCount > 0) FailureSection(status, onRetry)
+        // Last: it comes and goes with each photo, and anything below it would jump.
+        if (status.working.isNotEmpty()) WorkSection(status.working)
     }
 }
 

@@ -76,16 +76,20 @@ class BackupStatusContentTest {
     }
 
     @Test
-    fun theDetailsStayPutAsWorkComesAndGoes() = runComposeUiTest {
-        val noWork = BackupStatus(isRunning = true, pendingCount = 2, backedUpBytes = 1_000)
+    fun theOtherPanelsStayPutAsWorkComesAndGoes() = runComposeUiTest {
+        val noWork = BackupStatus(
+            isRunning = true, pendingCount = 2, backedUpBytes = 1_000, failedCount = 1, failures = listOf(BackupFailure("asset", "reason")),
+        )
         var status by mutableStateOf(noWork)
         setContent { MaterialTheme { BackupStatusContent(status, backupEnabled = true, onRetry = {}) } }
-        val top = onNodeWithTag("backupStatusDetails").getBoundsInRoot().top
+        val panels = listOf("backupStatusDetails", "backupStatusFailures")
+        fun tops() = panels.map { onNodeWithTag(it).getBoundsInRoot().top }
+        val before = tops()
         status = noWork.copy(working = listOf(BackupWork(false, BackupWorkStage.Uploading, 50)))
         onNodeWithTag("backupStatusWork").assertExists()
-        assertEquals(top, onNodeWithTag("backupStatusDetails").getBoundsInRoot().top)
+        assertEquals(before, tops())
         status = noWork
         onNodeWithTag("backupStatusWork").assertDoesNotExist()
-        assertEquals(top, onNodeWithTag("backupStatusDetails").getBoundsInRoot().top)
+        assertEquals(before, tops())
     }
 }
