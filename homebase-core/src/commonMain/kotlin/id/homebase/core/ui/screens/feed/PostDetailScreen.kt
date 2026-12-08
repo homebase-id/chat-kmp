@@ -550,7 +550,6 @@ internal fun PostDetailViewModel.actions() = PostDetailActions(
     retryLoad = ::retryLoad,
 )
 
-// The way out when a quoted post can't be read from its author: why, then Try again or the web page.
 @Composable
 private fun PostNotLoaded(
     failure: PostLoadFailure?,
@@ -560,16 +559,13 @@ private fun PostNotLoaded(
     modifier: Modifier = Modifier,
 ) {
     val author = failure?.author?.domainName.orEmpty()
-    val message = when (failure?.kind) {
-        null -> if (failure == null) {
-            stringResource(MR.string.feed_post_detail_not_found)
-        } else {
-            stringResource(MR.string.feed_post_detail_not_shared, author)
-        }
-        FailureKind.Network -> stringResource(MR.string.feed_post_detail_unreachable)
-        FailureKind.Server -> stringResource(MR.string.feed_post_detail_author_down, author)
-        FailureKind.PermissionDenied -> stringResource(MR.string.feed_post_detail_no_access, author)
-        else -> stringResource(MR.string.feed_post_detail_load_failed, author, failure?.reason.orEmpty())
+    val message = when {
+        failure == null -> stringResource(MR.string.feed_post_detail_not_found)
+        failure.kind == null -> stringResource(MR.string.feed_post_detail_not_shared, author)
+        failure.kind == FailureKind.Network -> stringResource(MR.string.feed_post_detail_unreachable)
+        failure.kind == FailureKind.Server -> stringResource(MR.string.feed_post_detail_author_down, author)
+        failure.kind == FailureKind.PermissionDenied -> stringResource(MR.string.feed_post_detail_no_access, author)
+        else -> stringResource(MR.string.feed_post_detail_load_failed, author, failure.reason.orEmpty())
     }
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(

@@ -169,8 +169,7 @@ import id.homebase.core.ui.screens.feed.FeedTimelineScreen
 import id.homebase.core.ui.screens.feed.PostComposeDialogWidth
 import id.homebase.core.ui.screens.feed.PostComposeScreen
 import id.homebase.core.ui.screens.feed.PostDetailScreen
-import id.homebase.core.ui.screens.feed.PostOrigin
-import id.homebase.api.common.OdinId
+import id.homebase.core.ui.screens.feed.origin
 import id.homebase.core.ui.screens.feed.following.FollowingScreen
 import id.homebase.core.ui.screens.home.HomeScreen
 import id.homebase.core.ui.screens.loading.AppLoadingScreen
@@ -1341,11 +1340,7 @@ fun AppNavHost(
                                     val r = entry.toRoute<Route.PostDetail>()
                                     PostDetailScreen(
                                         viewModel = koinViewModel(key = "post-detail-" + r.postId) {
-                                            val origin = r.authorOdinId?.takeIf { OdinId.isValid(it) }?.let { author ->
-                                                r.channelId?.let { channel ->
-                                                    PostOrigin(OdinId(author), Uuid.parse(channel), r.permalink)
-                                                }
-                                            }
+                                            val origin = r.origin()
                                             if (origin != null) parametersOf(Uuid.parse(r.postId), origin) else parametersOf(Uuid.parse(r.postId))
                                         },
                                         onBack = { navController.popBackStack() },

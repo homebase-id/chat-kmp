@@ -15,6 +15,8 @@ import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.sticker.StickerStream
 import id.homebase.core.feed.services.ChannelPostQueryService
 import id.homebase.core.feed.services.FeedPostItem
+import id.homebase.core.feed.services.toUuidOrNull
+import id.homebase.core.ui.navigation.Route
 import id.homebase.core.feed.services.FeedPostSenderService
 import id.homebase.core.feed.services.FeedTimelineService
 import id.homebase.core.feed.services.PostCommentItem
@@ -142,7 +144,8 @@ class PostDetailViewModel(
         stickerStream.start()
         // Reload whenever a sync batch bumps the header's reaction preview or replaces the file.
         viewModelScope.launch {
-            _post.filterNotNull()
+            combine(_post.filterNotNull(), _selfOdinId.filterNotNull()) { post, self -> post.takeIf { it.isAuthoredBy(self) } }
+                .filterNotNull()
                 .distinctUntilChanged { a, b ->
                     a.fileId == b.fileId && a.reactionPreview == b.reactionPreview
                 }
@@ -218,8 +221,9 @@ class PostDetailViewModel(
         _reactors,
         namesWithYou(contactService, ownerSession),
         _postAux,
-    ) { self, reactors, names, (liveReactions, canReact, ownReactions) ->
-        DetailAux(self, reactors, names, liveReactions, canReact, ownReactions)
+        _loadFailure,
+    ) { self, reactors, names, (liveReactions, canReact, ownReactions), loadFailure ->
+        DetailAux(self, reactors, names, liveReactions, canReact, ownReactions, loadFailure)
     }
 
     // Needs the resolved post, not just [postId]: routing a peer comment read wants author/channel/globalTransitId.
@@ -239,8 +243,8 @@ class PostDetailViewModel(
         _comments,
         _replyTarget,
         _detailAux,
-        combine(_timelineEmitted, _storedLookupDone, _loadFailure) { emitted, done, failure -> (emitted && done) to failure },
-    ) { postRaw, comments, replyTarget, aux, (lookedUp, loadFailure) ->
+        combine(_timelineEmitted, _storedLookupDone, Boolean::and),
+    ) { postRaw, comments, replyTarget, aux, lookedUp ->
         // Live tallies are trustworthy on OUR OWN post only — see [_liveReactionSummary]. A feed
         // reference's header preview is kept accurate by the author's distribution, so it wins elsewhere.
         val useLiveReactions = postRaw != null && postRaw.isAuthoredBy(aux.self)
@@ -263,7 +267,7 @@ class PostDetailViewModel(
             reactorsCounts = aux.reactors.counts,
             canReact = aux.canReact,
             errorMessage = null,
-            loadFailure = loadFailure.takeIf { post == null },
+            loadFailure = aux.loadFailure.takeIf { post == null },
             webLink = origin?.webLink,
         )
     }.stateIn(
@@ -483,10 +487,17 @@ private data class DetailAux(
     val liveReactions: ReactionSummary?,
     val canReact: CanReact?,
     val ownReactions: List<String>?,
+    val loadFailure: PostLoadFailure?,
 )
 
 // A quoted post's author and channel, to read it over peer when it is on none of our drives.
 data class PostOrigin(val author: OdinId, val channelId: Uuid, val webLink: String?)
+
+fun Route.PostDetail.origin(): PostOrigin? {
+    val author = authorOdinId?.takeIf { OdinId.isValid(it) } ?: return null
+    val channel = channelId?.toUuidOrNull() ?: return null
+    return PostOrigin(OdinId(author), channel, permalink)
+}
 
 // A null [kind] is the author's answer that there is no such post this viewer can see.
 data class PostLoadFailure(val author: OdinId, val kind: FailureKind?, val reason: String?)

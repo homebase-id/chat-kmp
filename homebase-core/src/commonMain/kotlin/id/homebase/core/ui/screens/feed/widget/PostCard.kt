@@ -73,6 +73,7 @@ import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.WarmLinkWhileShown
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.feed.services.EmbeddedPost
+import id.homebase.core.feed.services.toUuidOrNull
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.SpanStyle
@@ -287,7 +288,6 @@ private fun ArticleCardBody(
     )
 }
 
-// Set apart from a link preview by its 16:9 header, the "Article" label and the title on a band of its own.
 @Composable
 private fun ArticleCard(
     title: String,
@@ -443,20 +443,14 @@ internal fun QuotedPost(
     val caption = embedded.caption?.trim().orEmpty()
     val isArticle = embedded.type == PostType.Article
     val summary = embedded.abstract?.trim()?.takeIf { isArticle && it.isNotEmpty() }
-    val mediaPayloads = remember(embedded.type, embedded.payloads, embedded.primaryMediaFile) { embedded.quotedMedia() }
-    val source = rememberQuotedMediaSource(embedded, author, selfOdinId)
-    val shownMedia = if (source != null) mediaPayloads else emptyList()
+    val media = rememberQuotedMedia(embedded, author, selfOdinId)
     val hasText = caption.isNotEmpty() || summary != null
-    if (author == null && !hasText && mediaPayloads.isEmpty()) return
+    if (author == null && !hasText && media == null) return
 
     val uriHandler = getUriHandler()
     val permalink = embedded.permalink?.takeIf { it.startsWith("http", ignoreCase = true) }
-    val route = remember(embedded, author) { embedded.detailRoute(author, permalink) }
-    val openSource = if (onOpen != null && route != null) {
-        { onOpen(route) }
-    } else {
-        permalink?.let { link -> { uriHandler.openUrl(link) } }
-    }
+    val openSource = onOpen?.let { open -> embedded.detailRoute(author, permalink)?.let { route -> { open(route) } } }
+        ?: permalink?.let { link -> { uriHandler.openUrl(link) } }
     val shape = MaterialTheme.shapes.large
 
     Column(
@@ -476,14 +470,12 @@ internal fun QuotedPost(
         }
         val gapAfterHeader = if (author != null) 8.dp else 0.dp
         if (isArticle) {
-            if (hasText || shownMedia.isNotEmpty()) {
+            if (hasText || media != null) {
                 ArticleCard(
                     title = caption,
                     summary = summary,
                     shape = RectangleShape,
-                    header = shownMedia.firstOrNull()?.let { cover ->
-                        { imageModifier -> QuotedArticleCover(cover, source!!, imageModifier) }
-                    },
+                    header = media?.let { cover -> { imageModifier -> QuotedArticleCover(cover, imageModifier) } },
                     modifier = Modifier.padding(top = gapAfterHeader),
                 )
             } else {
@@ -500,10 +492,9 @@ internal fun QuotedPost(
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = if (author != null) 4.dp else 10.dp, bottom = 10.dp),
                 )
             }
-            if (shownMedia.isNotEmpty()) {
+            if (media != null) {
                 QuotedPostMedia(
-                    payloads = shownMedia,
-                    source = source!!,
+                    media = media,
                     onClick = openSource,
                     modifier = Modifier.padding(top = if (caption.isEmpty()) gapAfterHeader else 0.dp),
                 )
@@ -540,7 +531,6 @@ private fun QuotedPostHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        // The name and handle share what's left; the date always shows whole.
         handle?.let {
             Text(
                 text = it,
@@ -565,8 +555,8 @@ private fun QuotedPostHeader(
 
 // The globalTransitId is what the author's channel can be queried by; the fileId is only the author's own.
 internal fun EmbeddedPost.detailRoute(author: OdinId?, permalink: String?): Route.PostDetail? {
-    val gtid = globalTransitId?.let { runCatching { Uuid.parse(it) }.getOrNull() } ?: return null
-    val channel = channelId?.let { runCatching { Uuid.parse(it) }.getOrNull() } ?: return null
+    val gtid = globalTransitId?.toUuidOrNull() ?: return null
+    val channel = channelId?.toUuidOrNull() ?: return null
     if (author == null) return null
     return Route.PostDetail(gtid.toString(), author.domainName, channel.toString(), permalink)
 }
@@ -579,28 +569,36 @@ internal fun EmbeddedPost.quotedMedia(): List<PayloadDescriptor> {
     return listOfNotNull(payloads?.firstOrNull { it.key == coverKey && it.isImage() })
 }
 
-private class QuotedMediaSource(val fileId: Uuid, val driveId: Uuid, val thumb: EmbeddedThumb?, val peer: PeerFileRef?)
+private class QuotedMedia(
+    val payloads: List<PayloadDescriptor>,
+    val fileId: Uuid,
+    val driveId: Uuid,
+    val thumb: EmbeddedThumb?,
+    val peer: PeerFileRef?,
+)
 
 // The quoted post's bytes live on the SOURCE author's drive — a third identity — so this reads over peer by
 // the embed's globalTransitId. Older/trimmed embeds carry no payload list at all.
 @Composable
-private fun rememberQuotedMediaSource(embedded: EmbeddedPost, author: OdinId?, selfOdinId: OdinId?): QuotedMediaSource? =
+private fun rememberQuotedMedia(embedded: EmbeddedPost, author: OdinId?, selfOdinId: OdinId?): QuotedMedia? =
     remember(embedded, author, selfOdinId) {
-        fun uuid(value: String?) = value?.let { runCatching { Uuid.parse(it) }.getOrNull() }
-        val fileId = uuid(embedded.fileId)
-        val driveId = uuid(embedded.channelId)
-        val globalTransitId = uuid(embedded.globalTransitId)
-        if (author == null || fileId == null || driveId == null || globalTransitId == null) return@remember null
+        val payloads = embedded.quotedMedia()
+        val fileId = embedded.fileId?.toUuidOrNull()
+        val driveId = embedded.channelId?.toUuidOrNull()
+        val globalTransitId = embedded.globalTransitId?.toUuidOrNull()
+        if (payloads.isEmpty() || author == null || fileId == null || driveId == null || globalTransitId == null) {
+            return@remember null
+        }
         val thumb = embedded.previewThumbnail?.let { element ->
             runCatching { OdinSystemSerializer.json.decodeFromJsonElement(EmbeddedThumb.serializer(), element) }.getOrNull()
         }
-        QuotedMediaSource(fileId, driveId, thumb, if (author == selfOdinId) null else PeerFileRef(author, globalTransitId))
+        QuotedMedia(payloads, fileId, driveId, thumb, if (author == selfOdinId) null else PeerFileRef(author, globalTransitId))
     }
 
 @Composable
-private fun QuotedArticleCover(cover: PayloadDescriptor, source: QuotedMediaSource, modifier: Modifier) {
+private fun QuotedArticleCover(source: QuotedMedia, modifier: Modifier) {
     MomentMediaItem(
-        payload = cover,
+        payload = source.payloads.first(),
         fileId = source.fileId,
         driveId = source.driveId,
         previewThumbnail = source.thumb,
@@ -617,16 +615,15 @@ private fun QuotedArticleCover(cover: PayloadDescriptor, source: QuotedMediaSour
 
 @Composable
 private fun QuotedPostMedia(
-    payloads: List<PayloadDescriptor>,
-    source: QuotedMediaSource,
+    media: QuotedMedia,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     MomentMediaGallery(
-        payloads = payloads,
-        fileId = source.fileId,
-        driveId = source.driveId,
-        previewThumbnail = source.thumb,
+        payloads = media.payloads,
+        fileId = media.fileId,
+        driveId = media.driveId,
+        previewThumbnail = media.thumb,
         // Repost is only offered on public (unencrypted) posts, so these payloads carry no per-payload iv.
         keyHeader = KeyHeader.empty(),
         isEncrypted = false,
@@ -634,10 +631,10 @@ private fun QuotedPostMedia(
         onMediaClick = onClick?.let { open -> { _: PayloadDescriptor -> open() } },
         sharedTransitionScope = null,
         animatedVisibilityScope = null,
-        messageId = source.fileId,
+        messageId = media.fileId,
         downloadingFiles = emptySet(),
         minAspect = FeedMinMediaAspect,
-        peer = source.peer,
+        peer = media.peer,
     )
 }
 
