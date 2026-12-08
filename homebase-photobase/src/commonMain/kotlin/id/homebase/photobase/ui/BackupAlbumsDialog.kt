@@ -24,8 +24,8 @@ import id.homebase.photobase.backup.AlbumScope
 import id.homebase.photobase.backup.BackupSettings
 import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.coversAll
-import id.homebase.photobase.backup.showInLibrary
 import id.homebase.photobase.backup.showsInLibrary
+import id.homebase.photobase.backup.withAlbumInLibrary
 import id.homebase.photobase.backup.toggleBackupAlbum
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_backup_albums
@@ -52,10 +52,11 @@ internal fun BackupAlbumsDialog(
 ) {
     var selected by remember { mutableStateOf(albumIds) }
     var places by remember { mutableStateOf(settings) }
+    fun close() = onClose(selected, places.timelineAlbumIds, places.folderAlbumIds)
     val scope = AlbumScope.of(selected)
     fun toggle(id: String) = toggleBackupAlbum(selected, id, cameraCoversAllAlbums)
     AlertDialog(
-        onDismissRequest = { onClose(selected, places.timelineAlbumIds, places.folderAlbumIds) },
+        onDismissRequest = { close() },
         title = { Text(stringResource(MR.string.photobase_backup_albums)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -84,15 +85,15 @@ internal fun BackupAlbumsDialog(
                         album.name,
                         checked = checked,
                         enabled = !scope.all,
-                        shownInLibrary = places.showsInLibrary(album.id, album.name, cameraCoversAllAlbums)
+                        shownInLibrary = places.showsInLibrary(album)
                             .takeIf { checked || scope.coversAll(cameraCoversAllAlbums) },
-                        onShowInLibrary = { places = places.showInLibrary(album.id, it) },
+                        onShowInLibrary = { places = places.withAlbumInLibrary(album.id, it) },
                     ) { selected = toggle(album.id) }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onClose(selected, places.timelineAlbumIds, places.folderAlbumIds) }) { Text(stringResource(MR.string.photobase_backup_dialog_done)) }
+            TextButton(onClick = { close() }) { Text(stringResource(MR.string.photobase_backup_dialog_done)) }
         },
     )
 }
