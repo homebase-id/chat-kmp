@@ -1,9 +1,13 @@
 package id.homebase.core.ui.screens.settings
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
@@ -69,5 +73,23 @@ class BackupStatusContentTest {
         content(BackupStatus(failedCount = 1, failures = listOf(BackupFailure("asset", "reason"))))
         onNodeWithTag("backupStatusRetry").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, retries)
+    }
+
+    @Test
+    fun theOtherPanelsStayPutAsWorkComesAndGoes() = runComposeUiTest {
+        val noWork = BackupStatus(
+            isRunning = true, pendingCount = 2, backedUpBytes = 1_000, failedCount = 1, failures = listOf(BackupFailure("asset", "reason")),
+        )
+        var status by mutableStateOf(noWork)
+        setContent { MaterialTheme { BackupStatusContent(status, backupEnabled = true, onRetry = {}) } }
+        val panels = listOf("backupStatusDetails", "backupStatusFailures")
+        fun tops() = panels.map { onNodeWithTag(it).getBoundsInRoot().top }
+        val before = tops()
+        status = noWork.copy(working = listOf(BackupWork(false, BackupWorkStage.Uploading, 50)))
+        onNodeWithTag("backupStatusWork").assertExists()
+        assertEquals(before, tops())
+        status = noWork
+        onNodeWithTag("backupStatusWork").assertDoesNotExist()
+        assertEquals(before, tops())
     }
 }
