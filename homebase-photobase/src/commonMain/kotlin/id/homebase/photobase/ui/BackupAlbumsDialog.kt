@@ -21,8 +21,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import id.homebase.photobase.backup.AlbumScope
+import id.homebase.photobase.backup.BackupSettings
 import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.coversAll
+import id.homebase.photobase.backup.showInLibrary
+import id.homebase.photobase.backup.showsInLibrary
 import id.homebase.photobase.backup.toggleBackupAlbum
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_backup_albums
@@ -37,22 +40,22 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * Ticks are kept however the dialog closes: there is no Cancel to lose them to. A ticked album's photos go into its own
- * phone folder unless shown in the library ([timelineAlbumIds]).
+ * phone folder unless shown in the library ([showsInLibrary]).
  */
 @Composable
 internal fun BackupAlbumsDialog(
     albumIds: Set<String>,
     albums: List<DeviceAlbum>,
     cameraCoversAllAlbums: Boolean,
-    timelineAlbumIds: Set<String>,
-    onClose: (albumIds: Set<String>, timelineAlbumIds: Set<String>) -> Unit,
+    settings: BackupSettings,
+    onClose: (albumIds: Set<String>, timelineAlbumIds: Set<String>, folderAlbumIds: Set<String>) -> Unit,
 ) {
     var selected by remember { mutableStateOf(albumIds) }
-    var inLibrary by remember { mutableStateOf(timelineAlbumIds) }
+    var places by remember { mutableStateOf(settings) }
     val scope = AlbumScope.of(selected)
     fun toggle(id: String) = toggleBackupAlbum(selected, id, cameraCoversAllAlbums)
     AlertDialog(
-        onDismissRequest = { onClose(selected, inLibrary) },
+        onDismissRequest = { onClose(selected, places.timelineAlbumIds, places.folderAlbumIds) },
         title = { Text(stringResource(MR.string.photobase_backup_albums)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -67,9 +70,7 @@ internal fun BackupAlbumsDialog(
                     checked = scope.all || scope.camera,
                     enabled = !scope.all && toggle(AlbumScope.CAMERA) != selected,
                 ) { selected = toggle(AlbumScope.CAMERA) }
-                // Where the camera roll holds every album (iOS), its photos come without their albums: no folders.
-                val choosesFolders = !(cameraCoversAllAlbums && scope.camera)
-                if (albums.isNotEmpty() && choosesFolders) {
+                if (albums.isNotEmpty()) {
                     Text(
                         stringResource(MR.string.photobase_backup_albums_folders_note),
                         style = MaterialTheme.typography.bodySmall,
@@ -83,14 +84,15 @@ internal fun BackupAlbumsDialog(
                         album.name,
                         checked = checked,
                         enabled = !scope.all,
-                        shownInLibrary = (album.id in inLibrary).takeIf { checked && choosesFolders },
-                        onShowInLibrary = { inLibrary = if (it) inLibrary + album.id else inLibrary - album.id },
+                        shownInLibrary = places.showsInLibrary(album.id, album.name, cameraCoversAllAlbums)
+                            .takeIf { checked || scope.coversAll(cameraCoversAllAlbums) },
+                        onShowInLibrary = { places = places.showInLibrary(album.id, it) },
                     ) { selected = toggle(album.id) }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onClose(selected, inLibrary) }) { Text(stringResource(MR.string.photobase_backup_dialog_done)) }
+            TextButton(onClick = { onClose(selected, places.timelineAlbumIds, places.folderAlbumIds) }) { Text(stringResource(MR.string.photobase_backup_dialog_done)) }
         },
     )
 }

@@ -186,9 +186,11 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
         )
     }
     if (showAlbums) {
-        val inLibrary = uiState.settings.timelineAlbumIds
-        BackupAlbumsDialog(albumIds, uiState.albums, uiState.cameraCoversAllAlbums, inLibrary) { chosen, shown ->
-            if (chosen != albumIds || shown != inLibrary) onAction(BackupSettingsUiAction.SetAlbums(chosen, shown))
+        val settings = uiState.settings
+        BackupAlbumsDialog(albumIds, uiState.albums, uiState.cameraCoversAllAlbums, settings) { chosen, shown, folders ->
+            if (chosen != albumIds || shown != settings.timelineAlbumIds || folders != settings.folderAlbumIds) {
+                onAction(BackupSettingsUiAction.SetAlbums(chosen, shown, folders))
+            }
             showAlbums = false
         }
     }

@@ -33,8 +33,10 @@ data class BackupSettings(
     val videoQuality: MediaQuality = MediaQuality.HD,
     /** Set while Photos isn't installed, so only a new install asks the owner to confirm the qualities. */
     val qualityUnconfirmed: Boolean = false,
-    /** Device albums whose photos go on the timeline; any other album's go into its own phone folder. */
+    /** Device albums whose photos go on the timeline; any other album's go into its own phone folder by default. */
     val timelineAlbumIds: Set<String> = emptySet(),
+    /** Device albums the owner sent to their phone folder where the default is the library (see [showsInLibrary]). */
+    val folderAlbumIds: Set<String> = emptySet(),
 ) {
     fun allowsMoreOnCellularThan(before: BackupSettings): Boolean =
         (before.wifiOnly && !wifiOnly) || (!before.videosOnCellular && videosOnCellular)

@@ -22,11 +22,13 @@ class PhoneFoldersTest {
     private var albumsFail = false
     private val deviceAlbums = mutableListOf(DeviceAlbum("wa-img", "WhatsApp Images", 3), DeviceAlbum("wa-vid", "WhatsApp Video", 1), DeviceAlbum("shots", "Screenshots", 2))
 
-    private val folders = PhoneFolders(
+    private fun folders(cameraCoversAllAlbums: Boolean = false) = PhoneFolders(
         albums = { reads++; if (albumsFail) throw IllegalStateException("MediaStore") else deviceAlbums.toList() },
         settings = { settings },
+        cameraCoversAllAlbums = cameraCoversAllAlbums,
         ensure = { id, name -> if (ensureFails) throw IllegalStateException("offline"); ensured += id to name },
     )
+    private val folders = folders()
 
     @Test
     fun aCameraPhotoStaysOnTheTimelineAndAsksForTheAlbumsOnce() = runTest {
@@ -90,6 +92,32 @@ class PhoneFoldersTest {
 
         assertEquals(phoneFolderId("WhatsApp"), folders.of(listOf("wa-img")))
         assertEquals(1, ensured.size, "written on the next try")
+    }
+
+    @Test
+    fun onAnIphoneOnlyAnAppNamedAlbumIsAFolderByDefault() = runTest {
+        deviceAlbums += listOf(DeviceAlbum("ios-wa", "WhatsApp", 2), DeviceAlbum("holiday", "Holiday", 4))
+        val iphone = folders(cameraCoversAllAlbums = true)
+
+        assertEquals(phoneFolderId("WhatsApp"), iphone.of(listOf("ios-wa")))
+        assertNull(iphone.of(listOf("holiday")), "the owner's own album stays in the library")
+        assertNull(iphone.of(listOf("ios-wa", "holiday")), "a library album wins")
+        assertNull(iphone.of(emptyList()), "a camera photo")
+        assertEquals(phoneFolderId("Holiday"), folders.of(listOf("holiday")), "Android: every listed album is a folder")
+    }
+
+    @Test
+    fun theOwnersChoiceOverridesEitherDefault() = runTest {
+        deviceAlbums += listOf(DeviceAlbum("ios-wa", "WhatsApp", 2), DeviceAlbum("holiday", "Holiday", 4))
+        val iphone = folders(cameraCoversAllAlbums = true)
+        settings = settings.showInLibrary("ios-wa", true).showInLibrary("holiday", false)
+
+        assertNull(iphone.of(listOf("ios-wa")))
+        assertEquals(phoneFolderId("Holiday"), iphone.of(listOf("holiday")))
+
+        settings = settings.showInLibrary("ios-wa", false)
+        assertEquals(phoneFolderId("WhatsApp"), iphone.of(listOf("ios-wa")))
+        assertEquals(BackupSettings(folderAlbumIds = setOf("ios-wa", "holiday")), settings)
     }
 
     @Test
