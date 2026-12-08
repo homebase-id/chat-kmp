@@ -793,12 +793,15 @@ fun AppNavHost(
         OpenedFileInbox.failures.collect { snackbarHostState.showSnackbar(openedFileFailedMessage) }
     }
 
-    LaunchedEffect(Unit) {
-        OutlivedSaves.outcomes.collect { outcome ->
-            if (outcome is PhotoGalleryEvent.SaveRefused) {
-                uriHandler.offerRefused(outcome.refused) { e -> launch { snackbarHostState.showSaveFailed(e.message) } }
-            } else {
-                snackbarHostState.showSaveOutcome(outcome)
+    // Only while the app is visible: a share menu opened from the background is refused, and its file deleted.
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            OutlivedSaves.outcomes.collect { outcome ->
+                if (outcome is PhotoGalleryEvent.SaveRefused) {
+                    uriHandler.offerRefused(outcome.refused) { e -> launch { snackbarHostState.showSaveFailed(e.message) } }
+                } else {
+                    snackbarHostState.showSaveOutcome(outcome)
+                }
             }
         }
     }
