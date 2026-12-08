@@ -153,6 +153,8 @@ import id.homebase.resources.filesync_not_reviewed_by
 import id.homebase.resources.filesync_not_sealed_yet
 import id.homebase.resources.filesync_share_waiting
 import id.homebase.resources.filesync_share_not_told
+import id.homebase.resources.filesync_stop_all_done
+import id.homebase.resources.filesync_stop_all_failed
 import id.homebase.resources.filesync_removed
 import id.homebase.resources.filesync_restore
 import id.homebase.resources.filesync_restore_failed
@@ -218,6 +220,7 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.MoveSharingFailed -> MR.string.filesync_move_sharing_failed
     FilesyncError.SyncChoiceFailed -> MR.string.filesync_sync_sharer_failed
     FilesyncError.UnshareFailed -> MR.string.filesync_unshare_failed
+    FilesyncError.StopAllFailed -> MR.string.filesync_stop_all_failed
     FilesyncError.ExpiryFailed -> MR.string.filesync_expiry_failed
     FilesyncError.GroupFailed -> MR.string.filesync_group_failed
     FilesyncError.PermissionStillMissing -> MR.string.filesync_permission_still_missing
@@ -341,6 +344,9 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.Waiting -> showAbout(MR.string.filesync_share_waiting, event.recipients)
                 is FilesyncUiEvent.NotReviewedBy -> showAbout(MR.string.filesync_not_reviewed_by, listOf(event.owner))
                 is FilesyncUiEvent.NotTold -> showAbout(MR.string.filesync_share_not_told, event.recipients)
+                is FilesyncUiEvent.StoppedSharing -> scope.launch {
+                    snackbarHostState.showSnackbar(getString(MR.string.filesync_stop_all_done, names[event.audience]))
+                }
                 is FilesyncUiEvent.PeerSent -> scope.launch { snackbarHostState.showSnackbar(event.outcomes.message(names)) }
             }
         }
