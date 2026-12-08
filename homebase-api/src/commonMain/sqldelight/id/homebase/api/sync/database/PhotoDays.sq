@@ -134,6 +134,44 @@ WHERE m.identityId = :identityId AND m.driveId = :driveId AND m.fileSystemType =
   )
 ORDER BY m.userDate DESC, m.rowId DESC;
 
+-- The photos of a group (a phone app folder's), by the same days as above. The group index finds them by date.
+groupedDayCounts:
+SELECT CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) AS day, count(*) AS photos
+FROM DriveMainIndex INDEXED BY idx_chatmessage_convid_userDate
+WHERE groupId = :groupId AND fileType = 7201 AND identityId = :identityId AND driveId = :driveId AND fileSystemType = 0
+  AND fileState = 1 AND archivalStatus IN :archivalStatuses
+  AND userDate BETWEEN -62167132800000 AND 253402214399999
+GROUP BY day
+ORDER BY day DESC;
+
+groupedPhotosOnDay:
+SELECT count(*)
+FROM DriveMainIndex INDEXED BY idx_chatmessage_convid_userDate
+WHERE groupId = :groupId AND fileType = 7201 AND identityId = :identityId AND driveId = :driveId AND fileSystemType = 0
+  AND fileState = 1 AND archivalStatus IN :archivalStatuses
+  AND userDate >= (CAST(:day AS INTEGER) - 1) * 86400000
+  AND userDate < (CAST(:day AS INTEGER) + 2) * 86400000
+  AND CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) = :day;
+
+groupedPhotosOnDays:
+SELECT CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) AS day, jsonHeader
+FROM DriveMainIndex INDEXED BY idx_chatmessage_convid_userDate
+WHERE groupId = :groupId AND fileType = 7201 AND identityId = :identityId AND driveId = :driveId AND fileSystemType = 0
+  AND fileState = 1 AND archivalStatus IN :archivalStatuses
+  AND userDate >= (CAST(:fromDay AS INTEGER) - 1) * 86400000
+  AND userDate < (CAST(:toDay AS INTEGER) + 2) * 86400000
+  AND CAST(julianday(date(userDate / 1000.0, 'unixepoch', 'localtime')) - 2440587.5 AS INTEGER) BETWEEN :fromDay AND :toDay
+ORDER BY userDate DESC, rowId DESC;
+
+-- Per group, how many photos it holds and the newest of them, counted as groupedDayCounts counts them.
+groupedCovers:
+SELECT groupId, count(*) AS photos, jsonHeader, max(userDate) AS newest
+FROM DriveMainIndex INDEXED BY idx_chatmessage_convid_userDate
+WHERE groupId IN :groupIds AND fileType = 7201 AND identityId = :identityId AND driveId = :driveId AND fileSystemType = 0
+  AND fileState = 1 AND archivalStatus IN :archivalStatuses
+  AND userDate BETWEEN -62167132800000 AND 253402214399999
+GROUP BY groupId;
+
 -- groupId IS NULL lets Idx3DriveMainIndex find the few records of a type among the photos.
 headersOfType:
 SELECT jsonHeader FROM DriveMainIndex

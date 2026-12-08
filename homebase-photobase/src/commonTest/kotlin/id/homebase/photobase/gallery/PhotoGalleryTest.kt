@@ -88,20 +88,23 @@ class PhotoGalleryTest {
         assertFalse(album.holds(photo(ArchivalStatus.None, PhotobaseProtocol.FavoriteTag)))
     }
 
+    private fun HomebaseFile.inGroup(group: Uuid) = copy(fileMetadata = fileMetadata.copy(appData = fileMetadata.appData.copy(groupId = group)))
+
     @Test
     fun aPhoneFoldersPhotoIsInItsFolderNotOnTheTimelineAndKeepsItsHeartsAndAlbums() {
         val folder = PhotoGallery.PhoneFolder(Uuid.random())
         val album = PhotoGallery.Album(Uuid.random())
-        val inFolder = photo(ArchivalStatus(10), folder.id, album.id, PhotobaseProtocol.FavoriteTag)
+        val inFolder = photo(ArchivalStatus(10), album.id, PhotobaseProtocol.FavoriteTag).inGroup(folder.id)
 
         assertTrue(folder.holds(inFolder))
         assertFalse(PhotoGallery.Library.holds(inFolder), "not on the timeline")
         assertFalse(PhotoGallery.RecentlyAdded.holds(inFolder.addedAt(Clock.System.now().toEpochMilliseconds())))
         assertTrue(album.holds(inFolder))
         assertTrue(PhotoGallery.Favorites.holds(inFolder))
-        assertFalse(folder.holds(photo(ArchivalStatus(10), Uuid.random())), "another folder's")
-        assertFalse(folder.holds(photo(ArchivalStatus.None, folder.id)), "moved to the timeline")
-        assertFalse(folder.holds(photo(ArchivalStatus(11), folder.id)), "archived")
+        assertFalse(folder.holds(photo(ArchivalStatus(10)).inGroup(Uuid.random())), "another folder's")
+        assertFalse(folder.holds(photo(ArchivalStatus(10), folder.id)), "a tag is no folder")
+        assertFalse(folder.holds(photo(ArchivalStatus.None).inGroup(folder.id)), "moved to the timeline")
+        assertFalse(folder.holds(photo(ArchivalStatus(11)).inGroup(folder.id)), "archived")
     }
 
     @Test

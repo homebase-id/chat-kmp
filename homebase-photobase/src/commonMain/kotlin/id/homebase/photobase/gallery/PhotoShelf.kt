@@ -96,11 +96,11 @@ sealed interface PhotoGallery {
     data class PhoneFolder(val id: Uuid) : PhotoGallery {
         override val key: String get() = "$PHONE_FOLDER_KEY$id"
         override val shelf: PhotoShelf get() = PhotoShelf.Library
-        override val filter: PhotoFilter get() = PhotoFilter.Tagged(id, listOf(PhotoShelf.Library.inPhoneFolder).longs())
+        override val filter: PhotoFilter get() = PhotoFilter.Grouped(id, listOf(PhotoShelf.Library.inPhoneFolder).longs())
         override val placedBy: PhotoTime get() = PhotoTime.Taken
         override val listedEmpty: Boolean get() = true
 
-        override fun holds(file: HomebaseFile): Boolean = file.isAt(PhotoShelf.Library.inPhoneFolder) && id in file.localTags()
+        override fun holds(file: HomebaseFile): Boolean = file.isAt(PhotoShelf.Library.inPhoneFolder) && file.fileMetadata.appData.groupId == id
     }
 
     /** The library's photos that reached the Homebase in the past day, from a phone's backup or a drop alike. */

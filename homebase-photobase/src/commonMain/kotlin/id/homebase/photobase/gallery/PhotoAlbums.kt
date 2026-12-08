@@ -53,12 +53,12 @@ interface PhotoAlbumSource {
 @Serializable
 private data class AlbumContent(val name: String)
 
-/** What a record on the Photos drive names: its unique id is the local tag its photos carry. */
+/** What a record on the Photos drive names, by its unique id. */
 enum class AlbumKind(val fileType: Int, internal val shown: List<Long>) {
-    /** One the user makes; it shows its photos in the library and the archive. */
+    /** One the user makes: the local tag on its photos, in the library and the archive. */
     Album(PhotobaseProtocol.AlbumFileType, TAGGED_STATUSES),
 
-    /** A phone app folder the backup fills; it shows the photos still in it. */
+    /** A phone app folder the backup fills: its photos' groupId, set as they're uploaded; it shows those still in it. */
     PhoneFolder(PhotobaseProtocol.PhoneFolderFileType, listOf(PhotoShelf.Library.inPhoneFolder.value.toLong())),
 }
 
@@ -158,7 +158,9 @@ class PhotoAlbums(
 
 private fun PhotoChange.mayTouch(kind: AlbumKind): Boolean = when (this) {
     PhotoChange.RoundFinished -> true
-    is PhotoChange.FilesArrived -> files.any { it.fileMetadata.appData.fileType == kind.fileType || it.mayChangeTags() }
+    is PhotoChange.FilesArrived -> files.any {
+        it.fileMetadata.appData.fileType == kind.fileType || if (kind == AlbumKind.PhoneFolder) it.fileMetadata.appData.groupId != null else it.mayChangeTags()
+    }
 }
 
 /** Every file on the Photos drive carrying [tag], as the server has them. */

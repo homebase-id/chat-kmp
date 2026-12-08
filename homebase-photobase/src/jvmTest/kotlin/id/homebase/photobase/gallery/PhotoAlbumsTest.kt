@@ -121,14 +121,16 @@ class PhotoAlbumsTest {
     @Test
     fun phoneFoldersComeByNameCountingOnlyThePhotosStillInThem() = runTest {
         val (whatsApp, screenshots, album) = List(3) { Uuid.random() }
-        val inFolder = photo(2_000, ArchivalStatus(10), whatsApp)
+        fun HomebaseFile.inGroup(group: Uuid) = copy(fileMetadata = fileMetadata.copy(appData = fileMetadata.appData.copy(groupId = group)))
+        val inFolder = photo(2_000, ArchivalStatus(10)).inGroup(whatsApp)
         synced(
             record(whatsApp, """{"name":"WhatsApp"}""", made = 10, fileType = PhotobaseProtocol.PhoneFolderFileType),
             record(screenshots, """{"name":"screenshots"}""", made = 20, fileType = PhotobaseProtocol.PhoneFolderFileType),
             record(album, """{"name":"Trip"}""", made = 30),
             inFolder,
-            photo(1_000, ArchivalStatus.None, whatsApp),
-            photo(3_000, ArchivalStatus(11), whatsApp),
+            photo(1_000, ArchivalStatus.None).inGroup(whatsApp),
+            photo(3_000, ArchivalStatus(11)).inGroup(whatsApp),
+            photo(4_000, ArchivalStatus(10), whatsApp),
         )
 
         val shown = albums(AlbumKind.PhoneFolder).albums.filterNotNull().first()

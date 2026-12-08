@@ -20,6 +20,7 @@ class PhotoDaysWrapper(
                 is PhotoFilter.Shelf -> queries.dayCounts(identityId, driveId, filter.archivalStatuses, counted)
                 is PhotoFilter.Tagged -> queries.taggedDayCounts(identityId = identityId, driveId = driveId, archivalStatuses = filter.archivalStatuses, tagId = filter.tag, mapper = counted)
                 is PhotoFilter.AddedSince -> queries.addedDayCounts(identityId, driveId, filter.archivalStatus, filter.sinceMs, counted)
+                is PhotoFilter.Grouped -> queries.groupedDayCounts(filter.group, identityId, driveId, filter.archivalStatuses, counted)
             }.executeAsList()
         }
 
@@ -33,6 +34,7 @@ class PhotoDaysWrapper(
                 is PhotoFilter.Shelf -> queries.photosOnDay(identityId, driveId, filter.archivalStatuses, day.toLong())
                 is PhotoFilter.Tagged -> queries.taggedPhotosOnDay(identityId = identityId, driveId = driveId, archivalStatuses = filter.archivalStatuses, day = day.toLong(), tagId = filter.tag)
                 is PhotoFilter.AddedSince -> queries.addedPhotosOnDay(identityId, driveId, filter.archivalStatus, filter.sinceMs, day.toLong())
+                is PhotoFilter.Grouped -> queries.groupedPhotosOnDay(filter.group, identityId, driveId, filter.archivalStatuses, day.toLong())
             }.executeAsOne()
         }.toInt()
 
@@ -47,6 +49,7 @@ class PhotoDaysWrapper(
                     fromDay = fromDay.toLong(), toDay = toDay.toLong(), tagId = filter.tag, mapper = row,
                 )
                 is PhotoFilter.AddedSince -> queries.addedPhotosOnDays(identityId, driveId, filter.archivalStatus, filter.sinceMs, fromDay.toLong(), toDay.toLong(), row)
+                is PhotoFilter.Grouped -> queries.groupedPhotosOnDays(filter.group, identityId, driveId, filter.archivalStatuses, fromDay.toLong(), toDay.toLong(), row)
             }.executeAsList()
         }
 
@@ -74,6 +77,15 @@ class PhotoDaysWrapper(
             }
         }
 
+    /** For each of [groups] that a photo with one of [archivalStatuses] belongs to: how many do, and the newest one's header. */
+    suspend fun groupedCovers(identityId: Uuid, driveId: Uuid, groups: Collection<Uuid>, archivalStatuses: List<Long>): List<TagCover> =
+        groups.chunked(IDS_PER_READ).flatMap { chunk ->
+            databaseManager.readValue("photoDays.groupedCovers") {
+                queries.groupedCovers(chunk, identityId, driveId, archivalStatuses) { group, photos, jsonHeader, _ -> TagCover(group!!, photos.toInt(), jsonHeader) }
+                    .executeAsList()
+            }
+        }
+
     /** Every file carrying [tag], in any state. */
     suspend fun taggedFileIds(identityId: Uuid, driveId: Uuid, tag: Uuid): List<Uuid> =
         databaseManager.readValue("photoDays.taggedFileIds") { queries.taggedFileIds(identityId, driveId, tag).executeAsList() }
@@ -91,6 +103,9 @@ sealed interface PhotoFilter {
 
     /** Those with one of [archivalStatuses] that carry the local [tag]. */
     data class Tagged(val tag: Uuid, val archivalStatuses: List<Long>) : PhotoFilter
+
+    /** Those with one of [archivalStatuses] whose groupId is [group]. */
+    data class Grouped(val group: Uuid, val archivalStatuses: List<Long>) : PhotoFilter
 
     /** Those with [archivalStatus] that reached the Homebase at or after [sinceMs], by their `created`. */
     data class AddedSince(val sinceMs: Long, val archivalStatus: Long) : PhotoFilter
