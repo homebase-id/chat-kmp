@@ -13,6 +13,7 @@ import id.homebase.api.client.ServerException
 import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.grantsReadable
+import id.homebase.api.client.connections.renamed
 import id.homebase.api.client.connections.widenedTo
 import id.homebase.api.client.connections.withDrivePermission
 import id.homebase.api.client.errorCodeEnum
@@ -415,6 +416,7 @@ class FilesyncSharing(
      */
     suspend fun createGroup(name: String, members: List<OdinId>): FilesyncAudience.Group {
         requireSignedIn()
+        idleGroupOf(name, members)?.let { return it }
         val circleId = asFilesync.createCircle(CreateAppCircleRequest(name = name, slug = groupSlug(), driveGrants = recipientsDriveGrants()))
         val refused = enroll(circleId, members)
         if (refused.isNotEmpty()) {
@@ -422,6 +424,17 @@ class FilesyncSharing(
             throw FilesyncSharingException.RecipientNotAdded(refused.toList())
         }
         return FilesyncAudience.Group(circleId, name, members.sortedBy { it.domainName })
+    }
+
+    // A group nothing is shared with isn't listed, so it can't be picked: asked for again by its people, it's taken up
+    // under the new name, not left behind beside a second one.
+    private suspend fun idleGroupOf(name: String, members: List<OdinId>): FilesyncAudience.Group? {
+        val idle = filesyncCircles().firstOrNull { c ->
+            !c.circle.disabled && c.circle.isGroup() && c.pendingMembers.isEmpty() && c.members.toSet() == members.toSet() &&
+                !sharesAnything(Uuid.parse(c.circle.id))
+        } ?: return null
+        if (idle.circle.name != name) asFilesync.updateCircle(idle.circle.renamed(name) ?: return null)
+        return FilesyncAudience.Group(Uuid.parse(idle.circle.id), name, members.sortedBy { it.domainName })
     }
 
     /**
@@ -609,19 +622,30 @@ class FilesyncSharing(
     suspend fun stopSharingWith(audience: FilesyncAudience) {
         requireSignedIn()
         val circleId = circleOf(audience) ?: return
-        val shared = mutableListOf<Uuid>()
-        filesyncQuery.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = PAGE)) { page ->
-            shared += page.searchResults.map { it.fileId }
-            true
+        try {
+            // Read again after each pass: a share written meanwhile (a new end date, a file landing in a shared folder)
+            // would outlive a single one.
+            repeat(STOP_PASSES) {
+                val shared = mutableListOf<Uuid>()
+                filesyncQuery.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = PAGE)) { page ->
+                    shared += page.searchResults.map { it.fileId }
+                    true
+                }
+                if (shared.isEmpty()) return
+                withdrawAll(shared.map { it to circleId })
+            }
+            error("shares with $circleId keep being written")
+        } finally {
+            // However it ended, nobody keeps Write on the drive for Edit shares that are gone.
+            withContext(NonCancellable) { editorsMayHaveChanged(removalsOnly = true) }
         }
-        withdrawAll(shared.map { it to circleId })
-        if (shared.isNotEmpty()) editorsMayHaveChanged(removalsOnly = true)
     }
 
     private suspend fun sharesAnything(circleId: Uuid): Boolean =
         filesyncQuery.queryBatch(
             FilesyncProtocol.DriveAlias,
-            QueryBatchRequest(nodesSharedWith(circleId, liveOnly = true), QueryBatchResultOptionsRequest(maxRecords = 1)),
+            // Recently deleted counts: restored, its file is shared again, so the audience can still be stopped.
+            QueryBatchRequest(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = 1)),
         ).searchResults.isNotEmpty()
 
     // What's in Recently deleted too, unless [liveOnly].
@@ -1016,6 +1040,7 @@ class FilesyncSharing(
         private val RETRY = RetryConfig(maxRetries = 3, retryOn = { it.isTransientNetworkFailure() || it is ServerException })
         private const val ADD_MANY_LIMIT = 500
         private const val PARALLEL = 8
+        private const val STOP_PASSES = 3
         private val recipientsDeclared = filesyncAppRegistration.circles.single { it.slug == FilesyncProtocol.CircleSlug }
         // The recipients and editors circles' slugs never look like this; nothing else of Filesync's may.
         private val GROUP_SLUG = Regex("g[0-9a-f]{13}")

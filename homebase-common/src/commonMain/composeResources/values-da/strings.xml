@@ -3412,7 +3412,9 @@
     <string name="filesync_stop_all_busy">Stopper…</string>
     <string name="filesync_stop_all_title">Stop deling med %1$s?</string>
     <string name="filesync_stop_all_body">Intet af dit bliver delt med %1$s længere. Dine filer bliver, hvor de er.</string>
+    <string name="filesync_stop_all_body_groups">Det, du deler direkte med %1$s, bliver ikke delt længere. %1$s kan stadig se det, du deler med %2$s. Dine filer bliver, hvor de er.</string>
     <string name="filesync_stop_all_done">Delingen med %1$s er stoppet.</string>
+    <string name="filesync_stop_all_failed">Kunne ikke stoppe al delingen. Noget er måske stadig delt.</string>
     <string name="filesync_access_view">Kan se og kommentere</string>
     <string name="filesync_access_edit">Kan redigere og kommentere</string>
     <string name="filesync_shared_with_me">Delt med mig</string>

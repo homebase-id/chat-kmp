@@ -107,6 +107,7 @@ class FilesyncSharingTest {
     private val sharedPages = ConcurrentLinkedQueue<String>()
     // The circles a "does it share anything" query finds nothing for; every other circle shares something.
     @Volatile private var nothingSharedWith = emptySet<Uuid>()
+    @Volatile private var withdrawsRefused = false
 
     // The one circle a "does it share anything" query asks about: one record, shared with one circle.
     private suspend fun Call.sharesAnythingAsked(): Uuid? {
@@ -251,7 +252,9 @@ class FilesyncSharingTest {
             path.endsWith("/share-key") && request.method == HttpMethod.Get -> """{"appKeyLockedShareKey":${storedShareKey?.let { "\"$it\"" } ?: "null"}}"""
             path.endsWith("/share-key") -> "{}".also { storedShareKey = decrypted(call, filesyncSecret).jsonObject["appKeyLockedShareKey"]!!.jsonPrimitive.content }
             path.endsWith("/share-key/members") || path.endsWith("/shares") -> "{}"
-            "/shares/" in path && request.method == HttpMethod.Delete -> "{}"
+            "/shares/" in path && request.method == HttpMethod.Delete ->
+                if (withdrawsRefused) return@MockEngine respond("""{"title":"refused","errorCode":"argumentError"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
+                else "{}"
             path.endsWith("/circles/with-members") -> {
                 circlesRead.complete(Unit)
                 if (filesyncRefused && call.asFilesync) return@MockEngine respond("""{"title":"Unauthorized"}""", io.ktor.http.HttpStatusCode.Unauthorized, json)
@@ -1356,12 +1359,63 @@ class FilesyncSharingTest {
     }
 
     @Test
+    fun aShareWrittenWhileItStopsIsEndedInAnotherPass() = runTest {
+        val first = Uuid.random()
+        val writtenMeanwhile = Uuid.random()
+        sharedPages += """{"searchResults":[${sharedFile("plan.pdf", samsCircle, "read", fileId = first)}],"hasMoreRows":false}"""
+        sharedPages += """{"searchResults":[${sharedFile("late.pdf", samsCircle, "read", fileId = writtenMeanwhile)}],"hasMoreRows":false}"""
+
+        sharing.stopSharingWith(toSam)
+
+        assertEquals(
+            listOf("/files/$first/shares/$samsCircle", "/files/$writtenMeanwhile/shares/$samsCircle"),
+            calls.filter { it.request.method == HttpMethod.Delete }.map { it.path.substringAfter(FilesyncProtocol.DriveAlias.toString()) },
+        )
+    }
+
+    @Test
+    fun aStopThatFailsStillTakesAwayTheWriteOfSharesThatAreGone() = runTest {
+        ceiling = true
+        editorsAre("sam.test")
+        sharedPages += """{"searchResults":[${sharedFile("plan.pdf", samsCircle, "readWrite")}],"hasMoreRows":false}"""
+        withdrawsRefused = true
+
+        assertFails { sharing.stopSharingWith(toSam) }
+
+        assertEquals(emptySet(), editors, "no Edit share of his is left, so he isn't an editor")
+    }
+
+    @Test
     fun someoneNothingIsSharedWithIsNotAmongThoseSharedWith() = runTest {
         nothingSharedWith = setOf(samsCircle)
         assertEquals(emptyList(), sharing.audiences())
 
         nothingSharedWith = emptySet()
         assertEquals(listOf<FilesyncAudience>(toSam), sharing.audiences())
+        val asked = calls.last { it.path.endsWith("/query-batch") }.let { decrypted(it, filesyncSecret) }.jsonObject["queryParams"]!!.jsonObject
+        assertTrue(asked["archivalStatus"].let { it == null || it is JsonNull }, "a share on something in Recently deleted counts: restored, it's shared again")
+    }
+
+    @Test
+    fun aGroupNothingIsSharedWithIsTakenUpAgainUnderTheNewNameRatherThanMadeTwice() = runTest {
+        circles = """[{"circle":{"id":"$groupCircle","name":"Hiking","slug":"g0123456789abc","appId":"$appId","driveGrants":[]},"members":["sam.test","merry.test"]}]"""
+        nothingSharedWith = setOf(groupCircle)
+
+        val group = sharing.createGroup("Walks", listOf(merry, sam))
+
+        assertEquals(FilesyncAudience.Group(groupCircle, "Walks", listOf(merry, sam)), group)
+        assertTrue(calls.none { it.path.endsWith("/connections/circles/create") }, "no second circle for the same people")
+        val renamed = decrypted(calls.single { it.path.endsWith("/connections/circles/definitions/update") }, filesyncSecret).jsonObject
+        assertEquals("Walks", renamed["name"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun aGroupThatSharesSomethingIsNotTakenForANewOneOfTheSamePeople() = runTest {
+        circles = """[{"circle":{"id":"$groupCircle","name":"Hiking","slug":"g0123456789abc","appId":"$appId","driveGrants":[]},"members":["sam.test","merry.test"]}]"""
+
+        sharing.createGroup("Walks", listOf(merry, sam))
+
+        assertEquals(1, calls.count { it.path.endsWith("/connections/circles/create") })
     }
 
     @Test

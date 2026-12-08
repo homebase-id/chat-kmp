@@ -18,6 +18,7 @@ import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -69,6 +70,7 @@ class FilesyncViewModel(
     sharingSetup: FilesyncSharingSetup,
     shareMessages: FilesyncShareMessages,
     peerSends: FilesyncPeerSends,
+    writeScope: CoroutineScope,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -135,6 +137,7 @@ class FilesyncViewModel(
         // A folder's sharing reaches what's in Recently deleted too, so a restore brings it back as it was.
         listFolders = { repository.listFolders(it, includeRemoved = true) },
         tell = shareMessages::send,
+        writeScope = writeScope,
         state = { _uiState.value.sharing },
         update = { change -> _uiState.update { it.copy(sharing = change(it.sharing)) } },
         send = _events::send,
@@ -191,7 +194,11 @@ class FilesyncViewModel(
         }
 
         viewModelScope.launch {
-            editor.changed.collect { loadCurrentFolder() }
+            // A delete or a restore can change who something is shared with.
+            editor.changed.collect {
+                loadCurrentFolder()
+                sharing.loadRecipients()
+            }
         }
 
         viewModelScope.launch {
@@ -267,6 +274,7 @@ class FilesyncViewModel(
             FilesyncUiAction.Refresh -> {
                 missingKey.reset()
                 loadCurrentFolder()
+                sharing.loadRecipients()
             }
 
             FilesyncUiAction.NavigateUp -> {

@@ -184,8 +184,8 @@ data class FilesyncSharingState(
     val offered: List<FilesyncAccess>? = null,
     val offerFailed: Boolean = false,
     val sending: Boolean = false,
-    /** Ending everything shared with the audience shown. */
-    val stoppingAll: Boolean = false,
+    /** The audience everything shared with is being ended for, by its id. */
+    val stoppingAll: String? = null,
     /** A file and the audience whose sharing of it is being stopped or changed: busy until it ends. */
     val working: Set<Pair<Uuid, String>> = emptySet(),
     /** Who the file the info pane shows is shared with; null until loaded. */
@@ -346,7 +346,7 @@ data class FilesyncKept(val folders: List<FilesyncNode>, val rest: List<Filesync
 enum class FilesyncError {
     MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed, DeleteCheckFailed,
     SignInAgainFailed, ReactionFailed, CommentFailed, SharingFailed, InheritFailed,
-    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, ExpiryFailed, GroupFailed, GroupGone, PermissionStillMissing,
+    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, StopAllFailed, ExpiryFailed, GroupFailed, GroupGone, PermissionStillMissing,
 }
 
 /** What a finished restore or delete tells the user; [ChangedElsewhere] when some items were skipped. */

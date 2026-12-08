@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -269,10 +270,34 @@ class FilesyncSharingSheetsTest {
 
     @Test
     fun whileItStopsTheButtonIsBusyAndTheGroupCantBeEdited() = runDesktopComposeUiTest(1024, 768) {
-        sharedWithView(FilesyncSharingState(on = true, recipient = both, recipientFiles = emptyList(), stoppingAll = true))
+        sharedWithView(FilesyncSharingState(on = true, recipient = both, recipientFiles = emptyList(), stoppingAll = both.id))
 
         onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsNotEnabled()
         onNodeWithText("Stopping…").assertIsDisplayed()
         onNodeWithText("Edit members").assertIsNotEnabled()
+    }
+
+    @Test
+    fun whileSomeoneElseIsBeingStoppedThisOneIsNotBusy() = runDesktopComposeUiTest(1024, 768) {
+        sharedWithView(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList(), stoppingAll = both.id))
+
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsEnabled()
+        onNodeWithText("Stopping…").assertDoesNotExist()
+    }
+
+    @Test
+    fun stopSharingWaitsWhileOneOfTheirSharesIsBeingChanged() = runDesktopComposeUiTest(1024, 768) {
+        sharedWithView(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList(), working = setOf(Uuid.random() to todd.id)))
+
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsNotEnabled()
+    }
+
+    @Test
+    fun stoppingWithAPersonSaysWhichGroupsTheyStillSeeThrough() = runDesktopComposeUiTest(1024, 768) {
+        sharedWithView(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList(), recipients = listOf(both, todd)))
+
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).performClick()
+
+        onNodeWithText("still sees what you share with Todd and Bishwa", substring = true).assertIsDisplayed()
     }
 }
