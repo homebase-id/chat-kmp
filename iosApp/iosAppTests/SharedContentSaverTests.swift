@@ -241,6 +241,33 @@ final class SharedContentSaverTests: XCTestCase {
         XCTAssertFalse(SharedContentSaver.hasFiles(in: StubExtensionContext([item])))
     }
 
+    func testMomentsAreOfferedOnlyWhenEveryFileIsAnImageOrVideo() {
+        func context(_ providers: [NSItemProvider]) -> NSExtensionContext {
+            let item = NSExtensionItem()
+            item.attachments = providers
+            return StubExtensionContext([item])
+        }
+        let image = dataProvider(pngBytes, .png)
+        let movie = dataProvider(movieBytes, .mpeg4Movie)
+        let pdf = dataProvider(opaqueBytes, .pdf)
+        let text = NSItemProvider(item: "hi" as NSString, typeIdentifier: UTType.plainText.identifier)
+
+        XCTAssertTrue(SharedContentSaver.hasOnlyMedia(in: context([image, movie, text])))
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([image, pdf])))
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([pdf])))
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([text])))
+
+        let link = NSItemProvider(item: URL(string: "https://example.com")! as NSURL, typeIdentifier: UTType.url.identifier)
+        XCTAssertTrue(SharedContentSaver.hasOnlyMedia(in: context([image, link])))
+        // save() stages a provider that is also a web URL as the link, so it brings no media.
+        let linkedImage = NSItemProvider(item: URL(string: "https://example.com/a.png")! as NSURL, typeIdentifier: UTType.url.identifier)
+        linkedImage.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { completion in
+            completion(self.pngBytes, nil)
+            return nil
+        }
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([linkedImage])))
+    }
+
     func testFileOnlyAppsAreHiddenWhenTheShareHasNoFile() {
         let rows = ShareDestinationRow.offered(
             activated: ["Filesync", "Vault", "Feed", "WebDrop"], hasFiles: false
