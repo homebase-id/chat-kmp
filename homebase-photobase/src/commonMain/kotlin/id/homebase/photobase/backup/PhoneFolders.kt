@@ -17,7 +17,7 @@ class PhoneFolders(
 ) {
     private val lock = Mutex()
     private var names: Map<String, String> = emptyMap()
-    // Albums read again for once: a camera photo's folder is never listed, and mustn't cost a read per photo.
+    // Ids the albums were read again for: a camera photo's folder is never listed, and mustn't cost a read per photo.
     private val askedFor = mutableSetOf<String>()
     private val ensured = mutableSetOf<Uuid>()
 

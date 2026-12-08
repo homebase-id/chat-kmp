@@ -38,7 +38,6 @@ class BackupRequestBuilder(
     private val photosDriveId: Uuid = PhotobaseProtocol.DriveAlias,
     private val phoneFolders: PhoneFolders? = null,
 ) {
-    /** The phone folder [row] goes into; null for the timeline. */
     suspend fun folderOf(row: DeviceBackupAsset): Uuid? = phoneFolders?.of(BackupLedger.albumIdsOf(row))
 
     private val metadataReader = MediaMetadataReader(fileOps)
@@ -193,7 +192,6 @@ internal fun photoSpec(
     contentHashes = hashes,
 )
 
-/** [folder] puts the photo in that phone folder rather than on the timeline. */
 internal fun photoMetadata(uniqueId: Uuid, dataType: Int, userDateMs: Long, content: PhotoContent, tiny: EmbeddedThumb? = null, folder: Uuid? = null) = UploadFileMetadata(
     allowDistribution = false,
     isEncrypted = true,

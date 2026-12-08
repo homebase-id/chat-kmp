@@ -418,7 +418,6 @@ class BackupLedger(
         store.selectFailures(BackupState.Failed.code, limit.toLong()).map { BackupFailure(it.deviceAssetId, it.lastError.orEmpty()) }
 
     companion object {
-        /** The device albums [row] was listed in. */
         fun albumIdsOf(row: DeviceBackupAsset): List<String> = row.albumIds.split(ALBUM_SEPARATOR).filter { it.isNotEmpty() }
 
         private const val ALBUM_SEPARATOR = "\n"
