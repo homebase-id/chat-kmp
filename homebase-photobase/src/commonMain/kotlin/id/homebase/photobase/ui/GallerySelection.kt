@@ -60,6 +60,12 @@ import id.homebase.resources.photobase_bin_restored
 import id.homebase.resources.photobase_phone_folder_moved_back
 import id.homebase.resources.photobase_phone_folder_moved_to_timeline
 import id.homebase.resources.photobase_phone_folder_to_timeline
+import id.homebase.resources.file_save_failed
+import id.homebase.resources.file_saved_to
+import id.homebase.resources.photobase_save_missing
+import id.homebase.resources.photobase_save_no_access
+import id.homebase.resources.photobase_save_not_converted
+import id.homebase.resources.photobase_save_sign_in
 import id.homebase.resources.photobase_share_busy
 import id.homebase.resources.photobase_share_failed
 import id.homebase.resources.photobase_share_keeps_metadata
@@ -162,6 +168,16 @@ internal fun SelectionMark(picked: Boolean, unpickedTint: Color, modifier: Modif
     )
 }
 
+/** Why getting a photo's original for a share or a save failed; [otherwise] quotes the reason. */
+private suspend fun originalFailed(kind: FailureKind, signIn: StringResource, noAccess: StringResource, otherwise: suspend () -> String): String =
+    when (kind) {
+        FailureKind.Network -> getString(MR.string.photobase_share_unreachable)
+        FailureKind.Server -> getString(MR.string.photobase_share_busy)
+        FailureKind.SessionExpired, FailureKind.NoDriveKey -> getString(signIn)
+        FailureKind.PermissionDenied -> getString(noAccess)
+        else -> otherwise()
+    }
+
 /** Says what a move, delete or heart did; a move or heart offers Undo. */
 internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: (PhotoGalleryUiAction) -> Unit) {
     val message = when (event) {
@@ -172,15 +188,17 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
         PhotoGalleryEvent.ShareMissing -> getString(MR.string.photobase_share_missing)
         PhotoGalleryEvent.ShareKeepsMetadata -> getString(MR.string.photobase_share_keeps_metadata)
         PhotoGalleryEvent.ShareOnlyOriginal -> getString(MR.string.photobase_share_only_original)
-        is PhotoGalleryEvent.ShareFailed -> when (event.kind) {
-            FailureKind.Network -> getString(MR.string.photobase_share_unreachable)
-            FailureKind.Server -> getString(MR.string.photobase_share_busy)
-            FailureKind.SessionExpired, FailureKind.NoDriveKey -> getString(MR.string.photobase_share_sign_in)
-            FailureKind.PermissionDenied -> getString(MR.string.photobase_share_no_access)
-            else -> getString(MR.string.photobase_share_failed, event.reason ?: getString(MR.string.error_unknown))
-        }
-        // The screen opens the share menu.
-        is PhotoGalleryEvent.ShareReady -> return
+        is PhotoGalleryEvent.ShareFailed -> originalFailed(
+            event.kind, MR.string.photobase_share_sign_in, MR.string.photobase_share_no_access,
+        ) { getString(MR.string.photobase_share_failed, event.reason ?: getString(MR.string.error_unknown)) }
+        is PhotoGalleryEvent.Saved -> getString(MR.string.file_saved_to, event.location)
+        PhotoGalleryEvent.SaveMissing -> getString(MR.string.photobase_save_missing)
+        PhotoGalleryEvent.SaveNotConverted -> getString(MR.string.photobase_save_not_converted)
+        is PhotoGalleryEvent.SaveFailed -> originalFailed(
+            event.kind, MR.string.photobase_save_sign_in, MR.string.photobase_save_no_access,
+        ) { getString(MR.string.file_save_failed, event.reason ?: getString(MR.string.error_unknown)) }
+        // The screen opens the share menu, or offers a refused save another way.
+        is PhotoGalleryEvent.ShareReady, is PhotoGalleryEvent.SaveRefused -> return
         // The screen leaves the album.
         PhotoGalleryEvent.AlbumDeleted -> return
         is PhotoGalleryEvent.Moved -> buildList {

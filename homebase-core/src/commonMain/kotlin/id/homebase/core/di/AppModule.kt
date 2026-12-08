@@ -7,6 +7,7 @@ import id.homebase.api.coroutines.backgroundCpuDispatcher
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.core.startup.ForegroundSession
+import id.homebase.photobase.ui.PhotoDeviceSave
 import id.homebase.photobase.ui.PhotoShareExport
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
@@ -1971,6 +1972,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
     val drives = get<DriveSyncManager>()
     val downloads = get<PayloadDownloadService>()
     val opened = get<PhotoGalleries>().of(gallery)
+    val deviceSave = PhotoDeviceSave(get(), get(), get())
     val index = opened.days
     return PhotoGalleryViewModel(
         source = opened.store,
@@ -1989,5 +1991,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         actions = get(),
         photoInfo = get(),
         exportForShare = PhotoShareExport(downloads, get())::export,
+        saveToDevice = deviceSave::save,
+        discardRefused = deviceSave::discard,
     )
 }
