@@ -114,22 +114,10 @@ class DeviceBackupWrapper(
         databaseManager.withWriteValue { assets.clearPrepareStart(uniqueId) }
     }
 
-    suspend fun markLocationWithheld(uniqueId: String, deviceAssetId: String) {
-        databaseManager.withWriteValue { assets.markLocationWithheld(uniqueId, deviceAssetId) }
-    }
-
-    suspend fun locationsWithheld(limit: Long): List<DeviceBackupLocationWithheld> =
-        databaseManager.readValue("deviceBackup.locationsWithheld") { assets.selectLocationsWithheld(limit).executeAsList() }
-
-    suspend fun clearLocationWithheld(uniqueId: String) {
-        databaseManager.withWriteValue { assets.clearLocationWithheld(uniqueId) }
-    }
-
     suspend fun deleteAll() {
         databaseManager.withWriteTransaction {
             assets.deleteAll()
             assets.clearAllPrepareStarts()
-            assets.clearAllLocationsWithheld()
             checkpoints.deleteAll()
         }
     }

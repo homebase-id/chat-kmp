@@ -42,41 +42,34 @@ class PhotoHeaderEditor(
         sync()
     }
 
-    private suspend fun request(existing: HomebaseFile, edit: PhotoEdit) = headerUpdate(
-        existing,
-        content = editedContent(existing.fileMetadata.appData.content, edit),
-        userDate = if (edit is PhotoEdit.Time) edit.at.toEpochMilliseconds() else existing.fileMetadata.appData.userDate,
-    )
-}
-
-/** [existing]'s header with [content] and [userDate]: its payloads, thumbnails and the rest of its header stay as they are. */
-internal suspend fun headerUpdate(existing: HomebaseFile, content: String, userDate: Long? = existing.fileMetadata.appData.userDate): UpdateFileByFileIdRequest {
-    val appData = existing.fileMetadata.appData
-    val keyHeader = existing.keyHeader.withNewIv()
-    val metadata = UploadFileMetadata(
-        allowDistribution = false,
-        isEncrypted = existing.serverFileIsEncrypted,
-        accessControlList = existing.serverMetadata.accessControlList,
-        versionTag = existing.fileMetadata.versionTag,
-        appData = UploadAppFileMetaData(
-            uniqueId = appData.uniqueId,
-            tags = appData.tags,
-            fileType = appData.fileType,
-            dataType = appData.dataType,
-            userDate = userDate,
-            groupId = appData.groupId,
-            archivalStatus = appData.archivalStatus,
-            content = content,
-            previewThumbnail = appData.previewThumbnail,
-        ),
-    )
-    return UpdateFileByFileIdRequest(
-        driveId = existing.driveId,
-        fileId = existing.fileId,
-        keyHeader = keyHeader,
-        instructions = headerOnlyUpdate(),
-        metadata = metadata.encryptContent(keyHeader),
-    )
+    private suspend fun request(existing: HomebaseFile, edit: PhotoEdit): UpdateFileByFileIdRequest {
+        val appData = existing.fileMetadata.appData
+        val keyHeader = existing.keyHeader.withNewIv()
+        val metadata = UploadFileMetadata(
+            allowDistribution = false,
+            isEncrypted = existing.serverFileIsEncrypted,
+            accessControlList = existing.serverMetadata.accessControlList,
+            versionTag = existing.fileMetadata.versionTag,
+            appData = UploadAppFileMetaData(
+                uniqueId = appData.uniqueId,
+                tags = appData.tags,
+                fileType = appData.fileType,
+                dataType = appData.dataType,
+                userDate = if (edit is PhotoEdit.Time) edit.at.toEpochMilliseconds() else appData.userDate,
+                groupId = appData.groupId,
+                archivalStatus = appData.archivalStatus,
+                content = editedContent(appData.content, edit),
+                previewThumbnail = appData.previewThumbnail,
+            ),
+        )
+        return UpdateFileByFileIdRequest(
+            driveId = existing.driveId,
+            fileId = existing.fileId,
+            keyHeader = keyHeader,
+            instructions = headerOnlyUpdate(),
+            metadata = metadata.encryptContent(keyHeader),
+        )
+    }
 }
 
 /** [stored] PhotoContent with [edit] applied. A moved place drops the old altitude, which was the old place's. */
@@ -96,16 +89,12 @@ internal fun editedContent(stored: String?, edit: PhotoEdit): String {
                 putAll(version)
                 put("placeByHand", JsonPrimitive(true))
                 if (at != null) {
-                    putAll(at.contentFields())
+                    put("latitude", JsonPrimitive(at.latitude))
+                    put("longitude", JsonPrimitive(at.longitude))
+                    at.altitude?.let { put("altitude", JsonPrimitive(it)) }
                 }
             }
             mergedContent(stored, JsonObject(set), remove = setOf("latitude", "longitude", "altitude"))
         }
     }
-}
-
-internal fun MediaLocation.contentFields(): Map<String, JsonPrimitive> = buildMap {
-    put("latitude", JsonPrimitive(latitude))
-    put("longitude", JsonPrimitive(longitude))
-    altitude?.let { put("altitude", JsonPrimitive(it)) }
 }

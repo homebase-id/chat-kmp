@@ -246,7 +246,6 @@ import id.homebase.photobase.backup.BackupOutboxResults
 import id.homebase.photobase.backup.BackupPushSchedule
 import id.homebase.photobase.backup.BackupSettingsStore
 import id.homebase.photobase.backup.HashedExports
-import id.homebase.photobase.backup.LocationRepair
 import id.homebase.photobase.backup.OutboxBackupUploader
 import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.backup.PhotoDrops
@@ -1887,14 +1886,6 @@ private fun Scope.photoBackupController(): PhotoBackupController {
             },
             drive = PhotosDrive,
             workDispatcher = backgroundCpuDispatcher,
-            locations = LocationRepair(
-                ledger = ledger,
-                source = backup.source,
-                fileOps = get(),
-                header = { uniqueId -> get<DriveFileProvider>().getFileHeaderByUid(PhotobaseProtocol.DriveAlias, uniqueId) },
-                update = { request -> get<DriveUploadProvider>().updateFileByFileId(request) },
-                sync = { syncPhotos() },
-            ),
         )
     }
     val configFile = PhotobaseConfigFile(get())

@@ -3,7 +3,6 @@ package id.homebase.photobase.backup
 import id.homebase.api.client.drives.FileDecryptionException
 import co.touchlab.kermit.Logger
 import id.homebase.api.sync.database.DeviceBackupAsset
-import id.homebase.api.sync.database.DeviceBackupLocationWithheld
 import id.homebase.api.sync.database.DeviceBackupWrapper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -362,12 +361,6 @@ class BackupLedger(
     }
 
     suspend fun rowsInOutbox(): List<DeviceBackupAsset> = store.selectInStates(IN_OUTBOX)
-
-    suspend fun markLocationWithheld(deviceAssetId: String, uniqueId: Uuid) = store.markLocationWithheld(uniqueId.toString(), deviceAssetId)
-
-    suspend fun locationsWithheld(limit: Int): List<DeviceBackupLocationWithheld> = store.locationsWithheld(limit.toLong())
-
-    suspend fun clearLocationWithheld(uniqueId: String) = store.clearLocationWithheld(uniqueId)
 
     suspend fun clear() {
         handOffs.withLock { earlyVerdicts.clear() }
