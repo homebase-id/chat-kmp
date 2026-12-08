@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
@@ -27,14 +28,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /** Turning sharing on opens up to two pages in the browser, and a browser opens a window only from a press. */
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalTestApi::class)
@@ -52,23 +59,26 @@ class FilesyncSharingTurnOnTest {
         var reads = 0
         var built = 0
         var gate: CompletableDeferred<Unit>? = null
+        var refused = false
 
         override suspend fun restore() = false
         override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit) = signInPage.also { signedIn = onDone }
         override suspend fun permission(): FilesyncSharingPermission? {
             reads++
             gate?.await()
+            if (refused) throw UnauthorizedException()
             if (readFails) return null
             return FilesyncSharingPermission(if (lacksPermission) ({ "https://frodo.test/owner/appupdate?return=${++built}" }) else null)
         }
     }
 
     private val steps = Steps(signInPage.url)
-    private var state = FilesyncSharingState()
+    @Volatile private var state = FilesyncSharingState()
     private val events = Channel<FilesyncUiEvent>(Channel.UNLIMITED)
 
     // Once sharing is on it reads who it's shared with: nothing here answers, and nothing here asserts on it.
-    private val http = HttpClient(MockEngine { respondError(HttpStatusCode.ServiceUnavailable) })
+    @Volatile private var answer = HttpStatusCode.ServiceUnavailable
+    private val http = HttpClient(MockEngine { respondError(answer) })
     private val appCredentials = CredentialsManager()
     private val sharing = filesyncSharing(http, appCredentials)
 
@@ -174,6 +184,62 @@ class FilesyncSharingTurnOnTest {
 
         assertNull(controller.turnOn(), "the press reads the permission first again")
         assertEquals(FilesyncUiEvent.OpenSharingPage(permissionPage(2)), opened())
+    }
+
+    @Test
+    fun closingTheSheetAfterAPressOpenedThePageStillHearsItsAnswer() = runTest(UnconfinedTestDispatcher()) {
+        val controller = controller()
+        controller.signedInAndThePermissionPageBlocked()
+        assertEquals(permissionPage(2), controller.turnOn())
+
+        controller.dismiss()
+        steps.lacksPermission = false
+        controller.ownerAnswered(canceled = false)
+
+        assertTrue(state.on)
+    }
+
+    @Test
+    fun aFailureLeavesNoPageKeptThatNothingWaitsFor() = runTest(UnconfinedTestDispatcher()) {
+        val controller = controller()
+        controller.signedInAndThePermissionPageBlocked()
+
+        // A late answer from an older sign-in window: it failed.
+        steps.signedIn!!(false)
+
+        assertNull(controller.turnOn(), "the press reads the permission again")
+    }
+
+    @Test
+    fun revokedWhileTheOwnersPageIsOutNothingWaitsForItAnyMore() = runTest(UnconfinedTestDispatcher()) {
+        val controller = controller()
+        controller.signedInAndThePermissionPageBlocked()
+
+        // The return's read is refused, and so is Filesync's own check that follows it.
+        answer = HttpStatusCode.Unauthorized
+        steps.refused = true
+        controller.resumed()
+        withContext(Dispatchers.Default) { withTimeout(10.seconds) { while (state.needsPermission) delay(10.milliseconds) } }
+        assertFalse(FilesyncSession.signedIn.value)
+
+        steps.refused = false
+        val reads = steps.reads
+        controller.resumed()
+        controller.ownerAnswered(canceled = false)
+        assertEquals(reads, steps.reads)
+    }
+
+    @Test
+    fun signedInMeanwhileAKeptSignInWindowIsNotOpenedAgain() = runTest(UnconfinedTestDispatcher()) {
+        val controller = controller()
+        controller.turnOn()
+        controller.pageBlocked(signInPage)
+        while (opened() != null) Unit
+
+        signInToFilesync()
+
+        assertNull(controller.turnOn())
+        assertEquals(FilesyncUiEvent.OpenSharingPage(permissionPage(1)), opened())
     }
 
     @Test

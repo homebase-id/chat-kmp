@@ -153,13 +153,19 @@ internal class FilesyncSharingController(
         if (state().turningOn && !awaitingOwner && !awaitingSignIn) return null
         update { it.copy(turningOn = true, pageFailed = false) }
         pageFollowsPress = true
+        // Signed in or out meanwhile, the kept page is the wrong one: the press works out the right one.
+        if (FilesyncSession.signedIn.value) blockedSignIn = null else forgetBlockedOwnerPage()
+        // Handed out once: a page that opened is no longer one that didn't.
         blockedSignIn?.let { url ->
+            blockedSignIn = null
             awaitingSignIn = true
             return FilesyncSharingPage(FilesyncSharingPage.Kind.SignIn, url)
         }
-        // Signed out meanwhile, the owner's page would grant nothing: the press signs in first.
-        if (!FilesyncSession.signedIn.value) forgetBlockedOwnerPage()
-        blockedOwnerPage?.let { build -> return FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, build()) }
+        blockedOwnerPage?.let { build ->
+            blockedOwnerPage = null
+            awaitingOwner = true
+            return FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, build())
+        }
         scope.launch {
             if (FilesyncSession.signedIn.value) {
                 finishTurningOn()
@@ -599,6 +605,7 @@ internal class FilesyncSharingController(
 
     private suspend fun failed(error: FilesyncError, cause: Throwable? = null) {
         awaitingOwner = false
+        blockedOwnerPage = null
         update { it.copy(turningOn = false) }
         send(cause?.let(error::dueTo) ?: FilesyncUiEvent.Error(error))
     }
@@ -640,6 +647,8 @@ internal class FilesyncSharingController(
         if (!sharing.signOutIfRefused(e)) return
         blockedSignIn = null
         blockedOwnerPage = null
+        awaitingSignIn = false
+        awaitingOwner = false
         update { it.copy(on = false, turningOn = false, needsPermission = false, pageFailed = false, offered = null) }
     }
 
