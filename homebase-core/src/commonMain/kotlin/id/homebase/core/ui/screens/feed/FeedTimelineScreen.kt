@@ -473,7 +473,7 @@ internal fun FeedTimelineList(
                     onRepost = if (!post.isEncrypted) ({ onRepost(post) }) else null,
                     onShare = shareLink?.let { post.shareAction(it) },
                     onOpenComments = { onOpenComments(post.id, true) },
-                    onShowReactors = { if (isArticle) onPostClick(post.id) else onShowReactors(post) },
+                    onShowReactors = { onShowReactors(post) },
                     onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id, false) },
                     onMediaClick = { index ->
                         if (isArticle) onPostClick(post.id)
