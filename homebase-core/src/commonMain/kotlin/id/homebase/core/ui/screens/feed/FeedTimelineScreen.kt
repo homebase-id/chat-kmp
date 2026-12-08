@@ -464,7 +464,8 @@ internal fun FeedTimelineList(
                     ?.let { displayNames[it]?.takeIf { n -> n.isNotBlank() } ?: it.domainName }
                     .orEmpty()
                 PostCard(
-                    modifier = Modifier.animateItem().feedPostCard(wide),
+                    // No slide: Compose on iOS draws rows that scroll into view far below their laid-out place.
+                    modifier = Modifier.animateItem(placementSpec = null).feedPostCard(wide),
                     post = post,
                     displayName = displayName,
                     channelName = remember(channels, post.channelId) { channelNameFor(post.channelId) },
