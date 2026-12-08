@@ -34,6 +34,7 @@ data class FeedWebError(val description: String)
 @Stable
 interface FeedWebViewController {
     fun loadUrl(url: String)
+    /** [onResult] gets the engine's own text for the result, which differs by platform: see [isJsOne]. */
     fun evaluateJavaScript(script: String, onResult: ((String?) -> Unit)? = null)
     fun stopLoading()
     fun navigateBack()

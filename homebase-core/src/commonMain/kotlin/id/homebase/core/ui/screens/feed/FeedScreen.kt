@@ -190,10 +190,9 @@ internal fun FeedWebView(
     LaunchedEffect(reloadIssued) {
         if (!reloadIssued) return@LaunchedEffect
         while (!isReady) {
-            // A number: iOS hands a boolean back as "1", the other engines as "true".
             webView.controller.evaluateJavaScript(
                 "!window.$PRE_AUTH_MARKER && document.readyState === 'complete' ? 1 : 0"
-            ) { if (it == "1") isReady = true }
+            ) { if (isJsOne(it)) isReady = true }
             delay(100)
         }
     }
@@ -302,6 +301,9 @@ private fun FeedLoadingOverlay() {
 }
 
 private const val PRE_AUTH_MARKER = "homebasePreAuth"
+
+/** A number result reads "1" on Android and desktop but "1.0" on iOS; a boolean reads "1" or "true". */
+internal fun isJsOne(result: String?): Boolean = result?.toDoubleOrNull() == 1.0
 
 private fun feedRequestInterceptor(
     allowedHost: String?,
