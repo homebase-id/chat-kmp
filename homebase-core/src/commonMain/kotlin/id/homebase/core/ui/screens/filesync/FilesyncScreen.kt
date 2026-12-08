@@ -226,6 +226,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
         onSendToChat,
         onUndoRemove = { viewModel.onAction(FilesyncUiAction.Restore(it)) },
         onOpenSignIn = signIn::open,
+        onSharingPageBlocked = { viewModel.onAction(FilesyncUiAction.SharingPageBlocked(it)) },
     ) { viewModel.onAction(FilesyncUiAction.PreviewGone(it)) }
 
     // Where Up goes: in a share view, NavigateUp alone would move the path hidden under it.

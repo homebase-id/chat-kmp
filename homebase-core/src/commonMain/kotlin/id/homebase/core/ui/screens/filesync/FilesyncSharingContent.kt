@@ -137,6 +137,8 @@ import id.homebase.resources.filesync_share_grant
 import id.homebase.resources.filesync_share_options_failed
 import id.homebase.resources.filesync_share_options_retry
 import id.homebase.resources.filesync_share_needs_permission
+import id.homebase.resources.login_popup_blocked
+import id.homebase.resources.sign_in_again_continue
 import id.homebase.resources.filesync_shared_with_failed
 import id.homebase.resources.filesync_shared_with_none
 import id.homebase.resources.filesync_sharing_body
@@ -193,6 +195,8 @@ private fun expiryText(expiresAt: Long?): String {
 }
 
 internal const val FILESYNC_SHARE_SEND_TAG = "filesyncShareSend"
+internal const val FILESYNC_TURN_ON_SHARING_TAG = "filesyncTurnOnSharing"
+internal const val FILESYNC_SIGN_IN_BLOCKED_TAG = "filesyncSignInBlocked"
 internal const val FILESYNC_GROUP_SAVE_TAG = "filesyncGroupSave"
 internal const val FILESYNC_SHARED_WITH_FAILED_TAG = "filesyncSharedWithFailed"
 
@@ -204,21 +208,35 @@ internal fun FilesyncShareWithSheet(sharing: FilesyncSharingState, onAction: (Fi
             if (sharing.on) {
                 PersonPicker(sharing, onAction)
             } else {
-                TurnOnSharing(sharing.turningOn, onAction)
+                TurnOnSharing(sharing, onAction)
             }
         }
     }
 }
 
 @Composable
-private fun TurnOnSharing(turningOn: Boolean, onAction: (FilesyncUiAction) -> Unit) {
+private fun TurnOnSharing(sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
     Text(stringResource(MR.string.filesync_sharing_title), style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(MR.string.filesync_sharing_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val body = if (sharing.needsPermission) MR.string.filesync_share_needs_permission else MR.string.filesync_sharing_body
+    Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (sharing.signInBlocked) {
+        Text(
+            stringResource(MR.string.login_popup_blocked),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag(FILESYNC_SIGN_IN_BLOCKED_TAG),
+        )
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
         TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }) { Text(stringResource(MR.string.cancel)) }
         // Clickable again while waiting: back from the browser or the owner's page, it carries on.
-        Button(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }) {
-            BusyLabel(turningOn, MR.string.filesync_sharing_turn_on, MR.string.filesync_sharing_turning_on)
+        Button(onClick = { onAction(FilesyncUiAction.TurnOnSharing) }, modifier = Modifier.testTag(FILESYNC_TURN_ON_SHARING_TAG)) {
+            val (idle, working) = when {
+                sharing.needsPermission -> MR.string.filesync_share_grant to MR.string.filesync_sharing_opening
+                sharing.signInBlocked -> MR.string.sign_in_again_continue to MR.string.filesync_sharing_turning_on
+                else -> MR.string.filesync_sharing_turn_on to MR.string.filesync_sharing_turning_on
+            }
+            BusyLabel(sharing.turningOn, idle, working)
         }
     }
 }

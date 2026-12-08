@@ -445,6 +445,7 @@ class FilesyncViewModel(
             }
 
             FilesyncUiAction.TurnOnSharing -> sharing.turnOn()
+            is FilesyncUiAction.SharingPageBlocked -> sharing.pageBlocked(action.page)
 
             is FilesyncUiAction.ShareWithConnection -> sharing.ask(action.nodes)
 

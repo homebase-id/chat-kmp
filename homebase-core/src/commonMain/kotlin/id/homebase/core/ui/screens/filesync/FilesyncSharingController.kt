@@ -22,28 +22,41 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** What turning sharing on asks of the server: a test answers in its place. */
+internal interface FilesyncSharingSteps {
+    suspend fun restore(): Boolean
+
+    /** The page that signs this device in to Filesync; [onDone] hears whether it did. */
+    suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String
+
+    /** The owner's page granting Filesync what sharing needs, or null once it has it. */
+    suspend fun missingPermissionsUrl(): String?
+
+    /** Null when it couldn't be read. */
+    suspend fun lacksPermission(): Boolean?
+}
+
 /** Turning sharing on: signing in to Filesync too ([FilesyncSession]), and the permission its registration may lack. */
 class FilesyncSharingSetup(
     private val flow: YouAuthFlowManager,
     private val httpClient: HttpClient,
     private val appCredentials: CredentialsManager,
-) {
+) : FilesyncSharingSteps {
     suspend fun identity(): OdinId? = appCredentials.getActiveCredentials()?.domain
 
-    suspend fun restore(): Boolean = FilesyncSession.restoreFor(appCredentials)
+    override suspend fun restore(): Boolean = FilesyncSession.restoreFor(appCredentials)
 
-    suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String =
+    override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String =
         FilesyncSession.signInUrl(flow, checkNotNull(identity()) { "signed out" }, onDone)
 
-    /** The owner's page granting Filesync what sharing needs, or null once it has it. */
-    suspend fun missingPermissionsUrl(): String? = when (val result = check()) {
+    override suspend fun missingPermissionsUrl(): String? = when (val result = check()) {
         PermissionCheckResult.AllGranted -> null
         is PermissionCheckResult.Missing -> result.details.buildExtendPermissionUrl()
         PermissionCheckResult.Unknown -> error("couldn't read Filesync's permissions")
     }
 
     // Building the page's URL starts the desktop callback server: only when the page opens.
-    suspend fun lacksPermission(): Boolean? = when (check()) {
+    override suspend fun lacksPermission(): Boolean? = when (check()) {
         is PermissionCheckResult.Missing -> true
         PermissionCheckResult.AllGranted -> false
         PermissionCheckResult.Unknown -> null
@@ -73,7 +86,7 @@ class FilesyncSharingSetup(
 internal class FilesyncSharingController(
     private val scope: CoroutineScope,
     private val sharing: FilesyncSharing,
-    private val setup: FilesyncSharingSetup,
+    private val setup: FilesyncSharingSteps,
     private val handles: () -> Map<Uuid, FilesyncHandle>,
     private val listFolders: suspend (List<Uuid>) -> FilesyncNodes,
     /** Tells the people a share reaches about it; the ones it couldn't. */
@@ -125,7 +138,7 @@ internal class FilesyncSharingController(
     // Pressable again while the browser is out: a sign-in or owner's page left unfinished sends nothing back.
     fun turnOn() {
         if (state().turningOn && !awaitingOwner && !awaitingSignIn) return
-        update { it.copy(turningOn = true) }
+        update { it.copy(turningOn = true, signInBlocked = false) }
         scope.launch {
             if (FilesyncSession.signedIn.value) {
                 finishTurningOn()
@@ -138,7 +151,26 @@ internal class FilesyncSharingController(
                 }
             } ?: return@launch
             awaitingSignIn = true
-            send(FilesyncUiEvent.OpenSignIn(url))
+            send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage.SignIn, url))
+        }
+    }
+
+    /**
+     * [page] wasn't opened: a browser opens a window only from a press, and the owner's page follows the sign-in with
+     * none. It stops spinning, and the next press opens the page.
+     */
+    fun pageBlocked(page: FilesyncSharingPage) {
+        when (page) {
+            FilesyncSharingPage.SignIn -> {
+                if (!awaitingSignIn) return
+                awaitingSignIn = false
+                update { it.copy(turningOn = false, signInBlocked = true) }
+            }
+            FilesyncSharingPage.Permission -> {
+                if (!awaitingOwner) return
+                awaitingOwner = false
+                update { it.copy(turningOn = false) }
+            }
         }
     }
 
@@ -488,10 +520,11 @@ internal class FilesyncSharingController(
             // The owner answered, yet the grant is still missing: trying again opens the same page.
             if (!openOwnerPage) return failed(FilesyncError.PermissionStillMissing)
             awaitingOwner = true
-            send(FilesyncUiEvent.OpenOwnerConsole(permissionsUrl))
+            update { it.copy(needsPermission = true) }
+            send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage.Permission, permissionsUrl))
             return
         }
-        update { it.copy(on = true, turningOn = false) }
+        update { it.copy(on = true, turningOn = false, needsPermission = false) }
         reloadShown()
     }
 
@@ -567,7 +600,7 @@ internal class FilesyncSharingController(
     // The owner revoked Filesync or its token ran out: sharing is off until the user turns it on and signs in again.
     private suspend fun forgetIfRevoked(e: Exception) {
         if (!sharing.signOutIfRefused(e)) return
-        update { it.copy(on = false, turningOn = false, offered = null) }
+        update { it.copy(on = false, turningOn = false, needsPermission = false, offered = null) }
     }
 
     private companion object {

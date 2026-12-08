@@ -238,7 +238,9 @@ internal fun FilesyncEventsEffect(
     onOpenWebDrop: () -> Unit = {},
     onSendToChat: (path: String, name: String) -> Unit = { _, _ -> },
     onUndoRemove: (Set<Uuid>) -> Unit = {},
-    onOpenSignIn: (String) -> Unit = {},
+    /** Whether the sign-in window opened. */
+    onOpenSignIn: (String) -> Boolean = { true },
+    onSharingPageBlocked: (FilesyncSharingPage) -> Unit = {},
     onPreviewGone: (String) -> Unit,
 ) {
     val fileSystemHandler = getUriHandler()
@@ -294,8 +296,12 @@ internal fun FilesyncEventsEffect(
                 )
                 FilesyncUiEvent.OpenWebDrop -> onOpenWebDrop()
                 is FilesyncUiEvent.SendToChat -> onSendToChat(event.path, event.name)
-                is FilesyncUiEvent.OpenSignIn -> onOpenSignIn(event.url)
+                is FilesyncUiEvent.OpenSignIn -> { onOpenSignIn(event.url) }
                 is FilesyncUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
+                is FilesyncUiEvent.OpenSharingPage -> when (event.page) {
+                    FilesyncSharingPage.SignIn -> if (!onOpenSignIn(event.url)) onSharingPageBlocked(event.page)
+                    FilesyncSharingPage.Permission -> fileSystemHandler.openUrl(event.url) { onSharingPageBlocked(event.page) }
+                }
                 is FilesyncUiEvent.Error -> showError(event)
                 is FilesyncUiEvent.Notice -> show(
                     when (event.notice) {
