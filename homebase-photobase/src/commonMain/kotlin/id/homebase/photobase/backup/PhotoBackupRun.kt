@@ -468,11 +468,11 @@ class PhotoBackupRun(
             }
         }
         // Last, so a cancel in it costs only the repair; it uses only the time left.
-        val repairLocations = locations != null && settled && drive.notReady == null && !probe.photoLocationsWithheld() &&
+        if (locations != null && settled && drive.notReady == null && !probe.photoLocationsWithheld() &&
             backupPauseReason(settings(), probe.state(), interactive) == null
-        if (repairLocations) {
+        ) {
             try {
-                withTimeoutOrNull(request.budget.remaining) { locations?.repair(probe.libraryAccess() == LibraryAccess.Limited) }
+                withTimeoutOrNull(request.budget.remaining) { locations.repair(probe.libraryAccess() == LibraryAccess.Limited) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

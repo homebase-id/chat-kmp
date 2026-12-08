@@ -37,16 +37,17 @@ class PhotoHeaderEditor(
     suspend fun save(driveId: Uuid, fileId: Uuid, edit: PhotoEdit) {
         retryingConflicts("photo $fileId", "PhotoHeaderEditor") {
             val existing = header(driveId, fileId) ?: throw IllegalStateException("photo $fileId is gone")
-            update(request(existing, edit))
+            val appData = existing.fileMetadata.appData
+            update(
+                headerUpdate(
+                    existing,
+                    content = editedContent(appData.content, edit),
+                    userDate = if (edit is PhotoEdit.Time) edit.at.toEpochMilliseconds() else appData.userDate,
+                ),
+            )
         }
         sync()
     }
-
-    private suspend fun request(existing: HomebaseFile, edit: PhotoEdit) = headerUpdate(
-        existing,
-        content = editedContent(existing.fileMetadata.appData.content, edit),
-        userDate = if (edit is PhotoEdit.Time) edit.at.toEpochMilliseconds() else existing.fileMetadata.appData.userDate,
-    )
 }
 
 /** [existing]'s header with [content] and [userDate]: its payloads, thumbnails and the rest of its header stay as they are. */
@@ -81,9 +82,7 @@ internal suspend fun headerUpdate(existing: HomebaseFile, content: String, userD
 
 /** [stored] PhotoContent with [edit] applied. A moved place drops the old altitude, which was the old place's. */
 internal fun editedContent(stored: String?, edit: PhotoEdit): String {
-    // A stored version stays. An unversioned header gets 1: an edit reads nothing from the file, so it can't claim 2's every-field-written.
-    val versioned = stored?.let { runCatching { Json.parseToJsonElement(it).jsonObject.containsKey("v") }.getOrNull() } == true
-    val version = if (versioned) emptyMap() else mapOf("v" to JsonPrimitive(1))
+    val version = versionIfUnset(stored)
     return when (edit) {
         is PhotoEdit.Time -> {
             val set = version + ("timeSetAtMs" to JsonPrimitive(Clock.System.now().toEpochMilliseconds())) +
@@ -95,13 +94,17 @@ internal fun editedContent(stored: String?, edit: PhotoEdit): String {
             val set = buildMap {
                 putAll(version)
                 put("placeByHand", JsonPrimitive(true))
-                if (at != null) {
-                    putAll(at.contentFields())
-                }
+                at?.let { putAll(it.contentFields()) }
             }
             mergedContent(stored, JsonObject(set), remove = setOf("latitude", "longitude", "altitude"))
         }
     }
+}
+
+/** Unversioned content gets 1: a header rewrite doesn't write 2's every field. */
+internal fun versionIfUnset(stored: String?): Map<String, JsonPrimitive> {
+    val versioned = stored?.let { runCatching { Json.parseToJsonElement(it).jsonObject.containsKey("v") }.getOrNull() } == true
+    return if (versioned) emptyMap() else mapOf("v" to JsonPrimitive(1))
 }
 
 internal fun MediaLocation.contentFields(): Map<String, JsonPrimitive> = buildMap {

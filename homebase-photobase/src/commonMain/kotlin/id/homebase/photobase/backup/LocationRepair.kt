@@ -11,14 +11,12 @@ import id.homebase.api.media.MediaMetadataReader
 import id.homebase.api.sync.database.SelectLocationsWithheld
 import id.homebase.photobase.info.contentFields
 import id.homebase.photobase.info.headerUpdate
+import id.homebase.photobase.info.versionIfUnset
+import id.homebase.photobase.mergedContent
+import id.homebase.photobase.parseRecord
 import id.homebase.photobase.retryingConflicts
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlin.uuid.Uuid
 
 /**
@@ -32,23 +30,17 @@ class LocationRepair(
     private val header: suspend (uniqueId: Uuid) -> HomebaseFile?,
     private val update: suspend (UpdateFileByFileIdRequest) -> Unit,
     private val sync: () -> Unit,
-    /** Null when the file has no metadata; throws when it can't be read. */
-    private val content: suspend (path: String, mediaType: BackupMediaType) -> PhotoContent? = MediaMetadataReader(fileOps).let { reader ->
+    /** Null when the file has none; throws when it can't be read. */
+    private val location: suspend (path: String, mediaType: BackupMediaType) -> MediaLocation? = MediaMetadataReader(fileOps).let { reader ->
         { path, mediaType ->
-            // Android's EXIF read takes a file it can't open for one with no metadata; this throws instead.
-            fileOps.readFileHeaderBytes(path, maxBytes = 1)
-            if (mediaType == BackupMediaType.Video) {
-                reader.videoOrThrow(path)?.let { PhotoContent.of(it, LibraryFacts()) }
-            } else {
-                reader.imageOrThrow(path)?.let { PhotoContent.of(it, LibraryFacts()) }
-            }
+            if (mediaType == BackupMediaType.Video) reader.videoOrThrow(path)?.location else reader.imageOrThrow(path)?.location
         }
     },
 ) {
     private enum class Outcome { Written, Settled, Later, Waiting }
 
-    /** With [limitedAccess] a photo outside the selection looks gone, so it waits. */
     suspend fun repair(limitedAccess: Boolean) {
+        if (!ledger.hasLocationsWithheld()) return
         ledger.settleLocationsWithheld(MAX_TRIES, limitedAccess)
         var written = 0
         try {
@@ -69,10 +61,13 @@ class LocationRepair(
                 }
                 when (outcome) {
                     Outcome.Later -> ledger.deferLocationWithheld(marked.uniqueId)
-                    Outcome.Written -> written++
-                    Outcome.Settled, Outcome.Waiting -> {}
+                    Outcome.Written -> {
+                        written++
+                        ledger.clearLocationWithheld(marked.uniqueId)
+                    }
+                    Outcome.Settled -> ledger.clearLocationWithheld(marked.uniqueId)
+                    Outcome.Waiting -> {}
                 }
-                if (outcome == Outcome.Written || outcome == Outcome.Settled) ledger.clearLocationWithheld(marked.uniqueId)
             }
         } finally {
             if (written > 0) {
@@ -95,16 +90,15 @@ class LocationRepair(
         } catch (e: Exception) {
             throw UnreadablePhoto(e)
         }
-        val onPhone = try {
-            content(exported.parts.first { it.role == ExportedPartRole.Primary }.path, mediaType)
+        val found = try {
+            location(exported.parts.first { it.role == ExportedPartRole.Primary }.path, mediaType)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             throw UnreadablePhoto(e)
         } finally {
             exported.deleteTemporaryParts(fileOps)
-        }
-        val found = onPhone?.location ?: return Outcome.Settled
+        } ?: return Outcome.Settled
         val uniqueId = Uuid.parse(marked.uniqueId)
         return retryingConflicts("location of $uniqueId", TAG) {
             // Null can be a proxy's 404 as well as a file the identity no longer has.
@@ -127,9 +121,9 @@ class LocationRepair(
 
 /** [stored] PhotoContent with [at] put in; null when it has a location already, a place set by hand, or can't be read. */
 internal fun withRestoredLocation(stored: String?, at: MediaLocation): String? {
-    val fields = if (stored == null) emptyMap() else runCatching { Json.parseToJsonElement(stored).jsonObject }.getOrNull() ?: return null
-    if (fields["latitude"].let { it != null && it !is JsonNull } || (fields["placeByHand"] as? JsonPrimitive)?.booleanOrNull == true) return null
-    // Unversioned content gets 1, as an edit does: this writes only the location, not 2's every field.
-    val version = if ("v" in fields) emptyMap() else mapOf("v" to JsonPrimitive(1))
-    return JsonObject(fields + version + at.contentFields()).toString()
+    if (stored != null) {
+        val photo = parseRecord<PhotoContent>(stored, "photo content") ?: return null
+        if (photo.location != null || photo.placeByHand == true) return null
+    }
+    return mergedContent(stored, JsonObject(versionIfUnset(stored) + at.contentFields()))
 }

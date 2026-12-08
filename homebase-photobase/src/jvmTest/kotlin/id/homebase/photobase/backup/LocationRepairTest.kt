@@ -32,7 +32,6 @@ class LocationRepairTest {
     private val source = FakeSource()
     private val headers = mutableMapOf<Uuid, HomebaseFile>()
     private val onPhone = mutableMapOf<String, MediaLocation?>()
-    private val unreadable = mutableSetOf<String>()
     private val unopenable = mutableSetOf<String>()
     private val sent = mutableListOf<UpdateFileByFileIdRequest>()
     private var serverDown = false
@@ -58,10 +57,9 @@ class LocationRepairTest {
         },
         update = { sent += it },
         sync = { syncs++ },
-        content = { path, _ ->
+        location = { path, _ ->
             if (path in unopenable) throw IOException("can't open")
-            onPhone[path].let { PhotoContent(latitude = it?.latitude, longitude = it?.longitude, altitude = it?.altitude) }
-                .takeUnless { path in unreadable }
+            onPhone[path]
         },
     )
 
@@ -129,7 +127,7 @@ class LocationRepairTest {
     }
 
     @Test
-    fun aPhotoWithNoLocationOnThePhoneIsSettled() = runTest {
+    fun aPhotoWithNoLocationOrNoReadableMetadataOnThePhoneIsSettled() = runTest {
         sentWithoutLocation("nowhere")
         onPhone["nowhere"] = null
 
@@ -224,18 +222,6 @@ class LocationRepairTest {
         repairAll()
         assertTrue(marked().isEmpty())
         assertEquals(2, sent.size)
-    }
-
-    @Test
-    fun aPhotoWithNoReadableMetadataIsSettled() = runTest {
-        sentWithoutLocation("a")
-        onPhone["a"] = MediaLocation(1.0, 2.0)
-        unreadable += "a"
-
-        repairAll()
-
-        assertTrue(sent.isEmpty())
-        assertTrue(marked().isEmpty())
     }
 
     @Test
@@ -357,33 +343,25 @@ class LocationRepairTest {
     }
 
     @Test
-    fun underLimitedAccessAPhotoOutsideTheSelectionKeepsItsMark() = runTest {
-        sentWithoutLocation("unselected")
+    fun underLimitedAccessAPhotoOutsideTheSelectionKeepsItsMarkWithoutCostingATry() = runTest {
         sentWithoutLocation("selected")
-        onPhone["unselected"] = MediaLocation(1.0, 2.0)
-        onPhone["selected"] = MediaLocation(1.0, 2.0)
-        source.unavailable += "unselected"
+        sentWithoutLocation("selectedLater")
+        sentWithoutLocation("unselected")
+        listOf("selected", "selectedLater", "unselected").forEach { onPhone[it] = MediaLocation(1.0, 2.0) }
+        source.unavailable += listOf("selectedLater", "unselected")
 
-        repairAll(limitedAccess = true)
+        repeat(6) { repairAll(limitedAccess = true) }
         assertEquals(1, sent.size)
+        assertEquals(setOf("selectedLater", "unselected"), marked().toSet())
+
+        source.unavailable -= "selectedLater"
+        repairAll(limitedAccess = true)
+        assertEquals(2, sent.size)
         assertEquals(listOf("unselected"), marked())
 
         repairAll(limitedAccess = false)
-        assertEquals(1, sent.size)
+        assertEquals(2, sent.size)
         assertTrue(marked().isEmpty())
-    }
-
-    @Test
-    fun underLimitedAccessWaitingOutsideTheSelectionCostsNoTry() = runTest {
-        sentWithoutLocation("unselected")
-        onPhone["unselected"] = MediaLocation(1.0, 2.0)
-        source.unavailable += "unselected"
-
-        repeat(6) { repairAll(limitedAccess = true) }
-        source.unavailable -= "unselected"
-        repairAll(limitedAccess = true)
-
-        assertEquals(1, sent.size)
     }
 
     @Test
@@ -398,20 +376,6 @@ class LocationRepairTest {
         repairAll(limitedAccess = true)
 
         assertEquals(1, sent.size)
-    }
-
-    @Test
-    fun aPhotoThatCantBeReadKeepsItsMark() = runTest {
-        sentWithoutLocation("locked")
-        val locked = object : FileOperationsProvider by NoFileOps {
-            override suspend fun readFileHeaderBytes(path: String, maxBytes: Int): ByteArray = throw IOException("locked")
-        }
-        val reading = LocationRepair(ledger, source, locked, header = { headers[it] }, update = { sent += it }, sync = {})
-
-        reading.repair(limitedAccess = false)
-
-        assertTrue(sent.isEmpty())
-        assertEquals(listOf("locked"), marked())
     }
 
     @Test
@@ -430,25 +394,28 @@ class LocationRepairTest {
     }
 
     @Test
-    fun aPhotoWhoseMetadataFailsToReadAfterItOpensKeepsItsMark() = runTest {
+    fun aFileThatCantBeOpenedOrFailsAfterOpeningKeepsItsMark() = runTest {
         sentWithoutLocation("photo")
+        sentWithoutLocation("lockedVideo", mediaType = BackupMediaType.Video)
         sentWithoutLocation("video", mediaType = BackupMediaType.Video)
-        val failsAfterOpening = object : FileOperationsProvider by NoFileOps {
-            override suspend fun readFileHeaderBytes(path: String, maxBytes: Int) = ByteArray(1)
-            override suspend fun readFileBytes(path: String): ByteArray = throw IOException("read failed")
-            override suspend fun openRanges(path: String) = object : FileRanges {
-                override suspend fun read(offset: Long, length: Int): ByteArray = throw IOException("read failed")
-                override suspend fun size() = 1_000L
+        val unreadable = object : FileOperationsProvider by NoFileOps {
+            override suspend fun readFileBytes(path: String): ByteArray = throw IOException("can't read $path")
+            override suspend fun openRanges(path: String): FileRanges {
+                if (path == "lockedVideo") throw IOException("locked")
+                return object : FileRanges {
+                    override suspend fun read(offset: Long, length: Int): ByteArray = throw IOException("read failed")
+                    override suspend fun size() = 1_000L
+                }
             }
         }
-        val reading = LocationRepair(ledger, source, failsAfterOpening, header = { headers[it] }, update = { sent += it }, sync = {})
+        val reading = LocationRepair(ledger, source, unreadable, header = { headers[it] }, update = { sent += it }, sync = {})
 
         reading.repair(limitedAccess = false)
-        assertEquals(setOf("photo", "video"), marked().toSet())
+        assertEquals(setOf("photo", "lockedVideo", "video"), marked().toSet())
         reading.repair(limitedAccess = false)
 
         assertTrue(sent.isEmpty())
-        assertEquals(setOf("photo", "video"), marked().toSet())
+        assertEquals(setOf("photo", "lockedVideo", "video"), marked().toSet())
     }
 
     @Test
@@ -475,32 +442,27 @@ class LocationRepairTest {
     }
 
     @Test
-    fun theRestoredLocationKeepsEveryOtherField() {
-        val content = Json.parseToJsonElement(withRestoredLocation("""{"v":2,"later":"kept"}""", MediaLocation(1.0, 2.0))!!).jsonObject
-
-        assertEquals("kept", content["later"]?.jsonPrimitive?.content)
-        assertEquals("2", content["v"]?.jsonPrimitive?.content)
-        assertNull(content["altitude"])
-        assertNull(withRestoredLocation("""{"latitude":0.0,"longitude":0.0}""", MediaLocation(1.0, 2.0)))
-    }
-
-    @Test
-    fun unversionedContentIsVersionedOne() {
-        val content = Json.parseToJsonElement(withRestoredLocation("""{"cameraMake":"Pixel"}""", MediaLocation(1.0, 2.0))!!).jsonObject
-
-        assertEquals("1", content["v"]?.jsonPrimitive?.content)
-    }
-
-    @Test
-    fun aNullLatitudeIsNoLocation() {
-        val content = Json.parseToJsonElement(withRestoredLocation("""{"v":2,"latitude":null}""", MediaLocation(1.0, 2.0))!!).jsonObject
-
-        assertEquals("1.0", content["latitude"]?.jsonPrimitive?.content)
-    }
-
-    @Test
-    fun storedContentThatIsntAnObjectIsNotOverwritten() {
-        assertNull(withRestoredLocation("not json", MediaLocation(1.0, 2.0)))
-        assertNull(withRestoredLocation("[1]", MediaLocation(1.0, 2.0)))
+    fun theRestoredLocationGoesInOnlyWhereThereIsNoneAndKeepsEveryOtherField() {
+        val at = MediaLocation(1.0, 2.0)
+        val cases: List<Pair<String?, Map<String, String?>?>> = listOf(
+            """{"v":2,"later":"kept"}""" to mapOf("v" to "2", "later" to "kept", "latitude" to "1.0", "longitude" to "2.0", "altitude" to null),
+            """{"cameraMake":"Pixel"}""" to mapOf("v" to "1", "cameraMake" to "Pixel", "latitude" to "1.0"),
+            null to mapOf("v" to "1", "latitude" to "1.0"),
+            """{"v":2,"latitude":null}""" to mapOf("latitude" to "1.0"),
+            """{"v":2,"latitude":3.0}""" to mapOf("latitude" to "1.0", "longitude" to "2.0"),
+            """{"latitude":0.0,"longitude":0.0}""" to null,
+            """{"v":2,"placeByHand":true}""" to null,
+            "not json" to null,
+            "[1]" to null,
+        )
+        for ((stored, expected) in cases) {
+            val restored = withRestoredLocation(stored, at)
+            if (expected == null) {
+                assertNull(restored, "$stored")
+                continue
+            }
+            val content = Json.parseToJsonElement(restored!!).jsonObject
+            for ((field, value) in expected) assertEquals(value, content[field]?.jsonPrimitive?.content, "$field of $stored")
+        }
     }
 }

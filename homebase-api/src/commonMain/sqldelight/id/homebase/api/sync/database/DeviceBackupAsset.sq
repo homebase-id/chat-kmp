@@ -27,7 +27,6 @@ CREATE TABLE IF NOT EXISTS DeviceBackupPrepareStart(
   starts INTEGER NOT NULL
 );
 
--- A file sent while the OS withheld the photo's location: its header gets it once access is granted.
 CREATE TABLE IF NOT EXISTS DeviceBackupLocationWithheld(
   uniqueId TEXT NOT NULL PRIMARY KEY,
   tries INTEGER NOT NULL DEFAULT 0
@@ -156,6 +155,9 @@ DELETE FROM DeviceBackupPrepareStart;
 
 markLocationWithheld:
 INSERT OR REPLACE INTO DeviceBackupLocationWithheld(uniqueId, tries) VALUES (?, 0);
+
+hasLocationsWithheld:
+SELECT EXISTS(SELECT 1 FROM DeviceBackupLocationWithheld);
 
 -- Only a file whose photo is still backed up as that file can be repaired; any copy of it will do.
 selectLocationsWithheld:

@@ -6,6 +6,7 @@ import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
 import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.media.MediaLocation
 import id.homebase.photobase.gallery.galleryTestFile
 import id.homebase.photobase.gallery.newVersion
 import id.homebase.api.client.eventbus.EventBus
@@ -1283,28 +1284,31 @@ class PhotoBackupRunTest {
         assertFalse(run.status.value.photoLocationsWithheld)
     }
 
-    @Test
-    fun aPhotoSentWithoutItsLocationGetsItOnceLocationsAreAllowed() = runTest {
-        source.next = fullListing(asset("withheld"))
-        val headers = mutableMapOf<Uuid, HomebaseFile>()
-        val sent = mutableListOf<UpdateFileByFileIdRequest>()
-        val locations = LocationRepair(
-            ledger, source, NoFileOps,
-            header = { uniqueId -> headers[uniqueId] },
-            update = { sent += it },
-            sync = {},
-            content = { _, _ -> PhotoContent(latitude = 55.67, longitude = 12.56) },
-        )
-        val (run, _) = newRun(uploader(), locations)
+    private fun locationRepair(
+        update: suspend (UpdateFileByFileIdRequest) -> Unit = {},
+        header: suspend (Uuid) -> HomebaseFile?,
+    ) = LocationRepair(ledger, source, NoFileOps, header, update, sync = {}, location = { _, _ -> MediaLocation(55.67, 12.56) })
 
+    /** Backs up a photo named "withheld" while its location is withheld, then allows locations. */
+    private suspend fun TestScope.sendWhileWithheld(run: PhotoBackupRun) {
+        source.next = fullListing(asset("withheld"))
         probe.locationsWithheld = true
         run.run(request())
+        probe.locationsWithheld = false
+    }
+
+    @Test
+    fun aPhotoSentWithoutItsLocationGetsItOnceLocationsAreAllowed() = runTest {
+        val headers = mutableMapOf<Uuid, HomebaseFile>()
+        val sent = mutableListOf<UpdateFileByFileIdRequest>()
+        val (run, _) = newRun(uploader(), locationRepair(update = { sent += it }) { uniqueId -> headers[uniqueId] })
+
+        sendWhileWithheld(run)
         assertEquals(BackupState.Done.code, state("withheld"))
         assertEquals(listOf("withheld"), ledger.locationsWithheld(10).map { it.deviceAssetId })
         assertTrue(sent.isEmpty(), "nothing to read while it's still withheld")
 
         source.next = fullListing(asset("withheld"), asset("allowed"))
-        probe.locationsWithheld = false
         headers[idOf("withheld")] = galleryTestFile(1_000).newVersion()
         run.run(request())
 
@@ -1315,21 +1319,14 @@ class PhotoBackupRunTest {
 
     @Test
     fun aSlowLocationRepairEndsWithTheRunsTimeAndDoesNotMakeItOutOfTime() = runTest {
-        source.next = fullListing(asset("withheld"))
-        val locations = LocationRepair(
-            ledger, source, NoFileOps,
-            header = { uniqueId ->
+        val (run, _) = newRun(
+            uploader(),
+            locationRepair {
                 delay(10.minutes)
                 galleryTestFile(1_000).newVersion()
             },
-            update = {},
-            sync = {},
-            content = { _, _ -> PhotoContent(latitude = 55.67, longitude = 12.56) },
         )
-        val (run, _) = newRun(uploader(), locations)
-        probe.locationsWithheld = true
-        run.run(request())
-        probe.locationsWithheld = false
+        sendWhileWithheld(run)
 
         val started = testScheduler.currentTime
         assertEquals(BackupRunOutcome.Finished, run.run(request(limit = 5.minutes)))
@@ -1339,22 +1336,15 @@ class PhotoBackupRunTest {
 
     @Test
     fun aRunCancelledInItsLocationRepairHasDoneItsBookkeeping() = runTest {
-        source.next = fullListing(asset("withheld"))
         val repairing = CompletableDeferred<Unit>()
-        val locations = LocationRepair(
-            ledger, source, NoFileOps,
-            header = {
+        val (run, _) = newRun(
+            uploader(),
+            locationRepair {
                 repairing.complete(Unit)
                 awaitCancellation()
             },
-            update = {},
-            sync = {},
-            content = { _, _ -> PhotoContent(latitude = 55.67, longitude = 12.56) },
         )
-        val (run, _) = newRun(uploader(), locations)
-        probe.locationsWithheld = true
-        run.run(request())
-        probe.locationsWithheld = false
+        sendWhileWithheld(run)
         now += 60_000
         val rearmsBefore = rearms
 
@@ -1369,19 +1359,9 @@ class PhotoBackupRunTest {
     @Test
     fun locationsAreNotRepairedWhileTheRunIsPausedForWifi() = runTest {
         settings = settings.copy(wifiOnly = true)
-        source.next = fullListing(asset("withheld"))
         val sent = mutableListOf<UpdateFileByFileIdRequest>()
-        val locations = LocationRepair(
-            ledger, source, NoFileOps,
-            header = { galleryTestFile(1_000).newVersion() },
-            update = { sent += it },
-            sync = {},
-            content = { _, _ -> PhotoContent(latitude = 55.67, longitude = 12.56) },
-        )
-        val (run, _) = newRun(uploader(), locations)
-        probe.locationsWithheld = true
-        run.run(request())
-        probe.locationsWithheld = false
+        val (run, _) = newRun(uploader(), locationRepair(update = { sent += it }) { galleryTestFile(1_000).newVersion() })
+        sendWhileWithheld(run)
         source.duringChanges = { probe.state = probe.state.copy(isUnmetered = false) }
 
         run.run(request())

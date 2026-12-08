@@ -365,6 +365,8 @@ class BackupLedger(
 
     suspend fun markLocationWithheld(uniqueId: Uuid) = store.markLocationWithheld(uniqueId.toString())
 
+    suspend fun hasLocationsWithheld(): Boolean = store.hasLocationsWithheld()
+
     suspend fun locationsWithheld(limit: Int): List<SelectLocationsWithheld> = store.locationsWithheld(BackupState.Done.code, limit.toLong())
 
     /** Under [limitedAccess] a photo outside the selection lists as deleted, so its mark stays. */

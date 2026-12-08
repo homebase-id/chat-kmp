@@ -14,6 +14,7 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.imageresize.NativeResize
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import kotlin.math.max
@@ -171,6 +172,10 @@ private class AndroidImageSource(private val input: AndroidImageInput) : ImageSo
         // A failed side read only loses the byte order, guessed then: not the rest of the photo's metadata.
         val byteOrder by lazy { runCatching { input.exifByteOrder() }.getOrNull() }
         exif.toImageMetadata { byteOrder }
+    } catch (e: IOException) {
+        throw e
+    } catch (e: SecurityException) {
+        throw e
     } catch (e: Throwable) {
         Logger.w(tag = TAG, throwable = e) { "Android EXIF read failed" }
         null

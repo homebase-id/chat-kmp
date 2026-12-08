@@ -118,6 +118,9 @@ class DeviceBackupWrapper(
         databaseManager.withWriteValue { assets.markLocationWithheld(uniqueId) }
     }
 
+    suspend fun hasLocationsWithheld(): Boolean =
+        databaseManager.readValue("deviceBackup.hasLocationsWithheld") { assets.hasLocationsWithheld().executeAsOne() }
+
     suspend fun locationsWithheld(doneState: Long, limit: Long): List<SelectLocationsWithheld> =
         databaseManager.readValue("deviceBackup.locationsWithheld") { assets.selectLocationsWithheld(doneState, limit).executeAsList() }
 

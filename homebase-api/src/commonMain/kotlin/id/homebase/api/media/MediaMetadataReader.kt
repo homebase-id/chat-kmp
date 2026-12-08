@@ -18,8 +18,8 @@ internal const val TAG = "MediaMetadata"
  * platform allows, a video's box headers and its `moov`, never the media.
  *
  * Null, or empty, when the file has none, can't be read or isn't a format this knows; only cancellation and errors
- * such as running out of memory are thrown. The `OrThrow` reads throw, too, when the file can't be read, except where
- * the platform's own reader takes that for no metadata (Android's EXIF).
+ * such as running out of memory are thrown. The `OrThrow` reads throw, too, when the file can't be opened or read,
+ * except that Android's EXIF reader takes a read failing partway through for no metadata.
  * The web has no EXIF reader of its own: a JPEG there reads its camera fields, capture time and orientation only
  * (see [readImageMetadata]), and any other image as null.
  */
