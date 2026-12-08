@@ -122,12 +122,13 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
     override fun keepAppRunningForVideo(settings: BackupSettings, video: Uuid): Boolean =
         scheduleUserInitiated(VIDEO_JOB_ID, wifiOnly = false).also { if (it) rememberHold(video) }
 
+    // On disk before returning: the process this keeps can be killed at any moment after.
     private fun rememberHold(video: Uuid) {
         prefs.edit()
             .putString(HELD_VIDEO_KEY, video.toString())
             .putInt(HELD_PID_KEY, Process.myPid())
             .putLong(HELD_SINCE_KEY, System.currentTimeMillis())
-            .apply()
+            .commit()
     }
 
     override fun stopKeepingAppRunning() {

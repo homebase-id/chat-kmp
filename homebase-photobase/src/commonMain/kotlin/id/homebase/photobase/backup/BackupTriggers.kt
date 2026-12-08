@@ -15,11 +15,12 @@ class BatteryGuidance(val openSettings: () -> Unit)
  * - [onWake] returns promptly on a platform that moves the work elsewhere, or calls [run] within [remaining].
  * - [startUserRequestedRun] returns false when the platform has nothing better than the caller
  *   running in the open app. Otherwise it has arranged the run, using [runInApp] or its own way.
- * - [keepAppRunningForVideo] is called on the main thread as the app is left: true when the platform keeps the
- *   process running while [PhotoBackupController.holdAppForVideo] waits (Android 14+), false where it can't (Android
- *   below 14, iOS), and the run is then cancelled. [stopKeepingAppRunning], from any thread, withdraws it, started or
- *   still waiting.
- * - [takeVideoHeldWhenKilled], at process start, returns the video the last process was held for when it ended, unless
+ * - [keepAppRunningForVideo] is called on the main thread as the app is left: true when the platform has arranged to
+ *   call [PhotoBackupController.holdAppForVideo] and keep the process running while it waits (Android 14+: a job that
+ *   starts only once there's a network), false where it can't (Android below 14, iOS), and the run is then cancelled.
+ *   Until the hold starts nothing keeps the app running, and a budgeted background run stops the video and goes on.
+ *   [stopKeepingAppRunning], from any thread, withdraws it, started or still waiting.
+ * - [takeVideoHeldWhenKilled], once per process before its first run, returns the video the last process was held for when it ended, unless
  *   it ended in a crash, and forgets it: that attempt isn't counted as a crashed prepare. Android reads the exit reason
  *   (a crash, native crash or ANR keeps the count). Null where nothing is held: iOS.
  * - [batteryGuidance] is null where there's nothing to advise.

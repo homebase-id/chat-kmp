@@ -600,6 +600,7 @@ class PhotoBackupControllerTest {
     @Test
     fun aProcessStartWithdrawsAVideoHoldLeftByTheLastProcess() = runTest {
         controller().onProcessStart()
+        runCurrent()
 
         assertEquals(1, triggers.videoKeepsStopped)
     }
@@ -663,6 +664,8 @@ class PhotoBackupControllerTest {
         controller.onAppForeground()
         advanceTimeBy(1.seconds)
         runCurrent()
+        // The first run's take-back withdrew a hold the last process may have left.
+        triggers.videoKeepsStopped = 0
         val first = uploader.handedOff.single()
         return first to ids.first { it != first }
     }
@@ -769,6 +772,8 @@ class PhotoBackupControllerTest {
             assertFalse(controller.status!!.value.isRunning)
             assertTrue(triggers.continuations > 0)
             assertEquals(1, triggers.videoKeepsStopped, "never started again for a run that has stopped")
+            assertNull(triggers.heldVideo, "the hold is forgotten")
+            assertEquals(0L, prepareStarts(first), "a stopped prepare isn't a crash")
         } finally {
             Dispatchers.resetMain()
         }
@@ -827,6 +832,7 @@ class PhotoBackupControllerTest {
             val (first, second) = transcodingInApp(controller)
 
             controller.onAppBackground()
+            backgroundScope.launch { controller.holdAppForVideo() }
             runCurrent()
             val armedAsLeft = triggers.continuations
             val worker = backgroundScope.async {
@@ -844,6 +850,35 @@ class PhotoBackupControllerTest {
 
             assertEquals(BackupState.Hashed, state(second))
             assertTrue(triggers.continuations > armedAsLeft, "the hold's end arms the background again")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aWorkerStartingBeforeTheHoldsJobStartedStopsTheVideoAndRuns() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            val (first, _) = transcodingInApp(controller)
+
+            controller.onAppBackground()
+            runCurrent()
+            val worker = backgroundScope.async {
+                controller.runFromBackground(BackupRunRequest(BackupTrigger.Continuation, BackupBudget(PhotoBackupRun.WORKER_BUDGET)))
+            }
+            runCurrent()
+            assertFalse(worker.isCompleted, "it runs rather than return")
+            assertEquals(1, triggers.videoKeepsStopped, "the job that never started is withdrawn")
+            assertNull(triggers.heldVideo)
+
+            transcodes.values.forEach { it.complete(Unit) }
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertTrue(worker.isCompleted)
+            assertTrue(state(first) in setOf(BackupState.Queued, BackupState.Done), "the worker's run took the video: ${state(first)}")
         } finally {
             Dispatchers.resetMain()
         }
@@ -969,6 +1004,17 @@ class PhotoBackupControllerTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun aBackgroundRunStartingBeforeTheProcessStartCallTakesTheHeldVideoBackFirst() = runTest {
+        val controller = controller()
+        triggers.videoHeldWhenKilled = videoThatStoppedTwoProcesses(controller)
+
+        controller.runFromBackground(BackupRunRequest(BackupTrigger.Continuation, BackupBudget(null)))
+        controller.onProcessStart()
+
+        assertTrue(state("a") in setOf(BackupState.Queued, BackupState.Done), "only one crash counted: ${state("a")}")
     }
 
     @Test
