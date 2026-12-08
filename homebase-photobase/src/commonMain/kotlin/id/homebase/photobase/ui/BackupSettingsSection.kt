@@ -276,7 +276,7 @@ internal fun PhotoLocationRequests(viewModel: BackupSettingsViewModel, snackbar:
     }
 }
 
-/** Shown for as long as backup sends photos without their location; needs [PhotoLocationRequests] on the same screen. */
+/** Needs [PhotoLocationRequests] on the same screen. */
 @Composable
 internal fun PhotoLocationRow(uiState: BackupSettingsUiState, onAction: (BackupSettingsUiAction) -> Unit) {
     if (!uiState.settings.enabled || !uiState.status.photoLocationsWithheld) return

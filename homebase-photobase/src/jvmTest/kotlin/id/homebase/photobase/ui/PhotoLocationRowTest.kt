@@ -17,7 +17,6 @@ import id.homebase.photobase.backup.BackupStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-// The status screen and the backup settings show this one row.
 @OptIn(ExperimentalTestApi::class)
 class PhotoLocationRowTest {
     private val withheld = BackupSettingsUiState(settings = BackupSettings(enabled = true), status = BackupStatus(photoLocationsWithheld = true))
