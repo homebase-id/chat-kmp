@@ -14,6 +14,7 @@ import id.homebase.resources.photobase_backup_notification_channel
 import org.jetbrains.compose.resources.getString
 
 internal const val BACKUP_NOTIFICATION_ID = 7201
+internal const val VIDEO_HOLD_NOTIFICATION_ID = 7203
 private const val STUCK_NOTIFICATION_ID = 7202
 private const val CHANNEL_ID = "photo_backup"
 

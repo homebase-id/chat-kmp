@@ -89,6 +89,9 @@ class PhotoBackupRun(
     /** The video a foreground run is transcoding and handing off right now. */
     val videoPreparingInApp: StateFlow<Uuid?> = _videoPreparingInApp.asStateFlow()
 
+    /** The process may be killed now with no crash: the app was left while [video] transcodes. */
+    suspend fun mayBeKilledPreparing(video: Uuid) = ledger.prepareEnded(video)
+
     private val _status = MutableStateFlow(BackupStatus())
     val status: StateFlow<BackupStatus> = _status.asStateFlow()
 

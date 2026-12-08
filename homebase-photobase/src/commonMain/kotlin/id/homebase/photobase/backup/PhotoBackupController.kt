@@ -157,11 +157,20 @@ class PhotoBackupController(
     private fun keepRunningForVideo(): Boolean {
         val run = run ?: return false
         val running = foregroundJob?.takeIf { it.isActive } ?: return false
+        // Not started yet, it waits for the run before it to stop: the video is that one's, and is cut off anyway.
+        if (!runStarted) return false
         val video = run.videoPreparingInApp.value ?: return false
-        if (triggers?.keepAppRunningForVideo(settingsStore.settings.value) != true) return false
+        val kept = try {
+            triggers?.keepAppRunningForVideo(settingsStore.settings.value) == true
+        } catch (e: Exception) {
+            Logger.w(tag = TAG, throwable = e) { "couldn't keep the app running for the video" }
+            false
+        }
+        if (!kept) return false
         Logger.i(tag = TAG) { "left the app mid-transcode: the run goes on until the video is handed off" }
         // Armed now: the job may never start, and the process can die before the video is handed off.
         continueInBackground()
+        scope.launch { run.mayBeKilledPreparing(video) }
         videoWatch = scope.launch(Dispatchers.Main) {
             run.videoPreparingInApp.first { it != video }
             running.cancelAndJoin()
@@ -178,6 +187,10 @@ class PhotoBackupController(
         triggers?.stopKeepingAppRunning()
     }
 
+    private suspend fun letAppGoFromAnyThread() {
+        if (videoWatch != null) withContext(Dispatchers.Main) { letAppGo() }
+    }
+
     /** Stopped by the OS first, the run stops as leaving would have stopped it. */
     suspend fun holdAppForVideo() {
         val watch = withContext(Dispatchers.Main) { videoWatch } ?: return
@@ -188,6 +201,7 @@ class PhotoBackupController(
                 if (videoWatch === watch && watch.isActive) {
                     watch.cancel()
                     videoWatch = null
+                    triggers?.stopKeepingAppRunning()
                     stopInAppRun()
                 }
             }
@@ -252,7 +266,7 @@ class PhotoBackupController(
 
     suspend fun forgetDrive() {
         rerunJob?.cancel()
-        letAppGo()
+        letAppGoFromAnyThread()
         foregroundJob?.cancel()
         run?.forget()
     }
@@ -276,7 +290,7 @@ class PhotoBackupController(
                 before.enabled && !after.enabled -> {
                     pushSchedule.cancel()
                     rerunJob?.cancel()
-                    letAppGo()
+                    letAppGoFromAnyThread()
                     foregroundJob?.cancel()
                 }
                 !before.enabled && after.enabled -> {
@@ -327,7 +341,7 @@ class PhotoBackupController(
     /** Runs before logout wipes anything: nothing here may outlive the identity. */
     suspend fun onBeforeLogout(hasSession: Boolean = true) {
         rerunJob?.cancel()
-        letAppGo()
+        letAppGoFromAnyThread()
         foregroundJob?.cancel()
         run?.stop()
         triggers?.rearm(BackupSettings(enabled = false))

@@ -193,8 +193,11 @@ internal class RecordingTriggers : BackupTriggers {
     var keepsAppForVideo = false
     var videoKeeps = 0
 
+    var keepingAppFails: Exception? = null
+
     override fun keepAppRunningForVideo(settings: BackupSettings): Boolean {
         videoKeeps++
+        keepingAppFails?.let { throw it }
         return keepsAppForVideo
     }
 
