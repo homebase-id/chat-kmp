@@ -634,21 +634,29 @@ class FilesyncSharing(
         }
     }
 
-    // Every row is tried: one refused, its file deleted for good meanwhile, mustn't leave the rest shared. The first failure.
-    private suspend fun withdrawEach(fileIds: List<Uuid>, circleId: Uuid): Exception? =
-        fileIds.chunked(PARALLEL).flatMap { chunk ->
-            coroutineScope {
+    // A row refused, its file deleted for good meanwhile, mustn't leave the rest shared: the first refusal, every row tried.
+    // A failure the retries didn't get past is thrown at once: each row after it would wait as long to fail.
+    private suspend fun withdrawEach(fileIds: List<Uuid>, circleId: Uuid): Exception? {
+        var refused: Exception? = null
+        fileIds.chunked(PARALLEL).forEach { chunk ->
+            val failures = coroutineScope {
                 chunk.map { fileId ->
                     async { (withRetryResult(RETRY, TAG) { filesyncShares.withdraw(FilesyncProtocol.DriveAlias, fileId, circleId) } as? RetryResult.Failure)?.exception }
                 }.awaitAll()
-            }
-        }.firstNotNullOfOrNull { it }
+            }.filterNotNull()
+            failures.firstOrNull(RETRIED)?.let { throw it }
+            refused = refused ?: failures.firstOrNull()
+        }
+        return refused
+    }
 
-    private suspend fun sharesAnything(circleId: Uuid): Boolean =
+    // Retried: one of these failing hides the whole list.
+    private suspend fun sharesAnything(circleId: Uuid): Boolean = withRetryResult(RETRY, TAG) {
         filesyncQuery.queryBatch(
             FilesyncProtocol.DriveAlias,
             QueryBatchRequest(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = 1)),
         ).searchResults.isNotEmpty()
+    }.getOrThrow() == true
 
     // What's in Recently deleted too, unless [liveOnly].
     private fun nodesSharedWith(circleId: Uuid, liveOnly: Boolean) = FileQueryParams(
@@ -1039,7 +1047,8 @@ class FilesyncSharing(
         private const val PAGE = 1000
         private const val MARKER_ATTEMPTS = 3
         private const val SYNC_KEY = "sync"
-        private val RETRY = RetryConfig(maxRetries = 3, retryOn = { it.isTransientNetworkFailure() || it is ServerException })
+        private val RETRIED: (Exception) -> Boolean = { it.isTransientNetworkFailure() || it is ServerException }
+        private val RETRY = RetryConfig(maxRetries = 3, retryOn = RETRIED)
         private const val ADD_MANY_LIMIT = 500
         private const val PARALLEL = 8
         private const val STOP_PASSES = 3

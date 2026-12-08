@@ -187,6 +187,8 @@ internal class FilesyncSharingController(
 
     private fun share(access: FilesyncAccess, expiry: FilesyncExpiry, note: String, audience: suspend () -> FilesyncAudience) {
         val files = state().shareWith ?: return
+        // A stop under way would end this share too.
+        if (state().stoppingAll != null) return
         update { it.copy(sending = true) }
         scope.launch {
             val expiresAt = expiry.expiresAt(Clock.System.now().toEpochMilliseconds())
@@ -381,24 +383,23 @@ internal class FilesyncSharingController(
             val stopped = working(nodeId to recipient.id, "withdrawing $nodeId from $recipient", FilesyncError.UnshareFailed) {
                 sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient)
             } ?: return@launch
-            update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
-            // Only the last file's stop changes who is shared with.
-            if (state().recipientFiles.isNullOrEmpty()) loadRecipients()
+            val shown = state().recipient?.id == recipient.id
+            if (shown) update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
+            // Only the last file's stop changes who is shared with; with another view open, which it was isn't known.
+            if (!shown || state().recipientFiles.isNullOrEmpty()) loadRecipients()
             loadSharedIn()
         }
     }
 
     fun stopSharingAll() {
         val recipient = state().recipient ?: return
-        if (state().stoppingAll != null) return
-        scope.launch {
+        if (state().stoppingAll != null || state().sending) return
+        scope.launchBusy({ on -> update { it.copy(stoppingAll = recipient.id.takeIf { on }) } }) {
             // In the app's scope: leaving Drive mustn't end it with part still shared.
             val ended = writeScope.async {
                 runCatching { sharing.stopSharingWith(recipient) }.onFailure { Logger.w(it, TAG) { "ending everything shared with $recipient failed" } }
             }
-            val stopped = whileBusy({ on -> update { it.copy(stoppingAll = recipient.id.takeIf { on }) } }) {
-                attempt("ending everything shared with $recipient", FilesyncError.StopAllFailed) { ended.await().getOrThrow() }
-            }
+            val stopped = attempt("ending everything shared with $recipient", FilesyncError.StopAllFailed) { ended.await().getOrThrow() }
             // By id: a group's members may have been edited meanwhile.
             val shown = state().recipient?.id == recipient.id
             if (stopped != null) {

@@ -289,6 +289,17 @@ class FilesyncSharingSheetsTest {
     }
 
     @Test
+    fun aShareWaitsWhileAStopRuns() = runDesktopComposeUiTest(1024, 768) {
+        var sharing by mutableStateOf(FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(both), stoppingAll = todd.id))
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing) {} } }
+        onNodeWithText(both.name).performClick()
+        onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsNotEnabled()
+
+        sharing = sharing.copy(stoppingAll = null)
+        onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsEnabled()
+    }
+
+    @Test
     fun stopSharingWaitsWhileAShareIsBeingWrittenOrChanged() = runDesktopComposeUiTest(1024, 768) {
         var sharing by mutableStateOf(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList(), working = setOf(Uuid.random() to todd.id)))
         setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareView(sharing, transfer = null, uploads = emptyList()) {} } } }

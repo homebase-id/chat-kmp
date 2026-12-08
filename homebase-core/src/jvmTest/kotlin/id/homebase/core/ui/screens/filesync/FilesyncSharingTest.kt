@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.filesync
 
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.ServerException
 import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
@@ -108,6 +109,8 @@ class FilesyncSharingTest {
     // The circles a "does it share anything" query finds nothing for; every other circle shares something.
     @Volatile private var nothingSharedWith = emptySet<Uuid>()
     @Volatile private var withdrawsRefusedFor = emptySet<Uuid>()
+    @Volatile private var withdrawsTheServerFailsOn = emptySet<Uuid>()
+    private val sharesAnythingFailures = AtomicInteger()
 
     // The one circle a "does it share anything" query asks about: one record, shared with one circle.
     private suspend fun Call.sharesAnythingAsked(): Uuid? {
@@ -254,6 +257,7 @@ class FilesyncSharingTest {
             path.endsWith("/share-key/members") || path.endsWith("/shares") -> "{}"
             "/shares/" in path && request.method == HttpMethod.Delete ->
                 if (withdrawsRefusedFor.any { "/files/$it/" in path }) return@MockEngine respond("""{"title":"refused","errorCode":"argumentError"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
+                else if (withdrawsTheServerFailsOn.any { "/files/$it/" in path }) return@MockEngine respond("""{"title":"down"}""", io.ktor.http.HttpStatusCode.InternalServerError, json)
                 else "{}"
             path.endsWith("/circles/with-members") -> {
                 circlesRead.complete(Unit)
@@ -263,7 +267,9 @@ class FilesyncSharingTest {
             path.endsWith("/query-batch") -> when (call.sharesAnythingAsked()) {
                 null -> sharedPages.poll() ?: NO_FILES
                 in nothingSharedWith -> NO_FILES
-                else -> """{"searchResults":[${sharedFile("any.txt", null, "read")}],"hasMoreRows":false}"""
+                else ->
+                    if (sharesAnythingFailures.getAndDecrement() > 0) return@MockEngine respond("""{"title":"down"}""", io.ktor.http.HttpStatusCode.InternalServerError, json)
+                    else """{"searchResults":[${sharedFile("any.txt", null, "read")}],"hasMoreRows":false}"""
             }
             path.endsWith("/files") -> """{"fileId":"${Uuid.random()}","driveId":"${SystemDriveConstants.transientTempDrive.alias}","newVersionTag":"${Uuid.random()}"}"""
             // Only a marker's in-place update is expected; any other PATCH falls through to "unexpected".
@@ -1388,6 +1394,25 @@ class FilesyncSharingTest {
 
         assertTrue(calls.any { it.request.method == HttpMethod.Delete && "/files/$edited/" in it.path }, "the share after the stuck one was still ended")
         assertEquals(emptySet(), editors, "his Edit share is gone, so he isn't an editor")
+    }
+
+    @Test
+    fun aStopTheServerKeepsFailingEndsThereAndLeavesTheRowsAfterItUntried() = runTest {
+        val ids = List(9) { Uuid.random() }
+        sharedPages += """{"searchResults":[${ids.joinToString(",") { sharedFile("f.pdf", samsCircle, "read", fileId = it) }}],"hasMoreRows":false}"""
+        withdrawsTheServerFailsOn = setOf(ids.first())
+
+        assertFailsWith<ServerException> { sharing.stopSharingWith(toSam) }
+
+        val tried = calls.filter { it.request.method == HttpMethod.Delete }
+        assertEquals(4, tried.count { "/files/${ids.first()}/" in it.path }, "tried and retried")
+        assertTrue(tried.none { "/files/${ids.last()}/" in it.path }, "the next few at a time would each wait as long to fail")
+    }
+
+    @Test
+    fun oneFailedAnswerDoesNotHideEveryoneSharedWithNow() = runTest {
+        sharesAnythingFailures.set(1)
+        assertEquals(listOf<FilesyncAudience>(toSam), sharing.sharedWithNow())
     }
 
     @Test
