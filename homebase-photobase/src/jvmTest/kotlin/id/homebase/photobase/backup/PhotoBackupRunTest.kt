@@ -1311,12 +1311,16 @@ class PhotoBackupRunTest {
         ledger.apply(fullListing(asset("photo"), large), onlyNewFromMs = null)
 
         run.refreshStatus()
-        assertNull(run.status.value.retryWait, "the photo is due")
+        assertNull(run.status.value.retryAtMs, "the photo is due")
 
         ledger.recordFailure(ledger.row("photo")!!, "Invalid drive id")
         run.refreshStatus()
-        assertEquals(BackupRetryWait(now + 1.minutes.inWholeMilliseconds, "Invalid drive id"), run.status.value.retryWait)
+        assertEquals(now + 1.minutes.inWholeMilliseconds, run.status.value.retryAtMs)
         assertNull(run.status.value.heldVideos, "more than videos are left")
+
+        ledger.apply(fullListing(asset("photo"), large, asset("small", mediaType = BackupMediaType.Video)), onlyNewFromMs = null)
+        run.refreshStatus()
+        assertNull(run.status.value.retryAtMs, "a background run would start on the small video")
     }
 
     @Test

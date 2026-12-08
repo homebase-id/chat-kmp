@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getBoundsInRoot
@@ -20,13 +21,13 @@ import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import id.homebase.photobase.backup.BackupFailure
-import id.homebase.photobase.backup.BackupRetryWait
 import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BackupWork
 import id.homebase.photobase.backup.BackupWorkStage
 import id.homebase.photobase.ui.BackupStatusContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class BackupStatusContentTest {
@@ -76,18 +77,11 @@ class BackupStatusContentTest {
     }
 
     @Test
-    fun photosWaitingToBeTriedAgainSayAfterWhenAndWhatTheLastTryEndedIn() = runComposeUiTest {
-        content(BackupStatus(pendingCount = 41, retryWait = BackupRetryWait(atMs = 4_102_444_800_000, reason = "Invalid drive id")))
+    fun photosWaitingToBeTriedAgainSayAfterWhen() = runComposeUiTest {
+        content(BackupStatus(pendingCount = 41, retryAtMs = MID_2100))
         waitUntilExactlyOneExists(hasText("Waiting to try again"))
-        waitUntilExactlyOneExists(hasText("Backup tries again after", substring = true))
-        waitUntilExactlyOneExists(hasText("Last try: Invalid drive id"))
-    }
-
-    @Test
-    fun aWaitWithNoReasonSaysOnlyWhen() = runComposeUiTest {
-        content(BackupStatus(pendingCount = 2, retryWait = BackupRetryWait(atMs = 4_102_444_800_000, reason = null)))
-        waitUntilExactlyOneExists(hasText("Backup tries again after", substring = true))
-        onNodeWithText("Last try", substring = true).assertDoesNotExist()
+        val after = onNodeWithText("Backup tries again after", substring = true).fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        assertTrue("2100" in after, after)
     }
 
     @Test
@@ -127,5 +121,10 @@ class BackupStatusContentTest {
         status = noWork
         onNodeWithTag("backupStatusWork").assertDoesNotExist()
         assertEquals(before, tops())
+    }
+
+    private companion object {
+        // 2100-07-01T12:00Z: the same year in every time zone.
+        const val MID_2100 = 4_118_126_400_000
     }
 }

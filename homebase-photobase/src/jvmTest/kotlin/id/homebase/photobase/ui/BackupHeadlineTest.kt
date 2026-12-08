@@ -2,7 +2,6 @@ package id.homebase.photobase.ui
 
 import id.homebase.photobase.backup.BackupIndicator
 import id.homebase.photobase.backup.BackupPauseReason
-import id.homebase.photobase.backup.BackupRetryWait
 import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BackupWork
 import id.homebase.photobase.backup.BackupWorkStage
@@ -135,19 +134,19 @@ class BackupHeadlineTest {
         Case("work left", workLeft, plain(MR.string.photobase_status_up_to_date), BackupIndicator.Waiting),
         Case(
             "everything left waits to be tried again",
-            workLeft.copy(retryWait = BackupRetryWait(5, "nope")),
+            workLeft.copy(retryAtMs = 5),
             plain(MR.string.photobase_status_retrying),
             BackupIndicator.Waiting,
         ),
         Case(
             "everything left waits to be tried again, Background App Refresh off",
-            workLeft.copy(retryWait = BackupRetryWait(5, null), backgroundRefreshOff = true),
-            plain(MR.string.photobase_status_retrying),
-            BackupIndicator.Waiting,
+            workLeft.copy(retryAtMs = 5, backgroundRefreshOff = true),
+            plain(MR.string.photobase_status_paused_background_refresh),
+            BackupIndicator.Paused,
         ),
         Case(
             "a pause comes before a wait to try again",
-            workLeft.copy(retryWait = BackupRetryWait(5, "nope"), pauseReason = BackupPauseReason.NoNetwork),
+            workLeft.copy(retryAtMs = 5, pauseReason = BackupPauseReason.NoNetwork),
             plain(MR.string.photobase_status_paused_network),
             BackupIndicator.Paused,
         ),

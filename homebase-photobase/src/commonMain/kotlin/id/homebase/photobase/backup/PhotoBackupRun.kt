@@ -151,7 +151,7 @@ class PhotoBackupRun(
         val lastSuccess = ledger.lastSuccessMs()
         val access = probe.libraryAccess()
         val refreshOff = settings().enabled && probe.isBackgroundRefreshOff()
-        val (heldVideos, retryWait) = if (counts.pending > 0 && counts.inOutbox == 0L) whyNothingStarts() else null to null
+        val (heldVideos, retryAtMs) = if (counts.pending > 0 && counts.inOutbox == 0L) whyNothingStarts() else null to null
         return _status.updateAndGet {
             it.copy(
                 pendingCount = counts.pending + counts.inOutbox,
@@ -167,18 +167,18 @@ class PhotoBackupRun(
                 photoLocationsWithheld = access != LibraryAccess.None && probe.photoLocationsWithheld(),
                 backgroundRefreshOff = refreshOff,
                 heldVideos = heldVideos,
-                retryWait = retryWait,
+                retryAtMs = retryAtMs,
             )
         }
     }
 
     /** Why a background run would start on nothing: it takes none of the videos left, or all it takes wait to be tried again. */
-    private suspend fun whyNothingStarts(): Pair<HeldVideos?, BackupRetryWait?> {
+    private suspend fun whyNothingStarts(): Pair<HeldVideos?, Long?> {
         val current = settings()
         val state = probe.state()
         val backgroundLimit = backgroundVideoBytes(current, state).takeUnless { current.wifiOnly && !state.isUnmetered }
         return when {
-            ledger.hasPendingWithin(backgroundLimit) -> null to ledger.retryWait(backgroundLimit)
+            ledger.hasPendingWithin(backgroundLimit) -> null to ledger.retryAt(backgroundLimit)
             backgroundLimit != null -> HeldVideos.AppOpen to null
             else -> HeldVideos.Wifi to null
         }

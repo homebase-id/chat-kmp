@@ -41,6 +41,14 @@ class DeviceBackupStatusQueryTest {
     }
 
     @Test
+    fun theNextRetryIsReadInTheDueIndexsOrderWithoutASort() {
+        fill(1_000)
+        queries.nextRetry(state = 1, now = 0, maxVideoBytes = -1).executeAsOneOrNull()
+        val plan = driver.lastPlan()
+        assertTrue("idx_device_backup_due" in plan && "TEMP B-TREE" !in plan, plan)
+    }
+
+    @Test
     fun theOneQueryGivesWhatTheThreeDid() {
         fill(1_000)
         val totals = status().associateBy { it.state }

@@ -37,8 +37,8 @@ class DeviceBackupWrapper(
     suspend fun anyDue(states: Collection<Long>, now: Long, maxVideoBytes: Long?): Boolean =
         databaseManager.readValue("deviceBackup.anyDue") { assets.anyDue(states, now, maxVideoBytes.orNoVideos()).executeAsOne() }
 
-    suspend fun nextRetry(states: Collection<Long>, now: Long, maxVideoBytes: Long?): NextRetry? =
-        databaseManager.readValue("deviceBackup.nextRetry") { assets.nextRetry(states, now, maxVideoBytes.orNoVideos()).executeAsOneOrNull() }
+    suspend fun nextRetry(state: Long, now: Long, maxVideoBytes: Long?): NextRetry? =
+        databaseManager.readValue("deviceBackup.nextRetry") { assets.nextRetry(state, now, maxVideoBytes.orNoVideos()).executeAsOneOrNull() }
 
     suspend fun anyWithVideosUpTo(states: Collection<Long>, maxVideoBytes: Long?): Boolean =
         databaseManager.readValue("deviceBackup.anyWithVideosUpTo") { assets.anyWithVideosUpTo(states, maxVideoBytes.orNoVideos()).executeAsOne() }

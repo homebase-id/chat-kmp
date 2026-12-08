@@ -3520,7 +3520,6 @@
     <string name="photobase_status_up_to_date">Waiting for the next backup</string>
     <string name="photobase_status_retrying">Waiting to try again</string>
     <string name="photobase_status_retry_after">Backup tries again after %1$s.</string>
-    <string name="photobase_status_retry_reason">Last try: %1$s</string>
     <string name="photobase_status_paused_off">Backup is off</string>
     <string name="photobase_status_paused_library">Paused: no access to your photos</string>
     <string name="photobase_status_paused_auth">Paused: signed out</string>

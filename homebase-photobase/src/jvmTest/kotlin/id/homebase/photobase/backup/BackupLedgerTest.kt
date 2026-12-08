@@ -229,18 +229,28 @@ class BackupLedgerTest {
     }
 
     @Test
-    fun onceEveryPendingPhotoWaitsTheLedgerSaysWhenTheFirstIsTriedAgainAndWhy() = runTest {
+    fun onceEveryPendingPhotoWaitsTheLedgerSaysWhenTheFirstIsTriedAgain() = runTest {
         ledger.apply(fullListing(asset("a"), asset("b")), null)
-        assertNull(ledger.retryWait(null), "both are due")
+        assertNull(ledger.retryAt(null), "both are due")
 
         ledger.recordFailure(ledger.row("a")!!, "Invalid drive id")
-        assertNull(ledger.retryWait(null), "b is still due")
+        assertNull(ledger.retryAt(null), "b is still due")
 
         repeat(2) { ledger.recordFailure(ledger.row("b")!!, "later") }
-        assertEquals(BackupRetryWait(now + 1.minutes.inWholeMilliseconds, "Invalid drive id"), ledger.retryWait(null))
+        assertEquals(now + 1.minutes.inWholeMilliseconds, ledger.retryAt(null))
 
         now += 1.minutes.inWholeMilliseconds
-        assertNull(ledger.retryWait(null), "a is due again")
+        assertNull(ledger.retryAt(null), "a is due again")
+    }
+
+    @Test
+    fun theFirstToBeTriedAgainIsFoundAcrossNewAndHashed() = runTest {
+        ledger.apply(fullListing(asset("new"), asset("hashed")), null)
+        ledger.markHashed("hashed", "hash", Uuid.random(), 10)
+        repeat(2) { ledger.recordFailure(ledger.row("new")!!, "nope") }
+        ledger.recordFailure(ledger.row("hashed")!!, "nope")
+
+        assertEquals(now + 1.minutes.inWholeMilliseconds, ledger.retryAt(null), "the hashed one's minute, not the new one's two")
     }
 
     @Test
@@ -248,16 +258,16 @@ class BackupLedgerTest {
         ledger.apply(fullListing(asset("photo"), asset("video", mediaType = BackupMediaType.Video)), null)
         ledger.recordFailure(ledger.row("photo")!!, "nope")
 
-        assertEquals(BackupRetryWait(now + 1.minutes.inWholeMilliseconds, "nope"), ledger.retryWait(maxVideoBytes = null))
-        assertNull(ledger.retryWait(maxVideoBytes = 10), "a run that takes the video has it to start on")
+        assertEquals(now + 1.minutes.inWholeMilliseconds, ledger.retryAt(maxVideoBytes = null))
+        assertNull(ledger.retryAt(maxVideoBytes = 10), "a run that takes the video has it to start on")
     }
 
     @Test
-    fun aWaitThatCountedNoTryGivesNoReason() = runTest {
+    fun aPhotoHeldUntilItIsOnTheDeviceGivesNoTime() = runTest {
         ledger.apply(fullListing(asset("a")), null)
         ledger.deferUntilOnDevice(ledger.row("a")!!)
 
-        assertEquals(BackupRetryWait(now + 6.hours.inWholeMilliseconds, reason = null), ledger.retryWait(null))
+        assertNull(ledger.retryAt(null), "most runs lift the hold before they look for work")
     }
 
     @Test

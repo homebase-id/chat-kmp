@@ -91,7 +91,6 @@ import id.homebase.resources.photobase_status_preparing_video
 import id.homebase.resources.photobase_status_progress
 import id.homebase.resources.photobase_status_retry
 import id.homebase.resources.photobase_status_retry_after
-import id.homebase.resources.photobase_status_retry_reason
 import id.homebase.resources.photobase_status_retrying
 import id.homebase.resources.photobase_status_running
 import id.homebase.resources.photobase_status_size_backed_up
@@ -253,7 +252,7 @@ private fun StatusHero(status: BackupStatus, backupEnabled: Boolean) {
                 Icon(backupIndicatorIcon(indicator), contentDescription = null, tint = color, modifier = Modifier.size(40.dp))
                 Text(backupHeadlineOf(phase).text(), style = MaterialTheme.typography.titleLarge)
             }
-            backupStatusNotes(status, phase, withReason = true).forEach {
+            backupStatusNotes(status, phase).forEach {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (status.pendingCount > 0 || status.uploadingCount > 0) {
@@ -383,16 +382,14 @@ private fun FailureSection(status: BackupStatus, onRetry: () -> Unit) {
 @Composable
 internal fun backupStatusSummary(status: BackupStatus, backupEnabled: Boolean): String {
     val phase = backupPhaseOf(status, backupEnabled)
-    return (listOf(backupHeadlineOf(phase).text()) + backupStatusNotes(status, phase, withReason = false)).joinToString("\n")
+    return (listOf(backupHeadlineOf(phase).text()) + backupStatusNotes(status, phase)).joinToString("\n")
 }
 
-/** The lines under the headline. [withReason]: there is room for what the last try ended in. */
 @Composable
-private fun backupStatusNotes(status: BackupStatus, phase: BackupPhase, withReason: Boolean): List<String> = buildList {
+private fun backupStatusNotes(status: BackupStatus, phase: BackupPhase): List<String> = buildList {
     if (showsBackgroundRefreshCaveat(status, phase)) add(stringResource(MR.string.photobase_status_background_refresh_caveat))
     if (phase is BackupPhase.Retrying) {
-        add(stringResource(MR.string.photobase_status_retry_after, formatUntilTime(Instant.fromEpochMilliseconds(phase.wait.atMs))))
-        if (withReason) phase.wait.reason?.takeIf { it.isNotBlank() }?.let { add(stringResource(MR.string.photobase_status_retry_reason, it)) }
+        add(stringResource(MR.string.photobase_status_retry_after, formatUntilTime(Instant.fromEpochMilliseconds(phase.atMs))))
     }
 }
 
