@@ -201,9 +201,16 @@ class BackupLedger(
 
     /** Whether a run that takes videos up to [maxVideoBytes] (null: none) has anything left to start on. */
     suspend fun hasPendingWithin(maxVideoBytes: Long?): Boolean =
-        store.anyWithVideosUpTo(listOf(BackupState.New.code, BackupState.Hashed.code), maxVideoBytes)
+        store.anyWithVideosUpTo(PENDING, maxVideoBytes)
 
-    suspend fun hasPhotosDue(): Boolean = store.anyPhotoDue(listOf(BackupState.New.code, BackupState.Hashed.code), nowMs())
+    suspend fun hasPhotosDue(): Boolean = store.anyPhotoDue(PENDING, nowMs())
+
+    /** What the pending wait for when none is due: a run now would start on nothing. Null while one is due. */
+    suspend fun retryWait(): BackupRetryWait? {
+        val now = nowMs()
+        if (store.anyDue(PENDING, now)) return null
+        return store.nextRetry(PENDING, now)?.let { BackupRetryWait(it.nextAttemptAt, it.lastError) }
+    }
 
     /** Up to [batch] due rows not in [seen]. Reads past only the seen rows still due, not every row seen this run. */
     suspend fun dueExcept(state: BackupState, maxVideoBytes: Long?, batch: Int, newestFirst: Boolean, seen: Set<String>): List<DeviceBackupAsset> {
@@ -448,6 +455,7 @@ class BackupLedger(
         private const val MAX_EARLY_VERDICTS = 64
         private val EARLY_VERDICT_LIFETIME = 1.minutes
         private val IN_OUTBOX = listOf(BackupState.Queued.code, BackupState.Uploading.code)
+        private val PENDING = listOf(BackupState.New.code, BackupState.Hashed.code)
 
         fun backoff(attempts: Long): Duration {
             val doublings = (attempts - 1).coerceIn(0, 20).toInt()

@@ -3518,6 +3518,9 @@
     <string name="photobase_status_title">Backup status</string>
     <string name="photobase_status_running">Backing up</string>
     <string name="photobase_status_up_to_date">Waiting for the next backup</string>
+    <string name="photobase_status_retrying">Waiting to try again</string>
+    <string name="photobase_status_retry_after">Backup tries again after %1$s.</string>
+    <string name="photobase_status_retry_reason">Last try: %1$s</string>
     <string name="photobase_status_paused_off">Backup is off</string>
     <string name="photobase_status_paused_library">Paused: no access to your photos</string>
     <string name="photobase_status_paused_auth">Paused: signed out</string>
@@ -3549,7 +3552,7 @@
     <string name="photobase_status_progress">%1$d of %2$d backed up</string>
     <string name="photobase_status_size_backed_up">Size backed up</string>
     <string name="photobase_status_size_left">Left to back up</string>
-    <string name="photobase_status_uploading">Uploading now</string>
+    <string name="photobase_status_uploading">In progress</string>
     <string name="photobase_status_preparing_photo">Preparing a photo</string>
     <string name="photobase_status_preparing_video">Preparing a video</string>
     <string name="photobase_status_uploading_photo">Uploading a photo</string>

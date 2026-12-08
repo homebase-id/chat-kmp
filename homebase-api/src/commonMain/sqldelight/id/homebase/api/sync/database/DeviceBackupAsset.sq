@@ -69,6 +69,15 @@ SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND (mediaT
 anyPhotoDue:
 SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND nextAttemptAt <= :now AND mediaType != 1);
 
+anyDue:
+SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND nextAttemptAt <= :now);
+
+nextRetry:
+SELECT nextAttemptAt, lastError FROM DeviceBackupAsset
+WHERE state IN :states AND nextAttemptAt > :now
+ORDER BY nextAttemptAt ASC
+LIMIT 1;
+
 clearBackoffForReason:
 UPDATE DeviceBackupAsset
 SET lastError = NULL, nextAttemptAt = 0

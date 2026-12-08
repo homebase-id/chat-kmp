@@ -2,6 +2,7 @@ package id.homebase.photobase.ui
 
 import id.homebase.photobase.backup.BackupIndicator
 import id.homebase.photobase.backup.BackupPauseReason
+import id.homebase.photobase.backup.BackupRetryWait
 import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BackupWork
 import id.homebase.photobase.backup.BackupWorkStage
@@ -15,6 +16,7 @@ import id.homebase.resources.photobase_status_paused_library
 import id.homebase.resources.photobase_status_paused_network
 import id.homebase.resources.photobase_status_paused_off
 import id.homebase.resources.photobase_status_paused_storage
+import id.homebase.resources.photobase_status_retrying
 import id.homebase.resources.photobase_status_running
 import id.homebase.resources.photobase_status_up_to_date
 import id.homebase.resources.photobase_status_videos_app_open
@@ -131,6 +133,24 @@ class BackupHeadlineTest {
             BackupIndicator.Paused,
         ),
         Case("work left", workLeft, plain(MR.string.photobase_status_up_to_date), BackupIndicator.Waiting),
+        Case(
+            "everything left waits to be tried again",
+            workLeft.copy(retryWait = BackupRetryWait(5, "nope")),
+            plain(MR.string.photobase_status_retrying),
+            BackupIndicator.Waiting,
+        ),
+        Case(
+            "everything left waits to be tried again, videos among it",
+            workLeft.copy(retryWait = BackupRetryWait(5, null), heldVideos = HeldVideos.Wifi),
+            plain(MR.string.photobase_status_retrying),
+            BackupIndicator.Waiting,
+        ),
+        Case(
+            "a pause comes before a wait to try again",
+            workLeft.copy(retryWait = BackupRetryWait(5, "nope"), pauseReason = BackupPauseReason.NoNetwork),
+            plain(MR.string.photobase_status_paused_network),
+            BackupIndicator.Paused,
+        ),
         Case("just turned on", BackupStatus(), plain(MR.string.photobase_status_up_to_date), BackupIndicator.Waiting),
         Case(
             "only videos left, on cellular",

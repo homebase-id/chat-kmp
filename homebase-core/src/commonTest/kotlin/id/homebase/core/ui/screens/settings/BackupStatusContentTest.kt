@@ -1,19 +1,27 @@
 package id.homebase.core.ui.screens.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.waitUntilExactlyOneExists
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import id.homebase.photobase.backup.BackupFailure
+import id.homebase.photobase.backup.BackupRetryWait
 import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BackupWork
 import id.homebase.photobase.backup.BackupWorkStage
@@ -66,6 +74,31 @@ class BackupStatusContentTest {
     fun nothingStartedHasNoWorkSection() = runComposeUiTest {
         content(BackupStatus(pendingCount = 2))
         onNodeWithTag("backupStatusWork").assertDoesNotExist()
+    }
+
+    @Test
+    fun photosWaitingToBeTriedAgainSayAfterWhenAndWhatTheLastTryEndedIn() = runComposeUiTest {
+        content(BackupStatus(pendingCount = 41, retryWait = BackupRetryWait(atMs = 4_102_444_800_000, reason = "Invalid drive id")))
+        waitUntilExactlyOneExists(hasText("Waiting to try again"))
+        onNodeWithTag("backupStatusRetryWait")
+            .assertTextContains("Backup tries again after", substring = true)
+            .assertTextContains("Last try: Invalid drive id", substring = true)
+    }
+
+    @Test
+    fun waitingForTheNextBackupSaysNothingAboutTryingAgain() = runComposeUiTest {
+        content(BackupStatus(pendingCount = 2))
+        waitUntilExactlyOneExists(hasText("Waiting for the next backup"))
+        onNodeWithTag("backupStatusRetryWait").assertDoesNotExist()
+    }
+
+    @Test
+    fun theThreeCountsHaveOneLineLabelsOnAPhone() = runComposeUiTest {
+        setContent {
+            MaterialTheme { Box(Modifier.width(360.dp)) { BackupStatusContent(BackupStatus(pendingCount = 2), backupEnabled = true, onRetry = {}) } }
+        }
+        val heights = listOf("Backed up", "Waiting", "In progress").map { onNodeWithText(it).getBoundsInRoot().height }
+        assertEquals(1, heights.distinct().size, "label heights $heights")
     }
 
     @Test

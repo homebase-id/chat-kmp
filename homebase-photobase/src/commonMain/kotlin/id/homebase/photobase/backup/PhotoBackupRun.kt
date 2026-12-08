@@ -151,7 +151,9 @@ class PhotoBackupRun(
         val lastSuccess = ledger.lastSuccessMs()
         val access = probe.libraryAccess()
         val refreshOff = settings().enabled && probe.isBackgroundRefreshOff()
-        val heldVideos = if (counts.pending > 0 && counts.inOutbox == 0L) heldVideos() else null
+        val nothingStarted = counts.pending > 0 && counts.inOutbox == 0L
+        val heldVideos = if (nothingStarted) heldVideos() else null
+        val retryWait = if (nothingStarted) ledger.retryWait() else null
         return _status.updateAndGet {
             it.copy(
                 pendingCount = counts.pending + counts.inOutbox,
@@ -167,6 +169,7 @@ class PhotoBackupRun(
                 photoLocationsWithheld = access != LibraryAccess.None && probe.photoLocationsWithheld(),
                 backgroundRefreshOff = refreshOff,
                 heldVideos = heldVideos,
+                retryWait = retryWait,
             )
         }
     }

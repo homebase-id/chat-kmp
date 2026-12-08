@@ -229,6 +229,21 @@ class BackupLedgerTest {
     }
 
     @Test
+    fun onceEveryPendingPhotoWaitsTheLedgerSaysWhenTheFirstIsTriedAgainAndWhy() = runTest {
+        ledger.apply(fullListing(asset("a"), asset("b")), null)
+        assertNull(ledger.retryWait(), "both are due")
+
+        ledger.recordFailure(ledger.row("a")!!, "Invalid drive id")
+        assertNull(ledger.retryWait(), "b is still due")
+
+        repeat(2) { ledger.recordFailure(ledger.row("b")!!, "later") }
+        assertEquals(BackupRetryWait(now + 1.minutes.inWholeMilliseconds, "Invalid drive id"), ledger.retryWait())
+
+        now += 1.minutes.inWholeMilliseconds
+        assertNull(ledger.retryWait(), "a is due again")
+    }
+
+    @Test
     fun repeatedFailuresBackOffUpToSixHoursThenStopUntilRetried() = runTest {
         assertEquals(1.minutes, BackupLedger.backoff(1))
         assertEquals(2.minutes, BackupLedger.backoff(2))

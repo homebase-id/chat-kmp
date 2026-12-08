@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.common.util.formatBytes
 import id.homebase.core.util.formatTimestamp
+import id.homebase.core.util.formatUntilTime
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsTopBar
@@ -65,6 +66,9 @@ import id.homebase.resources.photobase_check_missing_start
 import id.homebase.resources.photobase_status_all_backed_up
 import id.homebase.resources.photobase_status_background_refresh_caveat
 import id.homebase.resources.photobase_status_backed_up
+import id.homebase.resources.photobase_status_retry_after
+import id.homebase.resources.photobase_status_retry_reason
+import id.homebase.resources.photobase_status_retrying
 import id.homebase.resources.photobase_status_failing
 import id.homebase.resources.photobase_status_failures
 import id.homebase.resources.photobase_status_last_success
@@ -256,6 +260,16 @@ private fun StatusHero(status: BackupStatus, backupEnabled: Boolean) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (phase is BackupPhase.Retrying) {
+                val after = stringResource(MR.string.photobase_status_retry_after, formatUntilTime(Instant.fromEpochMilliseconds(phase.wait.atMs)))
+                val reason = phase.wait.reason?.takeIf { it.isNotBlank() }?.let { stringResource(MR.string.photobase_status_retry_reason, it) }
+                Text(
+                    listOfNotNull(after, reason).joinToString("\n"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("backupStatusRetryWait"),
+                )
+            }
             if (status.pendingCount > 0 || status.uploadingCount > 0) {
                 LinearProgressIndicator(
                     progress = { status.progress },
@@ -416,6 +430,7 @@ internal fun backupHeadlineOf(phase: BackupPhase): BackupHeadline = when (phase)
     BackupPhase.Working -> BackupHeadline.Plain(MR.string.photobase_status_running)
     BackupPhase.UpToDate -> BackupHeadline.Plain(MR.string.photobase_status_all_backed_up)
     BackupPhase.BackgroundRefreshOff -> BackupHeadline.Plain(MR.string.photobase_status_paused_background_refresh)
+    is BackupPhase.Retrying -> BackupHeadline.Plain(MR.string.photobase_status_retrying)
     BackupPhase.Waiting -> BackupHeadline.Plain(MR.string.photobase_status_up_to_date)
 }
 

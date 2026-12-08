@@ -26,6 +26,9 @@ enum class LibraryAccess { None, Limited, Full }
 
 data class BackupFailure(val deviceAssetId: String, val reason: String)
 
+/** The pending are all waiting to be tried again: the first at [atMs], after a try that ended in [reason]. */
+data class BackupRetryWait(val atMs: Long, val reason: String?)
+
 enum class BackupWorkStage { Preparing, Uploading }
 
 /** What the videos left need, when they are all that is left and no background run takes them. */
@@ -56,6 +59,7 @@ data class BackupStatus(
     val backgroundRefreshOff: Boolean = false,
     val working: List<BackupWork> = emptyList(),
     val heldVideos: HeldVideos? = null,
+    val retryWait: BackupRetryWait? = null,
 ) {
     private val preparingCount: Long
         get() = working.count { it.stage == BackupWorkStage.Preparing }.toLong()
@@ -95,6 +99,8 @@ sealed class BackupPhase(val indicator: BackupIndicator) {
 
     data object UpToDate : BackupPhase(BackupIndicator.UpToDate)
 
+    data class Retrying(val wait: BackupRetryWait) : BackupPhase(BackupIndicator.Waiting)
+
     data class VideosHeld(val need: HeldVideos) : BackupPhase(BackupIndicator.Paused)
 
     data object BackgroundRefreshOff : BackupPhase(BackupIndicator.Paused)
@@ -132,6 +138,8 @@ fun backupPhaseOf(status: BackupStatus, backupEnabled: Boolean): BackupPhase {
         status.isSending -> BackupPhase.Working
         status.failedCount > 0 -> BackupPhase.Failing(status.failedCount)
         status.isAllBackedUp -> BackupPhase.UpToDate
+        // Before the videos: held ones aren't what a run would start on while every photo waits out a retry.
+        status.pendingCount > 0 && status.retryWait != null -> BackupPhase.Retrying(status.retryWait)
         status.pendingCount > 0 && status.heldVideos != null -> BackupPhase.VideosHeld(status.heldVideos)
         status.pendingCount > 0 && status.backgroundRefreshOff -> BackupPhase.BackgroundRefreshOff
         else -> BackupPhase.Waiting
