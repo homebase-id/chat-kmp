@@ -165,6 +165,36 @@ final class SharedContentSaverTests: XCTestCase {
         )
     }
 
+    func testSuggestedNameIsRecordedButNeverBecomesThePath() throws {
+        let descriptor = try save([dataProvider(vcardBytes, .vCard, suggestedName: "../../x.vcf")])
+
+        let name = try XCTUnwrap(descriptor.fileNames.first)
+        XCTAssertTrue(name.hasPrefix("share_"))
+        XCTAssertFalse(name.contains("/"))
+        XCTAssertEqual(descriptor.originalNames, ["../../x.vcf"], "recorded as given; the app cleans it")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: filesDir.appendingPathComponent(name).path))
+    }
+
+    func testSuggestedNameWithoutExtensionIsRecordedAsGiven() throws {
+        let descriptor = try save([dataProvider(vcardBytes, .vCard, suggestedName: "St. John")])
+
+        XCTAssertEqual(descriptor.originalNames, ["St. John"], "the app adds the staged extension")
+    }
+
+    func testDataWithoutSuggestedNameHasNoOriginalName() throws {
+        let descriptor = try save([dataProvider(vcardBytes, .vCard)])
+
+        XCTAssertEqual(descriptor.originalNames, [nil])
+    }
+
+    func testFileURLIsRecordedUnderItsOwnName() throws {
+        let source = try tempFile("Q3 report.pdf", opaqueBytes)
+        let descriptor = try save([urlProvider(source, .fileURL)])
+
+        XCTAssertTrue(try XCTUnwrap(descriptor.fileNames.first).hasPrefix("share_"))
+        XCTAssertEqual(descriptor.originalNames, ["Q3 report.pdf"])
+    }
+
     // MARK: - URL-vended attachments
 
     func testMovieVendedAsURLIsCopied() throws {

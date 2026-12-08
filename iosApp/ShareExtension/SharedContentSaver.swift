@@ -52,6 +52,8 @@ struct SharedContentSaver {
         let url: String?
         let fileNames: [String]
         let mimeTypes: [String]
+        /// Uncleaned: the app runs safeFileName on it.
+        let originalNames: [String?]
         let targetConversationId: String
         let targetConversationIds: [String]
         let destination: String
@@ -82,8 +84,7 @@ struct SharedContentSaver {
 
         var text: String?
         var url: String?
-        var fileNames: [String] = []
-        var mimeTypes: [String] = []
+        var staged: [CopyResult] = []
         let group = DispatchGroup()
 
         for item in inputItems {
@@ -102,9 +103,8 @@ struct SharedContentSaver {
                         if let shareURL = item as? URL {
                             if shareURL.isFileURL {
                                 // File URL — copy the file
-                                if let result = copyFile(from: shareURL, to: filesDir) {
-                                    fileNames.append(result.name)
-                                    mimeTypes.append(result.mimeType)
+                                if let result = copyFile(from: shareURL, of: provider, to: filesDir) {
+                                    staged.append(result)
                                 }
                             } else {
                                 url = shareURL.absoluteString
@@ -135,9 +135,8 @@ struct SharedContentSaver {
                     group.enter()
                     provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil) { item, _ in
                         if let imageURL = item as? URL {
-                            if let result = copyFile(from: imageURL, to: filesDir) {
-                                fileNames.append(result.name)
-                                mimeTypes.append(result.mimeType)
+                            if let result = copyFile(from: imageURL, of: provider, to: filesDir) {
+                                staged.append(result)
                             }
                         } else if let imageData = item as? Data {
                             // Sniff the real type from the bytes — never blanket-label as JPEG
@@ -147,8 +146,11 @@ struct SharedContentSaver {
                             let destURL = filesDir.appendingPathComponent(name)
                             do {
                                 try imageData.write(to: destURL)
-                                fileNames.append(name)
-                                mimeTypes.append(mimeTypeForExtension(ext))
+                                staged.append(CopyResult(
+                                    name: name,
+                                    mimeType: mimeTypeForExtension(ext),
+                                    originalName: originalName(of: provider, url: nil)
+                                ))
                             } catch {
                                 os_log("Share extension: dropping image %{public}@, write failed: %{public}@",
                                        name, error.localizedDescription)
@@ -164,9 +166,8 @@ struct SharedContentSaver {
                     group.enter()
                     provider.loadItem(forTypeIdentifier: UTType.movie.identifier, options: nil) { item, _ in
                         if let videoURL = item as? URL {
-                            if let result = copyFile(from: videoURL, to: filesDir) {
-                                fileNames.append(result.name)
-                                mimeTypes.append(result.mimeType)
+                            if let result = copyFile(from: videoURL, of: provider, to: filesDir) {
+                                staged.append(result)
                             }
                         } else if let videoData = item as? Data {
                             if let result = writeData(
@@ -176,8 +177,7 @@ struct SharedContentSaver {
                                 fallbackExtension: "mov",
                                 to: filesDir
                             ) {
-                                fileNames.append(result.name)
-                                mimeTypes.append(result.mimeType)
+                                staged.append(result)
                             }
                         }
                         group.leave()
@@ -190,9 +190,8 @@ struct SharedContentSaver {
                     group.enter()
                     provider.loadItem(forTypeIdentifier: UTType.data.identifier, options: nil) { item, _ in
                         if let fileURL = item as? URL {
-                            if let result = copyFile(from: fileURL, to: filesDir) {
-                                fileNames.append(result.name)
-                                mimeTypes.append(result.mimeType)
+                            if let result = copyFile(from: fileURL, of: provider, to: filesDir) {
+                                staged.append(result)
                             }
                         } else if let fileData = item as? Data {
                             if let result = writeData(
@@ -202,8 +201,7 @@ struct SharedContentSaver {
                                 fallbackExtension: "dat",
                                 to: filesDir
                             ) {
-                                fileNames.append(result.name)
-                                mimeTypes.append(result.mimeType)
+                                staged.append(result)
                             }
                         }
                         group.leave()
@@ -214,6 +212,8 @@ struct SharedContentSaver {
         }
 
         group.notify(queue: .main) {
+            let fileNames = staged.map { $0.name }
+            let mimeTypes = staged.map { $0.mimeType }
             // Determine content type
             let contentType: String
             if !fileNames.isEmpty && (text != nil || url != nil) {
@@ -236,6 +236,7 @@ struct SharedContentSaver {
                 url: url,
                 fileNames: fileNames,
                 mimeTypes: mimeTypes,
+                originalNames: staged.map { $0.originalName },
                 targetConversationId: conversationIds.first ?? momentTargetId,
                 targetConversationIds: conversationIds,
                 destination: destination
@@ -259,9 +260,10 @@ struct SharedContentSaver {
     private struct CopyResult {
         let name: String
         let mimeType: String
+        let originalName: String?
     }
 
-    private static func copyFile(from sourceURL: URL, to directory: URL) -> CopyResult? {
+    private static func copyFile(from sourceURL: URL, of provider: NSItemProvider, to directory: URL) -> CopyResult? {
         let ext = sourceURL.pathExtension
         let name = "share_\(Int(Date().timeIntervalSince1970 * 1000))_\(Int.random(in: 0...9999)).\(ext)"
         let destURL = directory.appendingPathComponent(name)
@@ -273,7 +275,11 @@ struct SharedContentSaver {
             try FileManager.default.copyItem(at: sourceURL, to: destURL)
 
             let mimeType = mimeTypeForExtension(ext)
-            return CopyResult(name: name, mimeType: mimeType)
+            return CopyResult(
+                name: name,
+                mimeType: mimeType,
+                originalName: originalName(of: provider, url: sourceURL)
+            )
         } catch {
             return nil
         }
@@ -292,10 +298,19 @@ struct SharedContentSaver {
 
         do {
             try data.write(to: destURL)
-            return CopyResult(name: name, mimeType: mimeTypeForExtension(ext))
+            return CopyResult(
+                name: name,
+                mimeType: mimeTypeForExtension(ext),
+                originalName: originalName(of: provider, url: nil)
+            )
         } catch {
             return nil
         }
+    }
+
+    private static func originalName(of provider: NSItemProvider, url: URL?) -> String? {
+        guard let name = provider.suggestedName ?? url?.lastPathComponent, !name.isEmpty else { return nil }
+        return name
     }
 
     /// Only the extension is taken from `suggestedName`: it is cross-process input and must
