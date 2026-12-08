@@ -9,8 +9,9 @@ import kotlinx.coroutines.delay
  * Opens a web link the user tapped in a card, in the app where the platform has an in-app browser, and warms
  * that browser for the links on screen so the tap opens fast.
  *
- * - Android: a Custom Tab in the app's task, so Back returns here; [InAppBrowser] when no browser offers
- *   Custom Tabs. [warm] is Custom Tabs `warmup` + `mayLaunchUrl`.
+ * - Android: a Custom Tab of the default browser, or of any installed one that offers Custom Tabs, in the
+ *   app's task; [InAppBrowser] when none does. [warm] is `warmup` + a low-confidence `mayLaunchUrl`
+ *   (preconnect, never a prerender).
  * - iOS: `SFSafariViewController`. [warm] is `prewarmConnections(to:)`.
  * - Desktop/web: the system browser / a new tab. [warm] does nothing: no API reaches another browser.
  *
