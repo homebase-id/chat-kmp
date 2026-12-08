@@ -2400,7 +2400,6 @@
     <string name="feed_timeline_error_retry">Retry</string>
     <string name="feed_timeline_refresh_failed">Couldn't refresh your feed. Pull down to try again.</string>
     <string name="feed_reaction_failed">Couldn't add your reaction. Please try again.</string>
-    <string name="feed_reactors_failed">Couldn't load who reacted. Please try again.</string>
     <!-- Native feed: M3 redesign additions -->
     <string name="feed_timeline_error_body">Check your connection and try again.</string>
 

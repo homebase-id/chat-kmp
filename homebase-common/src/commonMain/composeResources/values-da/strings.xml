@@ -2777,7 +2777,6 @@
     <string name="feed_timeline_error_retry">Prøv igen</string>
     <string name="feed_timeline_refresh_failed">Kunne ikke opdatere dit feed. Træk ned for at prøve igen.</string>
     <string name="feed_reaction_failed">Din reaktion kunne ikke tilføjes. Prøv igen.</string>
-    <string name="feed_reactors_failed">Kunne ikke hente, hvem der har reageret. Prøv igen.</string>
     <string name="feed_timeline_error_body">Tjek din forbindelse, og prøv igen.</string>
     <string name="feed_compose_edit_title">Redigér opslag</string>
     <string name="feed_compose_caption_placeholder_repost">Tilføj en kommentar?</string>
