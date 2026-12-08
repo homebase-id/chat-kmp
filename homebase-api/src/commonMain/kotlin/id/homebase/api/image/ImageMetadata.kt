@@ -194,24 +194,32 @@ internal fun exifUserComment(raw: ByteArray?, littleEndian: () -> Boolean? = { n
     if (raw == null) return null
     // No character code, as a writer that types it ASCII may leave it: all of it is the text.
     val code = raw.takeIf { it.size >= 8 }?.copyOfRange(0, 8)?.decodeToString()?.trimEnd('\u0000', ' ')?.takeIf { it in KNOWN_CODES || it.isEmpty() }
-        ?: return exifComment(raw.decodeToString())
+        ?: return exifComment(raw.utf8OrLatin1())
     val text = raw.copyOfRange(8, raw.size)
     val decoded = when (code) {
         "UNICODE" -> utf16Text(text, littleEndian())
         // ASCII, JIS (rarely written, and not decoded here) and undefined: undefined is UTF-8 in practice.
         "JIS" -> return null
-        else -> text.decodeToString()
+        else -> text.utf8OrLatin1()
     }
     return exifComment(decoded)
 }
 
 private val KNOWN_CODES = setOf("ASCII", "UNICODE", "JIS")
 
-/** A comment the platform decoded itself, with the same trimming. */
+/** A comment the platform decoded itself, trimmed and dropped when binary, as a read one is. */
 internal fun exifComment(raw: String?): String? =
     raw?.replace("\u0000", "")?.trim()?.takeIf { it.isNotEmpty() && !it.isBinary() }
 
 // Samsung fills an "ASCII" comment with its own binary camera data.
+// Older cameras and editors write Latin-1 under "ASCII".
+private fun ByteArray.utf8OrLatin1(): String =
+    try {
+        decodeToString(throwOnInvalidSequence = true)
+    } catch (_: CharacterCodingException) {
+        CharArray(size) { (this[it].toInt() and 0xFF).toChar() }.concatToString()
+    }
+
 private fun String.isBinary(): Boolean = any { it == '\uFFFD' || (it.isISOControl() && !it.isWhitespace()) }
 
 // Without the TIFF's byte order (a HEIC, or a reader that doesn't say), a byte-order mark, else Latin text's zero bytes.

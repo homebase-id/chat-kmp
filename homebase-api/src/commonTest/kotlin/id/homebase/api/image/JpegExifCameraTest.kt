@@ -131,6 +131,7 @@ class JpegExifCameraTest {
         val samsungData = byteArrayOf(10, 0, 0, 0, 74, 75, 74, 75, 48, 9, 10, -116, -105, -4, 0, 0, -5, 4, 1, 0, -77, -41, 1, 0, 113, -79, 1, 0, 1, 0, 0, 0)
         assertNull(exifUserComment("ASCII".encodeToByteArray() + ByteArray(3) + samsungData), "a Galaxy S8's binary data typed ASCII")
         assertNull(exifComment("JKJK0\u0001\u0002"), "control characters")
+        assertEquals("Café à Paris", exifUserComment("ASCII".encodeToByteArray() + ByteArray(3) + byteArrayOf(67, 97, 102, -23, 32, -32, 32, 80, 97, 114, 105, 115)), "Latin-1 typed ASCII")
         assertEquals("東京の橋 🌉\nday two", exifUserComment(ByteArray(8) + "東京の橋 🌉\nday two".encodeToByteArray()), "text with a newline stays")
     }
 

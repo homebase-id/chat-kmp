@@ -187,6 +187,6 @@ private fun NSDictionary.positiveDouble(key: CFStringRef?): Double? = double(key
 // NSDictionary.objectForKey boxes a raw CFStringRef instead of bridging it, so every lookup would miss.
 internal val CFStringRef?.ns: Any get() = CFBridgingRelease(CFRetain(this))!!
 
-// ImageIO reads a UNICODE comment big-endian whatever the file says, and keeps a JIS one: a JPEG's is the shared reader's.
+// ImageIO reads a UNICODE comment big-endian whatever the file says, and keeps a JIS or binary one: a JPEG's is the shared reader's.
 internal fun ImageMetadata.withJpegComment(bytes: ByteArray): ImageMetadata =
-    if (jpegExifLittleEndian(bytes) != null) copy(userComment = readJpegExifCamera(bytes)?.userComment ?: userComment.takeUnless { jpegExifCommentIsJis(bytes) }) else this
+    if (jpegExifLittleEndian(bytes) != null) copy(userComment = readJpegExifCamera(bytes)?.userComment ?: userComment.takeUnless { jpegExifHasComment(bytes) }) else this

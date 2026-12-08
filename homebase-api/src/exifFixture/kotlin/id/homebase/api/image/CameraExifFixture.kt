@@ -52,6 +52,7 @@ internal object CameraExifFixture {
         plainTimes: Boolean = false,
         unicodeComment: Boolean = false,
         commentText: String = COMMENT,
+        commentBytes: ByteArray? = null,
     ): ByteArray {
         fun u16(v: Int) = if (littleEndian) byteArrayOf(v.toByte(), (v shr 8).toByte()) else byteArrayOf((v shr 8).toByte(), v.toByte())
         fun u32(v: Int) = if (littleEndian) ByteArray(4) { (v ushr (8 * it)).toByte() } else ByteArray(4) { (v ushr (8 * (3 - it))).toByte() }
@@ -75,7 +76,9 @@ internal object CameraExifFixture {
         val speedAt = zoomAt + 8
         val gpsTimeAt = speedAt + 8
         val commentAt = gpsTimeAt + 24
-        val comment = if (unicodeComment) {
+        val comment = if (commentBytes != null) {
+            commentBytes
+        } else if (unicodeComment) {
             "UNICODE".encodeToByteArray() + 0.toByte() + commentText.flatMap { u16(it.code).toList() }.toByteArray()
         } else {
             "ASCII".encodeToByteArray() + ByteArray(3) + commentText.encodeToByteArray()

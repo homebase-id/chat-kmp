@@ -56,6 +56,12 @@ class ImageMetadataCameraContractTest {
             val tiff = CameraExifFixture.tiff(littleEndian = littleEndian, unicodeComment = true, commentText = "東京の橋")
             assertEquals("東京の橋", readImageMetadata(CameraExifFixture.inJpeg(tiff, jpeg))?.userComment, "a UNICODE comment in the block's byte order, littleEndian=$littleEndian")
         }
+        // A Galaxy S8's comment: its own binary camera data, typed ASCII.
+        val samsung = "ASCII".encodeToByteArray() + ByteArray(3) +
+            byteArrayOf(10, 0, 0, 0, 74, 75, 74, 75, 48, 9, 10, -116, -105, -4, 0, 0, -5, 4, 1, 0, -77, -41, 1, 0, 113, -79, 1, 0, 1, 0, 0, 0)
+        assertNull(readImageMetadata(CameraExifFixture.inJpeg(CameraExifFixture.tiff(littleEndian = true, commentBytes = samsung), jpeg))?.userComment)
+        val latin1 = "ASCII".encodeToByteArray() + ByteArray(3) + byteArrayOf(67, 97, 102, -23, 32, -32, 32, 80, 97, 114, 105, 115)
+        assertEquals("Café à Paris", readImageMetadata(CameraExifFixture.inJpeg(CameraExifFixture.tiff(littleEndian = true, commentBytes = latin1), jpeg))?.userComment)
 
         val plain = assertNotNull(readImageMetadata(CameraExifFixture.inJpeg(CameraExifFixture.tiff(littleEndian = false, plainTimes = true), jpeg)))
         assertEquals(LocalDateTime(2026, 1, 16, 8, 0, 0), plain.capturedAt, "without DateTimeOriginal, the file's DateTime")
