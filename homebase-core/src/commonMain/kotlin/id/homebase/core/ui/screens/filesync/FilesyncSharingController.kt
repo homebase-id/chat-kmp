@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** What turning sharing on asks of the server: a test answers in its place. */
+/** What turning sharing on asks of the server. */
 internal interface FilesyncSharingSteps {
     suspend fun restore(): Boolean
 

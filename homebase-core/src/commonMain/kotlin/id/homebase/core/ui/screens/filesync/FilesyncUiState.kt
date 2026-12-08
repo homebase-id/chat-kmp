@@ -172,7 +172,6 @@ data class FilesyncUiState(
     }
 }
 
-/** A page turning sharing on opens in the browser. */
 data class FilesyncSharingPage(val kind: Kind, val url: String) {
     enum class Kind { SignIn, Permission }
 }

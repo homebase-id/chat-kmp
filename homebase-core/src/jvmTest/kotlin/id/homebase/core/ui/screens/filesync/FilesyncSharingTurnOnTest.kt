@@ -12,11 +12,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.connections.CircleShareKeyProvider
-import id.homebase.api.client.connections.ConnectionNetworkProvider
-import id.homebase.api.client.drives.query.DriveQueryProvider
-import id.homebase.api.client.drives.upload.DriveUploadProvider
-import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import io.ktor.client.HttpClient
@@ -61,24 +56,10 @@ class FilesyncSharingTurnOnTest {
     // Once sharing is on it reads who it's shared with: nothing here answers, and nothing here asserts on it.
     private val http = HttpClient(MockEngine { respondError(HttpStatusCode.ServiceUnavailable) })
     private val appCredentials = CredentialsManager()
-    private val sharing = FilesyncSharing(
-        http, appCredentials,
-        ConnectionNetworkProvider(http, appCredentials), CircleShareKeyProvider(http, appCredentials),
-        PeerDriveQueryProvider(http, appCredentials), DriveQueryProvider(http, appCredentials),
-        DriveUploadProvider(http, appCredentials, NoFiles),
-    )
-
-    // Never the machine's real secure storage: a dev app's Filesync sign-in lives there.
-    private val stored = mutableMapOf<String, String>()
+    private val sharing = filesyncSharing(http, appCredentials)
 
     @BeforeTest
-    fun keepTheSignInInMemory() {
-        FilesyncSession.store = object : FilesyncSession.Store {
-            override fun get(key: String) = stored[key]
-            override fun put(key: String, value: String) { stored[key] = value }
-            override fun remove(key: String) { stored.remove(key) }
-        }
-    }
+    fun keepTheSignInInMemory() = keepFilesyncSignInInMemory()
 
     @AfterTest
     fun signOut() {

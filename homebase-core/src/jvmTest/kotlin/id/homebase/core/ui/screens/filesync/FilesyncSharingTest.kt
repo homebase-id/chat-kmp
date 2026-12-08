@@ -5,8 +5,6 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.connections.CircleShareKeyProvider
-import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.ServerFile
@@ -16,9 +14,7 @@ import id.homebase.api.client.drives.files.AppFileMetaData
 import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.PayloadHash
-import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
-import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.client.drives.files.SecurityGroupType
@@ -264,24 +260,10 @@ class FilesyncSharingTest {
     private val http = HttpClient(engine)
     private val upload = DriveUploadProvider(http, appCredentials, NoFiles)
 
-    private val sharing = FilesyncSharing(
-        http, appCredentials,
-        ConnectionNetworkProvider(http, appCredentials), CircleShareKeyProvider(http, appCredentials),
-        PeerDriveQueryProvider(http, appCredentials), DriveQueryProvider(http, appCredentials),
-        upload,
-    )
-
-    // Never the machine's real secure storage: a dev app's Filesync sign-in lives there.
-    private val stored = mutableMapOf<String, String>()
+    private val sharing = filesyncSharing(http, appCredentials, upload)
 
     @BeforeTest
-    fun keepTheSignInInMemory() {
-        FilesyncSession.store = object : FilesyncSession.Store {
-            override fun get(key: String) = stored[key]
-            override fun put(key: String, value: String) { stored[key] = value }
-            override fun remove(key: String) { stored.remove(key) }
-        }
-    }
+    fun keepTheSignInInMemory() = keepFilesyncSignInInMemory()
 
     @BeforeTest
     fun signIn() = runBlocking {
