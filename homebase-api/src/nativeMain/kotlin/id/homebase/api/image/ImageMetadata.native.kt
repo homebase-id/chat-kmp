@@ -72,7 +72,7 @@ actual fun readImageMetadata(srcBytes: ByteArray): ImageMetadata? {
     return try {
         val source = ImageIoDecode.open(srcBytes) ?: return null
         try {
-            source.readMetadata()?.let { if (it.userComment == null) it else it.withJpegComment(srcBytes) }
+            source.readMetadata()?.withJpegComment(srcBytes)
         } finally {
             CFRelease(source)
         }
@@ -170,7 +170,7 @@ private fun buildMetadata(props: NSDictionary): ImageMetadata {
         artist = exifName(tiff?.objectForKey(kCGImagePropertyTIFFArtist.ns) as? String),
         copyright = exifName(tiff?.objectForKey(kCGImagePropertyTIFFCopyright.ns) as? String),
         // ImageIO hands it over decoded, its character code taken off.
-        userComment = exifComment(exif?.objectForKey(kCGImagePropertyExifUserComment.ns) as? String),
+        userComment = exifCommentText(exif?.objectForKey(kCGImagePropertyExifUserComment.ns) as? String),
         bodySerial = exifName(exif?.objectForKey(kCGImagePropertyExifBodySerialNumber.ns) as? String),
         lensSerial = exifName(exif?.objectForKey(kCGImagePropertyExifLensSerialNumber.ns) as? String),
         gpsTime = exifGpsTime(gps?.objectForKey(kCGImagePropertyGPSDateStamp.ns) as? String, gps?.objectForKey(kCGImagePropertyGPSTimeStamp.ns) as? String),
@@ -187,6 +187,11 @@ private fun NSDictionary.positiveDouble(key: CFStringRef?): Double? = double(key
 // NSDictionary.objectForKey boxes a raw CFStringRef instead of bridging it, so every lookup would miss.
 internal val CFStringRef?.ns: Any get() = CFBridgingRelease(CFRetain(this))!!
 
-// ImageIO reads a UNICODE comment big-endian whatever the file says, and keeps a JIS one: a JPEG's is the shared reader's.
-internal fun ImageMetadata.withJpegComment(bytes: ByteArray): ImageMetadata =
-    if (jpegExifLittleEndian(bytes) != null) copy(userComment = readJpegExifCamera(bytes)?.userComment ?: userComment.takeUnless { jpegExifCommentIsJis(bytes) }) else this
+// ImageIO reads a UNICODE comment big-endian whatever the file says, and keeps a JIS or binary one: a JPEG's is the shared reader's.
+// readMetadata leaves ImageIO's comment unfiltered, so ImageIO's decoding doesn't decide whether the shared reader is asked.
+internal fun ImageMetadata.withJpegComment(bytes: ByteArray?): ImageMetadata {
+    if (userComment == null) return this
+    val jpeg = bytes?.takeIf { jpegExifLittleEndian(it) != null }
+        ?: return copy(userComment = exifComment(userComment))
+    return copy(userComment = readJpegExifCamera(jpeg)?.userComment ?: exifComment(userComment).takeUnless { jpegExifHasComment(jpeg) })
+}
