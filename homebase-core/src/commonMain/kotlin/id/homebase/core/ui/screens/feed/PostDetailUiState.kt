@@ -27,6 +27,8 @@ data class PostDetailUiState(
     val loadFailure: PostLoadFailure? = null,
     /** A quoted post's page on the author's site, the way out when the app can't load it. */
     val webLink: String? = null,
+    /** Read from its author over peer: commenting needs the post on our drives, so it stays read-only here. */
+    val readFromAuthor: Boolean = false,
 ) {
     // Answering a top-level comment needs no mention: the thread already says who it answers.
     val replyMention: OdinId?

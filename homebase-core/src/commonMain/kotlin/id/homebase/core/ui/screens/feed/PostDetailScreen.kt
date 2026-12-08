@@ -108,6 +108,8 @@ import id.homebase.resources.feed_post_detail_unreachable
 import id.homebase.resources.feed_post_detail_author_down
 import id.homebase.resources.feed_post_detail_no_access
 import id.homebase.resources.feed_post_detail_load_failed
+import id.homebase.resources.feed_post_detail_load_failed_plain
+import id.homebase.resources.feed_post_detail_sign_in_again
 import id.homebase.resources.feed_post_detail_retry
 import id.homebase.resources.feed_post_detail_open_web
 import id.homebase.resources.feed_post_detail_title
@@ -336,7 +338,7 @@ internal fun PostDetailBody(
     val showsArticlePage = post?.type == PostType.Article && articlePage != null
     // Permissive while the verdict resolves: showing the composer and hiding it a beat later reads worse than
     // a denied user seeing it briefly.
-    val canComment = !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false
+    val canComment = !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false && !uiState.readFromAuthor
     val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact)
     val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
     val split = sideBySide && post?.splitsFromThread() == true
@@ -457,7 +459,7 @@ internal fun PostDetailBody(
                             thread = thread,
                             state = threadState,
                             displayNameFor = displayNameFor,
-                            isMine = { it.isAuthoredBy(uiState.selfOdinId) },
+                            isMine = { !uiState.readFromAuthor && it.isAuthoredBy(uiState.selfOdinId) },
                             onToggleCommentReaction = actions.toggleCommentReaction,
                             onReply = { comment ->
                                 actions.startReply(comment)
@@ -565,7 +567,10 @@ private fun PostNotLoaded(
         failure.kind == FailureKind.Network -> stringResource(MR.string.feed_post_detail_unreachable)
         failure.kind == FailureKind.Server -> stringResource(MR.string.feed_post_detail_author_down, author)
         failure.kind == FailureKind.PermissionDenied -> stringResource(MR.string.feed_post_detail_no_access, author)
-        else -> stringResource(MR.string.feed_post_detail_load_failed, author, failure.reason.orEmpty())
+        failure.kind == FailureKind.SessionExpired || failure.kind == FailureKind.NoDriveKey ->
+            stringResource(MR.string.feed_post_detail_sign_in_again)
+        failure.reason != null -> stringResource(MR.string.feed_post_detail_load_failed, author, failure.reason)
+        else -> stringResource(MR.string.feed_post_detail_load_failed_plain, author)
     }
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(

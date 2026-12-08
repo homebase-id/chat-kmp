@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -111,7 +112,8 @@ class PostDetailViewModel(
     // A notification tap names the post by globalTransitId or fileId; it can sit past the loaded pages or not be synced yet.
     private val _storedPost = MutableStateFlow<FeedPostItem?>(null)
     private val _storedLookupDone = MutableStateFlow(false)
-    private val _loadFailure = MutableStateFlow<PostLoadFailure?>(null)
+    private val _authorRead = MutableStateFlow(AuthorRead())
+    private var lookUpJob: Job? = null
 
     private fun FeedPostItem.isThePost() = id == postId || globalTransitId == postId || fileId == postId
 
@@ -123,7 +125,7 @@ class PostDetailViewModel(
 
     init {
         timelineService.start()
-        viewModelScope.launch { lookUp() }
+        lookUpJob = viewModelScope.launch { lookUp() }
         // A refresh drops posts past the first page too, so only the store can tell a delete from that.
         viewModelScope.launch {
             var inFeed = false
@@ -186,32 +188,39 @@ class PostDetailViewModel(
 
     private suspend fun lookUp() {
         if (findPost(timelineService.timeline.value) == null) {
+            val self = credentialsManager.getActiveCredentials()?.domain
             _storedPost.value = timelineService.findStoredPost(postId)
-                ?: if (origin != null) {
-                    fetchFromAuthor(origin)
-                } else {
-                    timelineService.syncUntilStored(postId, 15.seconds, driveSyncManager::syncDrive)
+                ?: when {
+                    origin == null -> timelineService.syncUntilStored(postId, 15.seconds, driveSyncManager::syncDrive)
+                    // Our own post on another channel is on our own drive; a peer read of ourselves fails.
+                    origin.author == self -> timelineService.findStoredPost(postId, drives = setOf(origin.channelId))
+                    else -> fetchFromAuthor(origin)
                 }
         }
         _storedLookupDone.value = true
     }
 
     fun retryLoad() {
-        _loadFailure.value = null
+        if (lookUpJob?.isActive == true) return
+        _authorRead.value = AuthorRead()
         _storedLookupDone.value = false
-        viewModelScope.launch { lookUp() }
+        lookUpJob = viewModelScope.launch { lookUp() }
     }
 
     private suspend fun fetchFromAuthor(origin: PostOrigin): FeedPostItem? =
         try {
             channelPostQueryService.getPostFromAuthor(origin.author, origin.channelId, postId).also {
-                if (it == null) _loadFailure.value = PostLoadFailure(origin.author, kind = null, reason = null)
+                _authorRead.value = if (it == null) {
+                    AuthorRead(failure = PostLoadFailure(origin.author, kind = null, reason = null))
+                } else {
+                    AuthorRead(loaded = true)
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.w(throwable = e, tag = TAG) { "post $postId from ${origin.author} channel=${origin.channelId} failed: ${e.message}" }
-            _loadFailure.value = PostLoadFailure(origin.author, FailureKind.of(e), e.serverReason() ?: e.message)
+            _authorRead.value = AuthorRead(failure = PostLoadFailure(origin.author, FailureKind.of(e), e.serverReason()))
             null
         }
 
@@ -221,9 +230,9 @@ class PostDetailViewModel(
         _reactors,
         namesWithYou(contactService, ownerSession),
         _postAux,
-        _loadFailure,
-    ) { self, reactors, names, (liveReactions, canReact, ownReactions), loadFailure ->
-        DetailAux(self, reactors, names, liveReactions, canReact, ownReactions, loadFailure)
+        _authorRead,
+    ) { self, reactors, names, (liveReactions, canReact, ownReactions), authorRead ->
+        DetailAux(self, reactors, names, liveReactions, canReact, ownReactions, authorRead)
     }
 
     // Needs the resolved post, not just [postId]: routing a peer comment read wants author/channel/globalTransitId.
@@ -267,7 +276,8 @@ class PostDetailViewModel(
             reactorsCounts = aux.reactors.counts,
             canReact = aux.canReact,
             errorMessage = null,
-            loadFailure = aux.loadFailure.takeIf { post == null },
+            loadFailure = aux.authorRead.failure.takeIf { post == null },
+            readFromAuthor = aux.authorRead.loaded,
             webLink = origin?.webLink,
         )
     }.stateIn(
@@ -487,8 +497,11 @@ private data class DetailAux(
     val liveReactions: ReactionSummary?,
     val canReact: CanReact?,
     val ownReactions: List<String>?,
-    val loadFailure: PostLoadFailure?,
+    val authorRead: AuthorRead,
 )
+
+// A post read from its author isn't on our drives, where commenting looks its header up.
+private data class AuthorRead(val failure: PostLoadFailure? = null, val loaded: Boolean = false)
 
 // A quoted post's author and channel, to read it over peer when it is on none of our drives.
 data class PostOrigin(val author: OdinId, val channelId: Uuid, val webLink: String?)
