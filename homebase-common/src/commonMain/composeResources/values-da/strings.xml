@@ -3487,7 +3487,6 @@
     <string name="photobase_backup_albums_default">Kamera</string>
     <string name="photobase_backup_albums_all">Alle albummer</string>
     <string name="photobase_backup_albums_folders_note">Billeder fra en anden apps album lægges i deres egen mappe under Telefon i Albummer, ikke i dit bibliotek.</string>
-    <string name="photobase_backup_album_in_library">Vis i biblioteket</string>
     <string name="photobase_backup_album_add">Tag backup</string>
     <string name="photobase_backup_album_add_named">Tag backup af %1$s</string>
     <string name="photobase_backup_wifi_only">Kun Wi-Fi</string>
