@@ -46,7 +46,7 @@ class LocationRepair(
     private enum class Outcome { Written, Settled, Later }
 
     /**
-     * Repairs at most [MAX_READS] photos, the least tried first, and stops when the server can't be reached. A mark
+     * Repairs at most [MAX_READS] photos, the least tried first, and stops on a failure that isn't the photo's. A mark
      * put off [MAX_TRIES] times is dropped. With [limitedAccess] a photo outside the selection looks gone, so it waits.
      */
     suspend fun repair(limitedAccess: Boolean) {
@@ -60,7 +60,8 @@ class LocationRepair(
                     throw e
                 } catch (e: Exception) {
                     Logger.w(tag = TAG, throwable = e) { "couldn't give ${marked.uniqueId} its location" }
-                    if (FailureKind.of(e).clearsUpByItself) return
+                    // Signed out, access revoked, no key, storage full or offline: not this photo's fault, so no try is charged.
+                    if (FailureKind.of(e) != FailureKind.Other) return
                     Outcome.Later
                 }
                 when (outcome) {

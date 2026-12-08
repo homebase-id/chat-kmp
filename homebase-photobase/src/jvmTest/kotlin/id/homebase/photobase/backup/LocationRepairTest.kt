@@ -1,6 +1,7 @@
 package id.homebase.photobase.backup
 
 import id.homebase.api.client.NetworkException
+import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
@@ -31,6 +32,7 @@ class LocationRepairTest {
     private val unreadable = mutableSetOf<String>()
     private val sent = mutableListOf<UpdateFileByFileIdRequest>()
     private var serverDown = false
+    private var signedOut = false
     private var syncs = 0
 
     private val repair = LocationRepair(
@@ -39,6 +41,7 @@ class LocationRepairTest {
         fileOps = NoFileOps,
         header = { uniqueId ->
             if (serverDown) throw NetworkException(IOException("offline"))
+            if (signedOut) throw UnauthorizedException()
             headers[uniqueId]
         },
         update = { sent += it },
@@ -244,6 +247,20 @@ class LocationRepairTest {
         assertEquals(listOf("a"), marked())
 
         headers[uniqueId] = header
+        repairAll()
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun runsWhileSignedOutChargeNoPhotoATry() = runTest {
+        sentWithoutLocation("a")
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+        signedOut = true
+
+        repeat(6) { repairAll() }
+        assertEquals(listOf("a"), marked())
+
+        signedOut = false
         repairAll()
         assertEquals(1, sent.size)
     }
