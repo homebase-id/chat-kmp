@@ -34,11 +34,13 @@ data class FeedWebError(val description: String)
 @Stable
 interface FeedWebViewController {
     fun loadUrl(url: String)
-    /** [onResult] gets the engine's own text for the result, which differs by platform: see [isJsOne]. */
     fun evaluateJavaScript(script: String, onResult: ((String?) -> Unit)? = null)
     fun stopLoading()
     fun navigateBack()
 }
+
+/** iOS hands a JS number result back as "1.0", the other engines as "1". */
+internal fun isJsOne(result: String?): Boolean = result?.toDoubleOrNull() == 1.0
 
 /** Subset of a WebView request that the Feed's interceptor cares about. */
 @Immutable

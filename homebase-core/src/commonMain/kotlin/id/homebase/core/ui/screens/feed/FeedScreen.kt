@@ -302,9 +302,6 @@ private fun FeedLoadingOverlay() {
 
 private const val PRE_AUTH_MARKER = "homebasePreAuth"
 
-/** A number result reads "1" on Android and desktop but "1.0" on iOS; a boolean reads "1" or "true". */
-internal fun isJsOne(result: String?): Boolean = result?.toDoubleOrNull() == 1.0
-
 private fun feedRequestInterceptor(
     allowedHost: String?,
     identityHosts: Set<String>,

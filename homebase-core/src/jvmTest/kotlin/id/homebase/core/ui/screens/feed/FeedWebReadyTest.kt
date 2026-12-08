@@ -7,13 +7,9 @@ import kotlin.test.assertTrue
 class FeedWebReadyTest {
 
     @Test
-    fun readyPollReadsEveryEnginesOne() {
+    fun readsEveryEnginesNumberOne() {
         assertTrue(isJsOne("1"))
         assertTrue(isJsOne("1.0"))
-    }
-
-    @Test
-    fun readyPollRejectsNotReady() {
-        for (result in listOf("0", "0.0", null, "", "undefined", "null")) assertFalse(isJsOne(result), "$result")
+        for (result in listOf("0", "0.0", null, "", "undefined")) assertFalse(isJsOne(result))
     }
 }
