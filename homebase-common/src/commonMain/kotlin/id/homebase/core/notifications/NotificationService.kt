@@ -900,6 +900,10 @@ class NotificationService(
         emitNavigationEvent(NotificationNavigationEvent.OpenFilesyncShare)
     }
 
+    override fun navigateToVaultAdd() {
+        emitNavigationEvent(NotificationNavigationEvent.OpenVaultAdd)
+    }
+
     override fun navigateToSharePicker() {
         emitNavigationEvent(NotificationNavigationEvent.OpenSharePicker)
     }

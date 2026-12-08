@@ -105,6 +105,11 @@ sealed interface VaultUiAction {
         val isScan: Boolean = false,
     ) : VaultUiAction
 
+    /** Add the files shared into Vault to [sectionId]: images through the editor, documents directly. */
+    data class AddSharedFiles(val sectionId: Uuid) : VaultUiAction
+
+    data object DismissShare : VaultUiAction
+
     /** Add more files to the already-open editor (the in-editor add/camera buttons). */
     data class AddToEditor(val files: List<PlatformFile>) : VaultUiAction
 

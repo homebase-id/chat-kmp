@@ -314,6 +314,7 @@ import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.share.SharePickerDialog
 import id.homebase.core.share.ShareRouter
 import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.isAppShare
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
 import id.homebase.core.ui.ViewerPresence
@@ -548,8 +549,12 @@ fun AppNavHost(
     val shareRouter = koinInject<ShareRouter>()
     val shareContent = koinInject<ShareContentProcessor>()
     if (sharePickerOpen) {
+        val pending = remember { shareContent.readPendingContent() }
+        val sharesFiles = pending?.fileNames.orEmpty().isNotEmpty()
+        val vaultActivated = vaultViewModel?.isActivated?.collectAsStateWithLifecycle()?.value == true
         SharePickerDialog(
-            filesyncAvailable = filesyncIconVisible && remember { shareContent.readPendingContent()?.fileNames.orEmpty().isNotEmpty() },
+            filesyncAvailable = filesyncIconVisible && sharesFiles,
+            vaultAvailable = vaultActivated && pending?.let(::isAppShare) == true,
             offerFeed = sharePickerOffersFeed,
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
@@ -936,6 +941,12 @@ fun AppNavHost(
                     Logger.i(tag = "AppNavHost") { "OpenFilesyncShare received" }
                     navController.awaitChatList()
                     openFilesync()
+                }
+
+                is NotificationNavigationEvent.OpenVaultAdd -> {
+                    Logger.i(tag = "AppNavHost") { "OpenVaultAdd received" }
+                    navController.awaitChatList()
+                    openVault()
                 }
 
                 is NotificationNavigationEvent.OpenSharePicker -> {

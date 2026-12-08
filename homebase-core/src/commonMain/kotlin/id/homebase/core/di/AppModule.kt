@@ -201,6 +201,7 @@ import id.homebase.core.ui.screens.filesync.FilesyncShareMessages
 import id.homebase.core.ui.screens.filesync.FilesyncShareUpkeep
 import id.homebase.core.ui.screens.filesync.FilesyncUploader
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.filesync.FilesyncUploadQueue
 import id.homebase.core.ui.screens.filesync.FilesyncMemberWrites
 import id.homebase.core.ui.screens.filesync.FilesyncPeerSends
@@ -730,6 +731,7 @@ val appModule = module {
                 // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.
                 get<WebDropShareFlowState>().clear()
                 get<FilesyncShareFlowState>().clear()
+                get<VaultShareFlowState>().clear()
             },
             clearPlatformCaches = {
                 // Logout sweep. In dry-run for the broader cleanup; the orphan
@@ -1138,7 +1140,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(
@@ -1217,6 +1219,7 @@ val appModule = module {
     single { WebDropService(get(), get(), get()) }
     single { WebDropShareFlowState(get()) }
     single { FilesyncShareFlowState(get()) }
+    single { VaultShareFlowState(get()) }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it
@@ -1773,6 +1776,8 @@ val appModule = module {
             cropResultBus = get(),
             drawResultBus = get(),
             webDropShareFlowState = get(),
+            vaultShareFlowState = get(),
+            shareContentProcessor = get(),
             privateDriveOptIn = get(),
         )
     }

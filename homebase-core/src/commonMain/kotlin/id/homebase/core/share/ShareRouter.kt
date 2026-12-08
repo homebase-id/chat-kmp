@@ -10,6 +10,8 @@ import id.homebase.core.session.getOrNull
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
+import id.homebase.core.ui.screens.vault.VaultShareDraft
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import kotlinx.coroutines.CoroutineScope
@@ -21,12 +23,13 @@ import kotlinx.coroutines.launch
 import okio.Path.Companion.toPath
 import kotlin.uuid.Uuid
 
-/** Sends a share to its app. Each destination owns one branch; those without a handler open the picker. */
+/** Sends a share to its app. Each destination owns one branch; a share with no app, or one its app can't take, opens the picker. */
 class ShareRouter(
     private val navigator: AppNavigator,
     private val shareContentProcessor: ShareContentProcessor,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val filesyncShareFlowState: FilesyncShareFlowState,
+    private val vaultShareFlowState: VaultShareFlowState,
     private val feedEnabled: StateFlow<Boolean>,
     private val identitySession: IdentitySessionScope,
     private val scope: CoroutineScope,
@@ -41,7 +44,7 @@ class ShareRouter(
             ShareDestination.WebDrop -> scope.launch { webDrop() }
             ShareDestination.Feed -> feed()
             ShareDestination.Filesync -> scope.launch { filesync() }
-            ShareDestination.Vault -> navigator.navigateToSharePicker()
+            ShareDestination.Vault -> scope.launch { vault() }
         }
     }
 
@@ -127,6 +130,20 @@ class ShareRouter(
         navigator.navigateToFilesyncShare()
     }
 
+    // Vault cleans up the claimed share once its files are added or the add is cancelled.
+    private suspend fun vault() {
+        val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
+        if (descriptor == null) {
+            Logger.w(tag = TAG) { "Vault share: no pending files, or they are for a conversation" }
+            return navigator.navigateToSharePicker()
+        }
+        val (images, documents) = descriptor.fileNames.zip(descriptor.mimeTypes)
+            .map { (name, mime) -> platformFileFromPath(shareContentProcessor.resolveFilePath(name)) to mime }
+            .partition { (_, mime) -> mime.startsWith("image/") }
+        vaultShareFlowState.setDraft(VaultShareDraft(images.map { it.first }, documents.map { it.first }, descriptor))
+        navigator.navigateToVaultAdd()
+    }
+
     private companion object {
         const val TAG = "ShareRouter"
     }
@@ -136,4 +153,4 @@ class ShareRouter(
 // extension fills the target with a placeholder for app shares, so only conversation ids count.
 private fun isForAnApp(d: SharedContentDescriptor) = d.allTargetConversationIds().none { Uuid.parseOrNull(it) != null }
 
-private fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && isForAnApp(d)
+internal fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && isForAnApp(d)
