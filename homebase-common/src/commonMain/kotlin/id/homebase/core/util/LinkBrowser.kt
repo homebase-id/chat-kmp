@@ -15,8 +15,6 @@ import kotlinx.coroutines.delay
  * - iOS: `SFSafariViewController`. [warm] is `prewarmConnections(to:)`.
  * - Desktop/web: the system browser / a new tab. [warm] does nothing: no API reaches another browser.
  *
- * Not [InAppBrowser]: its Android WebView guarantees sign-up's return path but can't be warmed.
- *
  * [warm] replaces the previous set: [urls] most likely first, at most [MAX_WARM_LINKS]; empty cancels. It
  * returns at once and never throws. Only http(s) URLs open; anything else goes to `onError`, nothing is thrown.
  */

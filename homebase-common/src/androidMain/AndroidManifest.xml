@@ -5,7 +5,7 @@
          Thunderbird reads as "not installed" even when it is there. -->
     <queries>
         <package android:name="net.thunderbird.android" />
-        <!-- LinkBrowser finds the default browser's Custom Tabs service to warm it. -->
+        <!-- LinkBrowser lists the installed Custom Tabs browsers it opens and warms links in. -->
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>

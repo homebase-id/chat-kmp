@@ -13,19 +13,22 @@ import androidx.core.net.toUri
 import androidx.core.os.bundleOf
 import co.touchlab.kermit.Logger
 import id.homebase.api.ActivityProvider
+import java.util.concurrent.Executors
 
 actual object LinkBrowser {
-    private val browser: String? by lazy {
-        runCatching { customTabsBrowser(ActivityProvider.requireApplicationContext()) }.getOrNull()
-    }
+    private var browserFound = false
+    private var browser: String? = null
     private var bindTried = false
-    private var session: CustomTabsSession? = null
-    private var wanted: List<String> = emptyList()
+    @Volatile private var session: CustomTabsSession? = null
+    @Volatile private var wanted: List<String> = emptyList()
+
+    // mayLaunchUrl is a blocking binder call into the browser; it must not hold up a scroll frame.
+    private val binderCalls = Executors.newSingleThreadExecutor()
 
     actual fun open(url: String, onError: (Throwable) -> Unit) {
         runCatching {
             requireHttpUrl(url)
-            if (browser == null) return InAppBrowser.open(url, onError)
+            val browser = browser() ?: return InAppBrowser.open(url, onError)
             // From the Activity, without FLAG_ACTIVITY_NEW_TASK, so the tab joins the app's task.
             val activity = checkNotNull(ActivityProvider.getActivity()) { "No activity to open $url from" }
             val builder = session?.let { CustomTabsIntent.Builder(it) } ?: CustomTabsIntent.Builder()
@@ -41,38 +44,48 @@ actual object LinkBrowser {
     }
 
     actual fun warm(urls: List<String>) {
-        wanted = urls.take(MAX_WARM_LINKS).filter(::isHttpUrl)
+        wanted = urls.filter(::isHttpUrl).take(MAX_WARM_LINKS)
         session?.let { return mayLaunch(it) }
         if (wanted.isNotEmpty() && !bindTried) bind()
     }
 
+    // A lookup that threw (no context yet) is tried again; a lookup that found no browser is kept.
+    private fun browser(): String? {
+        if (!browserFound) runCatching {
+            browser = customTabsBrowser(ActivityProvider.requireApplicationContext())
+            browserFound = true
+        }
+        return browser
+    }
+
     private fun bind() {
+        val browser = browser() ?: return
         bindTried = true
-        val browser = browser ?: return
         runCatching {
             val context = ActivityProvider.requireApplicationContext()
-            CustomTabsClient.bindCustomTabsService(
-                context,
-                browser,
-                object : CustomTabsServiceConnection() {
-                    override fun onCustomTabsServiceConnected(name: ComponentName, client: CustomTabsClient) {
-                        client.warmup(0)
-                        session = client.newSession(null)?.also(::mayLaunch)
-                    }
+            val connection = object : CustomTabsServiceConnection() {
+                override fun onCustomTabsServiceConnected(name: ComponentName, client: CustomTabsClient) {
+                    client.warmup(0)
+                    session = client.newSession(null)?.also(::mayLaunch)
+                }
 
-                    // The system reconnects this binding itself after a crash; binding again would leak one.
-                    override fun onServiceDisconnected(name: ComponentName) {
-                        session = null
-                    }
+                // The system reconnects this binding itself after a crash; binding again would leak one.
+                override fun onServiceDisconnected(name: ComponentName) {
+                    session = null
+                }
 
-                    // After an update or force-stop it doesn't: let the next warm() bind afresh.
-                    override fun onBindingDied(name: ComponentName) {
-                        session = null
-                        runCatching { context.unbindService(this) }
-                        bindTried = false
-                    }
-                },
-            )
+                // After an update or force-stop it doesn't: let the next warm() bind afresh.
+                override fun onBindingDied(name: ComponentName) {
+                    session = null
+                    runCatching { context.unbindService(this) }
+                    bindTried = false
+                }
+            }
+            // A refused bind is released and not retried: retrying on every warm() would cost each scroll.
+            if (!CustomTabsClient.bindCustomTabsService(context, browser, connection)) {
+                runCatching { context.unbindService(connection) }
+                Logger.w(tag = TAG) { "$browser refused the Custom Tabs binding" }
+            }
         }.onFailure { Logger.w(it, tag = TAG) { "Couldn't bind the Custom Tabs service" } }
     }
 
@@ -80,8 +93,11 @@ actual object LinkBrowser {
     // user's cookies just because the card scrolled past.
     private fun mayLaunch(session: CustomTabsSession) {
         val likely = wanted.map { bundleOf(CustomTabsService.KEY_URL to it.toUri()) }
-        runCatching { session.mayLaunchUrl(null, null, likely) }
-            .onFailure { Logger.w(it, tag = TAG) { "mayLaunchUrl failed" } }
+        binderCalls.execute {
+            runCatching { session.mayLaunchUrl(null, null, likely) }
+                .onSuccess { if (!it) Logger.i(tag = TAG) { "The browser declined mayLaunchUrl" } }
+                .onFailure { Logger.w(it, tag = TAG) { "mayLaunchUrl failed" } }
+        }
     }
 
     // The default browser when it offers Custom Tabs, else any installed browser that does.

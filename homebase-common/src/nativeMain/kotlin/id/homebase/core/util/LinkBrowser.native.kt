@@ -10,7 +10,7 @@ actual object LinkBrowser {
     actual fun open(url: String, onError: (Throwable) -> Unit) = InAppBrowser.open(url, onError)
 
     actual fun warm(urls: List<String>) {
-        val wanted = urls.take(MAX_WARM_LINKS).filter(::isHttpUrl)
+        val wanted = urls.filter(::isHttpUrl).take(MAX_WARM_LINKS)
         (tokens.keys - wanted.toSet()).forEach { tokens.remove(it)?.invalidate() }
         for (url in wanted) {
             if (url in tokens) continue
