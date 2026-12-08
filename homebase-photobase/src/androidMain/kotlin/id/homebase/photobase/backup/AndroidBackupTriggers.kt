@@ -50,7 +50,6 @@ class AndroidBackupTriggers(
             cancelBackupStuckNotification(context)
             return
         }
-        followSettingsIfWaiting(settings)
         // Not persistable, so every run and process start re-arms it. Replacing a pending one would forget what it has seen.
         if (jobScheduler.getPendingJob(LIBRARY_WATCH_JOB_ID) == null) watchLibrary()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
@@ -78,6 +77,7 @@ class AndroidBackupTriggers(
             .build()
         workManager.enqueueUniquePeriodicWork(OVERNIGHT_WORK, policy, overnight)
         if (policy == ExistingPeriodicWorkPolicy.UPDATE) prefs.edit().putString(ARMED_KEY, armed).apply()
+        followSettingsIfWaiting(settings)
     }
 
     private fun triggerData(trigger: BackupTrigger) = workDataOf(PhotoBackupWorker.KEY_TRIGGER to trigger.name)
@@ -122,7 +122,8 @@ class AndroidBackupTriggers(
         return scheduleUserJob(settings)
     }
 
-    // Rescheduling a running job would stop it mid-upload. Refused from the background, the waiting job stays as it was.
+    // Rescheduling a running job would stop it mid-upload; one the system starts between the check and the schedule
+    // still restarts, as JobScheduler has no replace-if-waiting. Refused from the background, the waiting job stays.
     private fun followSettingsIfWaiting(settings: BackupSettings) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         val waiting = jobScheduler.getPendingJob(USER_INITIATED_JOB_ID) ?: return
