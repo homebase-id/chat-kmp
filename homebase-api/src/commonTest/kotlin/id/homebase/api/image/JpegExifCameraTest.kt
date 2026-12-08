@@ -128,6 +128,10 @@ class JpegExifCameraTest {
         assertEquals("hi", exifUserComment(ByteArray(8) + "hi\u0000\u0000".encodeToByteArray()), "undefined: as UTF-8")
         assertEquals("Holiday in Rome", exifUserComment("Holiday in Rome".encodeToByteArray()), "no character code: read whole")
         assertNull(exifUserComment("JIS".encodeToByteArray() + ByteArray(5) + "x".encodeToByteArray()))
+        val samsungData = byteArrayOf(10, 0, 0, 0, 74, 75, 74, 75, 48, 9, 10, -116, -105, -4, 0, 0, -5, 4, 1, 0, -77, -41, 1, 0, 113, -79, 1, 0, 1, 0, 0, 0)
+        assertNull(exifUserComment("ASCII".encodeToByteArray() + ByteArray(3) + samsungData), "a Galaxy S8's binary data typed ASCII")
+        assertNull(exifComment("JKJK0\u0001\u0002"), "control characters")
+        assertEquals("東京の橋 🌉\nday two", exifUserComment(ByteArray(8) + "東京の橋 🌉\nday two".encodeToByteArray()), "text with a newline stays")
     }
 
     @Test
