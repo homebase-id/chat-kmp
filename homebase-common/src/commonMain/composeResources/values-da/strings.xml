@@ -3611,10 +3611,8 @@
     <string name="photobase_share_sign_in">Kunne ikke dele: log ind igen for at nå din Homebase.</string>
     <string name="photobase_share_busy">Din Homebase har travlt og kunne ikke sende originalen. Prøv igen om lidt.</string>
     <string name="photobase_save_saving">Gemmer…</string>
-    <string name="photobase_save_unreachable">Kunne ikke nå din Homebase for at hente originalen. Tjek din forbindelse, og prøv igen.</string>
     <string name="photobase_save_missing">Kunne ikke gemme: originalen findes ikke længere på din Homebase.</string>
     <string name="photobase_save_not_converted">Kunne ikke gemme: videoen kunne ikke laves om til en fil, du kan beholde.</string>
-    <string name="photobase_save_failed">Kunne ikke gemme den: %1$s</string>
     <string name="photobase_save_no_access">Kunne ikke gemme: Photos har ikke længere adgang til originalen. Giv Photos adgang igen i dine Homebase-indstillinger.</string>
     <string name="photobase_save_sign_in">Kunne ikke gemme: log ind igen for at nå din Homebase.</string>
     <string name="photobase_share_menu_failed">Kunne ikke åbne delemenuen: %1$s</string>

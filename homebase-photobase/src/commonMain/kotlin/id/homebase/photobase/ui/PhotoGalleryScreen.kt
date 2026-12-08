@@ -292,7 +292,7 @@ fun PhotoGalleryScreen(
                         snackbar.showSnackbar(getString(MR.string.photobase_share_menu_failed, e.message ?: getString(MR.string.error_unknown)))
                     }
                 }
-                    is PhotoGalleryEvent.SaveRefused -> files.offerRefused(event.refused) { e -> shareScope.launch { snackbar.showSaveFailed(e.message) } }
+                is PhotoGalleryEvent.SaveRefused -> files.offerRefused(event.refused) { e -> shareScope.launch { snackbar.showSaveFailed(e.message) } }
                     else -> snackbar.show(event, onAction)
                 }
             }
@@ -795,10 +795,7 @@ private fun photoMenu(item: PhotoGalleryItem, onInfo: ((PhotoGalleryItem) -> Uni
         onReplay?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_replay), Icons.Outlined.MotionPhotosOn, onClick = it) },
     )
 
-/**
- * [enabled] null leaves out what changes the library; [sharing], a photo being readied, holds every Share back, and
- * [saving] every Save.
- */
+/** [enabled] null leaves out what changes the library; a photo being shared or saved holds every Share or Save back. */
 @Composable
 private fun photoActions(
     item: PhotoGalleryItem,

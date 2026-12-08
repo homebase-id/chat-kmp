@@ -83,7 +83,6 @@ data class PhotoGalleryUiState(
     val sharing: Uuid? = null,
     /** The photo whose Share sheet is open, asking the size and the location. */
     val shareOffer: PhotoGalleryItem? = null,
-    /** The photo being saved to the device. */
     val saving: Uuid? = null,
 ) {
     val isSyncing: Boolean get() = syncedSoFar != null
@@ -168,7 +167,6 @@ sealed interface PhotoGalleryUiAction {
     data class Share(val item: PhotoGalleryItem) : PhotoGalleryUiAction
     data class ShareAs(val choice: ShareChoice) : PhotoGalleryUiAction
     data object DismissShare : PhotoGalleryUiAction
-    /** Its original, decrypted, onto the device. */
     data class Save(val item: PhotoGalleryItem) : PhotoGalleryUiAction
 }
 

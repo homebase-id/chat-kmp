@@ -66,7 +66,7 @@ class PhotoShareExport(private val downloads: PayloadDownloadService, private va
     }
 }
 
-/** Its original, decrypted, onto the device, through the one save path for media ([saveReceived]); dated as it was taken. */
+/** The original, decrypted, onto the device. */
 class PhotoDeviceSave(private val albumSaver: AlbumSaver, private val payloadReader: PayloadReader, private val fileOps: FileOperationsProvider) {
 
     suspend fun save(item: PhotoGalleryItem): AlbumSaveResult = withContext(ioDispatcher) {
