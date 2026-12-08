@@ -231,16 +231,33 @@ class BackupLedgerTest {
     @Test
     fun onceEveryPendingPhotoWaitsTheLedgerSaysWhenTheFirstIsTriedAgainAndWhy() = runTest {
         ledger.apply(fullListing(asset("a"), asset("b")), null)
-        assertNull(ledger.retryWait(), "both are due")
+        assertNull(ledger.retryWait(null), "both are due")
 
         ledger.recordFailure(ledger.row("a")!!, "Invalid drive id")
-        assertNull(ledger.retryWait(), "b is still due")
+        assertNull(ledger.retryWait(null), "b is still due")
 
         repeat(2) { ledger.recordFailure(ledger.row("b")!!, "later") }
-        assertEquals(BackupRetryWait(now + 1.minutes.inWholeMilliseconds, "Invalid drive id"), ledger.retryWait())
+        assertEquals(BackupRetryWait(now + 1.minutes.inWholeMilliseconds, "Invalid drive id"), ledger.retryWait(null))
 
         now += 1.minutes.inWholeMilliseconds
-        assertNull(ledger.retryWait(), "a is due again")
+        assertNull(ledger.retryWait(null), "a is due again")
+    }
+
+    @Test
+    fun aVideoTheRunWouldNotTakeDoesNotHideThatThePhotosWait() = runTest {
+        ledger.apply(fullListing(asset("photo"), asset("video", mediaType = BackupMediaType.Video)), null)
+        ledger.recordFailure(ledger.row("photo")!!, "nope")
+
+        assertEquals(BackupRetryWait(now + 1.minutes.inWholeMilliseconds, "nope"), ledger.retryWait(maxVideoBytes = null))
+        assertNull(ledger.retryWait(maxVideoBytes = 10), "a run that takes the video has it to start on")
+    }
+
+    @Test
+    fun aWaitThatCountedNoTryGivesNoReason() = runTest {
+        ledger.apply(fullListing(asset("a")), null)
+        ledger.deferUntilOnDevice(ledger.row("a")!!)
+
+        assertEquals(BackupRetryWait(now + 6.hours.inWholeMilliseconds, reason = null), ledger.retryWait(null))
     }
 
     @Test

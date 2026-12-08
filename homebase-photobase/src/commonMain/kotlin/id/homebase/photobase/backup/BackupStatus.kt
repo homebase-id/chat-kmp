@@ -138,9 +138,8 @@ fun backupPhaseOf(status: BackupStatus, backupEnabled: Boolean): BackupPhase {
         status.isSending -> BackupPhase.Working
         status.failedCount > 0 -> BackupPhase.Failing(status.failedCount)
         status.isAllBackedUp -> BackupPhase.UpToDate
-        // Before the videos: held ones aren't what a run would start on while every photo waits out a retry.
-        status.pendingCount > 0 && status.retryWait != null -> BackupPhase.Retrying(status.retryWait)
         status.pendingCount > 0 && status.heldVideos != null -> BackupPhase.VideosHeld(status.heldVideos)
+        status.pendingCount > 0 && status.retryWait != null -> BackupPhase.Retrying(status.retryWait)
         status.pendingCount > 0 && status.backgroundRefreshOff -> BackupPhase.BackgroundRefreshOff
         else -> BackupPhase.Waiting
     }

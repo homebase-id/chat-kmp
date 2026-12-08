@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -80,16 +79,22 @@ class BackupStatusContentTest {
     fun photosWaitingToBeTriedAgainSayAfterWhenAndWhatTheLastTryEndedIn() = runComposeUiTest {
         content(BackupStatus(pendingCount = 41, retryWait = BackupRetryWait(atMs = 4_102_444_800_000, reason = "Invalid drive id")))
         waitUntilExactlyOneExists(hasText("Waiting to try again"))
-        onNodeWithTag("backupStatusRetryWait")
-            .assertTextContains("Backup tries again after", substring = true)
-            .assertTextContains("Last try: Invalid drive id", substring = true)
+        waitUntilExactlyOneExists(hasText("Backup tries again after", substring = true))
+        waitUntilExactlyOneExists(hasText("Last try: Invalid drive id"))
+    }
+
+    @Test
+    fun aWaitWithNoReasonSaysOnlyWhen() = runComposeUiTest {
+        content(BackupStatus(pendingCount = 2, retryWait = BackupRetryWait(atMs = 4_102_444_800_000, reason = null)))
+        waitUntilExactlyOneExists(hasText("Backup tries again after", substring = true))
+        onNodeWithText("Last try", substring = true).assertDoesNotExist()
     }
 
     @Test
     fun waitingForTheNextBackupSaysNothingAboutTryingAgain() = runComposeUiTest {
         content(BackupStatus(pendingCount = 2))
         waitUntilExactlyOneExists(hasText("Waiting for the next backup"))
-        onNodeWithTag("backupStatusRetryWait").assertDoesNotExist()
+        onNodeWithText("Backup tries again after", substring = true).assertDoesNotExist()
     }
 
     @Test

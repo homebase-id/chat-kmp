@@ -253,22 +253,8 @@ private fun StatusHero(status: BackupStatus, backupEnabled: Boolean) {
                 Icon(backupIndicatorIcon(indicator), contentDescription = null, tint = color, modifier = Modifier.size(40.dp))
                 Text(backupHeadlineOf(phase).text(), style = MaterialTheme.typography.titleLarge)
             }
-            if (showsBackgroundRefreshCaveat(status, phase)) {
-                Text(
-                    stringResource(MR.string.photobase_status_background_refresh_caveat),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (phase is BackupPhase.Retrying) {
-                val after = stringResource(MR.string.photobase_status_retry_after, formatUntilTime(Instant.fromEpochMilliseconds(phase.wait.atMs)))
-                val reason = phase.wait.reason?.takeIf { it.isNotBlank() }?.let { stringResource(MR.string.photobase_status_retry_reason, it) }
-                Text(
-                    listOfNotNull(after, reason).joinToString("\n"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("backupStatusRetryWait"),
-                )
+            backupStatusNotes(status, phase, withReason = true).forEach {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (status.pendingCount > 0 || status.uploadingCount > 0) {
                 LinearProgressIndicator(
@@ -397,9 +383,17 @@ private fun FailureSection(status: BackupStatus, onRetry: () -> Unit) {
 @Composable
 internal fun backupStatusSummary(status: BackupStatus, backupEnabled: Boolean): String {
     val phase = backupPhaseOf(status, backupEnabled)
-    val headline = backupHeadlineOf(phase).text()
-    if (!showsBackgroundRefreshCaveat(status, phase)) return headline
-    return headline + "\n" + stringResource(MR.string.photobase_status_background_refresh_caveat)
+    return (listOf(backupHeadlineOf(phase).text()) + backupStatusNotes(status, phase, withReason = false)).joinToString("\n")
+}
+
+/** The lines under the headline. [withReason]: there is room for what the last try ended in. */
+@Composable
+private fun backupStatusNotes(status: BackupStatus, phase: BackupPhase, withReason: Boolean): List<String> = buildList {
+    if (showsBackgroundRefreshCaveat(status, phase)) add(stringResource(MR.string.photobase_status_background_refresh_caveat))
+    if (phase is BackupPhase.Retrying) {
+        add(stringResource(MR.string.photobase_status_retry_after, formatUntilTime(Instant.fromEpochMilliseconds(phase.wait.atMs))))
+        if (withReason) phase.wait.reason?.takeIf { it.isNotBlank() }?.let { add(stringResource(MR.string.photobase_status_retry_reason, it)) }
+    }
 }
 
 private fun showsBackgroundRefreshCaveat(status: BackupStatus, phase: BackupPhase): Boolean =

@@ -140,8 +140,8 @@ class BackupHeadlineTest {
             BackupIndicator.Waiting,
         ),
         Case(
-            "everything left waits to be tried again, videos among it",
-            workLeft.copy(retryWait = BackupRetryWait(5, null), heldVideos = HeldVideos.Wifi),
+            "everything left waits to be tried again, Background App Refresh off",
+            workLeft.copy(retryWait = BackupRetryWait(5, null), backgroundRefreshOff = true),
             plain(MR.string.photobase_status_retrying),
             BackupIndicator.Waiting,
         ),

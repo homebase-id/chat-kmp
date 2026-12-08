@@ -205,11 +205,13 @@ class BackupLedger(
 
     suspend fun hasPhotosDue(): Boolean = store.anyPhotoDue(PENDING, nowMs())
 
-    /** What the pending wait for when none is due: a run now would start on nothing. Null while one is due. */
-    suspend fun retryWait(): BackupRetryWait? {
+    /** Null while anything a run taking videos up to [maxVideoBytes] (null: none) would start on is due. */
+    suspend fun retryWait(maxVideoBytes: Long?): BackupRetryWait? {
         val now = nowMs()
-        if (store.anyDue(PENDING, now)) return null
-        return store.nextRetry(PENDING, now)?.let { BackupRetryWait(it.nextAttemptAt, it.lastError) }
+        if (store.anyDue(PENDING, now, maxVideoBytes)) return null
+        val next = store.nextRetry(PENDING, now, maxVideoBytes) ?: return null
+        // A wait that counted no try carries the ledger's own text, or an older try's.
+        return BackupRetryWait(next.nextAttemptAt, next.lastError.takeIf { next.attempts > 0 })
     }
 
     /** Up to [batch] due rows not in [seen]. Reads past only the seen rows still due, not every row seen this run. */

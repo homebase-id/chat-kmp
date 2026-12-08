@@ -70,11 +70,11 @@ anyPhotoDue:
 SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND nextAttemptAt <= :now AND mediaType != 1);
 
 anyDue:
-SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND nextAttemptAt <= :now);
+SELECT EXISTS(SELECT 1 FROM DeviceBackupAsset WHERE state IN :states AND nextAttemptAt <= :now AND (mediaType != 1 OR size <= :maxVideoBytes));
 
 nextRetry:
-SELECT nextAttemptAt, lastError FROM DeviceBackupAsset
-WHERE state IN :states AND nextAttemptAt > :now
+SELECT nextAttemptAt, lastError, attempts FROM DeviceBackupAsset
+WHERE state IN :states AND nextAttemptAt > :now AND (mediaType != 1 OR size <= :maxVideoBytes)
 ORDER BY nextAttemptAt ASC
 LIMIT 1;
 
