@@ -12,7 +12,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 /** "Back up now" on API 34+: a user-initiated data transfer job, which outlasts WorkManager's 10 minutes. */
@@ -21,7 +20,6 @@ class PhotoBackupJobService : JobService(), KoinComponent {
     private var job: Job? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
-        running.incrementAndGet()
         job = scope.launch {
             // Only ever scheduled on API 34+; the check is for the manifest, which lint reads alone.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -43,7 +41,7 @@ class PhotoBackupJobService : JobService(), KoinComponent {
                 reporter.cancel()
             }
             jobFinished(params, failed)
-        }.apply { invokeOnCompletion { running.decrementAndGet() } }
+        }
         return true
     }
 
@@ -68,12 +66,8 @@ class PhotoBackupJobService : JobService(), KoinComponent {
         return true
     }
 
-    companion object {
-        private const val TAG = "PhotoBackupJobService"
-        private val PROGRESS_GAP = 2.seconds
-
-        // A count, not a flag: a stopped job can restart while its old coroutine is still ending.
-        internal val running = AtomicInteger()
-        internal val isRunning: Boolean get() = running.get() > 0
+    private companion object {
+        const val TAG = "PhotoBackupJobService"
+        val PROGRESS_GAP = 2.seconds
     }
 }

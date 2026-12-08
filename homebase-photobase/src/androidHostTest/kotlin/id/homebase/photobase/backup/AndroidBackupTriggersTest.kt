@@ -28,7 +28,8 @@ import kotlin.time.Duration.Companion.minutes
 class AndroidBackupTriggersTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val settings = BackupSettings(enabled = true)
-    private val triggers = AndroidBackupTriggers(context)
+    private var userJobExecuting = false
+    private val triggers = AndroidBackupTriggers(context) { jobId -> jobId == AndroidBackupTriggers.USER_INITIATED_JOB_ID && userJobExecuting }
     private val jobs get() = context.getSystemService(JobScheduler::class.java)
     private val watch get() = jobs.getPendingJob(AndroidBackupTriggers.LIBRARY_WATCH_JOB_ID)
     private val userJob get() = jobs.getPendingJob(AndroidBackupTriggers.USER_INITIATED_JOB_ID)
@@ -59,12 +60,9 @@ class AndroidBackupTriggersTest {
     fun aRunningBackUpNowIsLeftAlone() {
         backUpNow(settings.copy(wifiOnly = true))
         val running = userJob!!
-        PhotoBackupJobService.running.incrementAndGet()
-        try {
-            triggers.rearm(settings.copy(wifiOnly = false))
-        } finally {
-            PhotoBackupJobService.running.decrementAndGet()
-        }
+        userJobExecuting = true
+
+        triggers.rearm(settings.copy(wifiOnly = false))
 
         assertSame(running, userJob)
     }

@@ -14,8 +14,9 @@ class BatteryGuidance(val openSettings: () -> Unit)
  * - [onWake] returns promptly on a platform that moves the work elsewhere, or calls [run] within [remaining].
  * - [startUserRequestedRun] returns false when the platform has nothing better than the caller
  *   running in the open app. Otherwise it has arranged the run, using [runInApp] or its own way.
- * - A "Back up now" still waiting for its network follows the settings [rearm] is given; one already running is left
- *   as it is. Only Android 14+ has one waiting; below 14 and on iOS the open app or a BGContinuedProcessingTask runs it.
+ * - A "Back up now" still waiting for its network follows the Wi-Fi only setting [rearm] is given; one already running
+ *   is left as it is. Only Android 14+ has one waiting, and refuses the change from the background: the next [rearm] in
+ *   the open app applies it. Below 14 and on iOS the open app or a BGContinuedProcessingTask runs it at once.
  * - [batteryGuidance] is null where there's nothing to advise.
  */
 interface BackupTriggers : BackupScheduler {
