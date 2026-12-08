@@ -3,15 +3,21 @@ package id.homebase.photobase.ui
 import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.client.drives.files.ExportDestination
 import id.homebase.api.client.drives.files.PayloadDownloadService
+import id.homebase.api.client.payload.PayloadReader
+import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.extensionForContentType
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.video.playableContentType
+import id.homebase.core.util.AlbumSaveResult
+import id.homebase.core.util.AlbumSaver
+import id.homebase.core.util.saveReceived
 import id.homebase.core.util.stageForShare
 import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.upload.MediaExport
 import id.homebase.upload.MetadataPolicy
 import kotlin.math.min
+import kotlinx.coroutines.withContext
 
 data class ShareChoice(val quality: MediaQuality, val location: Boolean)
 
@@ -57,5 +63,13 @@ class PhotoShareExport(private val downloads: PayloadDownloadService, private va
             fileOps.deleteTempFile(source)
             exported?.path?.let { fileOps.deleteTempFile(it) }
         }
+    }
+}
+
+/** Its original, decrypted, onto the device, through the one save path for media ([saveReceived]); dated as it was taken. */
+class PhotoDeviceSave(private val albumSaver: AlbumSaver, private val payloadReader: PayloadReader, private val fileOps: FileOperationsProvider) {
+
+    suspend fun save(item: PhotoGalleryItem): AlbumSaveResult = withContext(ioDispatcher) {
+        albumSaver.saveReceived(payloadReader, fileOps, item.driveId, item.fileId, item.payload, item.payload.keyHeaderIn(item.keyHeader), item.capturedAtMs)
     }
 }

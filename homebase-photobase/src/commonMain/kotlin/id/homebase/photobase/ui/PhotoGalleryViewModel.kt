@@ -8,7 +8,9 @@ import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.serverReason
 import id.homebase.api.sync.DriveState
+import id.homebase.api.video.isHlsVideo
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.gallery.LibraryDays
 import id.homebase.photobase.gallery.PhotoAlbum
@@ -81,6 +83,8 @@ data class PhotoGalleryUiState(
     val sharing: Uuid? = null,
     /** The photo whose Share sheet is open, asking the size and the location. */
     val shareOffer: PhotoGalleryItem? = null,
+    /** The photo being saved to the device. */
+    val saving: Uuid? = null,
 ) {
     val isSyncing: Boolean get() = syncedSoFar != null
     val selecting: Boolean get() = selected.isNotEmpty()
@@ -109,6 +113,13 @@ sealed interface PhotoGalleryEvent {
     /** Standard or HD, but no smaller copy can be made: only Original can go. */
     data object ShareOnlyOriginal : PhotoGalleryEvent
     data class ShareFailed(val kind: FailureKind, val reason: String?) : PhotoGalleryEvent
+    data class Saved(val location: String) : PhotoGalleryEvent
+    /** The device's album refused it; the screen offers it another way (Android 9's share menu). */
+    data class SaveRefused(val refused: AlbumSaveResult.Refused) : PhotoGalleryEvent
+    data object SaveMissing : PhotoGalleryEvent
+    /** A video kept as HLS that couldn't be made into an MP4. */
+    data object SaveNotConverted : PhotoGalleryEvent
+    data class SaveFailed(val kind: FailureKind, val reason: String?) : PhotoGalleryEvent
 }
 
 sealed interface PhotoGalleryUiAction {
@@ -157,6 +168,8 @@ sealed interface PhotoGalleryUiAction {
     data class Share(val item: PhotoGalleryItem) : PhotoGalleryUiAction
     data class ShareAs(val choice: ShareChoice) : PhotoGalleryUiAction
     data object DismissShare : PhotoGalleryUiAction
+    /** Its original, decrypted, onto the device. */
+    data class Save(val item: PhotoGalleryItem) : PhotoGalleryUiAction
 }
 
 /**
@@ -184,8 +197,10 @@ class PhotoGalleryViewModel(
     private val actions: PhotoActionService? = null,
     /** Null when the server has no file for the photo. */
     private val exportForShare: (suspend (PhotoGalleryItem, ShareChoice) -> String?)? = null,
+    private val saveToDevice: (suspend (PhotoGalleryItem) -> AlbumSaveResult)? = null,
 ) : ViewModel() {
     val canShare: Boolean get() = exportForShare != null
+    val canSave: Boolean get() = saveToDevice != null
 
     private val shelf = gallery.shelf
     private val album = gallery as? PhotoGallery.Album
@@ -316,8 +331,34 @@ class PhotoGalleryViewModel(
         }
     }
 
+    // The app's scope where there is one: a save the person started finishes even if they leave.
+    private fun save(item: PhotoGalleryItem) {
+        val saveIt = saveToDevice ?: return
+        if (_uiState.value.saving != null) return
+        _uiState.update { it.copy(saving = item.fileId) }
+        (moveScope ?: viewModelScope).launch {
+            try {
+                val event = when (val saved = saveIt(item)) {
+                    is AlbumSaveResult.Saved -> PhotoGalleryEvent.Saved(saved.location)
+                    is AlbumSaveResult.Refused -> PhotoGalleryEvent.SaveRefused(saved)
+                    AlbumSaveResult.WriteFailed -> if (item.payload.isHlsVideo) PhotoGalleryEvent.SaveNotConverted else PhotoGalleryEvent.SaveMissing
+                    AlbumSaveResult.Cancelled -> null
+                }
+                event?.let { _events.send(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(tag = TAG, throwable = e) { "save of ${item.fileId} failed" }
+                _events.send(PhotoGalleryEvent.SaveFailed(FailureKind.of(e), e.serverReason() ?: e.message))
+            } finally {
+                _uiState.update { it.copy(saving = null) }
+            }
+        }
+    }
+
     fun onAction(action: PhotoGalleryUiAction) {
         when (action) {
+            is PhotoGalleryUiAction.Save -> save(action.item)
             is PhotoGalleryUiAction.Share -> if (exportForShare != null && _uiState.value.sharing == null) {
                 _uiState.update { it.copy(shareOffer = action.item) }
             }

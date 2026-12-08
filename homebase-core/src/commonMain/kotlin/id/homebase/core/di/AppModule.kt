@@ -7,6 +7,7 @@ import id.homebase.api.coroutines.backgroundCpuDispatcher
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.core.startup.ForegroundSession
+import id.homebase.photobase.ui.PhotoDeviceSave
 import id.homebase.photobase.ui.PhotoShareExport
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
@@ -1988,5 +1989,6 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         actions = get(),
         photoInfo = get(),
         exportForShare = PhotoShareExport(downloads, get())::export,
+        saveToDevice = PhotoDeviceSave(get(), get(), get())::save,
     )
 }

@@ -57,6 +57,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import id.homebase.core.util.AlbumSaveResult
 import kotlin.uuid.Uuid
 
 class PhotoGalleryViewModelTest {
@@ -696,6 +697,58 @@ class PhotoGalleryViewModelTest {
             advanceUntilIdle()
             assertEquals(listOf(failure), events)
             assertNull(viewModel.uiState.value.sharing, "the button comes back")
+            listening.cancel()
+        }
+    }
+
+    private fun TestScope.savingViewModel(save: suspend (PhotoGalleryItem) -> AlbumSaveResult): PhotoGalleryViewModel {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        return PhotoGalleryViewModel({ _, _ -> emptyMap() }, noMover(), reading = StandardTestDispatcher(testScheduler), saveToDevice = save)
+    }
+
+    @Test
+    fun saveIsBusyUntilTheOriginalIsOnTheDeviceAndRunsOnce() = runTest {
+        val photo = item(1)
+        val release = CompletableDeferred<Unit>()
+        val saved = mutableListOf<Uuid>()
+        val viewModel = savingViewModel { item -> saved += item.fileId; release.await(); AlbumSaveResult.Saved("Pictures") }
+        val events = mutableListOf<PhotoGalleryEvent>()
+        val listening = launch { viewModel.events.collect { events += it } }
+
+        viewModel.onAction(PhotoGalleryUiAction.Save(photo))
+        viewModel.onAction(PhotoGalleryUiAction.Save(item(2)))
+        advanceUntilIdle()
+        assertEquals(photo.fileId, viewModel.uiState.value.saving)
+        assertEquals(listOf(photo.fileId), saved, "a save under way holds a second one back")
+
+        release.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf<PhotoGalleryEvent>(PhotoGalleryEvent.Saved("Pictures")), events)
+        assertNull(viewModel.uiState.value.saving)
+        listening.cancel()
+    }
+
+    @Test
+    fun aSaveThatDoesNotLandSaysWhyAndLetsGo() = runTest {
+        val refused = AlbumSaveResult.Refused("/tmp/IMG.jpg", "IMG.jpg", "no storage access")
+        val segmented = DescriptorContentV1(kind = DescriptorContentV1.Kind.VIDEO, name = "clip.mov", original = 1, video = DescriptorContentV1.Video(durationMs = 1_000, segmented = 1))
+        val hls = item(1).let { it.copy(payload = it.payload.copy(contentType = "video/mp2t", descriptorContent = segmented.encode())) }
+        val cases = listOf<Triple<PhotoGalleryItem, suspend (PhotoGalleryItem) -> AlbumSaveResult, PhotoGalleryEvent?>>(
+            Triple(item(1), { AlbumSaveResult.Cancelled }, null),
+            Triple(item(1), { refused }, PhotoGalleryEvent.SaveRefused(refused)),
+            Triple(item(1), { AlbumSaveResult.WriteFailed }, PhotoGalleryEvent.SaveMissing),
+            Triple(hls, { AlbumSaveResult.WriteFailed }, PhotoGalleryEvent.SaveNotConverted),
+            Triple(item(1), { throw NetworkException(kotlinx.io.IOException("offline")) }, PhotoGalleryEvent.SaveFailed(FailureKind.Network, "Network failure: offline")),
+            Triple(item(1), { throw IllegalStateException("disk full") }, PhotoGalleryEvent.SaveFailed(FailureKind.Other, "disk full")),
+        )
+        cases.forEach { (photo, save, outcome) ->
+            val viewModel = savingViewModel(save)
+            val events = mutableListOf<PhotoGalleryEvent>()
+            val listening = launch { viewModel.events.collect { events += it } }
+            viewModel.onAction(PhotoGalleryUiAction.Save(photo))
+            advanceUntilIdle()
+            assertEquals(listOfNotNull(outcome), events)
+            assertNull(viewModel.uiState.value.saving, "the button comes back")
             listening.cancel()
         }
     }
