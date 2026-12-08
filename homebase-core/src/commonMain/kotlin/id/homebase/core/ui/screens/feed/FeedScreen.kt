@@ -166,7 +166,10 @@ internal fun FeedWebView(
 
     LaunchedEffect(Unit) {
         delay(8_000)
-        if (!isReady) isReady = true
+        if (!isReady) {
+            Logger.w(tag = "FeedWebView") { "Readiness never confirmed for $url; showing the page after 8 s" }
+            isReady = true
+        }
     }
 
     // On first load completion: inject credentials into localStorage, then reload.
@@ -190,6 +193,7 @@ internal fun FeedWebView(
     LaunchedEffect(reloadIssued) {
         if (!reloadIssued) return@LaunchedEffect
         while (!isReady) {
+            // A number, not a boolean: a boolean reads "1" on iOS but "true" elsewhere.
             webView.controller.evaluateJavaScript(
                 "!window.$PRE_AUTH_MARKER && document.readyState === 'complete' ? 1 : 0"
             ) { if (isJsOne(it)) isReady = true }
