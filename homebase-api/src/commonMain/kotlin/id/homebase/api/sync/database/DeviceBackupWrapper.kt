@@ -114,8 +114,8 @@ class DeviceBackupWrapper(
         databaseManager.withWriteValue { assets.clearPrepareStart(uniqueId) }
     }
 
-    suspend fun markLocationWithheld(uniqueId: String, deviceAssetId: String) {
-        databaseManager.withWriteValue { assets.markLocationWithheld(uniqueId, deviceAssetId) }
+    suspend fun markLocationWithheld(uniqueId: String) {
+        databaseManager.withWriteValue { assets.markLocationWithheld(uniqueId) }
     }
 
     suspend fun locationsWithheld(doneState: Long, limit: Long): List<SelectLocationsWithheld> =

@@ -425,8 +425,11 @@ the phone into its header (`LocationRepair`). Only photos sent by a version that
 backups have no marks and nothing goes back over them. A photo already gone from the phone stays without a location
 (one restored from the trash hashes to a new file, which is sent with it), as does one whose send failed or that was
 changed and sent again as another file. A run repairs once its uploads settle and only when it isn't paused, within the
-time it has left: at most 100 photos whose send is confirmed, those put off least often first. A photo put off 5 times
-(its header not found, say) is dropped. The repair never makes the run count as out of time.
+time it has left, after the run's own bookkeeping: at most 100 photos whose send is confirmed (any copy of the photo
+backed up as that file will do), those put off least often first. A photo put off 5 times (its header not found, or the
+photo unreadable, say) is dropped. Under limited access a photo outside the selection keeps its mark and isn't put off,
+though once chosen again it hashes to a new file, which is sent with its location. The repair never makes the run count
+as out of time.
 
 User guidance shown in-app (every serious app ends up here — Google Photos, Dropbox, OneDrive,
 Immich, Ente all say it): don't swipe the app away; keep Background App Refresh on; plug in and

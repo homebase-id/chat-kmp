@@ -5,6 +5,7 @@ import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
+import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.media.MediaLocation
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.photobase.gallery.galleryTestFile
@@ -62,7 +63,7 @@ class LocationRepairTest {
         val uniqueId = Uuid.random()
         ledger.apply(DeviceChanges(listOf(asset(id)), emptyList(), emptyMap(), currentIds = null), null)
         ledger.markHashed(id, "ff", uniqueId, 10)
-        ledger.markLocationWithheld(id, uniqueId)
+        ledger.markLocationWithheld(uniqueId)
         if (done) ledger.markDone(id)
         headers[uniqueId] = galleryTestFile(1_000).let {
             it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(uniqueId = uniqueId, content = content)))
@@ -223,16 +224,16 @@ class LocationRepairTest {
     @Test
     fun photosPutOffInOneRunGoLastInTheNext() = runTest {
         repeat(100) {
-            sentWithoutLocation("unselected$it")
-            source.unavailable += "unselected$it"
+            headers.remove(sentWithoutLocation("noHeader$it"))
+            onPhone["noHeader$it"] = MediaLocation(1.0, 2.0)
         }
-        sentWithoutLocation("selected")
-        onPhone["selected"] = MediaLocation(1.0, 2.0)
+        sentWithoutLocation("found")
+        onPhone["found"] = MediaLocation(1.0, 2.0)
 
-        repairAll(limitedAccess = true)
+        repairAll()
         assertTrue(sent.isEmpty())
 
-        repairAll(limitedAccess = true)
+        repairAll()
         assertEquals(1, sent.size)
         assertEquals(100, marked().size)
     }
@@ -327,6 +328,61 @@ class LocationRepairTest {
     }
 
     @Test
+    fun underLimitedAccessWaitingOutsideTheSelectionCostsNoTry() = runTest {
+        sentWithoutLocation("unselected")
+        onPhone["unselected"] = MediaLocation(1.0, 2.0)
+        source.unavailable += "unselected"
+
+        repeat(6) { repairAll(limitedAccess = true) }
+        source.unavailable -= "unselected"
+        repairAll(limitedAccess = true)
+
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun underLimitedAccessAPhotoListedAsDeletedKeepsItsMark() = runTest {
+        val uniqueId = sentWithoutLocation("unselected")
+        onPhone["unselected"] = MediaLocation(1.0, 2.0)
+        ledger.apply(DeviceChanges(emptyList(), deletedIds = listOf("unselected"), emptyMap(), currentIds = null), null)
+
+        repairAll(limitedAccess = true)
+        ledger.markHashed("unselected", "ff", uniqueId, 10)
+        ledger.markDone("unselected")
+        repairAll(limitedAccess = true)
+
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun aPhotoThatCantBeReadKeepsItsMark() = runTest {
+        sentWithoutLocation("locked")
+        val locked = object : FileOperationsProvider by NoFileOps {
+            override suspend fun readFileHeaderBytes(path: String, maxBytes: Int): ByteArray = throw IOException("locked")
+        }
+        val reading = LocationRepair(ledger, source, locked, header = { headers[it] }, update = { sent += it }, sync = {})
+
+        reading.repair(limitedAccess = false)
+
+        assertTrue(sent.isEmpty())
+        assertEquals(listOf("locked"), marked())
+    }
+
+    @Test
+    fun aCopyStillBackedUpGivesTheLocationWhenAnotherIsDeleted() = runTest {
+        val uniqueId = sentWithoutLocation("deletedCopy")
+        ledger.apply(DeviceChanges(listOf(asset("keptCopy")), emptyList(), emptyMap(), currentIds = null), null)
+        ledger.markHashed("keptCopy", "ff", uniqueId, 10)
+        ledger.markDone("keptCopy")
+        ledger.apply(DeviceChanges(emptyList(), deletedIds = listOf("deletedCopy"), emptyMap(), currentIds = null), null)
+        onPhone["keptCopy"] = MediaLocation(1.0, 2.0)
+
+        repairAll()
+
+        assertEquals(headers.getValue(uniqueId).fileId, sent.single().fileId)
+    }
+
+    @Test
     fun forgettingTheBackupForgetsTheMarks() = runTest {
         sentWithoutLocation("a")
 
@@ -343,6 +399,20 @@ class LocationRepairTest {
         assertEquals("2", content["v"]?.jsonPrimitive?.content)
         assertNull(content["altitude"])
         assertNull(withRestoredLocation("""{"latitude":0.0,"longitude":0.0}""", MediaLocation(1.0, 2.0)))
+    }
+
+    @Test
+    fun unversionedContentIsVersionedOne() {
+        val content = Json.parseToJsonElement(withRestoredLocation("""{"cameraMake":"Pixel"}""", MediaLocation(1.0, 2.0))!!).jsonObject
+
+        assertEquals("1", content["v"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun aNullLatitudeIsNoLocation() {
+        val content = Json.parseToJsonElement(withRestoredLocation("""{"v":2,"latitude":null}""", MediaLocation(1.0, 2.0))!!).jsonObject
+
+        assertEquals("1.0", content["latitude"]?.jsonPrimitive?.content)
     }
 
     @Test

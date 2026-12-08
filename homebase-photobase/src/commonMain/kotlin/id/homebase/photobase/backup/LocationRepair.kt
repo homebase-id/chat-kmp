@@ -14,7 +14,9 @@ import id.homebase.photobase.info.headerUpdate
 import id.homebase.photobase.retryingConflicts
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -32,9 +34,11 @@ class LocationRepair(
     private val update: suspend (UpdateFileByFileIdRequest) -> Unit,
     /** Brings the new headers into the local index. */
     private val sync: () -> Unit,
-    /** Null when the file has no metadata or couldn't be read. */
+    /** Null when the file has no metadata; throws when it can't be read. */
     private val content: suspend (path: String, mediaType: BackupMediaType) -> PhotoContent? = MediaMetadataReader(fileOps).let { reader ->
         { path, mediaType ->
+            // The reader takes a file it can't open for one with no metadata; this throws instead.
+            fileOps.readFileHeaderBytes(path, maxBytes = 1)
             if (mediaType == BackupMediaType.Video) {
                 reader.video(path)?.let { PhotoContent.of(it, LibraryFacts()) }
             } else {
@@ -43,14 +47,14 @@ class LocationRepair(
         }
     },
 ) {
-    private enum class Outcome { Written, Settled, Later }
+    private enum class Outcome { Written, Settled, Later, Waiting }
 
     /**
      * Repairs at most [MAX_READS] photos, the least tried first, and stops on a failure that isn't the photo's. A mark
      * put off [MAX_TRIES] times is dropped. With [limitedAccess] a photo outside the selection looks gone, so it waits.
      */
     suspend fun repair(limitedAccess: Boolean) {
-        ledger.settleLocationsWithheld(MAX_TRIES)
+        ledger.settleLocationsWithheld(MAX_TRIES, limitedAccess)
         var written = 0
         try {
             for (marked in ledger.locationsWithheld(MAX_READS)) {
@@ -67,9 +71,9 @@ class LocationRepair(
                 when (outcome) {
                     Outcome.Later -> ledger.deferLocationWithheld(marked.uniqueId)
                     Outcome.Written -> written++
-                    Outcome.Settled -> {}
+                    Outcome.Settled, Outcome.Waiting -> {}
                 }
-                if (outcome != Outcome.Later) ledger.clearLocationWithheld(marked.uniqueId)
+                if (outcome == Outcome.Written || outcome == Outcome.Settled) ledger.clearLocationWithheld(marked.uniqueId)
             }
         } finally {
             if (written > 0) {
@@ -80,12 +84,23 @@ class LocationRepair(
     }
 
     private suspend fun repair(marked: SelectLocationsWithheld, limitedAccess: Boolean): Outcome {
-        val onPhone = try {
-            readContent(marked.deviceAssetId, BackupMediaType.ofCode(marked.mediaType))
+        val mediaType = BackupMediaType.ofCode(marked.mediaType)
+        val exported = try {
+            source.export(marked.deviceAssetId, mediaType)
         } catch (_: AssetPermanentlyUnavailableException) {
-            return if (limitedAccess) Outcome.Later else Outcome.Settled
+            return if (limitedAccess) Outcome.Waiting else Outcome.Settled
         } catch (_: AssetNotOnDeviceException) {
             return Outcome.Later
+        }
+        val onPhone = try {
+            content(exported.parts.first { it.role == ExportedPartRole.Primary }.path, mediaType)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(tag = TAG, throwable = e) { "couldn't read ${marked.deviceAssetId}" }
+            return Outcome.Later
+        } finally {
+            exported.deleteTemporaryParts(fileOps)
         }
         val found = onPhone?.location ?: return Outcome.Settled
         val uniqueId = Uuid.parse(marked.uniqueId)
@@ -99,16 +114,6 @@ class LocationRepair(
         }
     }
 
-    private suspend fun readContent(assetId: String, mediaType: BackupMediaType): PhotoContent? {
-        val exported = source.export(assetId, mediaType)
-        try {
-            val primary = exported.parts.first { it.role == ExportedPartRole.Primary }
-            return content(primary.path, mediaType)
-        } finally {
-            exported.deleteTemporaryParts(fileOps)
-        }
-    }
-
     private companion object {
         const val TAG = "LocationRepair"
         const val MAX_READS = 100
@@ -119,6 +124,8 @@ class LocationRepair(
 /** [stored] PhotoContent with [at] put in; null when it has a location already, a place set by hand, or can't be read. */
 internal fun withRestoredLocation(stored: String?, at: MediaLocation): String? {
     val fields = if (stored == null) emptyMap() else runCatching { Json.parseToJsonElement(stored).jsonObject }.getOrNull() ?: return null
-    if ("latitude" in fields || fields["placeByHand"]?.jsonPrimitive?.booleanOrNull == true) return null
-    return JsonObject(fields + at.contentFields()).toString()
+    if (fields["latitude"].let { it != null && it !is JsonNull } || fields["placeByHand"]?.jsonPrimitive?.booleanOrNull == true) return null
+    // Unversioned content gets 1, as an edit does: this writes only the location, not 2's every field.
+    val version = if ("v" in fields) emptyMap() else mapOf("v" to JsonPrimitive(1))
+    return JsonObject(fields + version + at.contentFields()).toString()
 }

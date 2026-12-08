@@ -27,6 +27,8 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlinx.coroutines.test.testTimeSource
@@ -1333,6 +1335,35 @@ class PhotoBackupRunTest {
         assertEquals(BackupRunOutcome.Finished, run.run(request(limit = 5.minutes)))
         assertEquals(0, continuations)
         assertTrue(testScheduler.currentTime - started <= 5.minutes.inWholeMilliseconds, "the repair ends with the run's budget")
+    }
+
+    @Test
+    fun aRunCancelledInItsLocationRepairHasDoneItsBookkeeping() = runTest {
+        source.next = fullListing(asset("withheld"))
+        val repairing = CompletableDeferred<Unit>()
+        val locations = LocationRepair(
+            ledger, source, NoFileOps,
+            header = {
+                repairing.complete(Unit)
+                awaitCancellation()
+            },
+            update = {},
+            sync = {},
+            content = { _, _ -> PhotoContent(latitude = 55.67, longitude = 12.56) },
+        )
+        val (run, _) = newRun(uploader(), locations)
+        probe.locationsWithheld = true
+        run.run(request())
+        probe.locationsWithheld = false
+        now += 60_000
+        val rearmsBefore = rearms
+
+        val job = launch { run.run(request()) }
+        repairing.await()
+        job.cancelAndJoin()
+
+        assertEquals(now, ledger.lastSuccessMs())
+        assertTrue(rearms > rearmsBefore)
     }
 
     @Test

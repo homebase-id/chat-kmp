@@ -440,19 +440,6 @@ class PhotoBackupRun(
         }
         uploader.kick()
         val settled = timed(BackupStage.Settle) { awaitUploadsSettled(request) }
-        // Taken before the repair, which only uses time left over and mustn't turn a finished run into a continuation.
-        val outcome = if (request.budget.isExpired) BackupRunOutcome.OutOfTime else BackupRunOutcome.Finished
-        val repairLocations = locations != null && settled && drive.notReady == null && !probe.photoLocationsWithheld() &&
-            backupPauseReason(settings(), probe.state(), interactive) == null
-        if (repairLocations) {
-            try {
-                withTimeoutOrNull(request.budget.remaining) { locations?.repair(probe.libraryAccess() == LibraryAccess.Limited) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(tag = TAG, throwable = e) { "location repair failed" }
-            }
-        }
 
         val counts = ledger.counts()
         if (finished && settled && counts.pending == 0L && counts.inOutbox + counts.uploading == 0L) {
@@ -465,6 +452,7 @@ class PhotoBackupRun(
             return@coroutineScope paused(it)
         }
         refreshStatus()
+        val outcome = if (request.budget.isExpired) BackupRunOutcome.OutOfTime else BackupRunOutcome.Finished
         Logger.i(tag = TAG) { "end trigger=${request.trigger} outcome=$outcome counts=$counts" }
         // A run that moved nothing would only loop; it waits for the usual triggers.
         val madeProgress = counts.done > before.done || counts.pending < before.pending
@@ -477,6 +465,18 @@ class PhotoBackupRun(
             ledger.videoHoldLeft()?.let { left ->
                 Logger.i(tag = TAG) { "continuing when a photo held for video work is due, in $left" }
                 scheduler.continueSoon(settings(), after = left)
+            }
+        }
+        // Last, so a cancel in it costs only the repair; it uses only the time left.
+        val repairLocations = locations != null && settled && drive.notReady == null && !probe.photoLocationsWithheld() &&
+            backupPauseReason(settings(), probe.state(), interactive) == null
+        if (repairLocations) {
+            try {
+                withTimeoutOrNull(request.budget.remaining) { locations?.repair(probe.libraryAccess() == LibraryAccess.Limited) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(tag = TAG, throwable = e) { "location repair failed" }
             }
         }
         outcome
@@ -690,7 +690,7 @@ class PhotoBackupRun(
 
     private suspend fun handOff(row: DeviceBackupAsset, uniqueId: Uuid, transcoding: TranscodeGuard) {
         // Before the export: a process death after the send must not leave the photo unmarked.
-        if (locationsWithheld) ledger.markLocationWithheld(row.deviceAssetId, uniqueId)
+        if (locationsWithheld) ledger.markLocationWithheld(uniqueId)
         val handedOff = timed(BackupStage.Prepare) { uploader.handOff(row, uniqueId, transcoding) }
         // Leaving the app cancels the run. A row left unmarked is sent again, over a body file the session is still reading.
         withContext(NonCancellable) {

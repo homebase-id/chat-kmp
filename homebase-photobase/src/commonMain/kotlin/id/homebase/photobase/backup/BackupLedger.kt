@@ -363,14 +363,15 @@ class BackupLedger(
 
     suspend fun rowsInOutbox(): List<DeviceBackupAsset> = store.selectInStates(IN_OUTBOX)
 
-    suspend fun markLocationWithheld(deviceAssetId: String, uniqueId: Uuid) = store.markLocationWithheld(uniqueId.toString(), deviceAssetId)
+    suspend fun markLocationWithheld(uniqueId: Uuid) = store.markLocationWithheld(uniqueId.toString())
 
     /** Marks whose photo is still backed up as the marked file, the least tried first. */
     suspend fun locationsWithheld(limit: Int): List<SelectLocationsWithheld> = store.locationsWithheld(BackupState.Done.code, limit.toLong())
 
-    suspend fun settleLocationsWithheld(maxTries: Int) = store.settleLocationsWithheld(
+    /** Under [limitedAccess] a photo outside the selection lists as deleted, so its mark stays. */
+    suspend fun settleLocationsWithheld(maxTries: Int, limitedAccess: Boolean) = store.settleLocationsWithheld(
         maxTries.toLong(),
-        listOf(BackupState.Failed.code, BackupState.Skipped.code, BackupState.DeletedOnDevice.code),
+        listOfNotNull(BackupState.Failed.code, BackupState.Skipped.code, BackupState.DeletedOnDevice.code.takeUnless { limitedAccess }),
     )
 
     suspend fun deferLocationWithheld(uniqueId: String) = store.deferLocationWithheld(uniqueId)

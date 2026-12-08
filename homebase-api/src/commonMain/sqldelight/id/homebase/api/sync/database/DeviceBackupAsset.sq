@@ -30,7 +30,6 @@ CREATE TABLE IF NOT EXISTS DeviceBackupPrepareStart(
 -- A file sent while the OS withheld the photo's location: its header gets it once access is granted.
 CREATE TABLE IF NOT EXISTS DeviceBackupLocationWithheld(
   uniqueId TEXT NOT NULL PRIMARY KEY,
-  deviceAssetId TEXT NOT NULL,
   tries INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_device_backup_location_withheld_tries ON DeviceBackupLocationWithheld(tries);
@@ -156,13 +155,14 @@ clearAllPrepareStarts:
 DELETE FROM DeviceBackupPrepareStart;
 
 markLocationWithheld:
-INSERT OR REPLACE INTO DeviceBackupLocationWithheld(uniqueId, deviceAssetId, tries) VALUES (?, ?, 0);
+INSERT OR REPLACE INTO DeviceBackupLocationWithheld(uniqueId, tries) VALUES (?, 0);
 
--- Only a file whose photo is still backed up as that file can be repaired.
+-- Only a file whose photo is still backed up as that file can be repaired; any copy of it will do.
 selectLocationsWithheld:
 SELECT w.uniqueId, a.deviceAssetId, a.mediaType FROM DeviceBackupLocationWithheld w
-JOIN DeviceBackupAsset a ON a.deviceAssetId = w.deviceAssetId AND a.uniqueId = w.uniqueId
-WHERE a.state = :doneState
+JOIN DeviceBackupAsset a ON a.deviceAssetId = (
+  SELECT deviceAssetId FROM DeviceBackupAsset WHERE uniqueId = w.uniqueId AND state = :doneState LIMIT 1
+)
 ORDER BY w.tries, w.rowid
 LIMIT :limit;
 
@@ -171,8 +171,7 @@ settleLocationsWithheld:
 DELETE FROM DeviceBackupLocationWithheld
 WHERE tries >= :maxTries OR NOT EXISTS (
   SELECT 1 FROM DeviceBackupAsset a
-  WHERE a.deviceAssetId = DeviceBackupLocationWithheld.deviceAssetId
-    AND a.uniqueId = DeviceBackupLocationWithheld.uniqueId
+  WHERE a.uniqueId = DeviceBackupLocationWithheld.uniqueId
     AND a.state NOT IN :settledStates
 );
 
