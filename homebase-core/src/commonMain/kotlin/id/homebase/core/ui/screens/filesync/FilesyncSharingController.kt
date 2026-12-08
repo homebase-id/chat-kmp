@@ -307,12 +307,10 @@ internal class FilesyncSharingController(
         scope.launch {
             val added = attempt("changing ${group.circleId}'s members", FilesyncError.GroupFailed) { sharing.setGroupMembers(group, members) }
             if (!added.isNullOrEmpty()) tellAboutGroup(group, added)
-            // Read back, so a change that only partly went through shows as it is.
-            val recipients = guarded { sharing.audiences() } ?: return@launch
-            update { s ->
-                val shown = (s.recipient as? FilesyncAudience.Group)?.takeIf { it.circleId == group.circleId }
-                s.copy(recipients = recipients, recipient = shown?.let { recipients.firstOrNull { r -> r is FilesyncAudience.Group && r.circleId == group.circleId } ?: it } ?: s.recipient)
-            }
+            // Read back, so a change that only partly went through shows as it is. The group itself: one nothing is
+            // shared with isn't among the audiences, and may be the one shown.
+            val now = guarded { sharing.audienceOf(group.circleId) } ?: return@launch
+            update { s -> s.copy(recipients = s.recipients.map { if (it.id == now.id) now else it }, recipient = s.recipient?.let { if (it.id == now.id) now else it }) }
         }
     }
 

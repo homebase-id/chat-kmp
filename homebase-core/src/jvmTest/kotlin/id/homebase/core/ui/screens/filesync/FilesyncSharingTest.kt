@@ -1364,6 +1364,15 @@ class FilesyncSharingTest {
         assertEquals(listOf<FilesyncAudience>(toSam), sharing.audiences())
     }
 
+    @Test
+    fun aGroupNothingIsSharedWithIsStillFoundByItsCircle() = runTest {
+        circles = """[{"circle":{"id":"$groupCircle","name":"Hiking","slug":"g0123456789abc","appId":"$appId"},"members":["sam.test","merry.test"]}]"""
+        nothingSharedWith = setOf(groupCircle)
+
+        assertEquals(emptyList(), sharing.audiences())
+        assertEquals(hikingBoth, sharing.audienceOf(groupCircle), "the view of it, and an edit of its members, read it this way")
+    }
+
     private suspend fun decrypted(call: Call, secret: ByteArray): JsonElement =
         Json.parseToJsonElement(CryptoHelper.decryptContentAsString(call.body.decodeToString(), secret))
 
