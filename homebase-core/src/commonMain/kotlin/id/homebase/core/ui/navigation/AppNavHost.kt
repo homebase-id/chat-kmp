@@ -245,7 +245,10 @@ import id.homebase.core.ui.assets.PhotosOutlined
 import id.homebase.core.photobase.PhotobasePreferences
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.ui.PhotoLibraryScreen
+import id.homebase.photobase.ui.OutlivedSaves
+import id.homebase.photobase.ui.PhotoGalleryEvent
 import id.homebase.photobase.ui.PhotoGalleryScreen
+import id.homebase.photobase.ui.showSaveOutcome
 import id.homebase.resources.photobase_label
 import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.ui.BackupIndicatorButton
@@ -321,6 +324,7 @@ import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.core.feed.services.toEmbeddedPostJson
 import id.homebase.core.util.OpenUrlFailures
+import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isWeb
@@ -787,6 +791,16 @@ fun AppNavHost(
     val openedFileFailedMessage = stringResource(MR.string.openedfile_open_failed)
     LaunchedEffect(Unit) {
         OpenedFileInbox.failures.collect { snackbarHostState.showSnackbar(openedFileFailedMessage) }
+    }
+
+    LaunchedEffect(Unit) {
+        OutlivedSaves.outcomes.collect { outcome ->
+            if (outcome is PhotoGalleryEvent.SaveRefused) {
+                uriHandler.offerRefused(outcome.refused) { e -> launch { snackbarHostState.showSaveFailed(e.message) } }
+            } else {
+                snackbarHostState.showSaveOutcome(outcome)
+            }
+        }
     }
 
     val openUrlFailedMessage = stringResource(MR.string.feed_open_link_failed)

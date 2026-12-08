@@ -706,45 +706,66 @@ class PhotoGalleryViewModelTest {
     private fun TestScope.savingViewModel(
         discarded: MutableList<AlbumSaveResult.Refused> = mutableListOf(),
         appScope: CoroutineScope? = null,
+        outlived: (PhotoGalleryEvent.SaveOutcome) -> Boolean = { false },
         save: suspend (PhotoGalleryItem) -> AlbumSaveResult,
     ): PhotoGalleryViewModel {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         return PhotoGalleryViewModel(
             { _, _ -> emptyMap() }, noMover(), reading = StandardTestDispatcher(testScheduler), moveScope = appScope,
-            saveToDevice = save, discardRefused = { discarded += it },
+            saveToDevice = save, outlived = outlived, discardRefused = { discarded += it },
         )
     }
 
     @Test
-    fun aSaveOutlivesTheScreenAndARefusalItBringsBackLaterIsDeleted() = runTest {
+    fun aSaveOutlivesTheScreenAndTheAppSaysHowItEnded() = runTest {
         val refused = AlbumSaveResult.Refused("/tmp/IMG.jpg", "IMG.jpg", "no Photos access")
+        val results = ArrayDeque(listOf<AlbumSaveResult>(AlbumSaveResult.Saved("Pictures"), refused))
+        val toApp = mutableListOf<PhotoGalleryEvent.SaveOutcome>()
         val discarded = mutableListOf<AlbumSaveResult.Refused>()
-        val release = CompletableDeferred<Unit>()
-        val store = ViewModelStore()
-        val viewModel = savingViewModel(discarded, appScope = this) { release.await(); refused }.also { store.put("gallery", it) }
+        results.indices.forEach { _ ->
+            val release = CompletableDeferred<Unit>()
+            val store = ViewModelStore()
+            val viewModel = savingViewModel(discarded, appScope = this, outlived = { toApp += it; true }) { release.await(); results.removeFirst() }
+                .also { store.put("gallery", it) }
 
-        viewModel.onAction(PhotoGalleryUiAction.Save(item(1)))
-        advanceUntilIdle()
-        store.clear()
-        release.complete(Unit)
-        advanceUntilIdle()
+            viewModel.onAction(PhotoGalleryUiAction.Save(item(1)))
+            advanceUntilIdle()
+            store.clear()
+            release.complete(Unit)
+            advanceUntilIdle()
+        }
 
-        assertEquals(listOf(refused), discarded, "the save went on after the screen left, and its file didn't stay behind")
+        assertEquals(listOf(PhotoGalleryEvent.Saved("Pictures"), PhotoGalleryEvent.SaveRefused(refused)), toApp)
+        assertEquals(emptyList(), discarded, "the app offers the refused file")
     }
 
     @Test
-    fun aRefusedSaveTheScreenNeverTookIsDeletedWithTheViewModel() = runTest {
-        val refused = AlbumSaveResult.Refused("/tmp/IMG.jpg", "IMG.jpg", "no storage access")
+    fun aRefusalNothingCanTakeIsDeleted() = runTest {
+        val refused = AlbumSaveResult.Refused("/tmp/IMG.jpg", "IMG.jpg", "no Photos access")
         val discarded = mutableListOf<AlbumSaveResult.Refused>()
         val store = ViewModelStore()
-        val viewModel = savingViewModel(discarded) { refused }.also { store.put("gallery", it) }
+        val viewModel = savingViewModel(discarded, appScope = this, outlived = { false }) { refused }.also { store.put("gallery", it) }
 
         viewModel.onAction(PhotoGalleryUiAction.Save(item(1)))
         advanceUntilIdle()
-        assertEquals(emptyList(), discarded, "kept for the screen while the view model lives")
+        store.clear()
+
+        assertEquals(listOf(refused), discarded)
+    }
+
+    @Test
+    fun aRefusalWaitingForTheScreenGoesToTheAppWhenTheScreenCloses() = runTest {
+        val refused = AlbumSaveResult.Refused("/tmp/IMG.jpg", "IMG.jpg", "no storage access")
+        val toApp = mutableListOf<PhotoGalleryEvent.SaveOutcome>()
+        val store = ViewModelStore()
+        val viewModel = savingViewModel(outlived = { toApp += it; true }) { refused }.also { store.put("gallery", it) }
+
+        viewModel.onAction(PhotoGalleryUiAction.Save(item(1)))
+        advanceUntilIdle()
+        assertEquals(emptyList(), toApp, "kept for the screen while the view model lives")
 
         store.clear()
-        assertEquals(listOf(refused), discarded)
+        assertEquals(listOf<PhotoGalleryEvent.SaveOutcome>(PhotoGalleryEvent.SaveRefused(refused)), toApp)
     }
 
     @Test
@@ -781,6 +802,8 @@ class PhotoGalleryViewModelTest {
             Triple(hls, { AlbumSaveResult.WriteFailed }, PhotoGalleryEvent.SaveNotConverted),
             Triple(item(1), { throw NetworkException(kotlinx.io.IOException("offline")) }, PhotoGalleryEvent.SaveFailed(FailureKind.Network, "Network failure: offline")),
             Triple(item(1), { throw IllegalStateException("disk full") }, PhotoGalleryEvent.SaveFailed(FailureKind.Other, "disk full")),
+            // Writing it on the device, not the connection.
+            Triple(item(1), { throw kotlinx.io.IOException("No space left on device") }, PhotoGalleryEvent.SaveFailed(FailureKind.Other, "No space left on device")),
         )
         cases.forEach { (photo, save, outcome) ->
             val viewModel = savingViewModel(save = save)

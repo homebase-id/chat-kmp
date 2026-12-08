@@ -6,6 +6,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.FailureKind
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.lostConnection
 import id.homebase.api.client.serverReason
 import id.homebase.api.sync.DriveState
 import id.homebase.api.video.isHlsVideo
@@ -112,13 +113,15 @@ sealed interface PhotoGalleryEvent {
     /** Standard or HD, but no smaller copy can be made: only Original can go. */
     data object ShareOnlyOriginal : PhotoGalleryEvent
     data class ShareFailed(val kind: FailureKind, val reason: String?) : PhotoGalleryEvent
-    data class Saved(val location: String) : PhotoGalleryEvent
-    /** The device's album refused it (Android 9 without storage access, iOS without Photos access); the screen offers it another way. */
-    data class SaveRefused(val refused: AlbumSaveResult.Refused) : PhotoGalleryEvent
-    data object SaveMissing : PhotoGalleryEvent
+    /** How a save ended: shown by the gallery, or by the app ([OutlivedSaves]) once the gallery has gone. */
+    sealed interface SaveOutcome : PhotoGalleryEvent
+    data class Saved(val location: String) : SaveOutcome
+    /** The device's album refused it (Android 9 without storage access, iOS without Photos access); it's offered another way. */
+    data class SaveRefused(val refused: AlbumSaveResult.Refused) : SaveOutcome
+    data object SaveMissing : SaveOutcome
     /** A video kept as HLS that couldn't be made into an MP4. */
-    data object SaveNotConverted : PhotoGalleryEvent
-    data class SaveFailed(val kind: FailureKind, val reason: String?) : PhotoGalleryEvent
+    data object SaveNotConverted : SaveOutcome
+    data class SaveFailed(val kind: FailureKind, val reason: String?) : SaveOutcome
 }
 
 sealed interface PhotoGalleryUiAction {
@@ -196,7 +199,9 @@ class PhotoGalleryViewModel(
     /** Null when the server has no file for the photo. */
     private val exportForShare: (suspend (PhotoGalleryItem, ShareChoice) -> String?)? = null,
     private val saveToDevice: (suspend (PhotoGalleryItem) -> AlbumSaveResult)? = null,
-    /** Deletes a refused save's file that no screen took: it's the decrypted original. */
+    /** Takes a save's outcome the gallery left before it landed; false when it can't. */
+    private val outlived: (PhotoGalleryEvent.SaveOutcome) -> Boolean = OutlivedSaves::offer,
+    /** Deletes a refused save's file nothing took: it's the decrypted original. */
     private val discardRefused: (AlbumSaveResult.Refused) -> Unit = {},
 ) : ViewModel() {
     val canShare: Boolean get() = exportForShare != null
@@ -233,7 +238,10 @@ class PhotoGalleryViewModel(
     val uiState: StateFlow<PhotoGalleryUiState> = _uiState.asStateFlow()
 
     // Kept until the screen takes them: one that lands while the screen is away is shown when it's back.
-    private val _events = Channel<PhotoGalleryEvent>(Channel.BUFFERED) { (it as? PhotoGalleryEvent.SaveRefused)?.let { e -> discardRefused(e.refused) } }
+    // A save outlives the screen: what it sends after onCleared, or left waiting then, goes to the app instead.
+    private val _events = Channel<PhotoGalleryEvent>(Channel.BUFFERED) { event ->
+        if (event is PhotoGalleryEvent.SaveOutcome && !outlived(event)) (event as? PhotoGalleryEvent.SaveRefused)?.let { discardRefused(it.refused) }
+    }
     val events: Flow<PhotoGalleryEvent> = _events.receiveAsFlow()
 
     init {
@@ -331,8 +339,7 @@ class PhotoGalleryViewModel(
         }
     }
 
-    // The app's scope where there is one: a save the person started finishes even if they leave. A refusal no screen
-    // takes is deleted by the channel's onUndeliveredElement, whether it's sent after onCleared or still waiting then.
+    // The app's scope where there is one: a save the person started finishes even if they leave.
     private fun save(item: PhotoGalleryItem) {
         val saveIt = saveToDevice ?: return
         if (_uiState.value.saving != null) return
@@ -351,16 +358,21 @@ class PhotoGalleryViewModel(
             } catch (e: Throwable) {
                 // Throwable: a failed browser download throws a JsException, which isn't an Exception.
                 Logger.w(tag = TAG, throwable = e) { "save of ${item.fileId} failed" }
-                _events.send(PhotoGalleryEvent.SaveFailed(FailureKind.of(e), e.serverReason() ?: e.message))
-                // Reported, then rethrown: an Error isn't an ordinary failure.
-                if (e is Error) throw e
+                // An IOException counts as Network, but one writing the file on the device isn't the connection's.
+                val kind = FailureKind.of(e).let { if (it == FailureKind.Network && !e.lostConnection()) FailureKind.Other else it }
+                try {
+                    _events.send(PhotoGalleryEvent.SaveFailed(kind, e.serverReason() ?: e.message))
+                } finally {
+                    // Reported, then rethrown, even when the send can't be: an Error isn't an ordinary failure.
+                    if (e is Error) throw e
+                }
             } finally {
                 _uiState.update { it.copy(saving = null) }
             }
         }
     }
 
-    // What the screen never took: a refused save's file goes with it (onUndeliveredElement).
+    // A save outcome the screen never took goes to the app (onUndeliveredElement).
     override fun onCleared() {
         _events.cancel()
     }
