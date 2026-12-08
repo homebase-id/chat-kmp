@@ -22,7 +22,7 @@ object PhotobaseProtocol {
     /** An album: its unique id is also the local tag on its photos. */
     const val AlbumFileType = 7203
 
-    /** A phone app folder (WhatsApp, Screenshots): its unique id, the same from every phone, is the local tag on its photos. */
+    /** A phone app folder (WhatsApp, Screenshots): its unique id, the same from every phone, is its photos' groupId. */
     const val PhoneFolderFileType = 7205
 
     /**

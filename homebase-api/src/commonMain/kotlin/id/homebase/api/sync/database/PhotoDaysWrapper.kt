@@ -77,13 +77,11 @@ class PhotoDaysWrapper(
             }
         }
 
-    /** For each of [groups] that a photo with one of [archivalStatuses] belongs to: how many do, and the newest one's header. */
-    suspend fun groupedCovers(identityId: Uuid, driveId: Uuid, groups: Collection<Uuid>, archivalStatuses: List<Long>): List<TagCover> =
-        groups.chunked(IDS_PER_READ).flatMap { chunk ->
-            databaseManager.readValue("photoDays.groupedCovers") {
-                queries.groupedCovers(chunk, identityId, driveId, archivalStatuses) { group, photos, jsonHeader, _ -> TagCover(group!!, photos.toInt(), jsonHeader) }
-                    .executeAsList()
-            }
+    /** Every group a photo with one of [archivalStatuses] belongs to: how many do, and the newest one's header. */
+    suspend fun groupCovers(identityId: Uuid, driveId: Uuid, archivalStatuses: List<Long>): List<TagCover> =
+        databaseManager.readValue("photoDays.groupCovers") {
+            queries.groupCovers(identityId, driveId, archivalStatuses) { group, photos, jsonHeader, _ -> TagCover(group!!, photos.toInt(), jsonHeader) }
+                .executeAsList()
         }
 
     /** Every file carrying [tag], in any state. */

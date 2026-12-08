@@ -171,10 +171,13 @@ class PhotoDaysWrapperTest {
             OdinSystemSerializer.deserialize<HomebaseFile>(it.jsonHeader).fileMetadata.appData.userDate
         })
         val page = capture.lastPlan()
-        assertEquals(listOf(folder to 2), db.photoDays.groupedCovers(identity, photos, listOf(folder, Uuid.random()), listOf(10)).map { it.tag to it.photos })
+        val groups = db.photoDays.groupCovers(identity, photos, listOf(10)).associate { it.tag to it.photos }
         val covers = capture.lastPlan()
+        assertEquals(2, groups[folder])
+        assertEquals(2, groups.size, "the other folder's too, and no photo outside a group")
 
-        for (plan in listOf(counts, oneDay, page, covers)) assertTrue("idx_chatmessage_convid_userDate (groupId=? AND fileType=?" in plan, plan)
+        for (plan in listOf(counts, oneDay, page)) assertTrue("idx_chatmessage_convid_userDate (groupId=? AND fileType=?" in plan, plan)
+        assertTrue("IdxPhotoShelf (identityId=? AND driveId=? AND archivalStatus=?" in covers, covers)
     }
 
     @Test

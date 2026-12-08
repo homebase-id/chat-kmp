@@ -233,6 +233,7 @@ import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.photobase.PhotobaseRecord
 import id.homebase.photobase.social.PhotoActionService
 import id.homebase.photobase.social.PhotoCommentsService
+import id.homebase.photobase.gallery.PhotoAlbumList
 import id.homebase.photobase.gallery.PhotoAlbumSource
 import id.homebase.photobase.gallery.PhotoAlbums
 import id.homebase.photobase.gallery.photosTagged
@@ -1602,7 +1603,7 @@ val appModule = module {
                 get<PhotoGalleryStore>().forget()
                 get<PhotoGalleries>().forget()
                 get<PhotoAlbumSource>().forget()
-                get<PhotoAlbumSource>(PhoneFoldersQualifier).forget()
+                get<PhotoAlbumList>(PhoneFoldersQualifier).forget()
                 get<PhotoBackupEntry>().forgetDrive()
                 // Also when a 403 took the drive out of this session, or it would stay in the list every device mounts from.
                 val registry = get<DriveRegistry>()
@@ -1654,7 +1655,7 @@ val appModule = module {
         )
     }
     single<PhotoAlbumSource> { photoAlbums(AlbumKind.Album) }
-    single<PhotoAlbumSource>(PhoneFoldersQualifier) { photoAlbums(AlbumKind.PhoneFolder) }
+    single<PhotoAlbumList>(PhoneFoldersQualifier) { photoAlbums(AlbumKind.PhoneFolder) }
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), get(), get()) }
     single { PhotoActionService(get(), get(), get(), get(), get()) }
     factory<PhotoInfoSource> {

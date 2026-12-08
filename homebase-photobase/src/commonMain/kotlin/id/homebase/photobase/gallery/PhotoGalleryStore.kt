@@ -73,11 +73,11 @@ class PhotoGalleryStore internal constructor(
     suspend fun albumRecords(kind: AlbumKind): List<HomebaseFile> =
         parsedOffMain(db.photoDays.headersOfType(identityId(), photosDriveId, kind.fileType.toLong()))
 
-    /** For each of [albums] of [kind] that holds a photo it shows: how many, and the newest. */
+    /** For each of [albums] holding a photo it shows: how many, and the newest; for phone folders, every one with a photo. */
     suspend fun albumCovers(kind: AlbumKind, albums: Collection<Uuid>): Map<Uuid, AlbumCover> =
         when (kind) {
             AlbumKind.Album -> db.photoDays.taggedCovers(identityId(), photosDriveId, albums, kind.shown.longs())
-            AlbumKind.PhoneFolder -> db.photoDays.groupedCovers(identityId(), photosDriveId, albums, kind.shown.longs())
+            AlbumKind.PhoneFolder -> db.photoDays.groupCovers(identityId(), photosDriveId, kind.shown.longs())
         }.associate { it.tag to AlbumCover(it.photos, parsed(it.newestHeader)?.toGalleryItem()) }
 
     /** Every photo carrying [tag], binned and deleted ones too. */

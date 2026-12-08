@@ -91,7 +91,8 @@ fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
                 }
             }
             items(phoneFolders.orEmpty(), key = { PhotoGallery.PhoneFolder(it.id).key }) { folder ->
-                AlbumCard(folder, onOpen = { onOpen(PhotoGallery.PhoneFolder(folder.id)) }, modifier = Modifier.padding(8.dp))
+                val name = folder.name.ifBlank { stringResource(MR.string.photobase_phone_folders_title) }
+                AlbumCard(folder.copy(name = name), onOpen = { onOpen(PhotoGallery.PhoneFolder(folder.id)) }, modifier = Modifier.padding(8.dp))
             }
         }
     }

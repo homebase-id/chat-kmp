@@ -126,7 +126,10 @@ class PhotoMover(
             val versionTag = file?.fileMetadata?.versionTag
             when {
                 file != null && file.fileState != FileState.Active -> tally.gone(1)
-                file != null && versionTag != null && file.archival in moves -> ready += Write(FileVersionTag(fileId, versionTag), moves.getValue(file.archival))
+                file != null && versionTag != null && file.archival in moves -> {
+                    tally.seen[fileId] = file.archival
+                    ready += Write(FileVersionTag(fileId, versionTag), moves.getValue(file.archival))
+                }
                 else -> unsure += fileId
             }
         }
@@ -206,10 +209,13 @@ class PhotoMover(
                 continue
             }
             val versionTag = now?.fileMetadata?.versionTag
+            // Where this device saw it, if it did: only a photo still there is written, and only its own place is done.
+            val seen = tally.seen[fileId]
             when {
                 now == null || now.fileState != FileState.Active -> tally.gone(1)
-                !tally.goneIsDone && now.archival in moves.values -> tally.done++
-                versionTag != null && now.archival in moves -> still += Write(FileVersionTag(fileId, versionTag), moves.getValue(now.archival))
+                !tally.goneIsDone && if (seen != null) now.archival == moves[seen] else now.archival in moves.values -> tally.done++
+                versionTag != null && now.archival in moves && (seen == null || now.archival == seen) ->
+                    still += Write(FileVersionTag(fileId, versionTag), moves.getValue(now.archival))
                 else -> tally.changedElsewhere++
             }
         }
@@ -227,6 +233,7 @@ class PhotoMover(
     private class Write(val file: FileVersionTag, val to: ArchivalStatus?)
 
     private class Tally(val goneIsDone: Boolean) {
+        val seen = mutableMapOf<Uuid, ArchivalStatus>()
         var done = 0
         var changedElsewhere = 0
         var failed = 0

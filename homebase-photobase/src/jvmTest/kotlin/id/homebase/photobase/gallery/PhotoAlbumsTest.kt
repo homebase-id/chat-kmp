@@ -119,8 +119,8 @@ class PhotoAlbumsTest {
     }
 
     @Test
-    fun phoneFoldersComeByNameCountingOnlyThePhotosStillInThem() = runTest {
-        val (whatsApp, screenshots, album) = List(3) { Uuid.random() }
+    fun phoneFoldersComeByNameCountingOnlyThePhotosStillInThemAndOneWithNoRecordYetToo() = runTest {
+        val (whatsApp, screenshots, album, unnamed) = List(4) { Uuid.random() }
         fun HomebaseFile.inGroup(group: Uuid) = copy(fileMetadata = fileMetadata.copy(appData = fileMetadata.appData.copy(groupId = group)))
         val inFolder = photo(2_000, ArchivalStatus(10)).inGroup(whatsApp)
         synced(
@@ -131,11 +131,18 @@ class PhotoAlbumsTest {
             photo(1_000, ArchivalStatus.None).inGroup(whatsApp),
             photo(3_000, ArchivalStatus(11)).inGroup(whatsApp),
             photo(4_000, ArchivalStatus(10), whatsApp),
+            photo(5_000, ArchivalStatus(10)).inGroup(unnamed),
         )
 
         val shown = albums(AlbumKind.PhoneFolder).albums.filterNotNull().first()
 
-        assertEquals(listOf(PhotoAlbum(screenshots, "screenshots"), PhotoAlbum(whatsApp, "WhatsApp", photos = 1, cover = inFolder.toGalleryItem())), shown)
+        assertEquals(
+            listOf(screenshots to 0, whatsApp to 1, unnamed to 1),
+            shown.map { it.id to it.photos },
+            "by name, then a folder whose photos came before its record",
+        )
+        assertEquals(inFolder.toGalleryItem(), shown[1].cover)
+        assertEquals("", shown[2].name)
     }
 
     @Test

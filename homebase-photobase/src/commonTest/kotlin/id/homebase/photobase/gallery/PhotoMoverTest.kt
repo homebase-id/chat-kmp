@@ -385,6 +385,15 @@ class PhotoMoverTest {
         assertEquals(PhotoMoveResult(done = 2), mover.empty().counts())
         assertEquals(listOf(null, null, inFolder), listOf(library, folder, kept).map(::statusOnServer))
     }
+
+    @Test
+    fun aPhotoAnotherDeviceMovedIntoItsFolderIsLeftThereByAMoveFromTheTimeline() = runTest {
+        val photo = photo(ArchivalStatus.None)
+        server.files[photo.fileId] = server.files.getValue(photo.fileId).at(inFolder).newVersion()
+
+        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Archive).counts())
+        assertEquals(inFolder, statusOnServer(photo))
+    }
 }
 
 private fun PhotoMoveResult.counts() = copy(written = emptySet())

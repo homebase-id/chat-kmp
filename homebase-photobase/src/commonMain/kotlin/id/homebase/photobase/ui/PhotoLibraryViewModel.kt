@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.photobase.gallery.LibraryDays
 import id.homebase.photobase.gallery.PhotoAlbum
+import id.homebase.photobase.gallery.PhotoAlbumList
 import id.homebase.photobase.gallery.PhotoAlbumSource
 import id.homebase.photobase.gallery.PhotoGallery
 import kotlinx.coroutines.CancellationException
@@ -25,7 +26,7 @@ import kotlinx.coroutines.launch
 class PhotoLibraryViewModel(
     galleries: List<Pair<PhotoGallery, Flow<LibraryDays>>>,
     private val albumSource: PhotoAlbumSource? = null,
-    phoneFolderSource: PhotoAlbumSource? = null,
+    phoneFolderSource: PhotoAlbumList? = null,
     // The app's: leaving the screen mustn't stop a save halfway. Null runs it on the view model's own.
     private val writeScope: CoroutineScope? = null,
 ) : ViewModel() {

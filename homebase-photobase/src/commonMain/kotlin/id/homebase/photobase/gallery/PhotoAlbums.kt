@@ -33,22 +33,25 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.Serializable
 
-/** [photos] and [cover], the newest of them, count the library and the archive, as the album shows them. */
+/** [photos] and [cover], the newest of them, count what its gallery shows; [name] is blank for a folder with no record yet. */
 data class PhotoAlbum(val id: Uuid, val name: String, val photos: Int = 0, val cover: PhotoGalleryItem? = null)
 
-interface PhotoAlbumSource {
-    /** Newest made first, null until read; kept current while collected. */
+interface PhotoAlbumList {
+    /** In its kind's order, null until read; kept current while collected. */
     val albums: StateFlow<List<PhotoAlbum>?>
 
+    /** Photobase is gone: the albums are read again from scratch. */
+    fun forget()
+}
+
+/** The albums the user makes. */
+interface PhotoAlbumSource : PhotoAlbumList {
     suspend fun create(name: String): Uuid
 
     suspend fun rename(id: Uuid, name: String)
 
     /** Takes the album's tag off its photos, then deletes the album; the photos stay where they are. */
     suspend fun delete(id: Uuid)
-
-    /** Photobase is gone: the albums are read again from scratch. */
-    fun forget()
 }
 
 @Serializable
@@ -108,15 +111,20 @@ class PhotoAlbums(
     }
 
     override suspend fun create(name: String): Uuid {
+        check(kind == AlbumKind.Album) { "a phone folder's id is its name's" }
         val id = Uuid.random()
         write(id, name, create = true)
         return id
     }
 
     // One deleted elsewhere mustn't come back by a rename.
-    override suspend fun rename(id: Uuid, name: String) = write(id, name, create = false)
+    override suspend fun rename(id: Uuid, name: String) {
+        check(kind == AlbumKind.Album) { "a phone folder is named by its phones" }
+        write(id, name, create = false)
+    }
 
     override suspend fun delete(id: Uuid) {
+        check(kind == AlbumKind.Album) { "a phone folder's photos carry no tag to take off" }
         val tagged = (store.taggedFileIds(id) + taggedOnServer(id)).distinct()
         // A record gone first would leave tags no album names, and nothing to delete again to clear them.
         if (tagged.isNotEmpty() && mover.setTag(id, on = false, tagged).failed > 0) throw IllegalStateException("album $id: tags not all taken off")
@@ -138,9 +146,11 @@ class PhotoAlbums(
 
     private suspend fun list(): List<PhotoAlbum> {
         val records = store.albumRecords(kind)
-        val albums = if (kind.byName) records.mapNotNull { it.album() }.sortedBy { it.name.lowercase() }
+        val named = if (kind.byName) records.mapNotNull { it.album() }.sortedBy { it.name.lowercase() }
         else records.sortedByDescending { it.fileMetadata.created.milliseconds }.mapNotNull { it.album() }
-        val covers = store.albumCovers(kind, albums.map { it.id })
+        val covers = store.albumCovers(kind, named.map { it.id })
+        // A phone folder's photos may arrive before its record, or without one: they're still somewhere to see.
+        val albums = named + (covers.keys - named.mapTo(HashSet()) { it.id }).map { PhotoAlbum(it, name = "") }
         return albums.map { album -> covers[album.id]?.let { album.copy(photos = it.photos, cover = it.cover) } ?: album }
     }
 
