@@ -21,14 +21,16 @@ class PhoneFolders(
     private val askedFor = mutableSetOf<String>()
     private val ensured = mutableSetOf<Uuid>()
 
-    /** Null keeps the photo on the timeline. */
+    /** Null keeps the photo on the timeline: it's in no album listed, or in one the owner shows in the library. */
     suspend fun of(albumIds: List<String>): Uuid? {
-        val kept = settings().timelineAlbumIds
-        val candidates = albumIds.filter { it !in kept }
-        if (candidates.isEmpty()) return null
+        if (albumIds.isEmpty() || albumIds.any { it in settings().timelineAlbumIds }) return null
         return lock.withLock {
-            if (candidates.any { it !in names && askedFor.add(it) }) names = albums().associate { it.id to it.name }
-            val name = candidates.firstNotNullOfOrNull { names[it]?.takeIf(String::isNotBlank) } ?: return@withLock null
+            val unknown = albumIds.filter { it !in names && it !in askedFor }
+            if (unknown.isNotEmpty()) {
+                names = albums().associate { it.id to it.name }
+                askedFor += unknown
+            }
+            val name = albumIds.firstNotNullOfOrNull { names[it]?.takeIf(String::isNotBlank) } ?: return@withLock null
             val folder = phoneFolderName(name)
             val id = phoneFolderId(folder)
             if (id !in ensured) {
@@ -38,15 +40,23 @@ class PhoneFolders(
             id
         }
     }
+
+    /** Another identity or a new Photos drive: its folders are written again. */
+    fun forget() {
+        names = emptyMap()
+        askedFor.clear()
+        ensured.clear()
+    }
 }
 
 /** One folder per app across phones: Android's "WhatsApp Images" and "WhatsApp Video" are the iPhone's "WhatsApp". */
 internal fun phoneFolderName(album: String): String {
     val name = album.trim()
-    return MESSENGERS.firstOrNull { name.equals(it, ignoreCase = true) || name.startsWith("$it ", ignoreCase = true) } ?: name
+    return MESSENGERS.firstOrNull { app -> MEDIA_KINDS.any { kind -> name.equals("$app$kind", ignoreCase = true) } } ?: name
 }
 
 /** The same id from every phone for a folder of that name. */
 internal fun phoneFolderId(name: String): Uuid = Md5.toGuidId("photobase-phone-folder:${name.lowercase()}")
 
-private val MESSENGERS = listOf("WhatsApp", "Telegram", "Signal", "Viber", "WeChat", "Messenger", "Threema")
+private val MESSENGERS = listOf("WhatsApp", "WhatsApp Business", "Telegram", "Signal", "Viber", "WeChat", "Messenger", "Threema")
+private val MEDIA_KINDS = listOf("", " Images", " Video", " Videos", " Animated Gifs", " Stickers", " Photos")

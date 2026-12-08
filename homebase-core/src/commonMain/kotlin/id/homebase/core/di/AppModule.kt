@@ -1889,6 +1889,7 @@ private fun Scope.photoBackupController(): PhotoBackupController {
             },
             drive = PhotosDrive,
             workDispatcher = backgroundCpuDispatcher,
+            onReset = folders::forget,
         )
     }
     val configFile = PhotobaseConfigFile(get())

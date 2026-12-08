@@ -1,6 +1,12 @@
 package id.homebase.photobase.backup
 
+import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
+import id.homebase.api.client.drives.upload.UploadFileRequest
+import id.homebase.core.photobase.PhotobaseProtocol
+import id.homebase.photobase.PhotobaseRecord
+import id.homebase.photobase.gallery.ensurePhoneFolder
+import id.homebase.photobase.gallery.galleryTestFile
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,10 +19,11 @@ class PhoneFoldersTest {
     private var settings = BackupSettings()
     private val ensured = mutableListOf<Pair<Uuid, String>>()
     private var ensureFails = false
+    private var albumsFail = false
     private val deviceAlbums = mutableListOf(DeviceAlbum("wa-img", "WhatsApp Images", 3), DeviceAlbum("wa-vid", "WhatsApp Video", 1), DeviceAlbum("shots", "Screenshots", 2))
 
     private val folders = PhoneFolders(
-        albums = { reads++; deviceAlbums.toList() },
+        albums = { reads++; if (albumsFail) throw IllegalStateException("MediaStore") else deviceAlbums.toList() },
         settings = { settings },
         ensure = { id, name -> if (ensureFails) throw IllegalStateException("offline"); ensured += id to name },
     )
@@ -41,10 +48,29 @@ class PhoneFoldersTest {
     }
 
     @Test
-    fun anAlbumShownInTheLibraryHasNoFolder() = runTest {
+    fun anAlbumShownInTheLibraryHasNoFolderEvenBesideAnotherAlbum() = runTest {
         settings = BackupSettings(timelineAlbumIds = setOf("shots"))
         assertNull(folders.of(listOf("shots")))
+        assertNull(folders.of(listOf("wa-img", "shots")), "iOS albums overlap: the library choice wins")
         assertEquals(0, reads, "kept albums aren't looked up")
+    }
+
+    @Test
+    fun aFailedAlbumReadIsTriedAgain() = runTest {
+        albumsFail = true
+        assertFailsWith<IllegalStateException> { folders.of(listOf("wa-img")) }
+        albumsFail = false
+
+        assertEquals(phoneFolderId("WhatsApp"), folders.of(listOf("wa-img")))
+    }
+
+    @Test
+    fun afterAResetAFoldersRecordIsWrittenAgain() = runTest {
+        folders.of(listOf("wa-img"))
+        folders.forget()
+        folders.of(listOf("wa-img"))
+
+        assertEquals(2, ensured.size)
     }
 
     @Test
@@ -73,6 +99,7 @@ class PhoneFoldersTest {
         assertEquals("WhatsApp", phoneFolderName("whatsapp animated gifs"))
         assertEquals("Telegram", phoneFolderName("Telegram Video"))
         assertEquals("Holiday Photos", phoneFolderName(" Holiday Photos "))
+        assertEquals("Signal Hill Hike", phoneFolderName("Signal Hill Hike"), "only an app's own folder names")
         assertEquals(phoneFolderId("WhatsApp"), phoneFolderId("whatsapp"))
     }
 
@@ -86,5 +113,21 @@ class PhoneFoldersTest {
         assertEquals(ArchivalStatus(10), inFolder.archivalStatus)
         assertNull(onTimeline.groupId)
         assertNull(onTimeline.archivalStatus)
+    }
+
+    @Test
+    fun aFoldersRecordIsWrittenOnlyWhenItHasNone() = runTest {
+        val id = phoneFolderId("WhatsApp")
+        var held: HomebaseFile? = null
+        val uploads = mutableListOf<UploadFileRequest>()
+        val record = PhotobaseRecord({ _, _ -> held }, { uploads += it }, { error("no update") }) { _, _ -> null }
+
+        record.ensurePhoneFolder(id, "WhatsApp")
+        assertEquals(id, uploads.single().metadata.appData.uniqueId)
+        assertEquals(PhotobaseProtocol.PhoneFolderFileType, uploads.single().metadata.appData.fileType)
+
+        held = galleryTestFile(0)
+        record.ensurePhoneFolder(id, "WhatsApp")
+        assertEquals(1, uploads.size, "another phone's record stands")
     }
 }
