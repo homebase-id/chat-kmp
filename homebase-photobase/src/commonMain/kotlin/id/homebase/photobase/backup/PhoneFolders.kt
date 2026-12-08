@@ -6,8 +6,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
 /**
- * The phone app folder a photo is backed up into: the first of its device albums the owner hasn't kept in the library.
- * A photo of the camera's own folders has none, as the device lists no album for them.
+ * The phone app folder a photo is backed up into: its first listed album's, unless any of its albums shows in the
+ * library. A photo of the camera's own folders has none, as the device lists no album for them.
  */
 class PhoneFolders(
     private val albums: suspend () -> List<DeviceAlbum>,

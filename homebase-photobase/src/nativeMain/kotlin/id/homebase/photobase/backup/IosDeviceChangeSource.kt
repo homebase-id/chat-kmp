@@ -68,7 +68,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
             if (delta != null) {
                 DeviceChanges(
                     assets((delta.inserted + delta.updated) - delta.deleted, albumsOf), delta.deleted.toList(), mapOf(TOKEN_KEY to newToken),
-                    currentIds = if (wantCurrentIds) listAll(albumIds, albumsOf).mapTo(mutableSetOf()) { it.id } else null,
+                    currentIds = if (wantCurrentIds) listAll(albumIds, lazyOf(emptyMap())).mapTo(mutableSetOf()) { it.id } else null,
                 )
             } else {
                 val all = listAll(albumIds, albumsOf)
@@ -235,7 +235,8 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
             PHAssetMediaSubtypeVideoCinematic to PhotoKinds.CINEMATIC,
         )
         const val TAG = "IosDeviceChangeSource"
-        const val TOKEN_KEY = "ios.changeToken"
+        // Renamed when assets began carrying their albums: one full listing fills the rows listed before.
+        const val TOKEN_KEY = "ios.changeToken.albums"
         const val UNEDITED = 0L
     }
 }
