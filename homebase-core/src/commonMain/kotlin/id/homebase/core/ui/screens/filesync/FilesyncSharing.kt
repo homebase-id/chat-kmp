@@ -637,8 +637,7 @@ class FilesyncSharing(
         }
     }
 
-    // A row refused, its file deleted for good meanwhile, mustn't leave the rest shared: the first failure, every row tried.
-    // Unless none of a few went through: the server is out of reach, and each few after would wait as long to fail.
+    // A row refused, its file deleted for good meanwhile, is passed over; with the server out of reach, each few after would wait as long to fail.
     private suspend fun withdrawEach(fileIds: List<Uuid>, circleId: Uuid): Exception? {
         var failed: Exception? = null
         fileIds.chunked(PARALLEL).forEach { chunk ->
@@ -647,21 +646,26 @@ class FilesyncSharing(
                     async { (withRetryResult(RETRY, TAG) { filesyncShares.withdraw(FilesyncProtocol.DriveAlias, fileId, circleId) } as? RetryResult.Failure)?.exception }
                 }.awaitAll()
             }.filterNotNull()
-            if (failures.size == chunk.size) throw failures.first()
+            if (failures.size == chunk.size && failures.all { UNREACHED(it) || it is UnauthorizedException }) throw failures.first()
             failed = failed ?: failures.firstOrNull()
         }
         return failed
     }
 
-    // Retried: one of these failing hides the whole list.
-    private suspend fun sharesAnything(circleId: Uuid): Boolean = withRetryResult(RETRY, TAG) {
-        filesyncQuery.queryBatch(
-            FilesyncProtocol.DriveAlias,
-            QueryBatchRequest(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = 1)),
-        ).searchResults.isNotEmpty()
-    }.getOrThrow() == true
+    // Yes when it can't be read: one audience's failed answer mustn't hide the others. A refused sign-in is passed on.
+    private suspend fun sharesAnything(circleId: Uuid): Boolean {
+        val asked = withRetryResult(RETRY, TAG) {
+            filesyncQuery.queryBatch(
+                FilesyncProtocol.DriveAlias,
+                QueryBatchRequest(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = 1)),
+            ).searchResults.isNotEmpty()
+        }
+        if (asked !is RetryResult.Failure) return asked.getOrNull() == true
+        if (asked.exception is UnauthorizedException) throw asked.exception
+        Logger.w(asked.exception, TAG) { "whether anything is shared with $circleId couldn't be read" }
+        return true
+    }
 
-    // What's in Recently deleted too, unless [liveOnly].
     private fun nodesSharedWith(circleId: Uuid, liveOnly: Boolean) = FileQueryParams(
         fileType = listOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType),
         fileState = listOf(FileState.Active),
@@ -1050,7 +1054,8 @@ class FilesyncSharing(
         private const val PAGE = 1000
         private const val MARKER_ATTEMPTS = 3
         private const val SYNC_KEY = "sync"
-        private val RETRY = RetryConfig(maxRetries = 3, retryOn = { it.isTransientNetworkFailure() || it is ServerException })
+        private val UNREACHED: (Exception) -> Boolean = { it.isTransientNetworkFailure() || it is ServerException }
+        private val RETRY = RetryConfig(maxRetries = 3, retryOn = UNREACHED)
         private const val ADD_MANY_LIMIT = 500
         private const val PARALLEL = 8
         private const val STOP_PASSES = 3
