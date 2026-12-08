@@ -60,12 +60,14 @@ import id.homebase.api.client.eventbus.EventBus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -1348,7 +1350,9 @@ class FilesyncSharingTest {
             setOf("/files/$plan/shares/$samsCircle", "/files/$binned/shares/$samsCircle"),
             calls.filter { it.request.method == HttpMethod.Delete }.map { it.path.substringAfter(FilesyncProtocol.DriveAlias.toString()) }.toSet(),
         )
-        val asked = decrypted(calls.first { it.path.endsWith("/query-batch") }, filesyncSecret).jsonObject["queryParams"]!!.jsonObject
+        val query = decrypted(calls.first { it.path.endsWith("/query-batch") }, filesyncSecret).jsonObject
+        assertEquals("createdDate", query["resultOptionsRequest"]!!.jsonObject["sorting"]!!.jsonPrimitive.content, "by change date, the server leaves out a share just written")
+        val asked = query["queryParams"]!!.jsonObject
         assertEquals(samsCircle.toString(), asked["sharedWith"]!!.jsonArray.single().jsonPrimitive.content)
         assertTrue(asked["archivalStatus"].let { it == null || it is JsonNull }, "what's in Recently deleted stops being shared too")
         assertTrue(calls.none { "/connections/circles/delete" in it.path })
@@ -1465,8 +1469,119 @@ class FilesyncSharingTest {
 
         nothingSharedWith = emptySet()
         assertEquals(listOf<FilesyncAudience>(toSam), sharing.sharedWithNow())
-        val asked = calls.last { it.path.endsWith("/query-batch") }.let { decrypted(it, filesyncSecret) }.jsonObject["queryParams"]!!.jsonObject
+        val query = calls.last { it.path.endsWith("/query-batch") }.let { decrypted(it, filesyncSecret) }.jsonObject
+        assertEquals("createdDate", query["resultOptionsRequest"]!!.jsonObject["sorting"]!!.jsonPrimitive.content)
+        val asked = query["queryParams"]!!.jsonObject
         assertTrue(asked["archivalStatus"].let { it == null || it is JsonNull }, "a share on something in Recently deleted counts: restored, it's shared again")
+    }
+
+    // The screen's side of it, over the same server.
+    @Volatile private var shown = FilesyncSharingState()
+    private val events = Channel<FilesyncUiEvent>(Channel.UNLIMITED)
+
+    private fun TestScope.controller() = FilesyncSharingController(
+        backgroundScope, sharing,
+        object : FilesyncSharingSteps {
+            override suspend fun restore() = true
+            override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit) = error("nothing here signs in")
+            override suspend fun permission(): FilesyncSharingPermission? = null
+        },
+        handles = { emptyMap() },
+        listFolders = { FilesyncNodes(emptyMap(), emptyMap()) },
+        tell = { _, _ -> emptyList() },
+        writeScope = backgroundScope,
+        state = { shown },
+        update = { change -> shown = change(shown) },
+        send = events::send,
+    )
+
+    // In real time: the server answers on its own threads.
+    private suspend fun nextEvent() = withContext(Dispatchers.Default) { withTimeout(5_000) { events.receive() } }
+    private suspend fun until(what: String, reached: () -> Boolean) =
+        withContext(Dispatchers.Default) { assertTrue(withTimeoutOrNull(5_000) { while (!reached()) delay(10) } != null, what) }
+
+    private fun sharedWithSam(name: String, node: Uuid = Uuid.random(), file: Uuid = Uuid.random()) =
+        """{"searchResults":[${sharedFile(name, samsCircle, "read", uniqueId = node, fileId = file)}],"hasMoreRows":false}"""
+
+    @Test
+    fun stopSharingFromTheirViewIsBusyBeforeItRunsThenClosesTheViewAndSaysSo() = runTest {
+        shown = FilesyncSharingState(on = true, recipient = toSam, recipientFiles = emptyList(), sharedWithNow = listOf(toSam))
+        sharedPages += sharedWithSam("plan.pdf")
+        nothingSharedWith = setOf(samsCircle)
+        val controller = controller()
+
+        controller.stopSharingAll()
+        assertEquals(toSam.id, shown.stoppingAll, "before any of it has run")
+        controller.stopSharingAll()
+
+        assertEquals<FilesyncUiEvent>(FilesyncUiEvent.StoppedSharing(toSam), nextEvent())
+        assertNull(shown.recipient, "their view is closed")
+        until("it's no longer busy and they're no longer listed") { shown.stoppingAll == null && shown.sharedWithNow.isEmpty() }
+        assertEquals(1, calls.count { it.request.method == HttpMethod.Delete }, "the second press started nothing")
+        assertNull(events.tryReceive().getOrNull())
+    }
+
+    @Test
+    fun aStopThatFailsSaysSoAndShowsWhatIsStillShared() = runTest {
+        shown = FilesyncSharingState(on = true, recipient = toSam, recipientFiles = emptyList())
+        val stuck = Uuid.random()
+        // Every read, the view's after it too, finds the share that can't be ended.
+        repeat(8) { sharedPages += sharedWithSam("stuck.pdf", file = stuck) }
+        withdrawsRefusedFor = setOf(stuck)
+
+        controller().stopSharingAll()
+
+        assertEquals(FilesyncError.StopAllFailed, (nextEvent() as FilesyncUiEvent.Error).error)
+        assertEquals(toSam, shown.recipient, "the view stays")
+        until("the view lists what's left") { shown.stoppingAll == null && shown.recipientFiles?.map { it.node.name } == listOf("stuck.pdf") }
+    }
+
+    @Test
+    fun aShareWithThoseBeingStoppedStartsNothingAndOneWithSomeoneElseDoes() = runTest {
+        val asked = FilesyncSharingState(on = true, shareWith = listOf(moved), stoppingAll = toSam.id)
+        shown = asked
+        val controller = controller()
+
+        controller.share(toSam, FilesyncAccess.View, FilesyncExpiry.Never, "")
+        assertEquals(asked, shown)
+
+        controller.share(hikingBoth, FilesyncAccess.View, FilesyncExpiry.Never, "")
+        assertTrue(shown.sending)
+    }
+
+    @Test
+    fun stoppingOneFileTakesItOutOfTheListItWasStoppedIn() = runTest {
+        val node = Uuid.random()
+        val file = Uuid.random()
+        repeat(2) { sharedPages += sharedWithSam("plan.pdf", node, file) }
+        shown = FilesyncSharingState(on = true)
+        val controller = controller()
+        controller.openRecipient(toSam)
+        until("their files are listed") { shown.recipientFiles?.size == 1 }
+
+        controller.stopSharing(node)
+
+        until("it left the list") { shown.recipientFiles?.isEmpty() == true }
+        assertEquals(1, calls.count { it.request.method == HttpMethod.Delete })
+    }
+
+    @Test
+    fun stoppingOneFileWithAnotherViewOpenedMeanwhileLeavesThatViewsListAndReadsWhoIsSharedWith() = runTest {
+        val node = Uuid.random()
+        val file = Uuid.random()
+        repeat(2) { sharedPages += sharedWithSam("plan.pdf", node, file) }
+        shown = FilesyncSharingState(on = true, sharedWithNow = listOf(toSam))
+        nothingSharedWith = setOf(samsCircle, groupCircle)
+        val controller = controller()
+        controller.openRecipient(toSam)
+        until("their files are listed") { shown.recipientFiles?.size == 1 }
+
+        controller.stopSharing(node)
+        // The group's view, opened before the answer; the same file is shared with it.
+        shown = shown.copy(recipient = hikingBoth)
+
+        until("who is shared with was read again") { shown.sharedWithNow.isEmpty() }
+        assertEquals(listOf(node), shown.recipientFiles?.map { it.node.nodeId }, "the group's list isn't the one it was stopped in")
     }
 
     private companion object {

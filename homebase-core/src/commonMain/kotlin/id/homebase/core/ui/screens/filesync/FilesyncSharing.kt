@@ -621,7 +621,7 @@ class FilesyncSharing(
             repeat(STOP_PASSES + 1) { pass ->
                 val shared = withRetryResult(RETRY, TAG) {
                     buildList {
-                        filesyncQuery.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = PAGE)) { page ->
+                        filesyncQuery.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), BY_CREATION.copy(maxRecords = PAGE)) { page ->
                             addAll(page.searchResults.map { it.fileId })
                             true
                         }
@@ -657,7 +657,7 @@ class FilesyncSharing(
         val asked = withRetryResult(RETRY, TAG) {
             filesyncQuery.queryBatch(
                 FilesyncProtocol.DriveAlias,
-                QueryBatchRequest(nodesSharedWith(circleId, liveOnly = false), QueryBatchResultOptionsRequest(maxRecords = 1)),
+                QueryBatchRequest(nodesSharedWith(circleId, liveOnly = false), BY_CREATION.copy(maxRecords = 1)),
             ).searchResults.isNotEmpty()
         }
         if (asked !is RetryResult.Failure) return asked.getOrNull() == true
@@ -1059,6 +1059,8 @@ class FilesyncSharing(
         private const val ADD_MANY_LIMIT = 500
         private const val PARALLEL = 8
         private const val STOP_PASSES = 3
+        // Sorted by change date, a query leaves out what changed in its last instant: no order for one that says nothing is shared.
+        private val BY_CREATION = QueryBatchResultOptionsRequest(sorting = QueryBatchSortField.CreatedDate)
         private val recipientsDeclared = filesyncAppRegistration.circles.single { it.slug == FilesyncProtocol.CircleSlug }
         // The recipients and editors circles' slugs never look like this; nothing else of Filesync's may.
         private val GROUP_SLUG = Regex("g[0-9a-f]{13}")
