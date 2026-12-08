@@ -1,9 +1,11 @@
 package id.homebase.core.image
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.await
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.IRect
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.webext.installPixelsFromArrayBuffer
 import org.jetbrains.skiko.InternalSkikoApi
@@ -37,7 +39,12 @@ class WritablePixels private constructor(val bitmap: Bitmap, val jsSink: JsAny, 
                 bitmap.close()
                 return null
             }
-            val inPlace = if (allowInPlace) heapSink(bitmap) else null
+            val inPlace = try {
+                if (allowInPlace) heapSink(bitmap) else null
+            } catch (e: CancellationException) {
+                bitmap.close()
+                throw e
+            }
             return WritablePixels(bitmap, inPlace ?: ownSink(width * height * 4), inPlace != null)
         }
     }
@@ -49,12 +56,22 @@ private suspend fun heapSink(bitmap: Bitmap): JsAny? {
     val pixmap = bitmap.peekPixels() ?: return null
     val address = pixmap.addr
     pixmap.close()
-    val sink = runCatching { heapView(awaitSkiko.await(), address, bitmap.width * bitmap.height * 4) }.getOrNull() ?: return null
-    val last = bitmap.width * bitmap.height - 1
-    writeProbe(sink, last)
-    bitmap.notifyPixelsChanged()
-    val landed = bitmap.getColor(0, 0) == PROBE_FIRST && bitmap.getColor(last % bitmap.width, last / bitmap.width) == PROBE_LAST
-    return sink.takeIf { landed }
+    val skiko = try {
+        awaitSkiko.await<JsAny>()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        return null
+    }
+    val sink = heapView(skiko, address, bitmap.width * bitmap.height * 4) ?: return null
+    return sink.takeIf { seesBitmap(bitmap, it) }
+}
+
+// Only reads through the sink: one that misses the bitmap points at someone else's memory.
+internal fun seesBitmap(bitmap: Bitmap, sink: JsAny): Boolean {
+    bitmap.erase(PROBE_FIRST)
+    bitmap.erase(PROBE_LAST, IRect.makeXYWH(bitmap.width - 1, bitmap.height - 1, 1, 1))
+    return readsProbe(sink, bitmap.width * bitmap.height - 1)
 }
 
 private const val PROBE_FIRST = 0xFF123456.toInt()
@@ -74,11 +91,11 @@ private fun heapView(skiko: JsAny, address: Int, length: Int): JsAny? = js(
     }"""
 )
 
-private fun writeProbe(sink: JsAny, lastPixel: Int): Unit = js(
+private fun readsProbe(sink: JsAny, lastPixel: Int): Boolean = js(
     """{
-        var p = sink.pixels();
-        p.set([0x12, 0x34, 0x56, 0xFF], 0);
-        p.set([0x65, 0x43, 0x21, 0xFF], lastPixel * 4);
+        var p = sink.pixels(), i = lastPixel * 4;
+        return p[0] === 0x12 && p[1] === 0x34 && p[2] === 0x56 && p[3] === 0xFF
+            && p[i] === 0x65 && p[i + 1] === 0x43 && p[i + 2] === 0x21 && p[i + 3] === 0xFF;
     }"""
 )
 

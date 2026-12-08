@@ -95,7 +95,7 @@ private fun frameSize(box: IntSize, video: IntSize): IntSize {
     return IntSize(max(1, (box.width / scale).roundToInt()), max(1, (box.height / scale).roundToInt()))
 }
 
-private class ClipFrames {
+internal class ClipFrames {
     var decoder: JsAny? = null
     var videoSize by mutableStateOf(IntSize.Zero)
     var image by mutableStateOf<Image?>(null)
@@ -131,14 +131,19 @@ private class ClipFrames {
     }
 
     suspend fun resize(size: IntSize) = lock.withLock {
-        val decoder = decoder ?: return@withLock
-        if (closed || size == IntSize.Zero || size == pixels?.let { IntSize(it.width, it.height) }) return@withLock
-        val next = WritablePixels.create(size.width, size.height) ?: return@withLock
-        val old = pixels
-        pixels = next
-        // The decoder writes on its own schedule: it must point at the new pixels before the old ones are freed.
-        setClipTarget(decoder, next.jsSink, size.width, size.height)
-        old?.close()
+        try {
+            if (decoder == null || size == IntSize.Zero || size == pixels?.let { IntSize(it.width, it.height) }) return@withLock
+            val next = WritablePixels.create(size.width, size.height) ?: return@withLock
+            // close() may have run while create suspended.
+            val decoder = decoder ?: return@withLock next.close()
+            val old = pixels
+            pixels = next
+            // The decoder writes on its own schedule: it must point at the new pixels before the old ones are freed.
+            setClipTarget(decoder, next.jsSink, size.width, size.height)
+            old?.close()
+        } finally {
+            if (closed) release()
+        }
     }
 
     fun close() {
@@ -199,6 +204,8 @@ private fun createClipDecoder(
         v.addEventListener('loadedmetadata', size);
         v.addEventListener('resize', size);
         v.addEventListener('ended', function () { finish(onEnded, ''); });
+        // WebKit can pause a video that isn't in the page, and then sends neither ended nor error.
+        v.addEventListener('pause', function () { if (!v.ended) finish(onError, 'paused by the browser'); });
         v.addEventListener('error', function () { finish(onError, 'media error ' + (v.error ? v.error.code + ' ' + v.error.message : '')); });
         v.src = url;
         v.play().catch(function (e) { finish(onError, 'play() refused: ' + e); });

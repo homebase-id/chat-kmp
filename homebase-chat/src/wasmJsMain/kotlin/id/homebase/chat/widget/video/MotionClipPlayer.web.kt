@@ -23,11 +23,24 @@ internal actual fun MotionClipPlayer(
     onError: () -> Unit,
 ) {
     val payloadReader = koinInject<PayloadReader>()
-    var url by remember(data) { mutableStateOf<String?>(null) }
+    MotionClipFromBlobUrl(data, { payloadReader.mp4BlobUrl(data) }, modifier, onFirstFrame, onEnded, onError)
+}
 
-    LaunchedEffect(data) {
+/** Owns the blob URL [fetch] makes, and revokes it. */
+@Composable
+internal fun MotionClipFromBlobUrl(
+    key: Any,
+    fetch: suspend () -> String?,
+    modifier: Modifier,
+    onFirstFrame: () -> Unit,
+    onEnded: () -> Unit,
+    onError: () -> Unit,
+) {
+    var url by remember(key) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(key) {
         try {
-            val blobUrl = payloadReader.mp4BlobUrl(data)
+            val blobUrl = fetch()
             if (blobUrl == null) onError() else url = blobUrl
         } catch (e: CancellationException) {
             throw e
@@ -37,7 +50,9 @@ internal actual fun MotionClipPlayer(
         }
     }
     DisposableEffect(url) {
-        onDispose { url?.let(::revokeObjectUrlJs) }
+        // Captured: read at dispose time, the state already holds the URL that replaced this one.
+        val owned = url
+        onDispose { owned?.let(::revokeObjectUrlJs) }
     }
 
     url?.let { MotionClipFrames(it, modifier, onFirstFrame, onEnded, onError) }

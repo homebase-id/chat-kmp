@@ -1,6 +1,8 @@
 package id.homebase.core.image
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.await
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
@@ -12,6 +14,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WritablePixelsTest {
@@ -51,6 +54,29 @@ class WritablePixelsTest {
         }
     }
 
+    @Test
+    fun cancellingCreateHandsBackNoPixels() = runTest {
+        var created: WritablePixels? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { created = WritablePixels.create(3, 2) }
+        job.cancel()
+        job.join()
+        assertTrue(job.isCancelled)
+        assertNull(created?.also { it.close() }, "a cancelled create still handed back pixels")
+    }
+
+    @Test
+    fun aProbeThatMissesTheBitmapWritesNothing() {
+        val bitmap = Bitmap()
+        try {
+            assertTrue(bitmap.allocPixels(ImageInfo(3, 2, ColorType.RGBA_8888, ColorAlphaType.OPAQUE)))
+            val elsewhere = patternedSink(3 * 2 * 4)
+            assertFalse(seesBitmap(bitmap, elsewhere))
+            assertTrue(stillPatterned(elsewhere), "the probe wrote into memory that isn't the bitmap's")
+        } finally {
+            bitmap.close()
+        }
+    }
+
     private suspend fun assertShows(pixels: WritablePixels, seed: Int) {
         fill(pixels.jsSink, seed)
         pixels.commit()
@@ -73,6 +99,12 @@ private fun fill(sink: JsAny, seed: Int): Unit = js(
         }
     }"""
 )
+
+private fun patternedSink(length: Int): JsAny =
+    js("{ var b = new Uint8Array(length); for (var i = 0; i < length; i++) b[i] = (i * 7 + 1) & 0xFF; return { pixels: function () { return b; } }; }")
+
+private fun stillPatterned(sink: JsAny): Boolean =
+    js("{ var b = sink.pixels(); for (var i = 0; i < b.length; i++) if (b[i] !== ((i * 7 + 1) & 0xFF)) return false; return true; }")
 
 private fun heapBytes(skiko: JsAny): Int = js("skiko.wasmExports.memory.buffer.byteLength")
 
