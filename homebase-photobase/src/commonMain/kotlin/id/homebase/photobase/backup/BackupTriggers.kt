@@ -2,6 +2,7 @@ package id.homebase.photobase.backup
 
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration
+import kotlin.uuid.Uuid
 
 class BatteryGuidance(val openSettings: () -> Unit)
 
@@ -18,6 +19,9 @@ class BatteryGuidance(val openSettings: () -> Unit)
  *   process running while [PhotoBackupController.holdAppForVideo] waits (Android 14+), false where it can't (Android
  *   below 14, iOS), and the run is then cancelled. [stopKeepingAppRunning], from any thread, withdraws it, started or
  *   still waiting.
+ * - [takeVideoHeldWhenKilled], at process start, returns the video the last process was held for when it ended, unless
+ *   it ended in a crash, and forgets it: that attempt isn't counted as a crashed prepare. Android reads the exit reason
+ *   (a crash, native crash or ANR keeps the count). Null where nothing is held: iOS.
  * - [batteryGuidance] is null where there's nothing to advise.
  */
 interface BackupTriggers : BackupScheduler {
@@ -31,9 +35,11 @@ interface BackupTriggers : BackupScheduler {
 
     fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean
 
-    fun keepAppRunningForVideo(settings: BackupSettings): Boolean
+    fun keepAppRunningForVideo(settings: BackupSettings, video: Uuid): Boolean
 
     fun stopKeepingAppRunning()
+
+    fun takeVideoHeldWhenKilled(): Uuid?
 
     fun batteryGuidance(): BatteryGuidance?
 }

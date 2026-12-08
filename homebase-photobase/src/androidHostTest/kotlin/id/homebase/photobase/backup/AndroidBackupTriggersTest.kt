@@ -1,5 +1,7 @@
 package id.homebase.photobase.backup
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.job.JobScheduler
 import android.content.Context
 import android.net.NetworkCapabilities
@@ -20,8 +22,12 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowActivityManager
+import org.robolectric.shadows.ShadowProcess
 import org.robolectric.annotation.Config
 import kotlin.time.Duration.Companion.minutes
+import kotlin.uuid.Uuid
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -31,6 +37,7 @@ class AndroidBackupTriggersTest {
     private val triggers = AndroidBackupTriggers(context)
     private val jobs get() = context.getSystemService(JobScheduler::class.java)
     private val watch get() = jobs.getPendingJob(AndroidBackupTriggers.LIBRARY_WATCH_JOB_ID)
+    private val video = Uuid.random()
 
     @Before
     fun setUp() {
@@ -133,7 +140,7 @@ class AndroidBackupTriggersTest {
     fun leavingMidTranscodeKeepsTheAppRunningWithItsOwnUserInitiatedJob() {
         triggers.startUserRequestedRun(settings, emptyFlow()) {}
 
-        assertTrue(triggers.keepAppRunningForVideo(settings))
+        assertTrue(triggers.keepAppRunningForVideo(settings, video))
 
         val job = jobs.getPendingJob(AndroidBackupTriggers.VIDEO_JOB_ID)!!
         assertTrue(job.isUserInitiated)
@@ -145,7 +152,7 @@ class AndroidBackupTriggersTest {
     fun theVideoJobTakesAnyNetworkThoughBackUpNowWaitsForWifi() {
         val wifiOnly = settings.copy(wifiOnly = true)
         triggers.startUserRequestedRun(wifiOnly, emptyFlow()) {}
-        triggers.keepAppRunningForVideo(wifiOnly)
+        triggers.keepAppRunningForVideo(wifiOnly, video)
 
         fun network(id: Int) = jobs.getPendingJob(id)!!.requiredNetwork!!
         assertTrue(network(AndroidBackupTriggers.USER_INITIATED_JOB_ID).hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
@@ -155,7 +162,7 @@ class AndroidBackupTriggersTest {
 
     @Test
     fun turningBackupOffCancelsTheVideoJob() {
-        triggers.keepAppRunningForVideo(settings)
+        triggers.keepAppRunningForVideo(settings, video)
 
         triggers.rearm(settings.copy(enabled = false))
 
@@ -165,11 +172,72 @@ class AndroidBackupTriggersTest {
     @Test
     fun lettingTheAppGoWithdrawsAVideoJobStillWaitingAndNothingElse() {
         triggers.startUserRequestedRun(settings, emptyFlow()) {}
-        triggers.keepAppRunningForVideo(settings)
+        triggers.keepAppRunningForVideo(settings, video)
 
         triggers.stopKeepingAppRunning()
 
         assertNull(jobs.getPendingJob(AndroidBackupTriggers.VIDEO_JOB_ID))
         assertNotNull(jobs.getPendingJob(AndroidBackupTriggers.USER_INITIATED_JOB_ID))
+    }
+
+    private fun processEnded(reason: Int, pid: Int = HELD_PID) {
+        shadowOf(context.getSystemService(ActivityManager::class.java)).addApplicationExitInfo(
+            ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder()
+                .setProcessName(context.packageName)
+                .setPid(pid)
+                .setReason(reason)
+                .setTimestamp(System.currentTimeMillis() + 1)
+                .build(),
+        )
+    }
+
+    private fun heldThenEnded(reason: Int): Uuid? {
+        ShadowProcess.setPid(HELD_PID)
+        triggers.keepAppRunningForVideo(settings, video)
+        processEnded(reason)
+        ShadowProcess.setPid(HELD_PID + 1)
+        return AndroidBackupTriggers(context).takeVideoHeldWhenKilled()
+    }
+
+    @Test
+    fun aHeldVideoWhoseProcessTheSystemEndedIsTakenOnceAtTheNextStart() {
+        assertEquals(video, heldThenEnded(ApplicationExitInfo.REASON_LOW_MEMORY))
+        assertNull(AndroidBackupTriggers(context).takeVideoHeldWhenKilled())
+    }
+
+    @Test
+    fun aHeldVideoWhoseProcessWasSignalledIsTaken() {
+        assertEquals(video, heldThenEnded(ApplicationExitInfo.REASON_SIGNALED))
+    }
+
+    @Test
+    fun aHeldVideoWhoseProcessCrashedIsNot() {
+        assertNull(heldThenEnded(ApplicationExitInfo.REASON_CRASH_NATIVE))
+        assertNull("and it's forgotten", AndroidBackupTriggers(context).takeVideoHeldWhenKilled())
+    }
+
+    @Test
+    fun anotherProcessCrashingDoesntCountForTheHeldOne() {
+        ShadowProcess.setPid(HELD_PID)
+        triggers.keepAppRunningForVideo(settings, video)
+        processEnded(ApplicationExitInfo.REASON_LOW_MEMORY)
+        processEnded(ApplicationExitInfo.REASON_CRASH, pid = HELD_PID + 7)
+
+        assertEquals(video, AndroidBackupTriggers(context).takeVideoHeldWhenKilled())
+    }
+
+    @Test
+    fun nothingIsTakenWithoutAHoldOrOnceTheHoldEnded() {
+        processEnded(ApplicationExitInfo.REASON_LOW_MEMORY)
+        assertNull(AndroidBackupTriggers(context).takeVideoHeldWhenKilled())
+
+        ShadowProcess.setPid(HELD_PID)
+        triggers.keepAppRunningForVideo(settings, video)
+        triggers.stopKeepingAppRunning()
+        assertNull(AndroidBackupTriggers(context).takeVideoHeldWhenKilled())
+    }
+
+    private companion object {
+        const val HELD_PID = 4242
     }
 }

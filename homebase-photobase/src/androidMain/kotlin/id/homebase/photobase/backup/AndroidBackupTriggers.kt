@@ -1,5 +1,7 @@
 package id.homebase.photobase.backup
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
@@ -9,6 +11,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.work.BackoffPolicy
@@ -29,6 +32,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
+import kotlin.uuid.Uuid
 
 class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
     private val workManager get() = WorkManager.getInstance(context)
@@ -40,7 +44,7 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
             ALL_WORK.forEach(workManager::cancelUniqueWork)
             prefs.edit().remove(ARMED_KEY).apply()
             jobScheduler.cancel(USER_INITIATED_JOB_ID)
-            jobScheduler.cancel(VIDEO_JOB_ID)
+            stopKeepingAppRunning()
             jobScheduler.cancel(LIBRARY_WATCH_JOB_ID)
             cancelBackupStuckNotification(context)
             return
@@ -115,9 +119,37 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         scheduleUserInitiated(USER_INITIATED_JOB_ID, wifiOnly = settings.wifiOnly)
 
     // Its own id, so it can't replace a "Back up now" waiting for its network. Any network: it only keeps the process alive.
-    override fun keepAppRunningForVideo(settings: BackupSettings): Boolean = scheduleUserInitiated(VIDEO_JOB_ID, wifiOnly = false)
+    override fun keepAppRunningForVideo(settings: BackupSettings, video: Uuid): Boolean =
+        scheduleUserInitiated(VIDEO_JOB_ID, wifiOnly = false).also { if (it) rememberHold(video) }
 
-    override fun stopKeepingAppRunning() = jobScheduler.cancel(VIDEO_JOB_ID)
+    private fun rememberHold(video: Uuid) {
+        prefs.edit()
+            .putString(HELD_VIDEO_KEY, video.toString())
+            .putInt(HELD_PID_KEY, Process.myPid())
+            .putLong(HELD_SINCE_KEY, System.currentTimeMillis())
+            .apply()
+    }
+
+    override fun stopKeepingAppRunning() {
+        jobScheduler.cancel(VIDEO_JOB_ID)
+        forgetHold()
+    }
+
+    override fun takeVideoHeldWhenKilled(): Uuid? {
+        val video = prefs.getString(HELD_VIDEO_KEY, null)?.let(Uuid::parseOrNull) ?: return null
+        val pid = prefs.getInt(HELD_PID_KEY, 0)
+        val since = prefs.getLong(HELD_SINCE_KEY, 0)
+        forgetHold()
+        // No exit reasons below Android 11: a kill isn't counted, nor is a crash.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return video
+        val exit = context.getSystemService(ActivityManager::class.java)
+            .getHistoricalProcessExitReasons(context.packageName, pid, 1)
+            .firstOrNull { it.timestamp >= since }
+        Logger.i(tag = TAG) { "the process held for video $video ended: reason=${exit?.reason}" }
+        return video.takeUnless { exit?.reason in CRASH_REASONS }
+    }
+
+    private fun forgetHold() = prefs.edit().remove(HELD_VIDEO_KEY).remove(HELD_PID_KEY).remove(HELD_SINCE_KEY).apply()
 
     private fun scheduleUserInitiated(id: Int, wifiOnly: Boolean): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
@@ -185,6 +217,11 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
         val ALL_WORK = listOf(MEDIA_CHANGED_WORK, PERIODIC_WORK, OVERNIGHT_WORK, PUSH_WORK, CONTINUATION_WORK)
         const val USER_INITIATED_JOB_ID = 72011
         const val VIDEO_JOB_ID = 72013
+        private const val HELD_VIDEO_KEY = "held-video"
+        private const val HELD_PID_KEY = "held-video-pid"
+        private const val HELD_SINCE_KEY = "held-video-since"
+        // Everything else (low memory, the freezer's or LMK's signal, the user, excess CPU, ...) is the system ending it.
+        val CRASH_REASONS = setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR)
         val SAFETY_NET_PERIOD = 1.hours
         val OVERNIGHT_PERIOD = 8.hours
         val FIRST_RETRY = 1.minutes

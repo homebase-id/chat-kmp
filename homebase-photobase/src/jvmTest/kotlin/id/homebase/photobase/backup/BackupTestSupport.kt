@@ -195,9 +195,12 @@ internal class RecordingTriggers : BackupTriggers {
 
     var keepingAppFails: Exception? = null
 
-    override fun keepAppRunningForVideo(settings: BackupSettings): Boolean {
+    var heldVideo: Uuid? = null
+
+    override fun keepAppRunningForVideo(settings: BackupSettings, video: Uuid): Boolean {
         videoKeeps++
         keepingAppFails?.let { throw it }
+        if (keepsAppForVideo) heldVideo = video
         return keepsAppForVideo
     }
 
@@ -205,7 +208,12 @@ internal class RecordingTriggers : BackupTriggers {
 
     override fun stopKeepingAppRunning() {
         videoKeepsStopped++
+        heldVideo = null
     }
+
+    var videoHeldWhenKilled: Uuid? = null
+
+    override fun takeVideoHeldWhenKilled(): Uuid? = videoHeldWhenKilled.also { videoHeldWhenKilled = null }
 
     override fun batteryGuidance(): BatteryGuidance? = null
 }

@@ -913,54 +913,78 @@ class PhotoBackupControllerTest {
     private suspend fun prepareStarts(id: String) = ledger.unfinishedPrepares(kotlin.uuid.Uuid.parse(ledger.row(id)!!.uniqueId!!))
 
     @Test
-    fun aKillWhileHeldForTheVideoIsNoCrash() = runTest {
+    fun leavingMidTranscodeKeepsCountingItsPrepareWhileHeld() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             triggers.keepsAppForVideo = true
             val controller = controller()
             val (first, _) = transcodingInApp(controller)
-            assertEquals(1L, prepareStarts(first), "a kill in the open app counts as a crash")
 
             controller.onAppBackground()
             runCurrent()
 
             assertTrue(controller.status!!.value.isRunning, "still transcoding")
-            assertEquals(0L, prepareStarts(first), "a kill once the app is left doesn't")
-            transcodes.values.forEach { it.complete(Unit) }
+            assertEquals(1L, prepareStarts(first), "a crash while held still counts")
+            assertEquals(kotlin.uuid.Uuid.parse(ledger.row(first)!!.uniqueId!!), triggers.heldVideo)
+
+            controller.onAppForeground()
             runCurrent()
+            assertNull(triggers.heldVideo, "returning ends the hold")
+            assertEquals(1L, prepareStarts(first))
+
+            transcodes.values.forEach { it.complete(Unit) }
+            advanceTimeBy(5.seconds)
+            runCurrent()
+            assertEquals(0L, prepareStarts(first), "the video was handed off")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** A video whose last two prepares never ended, the second while the app was held for it. */
+    private suspend fun TestScope.videoThatStoppedTwoProcesses(controller: PhotoBackupController): kotlin.uuid.Uuid {
+        enable(controller)
+        val videos = fullListing(asset("a", createdAtMs = 1_000L, mediaType = BackupMediaType.Video))
+        source.next = videos
+        ledger.apply(videos, null)
+        val id = kotlin.uuid.Uuid.random()
+        ledger.markHashed("a", "hash-a", id, 10)
+        repeat(2) { ledger.prepareStarting(id) }
+        return id
+    }
+
+    @Test
+    fun aHeldVideoWhoseProcessTheSystemEndedIsPreparedAgainAtTheNextStart() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            triggers.videoHeldWhenKilled = videoThatStoppedTwoProcesses(controller)
+
+            controller.onProcessStart()
+            controller.onAppForeground()
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertTrue(state("a") in setOf(BackupState.Queued, BackupState.Done), "only one crash counted: ${state("a")}")
         } finally {
             Dispatchers.resetMain()
         }
     }
 
     @Test
-    fun holdingForTheVideoKeepsItsEarlierCrashesAndReturningCountsAKillAgain() = runTest {
+    fun aVideoNotHeldOrThatCrashedWhileHeldKeepsItsCountAtTheNextStart() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            triggers.keepsAppForVideo = true
             val controller = controller()
-            val (first, _) = transcodingInApp(controller)
-            ledger.prepareStarting(kotlin.uuid.Uuid.parse(ledger.row(first)!!.uniqueId!!))
-            assertEquals(2L, prepareStarts(first), "an earlier crash and this attempt")
+            videoThatStoppedTwoProcesses(controller)
 
-            controller.onAppBackground()
-            runCurrent()
-            assertEquals(1L, prepareStarts(first), "the earlier crash still counts")
-
+            controller.onProcessStart()
             controller.onAppForeground()
-            runCurrent()
-            assertEquals(2L, prepareStarts(first), "back in the app, a kill is a crash again")
-
-            controller.onAppBackground()
-            controller.onAppForeground()
-            controller.onAppBackground()
-            runCurrent()
-            assertEquals(1L, prepareStarts(first), "the last of quick leaves and returns wins")
-
-            transcodes.values.forEach { it.complete(Unit) }
             advanceTimeBy(5.seconds)
             runCurrent()
-            assertEquals(0L, prepareStarts(first), "the video was handed off")
+
+            assertEquals(BackupState.Failed, state("a"))
+            assertEquals(2L, prepareStarts("a"))
         } finally {
             Dispatchers.resetMain()
         }
