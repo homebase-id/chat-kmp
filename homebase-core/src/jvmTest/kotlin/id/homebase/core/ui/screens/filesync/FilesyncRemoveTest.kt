@@ -8,6 +8,7 @@ import id.homebase.api.client.drives.files.PerFileBatchResult
 import id.homebase.api.client.drives.files.PerFileResult
 import id.homebase.api.common.SecureByteArray
 import id.homebase.core.filesync.FilesyncProtocol
+import id.homebase.core.filesync.FilesyncRoleFolder
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
@@ -68,18 +69,30 @@ class FilesyncRemoveTest {
     }
 
     @Test
-    fun aSpecialFolderHoldingSomethingStaysWithItEvenInsideADeletedFolder() = runTest {
+    fun aTopFolderStaysEvenEmptyAndInsideADeletedFolder() = runTest {
         val old = node("Old stuff", folder = true)
         val desktops = node("Desktops", folder = true, parent = old.nodeId, id = FilesyncProtocol.DesktopsNodeId)
-        val music = node("Music", folder = true, parent = old.nodeId, id = id.homebase.core.filesync.FilesyncRoleFolder.Music.nodeId)
+        val music = node("Music", folder = true, parent = old.nodeId, id = FilesyncRoleFolder.Music.nodeId)
         children[old.nodeId] = listOf(desktops, music, node("a.txt", parent = old.nodeId))
         children[desktops.nodeId] = listOf(node("Laptop", folder = true, parent = desktops.nodeId))
         val result = remove(old)
 
-        assertEquals(listOf(listOf("Old stuff"), listOf("Music", "a.txt")), sent)
-        assertEquals(listOf(listOf("Desktops", "Music")), askedHolding)
-        assertEquals(listOf(desktops), result.kept)
-        assertEquals(3, result.done)
+        assertEquals(listOf(listOf("Old stuff"), listOf("a.txt")), sent)
+        assertEquals(emptyList(), askedHolding)
+        assertEquals(listOf(desktops, music), result.kept)
+        assertEquals(2, result.done)
+    }
+
+    @Test
+    fun aComputersDesktopStaysOnlyWhileItHoldsSomething() = runTest {
+        val laptop = node("Laptop", folder = true, parent = FilesyncProtocol.DesktopsNodeId)
+        val oldPc = node("Old PC", folder = true, parent = FilesyncProtocol.DesktopsNodeId)
+        children[laptop.nodeId] = listOf(node("notes.txt", parent = laptop.nodeId))
+        val result = remove(laptop, oldPc)
+
+        assertEquals(listOf(listOf("Old PC")), sent)
+        assertEquals(listOf(listOf("Laptop", "Old PC")), askedHolding)
+        assertEquals(listOf(laptop), result.kept)
     }
 
     @Test

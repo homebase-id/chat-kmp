@@ -79,6 +79,8 @@ class PhotoBackupRun(
     private val isStorageFull: suspend (interactive: Boolean) -> Boolean,
     private val drive: BackupDrive = BackupDrive.Ready,
     private val workDispatcher: CoroutineDispatcher? = null,
+    /** On sign-out and when Photobase is gone: what was learned of the drive no longer holds. */
+    private val onReset: () -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val videoPrepare = Mutex()
@@ -103,7 +105,7 @@ class PhotoBackupRun(
     }
 
     /** Returns once the run that was going has written its last row, so a wipe after this can't be written over. */
-    suspend fun stop() = exclusively {}
+    suspend fun stop() = exclusively { onReset() }
 
     /** Runs already waiting for the lock give way rather than start, so they can't get in ahead of [block]. */
     private suspend fun <T> exclusively(block: suspend () -> T): T {
@@ -188,7 +190,10 @@ class PhotoBackupRun(
 
     /** Under the run's lock, so a run that was going can't write a row back after the wipe. */
     suspend fun forget() {
-        exclusively { ledger.clear() }
+        exclusively {
+            ledger.clear()
+            onReset()
+        }
         resetStatus()
     }
 

@@ -191,7 +191,7 @@ class FilesyncRestoreTest {
                     uniqueId = row.nodeId,
                     groupId = row.parent,
                     fileType = if (row.folder) FilesyncProtocol.FolderFileType else FilesyncProtocol.FileFileType,
-                    archivalStatus = ArchivalStatus.fromInt(row.archival),
+                    archivalStatus = ArchivalStatus(row.archival),
                     content = Base64.encode(row.key.encryptDataAes("""{"v":1,"name":"${row.name}"${if (row.folder) "" else ""","size":1"""}}""".encodeToByteArray())),
                 ),
             ),

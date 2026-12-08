@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SharedContentDescriptorTest {
@@ -184,5 +185,21 @@ class SharedContentDescriptorTest {
             listOf(ShareDestination.Vault),
             activatedShareDestinations(vault = true, filesync = false, feed = false, webDrop = false),
         )
+    }
+
+    @Test
+    fun swift_descriptor_names_each_file_by_its_cleaned_original_name() {
+        val fromSwift = """{"contentType":"FILE","fileNames":["share_1_0.pdf","share_1_1.jpg","share_1_2.dat"],"mimeTypes":["application/pdf","image/jpeg","application/octet-stream"],"originalNames":["Q3: plan.pdf","../../IMG_1234.jpg",null],"targetConversationId":"c","targetConversationIds":["c"],"destination":"Chat"}"""
+        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(fromSwift)
+        assertEquals("Q3_ plan.pdf", parsed.originalName(0))
+        assertEquals("IMG_1234.jpg", parsed.originalName(1))
+        assertNull(parsed.originalName(2))
+    }
+
+    @Test
+    fun descriptor_written_before_original_names_has_none() {
+        val old = """{"contentType":"IMAGE","fileNames":["share_1_0.jpg"],"mimeTypes":["image/jpeg"],"targetConversationId":"c0ffee"}"""
+        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(old)
+        assertNull(parsed.originalName(0))
     }
 }

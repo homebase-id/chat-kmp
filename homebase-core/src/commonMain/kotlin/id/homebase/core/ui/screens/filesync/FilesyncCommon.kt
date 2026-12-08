@@ -6,6 +6,7 @@ import id.homebase.resources.filesync_kept_rest
 import id.homebase.resources.filesync_computer_desktop_kept
 import id.homebase.resources.filesync_desktops_kept
 import id.homebase.resources.filesync_special_folder_kept
+import id.homebase.resources.filesync_top_folder_nested_kept
 import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.contacts.PeopleNames
 import androidx.compose.runtime.rememberUpdatedState
@@ -661,8 +662,9 @@ internal fun pluralOfNames(plural: PluralStringResource, names: List<String>): S
 /** Each kind of special folder has its own way out. */
 @Composable
 internal fun keptFoldersText(folders: List<FilesyncNode>, restFollows: Boolean): String = listOfNotNull(
-    namedPlural(MR.plurals.filesync_special_folder_kept, folders.filter { it.role != null }),
-    stringResource(MR.string.filesync_desktops_kept).takeIf { folders.any { it.isDesktops } },
+    namedPlural(MR.plurals.filesync_special_folder_kept, folders.filter { it.role != null && it.atTop }),
+    stringResource(MR.string.filesync_desktops_kept).takeIf { folders.any { it.isDesktops && it.atTop } },
+    namedPlural(MR.plurals.filesync_top_folder_nested_kept, folders.filter { it.isTopFolder && !it.atTop }),
     namedPlural(MR.plurals.filesync_computer_desktop_kept, folders.filter { it.isComputerDesktop }),
     stringResource(MR.string.filesync_kept_rest).takeIf { restFollows },
 ).joinToString("\n\n")

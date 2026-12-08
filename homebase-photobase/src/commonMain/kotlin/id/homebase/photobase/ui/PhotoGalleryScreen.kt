@@ -443,7 +443,7 @@ fun PhotoGalleryScreen(
         ) { sharedTransitionScope, animatedVisibilityScope ->
             GalleryGrid(
                 uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
-                { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { albumName != null }, memory, haptics, sharedTransitionScope, animatedVisibilityScope,
+                { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { gallery is PhotoGallery.Album && albumName != null }, memory, haptics, sharedTransitionScope, animatedVisibilityScope,
             )
         }
         // Above the selection's toolbar when a failed action gives the selection back.

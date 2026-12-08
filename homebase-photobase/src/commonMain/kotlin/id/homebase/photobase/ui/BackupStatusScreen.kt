@@ -186,8 +186,9 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
         )
     }
     if (showAlbums) {
-        BackupAlbumsDialog(albumIds, uiState.albums, uiState.cameraCoversAllAlbums) {
-            if (it != albumIds) onAction(BackupSettingsUiAction.SetAlbums(it))
+        val inLibrary = uiState.settings.timelineAlbumIds
+        BackupAlbumsDialog(albumIds, uiState.albums, uiState.cameraCoversAllAlbums, inLibrary) { chosen, shown ->
+            if (chosen != albumIds || shown != inLibrary) onAction(BackupSettingsUiAction.SetAlbums(chosen, shown))
             showAlbums = false
         }
     }
@@ -211,11 +212,10 @@ fun BackupStatusContent(
             StatTile(status.waitingCount, stringResource(MR.string.photobase_status_pending), Modifier.weight(1f))
             StatTile(status.inProgressCount, stringResource(MR.string.photobase_status_uploading), Modifier.weight(1f))
         }
-        if (status.working.isNotEmpty()) WorkSection(status.working)
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("backupStatusDetails"),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 status.backedUpBytes?.let { DetailRow(stringResource(MR.string.photobase_status_size_backed_up), formatBytes(it)) }
@@ -228,6 +228,8 @@ fun BackupStatusContent(
             }
         }
         if (status.failedCount > 0) FailureSection(status, onRetry)
+        // Last: it comes and goes with each photo, and anything below it would jump.
+        if (status.working.isNotEmpty()) WorkSection(status.working)
     }
 }
 

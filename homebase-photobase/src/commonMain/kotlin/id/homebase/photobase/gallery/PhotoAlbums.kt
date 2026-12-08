@@ -3,6 +3,7 @@ package id.homebase.photobase.gallery
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
@@ -32,28 +33,39 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.Serializable
 
-/** [photos] and [cover], the newest of them, count the library and the archive, as the album shows them. */
+/** [photos] and [cover], the newest of them, count what its gallery shows; [name] is blank for a folder with no record yet. */
 data class PhotoAlbum(val id: Uuid, val name: String, val photos: Int = 0, val cover: PhotoGalleryItem? = null)
 
-interface PhotoAlbumSource {
-    /** Newest made first, null until read; kept current while collected. */
+interface PhotoAlbumList {
+    /** In its kind's order, null until read; kept current while collected. */
     val albums: StateFlow<List<PhotoAlbum>?>
 
+    /** Photobase is gone: the albums are read again from scratch. */
+    fun forget()
+}
+
+/** The albums the user makes. */
+interface PhotoAlbumSource : PhotoAlbumList {
     suspend fun create(name: String): Uuid
 
     suspend fun rename(id: Uuid, name: String)
 
     /** Takes the album's tag off its photos, then deletes the album; the photos stay where they are. */
     suspend fun delete(id: Uuid)
-
-    /** Photobase is gone: the albums are read again from scratch. */
-    fun forget()
 }
 
 @Serializable
 private data class AlbumContent(val name: String)
 
-/** An album is a record on the Photos drive whose unique id is the local tag its photos carry. */
+/** What a record on the Photos drive names, by its unique id; [byName] lists them by name rather than newest made first. */
+enum class AlbumKind(val fileType: Int, internal val shown: List<ArchivalStatus>, internal val byName: Boolean) {
+    /** One the user makes: the local tag on its photos, in the library and the archive. */
+    Album(PhotobaseProtocol.AlbumFileType, PhotoShelf.Library.statuses + PhotoShelf.Archive.statuses, byName = false),
+
+    /** A phone app folder the backup fills: its photos' groupId, set as they're uploaded; it shows those still in it. */
+    PhoneFolder(PhotobaseProtocol.PhoneFolderFileType, listOf(PhotoShelf.Library.inPhoneFolder), byName = true),
+}
+
 class PhotoAlbums(
     private val store: PhotoGalleryStore,
     private val record: PhotobaseRecord,
@@ -63,6 +75,7 @@ class PhotoAlbums(
     changes: Flow<PhotoChange>,
     scope: CoroutineScope,
     private val sync: () -> Unit,
+    private val kind: AlbumKind,
 ) : PhotoAlbumSource {
     private val forgotten = MutableStateFlow(0)
     // Read on the one collector stateIn runs.
@@ -72,7 +85,7 @@ class PhotoAlbums(
     override val albums: StateFlow<List<PhotoAlbum>?> = forgotten
         .flatMapLatest {
             val reads = changes
-                .filter { it.mayTouchAlbums() }
+                .filter { it.mayTouch(kind) }
                 .map { }
                 .onStart { emit(Unit) }
                 .conflate()
@@ -98,15 +111,20 @@ class PhotoAlbums(
     }
 
     override suspend fun create(name: String): Uuid {
+        check(kind == AlbumKind.Album) { "a phone folder's id is its name's" }
         val id = Uuid.random()
         write(id, name, create = true)
         return id
     }
 
     // One deleted elsewhere mustn't come back by a rename.
-    override suspend fun rename(id: Uuid, name: String) = write(id, name, create = false)
+    override suspend fun rename(id: Uuid, name: String) {
+        check(kind == AlbumKind.Album) { "a phone folder is named by its phones" }
+        write(id, name, create = false)
+    }
 
     override suspend fun delete(id: Uuid) {
+        check(kind == AlbumKind.Album) { "a phone folder's photos carry no tag to take off" }
         val tagged = (store.taggedFileIds(id) + taggedOnServer(id)).distinct()
         // A record gone first would leave tags no album names, and nothing to delete again to clear them.
         if (tagged.isNotEmpty() && mover.setTag(id, on = false, tagged).failed > 0) throw IllegalStateException("album $id: tags not all taken off")
@@ -118,17 +136,21 @@ class PhotoAlbums(
     }
 
     private suspend fun write(id: Uuid, name: String, create: Boolean) {
-        val content = OdinSystemSerializer.serialize(AlbumContent(name.trim().truncateToCodePoints(MAX_NAME)))
+        val content = albumContent(name)
         try {
-            record.write(id, PhotobaseProtocol.AlbumFileType, create) { content }
+            record.write(id, kind.fileType, create) { content }
         } finally {
             sync()
         }
     }
 
     private suspend fun list(): List<PhotoAlbum> {
-        val albums = store.albumRecords().sortedByDescending { it.fileMetadata.created.milliseconds }.mapNotNull { it.album() }
-        val covers = store.albumCovers(albums.map { it.id })
+        val records = store.albumRecords(kind)
+        val named = if (kind.byName) records.mapNotNull { it.album() }.sortedBy { it.name.lowercase() }
+        else records.sortedByDescending { it.fileMetadata.created.milliseconds }.mapNotNull { it.album() }
+        val covers = store.albumCovers(kind, named.map { it.id })
+        // A phone folder's photos may arrive before its record, or without one: they're still somewhere to see.
+        val albums = named + (covers.keys - named.mapTo(HashSet()) { it.id }).map { PhotoAlbum(it, name = "") }
         return albums.map { album -> covers[album.id]?.let { album.copy(photos = it.photos, cover = it.cover) } ?: album }
     }
 
@@ -140,14 +162,24 @@ class PhotoAlbums(
 
     private companion object {
         const val TAG = "PhotoAlbums"
-        const val MAX_NAME = 100
     }
 }
 
-private fun PhotoChange.mayTouchAlbums(): Boolean = when (this) {
+private fun PhotoChange.mayTouch(kind: AlbumKind): Boolean = when (this) {
     PhotoChange.RoundFinished -> true
-    is PhotoChange.FilesArrived -> files.any { it.fileMetadata.appData.fileType == PhotobaseProtocol.AlbumFileType || it.mayChangeTags() }
+    is PhotoChange.FilesArrived -> files.any {
+        it.fileMetadata.appData.fileType == kind.fileType || if (kind == AlbumKind.PhoneFolder) it.fileMetadata.appData.groupId != null else it.mayChangeTags()
+    }
 }
+
+suspend fun PhotobaseRecord.ensurePhoneFolder(id: Uuid, name: String) {
+    if (header(id)?.fileState == FileState.Active) return
+    write(id, PhotobaseProtocol.PhoneFolderFileType) { albumContent(name) }
+}
+
+private fun albumContent(name: String): String = OdinSystemSerializer.serialize(AlbumContent(name.trim().truncateToCodePoints(MAX_NAME)))
+
+private const val MAX_NAME = 100
 
 /** Every file on the Photos drive carrying [tag], as the server has them. */
 suspend fun DriveQueryProvider.photosTagged(tag: Uuid): List<Uuid> = buildList {

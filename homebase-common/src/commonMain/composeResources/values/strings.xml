@@ -3487,6 +3487,8 @@
     <string name="photobase_backup_quality_note">Applies to new backups. What is already backed up stays as it is.</string>
     <string name="photobase_backup_albums_default">Camera</string>
     <string name="photobase_backup_albums_all">All albums</string>
+    <string name="photobase_backup_albums_folders_note">Photos from another app's album go into a folder of their own under Phone in Albums, not your library.</string>
+    <string name="photobase_backup_album_in_library">Show in library</string>
     <string name="photobase_backup_album_add">Back up</string>
     <string name="photobase_backup_album_add_named">Back up %1$s</string>
     <string name="photobase_backup_wifi_only">Wi-Fi only</string>
@@ -3632,6 +3634,9 @@
     <string name="photobase_album_delete_confirm_text">The album goes on all your devices. Its photos stay where they are.</string>
     <string name="photobase_album_empty_state">Select photos in your library and tap Add to album to put them here.</string>
     <string name="photobase_albums_none">No albums yet.</string>
+    <string name="photobase_phone_folders_title">Phone</string>
+    <string name="photobase_phone_folder_empty_state">Photos backed up from this folder on your phones show here.</string>
+    <string name="photobase_phone_folder_to_timeline">Move to library</string>
     <string name="photobase_album_failed">Couldn't save the album. Try again.</string>
     <string name="photobase_comments_title">Comments</string>
     <string name="photobase_comments_empty">No comments yet</string>
@@ -3788,7 +3793,7 @@
     <string name="settings_send_video_hd_desc">1080p. Stays sharp on big screens.</string>
     <string name="settings_navigation_bar_switch_wide">On desktop and web the side bar shows every app; this chooses for the bottom bar.</string>
     <string name="filesync_desktops_description">Your computers' Desktops</string>
-    <string name="filesync_desktops_kept">Desktops holds your computers' Desktops, so it can't be deleted while anything is in it. Empty and delete each computer's folder once that computer no longer syncs its Desktop, and delete any files in it. Once Desktops is empty, you can delete it here.</string>
+    <string name="filesync_desktops_kept">Desktops holds your computers' Desktops, so it can't be deleted. Once a computer no longer syncs its Desktop, you can empty and delete that computer's folder in it.</string>
     <string name="filesync_kept_rest">You'll be asked about the rest of your selection next.</string>
     <string name="filesync_delete_check_failed">Couldn't check what's in the folder, so nothing was deleted.</string>
     <string name="filesync_kept_within">%1$s (in %2$s)</string>

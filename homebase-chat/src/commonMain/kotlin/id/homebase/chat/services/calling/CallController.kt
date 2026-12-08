@@ -187,6 +187,7 @@ class CallController(
     override fun setVideo(on: Boolean) = post(CallEvent.SetVideo(on))
     override fun switchCamera() = post(CallEvent.SwitchCamera)
     override fun setAudioRoute(route: AudioRoute) = post(CallEvent.SetRoute(route))
+    fun onPlatformRouteChanged(route: AudioRoute) = post(CallEvent.Media(MediaEvent.RouteChanged(route)))
     fun onPermissionDenied() = post(CallEvent.EngineError(FailReason.Permission))
 
     /** Completes once the ring is processed; cancelled if this controller is closed first. */
