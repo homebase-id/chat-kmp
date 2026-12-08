@@ -16,7 +16,6 @@ import kotlin.uuid.Uuid
 
 class PhoneFoldersTest {
     private var reads = 0
-    private var settings = BackupSettings()
     private val ensured = mutableListOf<Pair<Uuid, String>>()
     private var ensureFails = false
     private var albumsFail = false
@@ -24,7 +23,6 @@ class PhoneFoldersTest {
 
     private val folders = PhoneFolders(
         albums = { reads++; if (albumsFail) throw IllegalStateException("MediaStore") else deviceAlbums.toList() },
-        settings = { settings },
         ensure = { id, name -> if (ensureFails) throw IllegalStateException("offline"); ensured += id to name },
     )
 
@@ -45,14 +43,6 @@ class PhoneFoldersTest {
         assertEquals(images, videos)
         assertEquals(listOf(phoneFolderId("WhatsApp") to "WhatsApp"), ensured)
         assertEquals(phoneFolderId("Screenshots"), folders.of(listOf("shots")))
-    }
-
-    @Test
-    fun anAlbumShownInTheLibraryHasNoFolderEvenBesideAnotherAlbum() = runTest {
-        settings = BackupSettings(timelineAlbumIds = setOf("shots"))
-        assertNull(folders.of(listOf("shots")))
-        assertNull(folders.of(listOf("wa-img", "shots")), "iOS albums overlap: the library choice wins")
-        assertEquals(0, reads, "kept albums aren't looked up")
     }
 
     @Test
