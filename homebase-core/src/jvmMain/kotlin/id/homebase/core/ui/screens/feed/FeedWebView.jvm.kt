@@ -6,4 +6,4 @@ internal actual fun enableDomStorage(view: NativeWebView) = Unit
 
 actual fun feedStartScriptSupported(): Boolean = false
 
-internal actual fun addStartScript(view: NativeWebView, startScript: FeedStartScript) = Unit
+internal actual fun addStartScript(view: NativeWebView, startScript: FeedStartScript) = StartScriptRegistration {}

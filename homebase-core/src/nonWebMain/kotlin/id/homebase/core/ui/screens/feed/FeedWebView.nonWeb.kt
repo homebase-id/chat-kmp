@@ -43,7 +43,7 @@ actual fun PlatformFeedWebView(
         navigator = handle.nativeNavigator,
         onCreated = { view: NativeWebView ->
             enableDomStorage(view)
-            handle.startScript?.let { addStartScript(view, it) }
+            handle.attach(view)
         },
     )
 }
@@ -58,8 +58,23 @@ actual fun PlatformFeedWebView(
 internal class KdroidfilterFeedWebView(
     val nativeState: WebViewState,
     val nativeNavigator: WebViewNavigator,
-    val startScript: FeedStartScript?,
+    private var startScript: FeedStartScript?,
 ) : FeedWebView {
+    private var view: NativeWebView? = null
+    private var registered: StartScriptRegistration? = null
+
+    fun attach(view: NativeWebView) {
+        this.view = view
+        registered = startScript?.let { addStartScript(view, it) }
+    }
+
+    override fun replaceStartScript(startScript: FeedStartScript) {
+        this.startScript = startScript
+        val view = view ?: return
+        registered?.remove()
+        registered = addStartScript(view, startScript)
+    }
+
     override val state: FeedWebViewState = object : FeedWebViewState {
         override val isLoading: Boolean get() = nativeState.isLoading
         override val lastLoadedUrl: String? get() = nativeState.lastLoadedUrl
@@ -95,8 +110,12 @@ internal fun ((FeedWebRequest) -> FeedWebRequestDecision).toRequestInterceptor()
         }
     }
 
+internal fun interface StartScriptRegistration {
+    fun remove()
+}
+
 /** Called before the first load. */
-internal expect fun addStartScript(view: NativeWebView, startScript: FeedStartScript)
+internal expect fun addStartScript(view: NativeWebView, startScript: FeedStartScript): StartScriptRegistration
 
 /** Android's WebView ships with DOM storage (localStorage) off; desktop and iOS engines default it on. */
 internal expect fun enableDomStorage(view: NativeWebView)

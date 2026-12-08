@@ -16,5 +16,6 @@ class FeedStartScriptTest {
     fun noStartScriptOffHttps() {
         assertNull(feedStartScript("http://frodo.example.com/apps/feed", "SECRET"))
         assertNull(feedStartScript("about:blank", "SECRET"))
+        assertNull(feedStartScript("https://bücher.example/apps/feed", "SECRET"))
     }
 }

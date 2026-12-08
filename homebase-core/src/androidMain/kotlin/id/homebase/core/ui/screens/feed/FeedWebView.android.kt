@@ -11,6 +11,7 @@ internal actual fun enableDomStorage(view: NativeWebView) {
 actual fun feedStartScriptSupported(): Boolean =
     WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
 
-internal actual fun addStartScript(view: NativeWebView, startScript: FeedStartScript) {
-    WebViewCompat.addDocumentStartJavaScript(view, startScript.script, setOf(startScript.origin))
+internal actual fun addStartScript(view: NativeWebView, startScript: FeedStartScript): StartScriptRegistration {
+    val handler = WebViewCompat.addDocumentStartJavaScript(view, startScript.script, setOf(startScript.origin))
+    return StartScriptRegistration(handler::remove)
 }

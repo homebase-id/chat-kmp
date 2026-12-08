@@ -186,6 +186,12 @@ internal fun FeedWebView(
     LaunchedEffect(webView.state.isLoading, injectionScript) {
         if (!webView.state.isLoading && injectionScript != null && injectionScript != lastInjectedScript && !handoffPending) {
             lastInjectedScript = injectionScript
+            if (startScript != null) {
+                // Else the registered start script writes the old values back on every later load.
+                feedStartScript(url, injectionScript)?.let(webView::replaceStartScript)
+                webView.controller.loadUrl(url)
+                return@LaunchedEffect
+            }
             webView.controller.evaluateJavaScript("$injectionScript\nwindow.$PRE_AUTH_MARKER = true;") {
                 // Navigate explicitly rather than reload(): the SPA may have
                 // client-side-redirected to /owner/login before our injection ran,
@@ -216,7 +222,7 @@ internal fun FeedWebView(
         } else {
             // With the start script, the first finished load was already signed in: that is the handoff.
             if (handoffPending && webView.state.lastLoadedUrl != null) {
-                lastInjectedScript = injectionScript
+                lastInjectedScript = startScript?.injectionScript
             }
             if (lastInjectedScript != null) onAction(FeedUiAction.PageFinished)
         }
@@ -322,6 +328,8 @@ private const val PRE_AUTH_MARKER = "homebasePreAuth"
 /** Null unless [url] is https: the credentials go to that one origin and nowhere else. */
 internal fun feedStartScript(url: String, injectionScript: String): FeedStartScript? {
     val parsed = runCatching { Url(url) }.getOrNull()?.takeIf { it.protocol == URLProtocol.HTTPS } ?: return null
+    // ASCII hosts only: an IDN's location.origin is punycode, and the origin goes into a JS string literal.
+    if (!parsed.host.lowercase().all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' }) return null
     val port = if (parsed.port == URLProtocol.HTTPS.defaultPort) "" else ":${parsed.port}"
     return FeedStartScript(origin = "https://${parsed.host.lowercase()}$port", injectionScript = injectionScript)
 }
