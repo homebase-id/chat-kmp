@@ -136,7 +136,7 @@ class PhotoAlbums(
     }
 
     private suspend fun write(id: Uuid, name: String, create: Boolean) {
-        val content = OdinSystemSerializer.serialize(AlbumContent(name.trim().truncateToCodePoints(MAX_NAME)))
+        val content = albumContent(name)
         try {
             record.write(id, kind.fileType, create) { content }
         } finally {
@@ -162,7 +162,6 @@ class PhotoAlbums(
 
     private companion object {
         const val TAG = "PhotoAlbums"
-        const val MAX_NAME = 100
     }
 }
 
@@ -172,6 +171,15 @@ private fun PhotoChange.mayTouch(kind: AlbumKind): Boolean = when (this) {
         it.fileMetadata.appData.fileType == kind.fileType || if (kind == AlbumKind.PhoneFolder) it.fileMetadata.appData.groupId != null else it.mayChangeTags()
     }
 }
+
+suspend fun PhotobaseRecord.ensurePhoneFolder(id: Uuid, name: String) {
+    if (header(id)?.fileState == FileState.Active) return
+    write(id, PhotobaseProtocol.PhoneFolderFileType) { albumContent(name) }
+}
+
+private fun albumContent(name: String): String = OdinSystemSerializer.serialize(AlbumContent(name.trim().truncateToCodePoints(MAX_NAME)))
+
+private const val MAX_NAME = 100
 
 /** Every file on the Photos drive carrying [tag], as the server has them. */
 suspend fun DriveQueryProvider.photosTagged(tag: Uuid): List<Uuid> = buildList {
