@@ -271,6 +271,19 @@ class BackupLedgerTest {
     }
 
     @Test
+    fun withAHoldAmongTheWaitsTheTimeIsGivenOnlyWhenARetryComesFirst() = runTest {
+        ledger.apply(fullListing(asset("held"), asset("failed")), null)
+        ledger.deferUntilOnDevice(ledger.row("held")!!)
+        ledger.recordFailure(ledger.row("failed")!!, "nope")
+        assertEquals(now + 1.minutes.inWholeMilliseconds, ledger.retryAt(null), "the retry comes first")
+
+        // Two minutes before the hold ends, a third failure waits four: the hold is now the first to end.
+        now += (6.hours - 2.minutes).inWholeMilliseconds
+        repeat(2) { ledger.recordFailure(ledger.row("failed")!!, "nope") }
+        assertNull(ledger.retryAt(null), "the hold comes first")
+    }
+
+    @Test
     fun repeatedFailuresBackOffUpToSixHoursThenStopUntilRetried() = runTest {
         assertEquals(1.minutes, BackupLedger.backoff(1))
         assertEquals(2.minutes, BackupLedger.backoff(2))
