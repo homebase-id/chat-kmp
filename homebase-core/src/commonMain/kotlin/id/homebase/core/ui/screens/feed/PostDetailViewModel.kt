@@ -188,13 +188,11 @@ class PostDetailViewModel(
 
     private suspend fun lookUp() {
         if (findPost(timelineService.timeline.value) == null) {
-            val self = credentialsManager.getActiveCredentials()?.domain
             _storedPost.value = timelineService.findStoredPost(postId)
-                ?: when {
-                    origin == null -> timelineService.syncUntilStored(postId, 15.seconds, driveSyncManager::syncDrive)
-                    // Our own post on another channel is on our own drive; a peer read of ourselves fails.
-                    origin.author == self -> timelineService.findStoredPost(postId, drives = setOf(origin.channelId))
-                    else -> fetchFromAuthor(origin)
+                ?: if (origin != null) {
+                    fetchFromAuthor(origin)
+                } else {
+                    timelineService.syncUntilStored(postId, 15.seconds, driveSyncManager::syncDrive)
                 }
         }
         _storedLookupDone.value = true
@@ -209,7 +207,8 @@ class PostDetailViewModel(
 
     private suspend fun fetchFromAuthor(origin: PostOrigin): FeedPostItem? =
         try {
-            channelPostQueryService.getPostFromAuthor(origin.author, origin.channelId, postId).also {
+            val isSelf = origin.author == credentialsManager.getActiveCredentials()?.domain
+            channelPostQueryService.getPostFromAuthor(origin.author, isSelf, origin.channelId, postId).also {
                 _authorRead.value = if (it == null) {
                     AuthorRead(failure = PostLoadFailure(origin.author, kind = null, reason = null))
                 } else {

@@ -18,9 +18,8 @@ internal fun commentDenial(
     readFromAuthor: Boolean = false,
 ): StringResource? = when {
     !hasPost -> null
-    readFromAuthor -> MR.string.feed_comment_read_only
     !postAllowsComment -> MR.string.feed_post_detail_comments_disabled
-    canReact == null || canReact.allowsComment -> null
+    canReact == null || canReact.allowsComment -> if (readFromAuthor) MR.string.feed_comment_read_only else null
     canReact !is CanReact.Denied -> MR.string.feed_post_detail_comments_disabled
     else -> when (canReact.reason) {
         DenyReason.NotAuthenticated -> MR.string.feed_comment_denied_anonymous

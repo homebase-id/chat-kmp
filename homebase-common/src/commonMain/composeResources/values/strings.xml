@@ -2449,7 +2449,7 @@
     <string name="feed_post_detail_no_access">%1$s hasn't given you access to this post.</string>
     <string name="feed_post_detail_load_failed">Couldn't load the post from %1$s: %2$s</string>
     <string name="feed_post_detail_load_failed_plain">Couldn't load the post from %1$s.</string>
-    <string name="feed_comment_read_only">You can't comment on this post from here yet. Open it on the web to comment.</string>
+    <string name="feed_comment_read_only">You can't comment on this post from here yet.</string>
     <string name="feed_post_detail_sign_in_again">Your sign-in has expired. Sign in again to load this post.</string>
     <string name="feed_post_detail_retry">Try again</string>
     <string name="feed_post_detail_open_web">Open on the web</string>

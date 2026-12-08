@@ -239,10 +239,10 @@ class FeedTimelineService(
     suspend fun refresh() = coldLoad()
 
     // A notification names its post by globalTransitId or fileId, and the post can sit past the loaded pages.
-    suspend fun findStoredPost(id: Uuid, drives: Set<Uuid> = sourceDrives): FeedPostItem? {
+    suspend fun findStoredPost(id: Uuid): FeedPostItem? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
         val index = databaseManager.driveMainIndex
-        for (drive in drives) {
+        for (drive in sourceDrives) {
             val row = index.selectByIdentityAndDriveAndUnique(identityId, drive, id)
                 ?: index.selectByIdentityAndDriveAndGlobal(identityId, drive, id)
                 ?: index.selectByIdentityAndDriveAndFile(identityId, drive, id)

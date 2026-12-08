@@ -2806,7 +2806,7 @@
     <string name="feed_post_detail_no_access">%1$s har ikke givet dig adgang til dette opslag.</string>
     <string name="feed_post_detail_load_failed">Kunne ikke hente opslaget fra %1$s: %2$s</string>
     <string name="feed_post_detail_load_failed_plain">Kunne ikke hente opslaget fra %1$s.</string>
-    <string name="feed_comment_read_only">Du kan ikke kommentere dette opslag herfra endnu. Åbn det på nettet for at kommentere.</string>
+    <string name="feed_comment_read_only">Du kan ikke kommentere dette opslag herfra endnu.</string>
     <string name="feed_post_detail_sign_in_again">Dit login er udløbet. Log ind igen for at hente dette opslag.</string>
     <string name="feed_post_detail_retry">Prøv igen</string>
     <string name="feed_post_detail_open_web">Åbn på nettet</string>

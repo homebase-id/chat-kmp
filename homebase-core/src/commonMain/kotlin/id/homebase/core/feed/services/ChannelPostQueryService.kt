@@ -45,8 +45,9 @@ class ChannelPostQueryService(
         }
     }
 
-    // Shaped like a followed post on the feed drive, so media, comments and reactions read and write over peer.
-    suspend fun getPostFromAuthor(author: OdinId, channelId: Uuid, globalTransitId: Uuid): FeedPostItem? {
+    // Someone else's post is shaped like a followed post on the feed drive, so its media and reactions go over peer.
+    // Our own is read from our own channel, which the app doesn't sync unless it's the public one.
+    suspend fun getPostFromAuthor(author: OdinId, isSelf: Boolean, channelId: Uuid, globalTransitId: Uuid): FeedPostItem? {
         val request = QueryBatchRequest(
             queryParams = FileQueryParams(
                 fileType = listOf(FeedProtocol.PostFileType),
@@ -54,9 +55,10 @@ class ChannelPostQueryService(
             ),
             resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1, includeMetadataHeader = true),
         )
-        val file = driveQueryProvider.queryBatch(driveId = channelId, request = request, ownerOdinId = author)
+        val file = driveQueryProvider.queryBatch(driveId = channelId, request = request, ownerOdinId = author.takeUnless { isSelf })
             .searchResults.firstOrNull { !it.isSoftDeleted() }
-        Logger.d(tag = TAG) { "getPostFromAuthor: owner=$author channel=$channelId gtid=$globalTransitId found=${file != null}" }
+        Logger.d(tag = TAG) { "getPostFromAuthor: owner=$author self=$isSelf channel=$channelId gtid=$globalTransitId found=${file != null}" }
+        if (isSelf) return file?.toFeedPostItem()
         return file?.toFeedPostItem()?.copy(
             id = globalTransitId,
             driveId = feedLabeledDrive.drive.alias,
