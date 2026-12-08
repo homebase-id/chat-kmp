@@ -218,6 +218,14 @@ Not tried:
   so it needs triggers and a backfill. Totals can drift, and only a recount repairs them. An index-only scan of
   40,000 entries is a few milliseconds.
 
+**2026-12-08, added to that refresh: when waiting photos are tried again.** Not measured on a phone; `nextRetry`'s
+plan is pinned, `anyDue`'s is not. While anything is due, `anyDue` ends at the first row a run would take. Only when
+everything waits does `nextRetry` run, once per pending state: with `state = ?` the order comes from
+`idx_device_backup_due` and the read stops at the first row a run would take
+(`theNextRetryIsReadInTheDueIndexsOrderWithoutASort`). Both read past videos over the run's limit, row by row, to get
+there. Asked as `state IN (New, Hashed)` in one query, `nextRetry` sorts every waiting row, 40,000 of them when a
+whole library has failed once.
+
 ### 2026-12-02, Recently added (PhotoAddedSinceBench, JVM, in-memory SQLite 3.51.2), synthetic 40K photos
 
 Recently added is the library's photos with `created` (when the file reached the Homebase) in the past day, on the

@@ -44,7 +44,7 @@ sealed interface BackupSettingsUiAction {
     data class SetKeepPhoneCool(val keepPhoneCool: Boolean) : BackupSettingsUiAction
     data class SetNewestFirst(val newestFirst: Boolean) : BackupSettingsUiAction
     data class SetOnlyNewFromNow(val onlyNew: Boolean) : BackupSettingsUiAction
-    data class SetAlbums(val albumIds: Set<String>, val timelineAlbumIds: Set<String>) : BackupSettingsUiAction
+    data class SetAlbums(val albumIds: Set<String>) : BackupSettingsUiAction
     data class AddAlbum(val albumId: String) : BackupSettingsUiAction
     data class SetPhotoQuality(val quality: MediaQuality) : BackupSettingsUiAction
     data class SetVideoQuality(val quality: MediaQuality) : BackupSettingsUiAction
@@ -123,7 +123,7 @@ class BackupSettingsViewModel(
             is BackupSettingsUiAction.SetOnlyNewFromNow -> controller.update {
                 it.copy(onlyNewFromMs = if (action.onlyNew) clock.now().toEpochMilliseconds() else null)
             }
-            is BackupSettingsUiAction.SetAlbums -> controller.update { it.copy(albumIds = action.albumIds, timelineAlbumIds = action.timelineAlbumIds) }
+            is BackupSettingsUiAction.SetAlbums -> controller.update { it.copy(albumIds = action.albumIds) }
             is BackupSettingsUiAction.AddAlbum -> controller.update { it.copy(albumIds = addBackupAlbum(it.albumIds, action.albumId)) }
             is BackupSettingsUiAction.SetPhotoQuality -> controller.update { it.copy(photoQuality = action.quality) }
             is BackupSettingsUiAction.SetVideoQuality -> controller.update { it.copy(videoQuality = action.quality) }

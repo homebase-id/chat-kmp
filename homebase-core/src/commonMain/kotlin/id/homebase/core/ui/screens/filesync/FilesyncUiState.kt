@@ -192,6 +192,8 @@ data class FilesyncSharingState(
     val offered: List<FilesyncAccess>? = null,
     val offerFailed: Boolean = false,
     val sending: Boolean = false,
+    /** The audience everything shared with is being ended for, by its id. */
+    val stoppingAll: String? = null,
     /** A file and the audience whose sharing of it is being stopped or changed: busy until it ends. */
     val working: Set<Pair<Uuid, String>> = emptySet(),
     /** Who the file the info pane shows is shared with; null until loaded. */
@@ -215,6 +217,8 @@ data class FilesyncSharingState(
     val sharedIds: Set<Uuid> = emptySet(),
     /** The groups and people this identity shares files with. */
     val recipients: List<FilesyncAudience> = emptyList(),
+    /** Those of [recipients] something is shared with now: the ones listed beside the files. */
+    val sharedWithNow: List<FilesyncAudience> = emptyList(),
     /** Whom this identity's shared files are shown for. */
     val recipient: FilesyncAudience? = null,
     /** Null while they load. */
@@ -335,6 +339,7 @@ sealed interface FilesyncUiAction {
     data class OpenRecipient(val recipient: FilesyncAudience) : FilesyncUiAction
     data class SetGroupMembers(val group: FilesyncAudience.Group, val members: List<OdinId>) : FilesyncUiAction
     data class StopSharing(val nodeId: Uuid) : FilesyncUiAction
+    data object StopSharingAll : FilesyncUiAction
     data class ChangeExpiry(val nodeId: Uuid, val expiry: FilesyncExpiry) : FilesyncUiAction
     data class SaveShared(val node: FilesyncNode) : FilesyncUiAction
     /** Into the sharer's folder shown. */
@@ -351,7 +356,7 @@ data class FilesyncKept(val folders: List<FilesyncNode>, val rest: List<Filesync
 enum class FilesyncError {
     MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed, DeleteCheckFailed,
     SignInAgainFailed, ReactionFailed, CommentFailed, SharingFailed, InheritFailed,
-    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, ExpiryFailed, GroupFailed, GroupGone, PermissionStillMissing,
+    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, StopAllFailed, ExpiryFailed, GroupFailed, GroupGone, PermissionStillMissing,
 }
 
 /** What a finished restore or delete tells the user; [ChangedElsewhere] when some items were skipped. */
@@ -391,6 +396,7 @@ sealed interface FilesyncUiEvent {
 
     /** Shared, but the chat message telling [recipients] didn't go out. */
     data class NotTold(val recipients: List<OdinId>) : FilesyncUiEvent
+    data class StoppedSharing(val audience: FilesyncAudience) : FilesyncUiEvent
     data class Notice(val notice: FilesyncNotice) : FilesyncUiEvent
     /** [name] failed its hash check, so the ZIP holding it was thrown away. */
     data class ArchiveDamaged(val name: String) : FilesyncUiEvent

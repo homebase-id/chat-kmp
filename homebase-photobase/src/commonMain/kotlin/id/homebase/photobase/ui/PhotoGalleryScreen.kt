@@ -146,6 +146,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.KeyHeader
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.widget.FullScreenMediaBars
 import id.homebase.chat.widget.FullScreenMediaViewer
 import id.homebase.chat.widget.FullScreenVideoPlayer
 import id.homebase.chat.widget.ViewerMenuItem
@@ -679,9 +680,6 @@ internal fun GalleryViewer(
                     is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                         mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) },
                         data = viewer,
-                        extraActions = { FavoriteAction(item, photoActions, onAction) },
-                        menuItems = photoMenu(item, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
-                        actions = photoActions(item, photoActions, sharing, onShare, saving, onSave, onAddToAlbum, onMoveToBin),
                         onDismiss = close,
                         // By page, not the opened id: a close clears that as it starts.
                         sharedTransitionScope = sharedTransitionScope.takeIf { pageFlies },
@@ -694,7 +692,7 @@ internal fun GalleryViewer(
                         motionReplay = if (settled) motionReplay else 0,
                         onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
                         barsHeld = flying,
-                        titledByDay = true,
+                        drawsBars = false,
                     )
                     // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
                     // The open video caches itself as it plays; preloading it too would download it twice.
@@ -727,6 +725,21 @@ internal fun GalleryViewer(
             }
             // A video's native view can't fly: its still does, always there so a close has bounds to fly from.
             shown?.takeIf { flies && it.payload.isVideo() }?.let { item -> TileStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
+            // Over the pager, not on each page: a swipe moves the photo under the bars, not the bars with it. A video's player has its own.
+            shown?.let { item ->
+                (remember(item) { item.toViewer() } as? FullScreenOverlay.ViewMessageData)?.let { viewer ->
+                    FullScreenMediaBars(
+                        data = viewer,
+                        showUI = showUI.value,
+                        waiting = flying,
+                        onDismiss = close,
+                        extraActions = { FavoriteAction(item, photoActions, onAction) },
+                        menuItems = photoMenu(item, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
+                        actions = photoActions(item, photoActions, sharing, onShare, saving, onSave, onAddToAlbum, onMoveToBin),
+                        titledByDay = true,
+                    )
+                }
+            }
             PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && !flying }
         }
         infoPanel?.let { panel ->
