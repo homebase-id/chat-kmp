@@ -46,6 +46,12 @@ class PhoneFoldersTest {
     }
 
     @Test
+    fun aPhotoInSeveralAlbumsGoesIntoTheFolderOfTheFirstOneListed() = runTest {
+        assertEquals(phoneFolderId("WhatsApp"), folders.of(listOf("wa-img", "shots")))
+        assertEquals(phoneFolderId("Screenshots"), folders.of(listOf("camera-bucket", "shots")))
+    }
+
+    @Test
     fun aFailedAlbumReadIsTriedAgain() = runTest {
         albumsFail = true
         assertFailsWith<IllegalStateException> { folders.of(listOf("wa-img")) }
