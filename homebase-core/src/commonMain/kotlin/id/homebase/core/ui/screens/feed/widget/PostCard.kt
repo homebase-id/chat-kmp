@@ -9,22 +9,24 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -67,14 +71,10 @@ import id.homebase.core.util.LinkBrowser
 import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.WarmLinkWhileShown
 import id.homebase.core.util.getUriHandler
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
 import id.homebase.core.feed.services.EmbeddedPost
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,8 +84,10 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.uuid.Uuid
 import kotlin.time.Instant
 import id.homebase.resources.MR
+import id.homebase.resources.feed_article_label
 import id.homebase.resources.feed_comment_encrypted
 import id.homebase.resources.feed_open_article
+import id.homebase.resources.feed_quoted_meta
 import id.homebase.resources.feed_view_all_comments
 import org.jetbrains.compose.resources.stringResource
 
@@ -151,7 +153,7 @@ fun PostCard(
     // Beside, everything under the header starts where the header's name does.
     val textStart = if (beside) textInset + PostAvatarSize + PostAvatarGap else textInset
     val textEdges = Modifier.padding(start = textStart, end = textInset)
-    // Media and an article's header run edge to edge in the opened post, and sit rounded in the text's column beside.
+    // Media runs edge to edge in the opened post, and sits rounded in the text's column beside.
     val mediaEdges = if (beside) textEdges else Modifier
     val mediaShape = if (beside) MaterialTheme.shapes.medium else RectangleShape
     Column(
@@ -186,9 +188,7 @@ fun PostCard(
             ArticleCardBody(
                 post = post,
                 onClick = onPostClick,
-                textInset = if (beside) 0.dp else textInset,
-                headerShape = mediaShape,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges),
+                modifier = textEdges.padding(top = 4.dp, bottom = 8.dp),
             )
         } else {
             // Drop a caption that is nothing but the URL the link card already shows; a URL embedded in real
@@ -247,55 +247,127 @@ fun PostCard(
 }
 
 internal const val ArticleHeaderTag = "articleHeader"
+private const val ArticleHeaderAspect = 16f / 9f
 
 @Composable
 private fun ArticleCardBody(
     post: FeedPostItem,
     onClick: () -> Unit,
-    textInset: Dp,
-    headerShape: Shape,
     modifier: Modifier = Modifier,
 ) {
+    ArticleCard(
+        title = post.caption,
+        summary = post.articleSummary,
+        shape = MaterialTheme.shapes.large,
+        header = post.articleHeader?.let { header ->
+            { imageModifier ->
+                val source = post.mediaSource()
+                MomentMediaItem(
+                    payload = header,
+                    fileId = post.fileId,
+                    driveId = source.driveId,
+                    previewThumbnail = post.previewThumbnail,
+                    keyHeader = post.keyHeader,
+                    isEncrypted = post.isEncrypted,
+                    modifier = imageModifier,
+                    shape = RectangleShape,
+                    sharedTransitionScope = null,
+                    animatedVisibilityScope = null,
+                    messageId = post.id,
+                    peer = source.peer,
+                )
+            }
+        },
+        onClick = onClick,
+        modifier = modifier,
+    )
+}
+
+// Set apart from a link preview by its 16:9 header, the "Article" label and the title on a band of its own.
+@Composable
+private fun ArticleCard(
+    title: String,
+    summary: String?,
+    shape: Shape,
+    header: (@Composable (Modifier) -> Unit)?,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val openLabel = stringResource(MR.string.feed_open_article)
     Column(
         modifier = modifier
-            .clickable(onClickLabel = stringResource(MR.string.feed_open_article), role = Role.Button, onClick = onClick)
-            .padding(bottom = 8.dp),
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClickLabel = openLabel, role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
-        post.articleHeader?.let { header ->
-            val source = post.mediaSource()
-            MomentMediaItem(
-                payload = header,
-                fileId = post.fileId,
-                driveId = source.driveId,
-                previewThumbnail = post.previewThumbnail,
-                keyHeader = post.keyHeader,
-                isEncrypted = post.isEncrypted,
+        if (header != null) {
+            Box(Modifier.fillMaxWidth().aspectRatio(ArticleHeaderAspect)) {
                 // Decorative: the card's own label already says it opens the article.
-                modifier = Modifier.fillMaxWidth().aspectRatio(2f).clearAndSetSemantics { testTag = ArticleHeaderTag },
-                shape = headerShape,
-                sharedTransitionScope = null,
-                animatedVisibilityScope = null,
-                messageId = post.id,
-                peer = source.peer,
-            )
-            Spacer(Modifier.height(8.dp))
+                header(Modifier.fillMaxSize().clearAndSetSemantics { testTag = ArticleHeaderTag })
+                ArticleLabel(
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, MaterialTheme.colorScheme.scrim.copy(alpha = 0.6f)),
+                            ),
+                        )
+                        .padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 8.dp),
+                )
+            }
         }
-        if (post.caption.isNotBlank()) {
-            Text(
-                text = post.caption,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = textInset),
-            )
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            if (header == null) {
+                ArticleLabel(color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+            }
+            if (title.isNotBlank()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            summary?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
-        post.articleSummary?.let { summary ->
-            ArticleSummary(
-                summary = summary,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(start = textInset, end = textInset, top = 4.dp),
-            )
-        }
+    }
+}
+
+@Composable
+private fun ArticleLabel(color: Color, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.Article,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = stringResource(MR.string.feed_article_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+        )
     }
 }
 
@@ -367,97 +439,107 @@ internal fun QuotedPost(
     val isArticle = embedded.type == PostType.Article
     val summary = embedded.abstract?.trim()?.takeIf { isArticle && it.isNotEmpty() }
     val mediaPayloads = remember(embedded.type, embedded.payloads, embedded.primaryMediaFile) { embedded.quotedMedia() }
+    val source = rememberQuotedMediaSource(embedded, author, selfOdinId)
+    val shownMedia = if (source != null) mediaPayloads else emptyList()
     val hasText = caption.isNotEmpty() || summary != null
     if (author == null && !hasText && mediaPayloads.isEmpty()) return
 
     val uriHandler = getUriHandler()
     val permalink = embedded.permalink?.takeIf { it.startsWith("http", ignoreCase = true) }
     val openSource = permalink?.let { link -> { uriHandler.openUrl(link) } }
+    val shape = MaterialTheme.shapes.large
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .then(if (openSource != null) Modifier.clickable(onClick = openSource) else Modifier),
     ) {
-        Column(
-            modifier = if (openSource != null) Modifier.clickable(onClick = openSource) else Modifier,
-        ) {
-            val captionBelowCover = isArticle && author != null && mediaPayloads.isNotEmpty()
-            if (author != null || (hasText && !captionBelowCover)) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    if (author != null) {
-                        val name = authorName?.takeIf { it.isNotBlank() } ?: author.domainName
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IdentityAvatar(
-                                odinId = author,
-                                displayName = name,
-                                options = AvatarOptions(size = 28.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = name,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            embedded.userDate?.takeIf { it > 0L }?.let { ms ->
-                                VerticalDivider(
-                                    modifier = Modifier
-                                        .padding(horizontal = 8.dp)
-                                        .height(12.dp),
-                                    thickness = 1.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant,
-                                )
-                                Text(
-                                    text = formatTimestamp(Instant.fromEpochMilliseconds(ms)),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                    if (!captionBelowCover) {
-                        if (caption.isNotEmpty()) {
-                            Text(
-                                text = caption,
-                                style = if (isArticle) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                                color = if (isArticle) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = if (author != null) 6.dp else 0.dp),
-                            )
-                        }
-                        summary?.let { QuotedArticleSummary(it) }
-                    }
-                }
-            }
-            QuotedPostMedia(
-                embedded = embedded,
-                payloads = mediaPayloads,
+        if (author != null) {
+            QuotedPostHeader(
                 author = author,
-                selfOdinId = selfOdinId,
-                onClick = openSource,
-                asArticleCover = isArticle,
+                authorName = authorName,
+                userDateMs = embedded.userDate,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
             )
-            if (captionBelowCover && hasText) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    if (caption.isNotEmpty()) {
-                        Text(
-                            text = caption,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    summary?.let { QuotedArticleSummary(it) }
-                }
+        }
+        val gapAfterHeader = if (author != null) 8.dp else 0.dp
+        if (isArticle) {
+            if (hasText || shownMedia.isNotEmpty()) {
+                ArticleCard(
+                    title = caption,
+                    summary = summary,
+                    shape = RectangleShape,
+                    header = shownMedia.firstOrNull()?.let { cover ->
+                        { imageModifier -> QuotedArticleCover(cover, source!!, imageModifier) }
+                    },
+                    modifier = Modifier.padding(top = gapAfterHeader),
+                )
+            } else {
+                Spacer(Modifier.height(10.dp))
             }
+        } else {
+            if (caption.isNotEmpty()) {
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = if (author != null) 4.dp else 10.dp, bottom = 10.dp),
+                )
+            }
+            if (shownMedia.isNotEmpty()) {
+                QuotedPostMedia(
+                    payloads = shownMedia,
+                    source = source!!,
+                    onClick = openSource,
+                    modifier = Modifier.padding(top = if (caption.isEmpty()) gapAfterHeader else 0.dp),
+                )
+            } else if (caption.isEmpty()) {
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuotedPostHeader(
+    author: OdinId,
+    authorName: String?,
+    userDateMs: Long?,
+    modifier: Modifier = Modifier,
+) {
+    val name = authorName?.takeIf { it.isNotBlank() } ?: author.domainName
+    val handle = author.domainName.takeIf { it != name }
+    val date = userDateMs?.takeIf { it > 0L }?.let { formatTimestamp(Instant.fromEpochMilliseconds(it)) }
+    val meta = if (handle != null && date != null) stringResource(MR.string.feed_quoted_meta, handle, date) else handle ?: date
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        IdentityAvatar(
+            odinId = author,
+            displayName = name,
+            options = AvatarOptions(size = 20.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = name,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        meta?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 4.dp).weight(1f, fill = false),
+            )
         }
     }
 }
@@ -470,76 +552,54 @@ internal fun EmbeddedPost.quotedMedia(): List<PayloadDescriptor> {
     return listOfNotNull(payloads?.firstOrNull { it.key == coverKey && it.isImage() })
 }
 
-@Composable
-private fun ArticleSummary(summary: String, style: TextStyle, modifier: Modifier = Modifier) {
-    Text(
-        text = summary,
-        style = style,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 3,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun QuotedArticleSummary(summary: String) =
-    ArticleSummary(summary, MaterialTheme.typography.bodyMedium, Modifier.padding(top = 4.dp))
+private class QuotedMediaSource(val fileId: Uuid, val driveId: Uuid, val thumb: EmbeddedThumb?, val peer: PeerFileRef?)
 
 // The quoted post's bytes live on the SOURCE author's drive — a third identity — so this reads over peer by
 // the embed's globalTransitId. Older/trimmed embeds carry no payload list at all.
 @Composable
+private fun rememberQuotedMediaSource(embedded: EmbeddedPost, author: OdinId?, selfOdinId: OdinId?): QuotedMediaSource? =
+    remember(embedded, author, selfOdinId) {
+        fun uuid(value: String?) = value?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+        val fileId = uuid(embedded.fileId)
+        val driveId = uuid(embedded.channelId)
+        val globalTransitId = uuid(embedded.globalTransitId)
+        if (author == null || fileId == null || driveId == null || globalTransitId == null) return@remember null
+        val thumb = embedded.previewThumbnail?.let { element ->
+            runCatching { OdinSystemSerializer.json.decodeFromJsonElement(EmbeddedThumb.serializer(), element) }.getOrNull()
+        }
+        QuotedMediaSource(fileId, driveId, thumb, if (author == selfOdinId) null else PeerFileRef(author, globalTransitId))
+    }
+
+@Composable
+private fun QuotedArticleCover(cover: PayloadDescriptor, source: QuotedMediaSource, modifier: Modifier) {
+    MomentMediaItem(
+        payload = cover,
+        fileId = source.fileId,
+        driveId = source.driveId,
+        previewThumbnail = source.thumb,
+        keyHeader = KeyHeader.empty(),
+        isEncrypted = false,
+        modifier = modifier,
+        shape = RectangleShape,
+        sharedTransitionScope = null,
+        animatedVisibilityScope = null,
+        messageId = source.fileId,
+        peer = source.peer,
+    )
+}
+
+@Composable
 private fun QuotedPostMedia(
-    embedded: EmbeddedPost,
     payloads: List<PayloadDescriptor>,
-    author: OdinId?,
-    selfOdinId: OdinId? = null,
+    source: QuotedMediaSource,
     onClick: (() -> Unit)?,
-    asArticleCover: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    if (payloads.isEmpty() || author == null) return
-    val fileId = remember(embedded.fileId) {
-        embedded.fileId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
-    } ?: return
-    val driveId = remember(embedded.channelId) {
-        embedded.channelId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
-    } ?: return
-    val globalTransitId = remember(embedded.globalTransitId) {
-        embedded.globalTransitId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
-    } ?: return
-    val thumb = remember(embedded.previewThumbnail) {
-        embedded.previewThumbnail?.let { element ->
-            runCatching {
-                OdinSystemSerializer.json.decodeFromJsonElement(EmbeddedThumb.serializer(), element)
-            }.getOrNull()
-        }
-    }
-
-    val peer = if (author == selfOdinId) null else PeerFileRef(author, globalTransitId)
-    if (asArticleCover) {
-        MomentMediaItem(
-            payload = payloads.first(),
-            fileId = fileId,
-            driveId = driveId,
-            previewThumbnail = thumb,
-            keyHeader = KeyHeader.empty(),
-            isEncrypted = false,
-            modifier = modifier.fillMaxWidth().aspectRatio(2f).clearAndSetSemantics { testTag = ArticleHeaderTag },
-            shape = RectangleShape,
-            sharedTransitionScope = null,
-            animatedVisibilityScope = null,
-            messageId = fileId,
-            peer = peer,
-        )
-        return
-    }
-
     MomentMediaGallery(
         payloads = payloads,
-        fileId = fileId,
-        driveId = driveId,
-        previewThumbnail = thumb,
+        fileId = source.fileId,
+        driveId = source.driveId,
+        previewThumbnail = source.thumb,
         // Repost is only offered on public (unencrypted) posts, so these payloads carry no per-payload iv.
         keyHeader = KeyHeader.empty(),
         isEncrypted = false,
@@ -547,10 +607,10 @@ private fun QuotedPostMedia(
         onMediaClick = onClick?.let { open -> { _: PayloadDescriptor -> open() } },
         sharedTransitionScope = null,
         animatedVisibilityScope = null,
-        messageId = fileId,
+        messageId = source.fileId,
         downloadingFiles = emptySet(),
         minAspect = FeedMinMediaAspect,
-        peer = peer,
+        peer = source.peer,
     )
 }
 

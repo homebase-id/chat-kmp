@@ -2453,6 +2453,8 @@
     <string name="feed_comments_empty_title">No comments yet</string>
     <string name="feed_comments_empty_body">Be the first to comment.</string>
     <string name="feed_open_article">Open article</string>
+    <string name="feed_article_label">Article</string>
+    <string name="feed_quoted_meta">%1$s · %2$s</string>
     <string name="feed_view_all_comments">View all comments</string>
     <string name="feed_comment_encrypted">Encrypted comment</string>
     <string name="feed_open_link_failed">Couldn't open the link.</string>
