@@ -20,11 +20,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -55,6 +58,7 @@ import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
@@ -229,5 +233,46 @@ class FilesyncSharingSheetsTest {
         onAllNodes(hasSetTextAction()).onFirst().performTextInput("Ali")
         onNodeWithText("Team").assertIsDisplayed()
         onNodeWithText("Other").assertDoesNotExist()
+    }
+
+    private val todd = FilesyncAudience.Person(OdinId("todd.example.com"))
+    private val both = FilesyncAudience.Group(Uuid.random(), "Todd and Bishwa", listOf(OdinId("todd.example.com"), OdinId("bishwa.example.com")))
+
+    private fun ComposeUiTest.sharedWithView(sharing: FilesyncSharingState, actions: MutableList<FilesyncUiAction> = mutableListOf()) {
+        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareView(sharing, transfer = null, uploads = emptyList()) { actions += it } } } }
+    }
+
+    @Test
+    fun stopSharingWithAGroupAsksFirstAndThenEndsEverything() = runDesktopComposeUiTest(1024, 768) {
+        val actions = mutableListOf<FilesyncUiAction>()
+        sharedWithView(FilesyncSharingState(on = true, recipient = both, recipientFiles = emptyList()), actions)
+
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).performClick()
+        onNodeWithText("Stop sharing with Todd and Bishwa?").assertIsDisplayed()
+        assertEquals(emptyList(), actions, "nothing ends before the answer")
+
+        onAllNodesWithText("Stop sharing").onLast().performClick()
+        assertEquals(listOf<FilesyncUiAction>(FilesyncUiAction.StopSharingAll), actions)
+        onNodeWithText("Stop sharing with Todd and Bishwa?").assertDoesNotExist()
+    }
+
+    @Test
+    fun aPersonHasStopSharingTooAndCancelEndsNothing() = runDesktopComposeUiTest(1024, 768) {
+        val actions = mutableListOf<FilesyncUiAction>()
+        sharedWithView(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList()), actions)
+
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).performClick()
+        onNodeWithText("Cancel").performClick()
+
+        assertEquals(emptyList(), actions)
+    }
+
+    @Test
+    fun whileItStopsTheButtonIsBusyAndTheGroupCantBeEdited() = runDesktopComposeUiTest(1024, 768) {
+        sharedWithView(FilesyncSharingState(on = true, recipient = both, recipientFiles = emptyList(), stoppingAll = true))
+
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsNotEnabled()
+        onNodeWithText("Stopping…").assertIsDisplayed()
+        onNodeWithText("Edit members").assertIsNotEnabled()
     }
 }

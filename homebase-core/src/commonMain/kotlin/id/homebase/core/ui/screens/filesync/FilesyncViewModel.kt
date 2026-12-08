@@ -468,6 +468,7 @@ class FilesyncViewModel(
             is FilesyncUiAction.SetGroupMembers -> sharing.setGroupMembers(action.group, action.members)
 
             is FilesyncUiAction.StopSharing -> sharing.stopSharing(action.nodeId)
+            FilesyncUiAction.StopSharingAll -> sharing.stopSharingAll()
 
             is FilesyncUiAction.ChangeExpiry -> sharing.changeExpiry(action.nodeId, action.expiry)
 

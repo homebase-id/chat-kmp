@@ -70,7 +70,9 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -103,6 +105,15 @@ class FilesyncSharingTest {
     }
 
     private val sharedPages = ConcurrentLinkedQueue<String>()
+    // The circles a "does it share anything" query finds nothing for; every other circle shares something.
+    @Volatile private var nothingSharedWith = emptySet<Uuid>()
+
+    // The one circle a "does it share anything" query asks about: one record, shared with one circle.
+    private suspend fun Call.sharesAnythingAsked(): Uuid? {
+        val query = (decryptedOrNull(this) as? JsonObject)?.takeIf { asFilesync } ?: return null
+        if (query["resultOptionsRequest"]?.jsonObject?.get("maxRecords")?.jsonPrimitive?.int != 1) return null
+        return (query["queryParams"]?.jsonObject?.get("sharedWith") as? JsonArray)?.singleOrNull()?.let { Uuid.parse(it.jsonPrimitive.content) }
+    }
 
     private fun sharedFile(
         name: String,
@@ -246,6 +257,9 @@ class FilesyncSharingTest {
                 if (filesyncRefused && call.asFilesync) return@MockEngine respond("""{"title":"Unauthorized"}""", io.ktor.http.HttpStatusCode.Unauthorized, json)
                 circles.also { afterCirclesRead?.let { change -> afterCirclesRead = null; change() } }
             }
+            path.endsWith("/query-batch") && call.sharesAnythingAsked() != null ->
+                if (call.sharesAnythingAsked() in nothingSharedWith) """{"searchResults":[],"hasMoreRows":false}"""
+                else """{"searchResults":[${sharedFile("any.txt", null, "read")}],"hasMoreRows":false}"""
             path.endsWith("/query-batch") -> sharedPages.poll() ?: """{"searchResults":[],"hasMoreRows":false}"""
             path.endsWith("/files") -> """{"fileId":"${Uuid.random()}","driveId":"${SystemDriveConstants.transientTempDrive.alias}","newVersionTag":"${Uuid.random()}"}"""
             // Only a marker's in-place update is expected; any other PATCH falls through to "unexpected".
@@ -1320,6 +1334,34 @@ class FilesyncSharingTest {
         assertEquals(FilesyncSharing.markerId(frodo, sam), FilesyncSharing.markerId(OdinId("Frodo.Test"), sam))
         assertTrue(FilesyncSharing.markerId(frodo, sam) != FilesyncSharing.markerId(sam, frodo))
         assertEquals(14, FilesyncSharing.individualSlug(sam).length)
+    }
+
+    @Test
+    fun stoppingSharingWithSamEndsEveryShareOfHisAndKeepsHisCircle() = runTest {
+        val plan = Uuid.random()
+        val binned = Uuid.random()
+        sharedPages += """{"searchResults":[${sharedFile("plan.pdf", samsCircle, "read", fileId = plan)},${sharedFile("old.pdf", samsCircle, "read", fileId = binned)}],"hasMoreRows":false}"""
+
+        sharing.stopSharingWith(toSam)
+
+        assertEquals(
+            setOf("/files/$plan/shares/$samsCircle", "/files/$binned/shares/$samsCircle"),
+            calls.filter { it.request.method == HttpMethod.Delete }.map { it.path.substringAfter(FilesyncProtocol.DriveAlias.toString()) }.toSet(),
+        )
+        val asked = decrypted(calls.first { it.path.endsWith("/query-batch") }, filesyncSecret).jsonObject["queryParams"]!!.jsonObject
+        assertEquals(samsCircle.toString(), asked["sharedWith"]!!.jsonArray.single().jsonPrimitive.content)
+        assertTrue(asked["archivalStatus"].let { it == null || it is JsonNull }, "what's in Recently deleted stops being shared too")
+        // His computers hear that a share ended only while a row and a circle still name him.
+        assertTrue(calls.none { "/connections/circles/delete" in it.path })
+    }
+
+    @Test
+    fun someoneNothingIsSharedWithIsNotAmongThoseSharedWith() = runTest {
+        nothingSharedWith = setOf(samsCircle)
+        assertEquals(emptyList(), sharing.audiences())
+
+        nothingSharedWith = emptySet()
+        assertEquals(listOf<FilesyncAudience>(toSam), sharing.audiences())
     }
 
     private suspend fun decrypted(call: Call, secret: ByteArray): JsonElement =

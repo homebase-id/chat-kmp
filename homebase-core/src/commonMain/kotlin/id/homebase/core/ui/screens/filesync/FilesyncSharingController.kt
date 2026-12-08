@@ -252,6 +252,7 @@ internal class FilesyncSharingController(
                 sharing.withdraw(withDescendants(listOf(node)), recipient)
             } ?: return@launch
             loadSharedWith(node.nodeId)
+            loadRecipients()
             loadSharedIn()
         }
     }
@@ -365,7 +366,25 @@ internal class FilesyncSharingController(
                 sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient)
             } ?: return@launch
             update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
+            loadRecipients()
             loadSharedIn()
+        }
+    }
+
+    fun stopSharingAll() {
+        val recipient = state().recipient ?: return
+        if (state().stoppingAll) return
+        scope.launch {
+            val stopped = whileBusy({ on -> update { it.copy(stoppingAll = on) } }) {
+                attempt("ending everything shared with $recipient", FilesyncError.UnshareFailed) { sharing.stopSharingWith(recipient) }
+            }
+            // Stopped part way, the view shows what's left.
+            if (stopped == null) return@launch run { if (state().recipient == recipient) openRecipient(recipient) }
+            if (state().recipient == recipient) closeViews()
+            send(FilesyncUiEvent.StoppedSharing(recipient))
+            loadRecipients()
+            loadSharedIn()
+            state().sharedWith?.nodeId?.let { loadSharedWith(it) }
         }
     }
 

@@ -6,6 +6,8 @@ import id.homebase.core.widget.ScrollbarLazyColumn
 import id.homebase.resources.filesync_sharing_turning_on
 import id.homebase.core.widget.BusyIcon
 import id.homebase.core.widget.BusyLabel
+import id.homebase.core.widget.ConfirmDialog
+import androidx.compose.material3.ButtonDefaults
 import id.homebase.resources.filesync_share_changing
 import id.homebase.resources.filesync_sharing_opening
 import id.homebase.resources.filesync_share_sending
@@ -142,6 +144,10 @@ import id.homebase.resources.filesync_shared_with_none
 import id.homebase.resources.filesync_sharing_body
 import id.homebase.resources.filesync_sharing_title
 import id.homebase.resources.filesync_sharing_turn_on
+import id.homebase.resources.filesync_stop_all
+import id.homebase.resources.filesync_stop_all_body
+import id.homebase.resources.filesync_stop_all_busy
+import id.homebase.resources.filesync_stop_all_title
 import id.homebase.resources.filesync_unshare
 import id.homebase.resources.filesync_view_close
 import id.homebase.resources.filesync_view_from_body
@@ -193,6 +199,7 @@ private fun expiryText(expiresAt: Long?): String {
 }
 
 internal const val FILESYNC_SHARE_SEND_TAG = "filesyncShareSend"
+internal const val FILESYNC_STOP_ALL_TAG = "filesyncStopAll"
 internal const val FILESYNC_GROUP_SAVE_TAG = "filesyncGroupSave"
 internal const val FILESYNC_SHARED_WITH_FAILED_TAG = "filesyncSharedWithFailed"
 
@@ -524,6 +531,20 @@ internal fun FilesyncShareView(
     val shownName = names[shown]
     val writes = rememberSharedWrites(onAction)
     var editingMembers by rememberSaveable { mutableStateOf(false) }
+    var askStopAll by rememberSaveable { mutableStateOf(false) }
+    if (askStopAll) {
+        ConfirmDialog(
+            title = stringResource(MR.string.filesync_stop_all_title, shownName),
+            text = stringResource(MR.string.filesync_stop_all_body, shownName),
+            confirmLabel = stringResource(MR.string.filesync_stop_all),
+            destructive = true,
+            onConfirm = {
+                askStopAll = false
+                onAction(FilesyncUiAction.StopSharingAll)
+            },
+            onDismiss = { askStopAll = false },
+        )
+    }
     if (editingMembers && shown is FilesyncAudience.Group) {
         GroupMembersSheet(shown, onDismiss = { editingMembers = false }) { members ->
             editingMembers = false
@@ -544,9 +565,20 @@ internal fun FilesyncShareView(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (!incoming && shown is FilesyncAudience.Group) {
-                        val members = names.of(shown.members)
-                        Text(members, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { editingMembers = true }) { Text(stringResource(MR.string.filesync_group_edit_members)) }
+                        Text(names.of(shown.members), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!incoming) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (shown is FilesyncAudience.Group) {
+                                TextButton(onClick = { editingMembers = true }, enabled = !sharing.stoppingAll) { Text(stringResource(MR.string.filesync_group_edit_members)) }
+                            }
+                            TextButton(
+                                onClick = { askStopAll = true },
+                                enabled = !sharing.stoppingAll,
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier.testTag(FILESYNC_STOP_ALL_TAG),
+                            ) { BusyLabel(sharing.stoppingAll, MR.string.filesync_stop_all, MR.string.filesync_stop_all_busy) }
+                        }
                     }
                 }
                 if (incoming && sharing.canAddHere) FilesyncUploadButton(writes.pickToAdd)
@@ -565,7 +597,7 @@ internal fun FilesyncShareView(
                         details = listOf(stringResource(share.access.label), expiryText(share.expiresAt), share.node.sharedDetails())
                             .filter { it.isNotEmpty() }.joinToString(" · "),
                         trailing = {
-                            val busy = (share.node.nodeId to shown.id) in sharing.working
+                            val busy = sharing.stoppingAll || (share.node.nodeId to shown.id) in sharing.working
                             ExpiryMenu(enabled = !busy, onPick = { onAction(FilesyncUiAction.ChangeExpiry(share.node.nodeId, it)) })
                             UnshareButton(shownName, busy) { onAction(FilesyncUiAction.StopSharing(share.node.nodeId)) }
                         },

@@ -152,6 +152,7 @@ import id.homebase.resources.filesync_not_reviewed_by
 import id.homebase.resources.filesync_not_sealed_yet
 import id.homebase.resources.filesync_share_waiting
 import id.homebase.resources.filesync_share_not_told
+import id.homebase.resources.filesync_stop_all_done
 import id.homebase.resources.filesync_removed
 import id.homebase.resources.filesync_restore
 import id.homebase.resources.filesync_restore_failed
@@ -323,6 +324,9 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.Waiting -> showAbout(MR.string.filesync_share_waiting, event.recipients)
                 is FilesyncUiEvent.NotReviewedBy -> showAbout(MR.string.filesync_not_reviewed_by, listOf(event.owner))
                 is FilesyncUiEvent.NotTold -> showAbout(MR.string.filesync_share_not_told, event.recipients)
+                is FilesyncUiEvent.StoppedSharing -> scope.launch {
+                    snackbarHostState.showSnackbar(getString(MR.string.filesync_stop_all_done, names[event.audience]))
+                }
                 is FilesyncUiEvent.PeerSent -> scope.launch { snackbarHostState.showSnackbar(event.outcomes.message(names)) }
             }
         }

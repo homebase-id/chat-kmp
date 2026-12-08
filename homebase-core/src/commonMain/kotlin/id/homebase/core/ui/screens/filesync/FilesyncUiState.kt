@@ -184,6 +184,8 @@ data class FilesyncSharingState(
     val offered: List<FilesyncAccess>? = null,
     val offerFailed: Boolean = false,
     val sending: Boolean = false,
+    /** Ending everything shared with the audience shown. */
+    val stoppingAll: Boolean = false,
     /** A file and the audience whose sharing of it is being stopped or changed: busy until it ends. */
     val working: Set<Pair<Uuid, String>> = emptySet(),
     /** Who the file the info pane shows is shared with; null until loaded. */
@@ -327,6 +329,8 @@ sealed interface FilesyncUiAction {
     data class OpenRecipient(val recipient: FilesyncAudience) : FilesyncUiAction
     data class SetGroupMembers(val group: FilesyncAudience.Group, val members: List<OdinId>) : FilesyncUiAction
     data class StopSharing(val nodeId: Uuid) : FilesyncUiAction
+    /** Ends everything shared with the audience shown, which then is no longer one. */
+    data object StopSharingAll : FilesyncUiAction
     data class ChangeExpiry(val nodeId: Uuid, val expiry: FilesyncExpiry) : FilesyncUiAction
     data class SaveShared(val node: FilesyncNode) : FilesyncUiAction
     /** Into the sharer's folder shown. */
@@ -381,6 +385,7 @@ sealed interface FilesyncUiEvent {
 
     /** Shared, but the chat message telling [recipients] didn't go out. */
     data class NotTold(val recipients: List<OdinId>) : FilesyncUiEvent
+    data class StoppedSharing(val audience: FilesyncAudience) : FilesyncUiEvent
     data class Notice(val notice: FilesyncNotice) : FilesyncUiEvent
     /** [name] failed its hash check, so the ZIP holding it was thrown away. */
     data class ArchiveDamaged(val name: String) : FilesyncUiEvent
