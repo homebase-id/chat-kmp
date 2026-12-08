@@ -77,12 +77,15 @@ class BackupStatusContentTest {
 
     @Test
     fun theDetailsStayPutAsWorkComesAndGoes() = runComposeUiTest {
-        val idle = BackupStatus(isRunning = true, pendingCount = 2, backedUpBytes = 1_000)
-        var status by mutableStateOf(idle)
+        val noWork = BackupStatus(isRunning = true, pendingCount = 2, backedUpBytes = 1_000)
+        var status by mutableStateOf(noWork)
         setContent { MaterialTheme { BackupStatusContent(status, backupEnabled = true, onRetry = {}) } }
-        val before = onNodeWithTag("backupStatusDetails").getBoundsInRoot().top
-        status = idle.copy(working = listOf(BackupWork(false, BackupWorkStage.Uploading, 50)))
+        val top = onNodeWithTag("backupStatusDetails").getBoundsInRoot().top
+        status = noWork.copy(working = listOf(BackupWork(false, BackupWorkStage.Uploading, 50)))
         onNodeWithTag("backupStatusWork").assertExists()
-        assertEquals(before, onNodeWithTag("backupStatusDetails").getBoundsInRoot().top)
+        assertEquals(top, onNodeWithTag("backupStatusDetails").getBoundsInRoot().top)
+        status = noWork
+        onNodeWithTag("backupStatusWork").assertDoesNotExist()
+        assertEquals(top, onNodeWithTag("backupStatusDetails").getBoundsInRoot().top)
     }
 }
