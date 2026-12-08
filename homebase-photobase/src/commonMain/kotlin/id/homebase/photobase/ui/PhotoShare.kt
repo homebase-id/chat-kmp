@@ -18,6 +18,7 @@ import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.upload.MediaExport
 import id.homebase.upload.MetadataPolicy
 import kotlin.math.min
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
 data class ShareChoice(val quality: MediaQuality, val location: Boolean)
@@ -70,8 +71,18 @@ class PhotoShareExport(private val downloads: PayloadDownloadService, private va
 /** The original, decrypted, onto the device. */
 class PhotoDeviceSave(private val albumSaver: AlbumSaver, private val payloadReader: PayloadReader, private val fileOps: FileOperationsProvider) {
 
-    suspend fun save(item: PhotoGalleryItem): AlbumSaveResult = withContext(ioDispatcher) {
-        albumSaver.saveReceived(payloadReader, fileOps, item.driveId, item.fileId, item.payload, item.payload.keyHeaderIn(item.keyHeader), item.capturedAtMs)
+    suspend fun save(item: PhotoGalleryItem): AlbumSaveResult {
+        var refused: AlbumSaveResult.Refused? = null
+        return try {
+            withContext(ioDispatcher) {
+                albumSaver.saveReceived(payloadReader, fileOps, item.driveId, item.fileId, item.payload, item.payload.keyHeaderIn(item.keyHeader), item.capturedAtMs)
+                    .also { refused = it as? AlbumSaveResult.Refused }
+            }
+        } catch (e: CancellationException) {
+            // Cancelled on the way back, a refusal is dropped: its file is the decrypted original.
+            refused?.let(::discard)
+            throw e
+        }
     }
 
     fun discard(refused: AlbumSaveResult.Refused) = fileOps.deleteQuietly(refused.file)

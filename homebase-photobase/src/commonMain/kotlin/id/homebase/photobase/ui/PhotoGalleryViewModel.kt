@@ -331,17 +331,17 @@ class PhotoGalleryViewModel(
         }
     }
 
-    // The view model's scope, as for a share: a refused save ends in a share menu only this screen can open.
+    // The app's scope where there is one: a save the person started finishes even if they leave. A refusal no screen
+    // takes is deleted by the channel's onUndeliveredElement, whether it's sent after onCleared or still waiting then.
     private fun save(item: PhotoGalleryItem) {
         val saveIt = saveToDevice ?: return
         if (_uiState.value.saving != null) return
         _uiState.update { it.copy(saving = item.fileId) }
-        viewModelScope.launch {
+        (moveScope ?: viewModelScope).launch {
             try {
                 when (val saved = saveIt(item)) {
                     is AlbumSaveResult.Saved -> _events.send(PhotoGalleryEvent.Saved(saved.location))
-                    // Not send: cancelled as the screen goes, it would drop the file without deleting it.
-                    is AlbumSaveResult.Refused -> if (_events.trySend(PhotoGalleryEvent.SaveRefused(saved)).isFailure) discardRefused(saved)
+                    is AlbumSaveResult.Refused -> _events.send(PhotoGalleryEvent.SaveRefused(saved))
                     AlbumSaveResult.WriteFailed ->
                         _events.send(if (item.payload.isHlsVideo) PhotoGalleryEvent.SaveNotConverted else PhotoGalleryEvent.SaveMissing)
                     AlbumSaveResult.Cancelled -> Unit
@@ -352,6 +352,8 @@ class PhotoGalleryViewModel(
                 // Throwable: a failed browser download throws a JsException, which isn't an Exception.
                 Logger.w(tag = TAG, throwable = e) { "save of ${item.fileId} failed" }
                 _events.send(PhotoGalleryEvent.SaveFailed(FailureKind.of(e), e.serverReason() ?: e.message))
+                // Reported, then rethrown: an Error isn't an ordinary failure.
+                if (e is Error) throw e
             } finally {
                 _uiState.update { it.copy(saving = null) }
             }

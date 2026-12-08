@@ -60,6 +60,7 @@ import kotlin.test.assertTrue
 import id.homebase.core.util.AlbumSaveResult
 import androidx.lifecycle.ViewModelStore
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineScope
 
 class PhotoGalleryViewModelTest {
     @AfterTest
@@ -704,12 +705,31 @@ class PhotoGalleryViewModelTest {
 
     private fun TestScope.savingViewModel(
         discarded: MutableList<AlbumSaveResult.Refused> = mutableListOf(),
+        appScope: CoroutineScope? = null,
         save: suspend (PhotoGalleryItem) -> AlbumSaveResult,
     ): PhotoGalleryViewModel {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         return PhotoGalleryViewModel(
-            { _, _ -> emptyMap() }, noMover(), reading = StandardTestDispatcher(testScheduler), saveToDevice = save, discardRefused = { discarded += it },
+            { _, _ -> emptyMap() }, noMover(), reading = StandardTestDispatcher(testScheduler), moveScope = appScope,
+            saveToDevice = save, discardRefused = { discarded += it },
         )
+    }
+
+    @Test
+    fun aSaveOutlivesTheScreenAndARefusalItBringsBackLaterIsDeleted() = runTest {
+        val refused = AlbumSaveResult.Refused("/tmp/IMG.jpg", "IMG.jpg", "no Photos access")
+        val discarded = mutableListOf<AlbumSaveResult.Refused>()
+        val release = CompletableDeferred<Unit>()
+        val store = ViewModelStore()
+        val viewModel = savingViewModel(discarded, appScope = this) { release.await(); refused }.also { store.put("gallery", it) }
+
+        viewModel.onAction(PhotoGalleryUiAction.Save(item(1)))
+        advanceUntilIdle()
+        store.clear()
+        release.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf(refused), discarded, "the save went on after the screen left, and its file didn't stay behind")
     }
 
     @Test
