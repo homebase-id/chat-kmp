@@ -1,0 +1,240 @@
+package id.homebase.photobase.backup
+
+import id.homebase.api.client.NetworkException
+import id.homebase.api.client.drives.FileState
+import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
+import id.homebase.api.media.MediaLocation
+import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.photobase.gallery.galleryTestFile
+import id.homebase.photobase.gallery.newVersion
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.io.encoding.Base64
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
+import java.io.IOException
+
+class LocationRepairTest {
+    private val db: DatabaseManager = testDatabase()
+    private val ledger = BackupLedger(db.deviceBackup) { 1_000 }
+    private val source = FakeSource()
+    private val headers = mutableMapOf<Uuid, HomebaseFile>()
+    private val onPhone = mutableMapOf<String, MediaLocation?>()
+    private val unreadable = mutableSetOf<String>()
+    private val sent = mutableListOf<UpdateFileByFileIdRequest>()
+    private var serverDown = false
+    private var syncs = 0
+
+    private val repair = LocationRepair(
+        ledger = ledger,
+        source = source,
+        fileOps = NoFileOps,
+        header = { uniqueId ->
+            if (serverDown) throw NetworkException(IOException("offline"))
+            headers[uniqueId]
+        },
+        update = { sent += it },
+        sync = { syncs++ },
+        content = { path, _ ->
+            onPhone[path].let { PhotoContent(latitude = it?.latitude, longitude = it?.longitude, altitude = it?.altitude) }
+                .takeUnless { path in unreadable }
+        },
+    )
+
+    private suspend fun repairAll(limitedAccess: Boolean = false) = repair.repair(limitedAccess) { false }
+
+    @AfterTest
+    fun close() = db.close()
+
+    /** A photo sent while its location was withheld, with [content] as its header holds it. */
+    private suspend fun sentWithoutLocation(id: String, content: String = """{"v":2,"cameraMake":"Pixel"}""", done: Boolean = true): Uuid {
+        val uniqueId = Uuid.random()
+        ledger.apply(DeviceChanges(listOf(asset(id)), emptyList(), emptyMap(), currentIds = null), null)
+        ledger.markHashed(id, "ff", uniqueId, 10)
+        ledger.markLocationWithheld(id, uniqueId)
+        if (done) ledger.markDone(id)
+        headers[uniqueId] = galleryTestFile(1_000).let {
+            it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(uniqueId = uniqueId, content = content)))
+        }.newVersion()
+        return uniqueId
+    }
+
+    private suspend fun UpdateFileByFileIdRequest.content() =
+        Json.parseToJsonElement(keyHeader!!.decrypt(Base64.decode(metadata.appData.content!!)).decodeToString()).jsonObject
+
+    private suspend fun marked() = ledger.locationsWithheld(100).map { it.deviceAssetId }
+
+    @Test
+    fun aSentPhotoGetsItsLocationFromThePhoneInItsHeaderAlone() = runTest {
+        val uniqueId = sentWithoutLocation("a")
+        onPhone["a"] = MediaLocation(55.67, 12.56, 14.0)
+
+        repairAll()
+
+        val request = sent.single()
+        assertEquals(headers.getValue(uniqueId).fileId, request.fileId)
+        assertEquals(headers.getValue(uniqueId).fileMetadata.versionTag, request.metadata.versionTag)
+        val content = request.content()
+        assertEquals("55.67", content["latitude"]?.jsonPrimitive?.content)
+        assertEquals("12.56", content["longitude"]?.jsonPrimitive?.content)
+        assertEquals("14.0", content["altitude"]?.jsonPrimitive?.content)
+        assertEquals("Pixel", content["cameraMake"]?.jsonPrimitive?.content)
+        assertNull(content["placeByHand"])
+        assertTrue(request.instructions.manifest.payloadDescriptors.isNullOrEmpty(), "nothing uploaded again")
+        assertTrue(marked().isEmpty())
+        assertEquals(1, syncs)
+    }
+
+    @Test
+    fun aPhotoStillBeingSentWaitsForItsSend() = runTest {
+        sentWithoutLocation("a", done = false)
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+
+        repairAll()
+        assertTrue(sent.isEmpty())
+        assertEquals(listOf("a"), marked())
+
+        ledger.markDone("a")
+        repairAll()
+        assertEquals(1, sent.size)
+        assertTrue(marked().isEmpty())
+    }
+
+    @Test
+    fun nothingIsWrittenForAPhotoGoneFromThePhoneOrWithNoLocation() = runTest {
+        sentWithoutLocation("gone")
+        sentWithoutLocation("nowhere")
+        ledger.apply(DeviceChanges(emptyList(), deletedIds = listOf("gone"), emptyMap(), currentIds = null), null)
+        onPhone["gone"] = MediaLocation(1.0, 2.0)
+        onPhone["nowhere"] = null
+
+        repairAll()
+
+        assertTrue(sent.isEmpty())
+        assertTrue(marked().isEmpty())
+        assertEquals(0, syncs)
+    }
+
+    @Test
+    fun aLocationAlreadyThereOrSetByHandStays() = runTest {
+        sentWithoutLocation("sentAfterTheGrant", content = """{"v":2,"latitude":3.0,"longitude":4.0}""")
+        sentWithoutLocation("movedByHand", content = """{"v":2,"placeByHand":true}""")
+        onPhone["sentAfterTheGrant"] = MediaLocation(1.0, 2.0)
+        onPhone["movedByHand"] = MediaLocation(1.0, 2.0)
+
+        repairAll()
+
+        assertTrue(sent.isEmpty())
+        assertTrue(marked().isEmpty())
+    }
+
+    @Test
+    fun aFileDeletedFromTheDriveIsLeftAlone() = runTest {
+        val uniqueId = sentWithoutLocation("a")
+        headers[uniqueId] = headers.getValue(uniqueId).copy(fileState = FileState.Deleted)
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+
+        repairAll()
+
+        assertTrue(sent.isEmpty())
+        assertTrue(marked().isEmpty())
+    }
+
+    @Test
+    fun anOutageOrAPhotoOnlyInTheCloudKeepsItForALaterRun() = runTest {
+        sentWithoutLocation("a")
+        sentWithoutLocation("cloud")
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+        onPhone["cloud"] = MediaLocation(1.0, 2.0)
+        source.onlyInCloud += "cloud"
+        serverDown = true
+
+        withContext(NoCloudDownloads) { repairAll() }
+        assertEquals(setOf("a", "cloud"), marked().toSet())
+
+        serverDown = false
+        withContext(NoCloudDownloads) { repairAll() }
+        assertEquals(listOf("cloud"), marked())
+
+        repairAll()
+        assertTrue(marked().isEmpty())
+        assertEquals(2, sent.size)
+    }
+
+    @Test
+    fun aPhotoThatCouldntBeReadKeepsItsMark() = runTest {
+        sentWithoutLocation("a")
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+        unreadable += "a"
+
+        repairAll()
+        assertTrue(sent.isEmpty())
+        assertEquals(listOf("a"), marked())
+
+        unreadable.clear()
+        repairAll()
+        assertEquals(1, sent.size)
+        assertTrue(marked().isEmpty())
+    }
+
+    @Test
+    fun aRunReadsAtMostTwoBatchesAndLeavesTheRestForTheNext() = runTest {
+        repeat(101) { sentWithoutLocation("p$it") }
+        repeat(101) { onPhone["p$it"] = MediaLocation(1.0, 2.0) }
+
+        repairAll()
+        assertEquals(100, sent.size)
+        assertEquals(1, ledger.locationsWithheld(1_000).size)
+        assertEquals(1, syncs)
+
+        repairAll()
+        assertEquals(101, sent.size)
+        assertTrue(ledger.locationsWithheld(1_000).isEmpty())
+    }
+
+    @Test
+    fun underLimitedAccessAPhotoOutsideTheSelectionKeepsItsMark() = runTest {
+        sentWithoutLocation("unselected")
+        sentWithoutLocation("droppedFromScan")
+        sentWithoutLocation("selected")
+        onPhone["unselected"] = MediaLocation(1.0, 2.0)
+        onPhone["selected"] = MediaLocation(1.0, 2.0)
+        source.unavailable += "unselected"
+        ledger.apply(DeviceChanges(emptyList(), deletedIds = listOf("droppedFromScan"), emptyMap(), currentIds = null), null)
+
+        repairAll(limitedAccess = true)
+        assertEquals(1, sent.size)
+        assertEquals(setOf("unselected", "droppedFromScan"), marked().toSet())
+
+        repairAll(limitedAccess = false)
+        assertEquals(1, sent.size)
+        assertTrue(marked().isEmpty())
+    }
+
+    @Test
+    fun forgettingTheBackupForgetsTheMarks() = runTest {
+        sentWithoutLocation("a")
+
+        ledger.clear()
+
+        assertTrue(marked().isEmpty())
+    }
+
+    @Test
+    fun theRestoredLocationKeepsEveryOtherField() {
+        val content = Json.parseToJsonElement(withRestoredLocation("""{"v":2,"later":"kept"}""", MediaLocation(1.0, 2.0))!!).jsonObject
+
+        assertEquals("kept", content["later"]?.jsonPrimitive?.content)
+        assertEquals("2", content["v"]?.jsonPrimitive?.content)
+        assertNull(content["altitude"])
+        assertNull(withRestoredLocation("""{"latitude":0.0,"longitude":0.0}""", MediaLocation(1.0, 2.0)))
+    }
+}

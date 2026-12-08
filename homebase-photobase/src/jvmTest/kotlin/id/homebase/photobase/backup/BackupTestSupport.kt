@@ -62,6 +62,7 @@ internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChang
     var duringChanges: suspend () -> Unit = {}
     var failure: Exception? = null
     val onlyInCloud = mutableSetOf<String>()
+    val unavailable = mutableSetOf<String>()
     /** Holds a run in its scan until completed, so a test can act while it's going. */
     var scanGate: CompletableDeferred<Unit>? = null
 
@@ -77,6 +78,7 @@ internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChang
 
     override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset {
         if (assetId in onlyInCloud && currentCoroutineContext()[NoCloudDownloads] != null) throw AssetNotOnDeviceException()
+        if (assetId in unavailable) throw AssetPermanentlyUnavailableException("asset gone")
         return ExportedAsset(listOf(ExportedPart(ExportedPartRole.Primary, assetId, "image/jpeg", isTemporary = false)), assetId)
     }
 
