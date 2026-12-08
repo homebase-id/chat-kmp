@@ -49,7 +49,7 @@ class LocationRepairTest {
         },
     )
 
-    private suspend fun repairAll(limitedAccess: Boolean = false) = repair.repair(limitedAccess) { false }
+    private suspend fun repairAll(limitedAccess: Boolean = false) = repair.repair(limitedAccess)
 
     @AfterTest
     fun close() = db.close()
@@ -100,7 +100,6 @@ class LocationRepairTest {
 
         repairAll()
         assertTrue(sent.isEmpty())
-        assertEquals(listOf("a"), marked())
 
         ledger.markDone("a")
         repairAll()
@@ -109,11 +108,8 @@ class LocationRepairTest {
     }
 
     @Test
-    fun nothingIsWrittenForAPhotoGoneFromThePhoneOrWithNoLocation() = runTest {
-        sentWithoutLocation("gone")
+    fun aPhotoWithNoLocationOnThePhoneIsSettled() = runTest {
         sentWithoutLocation("nowhere")
-        ledger.apply(DeviceChanges(emptyList(), deletedIds = listOf("gone"), emptyMap(), currentIds = null), null)
-        onPhone["gone"] = MediaLocation(1.0, 2.0)
         onPhone["nowhere"] = null
 
         repairAll()
@@ -121,6 +117,46 @@ class LocationRepairTest {
         assertTrue(sent.isEmpty())
         assertTrue(marked().isEmpty())
         assertEquals(0, syncs)
+    }
+
+    @Test
+    fun aPhotoGoneFromThePhoneStaysWithoutALocation() = runTest {
+        sentWithoutLocation("gone")
+        onPhone["gone"] = MediaLocation(1.0, 2.0)
+        ledger.apply(DeviceChanges(emptyList(), deletedIds = listOf("gone"), emptyMap(), currentIds = null), null)
+
+        repairAll()
+        ledger.markDone("gone")
+        repairAll()
+
+        assertTrue(sent.isEmpty(), "the mark went with the photo")
+    }
+
+    @Test
+    fun aPhotoThatFailedToSendLosesItsMark() = runTest {
+        sentWithoutLocation("a", done = false)
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+        ledger.markCrashedPreparing("a")
+
+        repairAll()
+        ledger.markDone("a")
+        repairAll()
+
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun marksOfPhotosStillBeingSentDontTakeTheRunsReads() = runTest {
+        repeat(150) {
+            sentWithoutLocation("sending$it", done = false)
+            onPhone["sending$it"] = MediaLocation(1.0, 2.0)
+        }
+        val uniqueId = sentWithoutLocation("done")
+        onPhone["done"] = MediaLocation(1.0, 2.0)
+
+        repairAll()
+
+        assertEquals(headers.getValue(uniqueId).fileId, sent.single().fileId)
     }
 
     @Test
@@ -199,24 +235,6 @@ class LocationRepairTest {
     }
 
     @Test
-    fun aPhotoRestoredFromTheTrashStillGetsItsLocation() = runTest {
-        val uniqueId = sentWithoutLocation("a")
-        onPhone["a"] = MediaLocation(1.0, 2.0)
-        ledger.apply(DeviceChanges(emptyList(), deletedIds = listOf("a"), emptyMap(), currentIds = null), null)
-
-        repairAll()
-        assertTrue(sent.isEmpty())
-
-        ledger.apply(DeviceChanges(listOf(asset("a")), emptyList(), emptyMap(), currentIds = null), null)
-        ledger.markHashed("a", "ff", uniqueId, 10)
-        ledger.markDone("a")
-        repairAll()
-
-        assertEquals(headers.getValue(uniqueId).fileId, sent.single().fileId)
-        assertTrue(marked().isEmpty())
-    }
-
-    @Test
     fun aHeaderThatCouldntBeFoundKeepsItsMark() = runTest {
         val uniqueId = sentWithoutLocation("a")
         onPhone["a"] = MediaLocation(1.0, 2.0)
@@ -231,12 +249,13 @@ class LocationRepairTest {
     }
 
     @Test
-    fun aPhotoChangedAndSentAgainLeavesTheOldFileAlone() = runTest {
-        sentWithoutLocation("a")
+    fun aMarkMissedFiveTimesIsDropped() = runTest {
+        val uniqueId = sentWithoutLocation("a")
         onPhone["a"] = MediaLocation(1.0, 2.0)
-        ledger.markHashed("a", "ee", Uuid.random(), 10)
-        ledger.markDone("a")
+        val header = headers.remove(uniqueId)!!
 
+        repeat(5) { repairAll() }
+        headers[uniqueId] = header
         repairAll()
 
         assertTrue(sent.isEmpty())
@@ -244,7 +263,22 @@ class LocationRepairTest {
     }
 
     @Test
-    fun aRunReadsAtMostTwoBatchesAndLeavesTheRestForTheNext() = runTest {
+    fun aPhotoChangedAndSentAgainLeavesTheOldFileAlone() = runTest {
+        val uniqueId = sentWithoutLocation("a")
+        onPhone["a"] = MediaLocation(1.0, 2.0)
+        ledger.markHashed("a", "ee", Uuid.random(), 10)
+        ledger.markDone("a")
+
+        repairAll()
+        ledger.markHashed("a", "ff", uniqueId, 10)
+        ledger.markDone("a")
+        repairAll()
+
+        assertTrue(sent.isEmpty(), "the old file's mark was dropped")
+    }
+
+    @Test
+    fun aRepairReadsAtMostAHundredPhotosAndLeavesTheRestForTheNext() = runTest {
         repeat(101) { sentWithoutLocation("p$it") }
         repeat(101) { onPhone["p$it"] = MediaLocation(1.0, 2.0) }
 
@@ -261,12 +295,10 @@ class LocationRepairTest {
     @Test
     fun underLimitedAccessAPhotoOutsideTheSelectionKeepsItsMark() = runTest {
         sentWithoutLocation("unselected")
-        sentWithoutLocation("droppedFromScan")
         sentWithoutLocation("selected")
         onPhone["unselected"] = MediaLocation(1.0, 2.0)
         onPhone["selected"] = MediaLocation(1.0, 2.0)
         source.unavailable += "unselected"
-        ledger.apply(DeviceChanges(emptyList(), deletedIds = listOf("droppedFromScan"), emptyMap(), currentIds = null), null)
 
         repairAll(limitedAccess = true)
         assertEquals(1, sent.size)
@@ -294,5 +326,11 @@ class LocationRepairTest {
         assertEquals("2", content["v"]?.jsonPrimitive?.content)
         assertNull(content["altitude"])
         assertNull(withRestoredLocation("""{"latitude":0.0,"longitude":0.0}""", MediaLocation(1.0, 2.0)))
+    }
+
+    @Test
+    fun storedContentThatIsntAnObjectIsNotOverwritten() {
+        assertNull(withRestoredLocation("not json", MediaLocation(1.0, 2.0)))
+        assertNull(withRestoredLocation("[1]", MediaLocation(1.0, 2.0)))
     }
 }

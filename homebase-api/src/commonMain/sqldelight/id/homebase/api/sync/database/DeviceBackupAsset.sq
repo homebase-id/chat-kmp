@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS DeviceBackupLocationWithheld(
   deviceAssetId TEXT NOT NULL,
   tries INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS idx_device_backup_location_withheld_tries ON DeviceBackupLocationWithheld(tries);
 
 insertOrIgnore:
 INSERT OR IGNORE INTO DeviceBackupAsset(deviceAssetId, albumIds, mediaType, createdAt, modifiedAt, size, state, attempts, nextAttemptAt)
@@ -157,13 +158,23 @@ DELETE FROM DeviceBackupPrepareStart;
 markLocationWithheld:
 INSERT OR REPLACE INTO DeviceBackupLocationWithheld(uniqueId, deviceAssetId, tries) VALUES (?, ?, 0);
 
--- A photo deleted on the phone keeps its mark but waits: restored from the trash, it is the same file again.
+-- Only a file whose photo is still backed up as that file can be repaired.
 selectLocationsWithheld:
-SELECT w.* FROM DeviceBackupLocationWithheld w
-LEFT JOIN DeviceBackupAsset a ON a.deviceAssetId = w.deviceAssetId
-WHERE a.state IS NULL OR a.state != :deletedState
+SELECT w.uniqueId, a.deviceAssetId, a.mediaType FROM DeviceBackupLocationWithheld w
+JOIN DeviceBackupAsset a ON a.deviceAssetId = w.deviceAssetId AND a.uniqueId = w.uniqueId
+WHERE a.state = :doneState
 ORDER BY w.tries, w.rowid
 LIMIT :limit;
+
+-- Drops marks that tried too often, or whose photo is gone, failed, skipped or now another file.
+settleLocationsWithheld:
+DELETE FROM DeviceBackupLocationWithheld
+WHERE tries >= :maxTries OR NOT EXISTS (
+  SELECT 1 FROM DeviceBackupAsset a
+  WHERE a.deviceAssetId = DeviceBackupLocationWithheld.deviceAssetId
+    AND a.uniqueId = DeviceBackupLocationWithheld.uniqueId
+    AND a.state NOT IN :settledStates
+);
 
 deferLocationWithheld:
 UPDATE DeviceBackupLocationWithheld SET tries = tries + 1 WHERE uniqueId = ?;

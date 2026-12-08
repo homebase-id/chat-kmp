@@ -442,9 +442,11 @@ class PhotoBackupRun(
         val settled = timed(BackupStage.Settle) { awaitUploadsSettled(request) }
         // Taken before the repair, which only uses time left over and mustn't turn a finished run into a continuation.
         val outcome = if (request.budget.isExpired) BackupRunOutcome.OutOfTime else BackupRunOutcome.Finished
-        if (drive.notReady == null && !probe.photoLocationsWithheld()) {
+        val repairLocations = locations != null && settled && drive.notReady == null && !probe.photoLocationsWithheld() &&
+            backupPauseReason(settings(), probe.state(), interactive) == null
+        if (repairLocations) {
             try {
-                locations?.repair(probe.libraryAccess() == LibraryAccess.Limited) { request.budget.isExpired }
+                withTimeoutOrNull(request.budget.remaining) { locations?.repair(probe.libraryAccess() == LibraryAccess.Limited) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

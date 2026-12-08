@@ -8,10 +8,9 @@ import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.media.MediaLocation
 import id.homebase.api.media.MediaMetadataReader
-import id.homebase.api.sync.database.DeviceBackupLocationWithheld
+import id.homebase.api.sync.database.SelectLocationsWithheld
 import id.homebase.photobase.info.contentFields
 import id.homebase.photobase.info.headerUpdate
-import id.homebase.photobase.mergedContent
 import id.homebase.photobase.retryingConflicts
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -46,42 +45,30 @@ class LocationRepair(
 ) {
     private enum class Outcome { Written, Settled, Later }
 
-    private var reads = 0
-
     /**
-     * Stops when [isExpired], after [MAX_READS] photos, or when the server can't be reached; what's left waits for a
-     * later run, the photos put off least often first. With [limitedAccess] a photo outside the selection looks gone,
-     * so it keeps its mark.
+     * Repairs at most [MAX_READS] photos, the least tried first, and stops when the server can't be reached. A mark
+     * put off [MAX_TRIES] times is dropped. With [limitedAccess] a photo outside the selection looks gone, so it waits.
      */
-    suspend fun repair(limitedAccess: Boolean, isExpired: () -> Boolean) {
-        val later = mutableSetOf<String>()
+    suspend fun repair(limitedAccess: Boolean) {
+        ledger.settleLocationsWithheld(MAX_TRIES)
         var written = 0
-        reads = 0
         try {
-            while (!isExpired()) {
-                val batch = ledger.locationsWithheld(BATCH + later.size).filter { it.uniqueId !in later }
-                if (batch.isEmpty()) return
-                for (marked in batch) {
-                    if (isExpired() || reads >= MAX_READS) return
-                    val outcome = try {
-                        repair(marked, limitedAccess)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Logger.w(tag = TAG, throwable = e) { "couldn't give ${marked.uniqueId} its location" }
-                        if (FailureKind.of(e).clearsUpByItself) return
-                        Outcome.Later
-                    }
-                    when (outcome) {
-                        Outcome.Later -> {
-                            later += marked.uniqueId
-                            ledger.deferLocationWithheld(marked.uniqueId)
-                        }
-                        Outcome.Written -> written++
-                        Outcome.Settled -> {}
-                    }
-                    if (outcome != Outcome.Later) ledger.clearLocationWithheld(marked.uniqueId)
+            for (marked in ledger.locationsWithheld(MAX_READS)) {
+                val outcome = try {
+                    repair(marked, limitedAccess)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(tag = TAG, throwable = e) { "couldn't give ${marked.uniqueId} its location" }
+                    if (FailureKind.of(e).clearsUpByItself) return
+                    Outcome.Later
                 }
+                when (outcome) {
+                    Outcome.Later -> ledger.deferLocationWithheld(marked.uniqueId)
+                    Outcome.Written -> written++
+                    Outcome.Settled -> {}
+                }
+                if (outcome != Outcome.Later) ledger.clearLocationWithheld(marked.uniqueId)
             }
         } finally {
             if (written > 0) {
@@ -91,18 +78,10 @@ class LocationRepair(
         }
     }
 
-    private suspend fun repair(marked: DeviceBackupLocationWithheld, limitedAccess: Boolean): Outcome {
-        val row = ledger.row(marked.deviceAssetId) ?: return Outcome.Settled
-        if (row.state == BackupState.Skipped.code) return Outcome.Settled
-        // Until the send is confirmed there's no header to write to.
-        if (row.state != BackupState.Done.code) return Outcome.Later
-        // Changed and sent again as another file: the phone's copy is no longer this one's.
-        if (row.uniqueId != marked.uniqueId) return Outcome.Settled
-        reads++
+    private suspend fun repair(marked: SelectLocationsWithheld, limitedAccess: Boolean): Outcome {
         val onPhone = try {
-            readContent(row.deviceAssetId, BackupMediaType.ofCode(row.mediaType))
+            readContent(marked.deviceAssetId, BackupMediaType.ofCode(marked.mediaType))
         } catch (_: AssetPermanentlyUnavailableException) {
-            // With limited access a photo outside the selection looks gone.
             return if (limitedAccess) Outcome.Later else Outcome.Settled
         } catch (_: AssetNotOnDeviceException) {
             return Outcome.Later
@@ -131,14 +110,14 @@ class LocationRepair(
 
     private companion object {
         const val TAG = "LocationRepair"
-        const val BATCH = 50
-        const val MAX_READS = 2 * BATCH
+        const val MAX_READS = 100
+        const val MAX_TRIES = 5
     }
 }
 
-/** [stored] PhotoContent with [at] put in; null when it has a location already, or a place set by hand. */
+/** [stored] PhotoContent with [at] put in; null when it has a location already, a place set by hand, or can't be read. */
 internal fun withRestoredLocation(stored: String?, at: MediaLocation): String? {
-    val fields = stored?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }.orEmpty()
+    val fields = if (stored == null) emptyMap() else runCatching { Json.parseToJsonElement(stored).jsonObject }.getOrNull() ?: return null
     if ("latitude" in fields || fields["placeByHand"]?.jsonPrimitive?.booleanOrNull == true) return null
-    return mergedContent(stored, JsonObject(at.contentFields()))
+    return JsonObject(fields + at.contentFields()).toString()
 }

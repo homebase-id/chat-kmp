@@ -1312,7 +1312,7 @@ class PhotoBackupRunTest {
     }
 
     @Test
-    fun aSlowLocationRepairDoesNotTurnAFinishedRunIntoOneOutOfTime() = runTest {
+    fun aSlowLocationRepairEndsWithTheRunsTimeAndDoesNotMakeItOutOfTime() = runTest {
         source.next = fullListing(asset("withheld"))
         val locations = LocationRepair(
             ledger, source, NoFileOps,
@@ -1329,8 +1329,34 @@ class PhotoBackupRunTest {
         run.run(request())
         probe.locationsWithheld = false
 
+        val started = testScheduler.currentTime
         assertEquals(BackupRunOutcome.Finished, run.run(request(limit = 5.minutes)))
         assertEquals(0, continuations)
+        assertTrue(testScheduler.currentTime - started <= 5.minutes.inWholeMilliseconds, "the repair ends with the run's budget")
+    }
+
+    @Test
+    fun locationsAreNotRepairedWhileTheRunIsPausedForWifi() = runTest {
+        settings = settings.copy(wifiOnly = true)
+        source.next = fullListing(asset("withheld"))
+        val sent = mutableListOf<UpdateFileByFileIdRequest>()
+        val locations = LocationRepair(
+            ledger, source, NoFileOps,
+            header = { galleryTestFile(1_000).newVersion() },
+            update = { sent += it },
+            sync = {},
+            content = { _, _ -> PhotoContent(latitude = 55.67, longitude = 12.56) },
+        )
+        val (run, _) = newRun(uploader(), locations)
+        probe.locationsWithheld = true
+        run.run(request())
+        probe.locationsWithheld = false
+        source.duringChanges = { probe.state = probe.state.copy(isUnmetered = false) }
+
+        run.run(request())
+
+        assertTrue(sent.isEmpty())
+        assertEquals(listOf("withheld"), ledger.locationsWithheld(10).map { it.deviceAssetId })
     }
 
     @Test

@@ -118,8 +118,12 @@ class DeviceBackupWrapper(
         databaseManager.withWriteValue { assets.markLocationWithheld(uniqueId, deviceAssetId) }
     }
 
-    suspend fun locationsWithheld(deletedState: Long, limit: Long): List<DeviceBackupLocationWithheld> =
-        databaseManager.readValue("deviceBackup.locationsWithheld") { assets.selectLocationsWithheld(deletedState, limit).executeAsList() }
+    suspend fun locationsWithheld(doneState: Long, limit: Long): List<SelectLocationsWithheld> =
+        databaseManager.readValue("deviceBackup.locationsWithheld") { assets.selectLocationsWithheld(doneState, limit).executeAsList() }
+
+    suspend fun settleLocationsWithheld(maxTries: Long, settledStates: Collection<Long>) {
+        databaseManager.withWriteValue { assets.settleLocationsWithheld(maxTries, settledStates) }
+    }
 
     suspend fun deferLocationWithheld(uniqueId: String) {
         databaseManager.withWriteValue { assets.deferLocationWithheld(uniqueId) }

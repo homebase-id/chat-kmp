@@ -422,10 +422,11 @@ While Android withholds photo locations (no `ACCESS_MEDIA_LOCATION`), the status
 settings both say so, with **Include locations**. Each photo sent meanwhile is marked
 (`DeviceBackupLocationWithheld`); after the grant, every run puts the location from the photo still on
 the phone into its header (`LocationRepair`). Only photos sent by a version that marks them are repaired: earlier
-backups have no marks and nothing goes back over them. A photo deleted on the phone keeps its mark and is repaired
-if it comes back from the trash; one changed and sent again as another file leaves the old file alone. A run repairs
-with the time it has left once its uploads settle, at most 100 photos, those put off least often first, and the repair
-never makes the run count as out of time.
+backups have no marks and nothing goes back over them. A photo already gone from the phone stays without a location
+(one restored from the trash hashes to a new file, which is sent with it), as does one whose send failed or that was
+changed and sent again as another file. A run repairs once its uploads settle and only when it isn't paused, within the
+time it has left: at most 100 photos whose send is confirmed, those put off least often first. A photo put off 5 times
+(its header not found, say) is dropped. The repair never makes the run count as out of time.
 
 User guidance shown in-app (every serious app ends up here — Google Photos, Dropbox, OneDrive,
 Immich, Ente all say it): don't swipe the app away; keep Background App Refresh on; plug in and

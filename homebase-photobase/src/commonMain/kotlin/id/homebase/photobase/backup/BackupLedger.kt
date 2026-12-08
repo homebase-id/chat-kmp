@@ -3,8 +3,8 @@ package id.homebase.photobase.backup
 import id.homebase.api.client.drives.FileDecryptionException
 import co.touchlab.kermit.Logger
 import id.homebase.api.sync.database.DeviceBackupAsset
-import id.homebase.api.sync.database.DeviceBackupLocationWithheld
 import id.homebase.api.sync.database.DeviceBackupWrapper
+import id.homebase.api.sync.database.SelectLocationsWithheld
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -365,8 +365,13 @@ class BackupLedger(
 
     suspend fun markLocationWithheld(deviceAssetId: String, uniqueId: Uuid) = store.markLocationWithheld(uniqueId.toString(), deviceAssetId)
 
-    suspend fun locationsWithheld(limit: Int): List<DeviceBackupLocationWithheld> =
-        store.locationsWithheld(BackupState.DeletedOnDevice.code, limit.toLong())
+    /** Marks whose photo is still backed up as the marked file, the least tried first. */
+    suspend fun locationsWithheld(limit: Int): List<SelectLocationsWithheld> = store.locationsWithheld(BackupState.Done.code, limit.toLong())
+
+    suspend fun settleLocationsWithheld(maxTries: Int) = store.settleLocationsWithheld(
+        maxTries.toLong(),
+        listOf(BackupState.Failed.code, BackupState.Skipped.code, BackupState.DeletedOnDevice.code),
+    )
 
     suspend fun deferLocationWithheld(uniqueId: String) = store.deferLocationWithheld(uniqueId)
 
