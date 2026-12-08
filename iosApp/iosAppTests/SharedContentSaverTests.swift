@@ -195,6 +195,26 @@ final class SharedContentSaverTests: XCTestCase {
         XCTAssertEqual(descriptor.originalNames, ["Q3 report.pdf"])
     }
 
+    func testManyFilesSharedAtOnceAllArriveInShareOrderWithTheirNames() throws {
+        let count = 60
+        let bytes = (0..<count).map { Data("file \($0)\n".utf8) }
+        let names = (0..<count).map { "file \($0).vcf" }
+        let providers = try (0..<count).map { i in
+            i.isMultiple(of: 2)
+                ? dataProvider(bytes[i], .vCard, suggestedName: names[i])
+                : urlProvider(try tempFile(names[i], bytes[i]), .vCard)
+        }
+
+        let descriptor = try save(providers)
+
+        XCTAssertEqual(descriptor.originalNames, names)
+        XCTAssertEqual(descriptor.mimeTypes, Array(repeating: "text/vcard", count: count))
+        XCTAssertEqual(Set(descriptor.fileNames).count, count, "two files were staged under one name")
+        for (i, name) in descriptor.fileNames.enumerated() {
+            XCTAssertEqual(try Data(contentsOf: filesDir.appendingPathComponent(name)), bytes[i], name)
+        }
+    }
+
     // MARK: - URL-vended attachments
 
     func testMovieVendedAsURLIsCopied() throws {
