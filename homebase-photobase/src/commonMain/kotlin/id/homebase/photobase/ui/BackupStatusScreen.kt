@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.common.util.formatBytes
 import id.homebase.core.util.formatTimestamp
+import id.homebase.core.util.formatUntilTime
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsTopBar
@@ -63,10 +64,11 @@ import id.homebase.resources.photobase_check_missing
 import id.homebase.resources.photobase_check_missing_desc
 import id.homebase.resources.photobase_check_missing_start
 import id.homebase.resources.photobase_status_all_backed_up
-import id.homebase.resources.photobase_status_background_refresh_caveat
 import id.homebase.resources.photobase_status_backed_up
+import id.homebase.resources.photobase_status_background_refresh_caveat
 import id.homebase.resources.photobase_status_failing
 import id.homebase.resources.photobase_status_failures
+import id.homebase.resources.photobase_status_in_progress
 import id.homebase.resources.photobase_status_last_success
 import id.homebase.resources.photobase_status_never
 import id.homebase.resources.photobase_status_paused_auth
@@ -88,12 +90,13 @@ import id.homebase.resources.photobase_status_preparing_photo
 import id.homebase.resources.photobase_status_preparing_video
 import id.homebase.resources.photobase_status_progress
 import id.homebase.resources.photobase_status_retry
+import id.homebase.resources.photobase_status_retry_after
+import id.homebase.resources.photobase_status_retrying
 import id.homebase.resources.photobase_status_running
 import id.homebase.resources.photobase_status_size_backed_up
 import id.homebase.resources.photobase_status_size_left
 import id.homebase.resources.photobase_status_title
 import id.homebase.resources.photobase_status_up_to_date
-import id.homebase.resources.photobase_status_uploading
 import id.homebase.resources.photobase_status_uploading_photo
 import id.homebase.resources.photobase_status_uploading_video
 import id.homebase.resources.photobase_status_videos_app_open
@@ -210,7 +213,7 @@ fun BackupStatusContent(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile(status.backedUpCount, stringResource(MR.string.photobase_status_backed_up), Modifier.weight(1f))
             StatTile(status.waitingCount, stringResource(MR.string.photobase_status_pending), Modifier.weight(1f))
-            StatTile(status.inProgressCount, stringResource(MR.string.photobase_status_uploading), Modifier.weight(1f))
+            StatTile(status.inProgressCount, stringResource(MR.string.photobase_status_in_progress), Modifier.weight(1f))
         }
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -249,12 +252,8 @@ private fun StatusHero(status: BackupStatus, backupEnabled: Boolean) {
                 Icon(backupIndicatorIcon(indicator), contentDescription = null, tint = color, modifier = Modifier.size(40.dp))
                 Text(backupHeadlineOf(phase).text(), style = MaterialTheme.typography.titleLarge)
             }
-            if (showsBackgroundRefreshCaveat(status, phase)) {
-                Text(
-                    stringResource(MR.string.photobase_status_background_refresh_caveat),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            backupStatusNotes(status, phase).forEach {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (status.pendingCount > 0 || status.uploadingCount > 0) {
                 LinearProgressIndicator(
@@ -383,9 +382,15 @@ private fun FailureSection(status: BackupStatus, onRetry: () -> Unit) {
 @Composable
 internal fun backupStatusSummary(status: BackupStatus, backupEnabled: Boolean): String {
     val phase = backupPhaseOf(status, backupEnabled)
-    val headline = backupHeadlineOf(phase).text()
-    if (!showsBackgroundRefreshCaveat(status, phase)) return headline
-    return headline + "\n" + stringResource(MR.string.photobase_status_background_refresh_caveat)
+    return (listOf(backupHeadlineOf(phase).text()) + backupStatusNotes(status, phase)).joinToString("\n")
+}
+
+@Composable
+private fun backupStatusNotes(status: BackupStatus, phase: BackupPhase): List<String> = buildList {
+    if (showsBackgroundRefreshCaveat(status, phase)) add(stringResource(MR.string.photobase_status_background_refresh_caveat))
+    if (phase is BackupPhase.Retrying) {
+        add(stringResource(MR.string.photobase_status_retry_after, formatUntilTime(Instant.fromEpochMilliseconds(phase.atMs))))
+    }
 }
 
 private fun showsBackgroundRefreshCaveat(status: BackupStatus, phase: BackupPhase): Boolean =
@@ -416,6 +421,7 @@ internal fun backupHeadlineOf(phase: BackupPhase): BackupHeadline = when (phase)
     BackupPhase.Working -> BackupHeadline.Plain(MR.string.photobase_status_running)
     BackupPhase.UpToDate -> BackupHeadline.Plain(MR.string.photobase_status_all_backed_up)
     BackupPhase.BackgroundRefreshOff -> BackupHeadline.Plain(MR.string.photobase_status_paused_background_refresh)
+    is BackupPhase.Retrying -> BackupHeadline.Plain(MR.string.photobase_status_retrying)
     BackupPhase.Waiting -> BackupHeadline.Plain(MR.string.photobase_status_up_to_date)
 }
 
