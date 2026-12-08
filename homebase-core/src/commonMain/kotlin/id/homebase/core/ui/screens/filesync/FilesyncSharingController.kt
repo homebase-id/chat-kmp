@@ -18,6 +18,7 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -87,6 +88,8 @@ internal class FilesyncSharingController(
     private val listFolders: suspend (List<Uuid>) -> FilesyncNodes,
     /** Tells the people a share reaches about it; the ones it couldn't. */
     private val tell: suspend (List<OdinId>, FileShareDescriptor) -> List<OdinId>,
+    /** Outlives the screen: for work that mustn't end half done when Drive is left. */
+    private val writeScope: CoroutineScope,
     private val state: () -> FilesyncSharingState,
     private val update: ((FilesyncSharingState) -> FilesyncSharingState) -> Unit,
     private val send: suspend (FilesyncUiEvent) -> Unit,
@@ -106,6 +109,7 @@ internal class FilesyncSharingController(
     private var shownFolder: Uuid? = null
     private var sharedInJob: Job? = null
     private var sharersJob: Job? = null
+    private var recipientsJob: Job? = null
     private var recipientFilesJob: Job? = null
     private val recipientHandles = mutableMapOf<Uuid, FilesyncHandle>()
     private var pendingMove: (suspend () -> Unit)? = null
@@ -238,7 +242,11 @@ internal class FilesyncSharingController(
         if (!canceled) scope.launch { finishTurningOn(openOwnerPage = false) }
     }
 
-    fun share(audience: FilesyncAudience, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) = share(access, expiry, note) { audience }
+    fun share(audience: FilesyncAudience, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) {
+        // Their stop under way would end this share too.
+        if (state().stoppingAll == audience.id) return
+        share(access, expiry, note) { audience }
+    }
 
     fun shareWithNewGroup(name: String, members: List<OdinId>, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) =
         share(access, expiry, note) { sharing.createGroup(name, members) }
@@ -277,7 +285,10 @@ internal class FilesyncSharingController(
             val go: suspend () -> Unit = {
                 val moved = move()
                 if (moved.isNotEmpty() && plan !== FilesyncMoveSharing.None) {
-                    attempt("sharing ${moved.size} moved nodes like $into", FilesyncError.MoveSharingFailed) { sharing.applyMove(plan, moved) }?.let { loadSharedIn() }
+                    attempt("sharing ${moved.size} moved nodes like $into", FilesyncError.MoveSharingFailed) { sharing.applyMove(plan, moved) }?.let {
+                        loadSharedIn()
+                        loadRecipients()
+                    }
                 }
             }
             if (plan.losingAccess.isEmpty()) {
@@ -310,10 +321,11 @@ internal class FilesyncSharingController(
 
     fun unshare(node: FilesyncNode, recipient: FilesyncAudience) {
         scope.launch {
-            working(node.nodeId to recipient.id, "withdrawing ${node.nodeId} from $recipient", FilesyncError.UnshareFailed) {
+            val stopped = working(node.nodeId to recipient.id, "withdrawing ${node.nodeId} from $recipient", FilesyncError.UnshareFailed) {
                 sharing.withdraw(withDescendants(listOf(node)), recipient)
             } ?: return@launch
             loadSharedWith(node.nodeId)
+            if (stopped.isNotEmpty()) loadRecipients()
             loadSharedIn()
         }
     }
@@ -361,7 +373,12 @@ internal class FilesyncSharingController(
 
     fun loadRecipients() {
         if (!state().on) return
-        scope.launch { guarded { sharing.audiences() }?.let { recipients -> update { it.copy(recipients = recipients) } } }
+        // The newest read wins: an older one may have seen a share that has ended since.
+        recipientsJob?.cancel()
+        recipientsJob = scope.launch {
+            guarded { sharing.audiences() }?.let { recipients -> update { it.copy(recipients = recipients) } }
+            guarded { sharing.sharedWithNow() }?.let { now -> update { it.copy(sharedWithNow = now) } }
+        }
     }
 
     fun setGroupMembers(group: FilesyncAudience.Group, members: List<OdinId>) {
@@ -372,7 +389,11 @@ internal class FilesyncSharingController(
             val recipients = guarded { sharing.audiences() } ?: return@launch
             update { s ->
                 val shown = (s.recipient as? FilesyncAudience.Group)?.takeIf { it.circleId == group.circleId }
-                s.copy(recipients = recipients, recipient = shown?.let { recipients.firstOrNull { r -> r is FilesyncAudience.Group && r.circleId == group.circleId } ?: it } ?: s.recipient)
+                s.copy(
+                    recipients = recipients,
+                    sharedWithNow = s.sharedWithNow.mapNotNull { listed -> recipients.firstOrNull { it.id == listed.id } },
+                    recipient = shown?.let { recipients.firstOrNull { r -> r is FilesyncAudience.Group && r.circleId == group.circleId } ?: it } ?: s.recipient,
+                )
             }
         }
     }
@@ -426,8 +447,35 @@ internal class FilesyncSharingController(
             val stopped = working(nodeId to recipient.id, "withdrawing $nodeId from $recipient", FilesyncError.UnshareFailed) {
                 sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient)
             } ?: return@launch
-            update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
+            val shown = state().recipient?.id == recipient.id
+            if (shown) update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
+            // Only the last file's stop changes who is shared with; with another view open, which it was isn't known.
+            if (!shown || state().recipientFiles.isNullOrEmpty()) loadRecipients()
             loadSharedIn()
+        }
+    }
+
+    fun stopSharingAll() {
+        val recipient = state().recipient ?: return
+        if (state().stoppingAll != null || state().sending) return
+        scope.launchBusy({ on -> update { it.copy(stoppingAll = recipient.id.takeIf { on }) } }) {
+            // In the app's scope: leaving Drive mustn't end it with part still shared.
+            val ended = writeScope.async {
+                runCatching { sharing.stopSharingWith(recipient) }.onFailure { Logger.w(it, TAG) { "ending everything shared with $recipient failed" } }
+            }
+            val stopped = attempt("ending everything shared with $recipient", FilesyncError.StopAllFailed) { ended.await().getOrThrow() }
+            // By id: a group's members may have been edited meanwhile.
+            val shown = state().recipient?.id == recipient.id
+            if (stopped != null) {
+                if (shown) closeViews()
+                send(FilesyncUiEvent.StoppedSharing(recipient))
+            } else if (shown) {
+                // Stopped part way, the view shows what's left.
+                state().recipient?.let(::openRecipient)
+            }
+            loadRecipients()
+            loadSharedIn()
+            state().sharedWith?.nodeId?.let { loadSharedWith(it) }
         }
     }
 

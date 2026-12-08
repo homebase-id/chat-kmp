@@ -1741,6 +1741,7 @@ val appModule = module {
             sharingSetup = get(),
             shareMessages = get(),
             peerSends = get(),
+            writeScope = get(),
         )
     }
     single<OpenedFileGateway> { DefaultOpenedFileGateway(get(), get(), get(), get(), get(), get(), get()) }

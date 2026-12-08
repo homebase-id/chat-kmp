@@ -6,6 +6,8 @@ import id.homebase.core.widget.ScrollbarLazyColumn
 import id.homebase.resources.filesync_sharing_turning_on
 import id.homebase.core.widget.BusyIcon
 import id.homebase.core.widget.BusyLabel
+import id.homebase.core.widget.ConfirmDialog
+import androidx.compose.material3.ButtonDefaults
 import id.homebase.resources.filesync_share_changing
 import id.homebase.resources.filesync_sharing_opening
 import id.homebase.resources.filesync_sharing_page_not_opened
@@ -143,6 +145,12 @@ import id.homebase.resources.filesync_shared_with_none
 import id.homebase.resources.filesync_sharing_body
 import id.homebase.resources.filesync_sharing_title
 import id.homebase.resources.filesync_sharing_turn_on
+import id.homebase.resources.filesync_stop_all
+import id.homebase.resources.filesync_stop_all_body
+import id.homebase.resources.filesync_stop_all_body_groups
+import id.homebase.resources.filesync_stop_all_body_person
+import id.homebase.resources.filesync_stop_all_busy
+import id.homebase.resources.filesync_stop_all_title
 import id.homebase.resources.filesync_unshare
 import id.homebase.resources.filesync_view_close
 import id.homebase.resources.filesync_view_from_body
@@ -194,6 +202,7 @@ private fun expiryText(expiresAt: Long?): String {
 }
 
 internal const val FILESYNC_SHARE_SEND_TAG = "filesyncShareSend"
+internal const val FILESYNC_STOP_ALL_TAG = "filesyncStopAll"
 internal const val FILESYNC_TURN_ON_SHARING_TAG = "filesyncTurnOnSharing"
 internal const val FILESYNC_PAGE_NOT_OPENED_TAG = "filesyncPageNotOpened"
 internal const val FILESYNC_GROUP_SAVE_TAG = "filesyncGroupSave"
@@ -373,7 +382,7 @@ private fun ColumnScope.PersonPicker(sharing: FilesyncSharingState, onTurnOn: ()
         TextButton(onClick = { onAction(FilesyncUiAction.DismissShareWith) }, enabled = !sharing.sending) { Text(stringResource(MR.string.cancel)) }
         Button(
             modifier = Modifier.testTag(FILESYNC_SHARE_SEND_TAG),
-            enabled = (audience != null || (makesGroup && groupName.isNotBlank())) && access in offered && !sharing.sending,
+            enabled = (audience != null || (makesGroup && groupName.isNotBlank())) && access in offered && !sharing.sending && (audience == null || audience.id != sharing.stoppingAll),
             onClick = {
                 when {
                     audience != null -> onAction(FilesyncUiAction.ShareWith(audience, access, expiry, note))
@@ -504,7 +513,7 @@ internal fun AudienceAvatar(audience: FilesyncAudience, size: Dp) {
 /** The wide sidebar's "Shared with": each group and person this identity shares files with; one shows those files. */
 @Composable
 internal fun ColumnScope.FilesyncRecipientsSidebar(sharing: FilesyncSharingState, onAction: (FilesyncUiAction) -> Unit) {
-    if (sharing.recipients.isEmpty()) return
+    if (sharing.sharedWithNow.isEmpty()) return
     val names = LocalPeopleNames.current
     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp))
     Text(
@@ -513,8 +522,8 @@ internal fun ColumnScope.FilesyncRecipientsSidebar(sharing: FilesyncSharingState
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
     )
-    val sorted = remember(sharing.recipients, names) {
-        sharing.recipients.sortedWith(names.audienceOrder)
+    val sorted = remember(sharing.sharedWithNow, names) {
+        sharing.sharedWithNow.sortedWith(names.audienceOrder)
     }
     sorted.forEach { recipient ->
         NavigationDrawerItem(
@@ -541,6 +550,28 @@ internal fun FilesyncShareView(
     val shownName = names[shown]
     val writes = rememberSharedWrites(onAction)
     var editingMembers by rememberSaveable { mutableStateOf(false) }
+    var askStopAll by rememberSaveable { mutableStateOf(false) }
+    val stopping = sharing.stoppingAll == shown.id
+    if (askStopAll) {
+        // A person stays in their groups: what those are given isn't ended here, and the list of them may not be read yet.
+        val person = shown as? FilesyncAudience.Person
+        val groups = person?.let { sharing.sharedWithNow.filterIsInstance<FilesyncAudience.Group>().filter { g -> it.odinId in g.members }.joinToString { g -> g.name } }.orEmpty()
+        ConfirmDialog(
+            title = stringResource(MR.string.filesync_stop_all_title, shownName),
+            text = when {
+                person == null -> stringResource(MR.string.filesync_stop_all_body, shownName)
+                groups.isEmpty() -> stringResource(MR.string.filesync_stop_all_body_person, shownName)
+                else -> stringResource(MR.string.filesync_stop_all_body_groups, shownName, groups)
+            },
+            confirmLabel = stringResource(MR.string.filesync_stop_all),
+            destructive = true,
+            onConfirm = {
+                askStopAll = false
+                onAction(FilesyncUiAction.StopSharingAll)
+            },
+            onDismiss = { askStopAll = false },
+        )
+    }
     if (editingMembers && shown is FilesyncAudience.Group) {
         GroupMembersSheet(shown, onDismiss = { editingMembers = false }) { members ->
             editingMembers = false
@@ -561,9 +592,21 @@ internal fun FilesyncShareView(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (!incoming && shown is FilesyncAudience.Group) {
-                        val members = names.of(shown.members)
-                        Text(members, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { editingMembers = true }) { Text(stringResource(MR.string.filesync_group_edit_members)) }
+                        Text(names.of(shown.members), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!incoming) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (shown is FilesyncAudience.Group) {
+                                TextButton(onClick = { editingMembers = true }, enabled = !stopping) { Text(stringResource(MR.string.filesync_group_edit_members)) }
+                            }
+                            TextButton(
+                                onClick = { askStopAll = true },
+                                // Not while a share is being written or another stop runs: that write could land after this one.
+                                enabled = sharing.stoppingAll == null && !sharing.sending && sharing.working.none { it.second == shown.id },
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier.testTag(FILESYNC_STOP_ALL_TAG),
+                            ) { BusyLabel(stopping, MR.string.filesync_stop_all, MR.string.filesync_stop_all_busy) }
+                        }
                     }
                 }
                 if (incoming && sharing.canAddHere) FilesyncUploadButton(writes.pickToAdd)
@@ -582,7 +625,7 @@ internal fun FilesyncShareView(
                         details = listOf(stringResource(share.access.label), expiryText(share.expiresAt), share.node.sharedDetails())
                             .filter { it.isNotEmpty() }.joinToString(" · "),
                         trailing = {
-                            val busy = (share.node.nodeId to shown.id) in sharing.working
+                            val busy = stopping || (share.node.nodeId to shown.id) in sharing.working
                             ExpiryMenu(enabled = !busy, onPick = { onAction(FilesyncUiAction.ChangeExpiry(share.node.nodeId, it)) })
                             UnshareButton(shownName, busy) { onAction(FilesyncUiAction.StopSharing(share.node.nodeId)) }
                         },

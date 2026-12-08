@@ -96,6 +96,7 @@ class FilesyncSharingTurnOnTest {
         handles = { emptyMap() },
         listFolders = { FilesyncNodes(emptyMap(), emptyMap()) },
         tell = { _, _ -> emptyList() },
+        writeScope = backgroundScope,
         state = { state },
         update = { change -> state = change(state) },
         send = events::send,

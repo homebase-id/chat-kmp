@@ -16,15 +16,22 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -231,6 +238,101 @@ class FilesyncSharingSheetsTest {
         onAllNodes(hasSetTextAction()).onFirst().performTextInput("Ali")
         onNodeWithText("Team").assertIsDisplayed()
         onNodeWithText("Other").assertDoesNotExist()
+    }
+
+    private val todd = FilesyncAudience.Person(OdinId("todd.example.com"))
+    private val both = FilesyncAudience.Group(Uuid.random(), "Todd and Bishwa", listOf(OdinId("todd.example.com"), OdinId("bishwa.example.com")))
+
+    private fun ComposeUiTest.sharedWithView(sharing: FilesyncSharingState, actions: MutableList<FilesyncUiAction> = mutableListOf()) {
+        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareView(sharing, transfer = null, uploads = emptyList()) { actions += it } } } }
+    }
+
+    @Test
+    fun stopSharingWithAGroupAsksFirstAndThenEndsEverything() = runDesktopComposeUiTest(1024, 768) {
+        val actions = mutableListOf<FilesyncUiAction>()
+        sharedWithView(FilesyncSharingState(on = true, recipient = both, recipientFiles = emptyList()), actions)
+
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).performClick()
+        onNodeWithText("Stop sharing with Todd and Bishwa?").assertIsDisplayed()
+        assertEquals(emptyList(), actions, "nothing ends before the answer")
+
+        onAllNodesWithText("Stop sharing").onLast().performClick()
+        assertEquals(listOf<FilesyncUiAction>(FilesyncUiAction.StopSharingAll), actions)
+        onNodeWithText("Stop sharing with Todd and Bishwa?").assertDoesNotExist()
+    }
+
+    @Test
+    fun aPersonHasStopSharingTooAndCancelEndsNothing() = runDesktopComposeUiTest(1024, 768) {
+        val actions = mutableListOf<FilesyncUiAction>()
+        sharedWithView(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList()), actions)
+
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).performClick()
+        onNodeWithText("Cancel").performClick()
+
+        assertEquals(emptyList(), actions)
+    }
+
+    @Test
+    fun whileItStopsTheButtonIsBusyAndTheGroupCantBeEdited() = runDesktopComposeUiTest(1024, 768) {
+        sharedWithView(FilesyncSharingState(on = true, recipient = both, recipientFiles = emptyList(), stoppingAll = both.id))
+
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsNotEnabled()
+        onNodeWithText("Stopping…").assertIsDisplayed()
+        onNodeWithText("Edit members").assertIsNotEnabled()
+    }
+
+    @Test
+    fun whileSomeoneElseIsBeingStoppedThisOneWaitsWithoutLookingBusy() = runDesktopComposeUiTest(1024, 768) {
+        sharedWithView(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList(), stoppingAll = both.id))
+
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsNotEnabled()
+        onNodeWithText("Stopping…").assertDoesNotExist()
+    }
+
+    @Test
+    fun aShareWithThoseBeingStoppedWaitsAndOneWithSomeoneElseDoesNot() = runDesktopComposeUiTest(1024, 768) {
+        var sharing by mutableStateOf(FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(both), stoppingAll = both.id))
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onTurnOn = {}) {} } }
+        onNodeWithText(both.name).performClick()
+        onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsNotEnabled()
+
+        sharing = sharing.copy(stoppingAll = todd.id)
+        onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsEnabled()
+    }
+
+    @Test
+    fun theSidebarListsOnlyThoseSomethingIsSharedWithNow() = runDesktopComposeUiTest(1024, 768) {
+        val idle = FilesyncAudience.Group(Uuid.random(), "Hiking", listOf(OdinId("todd.example.com")))
+        val sharing = FilesyncSharingState(on = true, recipients = listOf(both, idle), sharedWithNow = listOf(both))
+        setContent { MaterialTheme { ProvidePeopleNames { Column { FilesyncRecipientsSidebar(sharing) {} } } } }
+        onNodeWithText(both.name).assertIsDisplayed()
+        onNodeWithText(idle.name).assertDoesNotExist()
+    }
+
+    @Test
+    fun stopSharingWaitsWhileAShareIsBeingWrittenOrChanged() = runDesktopComposeUiTest(1024, 768) {
+        var sharing by mutableStateOf(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList(), working = setOf(Uuid.random() to todd.id)))
+        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareView(sharing, transfer = null, uploads = emptyList()) {} } } }
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsNotEnabled()
+
+        sharing = sharing.copy(working = emptySet(), sending = true)
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsNotEnabled()
+
+        sharing = sharing.copy(sending = false)
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).assertIsEnabled()
+    }
+
+    @Test
+    fun stoppingWithAPersonPromisesOnlyWhatIsSharedDirectlyAndNamesTheirGroups() = runDesktopComposeUiTest(1024, 768) {
+        var sharing by mutableStateOf(FilesyncSharingState(on = true, recipient = todd, recipientFiles = emptyList()))
+        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareView(sharing, transfer = null, uploads = emptyList()) {} } } }
+
+        onNodeWithTag(FILESYNC_STOP_ALL_TAG).performClick()
+        onNodeWithText("directly will no longer be shared", substring = true).assertIsDisplayed()
+        onNodeWithText("still sees", substring = true).assertDoesNotExist()
+
+        sharing = sharing.copy(sharedWithNow = listOf(both, todd))
+        onNodeWithText("still sees what you share with Todd and Bishwa", substring = true).assertIsDisplayed()
     }
 
     @Test
