@@ -11,7 +11,7 @@ class OpenGallery(val store: PhotoGalleryStore, val days: PhotoDayIndex)
 
 /**
  * Each gallery's store and day index, made when it's first asked for. A day index follows the drive's changes for as
- * long as it's held, so an album's goes once [keptAlbums] others were opened since, unless it's on screen.
+ * long as it's held, so an album's or a phone folder's goes once [keptAlbums] others were opened since, unless it's on screen.
  */
 class PhotoGalleries(
     private val scope: CoroutineScope,
@@ -26,7 +26,7 @@ class PhotoGalleries(
 
     fun of(gallery: PhotoGallery): OpenGallery = synchronized(lock) {
         val opened = held.remove(gallery) ?: run {
-            val own = if (gallery is PhotoGallery.Album) CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job])) else scope
+            val own = if (gallery.oneOfMany) CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job])) else scope
             Held(open(gallery, own), own)
         }
         held[gallery] = opened
@@ -41,7 +41,7 @@ class PhotoGalleries(
 
     // Not the one just asked for: its screen hasn't started watching yet.
     private fun evict(keep: PhotoGallery) {
-        val albums = held.entries.filter { it.key is PhotoGallery.Album }
+        val albums = held.entries.filter { it.key.oneOfMany }
         var over = albums.size - keptAlbums
         for ((gallery, opened) in albums) {
             if (over <= 0) break
@@ -52,3 +52,5 @@ class PhotoGalleries(
         }
     }
 }
+
+private val PhotoGallery.oneOfMany: Boolean get() = this is PhotoGallery.Album || this is PhotoGallery.PhoneFolder

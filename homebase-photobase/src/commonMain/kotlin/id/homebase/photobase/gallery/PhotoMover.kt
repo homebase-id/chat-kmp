@@ -72,17 +72,22 @@ class PhotoMover(
     private val sync: () -> Unit,
 ) {
     suspend fun move(fileIds: Collection<Uuid>, from: PhotoShelf, to: PhotoShelf): PhotoMoveResult =
-        write(fileIds, filesOf(fileIds), from.status, to.status)
+        write(fileIds, filesOf(fileIds), to.movesFrom(from))
 
-    suspend fun deleteForGood(fileIds: Collection<Uuid>): PhotoMoveResult =
-        write(fileIds, filesOf(fileIds), from = ArchivalStatus.Removed, to = null)
+    /** Takes phone folder photos out of their folder onto the timeline, or, [back], into their folder again. */
+    suspend fun toTimeline(fileIds: Collection<Uuid>, back: Boolean = false): PhotoMoveResult {
+        val library = PhotoShelf.Library
+        return write(fileIds, filesOf(fileIds), if (back) mapOf(library.status to library.inPhoneFolder) else mapOf(library.inPhoneFolder to library.status))
+    }
+
+    suspend fun deleteForGood(fileIds: Collection<Uuid>): PhotoMoveResult = write(fileIds, filesOf(fileIds), DELETE)
 
     /**
      * Puts [tag] on [fileIds], a heart or an album, or takes it off, wherever each is. No version is checked: a tag is
      * the same whoever set it, and another device's tags on the same photo stand beside this one.
      */
     suspend fun setTag(tag: Uuid, on: Boolean, fileIds: Collection<Uuid>): PhotoMoveResult {
-        val tally = Tally(to = null)
+        val tally = Tally(deleting = true)
         try {
             for (answer in send(fileIds.distinct(), tally) { server.setLocalTag(tag, on, it) }) {
                 when (answer.errorCode) {
@@ -106,13 +111,13 @@ class PhotoMover(
     }
 
     /** Deletes for good what the bin shows, not what reached the server since. */
-    suspend fun empty(): PhotoMoveResult = binned().let { files -> write(files.map { it.fileId }, files, ArchivalStatus.Removed, to = null) }
+    suspend fun empty(): PhotoMoveResult = binned().let { files -> write(files.map { it.fileId }, files, DELETE) }
 
-    /** [to] null deletes for good. */
-    private suspend fun write(fileIds: Collection<Uuid>, files: List<HomebaseFile>, from: ArchivalStatus, to: ArchivalStatus?): PhotoMoveResult {
-        val tally = Tally(to)
+    /** Each photo with one of [moves]' keys goes to its value; null deletes it for good. */
+    private suspend fun write(fileIds: Collection<Uuid>, files: List<HomebaseFile>, moves: Map<ArchivalStatus, ArchivalStatus?>): PhotoMoveResult {
+        val tally = Tally(deleting = moves.values.all { it == null })
         val held = files.associateBy { it.fileId }
-        val ready = mutableListOf<FileVersionTag>()
+        val ready = mutableListOf<Write>()
         // Not held (gone, or a header that won't parse), or maybe this phone's own last write not synced back yet:
         // the server says where it is.
         val unsure = mutableListOf<Uuid>()
@@ -121,23 +126,28 @@ class PhotoMover(
             val versionTag = file?.fileMetadata?.versionTag
             when {
                 file != null && file.fileState != FileState.Active -> tally.gone(1)
-                file != null && versionTag != null && file.isAt(from) -> ready += FileVersionTag(fileId, versionTag)
+                file != null && versionTag != null && file.archival in moves -> ready += Write(FileVersionTag(fileId, versionTag), moves.getValue(file.archival))
                 else -> unsure += fileId
             }
         }
-        ready += reconsider(unsure, from, tally)
+        ready += reconsider(unsure, moves, tally)
         if (ready.isEmpty()) return tally.result()
-        val call: suspend (List<FileVersionTag>) -> List<PerFileResult> = { batch -> to?.let { server.setArchivalStatus(it, batch) } ?: server.softDelete(batch) }
         try {
-            val again = answer(send(ready, tally, call), from, tally)
-            if (again.isNotEmpty()) answer(send(again, tally, call), from, tally, retry = false)
+            val again = sendAll(ready, moves, tally)
+            if (again.isNotEmpty()) sendAll(again, moves, tally, retry = false)
         } finally {
             sync()
         }
         return tally.result().also {
-            Logger.i(tag = TAG) { "${to ?: "deleted for good"}: ${it.done} done, ${it.changedElsewhere} changed elsewhere, ${it.failed} failed" }
+            Logger.i(tag = TAG) { "${if (tally.deleting) "deleted for good" else moves}: ${it.done} done, ${it.changedElsewhere} changed elsewhere, ${it.failed} failed" }
         }
     }
+
+    /** One call per status the photos go to; returns the photos to send again. */
+    private suspend fun sendAll(writes: List<Write>, moves: Map<ArchivalStatus, ArchivalStatus?>, tally: Tally, retry: Boolean = true): List<Write> =
+        writes.groupBy({ it.to }, { it.file }).flatMap { (to, files) ->
+            answer(send(files, tally) { batch -> to?.let { server.setArchivalStatus(it, batch) } ?: server.softDelete(batch) }, moves, tally, retry)
+        }
 
     /** Sends [files] a batch at a time; one that fails after others went through fails the rest, not the call. */
     private suspend fun <T> send(files: List<T>, tally: Tally, call: suspend (List<T>) -> List<PerFileResult>): List<PerFileResult> {
@@ -158,7 +168,7 @@ class PhotoMover(
     }
 
     /** Tallies [answers]; returns the files to send again at the version the server has now. */
-    private suspend fun answer(answers: List<PerFileResult>, from: ArchivalStatus, tally: Tally, retry: Boolean = true): List<FileVersionTag> {
+    private suspend fun answer(answers: List<PerFileResult>, moves: Map<ArchivalStatus, ArchivalStatus?>, tally: Tally, retry: Boolean = true): List<Write> {
         val mismatched = mutableListOf<Uuid>()
         for (answer in answers) {
             when (answer.errorCode) {
@@ -174,20 +184,20 @@ class PhotoMover(
                 }
             }
         }
-        return reconsider(mismatched, from, tally)
+        return reconsider(mismatched, moves, tally)
     }
 
     /**
-     * Tallies each photo by where the server has it; returns those still at [from], at the version it has now. A
+     * Tallies each photo by where the server has it; returns those still to move, at the version it has now. A
      * lookup that fails once something was written counts as failed, so the call doesn't throw away what went.
      */
-    private suspend fun reconsider(fileIds: List<Uuid>, from: ArchivalStatus, tally: Tally): List<FileVersionTag> {
+    private suspend fun reconsider(fileIds: List<Uuid>, moves: Map<ArchivalStatus, ArchivalStatus?>, tally: Tally): List<Write> {
         if (fileIds.isEmpty()) return emptyList()
         val permits = Semaphore(HEADER_READS)
         val headers = coroutineScope {
             fileIds.map { fileId -> async { permits.withPermit { lookUp(fileId) } } }.awaitAll()
         }
-        val still = mutableListOf<FileVersionTag>()
+        val still = mutableListOf<Write>()
         for ((fileId, header) in fileIds.zip(headers)) {
             val now = header.getOrElse { e ->
                 if (tally.written.isEmpty()) throw e
@@ -198,8 +208,8 @@ class PhotoMover(
             val versionTag = now?.fileMetadata?.versionTag
             when {
                 now == null || now.fileState != FileState.Active -> tally.gone(1)
-                tally.to != null && now.isAt(tally.to) -> tally.done++
-                versionTag != null && now.isAt(from) -> still += FileVersionTag(fileId, versionTag)
+                !tally.deleting && now.archival in moves.values -> tally.done++
+                versionTag != null && now.archival in moves -> still += Write(FileVersionTag(fileId, versionTag), moves.getValue(now.archival))
                 else -> tally.changedElsewhere++
             }
         }
@@ -214,7 +224,9 @@ class PhotoMover(
         Result.failure(e)
     }
 
-    private class Tally(val to: ArchivalStatus?) {
+    private class Write(val file: FileVersionTag, val to: ArchivalStatus?)
+
+    private class Tally(val deleting: Boolean) {
         var done = 0
         var changedElsewhere = 0
         var failed = 0
@@ -222,7 +234,7 @@ class PhotoMover(
 
         // Gone is what deleting for good wanted; for a move, another device deleted it first.
         fun gone(count: Int) {
-            if (to == null) done += count else changedElsewhere += count
+            if (deleting) done += count else changedElsewhere += count
         }
 
         fun result() = PhotoMoveResult(done, changedElsewhere, failed, written.toSet())
@@ -230,6 +242,7 @@ class PhotoMover(
 
     private companion object {
         const val TAG = "PhotoMover"
+        val DELETE: Map<ArchivalStatus, ArchivalStatus?> = PhotoShelf.Bin.let { mapOf(it.status to null, it.inPhoneFolder to null) }
         const val HEADER_READS = 8
     }
 }

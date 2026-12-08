@@ -91,7 +91,7 @@ data class PhotoGalleryUiState(
     }
 }
 
-enum class MoveAction { Archive, Unarchive, MoveToBin, Restore, DeleteForGood, Empty, Favorite, Unfavorite, AddToAlbum, RemoveFromAlbum }
+enum class MoveAction { Archive, Unarchive, MoveToBin, Restore, DeleteForGood, Empty, Favorite, Unfavorite, AddToAlbum, RemoveFromAlbum, ToTimeline, BackToPhoneFolder }
 
 sealed interface PhotoGalleryEvent {
     data class Moved(val action: MoveAction, val result: PhotoMoveResult, val undo: PhotoGalleryUiAction? = null) : PhotoGalleryEvent
@@ -135,6 +135,9 @@ sealed interface PhotoGalleryUiAction {
     data object DeleteForGood : PhotoGalleryUiAction
     data object EmptyBin : PhotoGalleryUiAction
     data class Undo(val fileIds: Set<Uuid>, val from: PhotoShelf, val to: PhotoShelf) : PhotoGalleryUiAction
+    /** The selection, out of this gallery's phone folder. */
+    data object MoveSelectedToTimeline : PhotoGalleryUiAction
+    data class UndoToTimeline(val fileIds: Set<Uuid>) : PhotoGalleryUiAction
     /** A null [fileId], from the toolbar, means the selection. */
     data class SetFavorite(val favorite: Boolean, val fileId: Uuid? = null) : PhotoGalleryUiAction
     /** Puts [tag], a heart or an album, back on [fileIds], or takes it off them again. */
@@ -174,6 +177,7 @@ class PhotoGalleryViewModel(
     // The app's: leaving the Bin mustn't stop an Empty halfway. Null runs it on the view model's own.
     private val moveScope: CoroutineScope? = null,
     private val albumSource: PhotoAlbumSource? = null,
+    phoneFolders: PhotoAlbumSource? = null,
     val photoInfo: PhotoInfoSource? = null,
     private val comments: PhotoCommentsService? = null,
     private val actions: PhotoActionService? = null,
@@ -188,9 +192,13 @@ class PhotoGalleryViewModel(
     /** Every album, to add photos to one; null until read. */
     val albums: StateFlow<List<PhotoAlbum>?> = albumSource?.albums ?: MutableStateFlow(null)
 
-    /** This album's name, null until read or for a gallery that isn't one. */
-    val albumName: StateFlow<String?> = album?.let { shown ->
-        albums.map { list -> list?.firstOrNull { it.id == shown.id }?.name }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** This album's or phone folder's name, null until read or for a gallery that isn't one. */
+    val albumName: StateFlow<String?> = when (gallery) {
+        is PhotoGallery.Album -> gallery.id to albums
+        is PhotoGallery.PhoneFolder -> phoneFolders?.let { gallery.id to it.albums }
+        else -> null
+    }?.let { (id, named) ->
+        named.map { list -> list?.firstOrNull { it.id == id }?.name }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     } ?: MutableStateFlow(null)
     val canComment: Boolean get() = comments != null && actions != null
 
@@ -338,6 +346,10 @@ class PhotoGalleryViewModel(
             PhotoGalleryUiAction.DeleteForGood -> takeSelection()?.let { runMove(MoveAction.DeleteForGood, it, restoreSelection = true) { ids -> deleteForGood(ids) } }
             PhotoGalleryUiAction.EmptyBin -> runMove(MoveAction.Empty, emptySet()) { empty() }
             is PhotoGalleryUiAction.Undo -> runMove(moveAction(action.from, action.to), action.fileIds) { move(it, action.from, action.to) }
+            PhotoGalleryUiAction.MoveSelectedToTimeline -> takeSelection()?.let { ids ->
+                runMove(MoveAction.ToTimeline, ids, restoreSelection = true, undo = { PhotoGalleryUiAction.UndoToTimeline(it) }) { toTimeline(it) }
+            }
+            is PhotoGalleryUiAction.UndoToTimeline -> runMove(MoveAction.BackToPhoneFolder, action.fileIds) { toTimeline(it, back = true) }
             is PhotoGalleryUiAction.SetFavorite -> (action.fileId?.let(::setOf) ?: takeSelection())?.let { ids ->
                 setTag(PhotobaseProtocol.FavoriteTag, action.favorite, ids, restoreSelection = action.fileId == null, undoable = true)
             }

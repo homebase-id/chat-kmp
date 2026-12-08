@@ -121,6 +121,35 @@ class PhotoDaysWrapperTest {
     }
 
     @Test
+    fun aShelfOfTwoStatusesHoldsBothAndReadsAsAShelfOfOneDoes() = runDbTest { db ->
+        val noon = local(2024, 3, 9, 12, 0)
+        db.add(noon)
+        db.add(noon + 60_000, archivalStatus = BIN)
+        db.add(noon + 120_000, archivalStatus = 12)
+        val day = noon.localDay()
+        val bin = PhotoFilter.Shelf(listOf(BIN, 12))
+        val capture = db.driver as SqlCapture
+
+        assertEquals(listOf(DayCount(day, 2)), db.photoDays.dayCounts(identity, photos, bin))
+        val binCounts = capture.lastPlan()
+        assertEquals(2, db.photoDays.headersOnDays(identity, photos, bin, day, day).size)
+        val binPage = capture.lastPlan()
+        assertEquals(2, db.photoDays.photosOn(identity, photos, bin, day))
+        val binDay = capture.lastPlan()
+        assertEquals(2, db.photoDays.headersOnShelf(identity, photos, listOf(BIN, 12)).size)
+        val binAll = capture.lastPlan()
+        db.photoDays.dayCounts(identity, photos, PhotoFilter.Shelf(LIBRARY))
+        val libraryCounts = capture.lastPlan()
+        db.photoDays.headersOnDays(identity, photos, PhotoFilter.Shelf(LIBRARY), day, day)
+        val libraryPage = capture.lastPlan()
+
+
+        for (plan in listOf(binCounts, binPage, binDay, binAll, libraryCounts, libraryPage)) {
+            assertTrue("IdxPhotoShelf (identityId=? AND driveId=? AND archivalStatus=?" in plan, plan)
+        }
+    }
+
+    @Test
     fun aTaggedViewCountsOnlyItsTaggedPhotosOnItsShelvesByTheSameDays() = runDbTest { db ->
         val favorite = Uuid.random()
         val noon = local(2024, 3, 9, 12, 0)
@@ -170,7 +199,7 @@ class PhotoDaysWrapperTest {
 
         val found = db.photoDays.headersOf(identity, photos, ids).map { OdinSystemSerializer.deserialize<HomebaseFile>(it).fileId }
         assertEquals(setOf(kept, binned), found.toSet(), "past one read's worth of ids, and only this drive's")
-        val bin = db.photoDays.headersOnShelf(identity, photos, BIN).map { OdinSystemSerializer.deserialize<HomebaseFile>(it).fileId }
+        val bin = db.photoDays.headersOnShelf(identity, photos, listOf(BIN)).map { OdinSystemSerializer.deserialize<HomebaseFile>(it).fileId }
         assertEquals(listOf(binned), bin)
     }
 

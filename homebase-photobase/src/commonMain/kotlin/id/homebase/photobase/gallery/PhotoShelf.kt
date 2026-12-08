@@ -10,11 +10,22 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 
-/** Where a photo is, by its archival status on the server; photos move between these. */
+/**
+ * Where a photo is, by its archival status on the server; photos move between these. A photo from a phone app folder
+ * has [inPhoneFolder] instead, and keeps it as it moves, so it goes back to its folder.
+ */
 enum class PhotoShelf(val status: ArchivalStatus) {
     Library(ArchivalStatus.None),
     Archive(ArchivalStatus.Archived),
-    Bin(ArchivalStatus.Removed),
+    Bin(ArchivalStatus.Removed);
+
+    val inPhoneFolder: ArchivalStatus get() = ArchivalStatus(status.value + PhotobaseProtocol.PhoneFolderStatus)
+
+    /** A photo's status here, by its status on [from]; a photo from a phone folder stays one. */
+    fun movesFrom(from: PhotoShelf): Map<ArchivalStatus, ArchivalStatus> = mapOf(from.status to status, from.inPhoneFolder to inPhoneFolder)
+
+    /** What the gallery of this shelf shows: the timeline leaves out the phone folders' photos. */
+    internal val shown: List<ArchivalStatus> get() = if (this == Library) listOf(status) else listOf(status, inPhoneFolder)
 }
 
 /** When a photo was taken, or when it reached the Homebase. */
@@ -49,11 +60,11 @@ sealed interface PhotoGallery {
 
     data class OnShelf(override val shelf: PhotoShelf) : PhotoGallery {
         override val key: String get() = shelf.name
-        override val filter: PhotoFilter get() = PhotoFilter.Shelf(shelf.status.value.toLong())
+        override val filter: PhotoFilter get() = PhotoFilter.Shelf(shelf.shown.longs())
         override val placedBy: PhotoTime get() = PhotoTime.Taken
         override val listedEmpty: Boolean get() = true
 
-        override fun holds(file: HomebaseFile): Boolean = file.isAt(shelf.status)
+        override fun holds(file: HomebaseFile): Boolean = shelf.shown.any { file.isAt(it) }
     }
 
     /** A binned photo drops out, and is back, still tagged, if restored. */
@@ -64,7 +75,7 @@ sealed interface PhotoGallery {
         override val placedBy: PhotoTime get() = PhotoTime.Taken
         override val listedEmpty: Boolean get() = true
 
-        override fun holds(file: HomebaseFile): Boolean = TAGGED_SHELVES.any { file.isAt(it.status) } && tag in file.localTags()
+        override fun holds(file: HomebaseFile): Boolean = TAGGED.any { file.isAt(it) } && tag in file.localTags()
     }
 
     data object Favorites : Tagged {
@@ -76,6 +87,20 @@ sealed interface PhotoGallery {
     data class Album(val id: Uuid) : Tagged {
         override val key: String get() = "$ALBUM_KEY$id"
         override val tag: Uuid get() = id
+    }
+
+    /**
+     * The photos backed up from the phone app folder of that name (WhatsApp, Screenshots), from every phone. They're not
+     * on the timeline; they move as the library's do, staying the folder's.
+     */
+    data class PhoneFolder(val id: Uuid) : PhotoGallery {
+        override val key: String get() = "$PHONE_FOLDER_KEY$id"
+        override val shelf: PhotoShelf get() = PhotoShelf.Library
+        override val filter: PhotoFilter get() = PhotoFilter.Tagged(id, listOf(PhotoShelf.Library.inPhoneFolder).longs())
+        override val placedBy: PhotoTime get() = PhotoTime.Taken
+        override val listedEmpty: Boolean get() = true
+
+        override fun holds(file: HomebaseFile): Boolean = file.isAt(PhotoShelf.Library.inPhoneFolder) && id in file.localTags()
     }
 
     /** The library's photos that reached the Homebase in the past day, from a phone's backup or a drop alike. */
@@ -98,19 +123,28 @@ sealed interface PhotoGallery {
         val away: List<PhotoGallery> = listOf(Favorites, RecentlyAdded, Archive, Bin)
 
         fun ofKey(key: String): PhotoGallery? =
-            away.firstOrNull { it.key == key } ?: if (key.startsWith(ALBUM_KEY)) Uuid.parseOrNull(key.drop(ALBUM_KEY.length))?.let(::Album) else null
+            away.firstOrNull { it.key == key } ?: when {
+                key.startsWith(ALBUM_KEY) -> Uuid.parseOrNull(key.drop(ALBUM_KEY.length))?.let(::Album)
+                key.startsWith(PHONE_FOLDER_KEY) -> Uuid.parseOrNull(key.drop(PHONE_FOLDER_KEY.length))?.let(::PhoneFolder)
+                else -> null
+            }
     }
 }
 
-private val TAGGED_SHELVES = listOf(PhotoShelf.Library, PhotoShelf.Archive)
-internal val TAGGED_STATUSES = TAGGED_SHELVES.map { it.status.value.toLong() }
+// The library and the archive, a phone folder's photos too.
+private val TAGGED = listOf(PhotoShelf.Library, PhotoShelf.Archive).flatMap { listOf(it.status, it.inPhoneFolder) }
+internal val TAGGED_STATUSES = TAGGED.longs()
 private const val ALBUM_KEY = "album-"
+private const val PHONE_FOLDER_KEY = "phone-folder-"
+
+private fun List<ArchivalStatus>.longs(): List<Long> = map { it.value.toLong() }
 
 // Whole minutes: a watched day index counts again each time it moves.
 internal fun recentlyAddedSince(nowMs: Long = Clock.System.now().toEpochMilliseconds()): Long =
     nowMs - nowMs.mod(1.minutes.inWholeMilliseconds) - 1.days.inWholeMilliseconds
 
-internal fun HomebaseFile.isAt(status: ArchivalStatus): Boolean =
-    fileState == FileState.Active && (fileMetadata.appData.archivalStatus ?: ArchivalStatus.None) == status
+internal fun HomebaseFile.isAt(status: ArchivalStatus): Boolean = fileState == FileState.Active && archival == status
+
+internal val HomebaseFile.archival: ArchivalStatus get() = fileMetadata.appData.archivalStatus ?: ArchivalStatus.None
 
 internal fun HomebaseFile.localTags(): List<Uuid> = fileMetadata.localAppData?.tags.orEmpty()

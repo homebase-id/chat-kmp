@@ -21,10 +21,14 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** The galleries the library opens on their own, each with how many photos it holds, counted while shown; and the albums. */
+/**
+ * The galleries the library opens on their own, each with how many photos it holds, counted while shown; the albums;
+ * and the phone app folders.
+ */
 class PhotoLibraryViewModel(
     galleries: List<Pair<PhotoGallery, Flow<LibraryDays>>>,
     private val albumSource: PhotoAlbumSource? = null,
+    phoneFolderSource: PhotoAlbumSource? = null,
     // The app's: leaving the screen mustn't stop a save halfway. Null runs it on the view model's own.
     private val writeScope: CoroutineScope? = null,
 ) : ViewModel() {
@@ -45,6 +49,9 @@ class PhotoLibraryViewModel(
 
     /** Null until read. */
     val albums: StateFlow<List<PhotoAlbum>?> = albumSource?.albums ?: MutableStateFlow(null)
+
+    /** Null until read. */
+    val phoneFolders: StateFlow<List<PhotoAlbum>?> = phoneFolderSource?.albums ?: MutableStateFlow(null)
 
     private val _createFailed = Channel<Unit>(Channel.BUFFERED)
     val createFailed: Flow<Unit> = _createFailed.receiveAsFlow()

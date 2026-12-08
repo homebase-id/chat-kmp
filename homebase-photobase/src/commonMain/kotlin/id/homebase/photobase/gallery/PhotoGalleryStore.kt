@@ -65,17 +65,17 @@ class PhotoGalleryStore internal constructor(
     suspend fun filesOf(fileIds: Collection<Uuid>): List<HomebaseFile> =
         parsedOffMain(db.photoDays.headersOf(identityId(), photosDriveId, fileIds))
 
-    /** The device's copy of every photo on [shelf]. */
+    /** The device's copy of every photo [shelf]'s gallery shows. */
     suspend fun filesOn(shelf: PhotoShelf): List<HomebaseFile> =
-        parsedOffMain(db.photoDays.headersOnShelf(identityId(), photosDriveId, shelf.status.value.toLong()))
+        parsedOffMain(db.photoDays.headersOnShelf(identityId(), photosDriveId, shelf.shown.map { it.value.toLong() }))
 
-    /** The device's copy of every album record. */
-    suspend fun albumRecords(): List<HomebaseFile> =
-        parsedOffMain(db.photoDays.headersOfType(identityId(), photosDriveId, PhotobaseProtocol.AlbumFileType.toLong()))
+    /** The device's copy of every record of [kind]. */
+    suspend fun albumRecords(kind: AlbumKind): List<HomebaseFile> =
+        parsedOffMain(db.photoDays.headersOfType(identityId(), photosDriveId, kind.fileType.toLong()))
 
-    /** For each of [albums] that holds a photo in the library or the archive: how many, and the newest. */
-    suspend fun albumCovers(albums: Collection<Uuid>): Map<Uuid, AlbumCover> =
-        db.photoDays.taggedCovers(identityId(), photosDriveId, albums, TAGGED_STATUSES)
+    /** For each of [albums] of [kind] that holds a photo it shows: how many, and the newest. */
+    suspend fun albumCovers(kind: AlbumKind, albums: Collection<Uuid>): Map<Uuid, AlbumCover> =
+        db.photoDays.taggedCovers(identityId(), photosDriveId, albums, kind.shown)
             .associate { it.tag to AlbumCover(it.photos, parsed(it.newestHeader)?.toGalleryItem()) }
 
     /** Every photo carrying [tag], binned and deleted ones too. */

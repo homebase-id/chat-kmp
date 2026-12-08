@@ -17,7 +17,7 @@ class PhotoDaysWrapper(
         databaseManager.readValue("photoDays.dayCounts") {
             val counted = { day: Long?, photos: Long -> DayCount(day!!.toInt(), photos.toInt()) }
             when (filter) {
-                is PhotoFilter.Shelf -> queries.dayCounts(identityId, driveId, filter.archivalStatus, counted)
+                is PhotoFilter.Shelf -> queries.dayCounts(identityId, driveId, filter.archivalStatuses, counted)
                 is PhotoFilter.Tagged -> queries.taggedDayCounts(identityId = identityId, driveId = driveId, archivalStatuses = filter.archivalStatuses, tagId = filter.tag, mapper = counted)
                 is PhotoFilter.AddedSince -> queries.addedDayCounts(identityId, driveId, filter.archivalStatus, filter.sinceMs, counted)
             }.executeAsList()
@@ -30,7 +30,7 @@ class PhotoDaysWrapper(
     suspend fun photosOn(identityId: Uuid, driveId: Uuid, filter: PhotoFilter, day: Int): Int =
         databaseManager.readValue("photoDays.photosOnDay") {
             when (filter) {
-                is PhotoFilter.Shelf -> queries.photosOnDay(identityId, driveId, filter.archivalStatus, day.toLong())
+                is PhotoFilter.Shelf -> queries.photosOnDay(identityId, driveId, filter.archivalStatuses, day.toLong())
                 is PhotoFilter.Tagged -> queries.taggedPhotosOnDay(identityId = identityId, driveId = driveId, archivalStatuses = filter.archivalStatuses, day = day.toLong(), tagId = filter.tag)
                 is PhotoFilter.AddedSince -> queries.addedPhotosOnDay(identityId, driveId, filter.archivalStatus, filter.sinceMs, day.toLong())
             }.executeAsOne()
@@ -41,7 +41,7 @@ class PhotoDaysWrapper(
         databaseManager.readValue("photoDays.photosOnDays") {
             val row = { day: Long, jsonHeader: String -> DayHeader(day.toInt(), jsonHeader) }
             when (filter) {
-                is PhotoFilter.Shelf -> queries.photosOnDays(identityId, driveId, filter.archivalStatus, fromDay.toLong(), toDay.toLong(), row)
+                is PhotoFilter.Shelf -> queries.photosOnDays(identityId, driveId, filter.archivalStatuses, fromDay.toLong(), toDay.toLong(), row)
                 is PhotoFilter.Tagged -> queries.taggedPhotosOnDays(
                     identityId = identityId, driveId = driveId, archivalStatuses = filter.archivalStatuses,
                     fromDay = fromDay.toLong(), toDay = toDay.toLong(), tagId = filter.tag, mapper = row,
@@ -57,9 +57,9 @@ class PhotoDaysWrapper(
             databaseManager.readValue("photoDays.headersOf") { queries.headersOf(identityId, driveId, chunk).executeAsList() }
         }
 
-    /** The headers of every photo with [archivalStatus], in no order. */
-    suspend fun headersOnShelf(identityId: Uuid, driveId: Uuid, archivalStatus: Long): List<String> =
-        databaseManager.readValue("photoDays.headersOnShelf") { queries.headersOnShelf(identityId, driveId, archivalStatus).executeAsList() }
+    /** The headers of every photo with one of [archivalStatuses], in no order. */
+    suspend fun headersOnShelf(identityId: Uuid, driveId: Uuid, archivalStatuses: List<Long>): List<String> =
+        databaseManager.readValue("photoDays.headersOnShelf") { queries.headersOnShelf(identityId, driveId, archivalStatuses).executeAsList() }
 
     /** The headers of the drive's active files of [fileType] that belong to no group. */
     suspend fun headersOfType(identityId: Uuid, driveId: Uuid, fileType: Long): List<String> =
@@ -83,9 +83,11 @@ class PhotoDaysWrapper(
     }
 }
 
-/** The photos a gallery shows, by archival status: 0 the library, 1 the archive, 2 the bin. */
+/** The photos a gallery shows, by archival status: each app gives the numbers their meaning. */
 sealed interface PhotoFilter {
-    data class Shelf(val archivalStatus: Long) : PhotoFilter
+    data class Shelf(val archivalStatuses: List<Long>) : PhotoFilter {
+        constructor(archivalStatus: Long) : this(listOf(archivalStatus))
+    }
 
     /** Those with one of [archivalStatuses] that carry the local [tag]. */
     data class Tagged(val tag: Uuid, val archivalStatuses: List<Long>) : PhotoFilter

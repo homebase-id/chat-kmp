@@ -53,7 +53,15 @@ interface PhotoAlbumSource {
 @Serializable
 private data class AlbumContent(val name: String)
 
-/** An album is a record on the Photos drive whose unique id is the local tag its photos carry. */
+/** What a record on the Photos drive names: its unique id is the local tag its photos carry. */
+enum class AlbumKind(val fileType: Int, internal val shown: List<Long>) {
+    /** One the user makes; it shows its photos in the library and the archive. */
+    Album(PhotobaseProtocol.AlbumFileType, TAGGED_STATUSES),
+
+    /** A phone app folder the backup fills; it shows the photos still in it. */
+    PhoneFolder(PhotobaseProtocol.PhoneFolderFileType, listOf(PhotoShelf.Library.inPhoneFolder.value.toLong())),
+}
+
 class PhotoAlbums(
     private val store: PhotoGalleryStore,
     private val record: PhotobaseRecord,
@@ -63,6 +71,7 @@ class PhotoAlbums(
     changes: Flow<PhotoChange>,
     scope: CoroutineScope,
     private val sync: () -> Unit,
+    private val kind: AlbumKind = AlbumKind.Album,
 ) : PhotoAlbumSource {
     private val forgotten = MutableStateFlow(0)
     // Read on the one collector stateIn runs.
@@ -72,7 +81,7 @@ class PhotoAlbums(
     override val albums: StateFlow<List<PhotoAlbum>?> = forgotten
         .flatMapLatest {
             val reads = changes
-                .filter { it.mayTouchAlbums() }
+                .filter { it.mayTouch(kind) }
                 .map { }
                 .onStart { emit(Unit) }
                 .conflate()
@@ -120,15 +129,18 @@ class PhotoAlbums(
     private suspend fun write(id: Uuid, name: String, create: Boolean) {
         val content = OdinSystemSerializer.serialize(AlbumContent(name.trim().truncateToCodePoints(MAX_NAME)))
         try {
-            record.write(id, PhotobaseProtocol.AlbumFileType, create) { content }
+            record.write(id, kind.fileType, create) { content }
         } finally {
             sync()
         }
     }
 
     private suspend fun list(): List<PhotoAlbum> {
-        val albums = store.albumRecords().sortedByDescending { it.fileMetadata.created.milliseconds }.mapNotNull { it.album() }
-        val covers = store.albumCovers(albums.map { it.id })
+        val records = store.albumRecords(kind)
+        // A phone folder by its name: nobody made it.
+        val albums = if (kind == AlbumKind.PhoneFolder) records.mapNotNull { it.album() }.sortedBy { it.name.lowercase() }
+        else records.sortedByDescending { it.fileMetadata.created.milliseconds }.mapNotNull { it.album() }
+        val covers = store.albumCovers(kind, albums.map { it.id })
         return albums.map { album -> covers[album.id]?.let { album.copy(photos = it.photos, cover = it.cover) } ?: album }
     }
 
@@ -144,9 +156,9 @@ class PhotoAlbums(
     }
 }
 
-private fun PhotoChange.mayTouchAlbums(): Boolean = when (this) {
+private fun PhotoChange.mayTouch(kind: AlbumKind): Boolean = when (this) {
     PhotoChange.RoundFinished -> true
-    is PhotoChange.FilesArrived -> files.any { it.fileMetadata.appData.fileType == PhotobaseProtocol.AlbumFileType || it.mayChangeTags() }
+    is PhotoChange.FilesArrived -> files.any { it.fileMetadata.appData.fileType == kind.fileType || it.mayChangeTags() }
 }
 
 /** Every file on the Photos drive carrying [tag], as the server has them. */
