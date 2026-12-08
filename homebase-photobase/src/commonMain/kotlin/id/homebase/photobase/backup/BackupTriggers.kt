@@ -15,10 +15,7 @@ class BatteryGuidance(val openSettings: () -> Unit)
  * - [startUserRequestedRun] returns false when the platform has nothing better than the caller
  *   running in the open app. Otherwise it has arranged the run, using [runInApp] or its own way.
  * - A "Back up now" still waiting for its network follows the settings [rearm] is given; one already running is left
- *   to the run, which pauses if the new settings forbid its network. Android 14+ reschedules the waiting user-initiated job; below 14 and on
- *   iOS nothing waits: the open app or a BGContinuedProcessingTask runs it at once.
- * - A second "Back up now" while one runs is never dropped. Android 14+ has the running job make another pass, as
- *   scheduling over it would stop it; elsewhere the new run takes over in the process.
+ *   as it is. Only Android 14+ has one waiting; below 14 and on iOS the open app or a BGContinuedProcessingTask runs it.
  * - [batteryGuidance] is null where there's nothing to advise.
  */
 interface BackupTriggers : BackupScheduler {
