@@ -88,7 +88,7 @@ import id.homebase.resources.MR
 import id.homebase.resources.feed_article_label
 import id.homebase.resources.feed_comment_encrypted
 import id.homebase.resources.feed_open_article
-import id.homebase.resources.feed_quoted_meta
+import id.homebase.resources.feed_quoted_date
 import id.homebase.resources.feed_view_all_comments
 import org.jetbrains.compose.resources.stringResource
 
@@ -524,7 +524,6 @@ private fun QuotedPostHeader(
     val name = authorName?.takeIf { it.isNotBlank() } ?: author.domainName
     val handle = author.domainName.takeIf { it != name }
     val date = userDateMs?.takeIf { it > 0L }?.let { formatTimestamp(Instant.fromEpochMilliseconds(it)) }
-    val meta = if (handle != null && date != null) stringResource(MR.string.feed_quoted_meta, handle, date) else handle ?: date
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         IdentityAvatar(
             odinId = author,
@@ -541,7 +540,8 @@ private fun QuotedPostHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        meta?.let {
+        // The name and handle share what's left; the date always shows whole.
+        handle?.let {
             Text(
                 text = it,
                 style = MaterialTheme.typography.bodySmall,
@@ -549,6 +549,15 @@ private fun QuotedPostHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 4.dp).weight(1f, fill = false),
+            )
+        }
+        date?.let {
+            Text(
+                text = stringResource(MR.string.feed_quoted_date, it),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 4.dp),
             )
         }
     }
