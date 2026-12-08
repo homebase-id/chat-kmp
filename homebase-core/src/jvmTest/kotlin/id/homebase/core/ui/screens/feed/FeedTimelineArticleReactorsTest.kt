@@ -1,0 +1,149 @@
+package id.homebase.core.ui.screens.feed
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.foundation.layout.fillMaxSize
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.intercept.Interceptor
+import coil3.request.ErrorResult
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.contacts.AvatarResolver
+import id.homebase.api.client.drives.files.ReactionEntry
+import id.homebase.api.client.drives.files.ReactionSummary
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.common.OdinId
+import id.homebase.chat.services.LocalAttachmentContextStore
+import id.homebase.core.feed.services.FeedPostItem
+import id.homebase.core.feed.services.PostType
+import id.homebase.core.feed.services.ReactAccess
+import id.homebase.resources.MR
+import id.homebase.resources.feed_post_show_reactors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.getString
+import org.koin.compose.KoinIsolatedContext
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
+
+@OptIn(ExperimentalTestApi::class)
+class FeedTimelineArticleReactorsTest {
+
+    private val scope = CoroutineScope(SupervisorJob())
+    private val showReactors = runBlocking { getString(MR.string.feed_post_show_reactors) }
+
+    private val koin = koinApplication {
+        modules(
+            module {
+                single { AvatarResolver(MutableStateFlow(emptyList())) }
+                single { LocalAttachmentContextStore(EventBus(), scope) }
+                single {
+                    ImageLoader.Builder(PlatformContext.INSTANCE)
+                        .components {
+                            add(Interceptor { chain -> ErrorResult(null, chain.request, UnsupportedOperationException()) })
+                        }
+                        .build()
+                }
+            },
+        )
+    }
+
+    @AfterTest
+    fun tearDown() {
+        koin.close()
+        scope.cancel()
+    }
+
+    private val article = FeedPostItem(
+        id = Uuid.random(),
+        fileId = Uuid.random(),
+        globalTransitId = null,
+        driveId = Uuid.random(),
+        keyHeader = KeyHeader.empty(),
+        payloads = emptyList(),
+        caption = "The title",
+        type = PostType.Article,
+        channelId = Uuid.random().toString(),
+        slug = "post",
+        reactAccess = ReactAccess.All,
+        embeddedPost = null,
+        userDateMs = 0,
+        createdMs = 0,
+        previewThumbnail = null,
+        reactionPreview = ReactionSummary(reactions = mapOf("h" to ReactionEntry("h", 1, """{"emoji":"❤️"}"""))),
+        senderOdinId = null,
+        originalAuthor = OdinId("sam.example"),
+        versionTag = null,
+        ownReactions = emptyList(),
+        commentCount = 0,
+        isEncrypted = false,
+        acl = null,
+        articleSummary = "The abstract",
+    )
+
+    @Test
+    fun articleReactionSummary_opensTheReactorsNotTheArticle() {
+        val reactorsShown = mutableListOf<FeedPostItem>()
+        val opened = mutableListOf<Uuid>()
+        runDesktopComposeUiTest(width = 600, height = 1000) {
+            setContent {
+                KoinIsolatedContext(koin) {
+                    MaterialTheme {
+                        SharedTransitionLayout {
+                            AnimatedVisibility(visible = true) {
+                                FeedTimelineList(
+                                    uiState = FeedTimelineUiState(posts = listOf(article), endReached = true),
+                                    wide = false,
+                                    listState = rememberLazyListState(),
+                                    onRefresh = {},
+                                    onLoadMore = {},
+                                    onPostClick = { opened += it },
+                                    onOpenComments = { _, _ -> },
+                                    onOpenMedia = { _, _, _ -> },
+                                    onShowReactors = { reactorsShown += it },
+                                    onToggleReaction = { _, _ -> },
+                                    onRepost = {},
+                                    onAuthorClick = {},
+                                    onDeletePost = {},
+                                    onReportPost = {},
+                                    onBlockAuthor = {},
+                                    selfOdinId = null,
+                                    channels = emptyMap(),
+                                    channelNameFor = { null },
+                                    isPublicChannel = { true },
+                                    displayNames = emptyMap(),
+                                    sharedTransitionScope = this@SharedTransitionLayout,
+                                    animatedVisibilityScope = this,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            onNode(
+                SemanticsMatcher("click label is '$showReactors'") {
+                    it.config.getOrNull(SemanticsActions.OnClick)?.label == showReactors
+                },
+            ).performClick()
+            waitForIdle()
+        }
+        assertEquals(listOf(article.id), reactorsShown.map { it.id })
+        assertEquals(emptyList(), opened)
+    }
+}
