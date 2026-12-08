@@ -61,8 +61,7 @@ internal fun BackupAlbumsDialog(
                     enabled = !scope.all && toggle(AlbumScope.CAMERA) != selected,
                 ) { selected = toggle(AlbumScope.CAMERA) }
                 // Where the camera roll holds every album (iOS), its photos come without their albums: no folders.
-                val choosesFolders = !(cameraCoversAllAlbums && scope.camera)
-                if (albums.isNotEmpty() && choosesFolders) {
+                if (albums.isNotEmpty() && !(cameraCoversAllAlbums && scope.camera)) {
                     Text(
                         stringResource(MR.string.photobase_backup_albums_folders_note),
                         style = MaterialTheme.typography.bodySmall,
