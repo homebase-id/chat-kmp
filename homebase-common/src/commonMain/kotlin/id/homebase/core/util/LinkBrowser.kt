@@ -14,6 +14,8 @@ import kotlinx.coroutines.delay
  * - iOS: `SFSafariViewController`. [warm] is `prewarmConnections(to:)`.
  * - Desktop/web: the system browser / a new tab. [warm] does nothing: no API reaches another browser.
  *
+ * Not [InAppBrowser]: its Android WebView guarantees sign-up's return path but can't be warmed.
+ *
  * [warm] replaces the previous set: [urls] most likely first, at most [MAX_WARM_LINKS]; empty cancels. It
  * returns at once and never throws. Only http(s) URLs open; anything else goes to `onError`, nothing is thrown.
  */
@@ -27,16 +29,22 @@ const val MAX_WARM_LINKS = 3
 /** Links on screen, newest first, deduped and capped; each change is handed to [warm]. */
 internal class ShownLinks(private val warm: (List<String>) -> Unit) {
     private val shown = ArrayDeque<String>()
+    private val cards = mutableMapOf<String, Int>()
     private var warmed = emptyList<String>()
 
     fun show(url: String) {
+        cards[url] = (cards[url] ?: 0) + 1
         shown.remove(url)
         shown.addFirst(url)
         push()
     }
 
     fun hide(url: String) {
-        if (shown.remove(url)) push()
+        val left = (cards[url] ?: return) - 1
+        if (left > 0) return cards.set(url, left)
+        cards.remove(url)
+        shown.remove(url)
+        push()
     }
 
     private fun push() {

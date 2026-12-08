@@ -561,7 +561,8 @@ private fun PostLinkPreview(
     // governs the image fetch only — the descriptor text renders either way.
     val keyHeader = remember(payload.iv, post.keyHeader) { payload.keyHeaderIn(post.keyHeader) }
 
-    WarmLinkWhileShown(descriptor.url)
+    // Warming contacts the linked site before any tap; a private post's link must not leak that way.
+    if (!post.isEncrypted) WarmLinkWhileShown(descriptor.url)
     LinkPreviewCard(
         descriptor = descriptor,
         fileId = post.fileId,

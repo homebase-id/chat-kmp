@@ -23,10 +23,12 @@ actual object LinkBrowser {
         runCatching {
             requireHttpUrl(url)
             if (browser == null) return InAppBrowser.open(url, onError)
-            // From the Activity, without FLAG_ACTIVITY_NEW_TASK: the tab stays in the app's task, so Back returns here.
+            // From the Activity, without FLAG_ACTIVITY_NEW_TASK, so the tab joins the app's task (#1089).
             val activity = checkNotNull(ActivityProvider.getActivity()) { "No activity to open $url from" }
             val builder = session?.let { CustomTabsIntent.Builder(it) } ?: CustomTabsIntent.Builder()
+            // Pinned to the browser either way: an app that claims the link must not win only while unbound.
             builder.setColorScheme(CustomTabsIntent.COLOR_SCHEME_SYSTEM).setShowTitle(true).build()
+                .apply { intent.setPackage(browser) }
                 .launchUrl(activity, url.toUri())
         }.onFailure(onError)
     }
@@ -50,9 +52,9 @@ actual object LinkBrowser {
                         session = client.newSession(null)?.also(::mayLaunch)
                     }
 
+                    // The system reconnects this binding itself; binding again would leak one per browser restart.
                     override fun onServiceDisconnected(name: ComponentName) {
                         session = null
-                        bindTried = false
                     }
                 },
             )

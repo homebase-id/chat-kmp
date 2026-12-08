@@ -17,6 +17,8 @@ class LinkBrowserContractTest {
     @Test
     fun warmNeverThrows() {
         LinkBrowser.warm(listOf("mailto:abuse@example.com", "", "not a url"))
+        LinkBrowser.warm(listOf("https://example.com/a", "https://example.org/b"))
+        LinkBrowser.warm(listOf("https://example.com/c"))
         LinkBrowser.warm(emptyList())
     }
 
@@ -33,5 +35,17 @@ class LinkBrowserContractTest {
         val calls = warmed.size
         links.hide("never shown")
         assertEquals(calls, warmed.size)
+    }
+
+    @Test
+    fun aLinkOnTwoCardsStaysWarmUntilBothLeave() {
+        val warmed = mutableListOf<List<String>>()
+        val links = ShownLinks { warmed += it }
+        links.show("a")
+        links.show("a")
+        links.hide("a")
+        assertEquals(listOf("a"), warmed.last())
+        links.hide("a")
+        assertEquals(emptyList(), warmed.last())
     }
 }
