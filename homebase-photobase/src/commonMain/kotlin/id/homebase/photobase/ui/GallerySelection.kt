@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.HeartBroken
 import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.MoveUp
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.Archive
@@ -56,6 +57,9 @@ import id.homebase.resources.photobase_bin_moved
 import id.homebase.resources.photobase_bin_refused
 import id.homebase.resources.photobase_bin_restore
 import id.homebase.resources.photobase_bin_restored
+import id.homebase.resources.photobase_phone_folder_moved_back
+import id.homebase.resources.photobase_phone_folder_moved_to_timeline
+import id.homebase.resources.photobase_phone_folder_to_timeline
 import id.homebase.resources.photobase_share_busy
 import id.homebase.resources.photobase_share_failed
 import id.homebase.resources.photobase_share_keeps_metadata
@@ -89,7 +93,12 @@ internal fun SelectionToolbar(
             PhotoShelf.Library -> {
                 heart()
                 toAlbum()
-                ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
+                // Four fit: a phone folder's photos leave it for the timeline rather than for the archive.
+                if (gallery is PhotoGallery.PhoneFolder) {
+                    ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_phone_folder_to_timeline, enabled) { onAction(PhotoGalleryUiAction.MoveSelectedToTimeline) }
+                } else {
+                    ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
+                }
                 toBin()
             }
             PhotoShelf.Archive -> {
@@ -112,7 +121,7 @@ internal fun SelectionToolbar(
                     toAlbum()
                     ToolbarAction(Icons.Outlined.RemoveCircleOutline, MR.string.photobase_album_remove, enabled) { onAction(PhotoGalleryUiAction.RemoveSelectedFromAlbum) }
                 }
-                is PhotoGallery.OnShelf, PhotoGallery.RecentlyAdded -> Unit
+                is PhotoGallery.OnShelf, PhotoGallery.RecentlyAdded, is PhotoGallery.PhoneFolder -> Unit
             }
         }
     }
@@ -187,6 +196,8 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
                     MoveAction.MoveToBin -> MR.plurals.photobase_bin_moved
                     MoveAction.Restore -> MR.plurals.photobase_bin_restored
                     MoveAction.DeleteForGood, MoveAction.Empty -> MR.plurals.photobase_bin_deleted
+                    MoveAction.ToTimeline -> MR.plurals.photobase_phone_folder_moved_to_timeline
+                    MoveAction.BackToPhoneFolder -> MR.plurals.photobase_phone_folder_moved_back
                 }
                 add(getPluralString(done, result.done, result.done))
             }

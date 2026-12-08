@@ -478,6 +478,18 @@ class CallStateMachineTest {
     }
 
     @Test
+    fun aRouteThePlatformReportsReplacesTheRequestedOneSoOneTapMovesTheAudio() {
+        val onSpeaker = machine.step(connected, CallEvent.SetRoute(AudioRoute.Speaker)).state
+        val reported = machine.step(onSpeaker, CallEvent.Media(MediaEvent.RouteChanged(AudioRoute.Earpiece)))
+        assertEquals(AudioRoute.Earpiece, reported.state.media.route)
+        assertEquals(emptyList(), reported.effects)
+
+        val tapped = machine.step(reported.state, CallEvent.SetRoute(AudioRoute.Speaker))
+        assertEquals(listOf(CallEffect.SetRoute(AudioRoute.Speaker)), tapped.effects)
+        assertEquals(AudioRoute.Speaker, tapped.state.media.route)
+    }
+
+    @Test
     fun switchCameraTogglesBackToFront() {
         val back = machine.step(connected, CallEvent.SwitchCamera).state
         assertEquals(CameraFacing.Front, machine.step(back, CallEvent.SwitchCamera).state.media.camera)

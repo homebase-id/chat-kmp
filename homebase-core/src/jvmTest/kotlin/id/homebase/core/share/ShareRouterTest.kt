@@ -10,6 +10,7 @@ import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversati
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import org.koin.dsl.koinApplication
@@ -51,6 +53,9 @@ class ShareRouterTest {
         override fun navigateToFilesyncShare() {
             events.trySend(NotificationNavigationEvent.OpenFilesyncShare)
         }
+        override fun navigateToVaultAdd() {
+            events.trySend(NotificationNavigationEvent.OpenVaultAdd)
+        }
         override fun navigateToSharePicker() {
             events.trySend(NotificationNavigationEvent.OpenSharePicker)
         }
@@ -63,8 +68,9 @@ class ShareRouterTest {
     private val session = IdentitySessionScope(koin)
     private val webDropFlow = WebDropShareFlowState(processor)
     private val filesyncFlow = FilesyncShareFlowState(processor)
+    private val vaultFlow = VaultShareFlowState(processor)
     private val feedEnabled = MutableStateFlow(true)
-    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
+    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, vaultFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -75,7 +81,7 @@ class ShareRouterTest {
         koin.close()
     }
 
-    private suspend fun next() = navigator.events.receiveAsFlow().first()
+    private suspend fun next() = withTimeout(5_000) { navigator.events.receiveAsFlow().first() }
     private fun postDraft() = session.get<PostComposeShareFlowState>().consume()
     private suspend fun nothingMore() = withTimeoutOrNull(100) { navigator.events.receive() }
 
@@ -303,11 +309,62 @@ class ShareRouterTest {
     }
 
     @Test
-    fun destinationsWithoutAHandlerYetOpenThePicker() = runBlocking<Unit> {
-        listOf(ShareDestination.Vault).forEach {
-            router.route(it)
-            assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
-        }
+    fun vaultSeedsImagesAndDocumentsSeparatelyAndOpensTheAddFlow() = runBlocking<Unit> {
+        val descriptor = SharedContentDescriptor(
+            contentType = SharedContentType.FILE,
+            fileNames = listOf("s1/0/photo.jpg", "s1/1/report.pdf"),
+            mimeTypes = listOf("image/jpeg", "application/pdf"),
+        )
+        processor.writeContent(descriptor)
+
+        router.route(ShareDestination.Vault)
+
+        val seeded = vaultFlow.consume()
+        assertEquals(listOf("photo.jpg"), seeded?.images?.map { it.name })
+        assertEquals(listOf("report.pdf"), seeded?.documents?.map { it.name })
+        assertEquals(descriptor, seeded?.share)
+        assertNull(processor.readPendingContent(), "the router claims the share")
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+        assertNull(nothingMore())
+    }
+
+    @Test
+    fun vaultTakesAnIosAppShareWithThePlaceholderTarget() = runBlocking<Unit> {
+        processor.writeContent(
+            SharedContentDescriptor(
+                SharedContentType.IMAGE, fileNames = listOf("share_1.jpg"), mimeTypes = listOf("image/jpeg"),
+                targetConversationId = "__moment__",
+            )
+        )
+
+        router.route(ShareDestination.Vault)
+
+        assertNotNull(vaultFlow.consume())
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+    }
+
+    @Test
+    fun vaultLeavesAPendingChatShareForItsConversation() = runBlocking<Unit> {
+        processor.writeContent(
+            SharedContentDescriptor(
+                SharedContentType.FILE, fileNames = listOf("s1/0/report.pdf"), mimeTypes = listOf("application/pdf"),
+                targetConversationIds = listOf("11111111-1111-1111-1111-111111111111"),
+            )
+        )
+
+        router.route(ShareDestination.Vault)
+
+        assertNull(vaultFlow.consume())
+        assertNotNull(processor.readPendingContent())
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
+        assertFalse(isAppShare(assertNotNull(processor.readPendingContent())), "so the picker no longer offers Vault")
+    }
+
+    @Test
+    fun vaultWithNothingStagedOpensThePicker() = runBlocking<Unit> {
+        router.route(ShareDestination.Vault)
+        assertNull(vaultFlow.consume())
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
     }
 
     @Test

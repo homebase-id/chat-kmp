@@ -37,16 +37,14 @@ class ShareViewController: UIViewController {
         let (conversations, _, momentsActivated, ownerDomain, ownerDisplayName, activatedDestinations) =
             ShareConversationCacheReader.load()
 
-        // "New Moment" needs media and an activated Moments feature — mirror the
-        // Android picker's gating.
-        let hasMedia = extensionContext.map { SharedContentSaver.hasMedia(in: $0) } ?? false
+        let hasOnlyMedia = extensionContext.map { SharedContentSaver.hasOnlyMedia(in: $0) } ?? false
 
         let hasFiles = extensionContext.map { SharedContentSaver.hasFiles(in: $0) } ?? false
 
         // 4. Present SwiftUI picker
         let pickerView = SharePickerView(
             conversations: conversations,
-            showMomentOption: momentsActivated && hasMedia,
+            showMomentOption: momentsActivated && hasOnlyMedia,
             ownerDisplayName: ownerDisplayName,
             ownerDomain: ownerDomain,
             onSelect: { [weak self] conversationIds in

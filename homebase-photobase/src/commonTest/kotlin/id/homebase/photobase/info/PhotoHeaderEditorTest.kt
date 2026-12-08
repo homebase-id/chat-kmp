@@ -3,6 +3,7 @@ package id.homebase.photobase.info
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.ProblemDetails
+import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
 import id.homebase.api.media.MediaLocation
 import id.homebase.photobase.gallery.galleryTestFile
@@ -21,7 +22,7 @@ import kotlin.uuid.Uuid
 class PhotoHeaderEditorTest {
     private val tag = Uuid.random()
     private val photo = galleryTestFile(1_000).let {
-        it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(tags = listOf(tag), content = """{"v":1,"latitude":1.0,"longitude":2.0,"altitude":3.0,"later":"kept"}""")))
+        it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(tags = listOf(tag), archivalStatus = ArchivalStatus(10), content = """{"v":1,"latitude":1.0,"longitude":2.0,"altitude":3.0,"later":"kept"}""")))
     }.newVersion()
 
     @Test
@@ -37,6 +38,7 @@ class PhotoHeaderEditorTest {
         assertEquals(at.toEpochMilliseconds(), appData.userDate)
         assertEquals(listOf(tag), appData.tags)
         assertEquals(photo.fileMetadata.appData.fileType, appData.fileType)
+        assertEquals(ArchivalStatus(10), appData.archivalStatus)
         assertEquals(photo.fileMetadata.versionTag, sent.single().metadata.versionTag)
         assertEquals(1, synced)
     }

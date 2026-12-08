@@ -165,6 +165,56 @@ final class SharedContentSaverTests: XCTestCase {
         )
     }
 
+    func testSuggestedNameIsRecordedButNeverBecomesThePath() throws {
+        let descriptor = try save([dataProvider(vcardBytes, .vCard, suggestedName: "../../x.vcf")])
+
+        let name = try XCTUnwrap(descriptor.fileNames.first)
+        XCTAssertTrue(name.hasPrefix("share_"))
+        XCTAssertFalse(name.contains("/"))
+        XCTAssertEqual(descriptor.originalNames, ["../../x.vcf"], "recorded as given; the app cleans it")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: filesDir.appendingPathComponent(name).path))
+    }
+
+    func testSuggestedNameWithoutExtensionIsRecordedAsGiven() throws {
+        let descriptor = try save([dataProvider(vcardBytes, .vCard, suggestedName: "St. John")])
+
+        XCTAssertEqual(descriptor.originalNames, ["St. John"], "the app adds the staged extension")
+    }
+
+    func testDataWithoutSuggestedNameHasNoOriginalName() throws {
+        let descriptor = try save([dataProvider(vcardBytes, .vCard)])
+
+        XCTAssertEqual(descriptor.originalNames, [nil])
+    }
+
+    func testFileURLIsRecordedUnderItsOwnName() throws {
+        let source = try tempFile("Q3 report.pdf", opaqueBytes)
+        let descriptor = try save([urlProvider(source, .fileURL)])
+
+        XCTAssertTrue(try XCTUnwrap(descriptor.fileNames.first).hasPrefix("share_"))
+        XCTAssertEqual(descriptor.originalNames, ["Q3 report.pdf"])
+    }
+
+    func testManyFilesSharedAtOnceAllArriveInShareOrderWithTheirNames() throws {
+        let count = 60
+        let bytes = (0..<count).map { Data("file \($0)\n".utf8) }
+        let names = (0..<count).map { "file \($0).vcf" }
+        let providers = try (0..<count).map { i in
+            i.isMultiple(of: 2)
+                ? dataProvider(bytes[i], .vCard, suggestedName: names[i])
+                : urlProvider(try tempFile(names[i], bytes[i]), .vCard)
+        }
+
+        let descriptor = try save(providers)
+
+        XCTAssertEqual(descriptor.originalNames, names)
+        XCTAssertEqual(descriptor.mimeTypes, Array(repeating: "text/vcard", count: count))
+        XCTAssertEqual(Set(descriptor.fileNames).count, count, "two files were staged under one name")
+        for (i, name) in descriptor.fileNames.enumerated() {
+            XCTAssertEqual(try Data(contentsOf: filesDir.appendingPathComponent(name)), bytes[i], name)
+        }
+    }
+
     // MARK: - URL-vended attachments
 
     func testMovieVendedAsURLIsCopied() throws {
@@ -239,6 +289,33 @@ final class SharedContentSaverTests: XCTestCase {
         let item = NSExtensionItem()
         item.attachments = [NSItemProvider(item: "hi" as NSString, typeIdentifier: UTType.plainText.identifier)]
         XCTAssertFalse(SharedContentSaver.hasFiles(in: StubExtensionContext([item])))
+    }
+
+    func testMomentsAreOfferedOnlyWhenEveryFileIsAnImageOrVideo() {
+        func context(_ providers: [NSItemProvider]) -> NSExtensionContext {
+            let item = NSExtensionItem()
+            item.attachments = providers
+            return StubExtensionContext([item])
+        }
+        let image = dataProvider(pngBytes, .png)
+        let movie = dataProvider(movieBytes, .mpeg4Movie)
+        let pdf = dataProvider(opaqueBytes, .pdf)
+        let text = NSItemProvider(item: "hi" as NSString, typeIdentifier: UTType.plainText.identifier)
+
+        XCTAssertTrue(SharedContentSaver.hasOnlyMedia(in: context([image, movie, text])))
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([image, pdf])))
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([pdf])))
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([text])))
+
+        let link = NSItemProvider(item: URL(string: "https://example.com")! as NSURL, typeIdentifier: UTType.url.identifier)
+        XCTAssertTrue(SharedContentSaver.hasOnlyMedia(in: context([image, link])))
+        // save() stages a provider that is also a web URL as the link, so it brings no media.
+        let linkedImage = NSItemProvider(item: URL(string: "https://example.com/a.png")! as NSURL, typeIdentifier: UTType.url.identifier)
+        linkedImage.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { completion in
+            completion(self.pngBytes, nil)
+            return nil
+        }
+        XCTAssertFalse(SharedContentSaver.hasOnlyMedia(in: context([linkedImage])))
     }
 
     func testFileOnlyAppsAreHiddenWhenTheShareHasNoFile() {

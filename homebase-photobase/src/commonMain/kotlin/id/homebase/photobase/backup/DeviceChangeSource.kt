@@ -19,6 +19,7 @@ data class DeviceAsset(
     val modifiedAtMs: Long,
     /** Null where the platform can't say before export; hashing fills it in. */
     val sizeBytes: Long?,
+    /** Android: its folder, always. iOS: the chosen albums it's in, only when albums are chosen by id. */
     val albumIds: List<String> = emptyList(),
 )
 
@@ -87,7 +88,8 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   roll is; Android 9 has no folder paths, so the camera roll is the `Camera` folder and the rest of `DCIM/` is listed.
  *   iOS: the user's albums, leaving out iCloud shared albums (reduced copies, often of other people's photos).
  *   Each carries `itemCount`, the photos and videos in it that the scan would list. Android's folders never share an
- *   item; iOS albums can.
+ *   item; iOS albums can. A backed-up photo in one of them goes into that album's phone folder unless the owner shows
+ *   it in the library, so the camera roll's own photos stay on the timeline.
  * - An asset another app is still writing is left out where the platform marks it (Android 10+'s pending rows).
  *   Android 9 has no such mark, so it lists the asset as soon as MediaStore does.
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no

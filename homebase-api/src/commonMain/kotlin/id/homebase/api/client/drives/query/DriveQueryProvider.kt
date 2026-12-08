@@ -43,11 +43,12 @@ class DriveQueryProvider(
     credentialsManager: CredentialsManager
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
 
-    /** GET /drives/metadata/channel-drives — returns the feed channel drives the caller can read. */
-    suspend fun getChannelDrives(): PagedResult<ClientDriveData> {
+    /** GET /apps/feed/drives?type=channel — the Feed app's channel drives the caller can read. */
+    suspend fun getChannelDrives(): List<ClientDriveData> {
         val creds = requireCreds()
         val response = encryptedGet(
-            url = apiUrl(creds.domain, "/drives/metadata/channel-drives"),
+            url = apiUrl(creds.domain, "/apps/feed/drives"),
+            queryString = "type=channel",
             token = creds.accessToken,
             secret = creds.secret,
         )

@@ -594,13 +594,14 @@ class PhotoGalleryViewModelTest {
         shelf: PhotoShelf = PhotoShelf.Library,
         gallery: PhotoGallery = PhotoGallery.OnShelf(shelf),
         albums: PhotoAlbumSource? = null,
+        unmoved: ArchivalStatus = shelf.status,
     ): Pair<PhotoGalleryViewModel, Job> {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         library.publish()
         val mover = PhotoMover(
             server = server,
             // The device holds every photo it's asked for, synced at once.
-            filesOf = { ids -> ids.map { id -> galleryTestFile(0, fileId = id).onShelf(server.status[id] ?: shelf.status) } },
+            filesOf = { ids -> ids.map { id -> galleryTestFile(0, fileId = id).onShelf(server.status[id] ?: unmoved) } },
             binned = { emptyList() },
             sync = {},
         )
@@ -821,6 +822,34 @@ class PhotoGalleryViewModelTest {
         assertEquals(MoveAction.Unarchive, undone.action)
         assertNull(undone.undo)
         assertEquals(ArchivalStatus.None, server.status[photo])
+        listening.cancel()
+        screen.cancel()
+    }
+
+    @Test
+    fun aPhoneFoldersPhotoMovesToTheTimelineAndUndoPutsItBack() = runTest {
+        val library = Library(1..3, perDay = 4)
+        val server = Server()
+        val folder = PhotoGallery.PhoneFolder(Uuid.random())
+        val (viewModel, screen) = moverViewModel(library, server, gallery = folder, unmoved = PhotoShelf.Library.inPhoneFolder)
+        val events = mutableListOf<PhotoGalleryEvent>()
+        val listening = launch { viewModel.events.collect { events += it } }
+        val photo = library.photos.getValue(3).first().fileId
+        viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(photo))
+
+        viewModel.onAction(PhotoGalleryUiAction.MoveSelectedToTimeline)
+        advanceUntilIdle()
+        val moved = assertIs<PhotoGalleryEvent.Moved>(events.removeLast())
+        assertEquals(MoveAction.ToTimeline, moved.action)
+        assertEquals(ArchivalStatus.None, server.status[photo])
+        assertTrue(viewModel.uiState.value.selected.isEmpty())
+
+        viewModel.onAction(moved.undo!!)
+        advanceUntilIdle()
+        val undone = assertIs<PhotoGalleryEvent.Moved>(events.removeLast())
+        assertEquals(MoveAction.BackToPhoneFolder, undone.action)
+        assertNull(undone.undo)
+        assertEquals(PhotoShelf.Library.inPhoneFolder, server.status[photo])
         listening.cancel()
         screen.cancel()
     }
