@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.feed
 
-import com.russhwolf.settings.PreferencesSettings
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
@@ -9,8 +8,6 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
-import id.homebase.core.settings.UserPreferences
-import java.util.prefs.Preferences
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -30,16 +27,12 @@ import kotlinx.coroutines.test.setMain
 @OptIn(ExperimentalCoroutinesApi::class)
 class ArticleWebRetryTest {
     private val dispatcher = StandardTestDispatcher()
-    private val node = Preferences.userRoot().node("articleWebRetryTest")
 
     @BeforeTest
     fun setUp() = Dispatchers.setMain(dispatcher)
 
     @AfterTest
-    fun tearDown() {
-        Dispatchers.resetMain()
-        node.removeNode()
-    }
+    fun tearDown() = Dispatchers.resetMain()
 
     @Test
     fun retryAfterAPageErrorClearsTheError() = runTest(dispatcher) {
@@ -47,9 +40,9 @@ class ArticleWebRetryTest {
         credentialsManager.setActiveCredentials(
             ApiCredentials.create(OdinId("frodo.baggins.demo.rocks"), "token", SecureByteArray(byteArrayOf(1, 2, 3))),
         )
-        val viewModel = ArticleWebViewModel(credentialsManager, UserPreferences(PreferencesSettings(node)))
+        val viewModel = ArticleWebViewModel(credentialsManager)
         val post = article()
-        viewModel.load(post, isSystemDark = false)
+        viewModel.load(post, isDark = false)
         advanceUntilIdle()
         val url = assertNotNull(viewModel.uiState.value.url)
 
@@ -58,7 +51,7 @@ class ArticleWebRetryTest {
         assertEquals("net::ERR_INTERNET_DISCONNECTED", viewModel.uiState.value.error)
         assertFalse(viewModel.uiState.value.isLoading)
 
-        viewModel.load(post, isSystemDark = false)
+        viewModel.load(post, isDark = false)
         advanceUntilIdle()
 
         assertNull(viewModel.uiState.value.error)

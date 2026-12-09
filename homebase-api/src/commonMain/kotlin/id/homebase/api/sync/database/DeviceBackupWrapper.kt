@@ -24,6 +24,9 @@ class DeviceBackupWrapper(
     suspend fun selectAllIdsExcept(state: Long): List<String> =
         databaseManager.readValue("deviceBackup.selectAllIds") { assets.selectAllIdsExcept(state).executeAsList() }
 
+    suspend fun selectIdsInStates(states: Collection<Long>): List<SelectIdsInStates> =
+        databaseManager.readValue("deviceBackup.selectIdsInStates") { assets.selectIdsInStates(states).executeAsList() }
+
     suspend fun selectDue(state: Long, now: Long, maxVideoBytes: Long?, limit: Long, newestFirst: Boolean): List<DeviceBackupAsset> =
         databaseManager.readValue("deviceBackup.selectDue") {
             val videos = maxVideoBytes.orNoVideos()
@@ -34,8 +37,11 @@ class DeviceBackupWrapper(
             }
         }
 
-    suspend fun anyPhotoDue(states: Collection<Long>, now: Long): Boolean =
-        databaseManager.readValue("deviceBackup.anyPhotoDue") { assets.anyPhotoDue(states, now).executeAsOne() }
+    suspend fun anyDue(states: Collection<Long>, now: Long, maxVideoBytes: Long?): Boolean =
+        databaseManager.readValue("deviceBackup.anyDue") { assets.anyDue(states, now, maxVideoBytes.orNoVideos()).executeAsOne() }
+
+    suspend fun nextRetry(state: Long, now: Long, maxVideoBytes: Long?): NextRetry? =
+        databaseManager.readValue("deviceBackup.nextRetry") { assets.nextRetry(state, now, maxVideoBytes.orNoVideos()).executeAsOneOrNull() }
 
     suspend fun anyWithVideosUpTo(states: Collection<Long>, maxVideoBytes: Long?): Boolean =
         databaseManager.readValue("deviceBackup.anyWithVideosUpTo") { assets.anyWithVideosUpTo(states, maxVideoBytes.orNoVideos()).executeAsOne() }
@@ -57,8 +63,11 @@ class DeviceBackupWrapper(
     suspend fun countSending(states: List<Long>, retrying: String): Long =
         databaseManager.readValue("deviceBackup.countSending") { assets.countSending(states, retrying).executeAsOne() }
 
-    suspend fun selectFailures(state: Long, limit: Long): List<SelectFailures> =
-        databaseManager.readValue("deviceBackup.selectFailures") { assets.selectFailures(state, limit).executeAsList() }
+    suspend fun selectFailures(state: Long, hiddenError: String, limit: Long): List<SelectFailures> =
+        databaseManager.readValue("deviceBackup.selectFailures") { assets.selectFailures(state, hiddenError, limit).executeAsList() }
+
+    suspend fun countWithError(state: Long, lastError: String): Long =
+        databaseManager.readValue("deviceBackup.countWithError") { assets.countWithError(state, lastError).executeAsOne() }
 
     suspend fun markHashed(id: String, contentHash: String, uniqueId: String, state: Long, size: Long) {
         databaseManager.withWriteValue { assets.markHashed(contentHash, uniqueId, state, size, id) }
@@ -94,10 +103,6 @@ class DeviceBackupWrapper(
 
     suspend fun requeueFailedByErrorPrefix(failedState: Long, newState: Long, hashedState: Long, prefix: String): Long =
         databaseManager.withWriteValue { assets.requeueFailedByErrorPrefix(newState, hashedState, failedState, prefix).value }
-
-    suspend fun recheckDone(doneState: Long, newState: Long, hashedState: Long) {
-        databaseManager.withWriteValue { assets.recheckDone(newState, hashedState, doneState) }
-    }
 
     suspend fun prepareStarts(uniqueId: String): Long =
         databaseManager.readValue("deviceBackup.prepareStarts") { assets.prepareStarts(uniqueId).executeAsOneOrNull() ?: 0 }

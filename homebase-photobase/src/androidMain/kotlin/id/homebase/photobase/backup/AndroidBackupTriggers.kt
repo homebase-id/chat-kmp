@@ -30,7 +30,13 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
 
-class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
+class AndroidBackupTriggers(
+    private val context: Context,
+    private val executing: (jobId: Int) -> Boolean = { jobId ->
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            context.getSystemService(JobScheduler::class.java).getPendingJobReason(jobId) == JobScheduler.PENDING_JOB_REASON_EXECUTING
+    },
+) : BackupTriggers {
     private val workManager get() = WorkManager.getInstance(context)
     private val jobScheduler get() = context.getSystemService(JobScheduler::class.java)
     private val prefs get() = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -71,6 +77,7 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
             .build()
         workManager.enqueueUniquePeriodicWork(OVERNIGHT_WORK, policy, overnight)
         if (policy == ExistingPeriodicWorkPolicy.UPDATE) prefs.edit().putString(ARMED_KEY, armed).apply()
+        followSettingsIfWaiting(settings)
     }
 
     private fun triggerData(trigger: BackupTrigger) = workDataOf(PhotoBackupWorker.KEY_TRIGGER to trigger.name)
@@ -112,6 +119,21 @@ class AndroidBackupTriggers(private val context: Context) : BackupTriggers {
     // Below Android 14 it stays in the app: queued work could start later in the background, refused a foreground service.
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        return scheduleUserJob(settings)
+    }
+
+    // Rescheduling a running job would stop it mid-upload; one the system starts between the check and the schedule
+    // still restarts, as JobScheduler has no replace-if-waiting. Refused from the background, the waiting job stays.
+    private fun followSettingsIfWaiting(settings: BackupSettings) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val waiting = jobScheduler.getPendingJob(USER_INITIATED_JOB_ID) ?: return
+        if (executing(USER_INITIATED_JOB_ID)) return
+        // Not NetworkRequest equality: the system adds the app's uid to the copy it keeps.
+        if (waiting.requiredNetwork?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == settings.wifiOnly) return
+        scheduleUserJob(settings)
+    }
+
+    private fun scheduleUserJob(settings: BackupSettings): Boolean {
         val network = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }

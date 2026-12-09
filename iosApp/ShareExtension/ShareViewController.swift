@@ -37,16 +37,14 @@ class ShareViewController: UIViewController {
         let (conversations, _, momentsActivated, ownerDomain, ownerDisplayName, activatedDestinations) =
             ShareConversationCacheReader.load()
 
-        // "New Moment" needs media and an activated Moments feature — mirror the
-        // Android picker's gating.
-        let hasMedia = extensionContext.map { SharedContentSaver.hasMedia(in: $0) } ?? false
+        let hasOnlyMedia = extensionContext.map { SharedContentSaver.hasOnlyMedia(in: $0) } ?? false
 
         let hasFiles = extensionContext.map { SharedContentSaver.hasFiles(in: $0) } ?? false
 
         // 4. Present SwiftUI picker
         let pickerView = SharePickerView(
             conversations: conversations,
-            showMomentOption: momentsActivated && hasMedia,
+            showMomentOption: momentsActivated && hasOnlyMedia,
             ownerDisplayName: ownerDisplayName,
             ownerDomain: ownerDomain,
             onSelect: { [weak self] conversationIds in
@@ -104,7 +102,7 @@ class ShareViewController: UIViewController {
             conversationIds: conversationIds
         ) { [weak self] success in
             if success {
-                self?.openMainApp(conversationIds: joinedIds)
+                self?.openMainApp("send?conversationIds=\(joinedIds)")
             } else {
                 self?.showError(
                     title: "Error",
@@ -132,7 +130,7 @@ class ShareViewController: UIViewController {
             destination: destination
         ) { [weak self] success in
             if success {
-                self?.openMainApp(host: host ?? destination.lowercased())
+                self?.openMainApp(host ?? destination.lowercased())
             } else {
                 self?.showError(
                     title: "Error",
@@ -151,50 +149,41 @@ class ShareViewController: UIViewController {
         SharedContentSaver.appGroupId.hasSuffix(".dev") ? "homebase-share-dev" : "homebase-share"
     }
 
-    private func openMainApp(host: String) {
-        guard let url = URL(string: "\(shareUrlScheme)://\(host)") else {
+    private func openMainApp(_ path: String) {
+        guard let url = URL(string: "\(shareUrlScheme)://\(path)") else {
             cancelExtension()
             return
         }
-        openURL(url)
-        extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
-    }
-
-    /// Open the main app via URL scheme to complete the send.
-    private func openMainApp(conversationIds: String) {
-        guard let url = URL(string: "\(shareUrlScheme)://send?conversationIds=\(conversationIds)") else {
-            cancelExtension()
-            return
+        ShareHandoff.open(url, with: openURL) { [weak self] opened in
+            guard let self else { return }
+            if opened {
+                self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+                return
+            }
+            let alert = UIAlertController(
+                title: "Open Homebase to finish sharing",
+                message: "Your share is ready and will continue when you open Homebase.",
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in
+                self?.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+            })
+            self.present(alert, animated: true)
         }
-
-        // Use the responder chain to open the URL from an extension
-        openURL(url)
-
-        // Complete the extension
-        extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
     }
 
-    /// Opens a URL from an extension context using the responder chain.
-    @objc private func openURL(_ url: URL) {
+    /// Apple doesn't support an extension opening its app; this reaches UIApplication through the
+    /// responder chain, and reports false if a future iOS takes that away.
+    private func openURL(_ url: URL, completion: @escaping (Bool) -> Void) {
         var responder: UIResponder? = self
-        while responder != nil {
-            if let application = responder as? UIApplication {
-                application.open(url, options: [:], completionHandler: nil)
+        while let current = responder {
+            if let application = current as? UIApplication {
+                application.open(url, options: [:], completionHandler: completion)
                 return
             }
-            responder = responder?.next
+            responder = current.next
         }
-
-        // Fallback: use selector-based approach
-        let selector = sel_registerName("openURL:")
-        var currentResponder: UIResponder? = self
-        while let r = currentResponder {
-            if r.responds(to: selector) {
-                r.perform(selector, with: url)
-                return
-            }
-            currentResponder = r.next
-        }
+        completion(false)
     }
 
     // MARK: - Error Handling

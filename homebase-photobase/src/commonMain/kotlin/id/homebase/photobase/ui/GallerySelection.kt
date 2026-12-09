@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.HeartBroken
 import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.MoveUp
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.Archive
@@ -56,6 +57,15 @@ import id.homebase.resources.photobase_bin_moved
 import id.homebase.resources.photobase_bin_refused
 import id.homebase.resources.photobase_bin_restore
 import id.homebase.resources.photobase_bin_restored
+import id.homebase.resources.photobase_phone_folder_moved_back
+import id.homebase.resources.photobase_phone_folder_moved_to_timeline
+import id.homebase.resources.photobase_phone_folder_to_timeline
+import id.homebase.resources.file_save_failed
+import id.homebase.resources.file_saved_to
+import id.homebase.resources.photobase_save_missing
+import id.homebase.resources.photobase_save_no_access
+import id.homebase.resources.photobase_save_not_converted
+import id.homebase.resources.photobase_save_sign_in
 import id.homebase.resources.photobase_share_busy
 import id.homebase.resources.photobase_share_failed
 import id.homebase.resources.photobase_share_keeps_metadata
@@ -89,7 +99,12 @@ internal fun SelectionToolbar(
             PhotoShelf.Library -> {
                 heart()
                 toAlbum()
-                ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
+                // Four fit: a phone folder's photos leave it for the timeline rather than for the archive.
+                if (gallery is PhotoGallery.PhoneFolder) {
+                    ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_phone_folder_to_timeline, enabled) { onAction(PhotoGalleryUiAction.MoveSelectedToTimeline) }
+                } else {
+                    ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
+                }
                 toBin()
             }
             PhotoShelf.Archive -> {
@@ -112,7 +127,7 @@ internal fun SelectionToolbar(
                     toAlbum()
                     ToolbarAction(Icons.Outlined.RemoveCircleOutline, MR.string.photobase_album_remove, enabled) { onAction(PhotoGalleryUiAction.RemoveSelectedFromAlbum) }
                 }
-                is PhotoGallery.OnShelf, PhotoGallery.RecentlyAdded -> Unit
+                is PhotoGallery.OnShelf, PhotoGallery.RecentlyAdded, is PhotoGallery.PhoneFolder -> Unit
             }
         }
     }
@@ -153,6 +168,16 @@ internal fun SelectionMark(picked: Boolean, unpickedTint: Color, modifier: Modif
     )
 }
 
+/** Why getting a photo's original for a share or a save failed; [otherwise] quotes the reason. */
+private suspend fun originalFailed(kind: FailureKind, signIn: StringResource, noAccess: StringResource, otherwise: suspend () -> String): String =
+    when (kind) {
+        FailureKind.Network -> getString(MR.string.photobase_share_unreachable)
+        FailureKind.Server -> getString(MR.string.photobase_share_busy)
+        FailureKind.SessionExpired, FailureKind.NoDriveKey -> getString(signIn)
+        FailureKind.PermissionDenied -> getString(noAccess)
+        else -> otherwise()
+    }
+
 /** Says what a move, delete or heart did; a move or heart offers Undo. */
 internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: (PhotoGalleryUiAction) -> Unit) {
     val message = when (event) {
@@ -163,15 +188,17 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
         PhotoGalleryEvent.ShareMissing -> getString(MR.string.photobase_share_missing)
         PhotoGalleryEvent.ShareKeepsMetadata -> getString(MR.string.photobase_share_keeps_metadata)
         PhotoGalleryEvent.ShareOnlyOriginal -> getString(MR.string.photobase_share_only_original)
-        is PhotoGalleryEvent.ShareFailed -> when (event.kind) {
-            FailureKind.Network -> getString(MR.string.photobase_share_unreachable)
-            FailureKind.Server -> getString(MR.string.photobase_share_busy)
-            FailureKind.SessionExpired, FailureKind.NoDriveKey -> getString(MR.string.photobase_share_sign_in)
-            FailureKind.PermissionDenied -> getString(MR.string.photobase_share_no_access)
-            else -> getString(MR.string.photobase_share_failed, event.reason ?: getString(MR.string.error_unknown))
-        }
-        // The screen opens the share menu.
-        is PhotoGalleryEvent.ShareReady -> return
+        is PhotoGalleryEvent.ShareFailed -> originalFailed(
+            event.kind, MR.string.photobase_share_sign_in, MR.string.photobase_share_no_access,
+        ) { getString(MR.string.photobase_share_failed, event.reason ?: getString(MR.string.error_unknown)) }
+        is PhotoGalleryEvent.Saved -> getString(MR.string.file_saved_to, event.location)
+        PhotoGalleryEvent.SaveMissing -> getString(MR.string.photobase_save_missing)
+        PhotoGalleryEvent.SaveNotConverted -> getString(MR.string.photobase_save_not_converted)
+        is PhotoGalleryEvent.SaveFailed -> originalFailed(
+            event.kind, MR.string.photobase_save_sign_in, MR.string.photobase_save_no_access,
+        ) { getString(MR.string.file_save_failed, event.reason ?: getString(MR.string.error_unknown)) }
+        // The screen opens the share menu, or offers a refused save another way.
+        is PhotoGalleryEvent.ShareReady, is PhotoGalleryEvent.SaveRefused -> return
         // The screen leaves the album.
         PhotoGalleryEvent.AlbumDeleted -> return
         is PhotoGalleryEvent.Moved -> buildList {
@@ -187,6 +214,8 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
                     MoveAction.MoveToBin -> MR.plurals.photobase_bin_moved
                     MoveAction.Restore -> MR.plurals.photobase_bin_restored
                     MoveAction.DeleteForGood, MoveAction.Empty -> MR.plurals.photobase_bin_deleted
+                    MoveAction.ToTimeline -> MR.plurals.photobase_phone_folder_moved_to_timeline
+                    MoveAction.BackToPhoneFolder -> MR.plurals.photobase_phone_folder_moved_back
                 }
                 add(getPluralString(done, result.done, result.done))
             }

@@ -3,6 +3,8 @@ package id.homebase.core.share
 import co.touchlab.kermit.Logger
 import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.file.systemFileSystem
+import id.homebase.api.util.safeFileName
+import id.homebase.api.util.splitExtension
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -35,9 +37,30 @@ class ShareContentProcessor(
     ): SharedContentDescriptor? = claimLock.withLock {
         val descriptor = readPendingContent() ?: return@withLock null
         if (!accept(descriptor)) return@withLock null
-        claimedThisProcess += entriesOf(descriptor)
+        // Cleared before the move: a pending descriptor must never name files that have moved.
         cacheStorage.clearSharedContentDescriptor()
-        descriptor
+        underOriginalNames(descriptor).also { claimedThisProcess += entriesOf(it) }
+    }
+
+    // The iOS extension can't run safeFileName, so its flat staged files get their real names here.
+    private fun underOriginalNames(descriptor: SharedContentDescriptor): SharedContentDescriptor {
+        val root = cacheStorage.getSharedFilesDirectory().toPath()
+        val fileNames = descriptor.fileNames.mapIndexed { index, staged ->
+            val sent = descriptor.originalName(index)
+            if (sent == null || '/' in staged) return@mapIndexed staged
+            val (dir, ext) = splitExtension(staged)
+            // The MIME type came from the staged extension; Photos suggests "IMG_1234", Contacts "St. John".
+            val original = if (splitExtension(sent).second.equals(ext, ignoreCase = true)) sent else safeFileName(sent, extension = ext.drop(1))
+            try {
+                systemFileSystem.createDirectory(root / dir, mustCreate = true)
+                systemFileSystem.atomicMove(root / staged, root / dir / original)
+                "$dir/$original"
+            } catch (e: Exception) {
+                Logger.w(tag = "ShareContentProcessor") { "Keeping staged name $staged: ${e.message}" }
+                staged
+            }
+        }
+        return descriptor.copy(fileNames = fileNames)
     }
 
     /**

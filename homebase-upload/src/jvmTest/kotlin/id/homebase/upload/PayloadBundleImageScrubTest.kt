@@ -193,14 +193,14 @@ class PayloadBundleImageScrubTest {
         }
     }
 
-    // Same fixture as homebase-api's HeicFixtures: ImageIO's HEIC with GPS, serial and XMP; hvc1 data at 3227.
+    // ImageIO's HEIC with GPS, serial and XMP; hvc1 data at 3227.
     @Test
     fun encryptBundle_uploadsHeicWithMetadataStripped() = runTest {
         val provider = JvmFileOperationsProvider()
         val svc = service(provider)
         val key = KeyHeader.newRandom16()
 
-        val original = assertNotNull(javaClass.getResourceAsStream("/geotagged_rotated.heic")).readBytes()
+        val original = assertNotNull(javaClass.getResourceAsStream("/heic_geotagged.heic")).readBytes()
         val src = provider.writeBytesToTempFile(original, "scrub_src_", ".heic")
         var staged: String? = null
         try {

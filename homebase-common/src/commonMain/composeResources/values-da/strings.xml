@@ -730,6 +730,8 @@
     <string name="share_picker_filesync_subtitle">Vælg en mappe til filerne</string>
     <string name="share_picker_new_webdrop">Nyt WebDrop</string>
     <string name="share_picker_new_webdrop_subtitle">Del som et selvdestruerende link</string>
+    <string name="share_picker_add_to_vault">Føj til Vault</string>
+    <string name="share_picker_add_to_vault_subtitle">Gem filerne i en Vault-sektion</string>
     <string name="share_picker_new_moment">Nyt øjeblik</string>
     <string name="share_picker_new_moment_subtitle">Del til dine Moments</string>
     <string name="share_picker_new_post">Nyt opslag</string>
@@ -1062,6 +1064,8 @@
 
     <!-- Vault -->
     <string name="vault_label">Vault</string>
+    <string name="vault_share_pick_section">Føj til hvilken sektion?</string>
+    <string name="vault_share_no_section">Opret først en sektion i Vault, og del derefter igen.</string>
     <string name="vault_home_subtitle">Dit sikre dokumentarkiv</string>
     <string name="vault_onboarding_title">Din personlige dokumentboks</string>
     <string name="vault_onboarding_body_1">Her kan du sikkert opbevare billeder af dine pas, kørekort, certifikater, kreditkort og andre vigtige dokumenter.</string>
@@ -1230,6 +1234,8 @@
     <string name="feed_error_retry">Prøv igen</string>
     <string name="feed_loading">Indlæser feed…</string>
     <string name="feed_open_article">Åbn artikel</string>
+    <string name="feed_article_label">Artikel</string>
+    <string name="feed_quoted_date">· %1$s</string>
     <string name="feed_unavailable_web">Feedet er endnu ikke tilgængeligt i browseren. Åbn Homebase på din telefon eller computer for at se det.</string>
     <string name="pending_attachment_one">1 vedhæftning</string>
     <string name="pending_attachment_many">%1$d vedhæftninger</string>
@@ -2794,12 +2800,28 @@
     <string name="feed_post_delete_failed">Opslaget kunne ikke slettes. Prøv igen.</string>
     <string name="feed_post_delete_confirm">Er du sikker på, at du vil slette dette opslag? Det kan ikke fortrydes.</string>
     <string name="feed_post_detail_not_found">Dette opslag er ikke længere tilgængeligt.</string>
+    <string name="feed_post_detail_not_shared">%1$s har intet opslag her, som du kan se. Det kan være slettet eller kun delt med nogle personer.</string>
+    <string name="feed_post_detail_unreachable">Kunne ikke nå din Homebase. Tjek din forbindelse, og prøv igen.</string>
+    <string name="feed_post_detail_author_down">Homebase for %1$s svarer ikke lige nu. Prøv igen om lidt.</string>
+    <string name="feed_post_detail_no_access">%1$s har ikke givet dig adgang til dette opslag.</string>
+    <string name="feed_post_detail_load_failed">Kunne ikke hente opslaget fra %1$s: %2$s</string>
+    <string name="feed_post_detail_load_failed_plain">Kunne ikke hente opslaget fra %1$s.</string>
+    <string name="feed_comment_read_only">Du kan ikke kommentere dette opslag herfra endnu.</string>
+    <string name="feed_post_detail_sign_in_again">Dit login er udløbet. Log ind igen for at hente dette opslag.</string>
+    <string name="feed_post_detail_retry">Prøv igen</string>
+    <string name="feed_post_detail_open_web">Åbn på nettet</string>
     <string name="feed_post_detail_comments_disabled">Kommentarer er slået fra for dette opslag.</string>
     <string name="feed_comment_denied_anonymous">Kommentarer er slået fra for anonyme brugere.</string>
     <string name="feed_comment_denied_no_access">Du har ikke den nødvendige adgang til at kommentere dette opslag.</string>
     <string name="feed_comment_denied_unknown">Vi kunne ikke afgøre, om du kan kommentere dette opslag.</string>
     <string name="feed_comments_title">Kommentarer</string>
     <string name="feed_reactions_chip">%1$s %2$d</string>
+    <string name="feed_reactors_unreachable">Kunne ikke nå din Homebase for at hente, hvem der reagerede. Tjek din forbindelse, og prøv igen.</string>
+    <string name="feed_reactors_busy">Kunne ikke hente, hvem der reagerede: Homebase svarede ikke. Prøv igen om lidt.</string>
+    <string name="feed_reactors_sign_in">Kunne ikke hente, hvem der reagerede. Log ind igen for at se det.</string>
+    <string name="feed_reactors_no_access">Kunne ikke hente, hvem der reagerede: du har ikke adgang til dette opslags reaktioner.</string>
+    <string name="feed_reactors_failed">Kunne ikke hente, hvem der reagerede: %1$s</string>
+    <string name="feed_reactors_retry">Prøv igen</string>
     <string name="feed_comments_dialog_title">Opslag fra %1$s</string>
     <string name="feed_comments_empty_title">Ingen kommentarer endnu</string>
     <string name="feed_comments_empty_body">Vær den første til at kommentere.</string>
@@ -2991,6 +3013,8 @@
     <string name="chat_error_apply_drawing">Kunne ikke anvende tegningen: %1$s</string>
     <string name="chat_error_start_recording">Kunne ikke starte optagelsen: %1$s</string>
     <string name="chat_error_send_recording">Kunne ikke sende optagelsen: %1$s</string>
+    <string name="chat_error_microphone_blocked">Mikrofonen er blokeret. Giv adgang til mikrofonen i din browser eller dine systemindstillinger for at optage en talebesked.</string>
+    <string name="chat_error_no_microphone">Ingen mikrofon fundet. Tilslut en for at optage en talebesked.</string>
     <string name="chat_error_edit_message">Kunne ikke redigere beskeden: %1$s</string>
     <string name="chat_error_delete_message_everyone">Kunne ikke slette beskeden for alle: %1$s</string>
     <string name="chat_error_delete_message_me">Kunne ikke slette beskeden for dig: %1$s</string>
@@ -3400,10 +3424,19 @@
     <string name="filesync_share_options_retry">Prøv igen</string>
     <string name="filesync_sharing_opening">Åbner din Homebase…</string>
     <string name="filesync_sharing_turning_on">Slår til…</string>
+    <string name="filesync_sharing_page_not_opened">Siden åbnede ikke. Hvis din browser blokerede den, så tryk på knappen igen.</string>
     <string name="filesync_share_sending">Deler…</string>
     <string name="filesync_share_changing">Ændrer deling…</string>
     <string name="filesync_shared_with_none">Ikke delt med nogen.</string>
     <string name="filesync_unshare">Stop deling med %1$s</string>
+    <string name="filesync_stop_all">Stop deling</string>
+    <string name="filesync_stop_all_busy">Stopper…</string>
+    <string name="filesync_stop_all_title">Stop deling med %1$s?</string>
+    <string name="filesync_stop_all_body">Intet af dit bliver delt med %1$s længere. Dine filer bliver, hvor de er.</string>
+    <string name="filesync_stop_all_body_person">Det, du deler direkte med %1$s, bliver ikke delt længere. Dine filer bliver, hvor de er.</string>
+    <string name="filesync_stop_all_body_groups">Det, du deler direkte med %1$s, bliver ikke delt længere. %1$s kan stadig se det, du deler med %2$s. Dine filer bliver, hvor de er.</string>
+    <string name="filesync_stop_all_done">Delingen med %1$s er stoppet.</string>
+    <string name="filesync_stop_all_failed">Kunne ikke stoppe al delingen. Noget er måske stadig delt.</string>
     <string name="filesync_access_view">Kan se og kommentere</string>
     <string name="filesync_access_edit">Kan redigere og kommentere</string>
     <string name="filesync_shared_with_me">Delt med mig</string>
@@ -3473,6 +3506,7 @@
     <string name="photobase_backup_quality_note">Gælder nye backups. Det, der allerede er taget backup af, forbliver som det er.</string>
     <string name="photobase_backup_albums_default">Kamera</string>
     <string name="photobase_backup_albums_all">Alle albummer</string>
+    <string name="photobase_backup_albums_folders_note">Billeder fra en anden apps album lægges i deres egen mappe under Telefon i Albummer, ikke i dit bibliotek.</string>
     <string name="photobase_backup_album_add">Tag backup</string>
     <string name="photobase_backup_album_add_named">Tag backup af %1$s</string>
     <string name="photobase_backup_wifi_only">Kun Wi-Fi</string>
@@ -3505,6 +3539,8 @@
     <string name="photobase_status_title">Backupstatus</string>
     <string name="photobase_status_running">Tager backup</string>
     <string name="photobase_status_up_to_date">Venter på næste backup</string>
+    <string name="photobase_status_retrying">Venter på at prøve igen</string>
+    <string name="photobase_status_retry_after">Backup prøver igen efter %1$s.</string>
     <string name="photobase_status_paused_off">Backup er slået fra</string>
     <string name="photobase_status_paused_library">På pause: ingen adgang til dine billeder</string>
     <string name="photobase_status_paused_locations">På pause: Android tilbageholder, hvor dine billeder er taget</string>
@@ -3530,7 +3566,7 @@
     <string name="photobase_status_progress">%1$d af %2$d har backup</string>
     <string name="photobase_status_size_backed_up">Størrelse med backup</string>
     <string name="photobase_status_size_left">Tilbage at tage backup af</string>
-    <string name="photobase_status_uploading">Uploader nu</string>
+    <string name="photobase_status_in_progress">I gang</string>
     <string name="photobase_status_preparing_photo">Forbereder et billede</string>
     <string name="photobase_status_preparing_video">Forbereder en video</string>
     <string name="photobase_status_uploading_photo">Uploader et billede</string>
@@ -3608,6 +3644,11 @@
     <string name="photobase_share_no_access">Kunne ikke dele: Photos har ikke længere adgang til originalen. Giv Photos adgang igen i dine Homebase-indstillinger.</string>
     <string name="photobase_share_sign_in">Kunne ikke dele: log ind igen for at nå din Homebase.</string>
     <string name="photobase_share_busy">Din Homebase har travlt og kunne ikke sende originalen. Prøv igen om lidt.</string>
+    <string name="photobase_save_saving">Gemmer…</string>
+    <string name="photobase_save_missing">Kunne ikke gemme: originalen findes ikke længere på din Homebase.</string>
+    <string name="photobase_save_not_converted">Kunne ikke gemme: videoen kunne ikke laves om til en fil, du kan beholde.</string>
+    <string name="photobase_save_no_access">Kunne ikke gemme: Photos har ikke længere adgang til originalen. Giv Photos adgang igen i dine Homebase-indstillinger.</string>
+    <string name="photobase_save_sign_in">Kunne ikke gemme: log ind igen for at nå din Homebase.</string>
     <string name="photobase_share_menu_failed">Kunne ikke åbne delemenuen: %1$s</string>
     <string name="photobase_album_remove">Fjern fra album</string>
     <string name="photobase_album_rename">Omdøb album</string>
@@ -3616,6 +3657,9 @@
     <string name="photobase_album_delete_confirm_text">Albummet forsvinder fra alle dine enheder. Billederne i det bliver, hvor de er.</string>
     <string name="photobase_album_empty_state">Vælg billeder i dit bibliotek, og tryk på Føj til album for at lægge dem her.</string>
     <string name="photobase_albums_none">Ingen albummer endnu.</string>
+    <string name="photobase_phone_folders_title">Telefon</string>
+    <string name="photobase_phone_folder_empty_state">Billeder, der er sikkerhedskopieret fra denne mappe på dine telefoner, vises her.</string>
+    <string name="photobase_phone_folder_to_timeline">Flyt til biblioteket</string>
     <string name="photobase_album_failed">Kunne ikke gemme albummet. Prøv igen.</string>
     <string name="photobase_archive_title">Arkiv</string>
     <string name="photobase_archive_empty_state">Billeder, du arkiverer, forlader dit bibliotek og venter her.</string>
@@ -3636,7 +3680,7 @@
     <string name="photobase_keep_open_progress">%1$s af %2$s</string>
     <string name="photobase_keep_open_done">Færdig</string>
     <string name="filesync_desktops_description">Dine computeres skriveborde</string>
-    <string name="filesync_desktops_kept">Desktops indeholder dine computeres skriveborde, så den kan ikke slettes, mens der er noget i den. Tøm og slet hver computers mappe, når den computer ikke længere synkroniserer sit skrivebord, og slet eventuelle filer i den. Når Desktops er tom, kan du slette den her.</string>
+    <string name="filesync_desktops_kept">Desktops indeholder dine computeres skriveborde, så den kan ikke slettes. Når en computer ikke længere synkroniserer sit skrivebord, kan du tømme og slette den computers mappe i den.</string>
     <string name="filesync_kept_rest">Du bliver spurgt om resten af dit valg bagefter.</string>
     <string name="filesync_delete_check_failed">Kunne ikke tjekke, hvad der er i mappen, så intet blev slettet.</string>
     <string name="filesync_kept_within">%1$s (i %2$s)</string>

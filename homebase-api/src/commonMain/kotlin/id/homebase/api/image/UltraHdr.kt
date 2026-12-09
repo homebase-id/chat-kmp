@@ -79,46 +79,105 @@ internal object UltraHdr {
     }
 
     /**
-     * One Ultra HDR JPEG from an SDR [primary] JPEG and a [gainmap] JPEG, laid out as Android writes it: the primary's
-     * XMP and ISO version block after SOI (and any JFIF), its MPF index right before the scan; the gain map's XMP and
-     * ISO metadata after its SOI. Any gain-map, MPF or ISO segments the inputs already had are dropped.
+     * One Ultra HDR JPEG from an SDR [primary] JPEG and a [gainmap] JPEG: the primary's JFIF, XMP, ISO version block and
+     * MPF index, ahead of its other segments; the gain map's XMP and ISO metadata after its SOI. Any gain-map, MPF or ISO
+     * segments the inputs already had are dropped.
      */
     fun join(primary: ByteArray, gainmap: ByteArray, metadata: GainmapMetadata): ByteArray {
         require(isJpeg(primary) && isJpeg(gainmap)) { "both images must be JPEGs" }
+        return assemble(joined(primary, primary.size, gainmap, metadata))
+    }
+
+    // [join]'s pieces, with the primary as [primary]'s bytes up to [primaryEnd].
+    private fun joined(primary: ByteArray, primaryEnd: Int, gainmap: ByteArray, metadata: GainmapMetadata): List<Piece> {
         val gainmapPieces = withSegments(gainmap, listOf(
             jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + HdrgmXmp.encodeGainmap(metadata)),
             jpegSegment(MARKER_APP2, ISO_NAMESPACE + IsoGainmapMetadata.encode(metadata)),
-        ))
+        )).let { it.head + it.rest }
+        val gainmapSize = gainmapPieces.sumOf { it.size }
         val primaryPieces = withSegments(primary, listOf(
-            jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + HdrgmXmp.encodePrimary(gainmapPieces.sumOf { it.size })),
+            jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + HdrgmXmp.encodePrimary(gainmapSize)),
             jpegSegment(MARKER_APP2, ISO_NAMESPACE + ISO_VERSION),
-        ))
-        // The last piece is the scan; the MPF index goes right before it, and its offsets count from after "MPF\0".
-        val scan = primaryPieces.size - 1
-        val mpfAt = primaryPieces.subList(0, scan).sumOf { it.size }
-        val primarySize = primaryPieces.sumOf { it.size } + MPF_SEGMENT_SIZE
-        val mpf = mpfSegment(primarySize, gainmapPieces.sumOf { it.size }, gainmapOffset = primarySize - (mpfAt + 8))
-        return assemble(primaryPieces.subList(0, scan) + Piece.Literal(mpf) + primaryPieces[scan] + gainmapPieces)
+        ), multiPicture = true, until = primaryEnd)
+        // ImageIO before iOS 27 finds the MPF index only ahead of the image's tables. Its offsets count from after "MPF\0".
+        val mpfAt = primaryPieces.head.sumOf { it.size }
+        val primarySize = mpfAt + MPF_SEGMENT_SIZE + primaryPieces.rest.sumOf { it.size }
+        val mpf = mpfSegment(primarySize, gainmapSize, gainmapOffset = primarySize - (mpfAt + 8))
+        return primaryPieces.head + Piece.Literal(mpf) + primaryPieces.rest + gainmapPieces
     }
 
-    // [jpeg] as pieces: SOI, any JFIF, [added], its other segments without the XMP, ISO and MPF ones the join writes
-    // itself, and last its scan to the end.
-    private fun withSegments(jpeg: ByteArray, added: List<ByteArray>): List<Piece> {
+    /**
+     * A scrubbed [jpeg] in [join]'s layout when ImageIO before iOS 27 would miss its gain map, as in Android's own files:
+     * its MPF index behind the tables, or no JFIF ending in "AMPF". Since [join] keeps no XMP but its own and indexes two
+     * images, anything else is left as it is: no gain map, more than two images, anything after the gain map (a motion
+     * photo's video), or a gain map with XMP of another kind (Apple's) or an ISO block this doesn't read.
+     */
+    fun inJoinLayout(jpeg: ByteArray): ByteArray {
+        val range = gainmapRange(jpeg)?.takeIf { it.last == jpeg.size - 1L } ?: return jpeg
+        var tables = -1
+        var mpf = -1
+        var images = 0
+        var ampf = false
+        var scan = 0
+        walkJpegSegments(jpeg) { marker, payload, end ->
+            when {
+                marker == MARKER_APP0 && startsWith(jpeg, payload, end, JFIF_HEADER) -> ampf = startsWith(jpeg, end - AMPF.size, end, AMPF)
+                marker == MARKER_APP2 && startsWith(jpeg, payload, end, MPF_HEADER) -> {
+                    mpf = payload
+                    images = mpfEntries(jpeg, payload + MPF_HEADER.size, end)?.count ?: 0
+                }
+                tables < 0 && marker !in 0xE0..0xEF && marker != MARKER_COM -> tables = payload
+            }
+            scan = end
+            true
+        }
+        if (images != 2 || range.first <= scan || (ampf && (tables < 0 || mpf < tables))) return jpeg
+        val gainmap = jpeg.copyOfRange(range.first.toInt(), jpeg.size)
+        var wouldLose = false
+        walkJpegSegments(gainmap) { marker, payload, end ->
+            wouldLose = wouldLose || when {
+                marker == MARKER_APP1 && startsWith(gainmap, payload, end, XMP_JPEG_HEADER) -> !gainmap.decodeToString(payload, end).contains(HDRGM_NS)
+                marker == MARKER_APP2 && startsWith(gainmap, payload, end, ISO_NAMESPACE) ->
+                    IsoGainmapMetadata.decode(gainmap.copyOfRange(payload + ISO_NAMESPACE.size, end)) == null
+                else -> false
+            }
+            true
+        }
+        if (wouldLose) return jpeg
+        val metadata = metadataOf(gainmap) ?: return jpeg
+        return assemble(joined(jpeg, range.first.toInt(), gainmap, metadata))
+    }
+
+    private class Pieces(val head: List<Piece>, val rest: List<Piece>)
+
+    // [jpeg] as pieces: SOI, any JFIF (with [multiPicture], always one) and [added]; then its other segments without the
+    // XMP, ISO and MPF ones the join writes itself, and last its scan to the end.
+    private fun withSegments(jpeg: ByteArray, added: List<ByteArray>, multiPicture: Boolean = false, until: Int = jpeg.size): Pieces {
         val head = mutableListOf<Piece>(Piece.Span(jpeg, 0, 2))
         val kept = mutableListOf<Piece>()
+        val exif = mutableListOf<Piece>()
+        var jfif: ByteArray? = null
         var at = 2
         walkJpegSegments(jpeg) { marker, payload, end ->
             val start = payload - 4
             val ours = (marker == MARKER_APP1 && startsWith(jpeg, payload, end, XMP_JPEG_HEADER)) ||
                 (marker == MARKER_APP2 && (startsWith(jpeg, payload, end, ISO_NAMESPACE) || startsWith(jpeg, payload, end, MPF_HEADER)))
             when {
-                marker == MARKER_APP0 && start == 2 -> head += Piece.Span(jpeg, start, end)
+                // Its fields only, wherever it sat: no thumbnail, no second JFIF.
+                multiPicture && marker == MARKER_APP0 && startsWith(jpeg, payload, end, JFIF_HEADER) -> if (jfif == null) {
+                    jfif = if (end - payload >= JFIF_FIELDS) jpeg.copyOfRange(payload, payload + JFIF_FIELDS) + byteArrayOf(0, 0) else DEFAULT_JFIF
+                }
+                !multiPicture && marker == MARKER_APP0 && start == 2 -> head += Piece.Span(jpeg, start, end)
+                // Some readers, Firefox's among them, take the orientation only from the first APP1.
+                multiPicture && marker == MARKER_APP1 && startsWith(jpeg, payload, end, EXIF_HEADER) -> exif += Piece.Span(jpeg, start, end)
                 !ours -> kept += Piece.Span(jpeg, start, end)
             }
             at = end
             true
         }
-        return head + added.map { Piece.Literal(it) } + kept + Piece.Span(jpeg, at, jpeg.size)
+        // ImageIO on iOS 18 looks for a gain map only in a file whose JFIF ends in "AMPF", as Apple's own do.
+        if (multiPicture) head += Piece.Literal(jpegSegment(MARKER_APP0, (jfif ?: DEFAULT_JFIF) + AMPF))
+        return Pieces(head + exif + added.map { Piece.Literal(it) }, kept + Piece.Span(jpeg, at, until))
     }
 
     private fun mpfSegment(primarySize: Int, gainmapSize: Int, gainmapOffset: Int): ByteArray {
@@ -150,6 +209,13 @@ internal object UltraHdr {
     private const val MPF_SEGMENT_SIZE = 4 + 4 + MP_ENTRIES_OFFSET + 2 * 16
     private val ISO_NAMESPACE = "urn:iso:std:iso:ts:21496:-1\u0000".encodeToByteArray()
     private val ISO_VERSION = byteArrayOf(0, 0, 0, 0)
+    private val JFIF_HEADER = "JFIF\u0000".encodeToByteArray()
+    private val EXIF_HEADER = byteArrayOf(0x45, 0x78, 0x69, 0x66, 0, 0)
+    // JFIF 1.01, no units, a 1:1 pixel aspect, no thumbnail.
+    private val DEFAULT_JFIF = JFIF_HEADER + byteArrayOf(1, 1, 0, 0, 1, 0, 1, 0, 0)
+    // "JFIF\0", version, units and density: what's kept of a primary's JFIF, before a 0 x 0 thumbnail.
+    private const val JFIF_FIELDS = 12
+    private val AMPF = "AMPF".encodeToByteArray()
 }
 
 /** The ISO 21496-1 metadata block: big-endian, every value a fraction. */
@@ -220,6 +286,14 @@ internal object HdrgmXmp {
         "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
     private const val TAIL = "</rdf:RDF></x:xmpmeta>"
 
+    /** Whether [xml] is what [encodePrimary] writes, which a scrub keeps as it is. */
+    fun isPrimary(xml: String): Boolean {
+        val length = GAINMAP_LENGTH.find(xml)?.groupValues?.get(1)?.toIntOrNull() ?: return false
+        return encodePrimary(length).decodeToString() == xml
+    }
+
+    private val GAINMAP_LENGTH = Regex("""Item:Semantic="GainMap" Item:Mime="image/jpeg" Item:Length="([0-9]{1,10})"""")
+
     fun encodePrimary(gainmapLength: Int): ByteArray = (
         HEAD + "<rdf:Description rdf:about=\"\" xmlns:Container=\"http://ns.google.com/photos/1.0/container/\" " +
             "xmlns:Item=\"http://ns.google.com/photos/1.0/container/item/\" xmlns:hdrgm=\"$HDRGM_NS\" hdrgm:Version=\"1.0\">" +
@@ -244,7 +318,7 @@ internal object HdrgmXmp {
         if (field(xml, "BaseRenditionIsHDR")?.singleOrNull()?.equals("true", ignoreCase = true) == true) return null
         fun numbers(name: String, default: Double?): List<Double>? {
             val values = field(xml, name) ?: return default?.let { listOf(it) }
-            return values.map { it.trim().toDoubleOrNull() ?: return null }.takeIf { it.size == 1 || it.size == 3 }
+            return values.map { it.trim().toDoubleOrNull()?.takeIf { v -> v.isFinite() } ?: return null }.takeIf { it.size == 1 || it.size == 3 }
         }
         return GainmapMetadata(
             gainMapMin = numbers("GainMapMin", 0.0) ?: return null,

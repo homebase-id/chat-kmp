@@ -9,7 +9,7 @@ import javax.sound.sampled.AudioSystem
 import kotlin.math.abs
 
 class JvmWaveFormGenerator: AudioWaveFormGenerator {
-    override fun generateWaveForm(file: PlatformFile): AudioFileInfo {
+    override suspend fun generateWaveForm(file: PlatformFile): AudioFileInfo {
         val wave = LongArray(AudioWaveFormGenerator.BAR_COUNT)
         val waveSamples = IntArray(AudioWaveFormGenerator.BAR_COUNT)
 

@@ -544,7 +544,8 @@ sealed class AttachmentPendingFile(val attachmentId: Uuid) {
 
 @Immutable
 data class RecordingData(
-    val file: PlatformFile,
+    val path: String,
     val conversationId: Uuid,
     val isProcessing: Boolean = false,
+    val startFailed: Boolean = false,
 )

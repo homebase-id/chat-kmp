@@ -19,6 +19,7 @@ data class DeviceAsset(
     val modifiedAtMs: Long,
     /** Null where the platform can't say before export; hashing fills it in. */
     val sizeBytes: Long?,
+    /** Android: its folder, always. iOS: the chosen albums it's in, only when albums are chosen by id. */
     val albumIds: List<String> = emptyList(),
 )
 
@@ -26,9 +27,17 @@ data class DeviceChanges(
     val assets: List<DeviceAsset>,
     val deletedIds: List<String>,
     val newCheckpoint: Map<String, String>,
-    /** Every asset id on the device in scope; null when this pass didn't list them. The ledger diffs against it. */
-    val currentIds: Set<String>?,
+    /** Null when this pass didn't list the device. */
+    val listing: DeviceListing?,
 )
+
+/**
+ * The ids a pass could see, for the ledger to tell a deleted photo from one it merely didn't see.
+ * [inChoice] is every asset id in the album choice. [onDevice] is every asset id on the device, whatever the album
+ * choice; null when the pass listed only the choice, which finds no deletions. [checked] is false for an id on storage
+ * the pass couldn't read, such as an SD card that is out.
+ */
+class DeviceListing(val onDevice: Set<String>?, val inChoice: Set<String>, val checked: (String) -> Boolean = { true })
 
 data class DeviceAlbum(val id: String, val name: String, val itemCount: Int)
 
@@ -64,6 +73,9 @@ object NoCloudDownloads : CoroutineContext.Element, CoroutineContext.Key<NoCloud
 /** Not a failure: it waits for a run that may download. */
 class AssetNotOnDeviceException : Exception("not on this device")
 
+/** Not a failure: the asset's storage, such as a card that is out, isn't there now. It waits for it. */
+class StorageOutException(cause: Throwable? = null) : Exception("its storage isn't there", cause)
+
 /** The asset can't be backed up and retrying won't change that. Becomes a SKIPPED row with [reason]. */
 class AssetPermanentlyUnavailableException(val reason: String) : Exception(reason)
 
@@ -76,9 +88,13 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  * - An asset edited on the device comes back in `assets`, with a new `modifiedAtMs`. Where the platform can
  *   tell, `modifiedAtMs` stays put for changes that leave the exported bytes alone (favourite, album, analysis):
  *   a new value makes the ledger read the asset again.
- * - When [wantCurrentIds] is true, `currentIds` is not null. Whenever it's not null, whatever was asked, it is the
- *   complete id set in scope, so deletions can be found even where the OS's own delta doesn't report them. It can
- *   be expensive.
+ * - When [wantListing] is true, `listing.onDevice` is not null. Whenever it's not null, whatever was asked, it lists
+ *   the whole device, so deletions can be found even where the OS's own delta doesn't report them. It can be
+ *   expensive. Otherwise `listing` may be null, or list only the album choice.
+ *   A checked photo missing from `onDevice` must be gone from the device, never just outside the album choice or on
+ *   storage that isn't there now: the ledger marks it deleted. Android 10+ checks a volume only if it is still mounted
+ *   after the listing and every query on it answered; Android 9 has a single external volume, so a card that is out
+ *   can't be told from deleted photos there. iOS has no removable storage.
  * - `newCheckpoint` covers everything returned, and is safe to store only after the result has
  *   been committed to the ledger. Interrupted callers redo the work rather than skip it.
  * - [albumIds] is read with [AlbumScope.of]: the camera roll, every album, and albums by id, in any mix; empty is
@@ -87,7 +103,9 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   roll is; Android 9 has no folder paths, so the camera roll is the `Camera` folder and the rest of `DCIM/` is listed.
  *   iOS: the user's albums, leaving out iCloud shared albums (reduced copies, often of other people's photos).
  *   Each carries `itemCount`, the photos and videos in it that the scan would list. Android's folders never share an
- *   item; iOS albums can.
+ *   item; iOS albums can. A backed-up photo goes into the phone folder of the first album it comes with, and the camera
+ *   roll's own photos come with none, so they stay on the timeline. iOS, where the camera roll holds every album,
+ *   gives a photo its albums only while the camera roll isn't backed up.
  * - An asset another app is still writing is left out where the platform marks it (Android 10+'s pending rows).
  *   Android 9 has no such mark, so it lists the asset as soon as MediaStore does.
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no
@@ -99,9 +117,11 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   gallery's heart at its first backup only: a mark set later changes no `modifiedAtMs`, so it isn't sent again.
  * - Under [NoCloudDownloads], [export] doesn't download: an asset it can't read from the device throws
  *   [AssetNotOnDeviceException]. A platform that never downloads has nothing to do for this.
+ * - [export] of an asset on storage that isn't there now, such as a card that is out, throws [StorageOutException],
+ *   also when the storage goes during the call. A read of an exported part that fails later is an ordinary failure.
  */
 interface DeviceChangeSource {
-    suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean): DeviceChanges
+    suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean): DeviceChanges
 
     suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset
 

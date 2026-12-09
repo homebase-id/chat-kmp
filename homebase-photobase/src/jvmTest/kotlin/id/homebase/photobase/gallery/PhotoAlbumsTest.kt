@@ -61,7 +61,9 @@ class PhotoAlbumsTest {
         override suspend fun header(fileId: Uuid): HomebaseFile? = null
     }
 
-    private val albums = PhotoAlbums(
+    private val albums = albums(AlbumKind.Album)
+
+    private fun albums(kind: AlbumKind) = PhotoAlbums(
         store = store,
         record = PhotobaseRecord({ _, uniqueId -> onServer[uniqueId] }, { uploads += it }, { updates += it }) { fileId, versionTag ->
             deleted += FileVersionTag(fileId, versionTag)
@@ -72,6 +74,7 @@ class PhotoAlbumsTest {
         changes = emptyFlow(),
         scope = scope,
         sync = { syncs++ },
+        kind = kind,
     )
 
     @AfterTest
@@ -83,11 +86,11 @@ class PhotoAlbumsTest {
     private suspend fun synced(vararg files: HomebaseFile) =
         MainIndexMetaHelpers.HomebaseFileProcessor(db).baseUpsertEntryZapZap(identity, PhotobaseProtocol.DriveAlias, files.toList(), cursor = null)
 
-    private fun record(id: Uuid, content: String, made: Long) = galleryTestFile(0).let {
+    private fun record(id: Uuid, content: String, made: Long, fileType: Int = PhotobaseProtocol.AlbumFileType) = galleryTestFile(0).let {
         it.copy(
             fileMetadata = it.fileMetadata.copy(
                 created = UnixTimeUtc(made),
-                appData = it.fileMetadata.appData.copy(uniqueId = id, fileType = PhotobaseProtocol.AlbumFileType, content = content),
+                appData = it.fileMetadata.appData.copy(uniqueId = id, fileType = fileType, content = content),
                 payloads = emptyList(),
             ),
         )
@@ -113,6 +116,33 @@ class PhotoAlbumsTest {
         val shown = albums.albums.filterNotNull().first()
 
         assertEquals(listOf(PhotoAlbum(empty, "Empty"), PhotoAlbum(trip, "Trip", photos = 2, cover = newest.toGalleryItem())), shown)
+    }
+
+    @Test
+    fun phoneFoldersComeByNameCountingOnlyThePhotosStillInThemAndOneWithNoRecordYetToo() = runTest {
+        val (whatsApp, screenshots, album, unnamed) = List(4) { Uuid.random() }
+        fun HomebaseFile.inGroup(group: Uuid) = copy(fileMetadata = fileMetadata.copy(appData = fileMetadata.appData.copy(groupId = group)))
+        val inFolder = photo(2_000, ArchivalStatus(10)).inGroup(whatsApp)
+        synced(
+            record(whatsApp, """{"name":"WhatsApp"}""", made = 10, fileType = PhotobaseProtocol.PhoneFolderFileType),
+            record(screenshots, """{"name":"screenshots"}""", made = 20, fileType = PhotobaseProtocol.PhoneFolderFileType),
+            record(album, """{"name":"Trip"}""", made = 30),
+            inFolder,
+            photo(1_000, ArchivalStatus.None).inGroup(whatsApp),
+            photo(3_000, ArchivalStatus(11)).inGroup(whatsApp),
+            photo(4_000, ArchivalStatus(10), whatsApp),
+            photo(5_000, ArchivalStatus(10)).inGroup(unnamed),
+        )
+
+        val shown = albums(AlbumKind.PhoneFolder).albums.filterNotNull().first()
+
+        assertEquals(
+            listOf(screenshots to 0, whatsApp to 1, unnamed to 1),
+            shown.map { it.id to it.photos },
+            "by name, then a folder whose photos came before its record",
+        )
+        assertEquals(inFolder.toGalleryItem(), shown[1].cover)
+        assertEquals("", shown[2].name)
     }
 
     @Test

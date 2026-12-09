@@ -121,6 +121,88 @@ class PhotoDaysWrapperTest {
     }
 
     @Test
+    fun aShelfOfTwoStatusesHoldsBothAndReadsAsAShelfOfOneDoes() = runDbTest { db ->
+        val noon = local(2024, 3, 9, 12, 0)
+        db.add(noon)
+        db.add(noon + 60_000, archivalStatus = BIN)
+        db.add(noon + 120_000, archivalStatus = 12)
+        val day = noon.localDay()
+        val bin = PhotoFilter.Shelf(listOf(BIN, 12))
+        val capture = db.driver as SqlCapture
+
+        assertEquals(listOf(DayCount(day, 2)), db.photoDays.dayCounts(identity, photos, bin))
+        val binCounts = capture.lastPlan()
+        assertEquals(2, db.photoDays.headersOnDays(identity, photos, bin, day, day).size)
+        val binPage = capture.lastPlan()
+        assertEquals(2, db.photoDays.photosOn(identity, photos, bin, day))
+        val binDay = capture.lastPlan()
+        assertEquals(2, db.photoDays.headersOnShelf(identity, photos, listOf(BIN, 12)).size)
+        val binAll = capture.lastPlan()
+        db.photoDays.dayCounts(identity, photos, PhotoFilter.Shelf(LIBRARY))
+        val libraryCounts = capture.lastPlan()
+        db.photoDays.headersOnDays(identity, photos, PhotoFilter.Shelf(LIBRARY), day, day)
+        val libraryPage = capture.lastPlan()
+
+        for (plan in listOf(binCounts, binPage, binDay, binAll, libraryCounts, libraryPage)) {
+            assertTrue("IdxPhotoShelf (identityId=? AND driveId=? AND archivalStatus=?" in plan, plan)
+        }
+    }
+
+    @Test
+    fun aGroupHoldsItsOwnPhotosOnItsStatusesByTheSameDaysOffTheGroupIndex() = runDbTest { db ->
+        val folder = Uuid.random()
+        val noon = local(2024, 3, 9, 12, 0)
+        val lateEvening = local(2024, 3, 9, 23, 30)
+        db.add(noon, archivalStatus = 10, group = folder)
+        db.add(lateEvening, archivalStatus = 10, group = folder)
+        db.add(noon + 60_000, archivalStatus = 12, group = folder)
+        db.add(noon + 120_000, archivalStatus = 10, group = Uuid.random())
+        db.add(noon + 180_000, archivalStatus = 10)
+        db.add(noon, archivalStatus = 10, group = folder, fileType = OTHER_TYPE)
+        val day = noon.localDay()
+        val inFolder = PhotoFilter.Grouped(folder, listOf(10))
+        val capture = db.driver as SqlCapture
+
+        assertEquals(listOf(DayCount(day, 2)), db.photoDays.dayCounts(identity, photos, inFolder))
+        val counts = capture.lastPlan()
+        assertEquals(2, db.photoDays.photosOn(identity, photos, inFolder, day))
+        val oneDay = capture.lastPlan()
+        assertEquals(listOf(lateEvening, noon), db.photoDays.headersOnDays(identity, photos, inFolder, day, day).map {
+            OdinSystemSerializer.deserialize<HomebaseFile>(it.jsonHeader).fileMetadata.appData.userDate
+        })
+        val page = capture.lastPlan()
+        val groups = db.photoDays.groupCovers(identity, photos, listOf(10)).associate { it.tag to it.photos }
+        val covers = capture.lastPlan()
+        assertEquals(2, groups[folder])
+        assertEquals(2, groups.size, "the other folder's too, and no photo outside a group")
+
+        for (plan in listOf(counts, oneDay, page)) assertTrue("idx_chatmessage_convid_userDate (groupId=? AND fileType=?" in plan, plan)
+        assertTrue("IdxPhotoShelf (identityId=? AND driveId=? AND archivalStatus=?" in covers, covers)
+    }
+
+    @Test
+    fun aTaggedViewOfFourStatusesReadsAsOneOfTwoDoes() = runDbTest { db ->
+        val favorite = Uuid.random()
+        val noon = local(2024, 3, 9, 12, 0)
+        db.add(noon, localTags = listOf(favorite))
+        db.add(noon + 60_000, archivalStatus = 10, localTags = listOf(favorite))
+        val day = noon.localDay()
+        val capture = db.driver as SqlCapture
+        suspend fun plans(statuses: List<Long>): List<String> {
+            val tagged = PhotoFilter.Tagged(favorite, statuses)
+            return listOf(
+                db.photoDays.dayCounts(identity, photos, tagged).let { capture.lastPlan() },
+                db.photoDays.photosOn(identity, photos, tagged, day).let { capture.lastPlan() },
+                db.photoDays.headersOnDays(identity, photos, tagged, day, day).let { capture.lastPlan() },
+                db.photoDays.taggedCovers(identity, photos, listOf(favorite), statuses).let { capture.lastPlan() },
+            )
+        }
+
+        assertEquals(plans(listOf(LIBRARY, ARCHIVED)), plans(listOf(LIBRARY, ARCHIVED, 10, 11)))
+        assertEquals(2, db.photoDays.photosOn(identity, photos, PhotoFilter.Tagged(favorite, listOf(LIBRARY, ARCHIVED, 10, 11)), day))
+    }
+
+    @Test
     fun aTaggedViewCountsOnlyItsTaggedPhotosOnItsShelvesByTheSameDays() = runDbTest { db ->
         val favorite = Uuid.random()
         val noon = local(2024, 3, 9, 12, 0)
@@ -170,7 +252,7 @@ class PhotoDaysWrapperTest {
 
         val found = db.photoDays.headersOf(identity, photos, ids).map { OdinSystemSerializer.deserialize<HomebaseFile>(it).fileId }
         assertEquals(setOf(kept, binned), found.toSet(), "past one read's worth of ids, and only this drive's")
-        val bin = db.photoDays.headersOnShelf(identity, photos, BIN).map { OdinSystemSerializer.deserialize<HomebaseFile>(it).fileId }
+        val bin = db.photoDays.headersOnShelf(identity, photos, listOf(BIN)).map { OdinSystemSerializer.deserialize<HomebaseFile>(it).fileId }
         assertEquals(listOf(binned), bin)
     }
 
@@ -234,9 +316,10 @@ class PhotoDaysWrapperTest {
         drive: Uuid = photos,
         archivalStatus: Long = LIBRARY,
         localTags: List<Uuid> = emptyList(),
+        group: Uuid? = null,
     ): Uuid {
         val processor = MainIndexMetaHelpers.HomebaseFileProcessor(this)
-        val file = file(drive, userDate, created, state, fileType, archivalStatus, localTags)
+        val file = file(drive, userDate, created, state, fileType, archivalStatus, localTags, group)
         // As the sync writes a file: with its local tags.
         if (localTags.isEmpty()) {
             MainIndexMetaHelpers.upsertDriveMainIndex(this, processor.convertFileHeaderToDriveMainIndexRecord(identity, drive, file))
@@ -246,7 +329,7 @@ class PhotoDaysWrapperTest {
         return file.fileId
     }
 
-    private fun file(drive: Uuid, userDate: Long, created: Long, state: String, fileType: Long, archivalStatus: Long, localTags: List<Uuid>): HomebaseFile = OdinSystemSerializer.deserialize(
+    private fun file(drive: Uuid, userDate: Long, created: Long, state: String, fileType: Long, archivalStatus: Long, localTags: List<Uuid>, group: Uuid?): HomebaseFile = OdinSystemSerializer.deserialize(
         """{
             "fileId": "${Uuid.random()}", "driveId": "$drive", "fileState": "$state", "fileSystemType": "standard",
             "serverFileIsEncrypted": false,
@@ -255,7 +338,7 @@ class PhotoDaysWrapperTest {
                 "globalTransitId": "${Uuid.random()}", "created": $created, "updated": $created,
                 "transitCreated": 0, "transitUpdated": 0, "isEncrypted": false,
                 "senderOdinId": "test.sender", "originalAuthor": "test.sender",
-                "appData": {"uniqueId": "${Uuid.random()}", "tags": null, "fileType": $fileType, "dataType": 0, "groupId": null,
+                "appData": {"uniqueId": "${Uuid.random()}", "tags": null, "fileType": $fileType, "dataType": 0, "groupId": ${group?.let { "\"$it\"" }},
                     "userDate": $userDate, "content": null, "previewThumbnail": null, "archivalStatus": $archivalStatus},
                 "localAppData": ${if (localTags.isEmpty()) "null" else localTags.joinToString(prefix = "{\"tags\": [", postfix = "]}") { "\"$it\"" }}, "referencedFile": null, "reactionPreview": null,
                 "versionTag": "${Uuid.random()}", "payloads": [], "dataSource": null

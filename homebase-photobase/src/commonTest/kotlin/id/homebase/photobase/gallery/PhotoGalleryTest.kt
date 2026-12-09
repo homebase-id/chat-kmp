@@ -76,6 +76,8 @@ class PhotoGalleryTest {
         val album = PhotoGallery.Album(Uuid.random())
         assertEquals(album, PhotoGallery.ofKey(album.key))
         assertEquals(null, PhotoGallery.ofKey("album-not-an-id"))
+        val folder = PhotoGallery.PhoneFolder(Uuid.random())
+        assertEquals(folder, PhotoGallery.ofKey(folder.key))
     }
 
     @Test
@@ -84,5 +86,33 @@ class PhotoGalleryTest {
         assertTrue(album.holds(photo(ArchivalStatus.Archived, album.id)))
         assertFalse(album.holds(photo(ArchivalStatus.Removed, album.id)))
         assertFalse(album.holds(photo(ArchivalStatus.None, PhotobaseProtocol.FavoriteTag)))
+    }
+
+    private fun HomebaseFile.inGroup(group: Uuid) = copy(fileMetadata = fileMetadata.copy(appData = fileMetadata.appData.copy(groupId = group)))
+
+    @Test
+    fun aPhoneFoldersPhotoIsInItsFolderNotOnTheTimelineAndKeepsItsHeartsAndAlbums() {
+        val folder = PhotoGallery.PhoneFolder(Uuid.random())
+        val album = PhotoGallery.Album(Uuid.random())
+        val inFolder = photo(ArchivalStatus(10), album.id, PhotobaseProtocol.FavoriteTag).inGroup(folder.id)
+
+        assertTrue(folder.holds(inFolder))
+        assertFalse(PhotoGallery.Library.holds(inFolder), "not on the timeline")
+        assertFalse(PhotoGallery.RecentlyAdded.holds(inFolder.addedAt(Clock.System.now().toEpochMilliseconds())))
+        assertTrue(album.holds(inFolder))
+        assertTrue(PhotoGallery.Favorites.holds(inFolder))
+        assertFalse(folder.holds(photo(ArchivalStatus(10)).inGroup(Uuid.random())), "another folder's")
+        assertFalse(folder.holds(photo(ArchivalStatus(10), folder.id)), "a tag is no folder")
+        assertFalse(folder.holds(photo(ArchivalStatus.None).inGroup(folder.id)), "moved to the timeline")
+        assertFalse(folder.holds(photo(ArchivalStatus(11)).inGroup(folder.id)), "archived")
+    }
+
+    @Test
+    fun theArchiveAndTheBinHoldAPhoneFoldersPhotosToo() {
+        assertTrue(PhotoGallery.Archive.holds(photo(ArchivalStatus(11))))
+        assertTrue(PhotoGallery.Bin.holds(photo(ArchivalStatus(12))))
+        assertFalse(PhotoGallery.Bin.holds(photo(ArchivalStatus(11))))
+        assertEquals(PhotoFilter.Shelf(listOf(2L, 12L)), PhotoGallery.Bin.filter)
+        assertEquals(PhotoFilter.Shelf(listOf(0L)), PhotoGallery.Library.filter)
     }
 }

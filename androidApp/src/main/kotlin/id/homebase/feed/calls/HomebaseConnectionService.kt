@@ -6,8 +6,15 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.OutcomeReceiver
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
@@ -15,11 +22,14 @@ import android.telecom.DisconnectCause
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telecom.VideoProfile
+import androidx.annotation.RequiresApi
 import co.touchlab.kermit.Logger
 import id.homebase.chat.services.calling.AudioRoute
 import id.homebase.chat.services.calling.CallEndReason
 import id.homebase.chat.services.calling.CallPhase
 import id.homebase.chat.services.calling.CallService
+import id.homebase.chat.services.calling.TelecomCallAudio
 import id.homebase.chat.services.calling.isRingingFor
 import java.util.concurrent.ConcurrentHashMap
 import org.koin.core.component.KoinComponent
@@ -59,7 +69,7 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
                 end(callId, DisconnectCause.REJECTED)
             }
         }.apply { setRinging() }
-        connections[callId] = connection
+        hold(callId, connection)
         return connection
     }
 
@@ -72,7 +82,9 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
             return Connection.createCanceledConnection()
         }
         val connection = CallConnection(callId, extras?.getString(EXTRA_LABEL).orEmpty()).apply { setDialing() }
-        connections[callId] = connection
+        // The router routed the call before Telecom took it; a ringing call's clear would cut a voice note's earpiece.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getSystemService(AudioManager::class.java).clearCommunicationDevice()
+        hold(callId, connection)
         if (state.phase == CallPhase.Connected) connection.setActive()
         return connection
     }
@@ -86,13 +98,65 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
     // Not device-verified which shape Telecom hands placeCall's EXTRA_OUTGOING_CALL_EXTRAS over in, so both are read.
     private fun ConnectionRequest.outgoingExtras(): Bundle? = extras?.let { it.getBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS) ?: it }
 
+    private fun hold(callId: String, connection: CallConnection) {
+        connections[callId] = connection
+        TelecomCallAudio.holdsCall = true
+        wanted[callId]?.let { (route, video) -> connection.want(route, video) }
+    }
+
     private open inner class CallConnection(private val callId: String, label: String) : Connection() {
+        private val audio = TelecomAudio(send = ::send) { route ->
+            Logger.i(tag = TAG) { "telecom reported route $route call=$callId" }
+            if (callService.state.value.callId == callId) callService.onPlatformRouteChanged(route)
+        }
+
         init {
             connectionProperties = PROPERTY_SELF_MANAGED
             setAddress(Uri.fromParts("homebase", label.ifBlank { "caller" }, null), TelecomManager.PRESENTATION_ALLOWED)
             setCallerDisplayName(label, TelecomManager.PRESENTATION_ALLOWED)
             audioModeIsVoip = true
         }
+
+        // Telecom's default route for a call it holds is the speaker only when the call's video state says video.
+        fun want(route: AudioRoute, video: Boolean) {
+            videoState = if (video) VideoProfile.STATE_BIDIRECTIONAL else VideoProfile.STATE_AUDIO_ONLY
+            audio.request(route)
+        }
+
+        private fun send(route: AudioRoute) {
+            Logger.i(tag = TAG) { "telecom route $route call=$callId was ${audio.reported}" }
+            val endpoint = audio.endpointFor(route)
+            if (endpoint != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                requestEndpoint(endpoint)
+            } else {
+                @Suppress("DEPRECATION")
+                setAudioRoute(route.callAudioStateRoute())
+            }
+        }
+
+        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        private fun requestEndpoint(endpoint: CallEndpoint) {
+            requestCallEndpointChange(
+                endpoint,
+                mainExecutor,
+                object : OutcomeReceiver<Void, CallEndpointException> {
+                    override fun onResult(result: Void?) = Unit
+                    override fun onError(error: CallEndpointException) {
+                        Logger.w(error, tag = TAG) { "telecom refused endpoint ${endpoint.endpointType} call=$callId" }
+                        audio.onRefused()
+                    }
+                },
+            )
+        }
+
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun onCallAudioStateChanged(state: CallAudioState?) = audio.onAudioState(state)
+
+        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        override fun onCallEndpointChanged(callEndpoint: CallEndpoint) = audio.onEndpoint(callEndpoint)
+
+        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        override fun onAvailableCallEndpointsChanged(availableEndpoints: List<CallEndpoint>) = audio.onAvailableEndpoints(availableEndpoints)
 
         override fun onDisconnect() {
             Logger.i(tag = TAG) { "telecom onDisconnect call=$callId" }
@@ -130,8 +194,8 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
     companion object {
         const val EXTRA_LABEL = "id.homebase.feed.CALL_LABEL"
         private const val TAG = "AndroidCall"
-        private val connections = ConcurrentHashMap<String, Connection>()
-        private val routes = ConcurrentHashMap<String, AudioRoute>()
+        private val connections = ConcurrentHashMap<String, CallConnection>()
+        private val wanted = ConcurrentHashMap<String, Pair<AudioRoute, Boolean>>()
         val labels = ConcurrentHashMap<String, String>()
 
         fun handle(context: Context) = PhoneAccountHandle(ComponentName(context, HomebaseConnectionService::class.java), "homebase-calls")
@@ -140,7 +204,7 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
             val telecom = context.getSystemService(TelecomManager::class.java)
             telecom.registerPhoneAccount(
                 PhoneAccount.builder(handle(context), "Homebase")
-                    .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
+                    .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED or PhoneAccount.CAPABILITY_VIDEO_CALLING)
                     .build(),
             )
         }
@@ -180,35 +244,31 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
             putString(EXTRA_LABEL, label)
         }
 
-        fun setActive(callId: String) {
-            val connection = connections[callId] ?: return
-            connection.setActive()
-            routes[callId]?.let { connection.route(it) }
+        private val main = Handler(Looper.getMainLooper())
+
+        // Telecom calls the connections back on the main thread; the call state's requests join it there, in order.
+        private fun onMain(block: () -> Unit) {
+            if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
+        }
+
+        // No route is sent with it: Telecom routes the call when it goes active, and a request sent alongside can land before that.
+        fun setActive(callId: String) = onMain {
+            connections[callId]?.setActive()
         }
 
         // A self-managed call's audio is routed by Telecom, which overrides AudioManager.setCommunicationDevice.
-        fun setRoute(callId: String, route: AudioRoute) {
-            routes[callId] = route
-            connections[callId]?.route(route)
-        }
-
-        @Suppress("DEPRECATION") // ponytail: setAudioRoute still works on API 34+; requestCallEndpointChange needs the endpoint list.
-        private fun Connection.route(route: AudioRoute) {
-            Logger.i(tag = TAG) { "telecom route $route was ${callAudioState?.route}" }
-            setAudioRoute(
-                when (route) {
-                    AudioRoute.Earpiece -> CallAudioState.ROUTE_EARPIECE
-                    AudioRoute.Speaker -> CallAudioState.ROUTE_SPEAKER
-                    AudioRoute.Bluetooth -> CallAudioState.ROUTE_BLUETOOTH
-                    AudioRoute.Wired -> CallAudioState.ROUTE_WIRED_HEADSET
-                },
-            )
+        fun update(callId: String, route: AudioRoute, video: Boolean) = onMain {
+            // A yielded glare call can leave another call's connection behind; only this call's counts.
+            TelecomCallAudio.holdsCall = connections.containsKey(callId)
+            wanted[callId] = route to video
+            connections[callId]?.want(route, video)
         }
 
         // Removing first makes the second of Telecom's callback and the call state's own end a no-op.
-        fun end(callId: String, cause: Int) {
-            routes.remove(callId)
+        fun end(callId: String, cause: Int) = onMain {
+            wanted.remove(callId)
             connections.remove(callId)?.let {
+                TelecomCallAudio.holdsCall = connections.isNotEmpty()
                 Logger.i(tag = TAG) { "telecom end call=$callId cause=$cause" }
                 it.setDisconnected(DisconnectCause(cause))
                 it.destroy()

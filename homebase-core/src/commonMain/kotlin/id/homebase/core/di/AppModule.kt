@@ -7,6 +7,7 @@ import id.homebase.api.coroutines.backgroundCpuDispatcher
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.core.startup.ForegroundSession
+import id.homebase.photobase.ui.PhotoDeviceSave
 import id.homebase.photobase.ui.PhotoShareExport
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
@@ -201,6 +202,7 @@ import id.homebase.core.ui.screens.filesync.FilesyncShareMessages
 import id.homebase.core.ui.screens.filesync.FilesyncShareUpkeep
 import id.homebase.core.ui.screens.filesync.FilesyncUploader
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
+import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.filesync.FilesyncUploadQueue
 import id.homebase.core.ui.screens.filesync.FilesyncMemberWrites
 import id.homebase.core.ui.screens.filesync.FilesyncPeerSends
@@ -232,10 +234,14 @@ import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.photobase.PhotobaseRecord
 import id.homebase.photobase.social.PhotoActionService
 import id.homebase.photobase.social.PhotoCommentsService
+import id.homebase.photobase.gallery.PhotoAlbumList
 import id.homebase.photobase.gallery.PhotoAlbumSource
 import id.homebase.photobase.gallery.PhotoAlbums
 import id.homebase.photobase.gallery.photosTagged
 import id.homebase.photobase.gallery.OpenGallery
+import id.homebase.photobase.gallery.AlbumKind
+import id.homebase.photobase.backup.PhoneFolders
+import id.homebase.photobase.gallery.ensurePhoneFolder
 import id.homebase.photobase.gallery.PhotoGalleries
 import id.homebase.photobase.backup.AssetHasher
 import id.homebase.photobase.backup.BackgroundUploaderContext
@@ -301,6 +307,8 @@ import id.homebase.core.feed.services.PostCommentsService
 import id.homebase.core.feed.services.PostReactionService
 import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.ui.screens.feed.ArticleWebViewModel
+import id.homebase.core.ui.screens.feed.KeptArticlePage
+import id.homebase.core.ui.screens.feed.dropKeptFeedWebView
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
 import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.feed.PostComposeViewModel
@@ -415,6 +423,7 @@ val WebDropPermissionQualifier = named("webDropPermission")
 val CirclePermissionQualifier = named("circlePermission")
 val FilesyncPermissionQualifier = named("filesyncPermission")
 val PhotobasePermissionQualifier = named("photobasePermission")
+val PhoneFoldersQualifier = named("phoneFolders")
 
 val EmailPermissionQualifier = named("emailPermission")
 
@@ -730,6 +739,7 @@ val appModule = module {
                 // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.
                 get<WebDropShareFlowState>().clear()
                 get<FilesyncShareFlowState>().clear()
+                get<VaultShareFlowState>().clear()
             },
             clearPlatformCaches = {
                 // Logout sweep. In dry-run for the broader cleanup; the orphan
@@ -793,6 +803,7 @@ val appModule = module {
         scoped { MomentCreateFlowState(get()) }.onClose { it?.clear() }
         viewModelOf(::MomentComposeViewModel)
         scoped { PostComposeShareFlowState(get()) }.onClose { it?.clear() }
+        scoped { KeptArticlePage() }.onClose { dropKeptFeedWebView() }
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::MomentAudienceViewModel)
@@ -1138,7 +1149,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(
@@ -1217,6 +1228,7 @@ val appModule = module {
     single { WebDropService(get(), get(), get()) }
     single { WebDropShareFlowState(get()) }
     single { FilesyncShareFlowState(get()) }
+    single { VaultShareFlowState(get()) }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it
@@ -1519,6 +1531,8 @@ val appModule = module {
             reportingUrlProvider = get(),
             permissionService = get(),
             driveSyncManager = get(),
+            channelPostQueryService = get(),
+            origin = params.getOrNull(),
         )
     }
     viewModel { params ->
@@ -1597,6 +1611,7 @@ val appModule = module {
                 get<PhotoGalleryStore>().forget()
                 get<PhotoGalleries>().forget()
                 get<PhotoAlbumSource>().forget()
+                get<PhotoAlbumList>(PhoneFoldersQualifier).forget()
                 get<PhotoBackupEntry>().forgetDrive()
                 // Also when a 403 took the drive out of this session, or it would stay in the list every device mounts from.
                 val registry = get<DriveRegistry>()
@@ -1647,17 +1662,8 @@ val appModule = module {
             },
         )
     }
-    single<PhotoAlbumSource> {
-        PhotoAlbums(
-            store = get(),
-            record = get(),
-            mover = get(),
-            taggedOnServer = { get<DriveQueryProvider>().photosTagged(it) },
-            changes = get<EventBus>().events.newPhotoRecords(),
-            scope = get(),
-            sync = { syncPhotos() },
-        )
-    }
+    single<PhotoAlbumSource> { photoAlbums(AlbumKind.Album) }
+    single<PhotoAlbumList>(PhoneFoldersQualifier) { photoAlbums(AlbumKind.PhoneFolder) }
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), get(), get()) }
     single { PhotoActionService(get(), get(), get(), get(), get()) }
     factory<PhotoInfoSource> {
@@ -1674,7 +1680,7 @@ val appModule = module {
     viewModel { params -> photoGalleryViewModel(params.getOrNull<PhotoGallery>() ?: PhotoGallery.Library) }
     viewModel {
         val galleries = get<PhotoGalleries>()
-        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), writeScope = get())
+        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), writeScope = get())
     }
     viewModel(FilesyncPermissionQualifier) {
         val drives = get<DriveQueryProvider>()
@@ -1741,6 +1747,7 @@ val appModule = module {
             sharingSetup = get(),
             shareMessages = get(),
             peerSends = get(),
+            writeScope = get(),
         )
     }
     single<OpenedFileGateway> { DefaultOpenedFileGateway(get(), get(), get(), get(), get(), get(), get()) }
@@ -1773,6 +1780,8 @@ val appModule = module {
             cropResultBus = get(),
             drawResultBus = get(),
             webDropShareFlowState = get(),
+            vaultShareFlowState = get(),
+            shareContentProcessor = get(),
             privateDriveOptIn = get(),
         )
     }
@@ -1860,7 +1869,8 @@ private fun Scope.photoBackupController(): PhotoBackupController {
         }
         val exports = HashedExports(backup.source, get())
         val hasher = AssetHasher(exports, get())
-        val requests = BackupRequestBuilder(get(), hasher, settings = { settings.settings.value })
+        val folders = PhoneFolders(albums = { backup.source.albums() }, ensure = get<PhotobaseRecord>()::ensurePhoneFolder)
+        val requests = BackupRequestBuilder(get(), hasher, settings = { settings.settings.value }, phoneFolders = folders)
         val outbox = OutboxBackupUploader(get(), exports, hasher, requests, get(), get(), scope)
         val uploader = backup.uploader?.invoke(BackgroundUploaderContext(outbox, requests, exports, get(), get()) { settings.settings.value.wifiOnly }) ?: outbox
         val storageQuota = get<StorageQuota>()
@@ -1886,6 +1896,7 @@ private fun Scope.photoBackupController(): PhotoBackupController {
             },
             drive = PhotosDrive,
             workDispatcher = backgroundCpuDispatcher,
+            onReset = folders::forget,
         )
     }
     val configFile = PhotobaseConfigFile(get())
@@ -1950,11 +1961,23 @@ private fun Scope.syncPhotos() {
     if (photosMounted()) runCatching { get<DriveSyncManager>().syncDrive(PhotobaseProtocol.DriveAlias) }
 }
 
+private fun Scope.photoAlbums(kind: AlbumKind) = PhotoAlbums(
+    store = get(),
+    record = get(),
+    mover = get(),
+    taggedOnServer = { get<DriveQueryProvider>().photosTagged(it) },
+    changes = get<EventBus>().events.newPhotoRecords(),
+    scope = get(),
+    sync = { syncPhotos() },
+    kind = kind,
+)
+
 /** Each gallery has its own store and day index. */
 private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryViewModel {
     val drives = get<DriveSyncManager>()
     val downloads = get<PayloadDownloadService>()
     val opened = get<PhotoGalleries>().of(gallery)
+    val deviceSave = PhotoDeviceSave(get(), get(), get())
     val index = opened.days
     return PhotoGalleryViewModel(
         source = opened.store,
@@ -1968,9 +1991,12 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         recount = index::recount,
         moveScope = get(),
         albumSource = get(),
+        phoneFolders = get(PhoneFoldersQualifier),
         comments = get(),
         actions = get(),
         photoInfo = get(),
         exportForShare = PhotoShareExport(downloads, get())::export,
+        saveToDevice = deviceSave::save,
+        discardRefused = deviceSave::discard,
     )
 }

@@ -34,10 +34,16 @@ data class FeedWebError(val description: String)
 @Stable
 interface FeedWebViewController {
     fun loadUrl(url: String)
+    /**
+     * [onResult] gets the engine's own text for the value, which differs by platform: a number reads "1" on
+     * Android and desktop but "1.0" on iOS, so read numbers with [isJsOne]; null on web, which has no engine.
+     */
     fun evaluateJavaScript(script: String, onResult: ((String?) -> Unit)? = null)
     fun stopLoading()
     fun navigateBack()
 }
+
+internal fun isJsOne(result: String?): Boolean = result?.toDoubleOrNull() == 1.0
 
 /** Subset of a WebView request that the Feed's interceptor cares about. */
 @Immutable
@@ -53,19 +59,53 @@ sealed interface FeedWebRequestDecision {
 interface FeedWebView {
     val state: FeedWebViewState
     val controller: FeedWebViewController
+    /** Takes effect from the next load; does nothing where [feedStartScriptSupported] is false. */
+    fun replaceStartScript(startScript: FeedStartScript)
 }
 
 /**
  * Constructs the platform WebView state + controller for [url], wiring the
  * given [interceptor] for main-frame navigation decisions. On platforms
  * without a real WebView (wasmJs) returns a no-op handle. Elsewhere the native view's background is the
- * theme's surface colour at this first call, from its first frame; a later theme change does not reach it.
+ * theme's surface colour from its first frame; on Android and iOS it follows a later theme change too.
+ *
+ * With [reusable] and a [startScript], on Android and iOS: the view may be the page [warmFeedWebView] or a
+ * closed screen left signed in with the same [startScript], which then only changes its route to [url]
+ * (no page load); and when this screen closes, a page that loaded cleanly is kept for the next one.
+ * Desktop and web always load [url] in a new view.
  */
 @Composable
 expect fun rememberFeedWebView(
     url: String,
     interceptor: (FeedWebRequest) -> FeedWebRequestDecision,
+    startScript: FeedStartScript? = null,
+    reusable: Boolean = false,
 ): FeedWebView
+
+/**
+ * Readies [url] for the next reusable [rememberFeedWebView]: moves the kept page there, or loads it signed in
+ * with [startScript] in a new hidden view (a page kept with another script is destroyed). The web app's code
+ * and the article are then fetched and running before the open. Does nothing on desktop and web.
+ */
+expect fun warmFeedWebView(url: String, startScript: FeedStartScript)
+
+/** Destroys the page [warmFeedWebView] or a closed screen kept, from any thread. */
+expect fun dropKeptFeedWebView()
+
+/**
+ * [script] runs at document start of every frame from [origin] and no other: the engine filters where it can
+ * (Android), the script always. Stays registered for every later load until replaced.
+ */
+@Immutable
+class FeedStartScript(val origin: String, val injectionScript: String) {
+    val originCheck: String get() = "location.origin === '$origin'"
+    val script: String get() = "if ($originCheck) {\n$injectionScript\n}"
+
+    override fun toString() = "FeedStartScript($origin)"
+}
+
+/** True on iOS, and on Android with WebView's DOCUMENT_START_SCRIPT; desktop and web inject after load. */
+expect fun feedStartScriptSupported(): Boolean
 
 /**
  * Renders the platform WebView bound to [webView]. Must be called with the

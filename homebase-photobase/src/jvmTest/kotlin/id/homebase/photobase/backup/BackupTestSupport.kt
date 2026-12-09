@@ -53,7 +53,7 @@ internal fun fullListing(vararg assets: DeviceAsset, checkpoint: Map<String, Str
     assets = assets.toList(),
     deletedIds = emptyList(),
     newCheckpoint = checkpoint,
-    currentIds = assets.mapTo(mutableSetOf()) { it.id },
+    listing = assets.mapTo(mutableSetOf()) { it.id }.let { DeviceListing(it, it) },
 )
 
 internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChangeSource {
@@ -62,20 +62,24 @@ internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChang
     var duringChanges: suspend () -> Unit = {}
     var failure: Exception? = null
     val onlyInCloud = mutableSetOf<String>()
+    val onACardThatIsOut = mutableSetOf<String>()
+    val exportsAsked = mutableListOf<String>()
     /** Holds a run in its scan until completed, so a test can act while it's going. */
     var scanGate: CompletableDeferred<Unit>? = null
 
-    override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean): DeviceChanges {
+    override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean): DeviceChanges {
         checkpointsSeen += checkpoint
-        listingsAsked += wantCurrentIds
+        listingsAsked += wantListing
         scanGate?.await()
         failure?.let { throw it }
         duringChanges()
         // A delta lists every id only when asked; a full scan (iOS album choices, a new MediaStore version) always does.
-        return if (wantCurrentIds || checkpoint.isEmpty()) next else next.copy(currentIds = null)
+        return if (wantListing || checkpoint.isEmpty()) next else next.copy(listing = null)
     }
 
     override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset {
+        exportsAsked += assetId
+        if (assetId in onACardThatIsOut) throw StorageOutException()
         if (assetId in onlyInCloud && currentCoroutineContext()[NoCloudDownloads] != null) throw AssetNotOnDeviceException()
         return ExportedAsset(listOf(ExportedPart(ExportedPartRole.Primary, assetId, "image/jpeg", isTemporary = false)), assetId)
     }
@@ -106,6 +110,8 @@ internal class FakeUploader(
     val handedOff = mutableListOf<String>()
     var result: (DeviceBackupAsset) -> HandOffResult = { HandOffResult.Queued }
     var sendsComplete = true
+    /** As encrypting a photo or transcoding a video takes. */
+    var handOffTime: (DeviceBackupAsset) -> Duration = { Duration.ZERO }
     var sendsFail = false
     var stillSending = false
     /** Answers before handOff returns, as a busy Outbox can for a small photo. */
@@ -121,10 +127,11 @@ internal class FakeUploader(
     /** Rows the guard held back: their clip had stopped the app before. */
     val clipsHeld = mutableListOf<String>()
     override var outlivesProcess = false
-    override var maxHandedOff = 6
+    override var maxHandedOff = MAX_OUTBOX_HANDED_OFF
 
     override suspend fun handOff(row: DeviceBackupAsset, uniqueId: Uuid, transcoding: TranscodeGuard): HandOffResult {
         handedOff += row.deviceAssetId
+        delay(handOffTime(row))
         handOffGate?.let { gate -> withContext(NonCancellable) { gate.await() } }
         markedBackground = currentCoroutineContext()[id.homebase.api.video.BackgroundVideoWork.Key] != null
         val outcome = if (transcodes) {

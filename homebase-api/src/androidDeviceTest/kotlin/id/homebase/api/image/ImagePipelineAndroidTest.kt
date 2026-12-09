@@ -5,7 +5,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorSpace
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.test.assertEquals
@@ -17,22 +16,6 @@ import org.junit.runner.RunWith
 /** What only the real Android decoders can prove: see HeicOrientationAndroidTest for how to run. */
 @RunWith(AndroidJUnit4::class)
 class ImagePipelineAndroidTest {
-
-    private fun heic(): ByteArray =
-        InstrumentationRegistry.getInstrumentation().context.assets
-            .open("test_images/Landscape_6.heic").use { it.readBytes() }
-
-    @Test
-    fun aRotatedHeicReportsItsDisplayedSizeWithoutDecoding() {
-        assertEquals(ImageSize(600, 450), ImageUtils.getNaturalSize(heic()))
-    }
-
-    @Test
-    fun aRotatedHeicComesOutUpright() = runTest {
-        val image = renderImages(heic()) { listOf(ImageOutput(320, 240, 90, Int.MAX_VALUE)) }.images.single()
-        val decoded = BitmapFactory.decodeByteArray(image.bytes, 0, image.bytes.size)
-        assertEquals(320 to 240, decoded.width to decoded.height)
-    }
 
     @Test
     fun aJpegSampledOnDecodeStillAverages() = runTest {

@@ -27,6 +27,7 @@ import id.homebase.upload.PayloadBundle
 import id.homebase.upload.UploadOptions
 import id.homebase.upload.UploadSource
 import id.homebase.upload.UserUploadBuilder
+import id.homebase.photobase.gallery.PhotoShelf
 import kotlin.uuid.Uuid
 
 /** One photo as an upload: its bytes at the photo setting's quality, however it's then sent. */
@@ -35,7 +36,10 @@ class BackupRequestBuilder(
     private val hasher: AssetHasher,
     private val settings: () -> BackupSettings = { BackupSettings() },
     private val photosDriveId: Uuid = PhotobaseProtocol.DriveAlias,
+    private val phoneFolders: PhoneFolders? = null,
 ) {
+    suspend fun folderOf(row: DeviceBackupAsset): Uuid? = phoneFolders?.of(BackupLedger.albumIdsOf(row))
+
     private val metadataReader = MediaMetadataReader(fileOps)
 
     /** The current format ahead of the switch: only this app has ever read the Photos drive. Metadata is always kept. */
@@ -67,6 +71,7 @@ class BackupRequestBuilder(
         val primary = exported.parts[primaryIndex]
         val quality = settings().photoQuality
         val temps = mutableListOf<String>()
+        val folder = folderOf(row)
 
         suspend fun attempt(clip: Clip?): HandOffResult {
             val bundle = timed(BackupStage.Thumbnails) {
@@ -111,6 +116,7 @@ class BackupRequestBuilder(
                     captureTimeMs(exif, row.createdAt),
                     PhotoContent.of(exif, exported.facts),
                     payloads.previewThumbs.firstOrNull(),
+                    folder,
                 ),
                 ContentHashes(PayloadHashAlgorithm.Blake3, expected.filterKeys { key -> payloads.payloads.any { it.key == key } }),
             )
@@ -186,7 +192,7 @@ internal fun photoSpec(
     contentHashes = hashes,
 )
 
-internal fun photoMetadata(uniqueId: Uuid, dataType: Int, userDateMs: Long, content: PhotoContent, tiny: EmbeddedThumb? = null) = UploadFileMetadata(
+internal fun photoMetadata(uniqueId: Uuid, dataType: Int, userDateMs: Long, content: PhotoContent, tiny: EmbeddedThumb? = null, folder: Uuid? = null) = UploadFileMetadata(
     allowDistribution = false,
     isEncrypted = true,
     accessControlList = AccessControlList(requiredSecurityGroup = SecurityGroupType.Owner.value),
@@ -195,6 +201,8 @@ internal fun photoMetadata(uniqueId: Uuid, dataType: Int, userDateMs: Long, cont
         fileType = PhotobaseProtocol.PhotoFileType,
         dataType = dataType,
         userDate = userDateMs,
+        groupId = folder,
+        archivalStatus = folder?.let { PhotoShelf.Library.inPhoneFolder },
         content = OdinSystemSerializer.serialize(content),
         previewThumbnail = tiny,
     ),

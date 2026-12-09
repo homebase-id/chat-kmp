@@ -169,6 +169,7 @@ import id.homebase.core.ui.screens.feed.FeedTimelineScreen
 import id.homebase.core.ui.screens.feed.PostComposeDialogWidth
 import id.homebase.core.ui.screens.feed.PostComposeScreen
 import id.homebase.core.ui.screens.feed.PostDetailScreen
+import id.homebase.core.ui.screens.feed.origin
 import id.homebase.core.ui.screens.feed.following.FollowingScreen
 import id.homebase.core.ui.screens.home.HomeScreen
 import id.homebase.core.ui.screens.loading.AppLoadingScreen
@@ -245,7 +246,10 @@ import id.homebase.core.ui.assets.PhotosOutlined
 import id.homebase.core.photobase.PhotobasePreferences
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.ui.PhotoLibraryScreen
+import id.homebase.photobase.ui.OutlivedSaves
+import id.homebase.photobase.ui.PhotoGalleryEvent
 import id.homebase.photobase.ui.PhotoGalleryScreen
+import id.homebase.photobase.ui.showSaveOutcome
 import id.homebase.resources.photobase_label
 import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.photobase.backup.BackupPhase
@@ -319,12 +323,14 @@ import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.share.SharePickerDialog
 import id.homebase.core.share.ShareRouter
 import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.isAppShare
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
 import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.core.feed.services.toEmbeddedPostJson
 import id.homebase.core.util.OpenUrlFailures
+import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isWeb
@@ -555,8 +561,12 @@ fun AppNavHost(
     val shareRouter = koinInject<ShareRouter>()
     val shareContent = koinInject<ShareContentProcessor>()
     if (sharePickerOpen) {
+        val pending = remember { shareContent.readPendingContent() }
+        val sharesFiles = pending?.fileNames.orEmpty().isNotEmpty()
+        val vaultActivated = vaultViewModel?.isActivated?.collectAsStateWithLifecycle()?.value == true
         SharePickerDialog(
-            filesyncAvailable = filesyncIconVisible && remember { shareContent.readPendingContent()?.fileNames.orEmpty().isNotEmpty() },
+            filesyncAvailable = filesyncIconVisible && sharesFiles,
+            vaultAvailable = vaultActivated && pending?.let(::isAppShare) == true,
             offerFeed = sharePickerOffersFeed,
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
@@ -791,6 +801,19 @@ fun AppNavHost(
         OpenedFileInbox.failures.collect { snackbarHostState.showSnackbar(openedFileFailedMessage) }
     }
 
+    // Only while the app is visible: a share menu opened from the background is refused, and its file deleted.
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            OutlivedSaves.outcomes.collect { outcome ->
+                if (outcome is PhotoGalleryEvent.SaveRefused) {
+                    uriHandler.offerRefused(outcome.refused) { e -> launch { snackbarHostState.showSaveFailed(e.message) } }
+                } else {
+                    snackbarHostState.showSaveOutcome(outcome)
+                }
+            }
+        }
+    }
+
     val openUrlFailedMessage = stringResource(MR.string.feed_open_link_failed)
     LaunchedEffect(Unit) {
         OpenUrlFailures.failures.collect { snackbarHostState.showSnackbar(openUrlFailedMessage) }
@@ -943,6 +966,12 @@ fun AppNavHost(
                     Logger.i(tag = "AppNavHost") { "OpenFilesyncShare received" }
                     navController.awaitChatList()
                     openFilesync()
+                }
+
+                is NotificationNavigationEvent.OpenVaultAdd -> {
+                    Logger.i(tag = "AppNavHost") { "OpenVaultAdd received" }
+                    navController.awaitChatList()
+                    openVault()
                 }
 
                 is NotificationNavigationEvent.OpenSharePicker -> {
@@ -1267,6 +1296,7 @@ fun AppNavHost(
                                             onNavigateToDetail = {
                                                 navController.navigate(Route.PostDetail(it.toString()))
                                             },
+                                            onOpenQuoted = { navController.navigate(it) },
                                             onNavigateToFollowing = {
                                                 navController.navigate(Route.Following)
                                             },
@@ -1317,12 +1347,14 @@ fun AppNavHost(
                                     val r = entry.toRoute<Route.PostDetail>()
                                     PostDetailScreen(
                                         viewModel = koinViewModel(key = "post-detail-" + r.postId) {
-                                            parametersOf(Uuid.parse(r.postId))
+                                            val origin = r.origin()
+                                            if (origin != null) parametersOf(Uuid.parse(r.postId), origin) else parametersOf(Uuid.parse(r.postId))
                                         },
                                         onBack = { navController.popBackStack() },
                                         onAuthorClick = {
                                             navController.navigateToIdentity(it.domainName)
                                         },
+                                        onOpenQuoted = { navController.navigate(it) },
                                     )
                                 }
                             }

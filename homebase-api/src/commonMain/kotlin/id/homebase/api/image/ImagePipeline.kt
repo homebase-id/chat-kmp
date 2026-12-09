@@ -175,7 +175,7 @@ internal class HdrGainmap(val image: ImageSource, val metadata: GainmapMetadata)
             return HdrGainmap(openGainmapSource(upright), metadata)
         }
 
-        // MPF sits after EXIF (with its thumbnail), XMP and ICC, which can outgrow a 64 KB header read.
+        // MPF can sit after EXIF (with its thumbnail), XMP and ICC, which can outgrow a 64 KB header read.
         private const val LONG_HEADER_BYTES = 256L * 1024
         private const val MAX_GAINMAP_BYTES = 16L * 1024 * 1024
     }

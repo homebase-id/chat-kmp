@@ -3,6 +3,16 @@ package id.homebase.core.audio
 interface AudioRecorder {
 
     fun getAudioFileExtension(): String
-    fun startRecording(fileName: String)
+    /**
+     * Records from the OS default input (the one selected in sound settings); another input only if that won't open.
+     * @throws MicrophoneBlockedException the browser refused the mic (Android and iOS ask before recording starts)
+     * @throws NoMicrophoneException no input to record from (web and desktop)
+     */
+    suspend fun startRecording(fileName: String)
+    /** @return the recording's path; null on web when this stop overtook a start still waiting for the mic. */
     fun stopRecording(): String?
 }
+
+class MicrophoneBlockedException(cause: Throwable? = null) : Exception("Microphone access was refused", cause)
+
+class NoMicrophoneException(cause: Throwable? = null) : Exception("No microphone to record from", cause)

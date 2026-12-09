@@ -6,12 +6,16 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.FailureKind
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.lostConnection
 import id.homebase.api.client.serverReason
 import id.homebase.api.sync.DriveState
+import id.homebase.api.video.isHlsVideo
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.gallery.LibraryDays
 import id.homebase.photobase.gallery.PhotoAlbum
+import id.homebase.photobase.gallery.PhotoAlbumList
 import id.homebase.photobase.gallery.PhotoAlbumSource
 import id.homebase.photobase.RecordGoneException
 import id.homebase.photobase.gallery.PhotoMover
@@ -80,6 +84,7 @@ data class PhotoGalleryUiState(
     val sharing: Uuid? = null,
     /** The photo whose Share sheet is open, asking the size and the location. */
     val shareOffer: PhotoGalleryItem? = null,
+    val saving: Uuid? = null,
 ) {
     val isSyncing: Boolean get() = syncedSoFar != null
     val selecting: Boolean get() = selected.isNotEmpty()
@@ -91,7 +96,7 @@ data class PhotoGalleryUiState(
     }
 }
 
-enum class MoveAction { Archive, Unarchive, MoveToBin, Restore, DeleteForGood, Empty, Favorite, Unfavorite, AddToAlbum, RemoveFromAlbum }
+enum class MoveAction { Archive, Unarchive, MoveToBin, Restore, DeleteForGood, Empty, Favorite, Unfavorite, AddToAlbum, RemoveFromAlbum, ToTimeline, BackToPhoneFolder }
 
 sealed interface PhotoGalleryEvent {
     data class Moved(val action: MoveAction, val result: PhotoMoveResult, val undo: PhotoGalleryUiAction? = null) : PhotoGalleryEvent
@@ -108,6 +113,15 @@ sealed interface PhotoGalleryEvent {
     /** Standard or HD, but no smaller copy can be made: only Original can go. */
     data object ShareOnlyOriginal : PhotoGalleryEvent
     data class ShareFailed(val kind: FailureKind, val reason: String?) : PhotoGalleryEvent
+    /** How a save ended: shown by the gallery, or by the app ([OutlivedSaves]) once the gallery has gone. */
+    sealed interface SaveOutcome : PhotoGalleryEvent
+    data class Saved(val location: String) : SaveOutcome
+    /** The device's album refused it (Android 9 without storage access, iOS without Photos access); it's offered another way. */
+    data class SaveRefused(val refused: AlbumSaveResult.Refused) : SaveOutcome
+    data object SaveMissing : SaveOutcome
+    /** A video kept as HLS that couldn't be made into an MP4. */
+    data object SaveNotConverted : SaveOutcome
+    data class SaveFailed(val kind: FailureKind, val reason: String?) : SaveOutcome
 }
 
 sealed interface PhotoGalleryUiAction {
@@ -135,6 +149,9 @@ sealed interface PhotoGalleryUiAction {
     data object DeleteForGood : PhotoGalleryUiAction
     data object EmptyBin : PhotoGalleryUiAction
     data class Undo(val fileIds: Set<Uuid>, val from: PhotoShelf, val to: PhotoShelf) : PhotoGalleryUiAction
+    /** The selection, out of this gallery's phone folder. */
+    data object MoveSelectedToTimeline : PhotoGalleryUiAction
+    data class UndoToTimeline(val fileIds: Set<Uuid>) : PhotoGalleryUiAction
     /** A null [fileId], from the toolbar, means the selection. */
     data class SetFavorite(val favorite: Boolean, val fileId: Uuid? = null) : PhotoGalleryUiAction
     /** Puts [tag], a heart or an album, back on [fileIds], or takes it off them again. */
@@ -153,6 +170,7 @@ sealed interface PhotoGalleryUiAction {
     data class Share(val item: PhotoGalleryItem) : PhotoGalleryUiAction
     data class ShareAs(val choice: ShareChoice) : PhotoGalleryUiAction
     data object DismissShare : PhotoGalleryUiAction
+    data class Save(val item: PhotoGalleryItem) : PhotoGalleryUiAction
 }
 
 /**
@@ -174,13 +192,20 @@ class PhotoGalleryViewModel(
     // The app's: leaving the Bin mustn't stop an Empty halfway. Null runs it on the view model's own.
     private val moveScope: CoroutineScope? = null,
     private val albumSource: PhotoAlbumSource? = null,
+    phoneFolders: PhotoAlbumList? = null,
     val photoInfo: PhotoInfoSource? = null,
     private val comments: PhotoCommentsService? = null,
     private val actions: PhotoActionService? = null,
     /** Null when the server has no file for the photo. */
     private val exportForShare: (suspend (PhotoGalleryItem, ShareChoice) -> String?)? = null,
+    private val saveToDevice: (suspend (PhotoGalleryItem) -> AlbumSaveResult)? = null,
+    /** Takes a save's outcome the gallery left before it landed; false when it can't. */
+    private val outlived: (PhotoGalleryEvent.SaveOutcome) -> Boolean = OutlivedSaves::offer,
+    /** Deletes a refused save's file nothing took: it's the decrypted original. */
+    private val discardRefused: (AlbumSaveResult.Refused) -> Unit = {},
 ) : ViewModel() {
     val canShare: Boolean get() = exportForShare != null
+    val canSave: Boolean get() = saveToDevice != null
 
     private val shelf = gallery.shelf
     private val album = gallery as? PhotoGallery.Album
@@ -188,9 +213,13 @@ class PhotoGalleryViewModel(
     /** Every album, to add photos to one; null until read. */
     val albums: StateFlow<List<PhotoAlbum>?> = albumSource?.albums ?: MutableStateFlow(null)
 
-    /** This album's name, null until read or for a gallery that isn't one. */
-    val albumName: StateFlow<String?> = album?.let { shown ->
-        albums.map { list -> list?.firstOrNull { it.id == shown.id }?.name }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** This album's or phone folder's name, null until read or for a gallery that isn't one. */
+    val albumName: StateFlow<String?> = when (gallery) {
+        is PhotoGallery.Album -> gallery.id to albums
+        is PhotoGallery.PhoneFolder -> phoneFolders?.let { gallery.id to it.albums }
+        else -> null
+    }?.let { (id, named) ->
+        named.map { list -> list?.firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     } ?: MutableStateFlow(null)
     val canComment: Boolean get() = comments != null && actions != null
 
@@ -209,7 +238,10 @@ class PhotoGalleryViewModel(
     val uiState: StateFlow<PhotoGalleryUiState> = _uiState.asStateFlow()
 
     // Kept until the screen takes them: one that lands while the screen is away is shown when it's back.
-    private val _events = Channel<PhotoGalleryEvent>(Channel.BUFFERED)
+    // A save outlives the screen: what it sends after onCleared, or left waiting then, goes to the app instead.
+    private val _events = Channel<PhotoGalleryEvent>(Channel.BUFFERED) { event ->
+        if (event is PhotoGalleryEvent.SaveOutcome && !outlived(event)) (event as? PhotoGalleryEvent.SaveRefused)?.let { discardRefused(it.refused) }
+    }
     val events: Flow<PhotoGalleryEvent> = _events.receiveAsFlow()
 
     init {
@@ -307,8 +339,47 @@ class PhotoGalleryViewModel(
         }
     }
 
+    // The app's scope where there is one: a save the person started finishes even if they leave.
+    private fun save(item: PhotoGalleryItem) {
+        val saveIt = saveToDevice ?: return
+        if (_uiState.value.saving != null) return
+        _uiState.update { it.copy(saving = item.fileId) }
+        (moveScope ?: viewModelScope).launch {
+            try {
+                when (val saved = saveIt(item)) {
+                    is AlbumSaveResult.Saved -> _events.send(PhotoGalleryEvent.Saved(saved.location))
+                    is AlbumSaveResult.Refused -> _events.send(PhotoGalleryEvent.SaveRefused(saved))
+                    AlbumSaveResult.WriteFailed ->
+                        _events.send(if (item.payload.isHlsVideo) PhotoGalleryEvent.SaveNotConverted else PhotoGalleryEvent.SaveMissing)
+                    AlbumSaveResult.Cancelled -> Unit
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Throwable: a failed browser download throws a JsException, which isn't an Exception.
+                Logger.w(tag = TAG, throwable = e) { "save of ${item.fileId} failed" }
+                // An IOException counts as Network, but one writing the file on the device isn't the connection's.
+                val kind = FailureKind.of(e).let { if (it == FailureKind.Network && !e.lostConnection()) FailureKind.Other else it }
+                try {
+                    _events.send(PhotoGalleryEvent.SaveFailed(kind, e.serverReason() ?: e.message))
+                } finally {
+                    // Reported, then rethrown, even when the send can't be: an Error isn't an ordinary failure.
+                    if (e is Error) throw e
+                }
+            } finally {
+                _uiState.update { it.copy(saving = null) }
+            }
+        }
+    }
+
+    // A save outcome the screen never took goes to the app (onUndeliveredElement).
+    override fun onCleared() {
+        _events.cancel()
+    }
+
     fun onAction(action: PhotoGalleryUiAction) {
         when (action) {
+            is PhotoGalleryUiAction.Save -> save(action.item)
             is PhotoGalleryUiAction.Share -> if (exportForShare != null && _uiState.value.sharing == null) {
                 _uiState.update { it.copy(shareOffer = action.item) }
             }
@@ -338,6 +409,10 @@ class PhotoGalleryViewModel(
             PhotoGalleryUiAction.DeleteForGood -> takeSelection()?.let { runMove(MoveAction.DeleteForGood, it, restoreSelection = true) { ids -> deleteForGood(ids) } }
             PhotoGalleryUiAction.EmptyBin -> runMove(MoveAction.Empty, emptySet()) { empty() }
             is PhotoGalleryUiAction.Undo -> runMove(moveAction(action.from, action.to), action.fileIds) { move(it, action.from, action.to) }
+            PhotoGalleryUiAction.MoveSelectedToTimeline -> takeSelection()?.let { ids ->
+                runMove(MoveAction.ToTimeline, ids, restoreSelection = true, undo = { PhotoGalleryUiAction.UndoToTimeline(it) }) { toTimeline(it) }
+            }
+            is PhotoGalleryUiAction.UndoToTimeline -> runMove(MoveAction.BackToPhoneFolder, action.fileIds) { toTimeline(it, back = true) }
             is PhotoGalleryUiAction.SetFavorite -> (action.fileId?.let(::setOf) ?: takeSelection())?.let { ids ->
                 setTag(PhotobaseProtocol.FavoriteTag, action.favorite, ids, restoreSelection = action.fileId == null, undoable = true)
             }

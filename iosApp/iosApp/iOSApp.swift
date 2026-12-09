@@ -255,6 +255,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
 struct iOSApp: App {
     
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate$
+    @Environment(\.scenePhase) private var scenePhase
     init() {
         // Inject Crashlytics bridge into the Kotlin framework
         CrashlyticsBridgeHolder.shared.setBridge(bridge: CrashlyticsBridgeImpl())
@@ -271,6 +272,11 @@ struct iOSApp: App {
                 .onOpenURL { url in
                     handleIncomingURL(url)
                 }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active, let deferred = ShareHandoff.takeDeferred() {
+                handleIncomingURL(deferred)
+            }
         }
     }
 

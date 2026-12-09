@@ -14,7 +14,7 @@ class AndroidAudioRecorder(
         return "m4a"
     }
 
-    override fun startRecording(fileName: String) {
+    override suspend fun startRecording(fileName: String) {
         audioFileName = fileName
         recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)

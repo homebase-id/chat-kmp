@@ -424,6 +424,17 @@ class NotificationService(
         launchRegistration { getToken()?.let { registerToken(it, Send.IfChanged) } }
     }
 
+    fun onVoipTokenInvalidated() {
+        voipToken = null
+        userPreferences.pushVoipToken = null
+        Logger.i(tag = "NotificationService") { "VoIP token invalidated" }
+        launchRegistration {
+            // A send that checked voipToken just before the invalidation may have stored the dead token back.
+            stateNotHeldAcrossNetwork.withLock { if (voipToken == null) userPreferences.pushVoipToken = null }
+            getToken()?.let { registerToken(it, Send.IfChanged) }
+        }
+    }
+
     /**
      * Called from platform FCM service when a new token is received.
      * Forwards to the same listener path as KMPNotifier's built-in service.
@@ -527,7 +538,8 @@ class NotificationService(
         stateNotHeldAcrossNetwork.withLock {
             if (sentIn != unsubscribeGeneration) return@withLock
             userPreferences.pushSubscription = subscription
-            if (voip != null) userPreferences.pushVoipToken = voip
+            // Only PushKit's live token is stored: one invalidated during the send stays cleared.
+            if (voip != null && voip == voipToken) userPreferences.pushVoipToken = voip
             acceptedThisProcess = subscription
         }
         Logger.i(tag = "NotificationService") { "Token registered successfully" }
@@ -898,6 +910,10 @@ class NotificationService(
 
     override fun navigateToFilesyncShare() {
         emitNavigationEvent(NotificationNavigationEvent.OpenFilesyncShare)
+    }
+
+    override fun navigateToVaultAdd() {
+        emitNavigationEvent(NotificationNavigationEvent.OpenVaultAdd)
     }
 
     override fun navigateToSharePicker() {

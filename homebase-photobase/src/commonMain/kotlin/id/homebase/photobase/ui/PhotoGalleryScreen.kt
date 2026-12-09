@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
@@ -35,6 +36,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import co.touchlab.kermit.Logger
 import id.homebase.chat.widget.ViewerAction
 import id.homebase.core.util.getUriHandler
+import id.homebase.core.util.showSaveFailed
 import id.homebase.core.widget.PageArrow
 import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.photobase.info.PhotoInfoPanel
@@ -47,6 +49,7 @@ import id.homebase.resources.photobase_bin_title
 import id.homebase.resources.photobase_gallery_backup_paused_permissions
 import id.homebase.resources.photobase_share_menu_failed
 import id.homebase.resources.photobase_share_preparing
+import id.homebase.resources.photobase_save_saving
 import id.homebase.resources.share
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -144,6 +147,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.KeyHeader
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.widget.FullScreenMediaBars
 import id.homebase.chat.widget.FullScreenMediaViewer
 import id.homebase.chat.widget.FullScreenVideoPlayer
 import id.homebase.chat.widget.ViewerMenuItem
@@ -291,6 +295,7 @@ fun PhotoGalleryScreen(
                         snackbar.showSnackbar(getString(MR.string.photobase_share_menu_failed, e.message ?: getString(MR.string.error_unknown)))
                     }
                 }
+                is PhotoGalleryEvent.SaveRefused -> files.offerRefused(event.refused) { e -> shareScope.launch { snackbar.showSaveFailed(e.message) } }
                     else -> snackbar.show(event, onAction)
                 }
             }
@@ -450,12 +455,14 @@ fun PhotoGalleryScreen(
                     animatedVisibilityScope = animatedVisibilityScope,
                     sharing = uiState.sharing,
                     onShare = { item: PhotoGalleryItem -> onAction(PhotoGalleryUiAction.Share(item)) }.takeIf { viewModel.canShare && files.sharesFiles },
+                    saving = uiState.saving,
+                    onSave = { item: PhotoGalleryItem -> onAction(PhotoGalleryUiAction.Save(item)) }.takeIf { viewModel.canSave },
                 )
             },
         ) { sharedTransitionScope, animatedVisibilityScope ->
             GalleryGrid(
                 uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
-                { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { albumName != null }, memory, haptics, sharedTransitionScope, animatedVisibilityScope,
+                { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { gallery is PhotoGallery.Album && albumName != null }, memory, haptics, sharedTransitionScope, animatedVisibilityScope,
             )
         }
         // Above the selection's toolbar when a failed action gives the selection back.
@@ -551,6 +558,8 @@ internal fun GalleryViewer(
     animatedVisibilityScope: AnimatedVisibilityScope,
     sharing: Uuid? = null,
     onShare: ((PhotoGalleryItem) -> Unit)? = null,
+    saving: Uuid? = null,
+    onSave: ((PhotoGalleryItem) -> Unit)? = null,
 ) {
     val opened by rememberUpdatedState(openedFileId)
     val initialPage = remember { openedFileId?.let { layout.photoOf(it, loaded) } ?: 0 }
@@ -683,9 +692,6 @@ internal fun GalleryViewer(
                     is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                         mediaModifier = with(aboveSheet) { Modifier.fitAbove(item.payload.uprightAspect().takeUnless { zoomed }, barsHeight) },
                         data = viewer,
-                        extraActions = { FavoriteAction(item, photoActions, onAction) },
-                        menuItems = photoMenu(item, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
-                        actions = photoActions(item, photoActions, sharing, onShare, onAddToAlbum, onMoveToBin),
                         onDismiss = close,
                         // By page, not the opened id: a close clears that as it starts.
                         sharedTransitionScope = sharedTransitionScope.takeIf { pageFlies },
@@ -698,7 +704,7 @@ internal fun GalleryViewer(
                         motionReplay = if (settled) motionReplay else 0,
                         onZoomedChanged = if (page == pagerState.settledPage) { isZoomed -> zoomed = isZoomed } else null,
                         barsHeld = flying,
-                        titledByDay = true,
+                        drawsBars = false,
                     )
                     // A player plays as soon as it's composed, so a neighbour shows its still until swiped to.
                     // The open video caches itself as it plays; preloading it too would download it twice.
@@ -716,7 +722,7 @@ internal fun GalleryViewer(
                                 onDismiss = close,
                                 extraActions = { FavoriteAction(item, photoActions, onAction) },
                                 menuItems = photoMenu(item, toggleInfo, onReplay = null),
-                                actions = photoActions(item, photoActions, sharing, onShare, onAddToAlbum, onMoveToBin),
+                                actions = photoActions(item, photoActions, sharing, onShare, saving, onSave, onAddToAlbum, onMoveToBin),
                                 showUIState = chrome,
                                 poster = { VideoStillImage(item) },
                                 titledByDay = true,
@@ -731,6 +737,21 @@ internal fun GalleryViewer(
             }
             // A video's native view can't fly: its still does, always there so a close has bounds to fly from.
             shown?.takeIf { flies && it.payload.isVideo() }?.let { item -> TileStandIn(item, shows = flying, sharedTransitionScope, animatedVisibilityScope) }
+            // Over the pager, not on each page: a swipe moves the photo under the bars, not the bars with it. A video's player has its own.
+            shown?.let { item ->
+                (remember(item) { item.toViewer() } as? FullScreenOverlay.ViewMessageData)?.let { viewer ->
+                    FullScreenMediaBars(
+                        data = viewer,
+                        showUI = showUI.value,
+                        waiting = flying,
+                        onDismiss = close,
+                        extraActions = { FavoriteAction(item, photoActions, onAction) },
+                        menuItems = photoMenu(item, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
+                        actions = photoActions(item, photoActions, sharing, onShare, saving, onSave, onAddToAlbum, onMoveToBin),
+                        titledByDay = true,
+                    )
+                }
+            }
             PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && !flying }
         }
         infoPanel?.let { panel ->
@@ -799,21 +820,26 @@ private fun photoMenu(item: PhotoGalleryItem, onInfo: ((PhotoGalleryItem) -> Uni
         onReplay?.let { ViewerMenuItem(stringResource(MR.string.photobase_info_replay), Icons.Outlined.MotionPhotosOn, onClick = it) },
     )
 
-/** [enabled] null leaves out what changes the library; [sharing], a photo being readied, holds every Share back. */
+/** [enabled] null leaves out what changes the library; a photo being shared or saved holds every Share or Save back. */
 @Composable
 private fun photoActions(
     item: PhotoGalleryItem,
     enabled: Boolean?,
     sharing: Uuid?,
     onShare: ((PhotoGalleryItem) -> Unit)?,
+    saving: Uuid?,
+    onSave: ((PhotoGalleryItem) -> Unit)?,
     onAddToAlbum: (Uuid) -> Unit,
     onMoveToBin: ((Uuid) -> Unit)?,
 ): List<ViewerAction> {
     val busy = stringResource(MR.string.photobase_share_preparing).takeIf { sharing == item.fileId }
     val share = onShare?.let { ViewerAction(stringResource(MR.string.share), Icons.Outlined.Share, sharing == null, busy) { it(item) } }
-    if (enabled == null) return listOfNotNull(share)
+    val savingLabel = stringResource(MR.string.photobase_save_saving).takeIf { saving == item.fileId }
+    val save = onSave?.let { ViewerAction(stringResource(MR.string.save), Icons.Outlined.Download, saving == null, savingLabel) { it(item) } }
+    if (enabled == null) return listOfNotNull(share, save)
     return listOfNotNull(
         share,
+        save,
         ViewerAction(stringResource(MR.string.photobase_action_add_to), Icons.Outlined.Add, enabled) { onAddToAlbum(item.fileId) },
         onMoveToBin?.let { ViewerAction(stringResource(MR.string.photobase_bin_title), Icons.Outlined.Delete, enabled) { it(item.fileId) } },
     )

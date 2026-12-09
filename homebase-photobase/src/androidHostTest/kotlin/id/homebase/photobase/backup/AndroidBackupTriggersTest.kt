@@ -2,13 +2,16 @@ package id.homebase.photobase.backup
 
 import android.app.job.JobScheduler
 import android.content.Context
+import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.NetworkType
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -25,9 +28,14 @@ import kotlin.time.Duration.Companion.minutes
 class AndroidBackupTriggersTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val settings = BackupSettings(enabled = true)
-    private val triggers = AndroidBackupTriggers(context)
+    private var userJobExecuting = false
+    private val triggers = AndroidBackupTriggers(context) { jobId -> jobId == AndroidBackupTriggers.USER_INITIATED_JOB_ID && userJobExecuting }
     private val jobs get() = context.getSystemService(JobScheduler::class.java)
     private val watch get() = jobs.getPendingJob(AndroidBackupTriggers.LIBRARY_WATCH_JOB_ID)
+    private val userJob get() = jobs.getPendingJob(AndroidBackupTriggers.USER_INITIATED_JOB_ID)
+    private val android.app.job.JobInfo.wifiOnly get() = requiredNetwork!!.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+
+    private fun backUpNow(settings: BackupSettings) = triggers.startUserRequestedRun(settings, emptyFlow()) {}
 
     @Before
     fun setUp() {
@@ -35,6 +43,28 @@ class AndroidBackupTriggersTest {
             context,
             Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
         )
+    }
+
+    @Test
+    fun aWaitingBackUpNowFollowsANewWifiOnly() {
+        backUpNow(settings.copy(wifiOnly = true))
+
+        triggers.rearm(settings.copy(wifiOnly = false))
+        assertFalse(userJob!!.wifiOnly)
+
+        triggers.rearm(settings.copy(wifiOnly = true))
+        assertTrue(userJob!!.wifiOnly)
+    }
+
+    @Test
+    fun aRunningBackUpNowIsLeftAlone() {
+        backUpNow(settings.copy(wifiOnly = true))
+        val running = userJob!!
+        userJobExecuting = true
+
+        triggers.rearm(settings.copy(wifiOnly = false))
+
+        assertSame(running, userJob)
     }
 
     @Test

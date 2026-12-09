@@ -12,6 +12,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -69,12 +71,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ripple
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import id.homebase.resources.cd_view_once_toggle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -90,11 +95,20 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -167,6 +181,7 @@ import id.homebase.resources.chat_message_hide_keyboard
 import id.homebase.resources.chat_message_microphone
 import id.homebase.resources.chat_message_paste
 import id.homebase.resources.chat_message_processing
+import id.homebase.resources.chat_message_recording_a11y
 import id.homebase.resources.chat_markdown_blockquote
 import id.homebase.resources.chat_markdown_code_block
 import id.homebase.resources.chat_markdown_heading
@@ -204,6 +219,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 
@@ -649,6 +667,7 @@ fun MessageTextFieldCompact(
     onCancelEdit: () -> Unit,
 ) {
     val autocomplete = rememberComposerAutocompleteController()
+    val pointerUx = usesPointerUx()
     val showSendButton = hasSendableContent(state, payloadRenderers)
     val showRecordingButton by remember(
         editExistingMode,
@@ -656,6 +675,8 @@ fun MessageTextFieldCompact(
     ) { derivedStateOf { !editExistingMode && !showSendButton } }
     var isMicrophonePressed by remember { mutableStateOf(false) }
     var isRecordingActive by remember { mutableStateOf(false) }
+    var recordingByClick by remember { mutableStateOf(false) }
+    var clickModeToggled by remember { mutableStateOf<TimeMark?>(null) }
     var recordingSeconds by remember { mutableStateOf(0) }
     var dragOffset by remember { mutableStateOf(0f) }
     val haptics = rememberHaptics()
@@ -677,6 +698,10 @@ fun MessageTextFieldCompact(
     }
     LaunchedEffect(isRecordingActive) {
         onRecordingStateChanged?.invoke(isRecordingActive)
+    }
+    // Keyed on the whole value: a failure in the same frame as its start must still end the bar.
+    LaunchedEffect(recordingData) {
+        if (recordingData?.startFailed == true) isRecordingActive = false
     }
 
     val recordAudioPermissionState = rememberRecordAudioPermissionState(
@@ -722,21 +747,43 @@ fun MessageTextFieldCompact(
         }
     }
 
+    val startRecording: (byClick: Boolean) -> Unit = start@{ byClick ->
+        if (isRecordingActive) return@start
+        if (!recordAudioPermissionState.hasPermission) {
+            recordAudioPermissionState.requestPermission()
+        } else {
+            recordingByClick = byClick
+            if (byClick) clickModeToggled = TimeSource.Monotonic.markNow()
+            isRecordingActive = true
+            onRecordingStarted()
+            Logger.d("Recording started")
+        }
+    }
+    // The bar's Send sits where the mic was: the second click of a double-click lands on the other one.
+    val justToggled = { clickModeToggled?.let { it.elapsedNow() < 500.milliseconds } == true }
+    val endClickRecording: (send: Boolean) -> Unit = end@{ send ->
+        if (!isRecordingActive || justToggled()) return@end
+        isRecordingActive = false
+        clickModeToggled = TimeSource.Monotonic.markNow()
+        if (send) onRecordingStopped() else onRecordingCancelled()
+        focusRequester.requestFocus()
+    }
+
+    // No finger holds a click-started recording, so leaving the conversation must stop the mic.
+    // Keyed on the start so a closing pane, which swaps its callbacks for no-ops, can't disarm it.
+    DisposableEffect(isRecordingActive) {
+        val startedHere = isRecordingActive
+        val cancel = onRecordingCancelled
+        onDispose { if (startedHere && isRecordingActive) cancel() }
+    }
+
     // Starts recording after a 300 ms hold. Cancelled automatically if the finger
     // is released (isMicrophonePressed → false) before the delay elapses.
     LaunchedEffect(isMicrophonePressed) {
         if (isMicrophonePressed) {
             haptics.perform(HapticEvent.LongPress)
             delay(300)
-
-            if (!recordAudioPermissionState.hasPermission) {
-                recordAudioPermissionState.requestPermission()
-                return@LaunchedEffect
-            }
-
-            isRecordingActive = true
-            onRecordingStarted()
-            Logger.d("Recording started")
+            startRecording(false)
         }
     }
 
@@ -749,7 +796,7 @@ fun MessageTextFieldCompact(
             exit = signalFadeOut(),
         ) {
             Column {
-                if (usesPointerUx()) {
+                if (pointerUx) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -784,9 +831,7 @@ fun MessageTextFieldCompact(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Bottom,
         ) {
-            // Left area: text field (normal) or recording progress (while recording).
-            // These are siblings in a Box so the recording overlay never covers the mic
-            // button on the right, which keeps its pointerInput alive throughout the gesture.
+            // Left area: text field (normal), with the recording bar drawn over it and the mic.
             Box(modifier = Modifier.weight(1f)) {
                 Column {
                     if (editExistingMode && showActionButtons) {
@@ -817,6 +862,7 @@ fun MessageTextFieldCompact(
                                         .then(pasteModifier)
                                         .pasteMenuItem(state, onPasteImage)
                                         .focusRequester(focusRequester)
+                                        .focusProperties { canFocus = !(recordingByClick && isRecordingActive) }
                                         .onFocusChanged { focusState ->
                                             isKeyboardFocused = focusState.isFocused
                                             if (focusState.isFocused) {
@@ -911,7 +957,7 @@ fun MessageTextFieldCompact(
                             EmojiAutocomplete(
                                 state = state,
                                 controller = autocomplete,
-                                enabled = isKeyboardFocused && usesPointerUx(),
+                                enabled = isKeyboardFocused && pointerUx,
                             )
                             MentionAutocomplete(
                                 state = state,
@@ -921,9 +967,9 @@ fun MessageTextFieldCompact(
                             )
                         }
                         if (showRecordingButton) {
-                            // Mic button: a single pointerInput handles the full gesture (press,
-                            // hold to record, slide-left to cancel, release to stop). It is always
-                            // outside the recording overlay so Compose never cancels the pointer.
+                            // Mouse: a click starts recording. Touch: one pointerInput handles the whole
+                            // gesture (hold to record, slide left to cancel, release to send); the overlay
+                            // is a sibling, so it never cancels that pointer.
                             Box(
                                 modifier = Modifier
                                     .size(micButtonSize)
@@ -936,7 +982,16 @@ fun MessageTextFieldCompact(
                                         )
                                     )
                                     .drawBehind { drawRect(micButtonColor) }
-                                    .pointerInput(Unit) {
+                                    .then(
+                                        if (pointerUx) Modifier
+                                            .focusProperties { canFocus = !isRecordingActive }
+                                            .clickable(role = Role.Button) {
+                                                if (!justToggled()) startRecording(true)
+                                            }
+                                        else Modifier
+                                    )
+                                    .pointerInput(pointerUx) {
+                                        if (pointerUx) return@pointerInput
                                         awaitEachGesture {
                                             val down = awaitFirstDown()
                                             down.consume()
@@ -1005,8 +1060,6 @@ fun MessageTextFieldCompact(
                     }
                 }
 
-                // Recording progress overlay – covers only the text field Box so the
-                // mic button on the right stays fully accessible to pointer events.
                 // Must be instant (no animation): matchParentSize() requires BoxScope,
                 // and the overlay must appear immediately to block text field input
                 // during the active pointer gesture.
@@ -1015,7 +1068,9 @@ fun MessageTextFieldCompact(
                         recordingSeconds,
                         { dragOffset },
                         cancelThresholdPx,
-                        recordingData?.isProcessing ?: false
+                        recordingData?.isProcessing ?: false,
+                        clickControls = if (recordingByClick) endClickRecording else null,
+                        enterSendsMessage = enterSendsMessage,
                     )
                 }
             }
@@ -1111,7 +1166,14 @@ private fun BoxScope.RecordingInProgress(
     dragOffset: () -> Float,
     cancelThresholdPx: Float,
     isProcessing: Boolean,
+    // Null on touch, which slides to cancel instead.
+    clickControls: ((send: Boolean) -> Unit)?,
+    enterSendsMessage: Boolean,
 ) {
+    val controlsFocus = remember { FocusRequester() }
+    if (clickControls != null) {
+        LaunchedEffect(Unit) { controlsFocus.requestFocus() }
+    }
     val infiniteTransition = rememberInfiniteTransition(label = "recording")
     val dotAlpha = infiniteTransition.animateFloat(
         initialValue = 1f,
@@ -1125,12 +1187,35 @@ private fun BoxScope.RecordingInProgress(
     val timeText = "${minutes.toString().padStart(2, '0')}:${
         secs.toString().padStart(2, '0')
     }"
+    val recordingA11y = stringResource(MR.string.chat_message_recording_a11y, timeText)
     Row(
         modifier = Modifier
             .matchParentSize()
+            .testTag("recording_bar")
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .padding(horizontal = 16.dp),
+            .then(
+                if (clickControls == null) Modifier
+                else Modifier
+                    // Keeps clicks and typing away from the text field under the bar.
+                    .pointerInput(Unit) {}
+                    .semantics { contentDescription = recordingA11y }
+                    .focusRequester(controlsFocus)
+                    .focusable()
+                    .onKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        when (event.key) {
+                            Key.Escape -> clickControls(false)
+                            Key.Enter, Key.NumPadEnter ->
+                                if (event.isCtrlPressed || event.isMetaPressed ||
+                                    event.isShiftPressed != enterSendsMessage
+                                ) clickControls(true) else return@onKeyEvent false
+                            else -> return@onKeyEvent false
+                        }
+                        true
+                    }
+            )
+            .padding(start = 16.dp, end = if (clickControls == null) 16.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -1153,6 +1238,22 @@ private fun BoxScope.RecordingInProgress(
                 text = stringResource(MR.string.chat_message_processing),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (clickControls != null) {
+            IconButton(
+                onClick = { clickControls(false) },
+                modifier = Modifier.testTag("recording_cancel"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(MR.string.cancel),
+                )
+            }
+            BlueBackgroundIconButton(
+                onClick = { clickControls(true) },
+                imageVector = Icons.AutoMirrored.Filled.Send,
+                contentDescription = stringResource(MR.string.chat_send_message_button),
+                testTag = "recording_send",
             )
         } else {
             Text(

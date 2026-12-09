@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
+import id.homebase.core.ui.navigation.Route
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -108,6 +109,7 @@ fun FeedTimelineScreen(
     onNavigateToComposer: () -> Unit,
     onRepost: (FeedPostItem) -> Unit,
     onAuthorClick: (OdinId) -> Unit,
+    onOpenQuoted: (Route.PostDetail) -> Unit,
     scrollToTop: Boolean = false,
     onScrollToTopHandled: () -> Unit = {},
 ) {
@@ -139,6 +141,7 @@ fun FeedTimelineScreen(
     var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
     // Above [FeedMediaFullScreenHost]: the scroll-to-top effect, outside it, drives the list.
     val listState = rememberLazyListState()
+    WarmArticlePage(uiState.posts, listState)
 
     LaunchedEffect(scrollToTop) {
         if (scrollToTop) {
@@ -296,7 +299,7 @@ fun FeedTimelineScreen(
                         listState = listState,
                         onRefresh = viewModel::refresh,
                         onLoadMore = viewModel::loadMore,
-                        onPostClick = viewModel::onPostClick,
+                        onPostClick = { ArticleOpenTrace.tap(); viewModel.onPostClick(it) },
                         onOpenComments = { id, atThread ->
                             commentsPostId = id
                             lastCommentsPostId = id
@@ -310,6 +313,7 @@ fun FeedTimelineScreen(
                         onRepost = onRepost,
                         shareLink = shareLink,
                         onAuthorClick = onAuthorClick,
+                        onOpenQuoted = onOpenQuoted,
                         onDeletePost = viewModel::deletePost,
                         onReportPost = { post ->
                             preparedUrl = uriHandler.prepareOpenUrl()
@@ -349,6 +353,10 @@ fun FeedTimelineScreen(
                         commentsPostId = null
                         viewModel.onPostClick(pid)
                     },
+                    onOpenQuoted = { route ->
+                        commentsPostId = null
+                        onOpenQuoted(route)
+                    },
                     openAtThread = commentsAtThread,
                     onOpenedAtThread = { commentsAtThread = false },
                 )
@@ -368,6 +376,8 @@ fun FeedTimelineScreen(
                 isLoading = uiState.isReactorsLoading,
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
+                failure = uiState.reactorsFailure,
+                onRetry = viewModel::retryReactors,
                 displayNames = displayNames,
                 onContactClick = { onAuthorClick(OdinId(it)) },
                 onDismiss = viewModel::dismissReactors,
@@ -420,6 +430,7 @@ internal fun FeedTimelineList(
     onRepost: (FeedPostItem) -> Unit,
     shareLink: ((String) -> Unit)? = null,
     onAuthorClick: (OdinId) -> Unit,
+    onOpenQuoted: (Route.PostDetail) -> Unit,
     onDeletePost: (FeedPostItem) -> Unit,
     onReportPost: (FeedPostItem) -> Unit,
     onBlockAuthor: (OdinId) -> Unit,
@@ -445,8 +456,6 @@ internal fun FeedTimelineList(
         onRefresh = onRefresh,
         modifier = modifier,
     ) {
-      // The darker band fills the full width while the post column is centered and capped, so the gaps between
-      // posts and the side margins read as the same separator colour.
       FeedWidthContainer(wide) { columnModifier ->
         LazyColumn(
             state = listState,
@@ -464,7 +473,8 @@ internal fun FeedTimelineList(
                     ?.let { displayNames[it]?.takeIf { n -> n.isNotBlank() } ?: it.domainName }
                     .orEmpty()
                 PostCard(
-                    modifier = Modifier.animateItem().feedPostCard(wide),
+                    // No slide: Compose on iOS misplaces rows scrolling into view. No fade-out: unslid, it overlaps the next row.
+                    modifier = Modifier.animateItem(placementSpec = null, fadeOutSpec = null).feedPostCard(wide),
                     post = post,
                     displayName = displayName,
                     channelName = remember(channels, post.channelId) { channelNameFor(post.channelId) },
@@ -473,7 +483,7 @@ internal fun FeedTimelineList(
                     onRepost = if (!post.isEncrypted) ({ onRepost(post) }) else null,
                     onShare = shareLink?.let { post.shareAction(it) },
                     onOpenComments = { onOpenComments(post.id, true) },
-                    onShowReactors = { if (isArticle) onPostClick(post.id) else onShowReactors(post) },
+                    onShowReactors = { onShowReactors(post) },
                     onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id, false) },
                     onMediaClick = { index ->
                         if (isArticle) onPostClick(post.id)
@@ -485,6 +495,7 @@ internal fun FeedTimelineList(
                     embeddedAuthorName = post.embeddedPost?.authorOdinId
                         ?.takeIf { OdinId.isValid(it) }
                         ?.let { displayNames[OdinId(it)]?.takeIf { n -> n.isNotBlank() } },
+                    onOpenQuoted = onOpenQuoted,
                     isOwnPost = isOwnPost,
                     selfOdinId = selfOdinId,
                     onEditPost = null,
@@ -498,7 +509,7 @@ internal fun FeedTimelineList(
             if (uiState.isLoadingMore) {
                 item(key = LOADING_MORE_KEY) {
                     Box(
-                        modifier = Modifier.animateItem().fillMaxWidth().padding(vertical = 8.dp),
+                        modifier = Modifier.animateItem(placementSpec = null, fadeOutSpec = null).fillMaxWidth().padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) { LoadingIndicator() }
                 }
