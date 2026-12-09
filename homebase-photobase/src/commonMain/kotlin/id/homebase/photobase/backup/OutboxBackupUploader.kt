@@ -44,7 +44,7 @@ class OutboxBackupUploader(
     private val uploadService: UploadService,
     private val scope: CoroutineScope,
     private val photosDriveId: Uuid = PhotobaseProtocol.DriveAlias,
-    private val beginPrepareWindow: () -> BackgroundExecutionAssertion = { beginBackgroundExecutionAssertion("backup-prepare") },
+    private val beginWindow: (name: String, continuedProcessingTitle: String?) -> BackgroundExecutionAssertion = ::beginBackgroundExecutionAssertion,
 ) : BackupUploader {
 
     private val metadataReader = MediaMetadataReader(fileOps)
@@ -86,7 +86,7 @@ class OutboxBackupUploader(
     /** What [handOff] would queue, for a transport of the platform's own; null when a file changed since it was hashed. */
     suspend fun prepare(spec: MediaUploadSpec): PreparedUpload? {
         // Untitled: a clip's transcode left to open its own window would title it, an iOS 26 system banner per clip.
-        val window = if (spec.bundle?.payloads.orEmpty().any { it.transcodes }) beginPrepareWindow() else null
+        val window = if (spec.bundle?.payloads.orEmpty().any { !it.isPreEncrypted && it.transcodes }) beginWindow("backup-prepare", null) else null
         return try {
             timed(BackupStage.Encrypt) {
                 if (window == null) uploadService.prepare(spec, scope)

@@ -141,10 +141,10 @@ class OutboxBackupUploaderTest {
         val service = UploadService(encryptor, outbox, writer, seeder)
         val hasher = AssetHasher(HashedExports(source, fileOps), fileOps)
         val requests = BackupRequestBuilder(fileOps, hasher, settings = { BackupSettings(photoQuality = photoQuality, videoQuality = videoQuality) })
-        return OutboxBackupUploader(fileOps, source, hasher, requests, outbox, service, this) { PrepareWindow().also { prepareWindows += it } }
+        return OutboxBackupUploader(fileOps, source, hasher, requests, outbox, service, this) { _, title -> PrepareWindow(title).also { prepareWindows += it } }
     }
 
-    private class PrepareWindow : BackgroundExecutionAssertion {
+    private class PrepareWindow(val title: String?) : BackgroundExecutionAssertion {
         val progress = mutableListOf<Float>()
         var ended = false
         override fun end() { ended = true }
@@ -707,6 +707,7 @@ class OutboxBackupUploaderTest {
         assertEquals(HandOffResult.Queued, uploader.handOff(row, uniqueId))
 
         val window = windows.single()
+        assertNull(window.title, "a titled window is an iOS 26 system banner")
         assertTrue(window.progress.isNotEmpty(), "the transcode reports into the backup's window, so it opens no titled one of its own")
         assertTrue(window.ended)
         queuedRequest(uniqueId).second.payloads.forEach { File(it.filePath).delete() }
@@ -722,6 +723,7 @@ class OutboxBackupUploaderTest {
         assertEquals(HandOffResult.Queued, uploader.handOff(row, uniqueId))
 
         assertTrue(windows.isEmpty())
+        queuedRequest(uniqueId).second.payloads.forEach { File(it.filePath).delete() }
     }
 
     private fun motionPhotoPart(clip: ByteArray, name: String = "PXL.MP.jpg") =
