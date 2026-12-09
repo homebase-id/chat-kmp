@@ -33,15 +33,14 @@ class UltraHdrTest {
     }
 
     @Test
-    fun jfifStaysFirstAndTheMpfIndexSitsRightBeforeTheScan() {
+    fun jfifStaysFirstAndTheMpfIndexComesBeforeTheImageTables() {
         val joined = UltraHdr.join(jpeg(1), jpeg(2), metadata)
         val primaryEnd = UltraHdr.gainmapRange(joined)!!.first.toInt()
         val primary = joined.copyOfRange(0, primaryEnd)
 
         assertEquals(0xE0, primary[3].toInt() and 0xFF, "JFIF right after SOI")
-        val sos = primary.indexOfMarker(0xDA)
-        val mpfStart = sos - 90 // marker, length, "MPF\0", TIFF header, three tags, two entries
-        assertEquals("MPF", primary.decodeToString(mpfStart + 4, mpfStart + 7), "the MPF segment ends where the scan starts")
+        val mpf = primary.decodeToString().indexOf("MPF\u0000")
+        assertTrue(mpf in 0 until primary.indexOfMarker(0xDB), "the MPF segment comes before the first quantization table")
     }
 
     @Test

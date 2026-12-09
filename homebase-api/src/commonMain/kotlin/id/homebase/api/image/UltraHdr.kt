@@ -79,31 +79,32 @@ internal object UltraHdr {
     }
 
     /**
-     * One Ultra HDR JPEG from an SDR [primary] JPEG and a [gainmap] JPEG, laid out as Android writes it: the primary's
-     * XMP and ISO version block after SOI (and any JFIF), its MPF index right before the scan; the gain map's XMP and
-     * ISO metadata after its SOI. Any gain-map, MPF or ISO segments the inputs already had are dropped.
+     * One Ultra HDR JPEG from an SDR [primary] JPEG and a [gainmap] JPEG, laid out as libultrahdr writes it: the
+     * primary's XMP, ISO version block and MPF index after SOI (and any JFIF); the gain map's XMP and ISO metadata
+     * after its SOI. Any gain-map, MPF or ISO segments the inputs already had are dropped.
      */
     fun join(primary: ByteArray, gainmap: ByteArray, metadata: GainmapMetadata): ByteArray {
         require(isJpeg(primary) && isJpeg(gainmap)) { "both images must be JPEGs" }
         val gainmapPieces = withSegments(gainmap, listOf(
             jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + HdrgmXmp.encodeGainmap(metadata)),
             jpegSegment(MARKER_APP2, ISO_NAMESPACE + IsoGainmapMetadata.encode(metadata)),
-        ))
+        )).let { it.head + it.rest }
         val primaryPieces = withSegments(primary, listOf(
             jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + HdrgmXmp.encodePrimary(gainmapPieces.sumOf { it.size })),
             jpegSegment(MARKER_APP2, ISO_NAMESPACE + ISO_VERSION),
         ))
-        // The last piece is the scan; the MPF index goes right before it, and its offsets count from after "MPF\0".
-        val scan = primaryPieces.size - 1
-        val mpfAt = primaryPieces.subList(0, scan).sumOf { it.size }
-        val primarySize = primaryPieces.sumOf { it.size } + MPF_SEGMENT_SIZE
+        // ImageIO before iOS 27 finds the MPF index only ahead of the image's tables. Its offsets count from after "MPF\0".
+        val mpfAt = primaryPieces.head.sumOf { it.size }
+        val primarySize = mpfAt + MPF_SEGMENT_SIZE + primaryPieces.rest.sumOf { it.size }
         val mpf = mpfSegment(primarySize, gainmapPieces.sumOf { it.size }, gainmapOffset = primarySize - (mpfAt + 8))
-        return assemble(primaryPieces.subList(0, scan) + Piece.Literal(mpf) + primaryPieces[scan] + gainmapPieces)
+        return assemble(primaryPieces.head + Piece.Literal(mpf) + primaryPieces.rest + gainmapPieces)
     }
 
-    // [jpeg] as pieces: SOI, any JFIF, [added], its other segments without the XMP, ISO and MPF ones the join writes
-    // itself, and last its scan to the end.
-    private fun withSegments(jpeg: ByteArray, added: List<ByteArray>): List<Piece> {
+    private class Pieces(val head: List<Piece>, val rest: List<Piece>)
+
+    // [jpeg] as pieces: SOI, any JFIF and [added]; then its other segments without the XMP, ISO and MPF ones the join
+    // writes itself, and last its scan to the end.
+    private fun withSegments(jpeg: ByteArray, added: List<ByteArray>): Pieces {
         val head = mutableListOf<Piece>(Piece.Span(jpeg, 0, 2))
         val kept = mutableListOf<Piece>()
         var at = 2
@@ -118,7 +119,7 @@ internal object UltraHdr {
             at = end
             true
         }
-        return head + added.map { Piece.Literal(it) } + kept + Piece.Span(jpeg, at, jpeg.size)
+        return Pieces(head + added.map { Piece.Literal(it) }, kept + Piece.Span(jpeg, at, jpeg.size))
     }
 
     private fun mpfSegment(primarySize: Int, gainmapSize: Int, gainmapOffset: Int): ByteArray {
