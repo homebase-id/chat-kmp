@@ -1,5 +1,6 @@
 package id.homebase.chat.services.calling
 
+import id.homebase.core.audio.pcm16MonoWav
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.delay
@@ -28,34 +29,21 @@ private const val SAMPLE_RATE = 8_000
 private const val ON_MS = 2_000
 private const val CYCLE_MS = 6_000
 private const val FADE_MS = 10
-private const val WAV_HEADER_BYTES = 44
 
 /** Two seconds of 440 + 480 Hz (the North American ringback) then four of silence, as a 16-bit mono WAV that loops. */
 fun ringbackWav(): ByteArray {
     val samples = SAMPLE_RATE * CYCLE_MS / 1_000
     val onSamples = SAMPLE_RATE * ON_MS / 1_000
     val fadeSamples = SAMPLE_RATE * FADE_MS / 1_000
-    val out = ByteArray(WAV_HEADER_BYTES + samples * 2)
-    fun putInt(at: Int, v: Int, bytes: Int) = repeat(bytes) { out[at + it] = (v shr (8 * it)).toByte() }
-    "RIFF".forEachIndexed { i, c -> out[i] = c.code.toByte() }
-    putInt(4, out.size - 8, 4)
-    "WAVEfmt ".forEachIndexed { i, c -> out[8 + i] = c.code.toByte() }
-    putInt(16, 16, 4)
-    putInt(20, 1, 2)
-    putInt(22, 1, 2)
-    putInt(24, SAMPLE_RATE, 4)
-    putInt(28, SAMPLE_RATE * 2, 4)
-    putInt(32, 2, 2)
-    putInt(34, 16, 2)
-    "data".forEachIndexed { i, c -> out[36 + i] = c.code.toByte() }
-    putInt(40, samples * 2, 4)
+    val pcm = ByteArray(samples * 2)
     for (i in 0 until onSamples) {
         val t = i.toDouble() / SAMPLE_RATE
         val fade = minOf(1.0, i.toDouble() / fadeSamples, (onSamples - 1 - i).toDouble() / fadeSamples)
         val v = (0.3 * (sin(2 * PI * 440 * t) + sin(2 * PI * 480 * t)) * fade * Short.MAX_VALUE).toInt()
-        putInt(WAV_HEADER_BYTES + i * 2, v, 2)
+        pcm[i * 2] = v.toByte()
+        pcm[i * 2 + 1] = (v shr 8).toByte()
     }
-    return out
+    return pcm16MonoWav(pcm, SAMPLE_RATE)
 }
 
 /** How long an outgoing call waits for the callee's Ringing before the caller hears the tone anyway. */

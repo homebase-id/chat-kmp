@@ -5,66 +5,37 @@ import id.homebase.api.util.jsUint8ArrayToByteArray
 import kotlinx.coroutines.await
 import kotlin.js.Promise
 
-/**
- * Records 16-bit mono PCM through Web Audio and writes a WAV, like the desktop recorder: every receiver already
- * plays desktop's WAV, while a browser's MediaRecorder makes WebM/Opus (Chrome, Firefox), which AVPlayer on iOS
- * can't play. The file lands at the given path in the in-memory web filesystem.
- */
+// WAV like the desktop sends, not MediaRecorder's WebM/Opus, which AVPlayer on iOS can't play.
 class WebAudioRecorder : AudioRecorder {
-    private var capture: JsAny? = null
-    private var path: String? = null
+    private var recording: Pair<JsAny, String>? = null
     private var session = 0
 
     override fun getAudioFileExtension(): String = "wav"
 
     override suspend fun startRecording(fileName: String) {
         val mine = ++session
-        path = fileName
         val opened = openCapture().await<JsAny>()
         val error = captureError(opened)
-        when {
-            error == null && mine != session -> finishCapture(opened)
-            error == null -> capture = opened
-            error == "NotAllowedError" || error == "SecurityError" ->
-                throw MicrophoneBlockedException(IllegalStateException(captureMessage(opened)))
-            error == "NotFoundError" || error == "OverconstrainedError" ->
-                throw NoMicrophoneException(IllegalStateException(captureMessage(opened)))
-            else -> throw IllegalStateException("$error: ${captureMessage(opened)}")
+        if (error == null) {
+            if (mine == session) recording = opened to fileName else finishCapture(opened)
+            return
+        }
+        val cause = IllegalStateException("$error: ${captureMessage(opened)}")
+        throw when (error) {
+            "NotAllowedError", "SecurityError" -> MicrophoneBlockedException(cause)
+            "NotFoundError", "OverconstrainedError" -> NoMicrophoneException(cause)
+            else -> cause
         }
     }
 
     override fun stopRecording(): String? {
         session++
-        val opened = capture ?: return null
-        capture = null
+        val (opened, path) = recording ?: return null
+        recording = null
         val pcm = jsUint8ArrayToByteArray(finishCapture(opened))
-        val target = path ?: return null
-        writeWebFileBytes(target, pcm16MonoWav(pcm, captureSampleRate(opened)))
-        return target
+        writeWebFileBytes(path, pcm16MonoWav(pcm, captureSampleRate(opened)))
+        return path
     }
-}
-
-internal const val WAV_HEADER_BYTES = 44
-
-internal fun pcm16MonoWav(pcm: ByteArray, sampleRate: Int): ByteArray {
-    val wav = ByteArray(WAV_HEADER_BYTES + pcm.size)
-    fun ascii(at: Int, text: String) = text.forEachIndexed { i, c -> wav[at + i] = c.code.toByte() }
-    fun littleEndian(at: Int, value: Int, bytes: Int) = repeat(bytes) { wav[at + it] = (value shr (8 * it)).toByte() }
-    ascii(0, "RIFF")
-    littleEndian(4, 36 + pcm.size, 4)
-    ascii(8, "WAVE")
-    ascii(12, "fmt ")
-    littleEndian(16, 16, 4)
-    littleEndian(20, 1, 2) // PCM
-    littleEndian(22, 1, 2) // mono
-    littleEndian(24, sampleRate, 4)
-    littleEndian(28, sampleRate * 2, 4)
-    littleEndian(32, 2, 2)
-    littleEndian(34, 16, 2)
-    ascii(36, "data")
-    littleEndian(40, pcm.size, 4)
-    pcm.copyInto(wav, WAV_HEADER_BYTES)
-    return wav
 }
 
 // Resolves to the capture, or to { error, message } so the DOMException's name survives the trip into Kotlin.

@@ -2,7 +2,9 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.api.file.contentTypeFromBytes
 import co.touchlab.kermit.Logger
+import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.scratchDir
 import id.homebase.api.lib.image.ImageFormatDetector
 import id.homebase.api.video.VideoCompressionService
 import id.homebase.api.video.VideoThumbnailService
@@ -43,6 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -747,10 +750,10 @@ internal class AttachmentHandler(
                             1000,
                             200
                         )
-                        waveFormImageFile = writeWaveformCacheFile(
-                            "waveform-${Uuid.generateV4()}.png",
-                            waveFormImageBytes,
-                        )
+                        val waveformPath =
+                            "${fileOperationsProvider.scratchDir(AppCacheDirs.AUDIO)}/waveform-${Uuid.generateV4()}.png"
+                        fileOperationsProvider.writeStream(waveformPath, flowOf(waveFormImageBytes))
+                        waveFormImageFile = platformFileFromPath(waveformPath)
                     } catch (e: Exception) {
                         Logger.e("Failed to generate waveform", e)
                     }
@@ -781,7 +784,7 @@ internal class AttachmentHandler(
         scope.launch {
             try {
                 audioRecorder.stopRecording()
-                messagesUiState.value.recordingData?.path?.let { deleteRecording(it) }
+                messagesUiState.value.recordingData?.path?.let { fileOperationsProvider.deleteTempFile(it) }
             } catch (_: Exception) {
                 // ignore
             }

@@ -5,8 +5,8 @@ interface AudioRecorder {
     fun getAudioFileExtension(): String
     /**
      * Records from the OS default input (the one selected in sound settings); another input only if that won't open.
-     * Throws [MicrophoneBlockedException] when the user or the browser refused the microphone, [NoMicrophoneException]
-     * when there is no input to record from.
+     * @throws MicrophoneBlockedException the browser refused the mic (Android and iOS ask before recording starts)
+     * @throws NoMicrophoneException no input to record from (web and desktop)
      */
     suspend fun startRecording(fileName: String)
     fun stopRecording(): String?

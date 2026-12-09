@@ -16,7 +16,3 @@ fun writeWebFileBytes(path: String, bytes: ByteArray) {
     target.parent?.let { systemFileSystem.createDirectories(it) }
     systemFileSystem.write(target) { write(bytes) }
 }
-
-fun deleteWebFile(path: String) {
-    systemFileSystem.delete(path.toPath(), mustExist = false)
-}
