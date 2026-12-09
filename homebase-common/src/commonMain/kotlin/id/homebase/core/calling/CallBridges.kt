@@ -1,5 +1,8 @@
 package id.homebase.core.calling
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+
 /** Implemented in Swift: reports calls to CallKit so iOS shows the system call UI and owns the audio session. */
 interface CallKitBridge {
     /** False where the OS cannot host a CallKit call: the iOS Simulator has no in-call UI, so callservicesd disconnects an outgoing call about a second after it starts. */
@@ -42,22 +45,21 @@ interface CallPictureInPictureBridge {
 class VoipTokenRelay {
     private class Report(val token: String?)
 
-    @kotlin.concurrent.Volatile
+    private val lock = SynchronizedObject()
     private var last: Report? = null
-
-    @kotlin.concurrent.Volatile
     private var sink: ((String?) -> Unit)? = null
 
     fun onToken(token: String) = report(Report(token))
 
     fun onInvalidated() = report(Report(null))
 
-    private fun report(report: Report) {
+    // One lock: PushKit reports on main, attach may run elsewhere, and a stale replay must not land after a newer report.
+    private fun report(report: Report) = synchronized(lock) {
         last = report
         sink?.invoke(report.token)
     }
 
-    fun attach(sink: (String?) -> Unit) {
+    fun attach(sink: (String?) -> Unit) = synchronized(lock) {
         this.sink = sink
         last?.let { sink(it.token) }
     }

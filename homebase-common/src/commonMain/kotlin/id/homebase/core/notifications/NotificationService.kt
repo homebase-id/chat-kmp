@@ -428,11 +428,7 @@ class NotificationService(
         voipToken = null
         userPreferences.pushVoipToken = null
         Logger.i(tag = "NotificationService") { "VoIP token invalidated" }
-        launchRegistration {
-            // A send already in flight may have stored the dead token back; a newer PushKit token stays.
-            sendInOrder.withLock { if (voipToken == null) userPreferences.pushVoipToken = null }
-            getToken()?.let { registerToken(it, Send.IfChanged) }
-        }
+        launchRegistration { getToken()?.let { registerToken(it, Send.IfChanged) } }
     }
 
     /**
@@ -538,7 +534,8 @@ class NotificationService(
         stateNotHeldAcrossNetwork.withLock {
             if (sentIn != unsubscribeGeneration) return@withLock
             userPreferences.pushSubscription = subscription
-            if (voip != null) userPreferences.pushVoipToken = voip
+            // Only PushKit's live token is stored: one invalidated during the send stays cleared.
+            if (voip != null && voip == voipToken) userPreferences.pushVoipToken = voip
             acceptedThisProcess = subscription
         }
         Logger.i(tag = "NotificationService") { "Token registered successfully" }
