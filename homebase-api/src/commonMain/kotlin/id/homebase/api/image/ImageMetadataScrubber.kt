@@ -17,7 +17,8 @@ import id.homebase.api.util.ByteBuilder
  *
  * Kept because they affect how the image decodes rather than who took it: JFIF (APP0),
  * ICC colour profiles (APP2) and the Adobe colour-transform marker (APP14). An HDR JPEG's
- * gain map is declared in its XMP, so that XMP is rebuilt with only the gain-map fields. An iPhone HEIC's
+ * gain map is declared in its XMP, so that XMP is rebuilt with only the gain-map fields; one laid out as Android
+ * writes it is then laid out as the shared writer does ([UltraHdr.inJoinLayout]). An iPhone HEIC's
  * gain map keeps its own XMP's gain-map fields and the MakerNote's headroom; an ISO one is in its own item.
  *
  * Unknown or malformed input is returned unchanged — this must never be able to corrupt a

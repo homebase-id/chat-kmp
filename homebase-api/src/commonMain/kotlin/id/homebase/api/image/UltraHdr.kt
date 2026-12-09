@@ -21,9 +21,6 @@ data class GainmapMetadata(
     val channels: Int get() = maxOf(gainMapMin.size, gainMapMax.size, gamma.size, offsetSdr.size, offsetHdr.size)
 }
 
-/** A gain map as its own JPEG, and how to apply it. */
-internal class Gainmap(val jpeg: ByteArray, val metadata: GainmapMetadata)
-
 /**
  * Ultra HDR JPEGs: an SDR primary image, then a gain-map JPEG, joined by an MPF index (CIPA DC-007), with the gain
  * map's metadata in both the `hdrgm` XMP Android 14 reads and the ISO 21496-1 block Android 15+, iOS 18+ and browsers
@@ -109,22 +106,43 @@ internal object UltraHdr {
         return primaryPieces.head + Piece.Literal(mpf) + primaryPieces.rest + gainmapPieces
     }
 
-    /** [jpeg]'s gain map, read whole from memory, or null when it has none. */
-    fun gainmapOf(jpeg: ByteArray): Gainmap? {
-        val range = gainmapRange(jpeg)?.takeIf { it.last < jpeg.size } ?: return null
-        val gainmap = jpeg.copyOfRange(range.first.toInt(), range.last.toInt() + 1)
-        return metadataOf(gainmap)?.let { Gainmap(gainmap, it) }
-    }
-
     /**
-     * A scrubbed [jpeg] in [join]'s layout, with anything after its gain map kept; [jpeg] itself without a gain map. Like
-     * [join], it keeps no XMP but its own.
+     * A scrubbed [jpeg] in [join]'s layout when ImageIO before iOS 27 would miss its gain map, as in Android's own files:
+     * its MPF index behind the tables, or no JFIF ending in "AMPF". Since [join] keeps no XMP but its own and indexes two
+     * images, anything else is left as it is: no gain map, more than two images, anything after the gain map (a motion
+     * photo's video), or a gain map with XMP of another kind (Apple's).
      */
     fun inJoinLayout(jpeg: ByteArray): ByteArray {
-        val gainmap = gainmapOf(jpeg) ?: return jpeg
-        val primaryEnd = gainmapRange(jpeg)!!.first.toInt()
-        val after = primaryEnd + gainmap.jpeg.size
-        return assemble(joined(jpeg, primaryEnd, gainmap.jpeg, gainmap.metadata) + Piece.Span(jpeg, after, jpeg.size))
+        val range = gainmapRange(jpeg)?.takeIf { it.last == jpeg.size - 1L } ?: return jpeg
+        var tables = -1
+        var mpf = -1
+        var images = 0
+        var ampf = false
+        var scan = 0
+        walkJpegSegments(jpeg) { marker, payload, end ->
+            when {
+                marker == MARKER_APP0 && startsWith(jpeg, payload, end, JFIF_HEADER) -> ampf = startsWith(jpeg, end - AMPF.size, end, AMPF)
+                marker == MARKER_APP2 && startsWith(jpeg, payload, end, MPF_HEADER) -> {
+                    mpf = payload
+                    images = mpfEntries(jpeg, payload + MPF_HEADER.size, end)?.count ?: 0
+                }
+                tables < 0 && marker !in 0xE0..0xEF && marker != MARKER_COM -> tables = payload
+            }
+            scan = end
+            true
+        }
+        if (images != 2 || range.first <= scan || (ampf && (tables < 0 || mpf < tables))) return jpeg
+        val gainmap = jpeg.copyOfRange(range.first.toInt(), jpeg.size)
+        var foreignXmp = false
+        walkJpegSegments(gainmap) { marker, payload, end ->
+            if (marker == MARKER_APP1 && startsWith(gainmap, payload, end, XMP_JPEG_HEADER)) {
+                foreignXmp = foreignXmp || !gainmap.decodeToString(payload, end).contains(HDRGM_NS)
+            }
+            true
+        }
+        if (foreignXmp) return jpeg
+        val metadata = metadataOf(gainmap) ?: return jpeg
+        return assemble(joined(jpeg, range.first.toInt(), gainmap, metadata))
     }
 
     private class Pieces(val head: List<Piece>, val rest: List<Piece>)

@@ -261,7 +261,27 @@ class ImageMetadataScrubberTest {
         assertEquals(before.metadata, after.metadata)
         val scan = { jpeg: ByteArray -> jpeg.copyOfRange(jpeg.indexOfSub(byteArrayOf(0xFF.toByte(), MARKER_SOS.toByte())), jpeg.size) }
         assertContentEquals(scan(before.jpeg), scan(after.jpeg), "the gain map's pixels are untouched")
-        assertIs<ImageMetadataScrubber.Outcome.NothingToStrip>(ImageMetadataScrubber.scrubWithOutcome(out), "scrubbing again changes nothing")
+        val again = ImageMetadataScrubber.scrub(out)
+        assertTrue(again.mpfBeforeTables(), "scrubbing again keeps the layout")
+        assertEquals(before.metadata, UltraHdr.gainmapOf(again)!!.metadata)
+    }
+
+    @Test
+    fun jpeg_anUltraHdrTheWritersLayoutWouldLoseFromKeepsItsOwn() {
+        val android = LibraryPhoto.ANDROID_ULTRA_HDR.bytes
+        fun ByteArray.mpfBeforeTables() = segmentNames().let { it.indexOf("MPF") < it.indexOf("DB") }
+        val gainmapAt = UltraHdr.gainmapRange(android)!!.first.toInt()
+        val withVideo = android + ByteArray(64) { 7 }
+        // The same length, so the index still finds it.
+        val withAppleXmp = android.copyOf().also {
+            val ns = it.indexOfSub(HDRGM_NS.encodeToByteArray(), from = gainmapAt)
+            "hdr-gain-mup".encodeToByteArray().copyInto(it, ns + "http://ns.adobe.com/".length)
+        }
+        for ((label, source) in listOf("something after the gain map" to withVideo, "XMP of another kind on the gain map" to withAppleXmp)) {
+            val out = ImageMetadataScrubber.scrub(source)
+            assertFalse(out.mpfBeforeTables(), "$label: Android's layout kept")
+            assertContentEquals(source.copyOfRange(gainmapAt, source.size), out.copyOfRange(out.size - (source.size - gainmapAt), out.size), "$label: the gain map onwards untouched")
+        }
     }
 
     @Test
