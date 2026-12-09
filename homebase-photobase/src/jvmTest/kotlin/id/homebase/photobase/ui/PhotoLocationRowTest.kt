@@ -61,7 +61,7 @@ class PhotoLocationRowTest {
 
     private companion object {
         const val ROW = "photoLocationsWithheld"
-        const val BUTTON = "includeLocations"
-        const val SWITCH = "backupLocations"
+        const val BUTTON = "allowLocations"
+        const val SWITCH = "includeLocations"
     }
 }

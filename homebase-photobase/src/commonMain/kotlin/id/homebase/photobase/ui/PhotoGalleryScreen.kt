@@ -250,7 +250,6 @@ fun PhotoGalleryScreen(
     onBack: (() -> Unit)? = null,
     haptics: Haptics = rememberHaptics(),
     drops: PhotoDrops? = null,
-    /** Backup waits for a permission only the person can give: said on opening, and whenever it starts waiting. */
     backupPausedForPermissions: Boolean = false,
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle()

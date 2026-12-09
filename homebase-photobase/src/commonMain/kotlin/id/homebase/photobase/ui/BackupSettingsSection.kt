@@ -62,10 +62,9 @@ import id.homebase.resources.photobase_backup_albums_left_out
 import id.homebase.resources.photobase_backup_albums_left_out_only_new
 import id.homebase.resources.photobase_backup_charging_only
 import id.homebase.resources.photobase_backup_keep_cool
+import id.homebase.resources.photobase_backup_keep_cool_desc
 import id.homebase.resources.photobase_backup_locations
 import id.homebase.resources.photobase_backup_locations_desc
-import id.homebase.resources.photobase_location_paused
-import id.homebase.resources.photobase_backup_keep_cool_desc
 import id.homebase.resources.photobase_backup_quality_confirm_body
 import id.homebase.resources.photobase_quality_confirm_start
 import id.homebase.resources.photobase_quality_confirm_title
@@ -90,6 +89,7 @@ import id.homebase.resources.photobase_library_limited
 import id.homebase.resources.photobase_library_none
 import id.homebase.resources.photobase_location_allow
 import id.homebase.resources.photobase_location_included
+import id.homebase.resources.photobase_location_paused
 import id.homebase.resources.photobase_location_withheld
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
@@ -292,7 +292,7 @@ internal fun PhotoLocationRow(uiState: BackupSettingsUiState, onAction: (BackupS
                 Button(
                     onClick = { onAction(BackupSettingsUiAction.IncludeLocations) },
                     enabled = !uiState.locationRequestOpen,
-                    modifier = Modifier.testTag("includeLocations"),
+                    modifier = Modifier.testTag("allowLocations"),
                 ) {
                     Text(stringResource(MR.string.photobase_location_allow))
                 }
@@ -304,7 +304,7 @@ internal fun PhotoLocationRow(uiState: BackupSettingsUiState, onAction: (BackupS
                 title = stringResource(MR.string.photobase_backup_locations),
                 supportingText = stringResource(MR.string.photobase_backup_locations_desc),
                 action = SettingsRowAction.Toggle(include) { onAction(BackupSettingsUiAction.SetIncludeLocations(it)) },
-                modifier = Modifier.testTag("backupLocations"),
+                modifier = Modifier.testTag("includeLocations"),
             )
         }
     }
