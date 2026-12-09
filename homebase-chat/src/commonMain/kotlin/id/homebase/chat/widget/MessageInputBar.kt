@@ -12,6 +12,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -95,6 +97,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -722,21 +729,28 @@ fun MessageTextFieldCompact(
         }
     }
 
+    val startRecording = {
+        if (!recordAudioPermissionState.hasPermission) {
+            recordAudioPermissionState.requestPermission()
+        } else {
+            isRecordingActive = true
+            onRecordingStarted()
+            Logger.d("Recording started")
+        }
+    }
+    val endClickRecording: (send: Boolean) -> Unit = { send ->
+        isRecordingActive = false
+        if (send) onRecordingStopped() else onRecordingCancelled()
+        focusRequester.requestFocus()
+    }
+
     // Starts recording after a 300 ms hold. Cancelled automatically if the finger
     // is released (isMicrophonePressed → false) before the delay elapses.
     LaunchedEffect(isMicrophonePressed) {
         if (isMicrophonePressed) {
             haptics.perform(HapticEvent.LongPress)
             delay(300)
-
-            if (!recordAudioPermissionState.hasPermission) {
-                recordAudioPermissionState.requestPermission()
-                return@LaunchedEffect
-            }
-
-            isRecordingActive = true
-            onRecordingStarted()
-            Logger.d("Recording started")
+            startRecording()
         }
     }
 
@@ -920,7 +934,26 @@ fun MessageTextFieldCompact(
                                 enabled = isKeyboardFocused,
                             )
                         }
-                        if (showRecordingButton) {
+                        if (showRecordingButton && usesPointerUx()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(micButtonSize)
+                                    .testTag("mic_button")
+                                    .clip(
+                                        if (!showActionButtons) CircleShape
+                                        else RoundedCornerShape(bottomEnd = 12.dp, topEnd = 12.dp)
+                                    )
+                                    .drawBehind { drawRect(micButtonColor) }
+                                    .clickable(role = Role.Button, onClick = startRecording),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = stringResource(MR.string.chat_message_microphone),
+                                    tint = micIconTint,
+                                )
+                            }
+                        } else if (showRecordingButton) {
                             // Mic button: a single pointerInput handles the full gesture (press,
                             // hold to record, slide-left to cancel, release to stop). It is always
                             // outside the recording overlay so Compose never cancels the pointer.
@@ -1015,7 +1048,8 @@ fun MessageTextFieldCompact(
                         recordingSeconds,
                         { dragOffset },
                         cancelThresholdPx,
-                        recordingData?.isProcessing ?: false
+                        recordingData?.isProcessing ?: false,
+                        clickControls = if (usesPointerUx()) endClickRecording else null,
                     )
                 }
             }
@@ -1111,7 +1145,13 @@ private fun BoxScope.RecordingInProgress(
     dragOffset: () -> Float,
     cancelThresholdPx: Float,
     isProcessing: Boolean,
+    // Mouse-driven: Cancel and Send buttons, Esc and Enter. Null on touch, which slides to cancel.
+    clickControls: ((send: Boolean) -> Unit)?,
 ) {
+    val controlsFocus = remember { FocusRequester() }
+    if (clickControls != null) {
+        LaunchedEffect(Unit) { controlsFocus.requestFocus() }
+    }
     val infiniteTransition = rememberInfiniteTransition(label = "recording")
     val dotAlpha = infiniteTransition.animateFloat(
         initialValue = 1f,
@@ -1128,9 +1168,27 @@ private fun BoxScope.RecordingInProgress(
     Row(
         modifier = Modifier
             .matchParentSize()
+            .testTag("recording_bar")
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .padding(horizontal = 16.dp),
+            .then(
+                if (clickControls == null) Modifier
+                else Modifier
+                    // Keeps clicks and typing away from the text field under the bar.
+                    .pointerInput(Unit) {}
+                    .focusRequester(controlsFocus)
+                    .focusable()
+                    .onKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        when (event.key) {
+                            Key.Escape -> clickControls(false)
+                            Key.Enter, Key.NumPadEnter -> clickControls(true)
+                            else -> return@onKeyEvent false
+                        }
+                        true
+                    }
+            )
+            .padding(start = 16.dp, end = if (clickControls == null) 16.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -1154,6 +1212,29 @@ private fun BoxScope.RecordingInProgress(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        } else if (clickControls != null) {
+            IconButton(
+                onClick = { clickControls(false) },
+                modifier = Modifier.testTag("recording_cancel"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(MR.string.cancel),
+                )
+            }
+            IconButton(
+                onClick = { clickControls(true) },
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = HomebaseTheme.extendedColors.bubbleSentSurface,
+                    contentColor = HomebaseTheme.extendedColors.bubbleSentOnSurface,
+                ),
+                modifier = Modifier.testTag("recording_send"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = stringResource(MR.string.chat_send_message_button),
+                )
+            }
         } else {
             Text(
                 text = stringResource(MR.string.slide_to_cancel),
