@@ -208,7 +208,7 @@ object ImageMetadataScrubber {
 
         if (!droppedAnything) return Outcome.NothingToStrip
         mpf?.let { span ->
-            if (resized != 0) pieces[pieces.indexOf(span)] = Piece.Literal(movedMpf(src, span, resized, resizedAfterMpf))
+            if (resized != 0 || resizedAfterMpf != 0) pieces[pieces.indexOf(span)] = Piece.Literal(movedMpf(src, span, resized, resizedAfterMpf))
         }
         return Outcome.Scrubbed(assemble(pieces))
     }

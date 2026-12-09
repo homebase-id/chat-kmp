@@ -62,6 +62,9 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Instant
 
+internal val PostAvatarSize = 40.dp
+internal val PostAvatarGap = 12.dp
+
 // [timestampMs] is the post's userDate, NOT the drive file's `created` — on a followed post that is the
 // aggregation time onto the local feed drive, not when the author posted.
 @Composable
@@ -87,10 +90,10 @@ fun PostAuthorHeader(
         IdentityAvatar(
             odinId = authorOdinId,
             displayName = displayName,
-            options = AvatarOptions(size = 40.dp, onClick = onAuthorClick),
+            options = AvatarOptions(size = PostAvatarSize, onClick = onAuthorClick),
         )
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(PostAvatarGap))
 
         Column(
             modifier = Modifier

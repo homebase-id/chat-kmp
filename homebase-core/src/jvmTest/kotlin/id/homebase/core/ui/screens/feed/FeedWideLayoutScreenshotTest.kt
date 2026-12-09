@@ -217,6 +217,7 @@ class FeedWideLayoutScreenshotTest {
             SharedTransitionLayout {
                 AnimatedVisibility(visible = true) {
                     FeedTimelineList(
+                        onOpenQuoted = {},
                         uiState = FeedTimelineUiState(posts = posts, endReached = true),
                         wide = wide,
                         listState = rememberLazyListState(),
@@ -307,6 +308,7 @@ class FeedWideLayoutScreenshotTest {
                 editComment = { _, _ -> },
                 deleteComment = {},
                 postComment = { _, _ -> },
+                retryLoad = {},
             ),
             onMediaClick = { _, _, _ -> },
         )

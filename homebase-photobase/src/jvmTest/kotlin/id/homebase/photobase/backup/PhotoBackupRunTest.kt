@@ -1549,19 +1549,85 @@ class PhotoBackupRunTest {
         val outcome = run.run(request())
 
         assertEquals(BackupRunOutcome.Finished, outcome)
-        assertTrue(uploader.handedOff.size <= 8, "handed off ${uploader.handedOff.size}")
+        assertEquals(MAX_OUTBOX_HANDED_OFF, uploader.handedOff.size, "two sending and two ready, none over while being prepared")
+    }
+
+    @Test
+    fun photosStillBeingPreparedCountAgainstTheLimit() = runTest {
+        source.next = fullListing(*List(20) { asset("a$it") }.toTypedArray())
+        val uploader = uploader()
+        uploader.sendsComplete = false
+        // Odd, and slow to hand off: both prepare workers ask for room with two in and one place left.
+        uploader.maxHandedOff = 3
+        uploader.handOffTime = { 1.seconds }
+        val (run, _) = newRun(uploader)
+
+        run.run(request())
+
+        assertEquals(uploader.maxHandedOff, uploader.handedOff.size)
+    }
+
+    @Test
+    fun aWorkerWaitsForTheOtherWorkersPlaceRatherThanEndTheRun() = runTest {
+        val earlier = List(MAX_OUTBOX_HANDED_OFF - 1) { asset("old$it") }
+        source.next = fullListing(*earlier.toTypedArray())
+        val uploader = uploader()
+        uploader.sendsComplete = false
+        newRun(uploader).first.run(request())
+        assertEquals(earlier.size, ledger.rowsInOutbox().size)
+
+        // A new process: its results know nothing of the rows still with the Outbox, so only the other worker's place blocks.
+        uploader.sendsComplete = true
+        uploader.stillSending = true
+        uploader.handOffTime = { 1.seconds }
+        val later = List(6) { asset("new$it") }
+        source.next = fullListing(*(earlier + later).toTypedArray())
+        newRun(uploader).first.run(request())
+
+        assertEquals(later.map { BackupState.Done.code }, later.map { state(it.id) })
+    }
+
+    @Test
+    fun aWorkerWaitsOutTheOtherWorkersLongTranscode() = runTest {
+        val earlier = List(MAX_OUTBOX_HANDED_OFF - 1) { asset("old$it") }
+        source.next = fullListing(*earlier.toTypedArray())
+        val uploader = uploader()
+        uploader.sendsComplete = false
+        newRun(uploader).first.run(request())
+
+        // Nothing moves while a video transcodes: only the other worker's place coming back ends the wait.
+        uploader.sendsComplete = true
+        uploader.stillSending = true
+        uploader.handOffTime = { if (it.mediaType == BackupMediaType.Video.code) 5.minutes else Duration.ZERO }
+        val videos = List(3) { asset("v$it", mediaType = BackupMediaType.Video) }
+        source.next = fullListing(*(earlier + videos).toTypedArray())
+        newRun(uploader).first.run(request(trigger = BackupTrigger.Foreground))
+
+        assertEquals(videos.map { BackupState.Done.code }, videos.map { state(it.id) })
+    }
+
+    @Test
+    fun aVideoBeingPreparedHoldsNoPhotosPlace() = runTest {
+        val room = UploadRoom()
+        val onePlace: suspend (Int) -> Boolean = { preparing -> preparing < 1 }
+
+        assertNull(room.take(isVideo = true, onePlace))
+        assertNull(room.take(isVideo = false, onePlace))
+        assertEquals(1, room.take(isVideo = false, onePlace))
+        room.release(isVideo = false)
+        assertNull(room.take(isVideo = false, onePlace))
     }
 
     @Test
     fun rowsTheOutboxIsBackingOffDoNotStopNewUploads() = runTest {
-        val first = List(6) { asset("a$it") }
+        val first = List(MAX_OUTBOX_HANDED_OFF) { asset("a$it") }
         source.next = fullListing(*first.toTypedArray())
         val uploader = uploader()
         uploader.sendsFail = true
         val (run, _) = newRun(uploader)
         run.run(request())
         advanceUntilIdle()
-        assertEquals(6, ledger.rowsInOutbox().size)
+        assertEquals(MAX_OUTBOX_HANDED_OFF, ledger.rowsInOutbox().size)
 
         uploader.sendsFail = false
         uploader.stillSending = true
@@ -1582,7 +1648,7 @@ class PhotoBackupRunTest {
         run.run(request())
         advanceUntilIdle()
 
-        assertTrue(uploader.handedOff.size <= 14, "handed off ${uploader.handedOff.size}")
+        assertEquals(uploader.maxHandedOff * 2, uploader.handedOff.size)
     }
 
     @Test
@@ -1602,7 +1668,7 @@ class PhotoBackupRunTest {
         assertEquals(Duration.ZERO, started.elapsedNow())
         assertTrue(results.unsettled.value.isEmpty())
         val counts = ledger.counts()
-        assertTrue(counts.uploading in 4..5, "a batch, not the library: $counts")
+        assertEquals(4L, counts.uploading, "a batch, not the library: $counts")
         assertEquals(7, ledger.rowsInOutbox().first().uploadTaskId)
     }
 
@@ -1639,7 +1705,7 @@ class PhotoBackupRunTest {
 
         assertEquals(BackupRunOutcome.Finished, run.run(request(trigger = BackupTrigger.Foreground)))
 
-        assertTrue(uploader.handedOff.size in 4..5, "handed off ${uploader.handedOff.size}")
+        assertEquals(4, uploader.handedOff.size)
         assertFalse(ledger.isInitialBackupDone())
     }
 
@@ -1686,7 +1752,7 @@ class PhotoBackupRunTest {
 
         run.run(request(trigger = BackupTrigger.Foreground))
 
-        assertTrue(uploader.handedOff.size <= MAX_OUTBOX_HANDED_OFF + 2, "handed off ${uploader.handedOff.size}")
+        assertEquals(MAX_OUTBOX_HANDED_OFF, uploader.handedOff.size)
     }
 
     @Test

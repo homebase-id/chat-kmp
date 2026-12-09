@@ -583,6 +583,28 @@ decode comes on top. So decodes in which Lanczos reads more than 24 MP run one a
   `messages first emission id=… sinceSelected=…` (ConversationListViewModel). Check that on
   the phone before changing anything.
 
+- **Feed article opens on the iOS simulator: UI automation adds ~1.5–2.5 s per new WebView** (2026-12-09,
+  0b8899253, iPhone 18 Pro simulator, iOS 27, dev build, debug framework). An automation tool that reads the
+  accessibility tree (argent's `describe` / `await-ui-element`, XCUITest) sets `ApplicationAccessibilityEnabled`
+  in the simulator. Every new WebContent process then runs `WebProcess::unblockServicesRequiredByAccessibility`,
+  which `dlopen`s WebCore's accessibility bundle through dyld_sim on its main thread: 1478 of 1614 samples during
+  the stall. The page's navigation waits behind it. The slow iOS rows in #3131 were all measured this way.
+  - **Same tap, accessibility on vs off:** WebView `loadRequest` → main resource starts, 2.77 s → 1.25 s. A
+    background page from creation to loaded, 3.2–4.2 s → 1.96 s. Tap the moment the Feed tab shows, to heading
+    visible, 5231 / 5428 ms → 2891 ms (one run off; the host's load average was 14).
+  - **Where an early tap's 2.9 s goes with accessibility off:** WebView created +259 ms; process launch until the
+    page starts +1061; HTML, DOM ready and load +1724; then the feed web app: verify-token (240 ms), first render,
+    the post query (720 ms) and the heading +2828. The last 1.1 s is odin-js work, done in sequence.
+  - **To measure without it:** `xcrun simctl spawn <udid> defaults write com.apple.Accessibility
+    ApplicationAccessibilityEnabled -bool false` (and `AccessibilityEnabled`), launch the app with
+    `xcrun simctl launch`, drive it with taps and fixed delays only (no tree reads), then set both back. Check the
+    log shows `WebContent[…] Application accessibility enabled: 0`.
+  - **Real users** pay this only with an assistive technology on (VoiceOver, Voice Control, Switch Control), and
+    a phone loads the bundle from the dyld shared cache, so less. Not measured on a phone.
+  - **Not fixed:** an early tap still starts a second WebView beside the one warming in the background. Both
+    finished loading within 10 ms of each other in every run, so adopting the in-flight page wasn't shown to save
+    time.
+
 - **DB operations per flow**, snapshot of 2026-10-24 (the live counts head each
   `homebase-chat/src/jvmTest/resources/db-ops/*.txt`), 100-message conversation:
 

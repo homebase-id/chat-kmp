@@ -34,6 +34,15 @@ subprojects {
         systemProperty("homebase.secureStorage", "file")
     }
 
+    // CI builds with two Xcodes on one machine and one build cache; the plugin doesn't key links or cinterops on the SDK.
+    val developerDir = providers.environmentVariable("DEVELOPER_DIR").orElse("")
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinNativeLink>().configureEach { inputs.property("developerDir", developerDir) }
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.CInteropProcess>().configureEach { inputs.property("developerDir", developerDir) }
+
+    providers.environmentVariable("IOS_SIMULATOR_UDID").orNull?.takeIf { it.isNotBlank() }?.let { udid ->
+        tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach { device.set(udid) }
+    }
+
     tasks.withType<Test>().matching { it.name == "testAndroidHostTest" || it.name.endsWith("UnitTest") }.configureEach {
         dependsOn(syncRobolectricJars)
         systemProperty("robolectric.offline", "true")

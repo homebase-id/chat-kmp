@@ -9,6 +9,10 @@ import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.PrimaryMediaFile
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.resources.MR
+import id.homebase.resources.feed_article_label
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.getString
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -35,6 +39,7 @@ class QuotedArticleTest {
 
         onNodeWithText("How the online Journal MCP works").assertExists()
         onNodeWithText("A tour of the server that lets an assistant read and write your notes.").assertExists()
+        onNodeWithText(runBlocking { getString(MR.string.feed_article_label) }).assertExists()
     }
 
     @Test
