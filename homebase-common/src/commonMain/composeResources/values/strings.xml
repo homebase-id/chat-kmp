@@ -748,6 +748,7 @@
     <string name="chat_group_introduce_everyone_status">Introductions has been sent</string>
 
     <!-- Audio recording -->
+    <string name="chat_message_recording_a11y">Recording a voice message, %1$s</string>
     <string name="chat_message_audio_recording_help">Tap and hold to record a voice message, release to send</string>
     <string name="chat_message_processing">Processing...</string>
 

@@ -74,6 +74,16 @@ class ClickToRecordTest {
     }
 
     @Test
+    fun doubleClickOnSendDoesNotStartAnotherRecording() = runComposeUiTest {
+        val calls = composer()
+        onNodeWithTag("mic_button").performClick()
+        onNodeWithTag("recording_send").performClick()
+        onNodeWithTag("mic_button").performClick()
+        onNodeWithTag("recording_bar").assertDoesNotExist()
+        assertEquals(1, calls.started)
+    }
+
+    @Test
     fun cancelButtonDiscards() = runComposeUiTest {
         val calls = composer()
         onNodeWithTag("mic_button").performClick()
@@ -90,6 +100,7 @@ class ClickToRecordTest {
         assertEquals(0 to 1, calls.sent to calls.cancelled)
         onNode(hasSetTextAction()).assertIsFocused()
 
+        Thread.sleep(600) // past the guard against a double-click on Send landing on the mic
         onNodeWithTag("mic_button").performClick()
         onNodeWithTag("recording_bar").performKeyInput { pressKey(Key.Enter) }
         assertEquals(1 to 1, calls.sent to calls.cancelled)
@@ -108,8 +119,9 @@ class ClickToRecordTest {
     }
 
     @Test
-    fun leavingWhileRecordingCancels() = runComposeUiTest {
+    fun leavingWhileRecordingCancelsEvenIfTheClosingPaneDropsItsCallbacks() = runComposeUiTest {
         var shown by mutableStateOf(true)
+        var closing by mutableStateOf(false)
         val calls = Calls()
         setContent {
             WithComposerPreferences {
@@ -130,7 +142,7 @@ class ClickToRecordTest {
                             onCameraClick = {},
                             onRecordingStarted = { calls.started++ },
                             onRecordingStopped = { calls.sent++ },
-                            onRecordingCancelled = { calls.cancelled++ },
+                            onRecordingCancelled = if (closing) ({}) else ({ calls.cancelled++ }),
                             onRecordingHelp = {},
                             onSendMessage = {},
                             onCancelEdit = {},
@@ -140,6 +152,8 @@ class ClickToRecordTest {
             }
         }
         onNodeWithTag("mic_button").performClick()
+        runOnIdle { closing = true }
+        waitForIdle()
         runOnIdle { shown = false }
         waitForIdle()
         assertEquals(1, calls.cancelled)

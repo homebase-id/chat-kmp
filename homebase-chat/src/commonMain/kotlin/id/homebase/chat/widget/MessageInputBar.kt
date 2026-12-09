@@ -71,6 +71,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ripple
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import id.homebase.resources.cd_view_once_toggle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -179,6 +181,7 @@ import id.homebase.resources.chat_message_hide_keyboard
 import id.homebase.resources.chat_message_microphone
 import id.homebase.resources.chat_message_paste
 import id.homebase.resources.chat_message_processing
+import id.homebase.resources.chat_message_recording_a11y
 import id.homebase.resources.chat_markdown_blockquote
 import id.homebase.resources.chat_markdown_code_block
 import id.homebase.resources.chat_markdown_heading
@@ -216,6 +219,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 
@@ -669,6 +675,8 @@ fun MessageTextFieldCompact(
     ) { derivedStateOf { !editExistingMode && !showSendButton } }
     var isMicrophonePressed by remember { mutableStateOf(false) }
     var isRecordingActive by remember { mutableStateOf(false) }
+    var recordingByClick by remember { mutableStateOf(false) }
+    var clickRecordingEnded by remember { mutableStateOf<TimeMark?>(null) }
     var recordingSeconds by remember { mutableStateOf(0) }
     var dragOffset by remember { mutableStateOf(0f) }
     val haptics = rememberHaptics()
@@ -735,26 +743,31 @@ fun MessageTextFieldCompact(
         }
     }
 
-    val startRecording: () -> Unit = start@{
+    val startRecording: (byClick: Boolean) -> Unit = start@{ byClick ->
         if (isRecordingActive) return@start
         if (!recordAudioPermissionState.hasPermission) {
             recordAudioPermissionState.requestPermission()
         } else {
+            recordingByClick = byClick
             isRecordingActive = true
             onRecordingStarted()
             Logger.d("Recording started")
         }
     }
-    val endClickRecording: (send: Boolean) -> Unit = { send ->
+    val endClickRecording: (send: Boolean) -> Unit = end@{ send ->
+        if (!isRecordingActive) return@end
         isRecordingActive = false
+        clickRecordingEnded = TimeSource.Monotonic.markNow()
         if (send) onRecordingStopped() else onRecordingCancelled()
         focusRequester.requestFocus()
     }
 
-    val currentOnRecordingCancelled by rememberUpdatedState(onRecordingCancelled)
     // No finger holds a click-started recording, so leaving the conversation must stop the mic.
-    DisposableEffect(Unit) {
-        onDispose { if (isRecordingActive) currentOnRecordingCancelled() }
+    // Keyed on the start so a closing pane, which swaps its callbacks for no-ops, can't disarm it.
+    DisposableEffect(isRecordingActive) {
+        val startedHere = isRecordingActive
+        val cancel = onRecordingCancelled
+        onDispose { if (startedHere && isRecordingActive) cancel() }
     }
 
     // Starts recording after a 300 ms hold. Cancelled automatically if the finger
@@ -763,7 +776,7 @@ fun MessageTextFieldCompact(
         if (isMicrophonePressed) {
             haptics.perform(HapticEvent.LongPress)
             delay(300)
-            startRecording()
+            startRecording(false)
         }
     }
 
@@ -844,7 +857,7 @@ fun MessageTextFieldCompact(
                                         .then(pasteModifier)
                                         .pasteMenuItem(state, onPasteImage)
                                         .focusRequester(focusRequester)
-                                        .focusProperties { canFocus = !(pointerUx && isRecordingActive) }
+                                        .focusProperties { canFocus = !(recordingByClick && isRecordingActive) }
                                         .onFocusChanged { focusState ->
                                             isKeyboardFocused = focusState.isFocused
                                             if (focusState.isFocused) {
@@ -967,7 +980,11 @@ fun MessageTextFieldCompact(
                                     .then(
                                         if (pointerUx) Modifier
                                             .focusProperties { canFocus = !isRecordingActive }
-                                            .clickable(role = Role.Button, onClick = startRecording)
+                                            .clickable(role = Role.Button) {
+                                                // The second click of a double-click on Send lands here.
+                                                val justEnded = clickRecordingEnded?.let { it.elapsedNow() < 500.milliseconds } == true
+                                                if (!justEnded) startRecording(true)
+                                            }
                                         else Modifier
                                     )
                                     .pointerInput(pointerUx) {
@@ -1049,7 +1066,7 @@ fun MessageTextFieldCompact(
                         { dragOffset },
                         cancelThresholdPx,
                         recordingData?.isProcessing ?: false,
-                        clickControls = if (pointerUx) endClickRecording else null,
+                        clickControls = if (recordingByClick) endClickRecording else null,
                         enterSendsMessage = enterSendsMessage,
                     )
                 }
@@ -1167,6 +1184,7 @@ private fun BoxScope.RecordingInProgress(
     val timeText = "${minutes.toString().padStart(2, '0')}:${
         secs.toString().padStart(2, '0')
     }"
+    val recordingA11y = stringResource(MR.string.chat_message_recording_a11y, timeText)
     Row(
         modifier = Modifier
             .matchParentSize()
@@ -1178,6 +1196,7 @@ private fun BoxScope.RecordingInProgress(
                 else Modifier
                     // Keeps clicks and typing away from the text field under the bar.
                     .pointerInput(Unit) {}
+                    .semantics { contentDescription = recordingA11y }
                     .focusRequester(controlsFocus)
                     .focusable()
                     .onKeyEvent { event ->
