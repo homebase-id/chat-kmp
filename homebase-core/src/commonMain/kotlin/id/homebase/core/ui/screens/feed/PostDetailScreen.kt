@@ -1,7 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
 import id.homebase.core.ui.navigation.Route
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -145,6 +144,7 @@ fun PostDetailScreen(
     val threadState = rememberCommentThreadState()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
     val composerFocus = remember { ComposerFocusRequest() }
+    LaunchedEffect(Unit) { ArticleOpenTrace.step("detail composed") }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -279,7 +279,7 @@ fun PostDetailScreen(
                         feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it; overlayPost = mediaPost }
                     },
                     articlePage = { article ->
-                        ArticleWebContent(post = article, isSystemDark = isSystemInDarkTheme(), onClosed = onBack)
+                        ArticleWebContent(post = article, onClosed = onBack)
                     },
                     onOpenQuoted = onOpenQuoted,
                     sharedTransitionScope = sharedScope,

@@ -141,6 +141,7 @@ fun FeedTimelineScreen(
     var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
     // Above [FeedMediaFullScreenHost]: the scroll-to-top effect, outside it, drives the list.
     val listState = rememberLazyListState()
+    WarmArticlePage(uiState.posts, listState)
 
     LaunchedEffect(scrollToTop) {
         if (scrollToTop) {
@@ -298,7 +299,7 @@ fun FeedTimelineScreen(
                         listState = listState,
                         onRefresh = viewModel::refresh,
                         onLoadMore = viewModel::loadMore,
-                        onPostClick = viewModel::onPostClick,
+                        onPostClick = { ArticleOpenTrace.tap(); viewModel.onPostClick(it) },
                         onOpenComments = { id, atThread ->
                             commentsPostId = id
                             lastCommentsPostId = id
