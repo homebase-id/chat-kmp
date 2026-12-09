@@ -656,6 +656,7 @@ fun MessageTextFieldCompact(
     onCancelEdit: () -> Unit,
 ) {
     val autocomplete = rememberComposerAutocompleteController()
+    val pointerUx = usesPointerUx()
     val showSendButton = hasSendableContent(state, payloadRenderers)
     val showRecordingButton by remember(
         editExistingMode,
@@ -763,7 +764,7 @@ fun MessageTextFieldCompact(
             exit = signalFadeOut(),
         ) {
             Column {
-                if (usesPointerUx()) {
+                if (pointerUx) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -925,7 +926,7 @@ fun MessageTextFieldCompact(
                             EmojiAutocomplete(
                                 state = state,
                                 controller = autocomplete,
-                                enabled = isKeyboardFocused && usesPointerUx(),
+                                enabled = isKeyboardFocused && pointerUx,
                             )
                             MentionAutocomplete(
                                 state = state,
@@ -934,27 +935,8 @@ fun MessageTextFieldCompact(
                                 enabled = isKeyboardFocused,
                             )
                         }
-                        if (showRecordingButton && usesPointerUx()) {
-                            Box(
-                                modifier = Modifier
-                                    .size(micButtonSize)
-                                    .testTag("mic_button")
-                                    .clip(
-                                        if (!showActionButtons) CircleShape
-                                        else RoundedCornerShape(bottomEnd = 12.dp, topEnd = 12.dp)
-                                    )
-                                    .drawBehind { drawRect(micButtonColor) }
-                                    .clickable(role = Role.Button, onClick = startRecording),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Mic,
-                                    contentDescription = stringResource(MR.string.chat_message_microphone),
-                                    tint = micIconTint,
-                                )
-                            }
-                        } else if (showRecordingButton) {
-                            // Mic button: a single pointerInput handles the full gesture (press,
+                        if (showRecordingButton) {
+                            // Mouse: a click starts recording. Touch: a single pointerInput handles the full gesture (press,
                             // hold to record, slide-left to cancel, release to stop). It is always
                             // outside the recording overlay so Compose never cancels the pointer.
                             Box(
@@ -969,7 +951,12 @@ fun MessageTextFieldCompact(
                                         )
                                     )
                                     .drawBehind { drawRect(micButtonColor) }
-                                    .pointerInput(Unit) {
+                                    .then(
+                                        if (pointerUx) Modifier.clickable(role = Role.Button, onClick = startRecording)
+                                        else Modifier
+                                    )
+                                    .pointerInput(pointerUx) {
+                                        if (pointerUx) return@pointerInput
                                         awaitEachGesture {
                                             val down = awaitFirstDown()
                                             down.consume()
@@ -1049,7 +1036,7 @@ fun MessageTextFieldCompact(
                         { dragOffset },
                         cancelThresholdPx,
                         recordingData?.isProcessing ?: false,
-                        clickControls = if (usesPointerUx()) endClickRecording else null,
+                        clickControls = if (pointerUx) endClickRecording else null,
                     )
                 }
             }
@@ -1145,7 +1132,7 @@ private fun BoxScope.RecordingInProgress(
     dragOffset: () -> Float,
     cancelThresholdPx: Float,
     isProcessing: Boolean,
-    // Mouse-driven: Cancel and Send buttons, Esc and Enter. Null on touch, which slides to cancel.
+    // Null on touch, which slides to cancel instead.
     clickControls: ((send: Boolean) -> Unit)?,
 ) {
     val controlsFocus = remember { FocusRequester() }
@@ -1222,19 +1209,12 @@ private fun BoxScope.RecordingInProgress(
                     contentDescription = stringResource(MR.string.cancel),
                 )
             }
-            IconButton(
+            BlueBackgroundIconButton(
                 onClick = { clickControls(true) },
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = HomebaseTheme.extendedColors.bubbleSentSurface,
-                    contentColor = HomebaseTheme.extendedColors.bubbleSentOnSurface,
-                ),
-                modifier = Modifier.testTag("recording_send"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = stringResource(MR.string.chat_send_message_button),
-                )
-            }
+                imageVector = Icons.AutoMirrored.Filled.Send,
+                contentDescription = stringResource(MR.string.chat_send_message_button),
+                testTag = "recording_send",
+            )
         } else {
             Text(
                 text = stringResource(MR.string.slide_to_cancel),
