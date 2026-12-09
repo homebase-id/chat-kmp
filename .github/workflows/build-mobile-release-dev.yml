@@ -95,9 +95,12 @@ jobs:
   build-ios:
     runs-on: [self-hosted, macOS, ARM64]
     steps:
-      # The build action creates this keychain and fails if a cancelled run left it.
-      - name: Remove a leftover signing keychain
-        run: security delete-keychain ios-build.keychain 2>/dev/null || true
+      # A cancelled run's keychain won't open with this run's password; job-start marks what this run made.
+      - name: Start clean
+        run: |
+          touch "$RUNNER_TEMP/job-start"
+          security delete-keychain ios-build.keychain 2>/dev/null || true
+          rm -rf ~/Library/Developer/Xcode/DerivedData/iosApp-*
 
       - uses: actions/checkout@v5
 
@@ -159,7 +162,7 @@ jobs:
           COMPILER_INDEX_STORE_ENABLE = NO
           XCEOF
 
-      # CI-only memory tuning for the 7 GB macos-15 runner. Appended at build
+      # CI-only memory tuning for GitHub's 7 GB macos-15 runner, kept as is on the Mac mini until re-tuned. Appended at build
       # time so the repo's gradle.properties stays untouched for local dev;
       # in a Java properties file the LAST occurrence of a key wins.
       # Rollback: delete this step and the "Upload JVM OOM diagnostics" step.
@@ -257,9 +260,8 @@ jobs:
         run: |
           d=/Users/runner/work/jvm-dumps
           mkdir -p "$d"
-          cp ~/Library/Logs/gym/*.log "$d/" 2>/dev/null || true
-          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports \
-            -newer "$GITHUB_WORKSPACE/gradlew" -type f -exec cp {} "$d/" \; 2>/dev/null || true
+          find ~/Library/Logs/gym ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports \
+            -newer "$RUNNER_TEMP/job-start" -type f -exec cp {} "$d/" \; 2>/dev/null || true
           find "$GITHUB_WORKSPACE" -maxdepth 3 -name 'hs_err_pid*.log' -exec cp {} "$d/" \; 2>/dev/null || true
           ls -la "$d"
 
@@ -313,3 +315,4 @@ jobs:
           # The build action made its keychain the default one.
           security default-keychain -d user -s login.keychain || true
           rm -rf ios-build*.p12 ios-build*.cer ios-build-*.mobileprovision fastlane
+          find ~/Library/Developer/Xcode/Archives -name '*.xcarchive' -newer "$RUNNER_TEMP/job-start" -prune -exec rm -rf {} + 2>/dev/null || true

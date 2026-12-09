@@ -100,7 +100,7 @@ jobs:
       fail-fast: false
     # matrix.os stays in the name: "Build iOS on macos-latest" is a required check.
     name: Build ${{ matrix.name }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os == 'macos-latest' && !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","macOS","ARM64"]') || matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS","ARM64"]') || matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5

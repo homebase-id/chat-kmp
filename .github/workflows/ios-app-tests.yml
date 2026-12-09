@@ -43,7 +43,7 @@ jobs:
   test:
     name: iosAppTests on a simulator
     # The Mac mini; a fork's PR stays on GitHub's Mac so it never runs on our machine.
-    runs-on: ${{ !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-15' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-15' }}
     timeout-minutes: 120
     steps:
       - name: Checkout
@@ -87,15 +87,16 @@ jobs:
         env:
           JDK_21: ${{ env.JAVA_HOME }}
 
-      # The Mac mini outlives the job: a simulator left booted by a cancelled run would fail the boot below.
       - name: Boot a simulator
         run: |
-          xcrun simctl shutdown all
           udid=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           devices = json.load(sys.stdin)["devices"]
           ios = sorted((k for k in devices if "iOS" in k), reverse=True)
           print(next(d["udid"] for k in ios for d in devices[k] if d["name"].startswith("iPhone")))')
+          # The Mac mini keeps its simulators: one left booted would fail the boot, and an earlier run's app and data would stay.
+          xcrun simctl shutdown "$udid" 2>/dev/null || true
+          xcrun simctl erase "$udid"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
@@ -151,4 +152,4 @@ jobs:
 
       - name: Shut the simulator down
         if: always()
-        run: xcrun simctl shutdown all
+        run: '[ -z "$SIM_UDID" ] || xcrun simctl shutdown "$SIM_UDID"'
