@@ -181,7 +181,14 @@ internal object FeedWebViewPool {
     }
 
     fun warm(url: String, startScript: FeedStartScript) {
-        if (spare != null || warming || !feedWebViewReusable) return
+        if (warming || !feedWebViewReusable) return
+        spare?.let { kept ->
+            if (kept.startScript.script == startScript.script) {
+                runInFeedWebView(kept.view, inPageNavigation(url))
+                return
+            }
+            discard(kept.view)
+        }
         warming = true
         createSpareFeedWebView { view ->
             warming = false

@@ -83,9 +83,9 @@ expect fun rememberFeedWebView(
 ): FeedWebView
 
 /**
- * Loads [url] signed in with [startScript] in a hidden view, unless one is already kept, for the next
- * reusable [rememberFeedWebView] to take: the web app's code is then fetched, cached and running before the
- * first open. Does nothing on desktop and web.
+ * Readies [url] for the next reusable [rememberFeedWebView]: moves the kept page there, or loads it signed in
+ * with [startScript] in a new hidden view (a page kept with another script is destroyed). The web app's code
+ * and the article are then fetched and running before the open. Does nothing on desktop and web.
  */
 expect fun warmFeedWebView(url: String, startScript: FeedStartScript)
 

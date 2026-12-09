@@ -3,9 +3,12 @@ package id.homebase.core.ui.screens.feed
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,12 +27,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.concurrent.Volatile
-import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 /**
@@ -146,22 +150,33 @@ private fun articleIsDark(): Boolean {
 }
 
 /**
- * Loads the page of the first article in [posts] into a hidden view, after the feed has settled, so that
- * opening it (or any article after it) only changes the page's route. Does nothing where views aren't kept.
+ * Readies the page of the article on screen in a hidden view, once the list has rested on it, so that opening
+ * it only shows a page that is already there. Does nothing where views aren't kept.
  */
 @Composable
-internal fun WarmArticlePage(posts: List<FeedPostItem>) {
-    val first = posts.firstOrNull { it.type == PostType.Article } ?: return
+internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState) {
     val credentialsManager = koinInject<CredentialsManager>()
     val isDark = articleIsDark()
-    LaunchedEffect(first.id, isDark) {
-        delay(2.seconds)
-        val credentials = credentialsManager.getActiveCredentials() ?: return@LaunchedEffect
-        val page = articlePage(credentials, first, isDark)
-        val url = page.url ?: return@LaunchedEffect
-        if (feedStartScriptSupported()) feedStartScript(url, page.injectionScript)?.let { warmFeedWebView(url, it) }
+    val currentPosts by rememberUpdatedState(posts)
+    LaunchedEffect(listState, isDark) {
+        snapshotFlow {
+            if (listState.isScrollInProgress) return@snapshotFlow null
+            listState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
+                currentPosts.getOrNull(item.index)?.takeIf { it.type == PostType.Article }?.id
+            }
+        }.collectLatest { id ->
+            val post = currentPosts.firstOrNull { it.id == id } ?: return@collectLatest
+            delay(ArticleWarmDelay)
+            val credentials = credentialsManager.getActiveCredentials() ?: return@collectLatest
+            val page = articlePage(credentials, post, isDark)
+            val url = page.url ?: return@collectLatest
+            if (feedStartScriptSupported()) feedStartScript(url, page.injectionScript)?.let { warmFeedWebView(url, it) }
+        }
     }
 }
+
+// Long enough that a card scrolled past isn't fetched; short enough to be ready before a tap.
+private val ArticleWarmDelay = 600.milliseconds
 
 /** Embedded WebView where the platform has one; otherwise the article opens in the browser and [onClosed] fires. */
 @Composable

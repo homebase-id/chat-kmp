@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.feed
 
 import android.content.Context
 import android.content.MutableContextWrapper
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -58,10 +59,18 @@ internal actual fun createSpareFeedWebView(onCreated: (NativeWebView) -> Unit) {
     val config = WebViewStartUpConfig.Builder(Dispatchers.IO.asExecutor()).build()
     WebViewCompat.startUpWebView(context, config) {
         // Off by default; the library turns it on only for the views it creates.
-        val view = KeepableWebView(MutableContextWrapper(context)).apply { settings.javaScriptEnabled = true }
+        val view = KeepableWebView(MutableContextWrapper(context)).apply {
+            settings.javaScriptEnabled = true
+            // Laid out at the screen's size, as it will show: else the page relays out on the open.
+            val screen = context.resources.displayMetrics
+            measure(exactly(screen.widthPixels), exactly(screen.heightPixels))
+            layout(0, 0, screen.widthPixels, screen.heightPixels)
+        }
         onCreated(view)
     }
 }
+
+private fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
 
 internal actual fun loadFeedWebView(view: NativeWebView, url: String) = view.loadUrl(url)
 
