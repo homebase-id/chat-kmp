@@ -49,6 +49,17 @@ class UltraHdrTest {
     }
 
     @Test
+    fun thePrimarysJfifEndsInAmpfAndKeepsItsValues() {
+        val joined = UltraHdr.join(jpeg(1), jpeg(2), metadata)
+        assertContentEquals(JFIF.copyOfRange(4, JFIF.size) + "AMPF".encodeToByteArray(), joined.app0Payload())
+
+        val noJfif = bytes(0xFF, 0xD8) + jpeg(1).copyOfRange(2 + JFIF.size, jpeg(1).size)
+        val fromNoJfif = UltraHdr.join(noJfif, jpeg(2), metadata)
+        assertContentEquals("JFIF".encodeToByteArray() + bytes(0, 1, 1, 0, 0, 1, 0, 1, 0, 0) + "AMPF".encodeToByteArray(), fromNoJfif.app0Payload())
+        assertNotNull(UltraHdr.gainmapOf(fromNoJfif))
+    }
+
+    @Test
     fun theXmpAloneIsEnoughWithoutTheIsoBlock() {
         val xmp = """<x:xmpmeta><rdf:Description xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0"
             hdrgm:GainMapMax="2.3" hdrgm:HDRCapacityMax="2.3"/></x:xmpmeta>"""
@@ -137,7 +148,15 @@ class UltraHdrTest {
 
     private fun scan(vararg data: Int) = bytes(0xFF, 0xDA, 0, 4, 0, 0) + bytes(*data) + bytes(0xFF, 0xD9)
 
-    private fun jpeg(vararg data: Int) = bytes(0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0x4A, 0x46, 0xFF, 0xDB, 0, 4, 1, 2) + scan(*data)
+    // JFIF 1.02, dots per inch, 72 x 72.
+    private val JFIF = bytes(0xFF, 0xE0, 0, 16, 0x4A, 0x46, 0x49, 0x46, 0, 1, 2, 1, 0, 72, 0, 72, 0, 0)
+
+    private fun jpeg(vararg data: Int) = bytes(0xFF, 0xD8) + JFIF + bytes(0xFF, 0xDB, 0, 4, 1, 2) + scan(*data)
+
+    private fun ByteArray.app0Payload(): ByteArray {
+        assertEquals(0xE0, this[3].toInt() and 0xFF, "APP0 right after SOI")
+        return copyOfRange(6, 4 + (((this[4].toInt() and 0xFF) shl 8) or (this[5].toInt() and 0xFF)))
+    }
 
     private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
 
