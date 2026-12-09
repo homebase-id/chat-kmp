@@ -7,7 +7,6 @@ import androidx.annotation.RequiresApi
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
-import androidx.test.platform.app.InstrumentationRegistry
 import id.homebase.api.lib.image.ImageFormatDetector
 import java.io.ByteArrayInputStream
 import kotlin.test.assertEquals
@@ -30,9 +29,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HeicOrientationAndroidTest {
 
-    private fun fixture(): ByteArray =
-        InstrumentationRegistry.getInstrumentation().context.assets
-            .open("test_images/$FIXTURE").use { it.readBytes() }
+    private fun fixture(): ByteArray = LibraryPhoto.LANDSCAPE_6_HEIC.bytes
 
     @Test
     fun fixture_isHeicTaggedRotate90() {

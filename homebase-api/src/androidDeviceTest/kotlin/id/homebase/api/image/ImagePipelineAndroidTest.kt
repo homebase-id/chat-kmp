@@ -5,7 +5,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorSpace
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.test.assertEquals
@@ -18,9 +17,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ImagePipelineAndroidTest {
 
-    private fun heic(): ByteArray =
-        InstrumentationRegistry.getInstrumentation().context.assets
-            .open("test_images/Landscape_6.heic").use { it.readBytes() }
+    private fun heic(): ByteArray = LibraryPhoto.LANDSCAPE_6_HEIC.bytes
 
     @Test
     fun aRotatedHeicReportsItsDisplayedSizeWithoutDecoding() {
