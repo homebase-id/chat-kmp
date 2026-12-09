@@ -33,15 +33,19 @@ class UltraHdrTest {
     }
 
     @Test
-    fun jfifStaysFirstAndTheMpfIndexSitsRightBeforeTheScan() {
-        val joined = UltraHdr.join(jpeg(1), jpeg(2), metadata)
+    fun jfifStaysFirstAndTheMpfIndexComesBeforeTheImageTables() {
+        val joined = UltraHdr.join(ImageMetadataScrubber.withOrientation(jpeg(1), 6), jpeg(2), metadata)
+        assertNotNull(UltraHdr.gainmapOf(joined), "the gain map is found past the primary's own EXIF")
         val primaryEnd = UltraHdr.gainmapRange(joined)!!.first.toInt()
         val primary = joined.copyOfRange(0, primaryEnd)
 
-        assertEquals(0xE0, primary[3].toInt() and 0xFF, "JFIF right after SOI")
-        val sos = primary.indexOfMarker(0xDA)
-        val mpfStart = sos - 90 // marker, length, "MPF\0", TIFF header, three tags, two entries
-        assertEquals("MPF", primary.decodeToString(mpfStart + 4, mpfStart + 7), "the MPF segment ends where the scan starts")
+        val segments = mutableListOf<String>()
+        walkJpegSegments(primary) { marker, payload, end ->
+            segments += if (startsWith(primary, payload, end, MPF_HEADER)) "MPF" else marker.toString(16).uppercase()
+            true
+        }
+        assertEquals(listOf("E0", "E1", "E2", "MPF", "E1"), segments.take(5), "JFIF, XMP, the ISO version, the MPF index, then the primary's EXIF")
+        assertTrue(segments.indexOf("MPF") < segments.indexOf("DB"), "the MPF index comes before the first quantization table")
     }
 
     @Test
@@ -136,8 +140,6 @@ class UltraHdrTest {
     private fun jpeg(vararg data: Int) = bytes(0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0x4A, 0x46, 0xFF, 0xDB, 0, 4, 1, 2) + scan(*data)
 
     private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
-
-    private fun ByteArray.indexOfMarker(marker: Int) = (0 until size - 1).first { this[it] == 0xFF.toByte() && (this[it + 1].toInt() and 0xFF) == marker }
 
     private fun assertClose(expected: GainmapMetadata, actual: GainmapMetadata, message: String = "") {
         // One value stands for all three channels.
