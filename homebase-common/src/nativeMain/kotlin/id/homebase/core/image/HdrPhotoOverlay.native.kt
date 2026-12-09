@@ -85,7 +85,7 @@ private fun decodeHdrPhoto(source: CGImageSourceRef, header: ByteArray, maxLongE
     }
 }
 
-// An Ultra HDR JPEG's MPF index sits after EXIF, XMP and ICC; 256 KB reaches past them, as the upload path's read does.
+// An Ultra HDR JPEG's MPF index can sit after EXIF, XMP and ICC; 256 KB reaches past them, as the upload path's read does.
 private const val HEADER_BYTES = 256L * 1024
 
 private const val TAG = "HdrPhotoOverlay"

@@ -38,9 +38,13 @@ class UltraHdrTest {
         val primaryEnd = UltraHdr.gainmapRange(joined)!!.first.toInt()
         val primary = joined.copyOfRange(0, primaryEnd)
 
-        assertEquals(0xE0, primary[3].toInt() and 0xFF, "JFIF right after SOI")
-        val mpf = primary.decodeToString().indexOf("MPF\u0000")
-        assertTrue(mpf in 0 until primary.indexOfMarker(0xDB), "the MPF segment comes before the first quantization table")
+        val segments = mutableListOf<String>()
+        walkJpegSegments(primary) { marker, payload, end ->
+            segments += if (startsWith(primary, payload, end, MPF_HEADER)) "MPF" else marker.toString(16).uppercase()
+            true
+        }
+        assertEquals(listOf("E0", "E1", "E2", "MPF"), segments.take(4), "JFIF, XMP, the ISO version, then the MPF index")
+        assertTrue(segments.indexOf("MPF") < segments.indexOf("DB"), "the MPF index comes before the first quantization table")
     }
 
     @Test
@@ -135,8 +139,6 @@ class UltraHdrTest {
     private fun jpeg(vararg data: Int) = bytes(0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0x4A, 0x46, 0xFF, 0xDB, 0, 4, 1, 2) + scan(*data)
 
     private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
-
-    private fun ByteArray.indexOfMarker(marker: Int) = (0 until size - 1).first { this[it] == 0xFF.toByte() && (this[it + 1].toInt() and 0xFF) == marker }
 
     private fun assertClose(expected: GainmapMetadata, actual: GainmapMetadata, message: String = "") {
         // One value stands for all three channels.

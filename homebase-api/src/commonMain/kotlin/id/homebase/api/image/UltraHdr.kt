@@ -79,9 +79,9 @@ internal object UltraHdr {
     }
 
     /**
-     * One Ultra HDR JPEG from an SDR [primary] JPEG and a [gainmap] JPEG, laid out as libultrahdr writes it: the
-     * primary's XMP, ISO version block and MPF index after SOI (and any JFIF); the gain map's XMP and ISO metadata
-     * after its SOI. Any gain-map, MPF or ISO segments the inputs already had are dropped.
+     * One Ultra HDR JPEG from an SDR [primary] JPEG and a [gainmap] JPEG: the primary's XMP, ISO version block and MPF
+     * index right after SOI (and any JFIF), ahead of its other segments; the gain map's XMP and ISO metadata after its
+     * SOI. Any gain-map, MPF or ISO segments the inputs already had are dropped.
      */
     fun join(primary: ByteArray, gainmap: ByteArray, metadata: GainmapMetadata): ByteArray {
         require(isJpeg(primary) && isJpeg(gainmap)) { "both images must be JPEGs" }
@@ -89,14 +89,15 @@ internal object UltraHdr {
             jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + HdrgmXmp.encodeGainmap(metadata)),
             jpegSegment(MARKER_APP2, ISO_NAMESPACE + IsoGainmapMetadata.encode(metadata)),
         )).let { it.head + it.rest }
+        val gainmapSize = gainmapPieces.sumOf { it.size }
         val primaryPieces = withSegments(primary, listOf(
-            jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + HdrgmXmp.encodePrimary(gainmapPieces.sumOf { it.size })),
+            jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + HdrgmXmp.encodePrimary(gainmapSize)),
             jpegSegment(MARKER_APP2, ISO_NAMESPACE + ISO_VERSION),
         ))
         // ImageIO before iOS 27 finds the MPF index only ahead of the image's tables. Its offsets count from after "MPF\0".
         val mpfAt = primaryPieces.head.sumOf { it.size }
         val primarySize = mpfAt + MPF_SEGMENT_SIZE + primaryPieces.rest.sumOf { it.size }
-        val mpf = mpfSegment(primarySize, gainmapPieces.sumOf { it.size }, gainmapOffset = primarySize - (mpfAt + 8))
+        val mpf = mpfSegment(primarySize, gainmapSize, gainmapOffset = primarySize - (mpfAt + 8))
         return assemble(primaryPieces.head + Piece.Literal(mpf) + primaryPieces.rest + gainmapPieces)
     }
 
