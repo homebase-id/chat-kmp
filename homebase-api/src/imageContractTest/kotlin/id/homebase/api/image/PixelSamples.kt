@@ -2,11 +2,13 @@ package id.homebase.api.image
 
 import kotlin.math.sqrt
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 internal fun ArgbImage.green(x: Int, y: Int): Int = (pixels[y * width + x] shr 8) and 0xFF
 
 /** The region's average red over its average green. */
 internal fun ArgbImage.redness(x: Int, y: Int, w: Int, h: Int): Double {
+    assertTrue(x + w <= width && y + h <= height, "Sample region ${w}x$h at ($x,$y) falls outside the ${width}x$height image")
     var red = 0L
     var green = 0L
     for (row in y until y + h) for (col in x until x + w) {
