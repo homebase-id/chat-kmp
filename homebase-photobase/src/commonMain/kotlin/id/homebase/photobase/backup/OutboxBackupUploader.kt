@@ -27,6 +27,7 @@ import id.homebase.upload.UploadOutcome
 import id.homebase.upload.UploadService
 import id.homebase.upload.UploadSource
 import id.homebase.upload.UserUploadBuilder
+import id.homebase.upload.transcodes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
@@ -85,16 +86,19 @@ class OutboxBackupUploader(
     /** What [handOff] would queue, for a transport of the platform's own; null when a file changed since it was hashed. */
     suspend fun prepare(spec: MediaUploadSpec): PreparedUpload? {
         // Untitled: a clip's transcode left to open its own window would title it, an iOS 26 system banner per clip.
-        val window = beginPrepareWindow()
+        val window = if (spec.bundle?.payloads.orEmpty().any { it.transcodes }) beginPrepareWindow() else null
         return try {
-            withContext(HeldBackgroundExecution(window)) { timed(BackupStage.Encrypt) { uploadService.prepare(spec, scope) } }
+            timed(BackupStage.Encrypt) {
+                if (window == null) uploadService.prepare(spec, scope)
+                else withContext(HeldBackgroundExecution(window)) { uploadService.prepare(spec, scope) }
+            }
         } catch (_: ContentChangedException) {
             null
         } catch (e: SourceUnavailableException) {
             // Retried: the next attempt exports again, and the export says if the asset is gone.
             throw BackupEnqueueFailedException("a file to send is gone: ${e.path}", e)
         } finally {
-            window.end()
+            window?.end()
         }
     }
 

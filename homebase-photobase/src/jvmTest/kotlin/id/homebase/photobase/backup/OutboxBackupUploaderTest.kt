@@ -712,6 +712,18 @@ class OutboxBackupUploaderTest {
         queuedRequest(uniqueId).second.payloads.forEach { File(it.filePath).delete() }
     }
 
+    @Test
+    fun aStillWithNoClipHoldsNoWindow() = runTest {
+        val bytes = "x".encodeToByteArray()
+        val (row, uniqueId) = rowFor("a", BackupMediaType.Image, bytes)
+        val windows = mutableListOf<PrepareWindow>()
+        val uploader = backgroundScope.uploader(listOf(ExportedPart(ExportedPartRole.Primary, file("p", bytes), "image/jpeg", false)), prepareWindows = windows)
+
+        assertEquals(HandOffResult.Queued, uploader.handOff(row, uniqueId))
+
+        assertTrue(windows.isEmpty())
+    }
+
     private fun motionPhotoPart(clip: ByteArray, name: String = "PXL.MP.jpg") =
         ExportedPart(ExportedPartRole.Primary, file(name, motionPhoto(jpeg(400, 300), clip)), "image/jpeg", false)
 
