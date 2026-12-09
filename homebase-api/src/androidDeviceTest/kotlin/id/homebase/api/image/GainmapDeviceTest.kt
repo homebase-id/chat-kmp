@@ -125,7 +125,7 @@ class GainmapDeviceTest {
     }
 
     @Test
-    fun aMotionPhotoDirectoryIsLeftOutAndTheGainmapIsFoundThroughMpf() {
+    fun aMotionPhotosVideoIsNoLongerListedAndTheGainmapIsStillFound() {
         assumeTrue("gain maps need Android 14", Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
         val scrubbed = ImageMetadataScrubber.scrub(withMotionPhoto(ultraHdrJpeg(1600, 1200)))
         assertFalse("MotionPhoto" in scrubbed.copyOfRange(0, scrubbed.indexOfSub(mpfHeader)).decodeToString())

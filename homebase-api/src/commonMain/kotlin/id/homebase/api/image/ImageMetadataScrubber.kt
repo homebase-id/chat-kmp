@@ -185,13 +185,14 @@ object ImageMetadataScrubber {
             }
 
             val gainmapXmp = if (marker == MARKER_APP1) gainmapXmpApp1(src, i + 2, segmentEnd) else null
+            val writersXmp = gainmapXmp != null && HdrgmXmp.isPrimary(src.decodeToString(i + 2 + XMP_JPEG_HEADER.size, segmentEnd))
             if (gainmapXmp == null && shouldDropSegment(marker)) {
                 droppedAnything = true
                 resize(segmentStart - segmentEnd)
             } else {
                 // Re-emitted EXIF belongs after JFIF but before everything else.
                 if (marker != MARKER_APP0) emitOrientation()
-                if (gainmapXmp != null) {
+                if (gainmapXmp != null && !writersXmp) {
                     droppedAnything = true
                     pieces += Piece.Literal(gainmapXmp)
                     resize(gainmapXmp.size - (segmentEnd - segmentStart))

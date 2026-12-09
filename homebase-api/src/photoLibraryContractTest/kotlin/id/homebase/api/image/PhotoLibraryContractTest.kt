@@ -83,7 +83,11 @@ class PhotoLibraryContractTest {
                 UltraHdr.gainmapOf(scrubbed)?.metadata?.hdrCapacityMax
             }
             assertStops(photo, assertNotNull(stops, "$photo: the gain map after scrubbing"), photo.name)
-            if (!photo.isHeic) ThisPhone.decoderSeesGainmap(scrubbed)?.let { assertTrue(it, "$photo: this phone's own decoder finds the gain map after scrubbing") }
+            if (photo.isHeic) continue
+            ThisPhone.decoderSeesGainmap(scrubbed)?.let { assertTrue(it, "$photo: this phone's own decoder finds the gain map after scrubbing") }
+            val portrait = ImageMetadataScrubber.scrub(ImageMetadataScrubber.withOrientation(photo.bytes, 6))
+            assertEquals(6, readImageMetadata(portrait)?.orientation, "$photo portrait: orientation after scrubbing")
+            ThisPhone.decoderSeesGainmap(portrait)?.let { assertTrue(it, "$photo portrait: this phone's own decoder finds the gain map after scrubbing") }
         }
     }
 

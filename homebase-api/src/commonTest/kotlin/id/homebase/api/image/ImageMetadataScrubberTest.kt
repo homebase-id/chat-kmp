@@ -245,43 +245,69 @@ class ImageMetadataScrubberTest {
         assertEquals(primary, tiffAt + u32(tiffAt + 26 + 16 + 8), "the gain map's offset lands on its SOI")
     }
 
+    private fun ByteArray.mpfBeforeTables() = segmentNames().let { it.indexOf("MPF") < it.indexOf("DB") }
+
     @Test
     fun jpeg_anAndroidUltraHdrComesOutLaidOutAsTheWriterLaysItOut() {
-        val android = LibraryPhoto.ANDROID_ULTRA_HDR.bytes
-        fun ByteArray.mpfBeforeTables() = segmentNames().let { it.indexOf("MPF") < it.indexOf("DB") }
+        val android = ImageMetadataScrubber.withOrientation(LibraryPhoto.ANDROID_ULTRA_HDR.bytes, 6)
         assertFalse(android.mpfBeforeTables(), "the fixture is laid out as Android writes it")
 
         val out = ImageMetadataScrubber.scrub(android)
 
-        assertTrue(out.mpfBeforeTables(), "the MPF index is ahead of the tables")
-        assertEquals("E0", out.segmentNames().first())
+        assertEquals(listOf("E0", "E1", "E1", "E2", "MPF"), out.segmentNames().take(5), "JFIF, EXIF, XMP, the ISO version, then the MPF index")
+        assertTrue(startsWith(out, out.indexOfExif(), out.size, "Exif".encodeToByteArray()), "the first APP1 is the EXIF")
+        assertEquals(6, readImageMetadata(out)?.orientation)
         assertTrue(out.indexOfSub("AMPF".encodeToByteArray()) in 0 until out.indexOfSub(MPF_HEADER), "the JFIF ends in AMPF")
         val before = UltraHdr.gainmapOf(android)!!
         val after = UltraHdr.gainmapOf(out)!!
         assertEquals(before.metadata, after.metadata)
         val scan = { jpeg: ByteArray -> jpeg.copyOfRange(jpeg.indexOfSub(byteArrayOf(0xFF.toByte(), MARKER_SOS.toByte())), jpeg.size) }
         assertContentEquals(scan(before.jpeg), scan(after.jpeg), "the gain map's pixels are untouched")
-        val again = ImageMetadataScrubber.scrub(out)
-        assertTrue(again.mpfBeforeTables(), "scrubbing again keeps the layout")
-        assertEquals(before.metadata, UltraHdr.gainmapOf(again)!!.metadata)
+        assertIs<ImageMetadataScrubber.Outcome.NothingToStrip>(ImageMetadataScrubber.scrubWithOutcome(out), "scrubbing again changes nothing")
+    }
+
+    // [source] with [segment] right after its gain map's SOI, and the MPF index's gain-map size grown to match.
+    private fun withGainmapSegment(source: ByteArray, segment: ByteArray): ByteArray {
+        val gainmapAt = UltraHdr.gainmapRange(source)!!.first.toInt()
+        val out = source.copyOfRange(0, gainmapAt + 2) + segment + source.copyOfRange(gainmapAt + 2, source.size)
+        val tiff = out.indexOfSub(MPF_HEADER) + MPF_HEADER.size
+        val index = mpfEntries(out, tiff, out.size)!!
+        val size = index.list + 16 + 4
+        val grown = readU32(out, size, index.little) + segment.size
+        for (k in 0 until 4) out[size + if (index.little) k else 3 - k] = (grown ushr (8 * k)).toByte()
+        return out
     }
 
     @Test
     fun jpeg_anUltraHdrTheWritersLayoutWouldLoseFromKeepsItsOwn() {
         val android = LibraryPhoto.ANDROID_ULTRA_HDR.bytes
-        fun ByteArray.mpfBeforeTables() = segmentNames().let { it.indexOf("MPF") < it.indexOf("DB") }
-        val gainmapAt = UltraHdr.gainmapRange(android)!!.first.toInt()
-        val withVideo = android + ByteArray(64) { 7 }
-        // The same length, so the index still finds it.
-        val withAppleXmp = android.copyOf().also {
-            val ns = it.indexOfSub(HDRGM_NS.encodeToByteArray(), from = gainmapAt)
-            "hdr-gain-mup".encodeToByteArray().copyInto(it, ns + "http://ns.adobe.com/".length)
-        }
-        for ((label, source) in listOf("something after the gain map" to withVideo, "XMP of another kind on the gain map" to withAppleXmp)) {
+        val appleXmp = jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + "<x:xmpmeta xmlns:HDRGainMap=\"http://ns.apple.com/HDRGainMap/1.0/\"/>".encodeToByteArray())
+        val newerIso = jpegSegment(MARKER_APP2, "urn:iso:std:iso:ts:21496:-1\u0000".encodeToByteArray() + byteArrayOf(0, 1, 0, 1, 0))
+        val cases = listOf(
+            "something after the gain map" to android + ByteArray(64) { 7 },
+            "XMP of another kind on the gain map" to withGainmapSegment(android, appleXmp),
+            "an ISO block this doesn't read" to withGainmapSegment(android, newerIso),
+        )
+        for ((label, source) in cases) {
+            assertTrue(UltraHdr.gainmapOf(source) != null, "$label: the gain map is still found")
+            val gainmapAt = UltraHdr.gainmapRange(source)!!.first.toInt()
             val out = ImageMetadataScrubber.scrub(source)
             assertFalse(out.mpfBeforeTables(), "$label: Android's layout kept")
             assertContentEquals(source.copyOfRange(gainmapAt, source.size), out.copyOfRange(out.size - (source.size - gainmapAt), out.size), "$label: the gain map onwards untouched")
         }
+    }
+
+    @Test
+    fun jpeg_aGainmapValueThatIsNotANumberLeavesTheFileAsItIs() {
+        val android = LibraryPhoto.ANDROID_ULTRA_HDR.bytes
+        val gainmapAt = UltraHdr.gainmapRange(android)!!.first.toInt()
+        // Gamma="1" and its line break's indent become Gamma="NaN" with a shorter one, the same length.
+        val notANumber = android.copyOf().also {
+            val at = it.indexOfSub("hdrgm:Gamma=\"1\"\n        ".encodeToByteArray(), from = gainmapAt) + "hdrgm:Gamma=\"".length
+            "NaN\"\n      ".encodeToByteArray().copyInto(it, at)
+        }
+        assertNull(UltraHdr.gainmapOf(notANumber), "NaN is not a gain-map value")
+        assertFalse(ImageMetadataScrubber.scrub(notANumber).mpfBeforeTables())
     }
 
     @Test
