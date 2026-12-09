@@ -2,7 +2,7 @@ package id.homebase.core.ui.screens.feed
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import io.github.kdroidfilter.webview.request.RequestInterceptor
@@ -36,7 +36,7 @@ actual fun rememberFeedWebView(
     // Not in onCreated, which every engine paints over.
     remember(state) { state.webSettings.backgroundColor = surface }
     // Desktop builds its view with the colour and would rebuild it for a new one.
-    if (feedWebViewTakesNewBackground) SideEffect { state.webSettings.backgroundColor = surface }
+    if (feedWebViewReusable) LaunchedEffect(state, surface) { state.webSettings.backgroundColor = surface }
     val nativeInterceptor = remember(interceptor) { interceptor.toRequestInterceptor() }
     val navigator = rememberWebViewNavigator(requestInterceptor = nativeInterceptor)
     return remember(state, navigator) {
@@ -46,8 +46,10 @@ actual fun rememberFeedWebView(
 
 actual fun warmFeedWebView(url: String, startScript: FeedStartScript) = FeedWebViewPool.warm(url, startScript)
 
+private val mainScope = MainScope()
+
 actual fun dropKeptFeedWebView() {
-    MainScope().launch { FeedWebViewPool.drop() }
+    mainScope.launch { FeedWebViewPool.drop() }
 }
 
 @Composable
@@ -163,38 +165,22 @@ internal class FeedWebViewSpare(
     val registration: StartScriptRegistration,
 )
 
-/**
- * At most one signed-in feed page kept alive between article opens (main thread only). A kept page is only
- * handed to a screen with the very same start script, so it never carries another identity's credentials or
- * an old theme into a new screen; any other is destroyed.
- */
+/** One signed-in page kept between article opens, main thread only; only reused with the very same start script. */
 internal object FeedWebViewPool {
     private var spare: FeedWebViewSpare? = null
     private var warming = false
 
-    fun take(startScript: FeedStartScript): FeedWebViewSpare? {
-        val taken = spare ?: return null
-        spare = null
-        if (taken.startScript.script == startScript.script) return taken
-        destroyFeedWebView(taken.view)
-        return null
-    }
+    fun take(startScript: FeedStartScript): FeedWebViewSpare? = keptFor(startScript)?.also { spare = null }
 
     fun park(kept: FeedWebViewSpare) {
-        spare?.let { destroyFeedWebView(it.view) }
+        drop()
         spare = kept
         parkFeedWebView(kept.view) { discard(kept.view) }
     }
 
     fun warm(url: String, startScript: FeedStartScript) {
         if (warming || !feedWebViewReusable) return
-        spare?.let { kept ->
-            if (kept.startScript.script == startScript.script) {
-                runInFeedWebView(kept.view, inPageNavigation(url))
-                return
-            }
-            discard(kept.view)
-        }
+        keptFor(startScript)?.let { return runInFeedWebView(it.view, inPageNavigation(url)) }
         warming = true
         createSpareFeedWebView { view ->
             warming = false
@@ -211,6 +197,13 @@ internal object FeedWebViewPool {
 
     fun drop() {
         spare?.let { discard(it.view) }
+    }
+
+    private fun keptFor(startScript: FeedStartScript): FeedWebViewSpare? {
+        val kept = spare ?: return null
+        if (kept.startScript.script == startScript.script) return kept
+        drop()
+        return null
     }
 
     private fun discard(view: NativeWebView) {
@@ -246,11 +239,8 @@ internal expect fun addStartScript(view: NativeWebView, startScript: FeedStartSc
 /** Android's WebView ships with DOM storage (localStorage) off; desktop and iOS engines default it on. */
 internal expect fun enableDomStorage(view: NativeWebView)
 
-/** True on Android and iOS, where a view outlives its screen and [FeedWebViewPool] keeps one. */
+/** True on Android and iOS, where a view outlives its screen, [FeedWebViewPool] keeps one, and a live view repaints in a new background colour. */
 internal expect val feedWebViewReusable: Boolean
-
-/** True on Android and iOS, which repaint a live view in a new background colour. */
-internal expect val feedWebViewTakesNewBackground: Boolean
 
 /** A view that [parkFeedWebView] and [destroyFeedWebView] can handle, for the library to create a screen's view with. */
 internal expect fun newFeedWebView(param: WebViewFactoryParam): NativeWebView
@@ -261,12 +251,15 @@ internal expect fun adoptFeedWebView(view: NativeWebView, param: WebViewFactoryP
 /** Creates a hidden view for [FeedWebViewPool.warm], on the main thread; never calls [onCreated] where views aren't reusable. */
 internal expect fun createSpareFeedWebView(onCreated: (NativeWebView) -> Unit)
 
+/** Starts loading [url] in a kept view; the main thread only. */
 internal expect fun loadFeedWebView(view: NativeWebView, url: String)
 
+/** Runs [script] in a kept view's page and ignores its result; the main thread only. */
 internal expect fun runInFeedWebView(view: NativeWebView, script: String)
 
 /** Detaches a kept view from its last screen; [onBroken] fires if its page then fails or its renderer dies. */
 internal expect fun parkFeedWebView(view: NativeWebView, onBroken: () -> Unit)
 
+/** Frees a view no screen will show again; the main thread only, once per view. */
 internal expect fun destroyFeedWebView(view: NativeWebView)
 actual val FeedWebViewAvailable: Boolean = true

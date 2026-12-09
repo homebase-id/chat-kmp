@@ -297,7 +297,7 @@ fun FeedTimelineScreen(
                         listState = listState,
                         onRefresh = viewModel::refresh,
                         onLoadMore = viewModel::loadMore,
-                        onPostClick = viewModel::onPostClick,
+                        onPostClick = { ArticleOpenTrace.tap(); viewModel.onPostClick(it) },
                         onOpenComments = { id, atThread ->
                             commentsPostId = id
                             lastCommentsPostId = id
@@ -476,9 +476,9 @@ internal fun FeedTimelineList(
                     onShare = shareLink?.let { post.shareAction(it) },
                     onOpenComments = { onOpenComments(post.id, true) },
                     onShowReactors = { onShowReactors(post) },
-                    onPostClick = { if (isArticle) { ArticleOpenTrace.tap(); onPostClick(post.id) } else onOpenComments(post.id, false) },
+                    onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id, false) },
                     onMediaClick = { index ->
-                        if (isArticle) { ArticleOpenTrace.tap(); onPostClick(post.id) }
+                        if (isArticle) onPostClick(post.id)
                         else onOpenMedia(post, index, displayName)
                     },
                     onAuthorClick = { if (author != null) onAuthorClick(author) },

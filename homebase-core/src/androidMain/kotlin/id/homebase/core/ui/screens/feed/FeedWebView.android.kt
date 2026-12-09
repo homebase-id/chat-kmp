@@ -32,7 +32,6 @@ internal actual fun addStartScript(view: NativeWebView, startScript: FeedStartSc
 
 internal actual val feedWebViewReusable: Boolean = true
 
-internal actual val feedWebViewTakesNewBackground: Boolean = true
 
 /** The library destroys a view when its screen closes; this one waits for [destroyFeedWebView] instead. */
 private class KeepableWebView(context: MutableContextWrapper) : WebView(context) {

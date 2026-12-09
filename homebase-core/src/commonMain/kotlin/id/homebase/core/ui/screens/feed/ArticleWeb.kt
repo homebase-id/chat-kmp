@@ -94,12 +94,9 @@ internal data class ArticleWebUiState(
     val isLoading: Boolean = false,
 )
 
-/** A null [url] means the post has no page. */
-internal class ArticlePage(val url: String?, val injectionScript: String)
-
-/** The article's page and the script that signs it in, in [isDark]'s theme. */
-internal fun articlePage(credentials: ApiCredentials, post: FeedPostItem, isDark: Boolean): ArticlePage =
-    ArticlePage(
+/** The article's page, null when the post has none, and the script that signs it in, in [isDark]'s theme. */
+internal fun articlePage(credentials: ApiCredentials, post: FeedPostItem, isDark: Boolean) =
+    ArticleWebUiState(
         url = articleWebUrl(
             ownDomain = credentials.domain.domainName,
             authorDomain = post.authorOdinId?.domainName,
@@ -132,8 +129,7 @@ class ArticleWebViewModel(
         ArticleOpenTrace.step("load start")
         viewModelScope.launch {
             try {
-                val page = articlePage(credentialsManager.requireActiveCredentials(), post, isDark)
-                _uiState.value = ArticleWebUiState(url = page.url, injectionScript = page.injectionScript)
+                _uiState.value = articlePage(credentialsManager.requireActiveCredentials(), post, isDark)
                 ArticleOpenTrace.step("url and credentials ready")
             } catch (e: Exception) {
                 Logger.e(e, tag = "ArticleWebViewModel") { "Failed to prepare the article page" }
@@ -177,7 +173,8 @@ internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState
             val credentials = credentialsManager.getActiveCredentials() ?: return@collectLatest
             val page = articlePage(credentials, post, isDark)
             val url = page.url ?: return@collectLatest
-            if (feedStartScriptSupported()) feedStartScript(url, page.injectionScript)?.let { warmFeedWebView(url, it) }
+            val script = page.injectionScript ?: return@collectLatest
+            if (feedStartScriptSupported()) feedStartScript(url, script)?.let { warmFeedWebView(url, it) }
         }
     }
 }

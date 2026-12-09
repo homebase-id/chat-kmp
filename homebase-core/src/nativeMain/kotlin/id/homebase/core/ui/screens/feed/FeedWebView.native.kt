@@ -37,7 +37,6 @@ internal actual fun addStartScript(view: NativeWebView, startScript: FeedStartSc
 
 internal actual val feedWebViewReusable: Boolean = true
 
-internal actual val feedWebViewTakesNewBackground: Boolean = true
 
 internal actual fun newFeedWebView(param: WebViewFactoryParam): NativeWebView = defaultWebViewFactory(param)
 
