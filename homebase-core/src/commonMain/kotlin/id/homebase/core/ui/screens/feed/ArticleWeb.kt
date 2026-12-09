@@ -161,9 +161,11 @@ internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState
     LaunchedEffect(listState, isDark) {
         snapshotFlow {
             if (listState.isScrollInProgress) return@snapshotFlow null
-            listState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
-                currentPosts.getOrNull(item.index)?.takeIf { it.type == PostType.Article }?.id
-            }
+            val layout = listState.layoutInfo
+            layout.visibleItemsInfo
+                .filter { currentPosts.getOrNull(it.index)?.type == PostType.Article }
+                .maxByOrNull { minOf(it.offset + it.size, layout.viewportEndOffset) - maxOf(it.offset, layout.viewportStartOffset) }
+                ?.let { currentPosts[it.index].id }
         }.collectLatest { id ->
             val post = currentPosts.firstOrNull { it.id == id } ?: return@collectLatest
             delay(ArticleWarmDelay)
