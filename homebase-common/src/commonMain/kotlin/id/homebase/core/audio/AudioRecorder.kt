@@ -9,6 +9,7 @@ interface AudioRecorder {
      * @throws NoMicrophoneException no input to record from (web and desktop)
      */
     suspend fun startRecording(fileName: String)
+    /** @return the recording's path, or null when nothing was recording (web: the start was overtaken by this stop). */
     fun stopRecording(): String?
 }
 

@@ -704,30 +704,31 @@ internal class AttachmentHandler(
 
     fun handleStartRecording(action: ConversationListUiAction.StartRecording) {
         scope.launch {
+            val path = newRecordingPath(
+                "recording-${Uuid.random()}.${audioRecorder.getAudioFileExtension()}"
+            )
+            // Set before the mic opens: a stop during the browser's prompt finds it, and a failure clears it.
+            messagesUiState.update {
+                it.copy(recordingData = RecordingData(path = path, conversationId = action.conversationId))
+            }
             try {
-                val path = newRecordingPath(
-                    "recording-${Uuid.random()}.${audioRecorder.getAudioFileExtension()}"
-                )
                 audioRecorder.startRecording(path)
-                messagesUiState.update {
-                    it.copy(
-                        recordingData = RecordingData(
-                            path = path,
-                            conversationId = action.conversationId
-                        )
-                    )
-                }
             } catch (e: MicrophoneBlockedException) {
                 Logger.w("Microphone refused", e)
-                sendEvent(ShowErrorMessage(MR.string.chat_error_microphone_blocked))
+                failRecording(ShowErrorMessage(MR.string.chat_error_microphone_blocked))
             } catch (e: NoMicrophoneException) {
                 Logger.w("No microphone", e)
-                sendEvent(ShowErrorMessage(MR.string.chat_error_no_microphone))
+                failRecording(ShowErrorMessage(MR.string.chat_error_no_microphone))
             } catch (e: Exception) {
                 Logger.e("Failed to start recording", e)
-                sendEvent(ShowErrorMessage(MR.string.chat_error_start_recording, e.toString()))
+                failRecording(ShowErrorMessage(MR.string.chat_error_start_recording, e.toString()))
             }
         }
+    }
+
+    private fun failRecording(event: ShowErrorMessage) {
+        sendEvent(event)
+        messagesUiState.update { it.copy(recordingData = null) }
     }
 
     fun handleStopRecording(action: ConversationListUiAction.StopRecording) {
@@ -738,8 +739,8 @@ internal class AttachmentHandler(
                     it.copy(recordingData = recordingData?.copy(isProcessing = true))
                 }
 
-                audioRecorder.stopRecording()
-                recordingData?.let { recordingData ->
+                val recorded = audioRecorder.stopRecording()
+                recordingData?.takeIf { recorded != null }?.let { recordingData ->
                     val audioFile = platformFileFromPath(recordingData.path)
                     var waveFormImageFile: PlatformFile? = null
                     var audioInfo: AudioFileInfo? = null

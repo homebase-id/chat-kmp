@@ -13,6 +13,8 @@ class WebAudioRecorder : AudioRecorder {
     override fun getAudioFileExtension(): String = "wav"
 
     override suspend fun startRecording(fileName: String) {
+        recording?.let { finishCapture(it.first) }
+        recording = null
         val mine = ++session
         val opened = openCapture().await<JsAny>()
         val error = captureError(opened)
@@ -33,6 +35,7 @@ class WebAudioRecorder : AudioRecorder {
         val (opened, path) = recording ?: return null
         recording = null
         val pcm = jsUint8ArrayToByteArray(finishCapture(opened))
+        check(pcm.isNotEmpty()) { "The microphone sent no sound" }
         writeWebFileBytes(path, pcm16MonoWav(pcm, captureSampleRate(opened)))
         return path
     }
