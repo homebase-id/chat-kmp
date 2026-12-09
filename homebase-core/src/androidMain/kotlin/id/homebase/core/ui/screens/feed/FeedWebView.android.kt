@@ -1,11 +1,12 @@
 package id.homebase.core.ui.screens.feed
 
 import android.content.Context
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.AndroidView
 import android.content.MutableContextWrapper
 import android.view.ViewGroup
@@ -96,13 +97,18 @@ internal actual fun destroyFeedWebView(view: NativeWebView) {
 @Composable
 actual fun KeptFeedWebViewAnchor() {
     val view = FeedWebViewPool.keptView ?: return
+    val window = LocalWindowInfo.current.containerSize
     key(view) {
         AndroidView(
             factory = { context ->
                 adoptFeedWebView(view, WebViewFactoryParam(context))
                 view
             },
-            modifier = Modifier.size(0.dp),
+            // Window-sized beside the window, taking no room: a page laid out at no size never runs its tasks.
+            modifier = Modifier.layout { measurable, _ ->
+                val placeable = measurable.measure(Constraints.fixed(window.width, window.height))
+                layout(0, 0) { placeable.place(-window.width, 0) }
+            },
         )
     }
 }

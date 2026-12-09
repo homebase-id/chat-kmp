@@ -90,8 +90,8 @@ expect fun rememberFeedWebView(
 expect fun warmFeedWebView(url: String, startScript: FeedStartScript)
 
 /**
- * Holds the view [warmFeedWebView] keeps in the window, at no size, while this is composed: Android's
- * WebView stops running a page that has never been in a window. Shows nothing on any platform.
+ * Holds the view [warmFeedWebView] keeps in the window, out of sight, while this is composed: Android's
+ * WebView doesn't run a page it hasn't laid out in a window. Shows nothing and takes no room on any platform.
  */
 @Composable
 expect fun KeptFeedWebViewAnchor()
