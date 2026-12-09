@@ -8,7 +8,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class HeicMetadataScrubberTest {
-    private val source = HeicFixtures.geotaggedRotated
+    private val source = LibraryPhoto.HEIC_GEOTAGGED.bytes
     private val scrubbed = ImageMetadataScrubber.scrub(source)
 
     private fun ByteArray.contains(needle: ByteArray): Boolean =

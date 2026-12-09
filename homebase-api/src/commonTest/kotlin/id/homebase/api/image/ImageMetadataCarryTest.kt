@@ -92,7 +92,7 @@ class ImageMetadataCarryTest {
 
     @Test
     fun aHeicsMetadataIsCarriedToo() {
-        val heic = HeicFixtures.geotaggedRotated
+        val heic = LibraryPhoto.HEIC_GEOTAGGED.bytes
         val blocks = assertNotNull(ImageMetadataScrubber.readBlocks(heic))
         assertTrue(assertNotNull(blocks.exif).contains("SecretCamera".encodeToByteArray()))
         assertNotNull(blocks.xmp)
