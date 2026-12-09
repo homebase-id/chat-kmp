@@ -428,7 +428,11 @@ class NotificationService(
         voipToken = null
         userPreferences.pushVoipToken = null
         Logger.i(tag = "NotificationService") { "VoIP token invalidated" }
-        launchRegistration { getToken()?.let { registerToken(it, Send.IfChanged) } }
+        launchRegistration {
+            // A send that checked voipToken just before the invalidation may have stored the dead token back.
+            stateNotHeldAcrossNetwork.withLock { if (voipToken == null) userPreferences.pushVoipToken = null }
+            getToken()?.let { registerToken(it, Send.IfChanged) }
+        }
     }
 
     /**
