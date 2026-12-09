@@ -10,3 +10,13 @@ import okio.Path.Companion.toPath
  */
 fun readWebFileBytes(path: String): ByteArray? =
     runCatching { systemFileSystem.read(path.toPath()) { readByteArray() } }.getOrNull()
+
+fun writeWebFileBytes(path: String, bytes: ByteArray) {
+    val target = path.toPath()
+    target.parent?.let { systemFileSystem.createDirectories(it) }
+    systemFileSystem.write(target) { write(bytes) }
+}
+
+fun deleteWebFile(path: String) {
+    systemFileSystem.delete(path.toPath(), mustExist = false)
+}

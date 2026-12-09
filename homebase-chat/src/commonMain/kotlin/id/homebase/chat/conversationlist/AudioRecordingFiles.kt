@@ -3,20 +3,15 @@ package id.homebase.chat.conversationlist
 import io.github.vinceglb.filekit.PlatformFile
 
 /**
- * Platform file helpers for the audio-recording flow. filekit's disk-backed
- * `FileKit.filesDir` / `FileKit.cacheDir` plus `write` / `delete` exist on android/jvm/apple
- * but not on wasmJs (the browser has no filesystem paths), so they're abstracted here. The
- * web actuals throw / no-op — audio recording is not supported on web yet.
+ * Platform file helpers for the audio-recording flow. A web PlatformFile wraps a browser File and
+ * can't be written after it's made, so the recording is a path until it's finished. On web the
+ * paths are in the in-memory filesystem the upload pipeline reads.
  */
 
-/** A `filesDir`-backed file for a new audio recording. */
-expect fun newRecordingFile(fileName: String): PlatformFile
+/** A `filesDir`-backed path for a new audio recording. */
+expect fun newRecordingPath(fileName: String): String
 
-/** A `cacheDir`-backed file for a generated waveform image. */
-expect fun newWaveformCacheFile(fileName: String): PlatformFile
+/** Writes [bytes] to a cache file for a generated waveform image. */
+expect suspend fun writeWaveformCacheFile(fileName: String, bytes: ByteArray): PlatformFile
 
-/** Write [bytes] to this file. */
-expect suspend fun PlatformFile.writeBytesCompat(bytes: ByteArray)
-
-/** Delete this file; [mustExist] mirrors filekit's flag. */
-expect suspend fun PlatformFile.deleteCompat(mustExist: Boolean)
+expect suspend fun deleteRecording(path: String)

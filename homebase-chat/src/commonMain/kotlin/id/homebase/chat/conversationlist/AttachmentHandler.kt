@@ -11,6 +11,8 @@ import id.homebase.chat.conversationlist.ConversationListUiEvent.ShowInfoMessage
 import id.homebase.core.audio.AudioFileInfo
 import id.homebase.core.audio.AudioRecorder
 import id.homebase.core.audio.AudioWaveFormGenerator
+import id.homebase.core.audio.MicrophoneBlockedException
+import id.homebase.core.audio.NoMicrophoneException
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.api.file.contentType
 import id.homebase.chat.services.image.StickerImageProcessor
@@ -28,6 +30,8 @@ import id.homebase.resources.chat_error_cannot_draw
 import id.homebase.resources.chat_error_open_cropper
 import id.homebase.resources.chat_error_open_draw_editor
 import id.homebase.resources.chat_error_paste_image
+import id.homebase.resources.chat_error_microphone_blocked
+import id.homebase.resources.chat_error_no_microphone
 import id.homebase.resources.chat_error_send_recording
 import id.homebase.resources.chat_error_start_recording
 import id.homebase.resources.chat_error_unattach_file
@@ -698,18 +702,24 @@ internal class AttachmentHandler(
     fun handleStartRecording(action: ConversationListUiAction.StartRecording) {
         scope.launch {
             try {
-                val file = newRecordingFile(
+                val path = newRecordingPath(
                     "recording-${Uuid.random()}.${audioRecorder.getAudioFileExtension()}"
                 )
-                audioRecorder.startRecording(file.toString())
+                audioRecorder.startRecording(path)
                 messagesUiState.update {
                     it.copy(
                         recordingData = RecordingData(
-                            file = file,
+                            path = path,
                             conversationId = action.conversationId
                         )
                     )
                 }
+            } catch (e: MicrophoneBlockedException) {
+                Logger.w("Microphone refused", e)
+                sendEvent(ShowErrorMessage(MR.string.chat_error_microphone_blocked))
+            } catch (e: NoMicrophoneException) {
+                Logger.w("No microphone", e)
+                sendEvent(ShowErrorMessage(MR.string.chat_error_no_microphone))
             } catch (e: Exception) {
                 Logger.e("Failed to start recording", e)
                 sendEvent(ShowErrorMessage(MR.string.chat_error_start_recording, e.toString()))
@@ -727,20 +737,20 @@ internal class AttachmentHandler(
 
                 audioRecorder.stopRecording()
                 recordingData?.let { recordingData ->
+                    val audioFile = platformFileFromPath(recordingData.path)
                     var waveFormImageFile: PlatformFile? = null
                     var audioInfo: AudioFileInfo? = null
                     try {
-                        audioInfo =
-                            audioWaveFormGenerator.generateWaveForm(recordingData.file)
+                        audioInfo = audioWaveFormGenerator.generateWaveForm(audioFile)
                         val waveFormImageBytes = audioWaveFormGenerator.saveWaveformToPng(
                             audioInfo.waveForm,
                             1000,
                             200
                         )
-                        waveFormImageFile = newWaveformCacheFile(
-                            "waveform-${Uuid.generateV4()}.png"
+                        waveFormImageFile = writeWaveformCacheFile(
+                            "waveform-${Uuid.generateV4()}.png",
+                            waveFormImageBytes,
                         )
-                        waveFormImageFile.writeBytesCompat(waveFormImageBytes)
                     } catch (e: Exception) {
                         Logger.e("Failed to generate waveform", e)
                     }
@@ -751,7 +761,7 @@ internal class AttachmentHandler(
                         listOf(
                             AttachmentPendingFile.Audio(
                                 id = Uuid.random(),
-                                audioFile = recordingData.file,
+                                audioFile = audioFile,
                                 waveformFile = waveFormImageFile,
                                 lengthSeconds = audioInfo?.getDuration()?.inWholeSeconds?.toInt()
                                     ?: 0
@@ -771,7 +781,7 @@ internal class AttachmentHandler(
         scope.launch {
             try {
                 audioRecorder.stopRecording()
-                messagesUiState.value.recordingData?.file?.deleteCompat(mustExist = false)
+                messagesUiState.value.recordingData?.path?.let { deleteRecording(it) }
             } catch (_: Exception) {
                 // ignore
             }

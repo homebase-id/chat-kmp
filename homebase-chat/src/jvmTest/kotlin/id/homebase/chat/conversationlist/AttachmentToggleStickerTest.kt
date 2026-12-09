@@ -205,12 +205,12 @@ internal class NoopFileOps : FileOperationsProvider {
 
 internal class NoopAudioRecorder : AudioRecorder {
     override fun getAudioFileExtension(): String = "m4a"
-    override fun startRecording(fileName: String) {}
+    override suspend fun startRecording(fileName: String) {}
     override fun stopRecording(): String? = null
 }
 
 internal class NoopWaveformGenerator : AudioWaveFormGenerator {
-    override fun generateWaveForm(file: PlatformFile): AudioFileInfo = throw NotImplementedError()
+    override suspend fun generateWaveForm(file: PlatformFile): AudioFileInfo = throw NotImplementedError()
     override fun saveWaveformToPng(amplitudes: FloatArray, width: Int, height: Int): ByteArray =
         throw NotImplementedError()
 }
