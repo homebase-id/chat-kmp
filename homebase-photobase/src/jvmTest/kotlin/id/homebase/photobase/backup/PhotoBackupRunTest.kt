@@ -1563,7 +1563,7 @@ class PhotoBackupRunTest {
         run.run(request())
         advanceUntilIdle()
 
-        assertTrue(uploader.handedOff.size <= uploader.maxHandedOff * 2, "handed off ${uploader.handedOff.size}")
+        assertEquals(uploader.maxHandedOff * 2, uploader.handedOff.size)
     }
 
     @Test

@@ -742,7 +742,7 @@ class PhotoBackupRun(
             } ?: return true
             if (othersHold > 0) {
                 // Comes back when the other worker is done with its row, after a video's transcode of minutes perhaps.
-                awaitActivity(seen, room, limit = request.budget.remaining)
+                if (!awaitActivity(seen, room, limit = request.budget.remaining, onProgress = false)) return false
                 continue
             }
             val waitingIsUseful = if (uploader.outlivesProcess) request.isInteractive else results.unsettled.value.isNotEmpty()
@@ -770,13 +770,21 @@ class PhotoBackupRun(
         Logger.i(tag = TAG) { "pace hash=${next.hash} prepare=${next.prepare}" }
     }
 
-    private fun activity(room: UploadRoom? = null): List<Any> =
-        listOf(results.progress.value, results.unsettled.value, ledger.changes.value, room?.released?.value ?: 0L)
+    private data class Activity(val progress: Long, val unsettled: Set<Uuid>, val ledger: Long, val released: Long)
+
+    private fun activity(room: UploadRoom? = null) =
+        Activity(results.progress.value, results.unsettled.value, ledger.changes.value, room?.released?.value ?: 0L)
 
     /** Read [seen] before the check that waits: a change between the two still wakes it. */
-    private suspend fun awaitActivity(seen: List<Any>, room: UploadRoom? = null, limit: Duration = NO_PROGRESS_LIMIT): Boolean = withTimeoutOrNull(limit) {
-        combine(results.progress, results.unsettled, ledger.changes, room?.released ?: flowOf(0L)) { a, b, c, d -> listOf(a, b, c, d) }
-            .first { it != seen }
+    private suspend fun awaitActivity(
+        seen: Activity,
+        room: UploadRoom? = null,
+        limit: Duration = NO_PROGRESS_LIMIT,
+        onProgress: Boolean = true,
+    ): Boolean = withTimeoutOrNull(limit) {
+        combine(results.progress, results.unsettled, ledger.changes, room?.released ?: flowOf(0L)) { progress, unsettled, changes, released ->
+            Activity(if (onProgress) progress else seen.progress, unsettled, changes, released)
+        }.first { it != seen }
         true
     } ?: false
 
