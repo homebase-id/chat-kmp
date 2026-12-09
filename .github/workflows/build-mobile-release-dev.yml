@@ -113,10 +113,9 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Setup Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "26.3"
+      # setup-xcode needs sudo, which the Mac mini's runner account doesn't have without a password.
+      - name: Pick Xcode 26.3
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
 
       # DerivedData cache intentionally NOT used: restoring pre-signed
       # `.framework` artifacts collides with
@@ -162,7 +161,7 @@ jobs:
           COMPILER_INDEX_STORE_ENABLE = NO
           XCEOF
 
-      # CI-only memory tuning for GitHub's 7 GB macos-15 runner, kept as is on the Mac mini until re-tuned. Appended at build
+      # CI-only memory tuning, set for GitHub's 7 GB macos-15 runner. Appended at build
       # time so the repo's gradle.properties stays untouched for local dev;
       # in a Java properties file the LAST occurrence of a key wins.
       # Rollback: delete this step and the "Upload JVM OOM diagnostics" step.
@@ -260,8 +259,10 @@ jobs:
         run: |
           d=/Users/runner/work/jvm-dumps
           mkdir -p "$d"
-          find ~/Library/Logs/gym ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports \
-            -newer "$RUNNER_TEMP/job-start" -type f -exec cp {} "$d/" \; 2>/dev/null || true
+          find ~/Library/Logs/gym -newer "$RUNNER_TEMP/job-start" -type f -exec cp {} "$d/" \; 2>/dev/null || true
+          # Only the build's own crashes: this artifact is public.
+          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -newer "$RUNNER_TEMP/job-start" -type f \
+            \( -name 'java*' -o -name 'xcodebuild*' \) -exec cp {} "$d/" \; 2>/dev/null || true
           find "$GITHUB_WORKSPACE" -maxdepth 3 -name 'hs_err_pid*.log' -exec cp {} "$d/" \; 2>/dev/null || true
           ls -la "$d"
 
@@ -315,4 +316,5 @@ jobs:
           # The build action made its keychain the default one.
           security default-keychain -d user -s login.keychain || true
           rm -rf ios-build*.p12 ios-build*.cer ios-build-*.mobileprovision fastlane
+          rm -rf /Users/runner/work/jvm-dumps ~/Library/Developer/Xcode/DerivedData/iosApp-*
           find ~/Library/Developer/Xcode/Archives -name '*.xcarchive' -newer "$RUNNER_TEMP/job-start" -prune -exec rm -rf {} + 2>/dev/null || true
