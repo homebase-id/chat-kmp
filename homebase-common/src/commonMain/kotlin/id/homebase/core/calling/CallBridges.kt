@@ -38,22 +38,31 @@ interface CallPictureInPictureBridge {
     fun stop()
 }
 
-/** Holds the PushKit token until Koin is up (App.init runs before initializeApp, which a pending crash report skips). */
+/** Holds the PushKit token, or its invalidation, until Koin is up (App.init runs before initializeApp, which a pending crash report skips). */
 class VoipTokenRelay {
     @kotlin.concurrent.Volatile
     private var token: String? = null
 
     @kotlin.concurrent.Volatile
-    private var sink: ((String) -> Unit)? = null
+    private var sink: ((String?) -> Unit)? = null
 
-    fun onToken(token: String) {
+    @kotlin.concurrent.Volatile
+    private var reported = false
+
+    fun onToken(token: String) = report(token)
+
+    fun onInvalidated() = report(null)
+
+    private fun report(token: String?) {
         this.token = token
+        reported = true
         sink?.invoke(token)
     }
 
-    fun attach(sink: (String) -> Unit) {
+    /** [sink] gets null when PushKit invalidated the token. */
+    fun attach(sink: (String?) -> Unit) {
         this.sink = sink
-        token?.let(sink)
+        if (reported) sink(token)
     }
 }
 

@@ -424,6 +424,16 @@ class NotificationService(
         launchRegistration { getToken()?.let { registerToken(it, Send.IfChanged) } }
     }
 
+    fun onVoipTokenInvalidated() {
+        voipToken = null
+        Logger.i(tag = "NotificationService") { "VoIP token invalidated" }
+        launchRegistration {
+            // Under the send lock, so a registration already in flight can't store the dead token back.
+            sendInOrder.withLock { userPreferences.pushVoipToken = null }
+            getToken()?.let { registerToken(it, Send.IfChanged) }
+        }
+    }
+
     /**
      * Called from platform FCM service when a new token is received.
      * Forwards to the same listener path as KMPNotifier's built-in service.

@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NotificationServiceRegistrationTest {
@@ -176,5 +178,27 @@ class NotificationServiceRegistrationTest {
         next.backend.listener!!.onNewToken("fcm-token")
 
         assertEquals(2, next.sends(), "the unchanged report carries the refresh the foreground asked for")
+    }
+
+    @Test
+    fun anInvalidatedVoipTokenIsForgottenUntilPushKitGivesANewOne() = runTest {
+        val first = process()
+        first.service.onVoipToken("pushkit-1")
+        assertEquals(1, first.sends())
+
+        first.service.onVoipTokenInvalidated()
+        assertEquals(2, first.sends(), "the invalidation re-registers")
+        assertFalse("pushkit-1" in prefs.pushSubscription!!, "the registration the server accepted has no VoIP token")
+        assertNull(prefs.pushVoipToken)
+        first.end()
+
+        val next = process()
+        next.service.registerCurrentToken()
+        assertEquals(3, next.sends())
+        assertFalse("pushkit-1" in prefs.pushSubscription!!, "the dead token doesn't come back from storage")
+
+        next.service.onVoipToken("pushkit-2")
+        assertEquals(4, next.sends())
+        assertEquals("pushkit-2", prefs.pushVoipToken)
     }
 }

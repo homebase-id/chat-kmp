@@ -28,7 +28,10 @@ private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
  * into the single CallService and mirrors outgoing/connected/ended state back to CallKit.
  */
 fun startAppleCallCoordinator() {
-    CallBridges.voipToken.attach { NotificationEntry.fromKoin().onVoipToken(it) }
+    CallBridges.voipToken.attach { token ->
+        val entry = NotificationEntry.fromKoin()
+        if (token != null) entry.onVoipToken(token) else entry.onVoipTokenInvalidated()
+    }
     val koin = KoinPlatformTools.defaultContext().get()
     val service = koin.get<CallService>()
     if (!service.available) return
