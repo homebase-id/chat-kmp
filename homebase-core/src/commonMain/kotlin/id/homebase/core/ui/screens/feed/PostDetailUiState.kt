@@ -22,6 +22,7 @@ data class PostDetailUiState(
     val reactorsSheet: List<ReactionDisplayItem>? = null,
     val isReactorsLoading: Boolean = false,
     val reactorsCounts: Map<String, Int> = emptyMap(),
+    val reactorsFailure: ReactorsFailure? = null,
     val errorMessage: String? = null,
     /** Why the post didn't load from its author; null while loading, once loaded, or when it isn't a quoted post. */
     val loadFailure: PostLoadFailure? = null,

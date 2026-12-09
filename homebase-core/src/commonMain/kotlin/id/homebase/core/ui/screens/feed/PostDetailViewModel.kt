@@ -31,7 +31,6 @@ import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.feed.services.threadRootId
 import id.homebase.core.feed.services.threadRootIn
 import id.homebase.core.feed.services.withOwnReactions
-import id.homebase.core.widget.ReactionDisplayItem
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -96,7 +95,7 @@ class PostDetailViewModel(
     // Folded so the aux combine below stays on the typed 5-arg overload.
     private val _postAux = combine(_liveReactionSummary, _canReact, _ownReactions, ::Triple)
 
-    private val _reactors = MutableStateFlow(ReactorsState())
+    private val reactors = ReactorsSheet(viewModelScope)
 
     private val commentOwnRequested = mutableSetOf<Uuid>()
 
@@ -225,12 +224,12 @@ class PostDetailViewModel(
     // Folded so the main combine stays on the typed 5-arg overload.
     private val _detailAux = combine(
         _selfOdinId,
-        _reactors,
+        reactors.state,
         namesWithYou(contactService, ownerSession),
         _postAux,
         _authorRead,
-    ) { self, reactors, names, (liveReactions, canReact, ownReactions), authorRead ->
-        DetailAux(self, reactors, names, liveReactions, canReact, ownReactions, authorRead)
+    ) { self, sheet, names, (liveReactions, canReact, ownReactions), authorRead ->
+        DetailAux(self, sheet, names, liveReactions, canReact, ownReactions, authorRead)
     }
 
     // Needs the resolved post, not just [postId]: routing a peer comment read wants author/channel/globalTransitId.
@@ -272,6 +271,7 @@ class PostDetailViewModel(
             reactorsSheet = aux.reactors.list,
             isReactorsLoading = aux.reactors.loading,
             reactorsCounts = aux.reactors.counts,
+            reactorsFailure = aux.reactors.failure,
             canReact = aux.canReact,
             errorMessage = null,
             loadFailure = aux.authorRead.failure.takeIf { post == null },
@@ -419,38 +419,17 @@ class PostDetailViewModel(
 
     fun showReactors() {
         val post = uiState.value.post ?: return
-        val opened = ReactorsState(
-            list = emptyList(),
-            loading = true,
+        reactors.show(
             counts = post.reactionPreview.emojiCounts(),
-        )
-        _reactors.value = opened
-        viewModelScope.launch {
-            try {
-                val reactors = reactionService.listReactors(post, null).map {
-                    ReactionDisplayItem(
-                        odinId = it.odinId.domainName,
-                        // The sheet shows the name from displayNames.
-                        displayName = it.odinId.domainName,
-                        emoji = it.emoji,
-                    )
-                }
-                // Drop if the user dismissed the sheet while the fetch was in flight.
-                if (_reactors.value.list != null) {
-                    _reactors.value = opened.copy(list = reactors, loading = false)
-                }
-            } catch (e: Exception) {
-                Logger.e(throwable = e, tag = TAG) { "showReactors failed: ${e.message}" }
-                _reactors.value = ReactorsState()
-                _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
-            }
-        }
+            onFailure = { e ->
+                Logger.w(throwable = e, tag = TAG) { "showReactors failed for post=${post.id}: ${e.message}" }
+            },
+        ) { reactionService.reactorItems(post) }
     }
 
-    fun dismissReactors() {
-        _reactors.value = ReactorsState()
-    }
+    fun retryReactors() = reactors.retry()
 
+    fun dismissReactors() = reactors.dismiss()
 
     // [FeedPostItem.driveId] is the channel-drive alias the sender wrote to — the correct channelId to delete against.
     fun deletePost() {
@@ -480,14 +459,6 @@ class PostDetailViewModel(
         }
     }
 }
-
-// [list] null == closed, non-null (possibly empty) == open.
-private data class ReactorsState(
-    val list: List<ReactionDisplayItem>? = null,
-    val loading: Boolean = false,
-    /** Exact per-emoji tallies off the post header; a roster read is capped at one page. */
-    val counts: Map<String, Int> = emptyMap(),
-)
 
 private data class DetailAux(
     val self: OdinId?,
