@@ -39,11 +39,7 @@ class UltraHdrTest {
         val primaryEnd = UltraHdr.gainmapRange(joined)!!.first.toInt()
         val primary = joined.copyOfRange(0, primaryEnd)
 
-        val segments = mutableListOf<String>()
-        walkJpegSegments(primary) { marker, payload, end ->
-            segments += if (startsWith(primary, payload, end, MPF_HEADER)) "MPF" else marker.toString(16).uppercase()
-            true
-        }
+        val segments = primary.segmentNames()
         assertEquals(listOf("E0", "E1", "E2", "MPF", "E1"), segments.take(5), "JFIF, XMP, the ISO version, the MPF index, then the primary's EXIF")
         assertTrue(segments.indexOf("MPF") < segments.indexOf("DB"), "the MPF index comes before the first quantization table")
     }
@@ -193,5 +189,13 @@ class UltraHdrTest {
                 abs(expected.hdrCapacityMax - actual.hdrCapacityMax) < 1e-5,
             "$message: expected $expected, got $actual",
         )
+    }
+}
+
+/** The segments ahead of the scan, by marker ("E0", "DB") or "MPF" for the MPF index. */
+internal fun ByteArray.segmentNames(): List<String> = mutableListOf<String>().also { names ->
+    walkJpegSegments(this) { marker, payload, end ->
+        names += if (startsWith(this, payload, end, MPF_HEADER)) "MPF" else marker.toString(16).uppercase()
+        true
     }
 }

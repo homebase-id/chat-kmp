@@ -21,6 +21,9 @@ data class GainmapMetadata(
     val channels: Int get() = maxOf(gainMapMin.size, gainMapMax.size, gamma.size, offsetSdr.size, offsetHdr.size)
 }
 
+/** A gain map as its own JPEG, and how to apply it. */
+internal class Gainmap(val jpeg: ByteArray, val metadata: GainmapMetadata)
+
 /**
  * Ultra HDR JPEGs: an SDR primary image, then a gain-map JPEG, joined by an MPF index (CIPA DC-007), with the gain
  * map's metadata in both the `hdrgm` XMP Android 14 reads and the ISO 21496-1 block Android 15+, iOS 18+ and browsers
@@ -85,6 +88,11 @@ internal object UltraHdr {
      */
     fun join(primary: ByteArray, gainmap: ByteArray, metadata: GainmapMetadata): ByteArray {
         require(isJpeg(primary) && isJpeg(gainmap)) { "both images must be JPEGs" }
+        return assemble(joined(primary, primary.size, gainmap, metadata))
+    }
+
+    // [join]'s pieces, with the primary as [primary]'s bytes up to [primaryEnd].
+    private fun joined(primary: ByteArray, primaryEnd: Int, gainmap: ByteArray, metadata: GainmapMetadata): List<Piece> {
         val gainmapPieces = withSegments(gainmap, listOf(
             jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + HdrgmXmp.encodeGainmap(metadata)),
             jpegSegment(MARKER_APP2, ISO_NAMESPACE + IsoGainmapMetadata.encode(metadata)),
@@ -93,31 +101,37 @@ internal object UltraHdr {
         val primaryPieces = withSegments(primary, listOf(
             jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + HdrgmXmp.encodePrimary(gainmapSize)),
             jpegSegment(MARKER_APP2, ISO_NAMESPACE + ISO_VERSION),
-        ), multiPicture = true)
+        ), multiPicture = true, until = primaryEnd)
         // ImageIO before iOS 27 finds the MPF index only ahead of the image's tables. Its offsets count from after "MPF\0".
         val mpfAt = primaryPieces.head.sumOf { it.size }
         val primarySize = mpfAt + MPF_SEGMENT_SIZE + primaryPieces.rest.sumOf { it.size }
         val mpf = mpfSegment(primarySize, gainmapSize, gainmapOffset = primarySize - (mpfAt + 8))
-        return assemble(primaryPieces.head + Piece.Literal(mpf) + primaryPieces.rest + gainmapPieces)
+        return primaryPieces.head + Piece.Literal(mpf) + primaryPieces.rest + gainmapPieces
+    }
+
+    /** [jpeg]'s gain map, read whole from memory, or null when it has none. */
+    fun gainmapOf(jpeg: ByteArray): Gainmap? {
+        val range = gainmapRange(jpeg)?.takeIf { it.last < jpeg.size } ?: return null
+        val gainmap = jpeg.copyOfRange(range.first.toInt(), range.last.toInt() + 1)
+        return metadataOf(gainmap)?.let { Gainmap(gainmap, it) }
     }
 
     /**
-     * [jpeg] laid out as [join] lays out an Ultra HDR JPEG, which ImageIO before iOS 27 needs, with anything after its
-     * gain map kept; [jpeg] itself when it has no gain map or is laid out so already.
+     * A scrubbed [jpeg] in [join]'s layout, with anything after its gain map kept; [jpeg] itself without a gain map. Like
+     * [join], it keeps no XMP but its own.
      */
     fun inJoinLayout(jpeg: ByteArray): ByteArray {
-        val range = gainmapRange(jpeg)?.takeIf { it.last < jpeg.size } ?: return jpeg
-        val gainmap = jpeg.copyOfRange(range.first.toInt(), range.last.toInt() + 1)
-        val metadata = metadataOf(gainmap) ?: return jpeg
-        val joined = join(jpeg.copyOfRange(0, range.first.toInt()), gainmap, metadata) + jpeg.copyOfRange(range.last.toInt() + 1, jpeg.size)
-        return if (joined.contentEquals(jpeg)) jpeg else joined
+        val gainmap = gainmapOf(jpeg) ?: return jpeg
+        val primaryEnd = gainmapRange(jpeg)!!.first.toInt()
+        val after = primaryEnd + gainmap.jpeg.size
+        return assemble(joined(jpeg, primaryEnd, gainmap.jpeg, gainmap.metadata) + Piece.Span(jpeg, after, jpeg.size))
     }
 
     private class Pieces(val head: List<Piece>, val rest: List<Piece>)
 
     // [jpeg] as pieces: SOI, any JFIF (with [multiPicture], always one) and [added]; then its other segments without the
     // XMP, ISO and MPF ones the join writes itself, and last its scan to the end.
-    private fun withSegments(jpeg: ByteArray, added: List<ByteArray>, multiPicture: Boolean = false): Pieces {
+    private fun withSegments(jpeg: ByteArray, added: List<ByteArray>, multiPicture: Boolean = false, until: Int = jpeg.size): Pieces {
         val head = mutableListOf<Piece>(Piece.Span(jpeg, 0, 2))
         val kept = mutableListOf<Piece>()
         var jfif: ByteArray? = null
@@ -139,7 +153,7 @@ internal object UltraHdr {
         }
         // ImageIO on iOS 18 looks for a gain map only in a file whose JFIF ends in "AMPF", as Apple's own do.
         if (multiPicture) head += Piece.Literal(jpegSegment(MARKER_APP0, (jfif ?: DEFAULT_JFIF) + AMPF))
-        return Pieces(head + added.map { Piece.Literal(it) }, kept + Piece.Span(jpeg, at, jpeg.size))
+        return Pieces(head + added.map { Piece.Literal(it) }, kept + Piece.Span(jpeg, at, until))
     }
 
     private fun mpfSegment(primarySize: Int, gainmapSize: Int, gainmapOffset: Int): ByteArray {

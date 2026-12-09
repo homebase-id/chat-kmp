@@ -183,11 +183,8 @@ object ImageMetadataScrubber {
                 break
             }
 
-            val rebuiltXmp = if (marker == MARKER_APP1) gainmapXmpApp1(src, i + 2, segmentEnd) else null
-            // Already rebuilt, so scrubbing twice changes nothing.
-            val unchanged = rebuiltXmp != null && rebuiltXmp.contentEquals(src.copyOfRange(j - 1, segmentEnd))
-            val gainmapXmp = rebuiltXmp.takeUnless { unchanged }
-            if (gainmapXmp == null && !unchanged && shouldDropSegment(marker)) {
+            val gainmapXmp = if (marker == MARKER_APP1) gainmapXmpApp1(src, i + 2, segmentEnd) else null
+            if (gainmapXmp == null && shouldDropSegment(marker)) {
                 droppedAnything = true
                 resize(segmentStart - segmentEnd)
             } else {
@@ -206,11 +203,13 @@ object ImageMetadataScrubber {
             i = segmentEnd
         }
 
-        if (droppedAnything) mpf?.let { span ->
-            if (resized != 0 || resizedAfterMpf != 0) pieces[pieces.indexOf(span)] = Piece.Literal(movedMpf(src, span, resized, resizedAfterMpf))
+        val scrubbed = if (!droppedAnything) src else {
+            val span = mpf
+            if (span != null && (resized != 0 || resizedAfterMpf != 0)) pieces[pieces.indexOf(span)] = Piece.Literal(movedMpf(src, span, resized, resizedAfterMpf))
+            assemble(pieces)
         }
-        // An Ultra HDR file as Android writes it has its MPF index behind the tables, where ImageIO before iOS 27 misses it.
-        val out = UltraHdr.inJoinLayout(if (droppedAnything) assemble(pieces) else src)
+        // Android writes its MPF index behind the tables.
+        val out = UltraHdr.inJoinLayout(scrubbed)
         return if (out.contentEquals(src)) Outcome.NothingToStrip else Outcome.Scrubbed(out)
     }
 
