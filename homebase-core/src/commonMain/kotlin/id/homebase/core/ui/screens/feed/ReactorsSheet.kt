@@ -47,7 +47,7 @@ internal class ReactorsSheet(private val scope: CoroutineScope) {
             } catch (e: Exception) {
                 // Only our own cancellation stays silent; a torn-down client's CancellationException is a failure.
                 ensureActive()
-                _state.value = opened.copy(loading = false, failure = ReactorsFailure(FailureKind.of(e), e.serverReason() ?: e.message))
+                _state.value = opened.copy(loading = false, failure = ReactorsFailure(FailureKind.of(e), e.serverReason()))
                 onFailure(e)
                 return@launch
             }

@@ -376,7 +376,7 @@ class PostDetailViewModel(
         reactors.show(
             counts = post.reactionPreview.emojiCounts(),
             onFailure = { e ->
-                Logger.e(throwable = e, tag = TAG) { "showReactors failed: ${e.message}" }
+                Logger.w(throwable = e, tag = TAG) { "showReactors failed for post=${post.id}: ${e.message}" }
             },
         ) { reactionService.reactorItems(post) }
     }

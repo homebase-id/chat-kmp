@@ -104,4 +104,19 @@ class ReactorsSheetTest {
         assertEquals(listOf(alice), sheet.state.value.list)
         assertNull(sheet.state.value.failure)
     }
+
+    @Test
+    fun retryAfterDismiss_doesNotReopenTheSheet() = runTest {
+        val sheet = ReactorsSheet(this)
+        var calls = 0
+        sheet.show(emptyMap(), {}) { calls++; throw NetworkException(RuntimeException("offline")) }
+        advanceUntilIdle()
+        sheet.dismiss()
+
+        sheet.retry()
+        advanceUntilIdle()
+
+        assertNull(sheet.state.value.list)
+        assertEquals(1, calls)
+    }
 }
