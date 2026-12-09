@@ -34,7 +34,8 @@ class UltraHdrTest {
 
     @Test
     fun jfifStaysFirstAndTheMpfIndexComesBeforeTheImageTables() {
-        val joined = UltraHdr.join(jpeg(1), jpeg(2), metadata)
+        val joined = UltraHdr.join(ImageMetadataScrubber.withOrientation(jpeg(1), 6), jpeg(2), metadata)
+        assertNotNull(UltraHdr.gainmapOf(joined), "the gain map is found past the primary's own EXIF")
         val primaryEnd = UltraHdr.gainmapRange(joined)!!.first.toInt()
         val primary = joined.copyOfRange(0, primaryEnd)
 
@@ -43,7 +44,7 @@ class UltraHdrTest {
             segments += if (startsWith(primary, payload, end, MPF_HEADER)) "MPF" else marker.toString(16).uppercase()
             true
         }
-        assertEquals(listOf("E0", "E1", "E2", "MPF"), segments.take(4), "JFIF, XMP, the ISO version, then the MPF index")
+        assertEquals(listOf("E0", "E1", "E2", "MPF", "E1"), segments.take(5), "JFIF, XMP, the ISO version, the MPF index, then the primary's EXIF")
         assertTrue(segments.indexOf("MPF") < segments.indexOf("DB"), "the MPF index comes before the first quantization table")
     }
 
