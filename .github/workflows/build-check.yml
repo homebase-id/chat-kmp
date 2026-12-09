@@ -113,7 +113,6 @@ jobs:
           java-version: "21"
           distribution: "temurin"
 
-      # The Mac mini's default Xcode stays 26.3 for the release build; PR checks build and test with 27.2.
       - name: Pick Xcode 27.2 on the Mac mini
         if: runner.environment == 'self-hosted'
         run: echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
@@ -152,11 +151,16 @@ jobs:
       # iOS simulator tests for homebase-api (and the NSE preview in homebase-notifshared): the AVFoundation video
       # compressor on real clips (IosVideoCompressorTest), and the full commonTest suite (sync/database/outbox/etc.).
       # Not homebase-common's: they can't link outside the app (Firebase), so its checks run in iosAppTests.
+      # Without a named simulator the Kotlin plugin takes the first one listed, whatever its iOS.
       - name: Run iOS simulator tests
         if: ${{ matrix.name == 'iOS' }}
-        run: ./gradlew --continue :homebase-api:iosSimulatorArm64Test :homebase-notifshared:iosSimulatorArm64Test
+        run: |
+          [ -z "$SIM_RUNTIME" ] || export IOS_SIMULATOR_UDID=$(python3 scripts/ci-pick-simulator.py)
+          ./gradlew --continue :homebase-api:iosSimulatorArm64Test :homebase-notifshared:iosSimulatorArm64Test
         env:
           JDK_21: ${{ env.JAVA_HOME }}
+          SIM_RUNTIME: ${{ runner.environment == 'self-hosted' && 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' || '' }}
+          SIM_DEVICE: iPhone 18 Pro
 
       # Kept so the numbers measurement tests print (memory, quality) can be read after the run.
       - name: Upload iOS test reports

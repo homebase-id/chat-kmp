@@ -34,6 +34,10 @@ subprojects {
         systemProperty("homebase.secureStorage", "file")
     }
 
+    providers.environmentVariable("IOS_SIMULATOR_UDID").orNull?.let { udid ->
+        tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach { device.set(udid) }
+    }
+
     tasks.withType<Test>().matching { it.name == "testAndroidHostTest" || it.name.endsWith("UnitTest") }.configureEach {
         dependsOn(syncRobolectricJars)
         systemProperty("robolectric.offline", "true")

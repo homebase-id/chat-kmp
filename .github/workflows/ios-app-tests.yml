@@ -56,13 +56,9 @@ jobs:
           xcode-version: "26.3"
 
       # setup-xcode needs sudo, which the Mac mini's runner account doesn't have without a password.
-      # The exact runtime: a device-specific iOS 27.2 runtime beside it holds only an "iPhone Duo".
-      - name: Pick Xcode 27.2 and an iOS 27.2 iPhone on the Mac mini
+      - name: Pick Xcode 27.2 on the Mac mini
         if: runner.environment == 'self-hosted'
-        run: |
-          echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
-          echo "SIM_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-27-2" >> "$GITHUB_ENV"
-          echo "SIM_DEVICE=iPhone 18 Pro" >> "$GITHUB_ENV"
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Set up JDK
         uses: actions/setup-java@v5
@@ -100,16 +96,11 @@ jobs:
           JDK_21: ${{ env.JAVA_HOME }}
 
       - name: Boot a simulator
+        env:
+          SIM_RUNTIME: ${{ runner.environment == 'self-hosted' && 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' || '' }}
+          SIM_DEVICE: iPhone 18 Pro
         run: |
-          udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, os, sys
-          devices = json.load(sys.stdin)["devices"]
-          runtime, name = os.environ.get("SIM_RUNTIME"), os.environ.get("SIM_DEVICE")
-          if runtime:
-              print(next(d["udid"] for d in devices.get(runtime, []) if d["name"] == name))
-          else:
-              ios = sorted((k for k in devices if "iOS" in k), reverse=True)
-              print(next(d["udid"] for k in ios for d in devices[k] if d["name"].startswith("iPhone")))')
+          udid=$(python3 scripts/ci-pick-simulator.py)
           # The Mac mini keeps its simulators: one left booted would fail the boot, and an earlier run's app and data would stay.
           xcrun simctl shutdown "$udid" 2>/dev/null || true
           xcrun simctl erase "$udid"
