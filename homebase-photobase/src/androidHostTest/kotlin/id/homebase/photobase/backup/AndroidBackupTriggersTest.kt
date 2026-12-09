@@ -34,10 +34,15 @@ import kotlin.uuid.Uuid
 class AndroidBackupTriggersTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val settings = BackupSettings(enabled = true)
-    private val triggers = AndroidBackupTriggers(context)
+    private var userJobExecuting = false
+    private val triggers = AndroidBackupTriggers(context) { jobId -> jobId == AndroidBackupTriggers.USER_INITIATED_JOB_ID && userJobExecuting }
     private val jobs get() = context.getSystemService(JobScheduler::class.java)
     private val watch get() = jobs.getPendingJob(AndroidBackupTriggers.LIBRARY_WATCH_JOB_ID)
     private val video = Uuid.random()
+    private val userJob get() = jobs.getPendingJob(AndroidBackupTriggers.USER_INITIATED_JOB_ID)
+    private val android.app.job.JobInfo.wifiOnly get() = requiredNetwork!!.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+
+    private fun backUpNow(settings: BackupSettings) = triggers.startUserRequestedRun(settings, emptyFlow()) {}
 
     @Before
     fun setUp() {
@@ -45,6 +50,28 @@ class AndroidBackupTriggersTest {
             context,
             Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
         )
+    }
+
+    @Test
+    fun aWaitingBackUpNowFollowsANewWifiOnly() {
+        backUpNow(settings.copy(wifiOnly = true))
+
+        triggers.rearm(settings.copy(wifiOnly = false))
+        assertFalse(userJob!!.wifiOnly)
+
+        triggers.rearm(settings.copy(wifiOnly = true))
+        assertTrue(userJob!!.wifiOnly)
+    }
+
+    @Test
+    fun aRunningBackUpNowIsLeftAlone() {
+        backUpNow(settings.copy(wifiOnly = true))
+        val running = userJob!!
+        userJobExecuting = true
+
+        triggers.rearm(settings.copy(wifiOnly = false))
+
+        assertSame(running, userJob)
     }
 
     @Test

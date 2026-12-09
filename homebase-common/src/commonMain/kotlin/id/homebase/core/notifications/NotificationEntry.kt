@@ -107,6 +107,8 @@ class NotificationEntry(
     /** Called from the iOS PushKit delegate when the VoIP token changes. */
     fun onVoipToken(token: String) = notificationService.onVoipToken(token)
 
+    fun onVoipTokenInvalidated() = notificationService.onVoipTokenInvalidated()
+
     /** Swift-callable bridge for [onPushArrived]. */
     fun onPushArrivedAsync(
         title: String?,

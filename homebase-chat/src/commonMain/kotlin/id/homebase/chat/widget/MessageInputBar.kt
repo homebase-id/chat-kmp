@@ -699,6 +699,10 @@ fun MessageTextFieldCompact(
     LaunchedEffect(isRecordingActive) {
         onRecordingStateChanged?.invoke(isRecordingActive)
     }
+    // Keyed on the whole value: a failure in the same frame as its start must still end the bar.
+    LaunchedEffect(recordingData) {
+        if (recordingData?.startFailed == true) isRecordingActive = false
+    }
 
     val recordAudioPermissionState = rememberRecordAudioPermissionState(
         onPermissionGranted = {

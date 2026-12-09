@@ -73,7 +73,7 @@ class MomentsHeicOriginalScrubTest {
             userPreferences = env.userPreferences,
         )
 
-        val original = assertNotNull(javaClass.getResourceAsStream("/geotagged_rotated.heic")).readBytes()
+        val original = assertNotNull(javaClass.getResourceAsStream("/heic_geotagged.heic")).readBytes()
         val src = File.createTempFile("moment_", ".heic").apply { writeBytes(original) }
         val picked = AttachmentPendingFile.FileImage(
             id = Uuid.random(),
@@ -111,6 +111,6 @@ class MomentsHeicOriginalScrubTest {
         }
     }
 
-    // homebase-api's HeicFixtures puts the Exif item at 572..824; that object isn't visible from here.
+    // heic_geotagged.heic's Exif item.
     private fun ByteArray.exifItem() = copyOfRange(572, 824)
 }

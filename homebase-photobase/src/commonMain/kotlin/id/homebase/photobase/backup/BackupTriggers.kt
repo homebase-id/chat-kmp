@@ -23,6 +23,9 @@ class BatteryGuidance(val openSettings: () -> Unit)
  * - [takeVideoHeldWhenKilled], once per process before its first run, returns the video the last process was held for when it ended, unless
  *   it ended in a crash, and forgets it: that attempt isn't counted as a crashed prepare. Android reads the exit reason
  *   (a crash, native crash or ANR keeps the count). Null where nothing is held: iOS.
+ * - A "Back up now" still waiting for its network follows the Wi-Fi only setting [rearm] is given; one already running
+ *   is left as it is. Only Android 14+ has one waiting, and refuses the change from the background: the next [rearm] in
+ *   the open app applies it. Below 14 and on iOS the open app or a BGContinuedProcessingTask runs it at once.
  * - [batteryGuidance] is null where there's nothing to advise.
  */
 interface BackupTriggers : BackupScheduler {

@@ -375,6 +375,19 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aFullScanThatListsOnlyTheAlbumChoiceIsNotTheDaysCheck() = runTest {
+        source.next = DeviceChanges(emptyList(), emptyList(), mapOf("volume" to "1"), DeviceListing(onDevice = null, inChoice = emptySet()))
+        val (run, _) = newRun(uploader())
+
+        run.run(request(trigger = BackupTrigger.Periodic))
+        run.run(request(trigger = BackupTrigger.Foreground))
+        advanceUntilIdle()
+
+        assertTrue(source.checkpointsSeen.first().isEmpty(), "the first run is a full scan")
+        assertEquals(listOf(false, true), source.listingsAsked)
+    }
+
+    @Test
     fun aPressBeforeTheRunIsAnsweredByItAndOneDuringItsListingByTheNext() = runTest {
         val (run, _) = newRun(uploader())
         run.run(request(trigger = BackupTrigger.Foreground))
@@ -483,6 +496,29 @@ class PhotoBackupRunTest {
         assertEquals(BackupState.Done.code, state("a"))
         assertEquals(BackupState.Done.code, state("b"))
         assertEquals(2, ledger.counts().done)
+    }
+
+    @Test
+    fun checkingForMissingBackupsLeavesOutPhotosOutsideTheAlbumChoiceEvenIfABackgroundRunGoesFirst() = runTest {
+        source.next = fullListing(asset("camera"), asset("left"))
+        val uploader = uploader()
+        val (run, _) = newRun(uploader)
+        run.run(request())
+        advanceUntilIdle()
+        uploader.handedOff.clear()
+        source.next = DeviceChanges(
+            listOf(asset("camera")), emptyList(), mapOf("volume" to "1"),
+            DeviceListing(onDevice = setOf("camera", "left"), inChoice = setOf("camera")),
+        )
+
+        run.recheckDrive()
+        run.run(request(trigger = BackupTrigger.Periodic))
+        assertTrue(uploader.handedOff.isEmpty(), "only the press's own listing knows the album choice")
+        run.run(request(trigger = BackupTrigger.UserRequested))
+        advanceUntilIdle()
+
+        assertEquals(listOf("camera"), uploader.handedOff)
+        assertEquals(BackupState.Done.code, state("left"))
     }
 
     @Test
@@ -935,6 +971,24 @@ class PhotoBackupRunTest {
         assertEquals(BackupState.New.code, cloud.state)
         assertEquals(0L, cloud.attempts)
         assertTrue(cloud.nextAttemptAt > now, "must not use up the next short window too")
+    }
+
+    @Test
+    fun aPhotoOnACardThatIsOutWaitsWithoutCountingAFailureEvenWhenDownloadsAreAllowed() = runTest {
+        source.onACardThatIsOut += "card"
+        source.next = fullListing(asset("card"), asset("local"))
+        val uploader = uploader()
+        val (run, _) = newRun(uploader)
+
+        run.run(request())
+        run.run(request(trigger = BackupTrigger.BackgroundProcessing))
+
+        assertEquals(listOf("local"), uploader.handedOff)
+        assertEquals(1, source.exportsAsked.count { it == "card" }, "a download brings no card back")
+        val card = ledger.row("card")!!
+        assertEquals(BackupState.New.code, card.state)
+        assertEquals(0L, card.attempts)
+        assertTrue(card.nextAttemptAt > now)
     }
 
     @Test

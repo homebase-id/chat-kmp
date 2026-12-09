@@ -9,7 +9,6 @@ import android.graphics.Shader
 import android.os.Debug
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
@@ -105,10 +104,7 @@ class LargeDecodeAndroidTest {
         const val MAX_SPREAD = 5.0
         const val MEASUREMENT_SLACK = 1.05
 
-        val heic48: ByteArray by lazy {
-            InstrumentationRegistry.getInstrumentation().context.assets
-                .open("test_images/Gradient_48mp.heic").use { it.readBytes() }
-        }
+        val heic48: ByteArray by lazy { LibraryPhoto.GRADIENT_48MP_HEIC.bytes }
 
         // Row by row, so the 112 MB of pixels never sit on the Java heap as an IntArray.
         val stripesPng: ByteArray by lazy {

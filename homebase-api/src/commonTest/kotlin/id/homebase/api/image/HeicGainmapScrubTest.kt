@@ -1,7 +1,5 @@
 package id.homebase.api.image
 
-import id.homebase.api.image.HeicGainmapTestFiles.APPLE_GAINMAP_HEIC
-import id.homebase.api.image.HeicGainmapTestFiles.ISO_GAINMAP_HEIC
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -10,13 +8,16 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class HeicGainmapScrubTest {
+    private val apple = LibraryPhoto.HEIC_APPLE_GAINMAP.bytes
+    private val iso = LibraryPhoto.HEIC_ISO_GAINMAP.bytes
+
     private fun ByteArray.has(text: String) = decodeToString().contains(text)
 
     @Test
     fun anIphoneGainmapKeepsItsXmpAndHeadroomAndLosesWhoTookIt() {
-        assertTrue(APPLE_GAINMAP_HEIC.has("SERIAL123") && APPLE_GAINMAP_HEIC.has("2026:01:02"), "the fixture identifies its taker")
-        val scrubbed = assertIs<ImageMetadataScrubber.Outcome.Scrubbed>(ImageMetadataScrubber.scrubWithOutcome(APPLE_GAINMAP_HEIC)).bytes
-        assertEquals(APPLE_GAINMAP_HEIC.size, scrubbed.size)
+        assertTrue(apple.has("SERIAL123") && apple.has("2026:01:02"), "the fixture identifies its taker")
+        val scrubbed = assertIs<ImageMetadataScrubber.Outcome.Scrubbed>(ImageMetadataScrubber.scrubWithOutcome(apple)).bytes
+        assertEquals(apple.size, scrubbed.size)
         assertFalse(scrubbed.has("SERIAL123"), "body serial")
         assertFalse(scrubbed.has("2026:01:02"), "capture time")
         assertTrue(scrubbed.has("<HDRGainMap:HDRGainMapVersion>65536</HDRGainMap:HDRGainMapVersion>"), "the gain map's XMP")
@@ -27,19 +28,19 @@ class HeicGainmapScrubTest {
 
     @Test
     fun anIsoToneMapIsReadFromItsOwnItem() {
-        val metadata = assertNotNull(ImageMetadataScrubber.heifToneMap(ISO_GAINMAP_HEIC))
-        assertTrue(kotlin.math.abs(metadata.hdrCapacityMax - HeicGainmapTestFiles.ISO_HEADROOM_STOPS) < 0.01, "headroom ${metadata.hdrCapacityMax}")
-        assertEquals(null, ImageMetadataScrubber.heifToneMap(APPLE_GAINMAP_HEIC))
-        assertEquals(metadata, ImageMetadataScrubber.heifToneMap(ImageMetadataScrubber.scrub(ISO_GAINMAP_HEIC)), "scrubbing keeps it")
+        val metadata = assertNotNull(ImageMetadataScrubber.heifToneMap(iso))
+        assertTrue(kotlin.math.abs(metadata.hdrCapacityMax - LibraryPhoto.HEIC_ISO_GAINMAP.hdrStops!!) < 0.01, "headroom ${metadata.hdrCapacityMax}")
+        assertEquals(null, ImageMetadataScrubber.heifToneMap(apple))
+        assertEquals(metadata, ImageMetadataScrubber.heifToneMap(ImageMetadataScrubber.scrub(iso)), "scrubbing keeps it")
     }
 
     @Test
     fun anIsoGainmapIsInItsOwnItemAndSurvives() {
-        val scrubbed = assertIs<ImageMetadataScrubber.Outcome.Scrubbed>(ImageMetadataScrubber.scrubWithOutcome(ISO_GAINMAP_HEIC)).bytes
+        val scrubbed = assertIs<ImageMetadataScrubber.Outcome.Scrubbed>(ImageMetadataScrubber.scrubWithOutcome(iso)).bytes
         assertFalse(scrubbed.has("SERIAL123"), "body serial")
         assertFalse(scrubbed.has("2026:01:02"), "capture time")
         val idat = "idat".encodeToByteArray()
-        val tmap = (0..ISO_GAINMAP_HEIC.size - 4).first { at -> idat.indices.all { ISO_GAINMAP_HEIC[at + it] == idat[it] } }
-        assertTrue(ISO_GAINMAP_HEIC.copyOfRange(tmap, tmap + 70).contentEquals(scrubbed.copyOfRange(tmap, tmap + 70)), "the tone map is untouched")
+        val tmap = (0..iso.size - 4).first { at -> idat.indices.all { iso[at + it] == idat[it] } }
+        assertTrue(iso.copyOfRange(tmap, tmap + 70).contentEquals(scrubbed.copyOfRange(tmap, tmap + 70)), "the tone map is untouched")
     }
 }

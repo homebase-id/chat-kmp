@@ -3013,6 +3013,8 @@
     <string name="chat_error_apply_drawing">Kunne ikke anvende tegningen: %1$s</string>
     <string name="chat_error_start_recording">Kunne ikke starte optagelsen: %1$s</string>
     <string name="chat_error_send_recording">Kunne ikke sende optagelsen: %1$s</string>
+    <string name="chat_error_microphone_blocked">Mikrofonen er blokeret. Giv adgang til mikrofonen i din browser eller dine systemindstillinger for at optage en talebesked.</string>
+    <string name="chat_error_no_microphone">Ingen mikrofon fundet. Tilslut en for at optage en talebesked.</string>
     <string name="chat_error_edit_message">Kunne ikke redigere beskeden: %1$s</string>
     <string name="chat_error_delete_message_everyone">Kunne ikke slette beskeden for alle: %1$s</string>
     <string name="chat_error_delete_message_me">Kunne ikke slette beskeden for dig: %1$s</string>

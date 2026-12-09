@@ -12,6 +12,7 @@ import id.homebase.core.settings.UserPreferences
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -25,6 +26,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NotificationServiceRegistrationTest {
@@ -46,6 +49,7 @@ class NotificationServiceRegistrationTest {
     )
 
     private val subscribes = AtomicInteger()
+    private var subscribeGate: CompletableDeferred<Unit>? = null
     private val prefs = UserPreferences(InMemorySettings())
     private val processes = mutableListOf<Process>()
 
@@ -55,7 +59,10 @@ class NotificationServiceRegistrationTest {
     private suspend fun TestScope.process(authState: YouAuthState = YouAuthState.Unauthenticated): Process {
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
         val httpClient = HttpClient(MockEngine { request ->
-            if (request.url.encodedPath.contains("/push/subscribe")) subscribes.incrementAndGet()
+            if (request.url.encodedPath.contains("/push/subscribe")) {
+                subscribeGate?.await()
+                subscribes.incrementAndGet()
+            }
             respondOk()
         })
         val credentials = CredentialsManager().apply {
@@ -176,5 +183,41 @@ class NotificationServiceRegistrationTest {
         next.backend.listener!!.onNewToken("fcm-token")
 
         assertEquals(2, next.sends(), "the unchanged report carries the refresh the foreground asked for")
+    }
+
+    @Test
+    fun anInvalidatedVoipTokenIsForgottenUntilPushKitGivesANewOne() = runTest {
+        val first = process()
+        first.service.onVoipToken("pushkit-1")
+        assertEquals(1, first.sends())
+
+        first.service.onVoipTokenInvalidated()
+        assertEquals(2, first.sends(), "the invalidation re-registers")
+        assertFalse("pushkit-1" in prefs.pushSubscription!!, "the registration the server accepted has no VoIP token")
+        assertNull(prefs.pushVoipToken)
+        first.end()
+
+        val next = process()
+        next.service.registerCurrentToken()
+        assertEquals(3, next.sends())
+        assertFalse("pushkit-1" in prefs.pushSubscription!!, "the dead token doesn't come back from storage")
+
+        next.service.onVoipToken("pushkit-2")
+        assertEquals(4, next.sends())
+        assertEquals("pushkit-2", prefs.pushVoipToken)
+    }
+
+    @Test
+    fun aVoipTokenInvalidatedWhileItIsBeingSentIsNotStoredBack() = runTest {
+        val p = process()
+        val gate = CompletableDeferred<Unit>().also { subscribeGate = it }
+        p.service.onVoipToken("pushkit-1")
+
+        p.service.onVoipTokenInvalidated()
+        gate.complete(Unit)
+
+        assertEquals(2, p.sends())
+        assertNull(prefs.pushVoipToken)
+        assertFalse("pushkit-1" in prefs.pushSubscription!!)
     }
 }

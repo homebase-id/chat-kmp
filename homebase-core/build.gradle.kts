@@ -219,6 +219,8 @@ kotlin {
             implementation(libs.jetbrains.compose.ui.test)
             implementation(libs.okio.fakefilesystem)
         }
+        // homebase-api's shared test photos, not a copy of them.
+        jvmTest.get().resources.srcDir(rootProject.file("homebase-api/src/testPhotos"))
         jvmTest.dependencies {
             implementation(compose.desktop.currentOs)
             implementation(libs.koin.test)

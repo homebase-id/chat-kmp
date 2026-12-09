@@ -78,6 +78,11 @@ final class CallKitManager: NSObject, CXProviderDelegate, PKPushRegistryDelegate
         CallBridges.shared.voipToken.onToken(token: token)
     }
 
+    func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) {
+        guard type == .voIP else { return }
+        CallBridges.shared.voipToken.onInvalidated()
+    }
+
     func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingPushWith payload: PKPushPayload, for type: PKPushType, completion: @escaping () -> Void) {
         let dict = payload.dictionaryPayload
         var data: [String: String] = [:]

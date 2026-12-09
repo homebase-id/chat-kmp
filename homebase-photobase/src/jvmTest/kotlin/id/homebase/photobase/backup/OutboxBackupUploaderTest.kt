@@ -26,6 +26,7 @@ import id.homebase.api.file.uploadTempDirectory
 import id.homebase.api.image.ImageMetadata
 import id.homebase.api.image.ImageMetadataScrubber
 import id.homebase.api.image.MediaQuality
+import id.homebase.api.platform.BackgroundExecutionAssertion
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.serialization.OutboxSerializer
 import id.homebase.api.sync.database.DatabaseManager
@@ -130,6 +131,7 @@ class OutboxBackupUploaderTest {
         videoQuality: MediaQuality = MediaQuality.HD,
         hashedCopy: Boolean = false,
         facts: LibraryFacts = LibraryFacts(),
+        prepareWindows: MutableList<PrepareWindow> = mutableListOf(),
     ): OutboxBackupUploader {
         val source = PartsSource(parts, hashedCopy, facts)
         val outbox = OutboxSync(db, NeverSends, EventBus(), this).also { it.setOnline(false) }
@@ -139,7 +141,14 @@ class OutboxBackupUploaderTest {
         val service = UploadService(encryptor, outbox, writer, seeder)
         val hasher = AssetHasher(HashedExports(source, fileOps), fileOps)
         val requests = BackupRequestBuilder(fileOps, hasher, settings = { BackupSettings(photoQuality = photoQuality, videoQuality = videoQuality) })
-        return OutboxBackupUploader(fileOps, source, hasher, requests, outbox, service, this)
+        return OutboxBackupUploader(fileOps, source, hasher, requests, outbox, service, this) { _, title -> PrepareWindow(title).also { prepareWindows += it } }
+    }
+
+    private class PrepareWindow(val title: String?) : BackgroundExecutionAssertion {
+        val progress = mutableListOf<Float>()
+        var ended = false
+        override fun end() { ended = true }
+        override fun reportProgress(fraction: Float) { progress += fraction }
     }
 
     private suspend fun queuedRequest(uniqueId: Uuid): Pair<Outbox, UploadFileRequest> {
@@ -684,6 +693,37 @@ class OutboxBackupUploaderTest {
         assertContentEquals(digest(motion), live.hash!!.plaintextContentHash(KeyHeader(live.iv!!, request.keyHeader.aesKey)), "the paired video, checked as it's encrypted")
         assertContentEquals(digest(still), request.payload(PhotobaseProtocol.ImagePayloadKey).let { it.hash!!.plaintextContentHash(KeyHeader(it.iv!!, request.keyHeader.aesKey)) })
         request.payloads.forEach { File(it.filePath).delete() }
+    }
+
+    @Test
+    fun aLivePhotoClipIsTranscodedInsideTheBackupsOwnUntitledWindow() = runTest {
+        val still = "still".encodeToByteArray()
+        val motion = "motion".encodeToByteArray()
+        val (row, uniqueId) = rowFor("a", BackupMediaType.LivePhoto, still, motion)
+        val encryption = PayloadBundleEncryptionService(fileOps, VideoPayloadProcessor(fileOps, CopyingCompressor, NoProbe), EventBus())
+        val windows = mutableListOf<PrepareWindow>()
+        val uploader = backgroundScope.uploader(livePhoto(still, motion), encryption, photoQuality = MediaQuality.STANDARD, prepareWindows = windows)
+
+        assertEquals(HandOffResult.Queued, uploader.handOff(row, uniqueId))
+
+        val window = windows.single()
+        assertNull(window.title, "a titled window is an iOS 26 system banner")
+        assertTrue(window.progress.isNotEmpty(), "the transcode reports into the backup's window, so it opens no titled one of its own")
+        assertTrue(window.ended)
+        queuedRequest(uniqueId).second.payloads.forEach { File(it.filePath).delete() }
+    }
+
+    @Test
+    fun aStillWithNoClipHoldsNoWindow() = runTest {
+        val bytes = "x".encodeToByteArray()
+        val (row, uniqueId) = rowFor("a", BackupMediaType.Image, bytes)
+        val windows = mutableListOf<PrepareWindow>()
+        val uploader = backgroundScope.uploader(listOf(ExportedPart(ExportedPartRole.Primary, file("p", bytes), "image/jpeg", false)), prepareWindows = windows)
+
+        assertEquals(HandOffResult.Queued, uploader.handOff(row, uniqueId))
+
+        assertTrue(windows.isEmpty())
+        queuedRequest(uniqueId).second.payloads.forEach { File(it.filePath).delete() }
     }
 
     private fun motionPhotoPart(clip: ByteArray, name: String = "PXL.MP.jpg") =

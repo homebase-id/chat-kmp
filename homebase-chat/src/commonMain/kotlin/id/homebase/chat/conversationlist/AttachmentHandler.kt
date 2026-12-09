@@ -2,7 +2,9 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.api.file.contentTypeFromBytes
 import co.touchlab.kermit.Logger
+import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.scratchDir
 import id.homebase.api.lib.image.ImageFormatDetector
 import id.homebase.api.video.VideoCompressionService
 import id.homebase.api.video.VideoThumbnailService
@@ -11,6 +13,8 @@ import id.homebase.chat.conversationlist.ConversationListUiEvent.ShowInfoMessage
 import id.homebase.core.audio.AudioFileInfo
 import id.homebase.core.audio.AudioRecorder
 import id.homebase.core.audio.AudioWaveFormGenerator
+import id.homebase.core.audio.MicrophoneBlockedException
+import id.homebase.core.audio.NoMicrophoneException
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.api.file.contentType
 import id.homebase.chat.services.image.StickerImageProcessor
@@ -28,6 +32,8 @@ import id.homebase.resources.chat_error_cannot_draw
 import id.homebase.resources.chat_error_open_cropper
 import id.homebase.resources.chat_error_open_draw_editor
 import id.homebase.resources.chat_error_paste_image
+import id.homebase.resources.chat_error_microphone_blocked
+import id.homebase.resources.chat_error_no_microphone
 import id.homebase.resources.chat_error_send_recording
 import id.homebase.resources.chat_error_start_recording
 import id.homebase.resources.chat_error_unattach_file
@@ -35,10 +41,12 @@ import id.homebase.resources.chat_message_audio_recording_help
 import id.homebase.resources.chat_remove_background_failed
 import io.github.vinceglb.filekit.PlatformFile
 import kotlinx.coroutines.CancellationException
+import id.homebase.core.util.isWeb
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -697,50 +705,70 @@ internal class AttachmentHandler(
 
     fun handleStartRecording(action: ConversationListUiAction.StartRecording) {
         scope.launch {
+            var path: String? = null
             try {
-                val file = newRecordingFile(
+                path = newRecordingPath(
                     "recording-${Uuid.random()}.${audioRecorder.getAudioFileExtension()}"
                 )
-                audioRecorder.startRecording(file.toString())
+                // Set before the mic opens, so a stop during the browser's prompt finds it.
                 messagesUiState.update {
-                    it.copy(
-                        recordingData = RecordingData(
-                            file = file,
-                            conversationId = action.conversationId
-                        )
-                    )
+                    it.copy(recordingData = RecordingData(path = path, conversationId = action.conversationId))
                 }
+                audioRecorder.startRecording(path)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: MicrophoneBlockedException) {
+                Logger.w("Microphone refused", e)
+                failRecording(path, ShowErrorMessage(MR.string.chat_error_microphone_blocked))
+            } catch (e: NoMicrophoneException) {
+                Logger.w("No microphone", e)
+                failRecording(path, ShowErrorMessage(MR.string.chat_error_no_microphone))
             } catch (e: Exception) {
                 Logger.e("Failed to start recording", e)
-                sendEvent(ShowErrorMessage(MR.string.chat_error_start_recording, e.toString()))
+                failRecording(path, ShowErrorMessage(MR.string.chat_error_start_recording, e.toString()))
             }
         }
     }
 
+    private fun failRecording(path: String?, event: ShowErrorMessage) {
+        sendEvent(event)
+        messagesUiState.update {
+            if (it.recordingData?.path == path) it.copy(recordingData = it.recordingData?.copy(startFailed = true)) else it
+        }
+    }
+
+    // A slow stop must not clear the recording started after it.
+    private fun clearRecording(path: String?) {
+        messagesUiState.update { if (it.recordingData?.path == path) it.copy(recordingData = null) else it }
+    }
+
     fun handleStopRecording(action: ConversationListUiAction.StopRecording) {
         scope.launch {
+            val recordingData = messagesUiState.value.recordingData
             try {
-                val recordingData = messagesUiState.value.recordingData
                 messagesUiState.update {
                     it.copy(recordingData = recordingData?.copy(isProcessing = true))
                 }
 
-                audioRecorder.stopRecording()
-                recordingData?.let { recordingData ->
+                val recorded = audioRecorder.stopRecording()
+                recordingData?.takeIf { recorded != null }?.let { recordingData ->
+                    val audioFile = platformFileFromPath(recordingData.path)
+                    // A web PlatformFile holds its own copy; the in-memory file would stay until reload.
+                    if (isWeb()) fileOperationsProvider.deleteTempFile(recordingData.path)
                     var waveFormImageFile: PlatformFile? = null
                     var audioInfo: AudioFileInfo? = null
                     try {
-                        audioInfo =
-                            audioWaveFormGenerator.generateWaveForm(recordingData.file)
+                        audioInfo = audioWaveFormGenerator.generateWaveForm(audioFile)
                         val waveFormImageBytes = audioWaveFormGenerator.saveWaveformToPng(
                             audioInfo.waveForm,
                             1000,
                             200
                         )
-                        waveFormImageFile = newWaveformCacheFile(
-                            "waveform-${Uuid.generateV4()}.png"
-                        )
-                        waveFormImageFile.writeBytesCompat(waveFormImageBytes)
+                        val waveformPath =
+                            "${fileOperationsProvider.scratchDir(AppCacheDirs.AUDIO)}/waveform-${Uuid.generateV4()}.png"
+                        fileOperationsProvider.writeStream(waveformPath, flowOf(waveFormImageBytes))
+                        waveFormImageFile = platformFileFromPath(waveformPath)
+                        if (isWeb()) fileOperationsProvider.deleteTempFile(waveformPath)
                     } catch (e: Exception) {
                         Logger.e("Failed to generate waveform", e)
                     }
@@ -751,7 +779,7 @@ internal class AttachmentHandler(
                         listOf(
                             AttachmentPendingFile.Audio(
                                 id = Uuid.random(),
-                                audioFile = recordingData.file,
+                                audioFile = audioFile,
                                 waveformFile = waveFormImageFile,
                                 lengthSeconds = audioInfo?.getDuration()?.inWholeSeconds?.toInt()
                                     ?: 0
@@ -763,7 +791,7 @@ internal class AttachmentHandler(
                 Logger.e("Failed to send recording", e)
                 sendEvent(ShowErrorMessage(MR.string.chat_error_send_recording, e.message ?: ""))
             }
-            messagesUiState.update { it.copy(recordingData = null) }
+            clearRecording(recordingData?.path)
         }
     }
 
@@ -771,7 +799,7 @@ internal class AttachmentHandler(
         scope.launch {
             try {
                 audioRecorder.stopRecording()
-                messagesUiState.value.recordingData?.file?.deleteCompat(mustExist = false)
+                messagesUiState.value.recordingData?.path?.let { fileOperationsProvider.deleteTempFile(it) }
             } catch (_: Exception) {
                 // ignore
             }

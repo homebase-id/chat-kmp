@@ -40,11 +40,23 @@ SELECT * FROM DeviceBackupAsset WHERE deviceAssetId = ?;
 selectAllIdsExcept:
 SELECT deviceAssetId FROM DeviceBackupAsset WHERE state != ?;
 
+selectIdsInStates:
+SELECT deviceAssetId, lastError FROM DeviceBackupAsset WHERE state IN ?;
+
 restart:
 UPDATE DeviceBackupAsset
 SET albumIds = :albumIds, mediaType = :mediaType, createdAt = :createdAt, modifiedAt = :modifiedAt, size = :size,
     state = :state, uniqueId = NULL, attempts = 0, lastError = NULL, nextAttemptAt = 0, uploadTaskId = NULL
 WHERE deviceAssetId = :deviceAssetId;
+
+deleteInStates:
+DELETE FROM DeviceBackupAsset WHERE deviceAssetId = ? AND state IN ?;
+
+clearBackoffOf:
+UPDATE DeviceBackupAsset SET lastError = NULL, nextAttemptAt = 0 WHERE deviceAssetId = ? AND lastError = ?;
+
+relabelError:
+UPDATE DeviceBackupAsset SET lastError = :to WHERE deviceAssetId = :id AND lastError = :from;
 
 updateAlbums:
 UPDATE DeviceBackupAsset SET albumIds = ? WHERE deviceAssetId = ?;
@@ -120,7 +132,11 @@ countSending:
 SELECT COUNT(*) FROM DeviceBackupAsset WHERE state IN :states AND (lastError IS NULL OR lastError != :retrying);
 
 selectFailures:
-SELECT deviceAssetId, lastError FROM DeviceBackupAsset WHERE state = :state ORDER BY createdAt DESC LIMIT :limit;
+SELECT deviceAssetId, lastError FROM DeviceBackupAsset
+WHERE state = :state AND (lastError IS NULL OR lastError != :hiddenError) ORDER BY createdAt DESC LIMIT :limit;
+
+countWithError:
+SELECT COUNT(*) FROM DeviceBackupAsset WHERE state = :state AND lastError = :lastError;
 
 requeueFailed:
 UPDATE DeviceBackupAsset
@@ -136,7 +152,7 @@ WHERE state = :failedState AND lastError LIKE :prefix || '%';
 recheckDone:
 UPDATE DeviceBackupAsset
 SET state = CASE WHEN uniqueId IS NULL THEN :newState ELSE :hashedState END, attempts = 0, nextAttemptAt = 0, lastError = NULL
-WHERE state = :doneState;
+WHERE deviceAssetId = :id AND state = :doneState;
 
 deleteAll:
 DELETE FROM DeviceBackupAsset;

@@ -23,7 +23,7 @@ class JvmAudioRecorder : AudioRecorder {
         return "wav"
     }
 
-    override fun startRecording(fileName: String) {
+    override suspend fun startRecording(fileName: String) {
         audioFileName = fileName
         Logger.d(tag = TAG) { "Starting recording to: $fileName" }
 
@@ -132,6 +132,7 @@ class JvmAudioRecorder : AudioRecorder {
         val inputs = AudioSystem.getMixerInfo().filter {
             AudioSystem.getMixer(it).isLineSupported(Line.Info(TargetDataLine::class.java))
         }
+        if (inputs.isEmpty()) throw NoMicrophoneException()
         var firstError: Exception? = null
         for ((index, mixerInfo) in inputs.withIndex()) {
             if (index == 1) Logger.w(throwable = firstError, tag = TAG) { "${inputs[0].name} won't open; trying each input" }

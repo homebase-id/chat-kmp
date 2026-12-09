@@ -27,7 +27,7 @@ import kotlin.uuid.Uuid
 private const val TAG = "PayloadBundleEncryption"
 
 /** A video re-encoded by [VideoPayloadProcessor] on its way out, rather than sent as it is. */
-internal val PayloadFile.transcodes: Boolean get() = contentType.startsWith("video/") && !skipVideoProcessing
+val PayloadFile.transcodes: Boolean get() = contentType.startsWith("video/") && !skipVideoProcessing
 
 class PayloadBundleEncryptionService(
     private val fileOps: FileOperationsProvider,

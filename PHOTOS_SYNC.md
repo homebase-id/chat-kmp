@@ -268,10 +268,20 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   (Android docs; Immich does exactly this: `android/.../sync/MessagesImpl30.kt:44-100`.)
 - Android ≤10: always full enumeration (cheap compared with uploading).
 - Deletions aren't in the generation delta: diff the ledger's asset ids against a full id list
-  of selected albums; asked for only by a run the user started or the open app, at most once a day or
-  after "Check for missing backups" is pressed, never by an automatic background run. A full scan lists
-  every id anyway and counts as the check: Limited access is always a full scan, and so is every iOS run
-  with an album choice that isn't the whole library (no delta there).
+  of the whole device, whatever the album choice. It is asked for only by a run the user started or
+  the open app, at most once a day or after "Check for missing backups" is pressed, never by an
+  automatic background run. A pass that lists the whole device anyway counts as the check: Limited
+  access is always a full scan, and so is a volume scanned in full (Android 10 and below always
+  are). An iOS album choice that isn't the whole library lists only the choice, which finds no
+  deletions. A volume that isn't mounted (an SD card that is out) isn't checked: its rows keep
+  their state, and exporting one waits for the card. Android 9 has one volume name for all
+  storage, so it can't tell a card that is out from deleted photos.
+- A photo outside the album choice isn't deleted: a backed-up one stays done, and one in the Outbox
+  is still sent. "Check for missing backups" sends done photos back through the server check from
+  the listing of the run that answers it, so only those in the album choice go. One not yet handed to the Outbox (new, hashed or failed) is forgotten, and comes
+  back as new when the choice includes it again; one that crashed the app while preparing stays
+  failed, and "Retry failures" leaves it out until the choice includes it again; meanwhile it isn't
+  counted or listed as a failure.
 - Permissions: `READ_MEDIA_IMAGES` + `READ_MEDIA_VIDEO` (13+), `ACCESS_MEDIA_LOCATION` plus
   `MediaStore.setRequireOriginal()` or GPS EXIF is redacted; handle partial access
   (`READ_MEDIA_VISUAL_USER_SELECTED`, 14+) by backing up only what's granted and saying so.
@@ -282,6 +292,10 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   library access → full enumeration. (Apple docs; Immich: `ios/Runner/Sync/MessagesImpl.swift:81-206`.)
 - iOS 15 and below: full enumeration each run (fetch ids only, diff against ledger).
 - Shared/iCloud shared albums are not in the change history — re-diff them on foreground only.
+- "All" (and the camera roll, which is all on iOS) backs up the user library and albums synced
+  from a computer; PhotoKit leaves synced ones out unless asked. iCloud shared albums stay out, as
+  the album picker leaves them out. Every listing's whole-device set also counts shared ones, so
+  no path marks one deleted that another listed.
 - Use `authorizationStatus(for: .readWrite)`; the old API reports `.authorized` for limited access.
 - After a background launch, the first foreground run does a full enumeration (Immich found
   deltas can miss assets after a background launch: `app_life_cycle.provider.dart:68-72`).
@@ -436,7 +450,8 @@ and for "N items keep failing".
   gone, too large) → `SKIPPED` with reason, not retried.
 - Storage full on the Homebase drive → pause all uploads, surface it, retry on foreground.
 - Auth lost → pause; never call logout from backup code.
-- Asset deleted on device: mark `DELETED_ON_DEVICE`; **never delete from Homebase automatically**
+- Asset deleted on device (absent from a whole-device listing, on storage that was read, not just
+  outside the album choice): mark `DELETED_ON_DEVICE`; **never delete from Homebase automatically**
   (backup, not mirror). Proposed later option: "remove from Homebase when deleted on phone", off.
 - Foreground and background runs share one mutex; the iOS URLSession is the only thing allowed
   to keep uploading while the app is suspended, and the ledger's `UPLOADING` state records the

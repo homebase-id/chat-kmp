@@ -72,12 +72,27 @@ class CallPushRouterTest {
     @Test
     fun voipTokenArrivingBeforeTheSinkIsReplayedOnAttach() {
         val relay = VoipTokenRelay()
-        val received = mutableListOf<String>()
+        val received = mutableListOf<String?>()
 
         relay.onToken("t1")
         relay.attach { received += it }
         relay.onToken("t2")
 
-        assertEquals(listOf("t1", "t2"), received)
+        assertEquals<List<String?>>(listOf("t1", "t2"), received)
+    }
+
+    @Test
+    fun voipTokenInvalidationIsDeliveredAndReplayedOnAttach() {
+        val relay = VoipTokenRelay()
+        val received = mutableListOf<String?>()
+
+        relay.attach { received += it }
+        relay.onToken("t1")
+        relay.onInvalidated()
+        val late = mutableListOf<String?>()
+        relay.attach { late += it }
+
+        assertEquals<List<String?>>(listOf("t1", null), received)
+        assertEquals<List<String?>>(listOf(null), late)
     }
 }
