@@ -11,6 +11,7 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.sync.database.DeviceBackupAsset
 import id.homebase.api.sync.database.EnqueueResult
 import id.homebase.api.sync.database.OUTBOX_BULK_PRIORITY
+import id.homebase.api.sync.database.OUTBOX_BULK_SENDING
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.api.file.SourceUnavailableException
@@ -70,10 +71,10 @@ class OutboxBackupUploader(
     override suspend fun stillSending(rows: Map<DeviceBackupAsset, Uuid>): Set<Uuid> =
         rows.values.filterTo(mutableSetOf()) { outboxSync.pendingUploadType(photosDriveId, it) != null }
 
-    // A plain send() is skipped in a background wake, where the WebSocket never comes up. Two
-    // workers, because a forced drain's own re-entry is a plain send() too.
+    // A plain send() is skipped in a background wake, where the WebSocket never comes up. One forced
+    // drain per bulk slot, because a forced drain's own re-entry is a plain send() too.
     override suspend fun kick() {
-        repeat(BULK_STREAMS) { outboxSync.send(force = true) }
+        repeat(OUTBOX_BULK_SENDING) { outboxSync.send(force = true) }
     }
 
     /** What [handOff] would queue, for a transport of the platform's own; null when a file changed since it was hashed. */
@@ -140,7 +141,6 @@ class OutboxBackupUploader(
     }
 
     private companion object {
-        const val BULK_STREAMS = 2
         const val TAG = "PhotoBackup"
     }
 }

@@ -160,6 +160,7 @@ class FeedCarouselScreenshotTest {
                         SharedTransitionLayout {
                             AnimatedVisibility(visible = true) {
                                 FeedTimelineList(
+                                    onOpenQuoted = {},
                                     uiState = FeedTimelineUiState(posts = posts, endReached = true),
                                     wide = wide,
                                     listState = rememberLazyListState(),

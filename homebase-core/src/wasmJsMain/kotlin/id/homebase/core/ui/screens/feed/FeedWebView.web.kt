@@ -25,7 +25,13 @@ import org.jetbrains.compose.resources.stringResource
 actual fun rememberFeedWebView(
     url: String,
     interceptor: (FeedWebRequest) -> FeedWebRequestDecision,
+    startScript: FeedStartScript?,
+    reusable: Boolean,
 ): FeedWebView = remember(url) { NoopFeedWebView }
+
+actual fun warmFeedWebView(url: String, startScript: FeedStartScript) = Unit
+
+actual fun dropKeptFeedWebView() = Unit
 
 @Composable
 actual fun PlatformFeedWebView(
@@ -46,7 +52,10 @@ actual fun PlatformFeedWebView(
     }
 }
 
+actual fun feedStartScriptSupported(): Boolean = false
+
 private object NoopFeedWebView : FeedWebView {
+    override fun replaceStartScript(startScript: FeedStartScript) = Unit
     override val state: FeedWebViewState = object : FeedWebViewState {
         override val isLoading: Boolean = false
         override val lastLoadedUrl: String? = null

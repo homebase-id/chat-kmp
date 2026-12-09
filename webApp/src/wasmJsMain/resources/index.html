@@ -304,6 +304,15 @@
         }
         // Booting without an opener: the router would otherwise keep this path for the whole session.
         if (isPermissionCallback || isDataUpgradeCallback) history.replaceState(null, "", document.baseURI);
+        // Compose's own check: failing it, ComposeViewport never composes (no bootDone, no log, no throw).
+        if (!document.createElement("canvas").getContext("webgl2")) {
+            console.warn("[homebase] WebGL2 is unavailable; not starting the app");
+            window.__homebaseBootError(
+                "This browser has WebGL2 turned off or doesn't support it, and Homebase Chat needs it to draw. " +
+                "Turn on hardware acceleration in the browser's settings, restart or update the browser, or use another one."
+            );
+            return;
+        }
         var scripts = ["odin-cvr-pin.js", "sql-wasm.js", "odin-sqljs.js", "mp4box.all.min.js", "ffmpeg-wrapper.js", "odin-ffmpeg.js", "odin-push.js", "odin-pdf.js", "<%= htmlWebpackPlugin.files.js[0] %>"];
         var loaded = 0;
         scripts.forEach(function (src) {

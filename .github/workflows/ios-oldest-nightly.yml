@@ -1,0 +1,50 @@
+name: iOS oldest supported (nightly)
+
+# The PR checks' simulator suites on the oldest supported iOS (deployment target 18.2), whose system frameworks differ.
+# Xcode 26.3, since 27.2 has no iOS 18 runtime; no iosAppTests, whose 26.3 runner hangs before connecting on the Mac mini.
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: iOS 18.2 simulator tests
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      # For its wrapper check; the Mac mini keeps its own Gradle home.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-disabled: true
+
+      - name: Run iOS simulator tests
+        run: scripts/ci-ios-simulator-tests.sh
+        env:
+          SIM_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-18-2
+          SIM_DEVICE: iPhone 16
+
+      - name: Upload iOS test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-18-test-reports
+          path: '**/build/test-results/iosSimulatorArm64Test/*.xml'
+          if-no-files-found: ignore

@@ -33,15 +33,51 @@ class UltraHdrTest {
     }
 
     @Test
-    fun jfifStaysFirstAndTheMpfIndexSitsRightBeforeTheScan() {
-        val joined = UltraHdr.join(jpeg(1), jpeg(2), metadata)
+    fun jfifStaysFirstAndTheMpfIndexComesBeforeTheImageTables() {
+        val joined = UltraHdr.join(ImageMetadataScrubber.withOrientation(jpeg(1), 6), jpeg(2), metadata)
+        assertNotNull(UltraHdr.gainmapOf(joined), "the gain map is found past the primary's own EXIF")
         val primaryEnd = UltraHdr.gainmapRange(joined)!!.first.toInt()
         val primary = joined.copyOfRange(0, primaryEnd)
 
-        assertEquals(0xE0, primary[3].toInt() and 0xFF, "JFIF right after SOI")
-        val sos = primary.indexOfMarker(0xDA)
-        val mpfStart = sos - 90 // marker, length, "MPF\0", TIFF header, three tags, two entries
-        assertEquals("MPF", primary.decodeToString(mpfStart + 4, mpfStart + 7), "the MPF segment ends where the scan starts")
+        val segments = mutableListOf<String>()
+        walkJpegSegments(primary) { marker, payload, end ->
+            segments += if (startsWith(primary, payload, end, MPF_HEADER)) "MPF" else marker.toString(16).uppercase()
+            true
+        }
+        assertEquals(listOf("E0", "E1", "E2", "MPF", "E1"), segments.take(5), "JFIF, XMP, the ISO version, the MPF index, then the primary's EXIF")
+        assertTrue(segments.indexOf("MPF") < segments.indexOf("DB"), "the MPF index comes before the first quantization table")
+    }
+
+    @Test
+    fun thePrimarysJfifEndsInAmpfAndKeepsItsValues() {
+        val joined = UltraHdr.join(jpeg(1), jpeg(2), metadata)
+        assertContentEquals(JFIF.copyOfRange(4, JFIF.size) + "AMPF".encodeToByteArray(), joined.app0Payload())
+
+        val noJfif = bytes(0xFF, 0xD8, 0xFF, 0xDB, 0, 4, 1, 2) + scan(1)
+        val fromNoJfif = UltraHdr.join(noJfif, jpeg(2), metadata)
+        assertContentEquals("JFIF".encodeToByteArray() + bytes(0, 1, 1, 0, 0, 1, 0, 1, 0, 0) + "AMPF".encodeToByteArray(), fromNoJfif.app0Payload())
+        assertNotNull(UltraHdr.gainmapOf(fromNoJfif))
+
+        val thumbnail = bytes(0xFF, 0xE0, 0, 22, 0x4A, 0x46, 0x49, 0x46, 0, 1, 2, 1, 0, 72, 0, 72, 1, 1, 9, 9, 9, 0x41, 0x4D, 0x50, 0x46)
+        val exifFirst = bytes(0xFF, 0xD8, 0xFF, 0xE1, 0, 4, 0x45, 0x78) + thumbnail + jpeg(1).copyOfRange(2 + JFIF.size, jpeg(1).size)
+        val fromExifFirst = UltraHdr.join(exifFirst, jpeg(2), metadata)
+        assertContentEquals(JFIF.copyOfRange(4, JFIF.size) + "AMPF".encodeToByteArray(), fromExifFirst.app0Payload(), "its fields, no thumbnail")
+        val app0s = mutableListOf<Int>()
+        walkJpegSegments(fromExifFirst) { marker, _, _ -> if (marker == MARKER_APP0) app0s += marker; true }
+        assertEquals(1, app0s.size, "one JFIF in the primary")
+
+        val gainmap = assertNotNull(UltraHdr.gainmapOf(joined)).jpeg
+        assertContentEquals(JFIF.copyOfRange(4, JFIF.size), gainmap.app0Payload(), "the gain map's JFIF as it was")
+    }
+
+    @Test
+    fun aPrimarysOtherApp0StaysBehindItsJfif() {
+        val avi1 = bytes(0xFF, 0xE0, 0, 6, 0x41, 0x56, 0x49, 0x31)
+        val primary = bytes(0xFF, 0xD8) + avi1 + bytes(0xFF, 0xDB, 0, 4, 1, 2) + scan(1)
+        val joined = UltraHdr.join(primary, jpeg(2), metadata)
+        val primaryBytes = joined.copyOfRange(0, UltraHdr.gainmapRange(joined)!!.first.toInt())
+        assertTrue(primaryBytes.decodeToString().contains("AVI1"), "kept")
+        assertEquals("JFIF", primaryBytes.app0Payload().decodeToString(0, 4), "the JFIF comes first")
     }
 
     @Test
@@ -133,11 +169,19 @@ class UltraHdrTest {
 
     private fun scan(vararg data: Int) = bytes(0xFF, 0xDA, 0, 4, 0, 0) + bytes(*data) + bytes(0xFF, 0xD9)
 
-    private fun jpeg(vararg data: Int) = bytes(0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0x4A, 0x46, 0xFF, 0xDB, 0, 4, 1, 2) + scan(*data)
+    // JFIF 1.02, dots per inch, 72 x 72.
+    private val JFIF = bytes(0xFF, 0xE0, 0, 16, 0x4A, 0x46, 0x49, 0x46, 0, 1, 2, 1, 0, 72, 0, 72, 0, 0)
+
+    private fun jpeg(vararg data: Int) = bytes(0xFF, 0xD8) + JFIF + bytes(0xFF, 0xDB, 0, 4, 1, 2) + scan(*data)
+
+    private fun ByteArray.app0Payload(): ByteArray {
+        var first: Pair<Int, ByteArray>? = null
+        walkJpegSegments(this) { marker, payload, end -> first = marker to copyOfRange(payload, end); false }
+        assertEquals(MARKER_APP0, first?.first, "APP0 right after SOI")
+        return first!!.second
+    }
 
     private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
-
-    private fun ByteArray.indexOfMarker(marker: Int) = (0 until size - 1).first { this[it] == 0xFF.toByte() && (this[it + 1].toInt() and 0xFF) == marker }
 
     private fun assertClose(expected: GainmapMetadata, actual: GainmapMetadata, message: String = "") {
         // One value stands for all three channels.

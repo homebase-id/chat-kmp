@@ -42,16 +42,23 @@ concurrency:
 jobs:
   test:
     name: iosAppTests on a simulator
-    runs-on: macos-15
+    # Only this repo's own branches go to the Mac mini; a fork's PR can edit this line, so approving outside contributors' runs is the guard.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-15' }}
     timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
       - name: Set up Xcode
+        if: runner.environment == 'github-hosted'
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "26.3"
+
+      # setup-xcode needs sudo, which the Mac mini's runner account doesn't have without a password.
+      - name: Pick Xcode 27.2 on the Mac mini
+        if: runner.environment == 'self-hosted'
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Set up JDK
         uses: actions/setup-java@v5
@@ -61,8 +68,11 @@ jobs:
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
 
       - name: Cache Kotlin/Native
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v5
         with:
           path: ~/.konan
@@ -71,6 +81,7 @@ jobs:
             konan-${{ runner.os }}-
 
       - name: Cache SQLCipher xcframework
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v5
         with:
           path: ~/.cache/homebase-sqlcipher
@@ -85,15 +96,17 @@ jobs:
           JDK_21: ${{ env.JAVA_HOME }}
 
       - name: Boot a simulator
+        env:
+          SIM_RUNTIME: ${{ runner.environment == 'self-hosted' && 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' || '' }}
+          SIM_DEVICE: iPhone 18 Pro
         run: |
-          udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          ios = sorted((k for k in devices if "iOS" in k), reverse=True)
-          print(next(d["udid"] for k in ios for d in devices[k] if d["name"].startswith("iPhone")))')
+          udid=$(python3 scripts/ci-pick-simulator.py)
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          # The Mac mini keeps its simulators: one left booted would fail the boot, and an earlier run's app and data would stay.
+          xcrun simctl shutdown "$udid" 2>/dev/null || true
+          xcrun simctl erase "$udid"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
-          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
 
       # Debug framework: Dev.xcconfig asks for the release link, the slowest step of the iOS build.
       # Signed ad hoc, not unsigned: without its entitlements the app gets no Keychain (OSStatus -34018), so its
@@ -143,3 +156,7 @@ jobs:
             build/xcodebuild-test.log
             build/xcodebuild-build.log
           if-no-files-found: ignore
+
+      - name: Shut the simulator down
+        if: always()
+        run: '[ -z "$SIM_UDID" ] || xcrun simctl shutdown "$SIM_UDID" || true'

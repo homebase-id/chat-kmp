@@ -25,8 +25,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -513,16 +513,23 @@ class PhotoBackupRun(
                 toPrepare.close()
             }
         }
+        val room = UploadRoom()
         repeat(BackupPace.Full.prepare) { worker ->
             // On the worker, not withContext around the hand-off: that would throw away a result if cancelled on the way out.
             launch(BackgroundVideoWork) {
                 while (true) {
                     val (row, uniqueId) = paced.receive(worker) ?: break
-                    if (request.budget.isExpired || !timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive) } || isStorageFull(false)) {
-                        toPrepare.cancel()
-                        return@launch
+                    val isVideo = BackupMediaType.ofCode(row.mediaType) == BackupMediaType.Video
+                    val taken = !request.budget.isExpired && timed(BackupStage.WaitForRoom) { awaitUploadRoom(isVideo, request, room) }
+                    try {
+                        if (!taken || isStorageFull(false)) {
+                            toPrepare.cancel()
+                            return@launch
+                        }
+                        prepare(row, uniqueId)
+                    } finally {
+                        if (taken) room.release(isVideo)
                     }
-                    prepare(row, uniqueId)
                 }
             }
         }
@@ -724,17 +731,28 @@ class PhotoBackupRun(
         }
     }
 
-    /** Small batches, so a whole library is never encrypted up front. False: nothing is moving, so stop until a later run. */
-    private suspend fun awaitUploadRoom(row: DeviceBackupAsset, interactive: Boolean): Boolean {
-        // Videos stay on the Outbox whatever the uploader's own limit.
-        val isVideo = BackupMediaType.ofCode(row.mediaType) == BackupMediaType.Video
+    /**
+     * Small batches, so a whole library is never encrypted up front. True takes a place in [room], to be released when
+     * the caller is done with the row; false: nothing is moving, so stop until a later run.
+     */
+    private suspend fun awaitUploadRoom(isVideo: Boolean, request: BackupRunRequest, room: UploadRoom): Boolean {
         while (true) {
-            val outboxHasRoom = !isVideo || results.unsettled.value.size < MAX_OUTBOX_HANDED_OFF
-            // Rows the Outbox is backing off don't hold up the rest; twice the limit stops an outage staging the library.
-            val hasRoom = ledger.sendingCount() < uploader.maxHandedOff && ledger.handedOffCount() < uploader.maxHandedOff * 2
-            if (hasRoom && outboxHasRoom) return true
-            val waitingIsUseful = if (uploader.outlivesProcess) interactive else results.unsettled.value.isNotEmpty()
-            if (!waitingIsUseful || !awaitActivity()) return false
+            val seen = activity(room)
+            val othersHold = room.take(isVideo) { preparing ->
+                // Videos stay on the Outbox whatever the uploader's own limit.
+                val outboxHasRoom = !isVideo || results.unsettled.value.size + preparing < MAX_OUTBOX_HANDED_OFF
+                // Rows the Outbox is backing off don't hold up the rest; twice the limit stops an outage staging the library.
+                val hasRoom = ledger.sendingCount() + preparing < uploader.maxHandedOff &&
+                    ledger.handedOffCount() + preparing < uploader.maxHandedOff * 2
+                hasRoom && outboxHasRoom
+            } ?: return true
+            if (othersHold > 0) {
+                // Comes back when the other worker is done with its row, after a video's transcode of minutes perhaps.
+                if (!awaitActivity(seen, room, limit = request.budget.remaining, onProgress = false)) return false
+                continue
+            }
+            val waitingIsUseful = if (uploader.outlivesProcess) request.isInteractive else results.unsettled.value.isNotEmpty()
+            if (!waitingIsUseful || !awaitActivity(seen, room)) return false
         }
     }
 
@@ -743,8 +761,10 @@ class PhotoBackupRun(
         if (budget.isExpired) return results.unsettled.value.isEmpty()
         val waitForSends = request.isInteractive && uploader.outlivesProcess
         return withTimeoutOrNull(budget.remaining) {
-            while (results.unsettled.value.isNotEmpty() || (waitForSends && ledger.uploadingCount() > 0)) {
-                if (!awaitActivity()) return@withTimeoutOrNull false
+            while (true) {
+                val seen = activity()
+                if (results.unsettled.value.isEmpty() && !(waitForSends && ledger.uploadingCount() > 0)) break
+                if (!awaitActivity(seen)) return@withTimeoutOrNull false
             }
             true
         } ?: false
@@ -756,8 +776,21 @@ class PhotoBackupRun(
         Logger.i(tag = TAG) { "pace hash=${next.hash} prepare=${next.prepare}" }
     }
 
-    private suspend fun awaitActivity(): Boolean = withTimeoutOrNull(NO_PROGRESS_LIMIT) {
-        combine(results.progress, results.unsettled, ledger.changes) { _, _, _ -> Unit }.drop(1).first()
+    private data class Activity(val progress: Long, val unsettled: Set<Uuid>, val ledger: Long, val released: Long)
+
+    private fun activity(room: UploadRoom? = null) =
+        Activity(results.progress.value, results.unsettled.value, ledger.changes.value, room?.released?.value ?: 0L)
+
+    /** Read [seen] before the check that waits: a change between the two still wakes it. */
+    private suspend fun awaitActivity(
+        seen: Activity,
+        room: UploadRoom? = null,
+        limit: Duration = NO_PROGRESS_LIMIT,
+        onProgress: Boolean = true,
+    ): Boolean = withTimeoutOrNull(limit) {
+        combine(results.progress, results.unsettled, ledger.changes, room?.released ?: flowOf(0L)) { progress, unsettled, changes, released ->
+            Activity(if (onProgress) progress else seen.progress, unsettled, changes, released)
+        }.first { it != seen }
         true
     } ?: false
 
@@ -782,6 +815,32 @@ class PhotoBackupRun(
 private class DriveKeyLost : Exception("the Photos drive key is missing")
 
 private fun Exception.isOutage(): Boolean = FailureKind.of(this).clearsUpByItself
+
+/**
+ * Rows being prepared count against the limit, so the prepare workers together never pass it. Photos and videos count
+ * apart: a video's transcode of minutes mustn't hold photos back (on iOS they don't even go to the same place). The
+ * price: a photo and a video prepared at once can put one row over.
+ */
+internal class UploadRoom {
+    private val check = Mutex()
+    private val photos = MutableStateFlow(0)
+    private val videos = MutableStateFlow(0)
+    private val _released = MutableStateFlow(0L)
+    val released: StateFlow<Long> = _released.asStateFlow()
+
+    /** Null when [fits] took a place; else the places of this kind other workers held when it didn't fit. */
+    suspend fun take(isVideo: Boolean, fits: suspend (preparing: Int) -> Boolean): Int? = check.withLock {
+        val held = counter(isVideo).value
+        if (fits(held)) null.also { counter(isVideo).update { it + 1 } } else held
+    }
+
+    fun release(isVideo: Boolean) {
+        counter(isVideo).update { it - 1 }
+        _released.update { it + 1 }
+    }
+
+    private fun counter(isVideo: Boolean) = if (isVideo) videos else photos
+}
 
 /** A background run's one video: the first stage to reach a video takes it, and the others wait for a later run. */
 @OptIn(ExperimentalAtomicApi::class)
