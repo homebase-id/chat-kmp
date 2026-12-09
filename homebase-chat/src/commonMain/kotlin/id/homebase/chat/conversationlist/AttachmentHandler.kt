@@ -704,37 +704,45 @@ internal class AttachmentHandler(
 
     fun handleStartRecording(action: ConversationListUiAction.StartRecording) {
         scope.launch {
-            val path = newRecordingPath(
-                "recording-${Uuid.random()}.${audioRecorder.getAudioFileExtension()}"
-            )
-            // Set before the mic opens: a stop during the browser's prompt finds it, and a failure clears it.
-            messagesUiState.update {
-                it.copy(recordingData = RecordingData(path = path, conversationId = action.conversationId))
-            }
+            var path: String? = null
             try {
+                path = newRecordingPath(
+                    "recording-${Uuid.random()}.${audioRecorder.getAudioFileExtension()}"
+                )
+                // Set before the mic opens, so a stop during the browser's prompt finds it.
+                messagesUiState.update {
+                    it.copy(recordingData = RecordingData(path = path, conversationId = action.conversationId))
+                }
                 audioRecorder.startRecording(path)
             } catch (e: MicrophoneBlockedException) {
                 Logger.w("Microphone refused", e)
-                failRecording(ShowErrorMessage(MR.string.chat_error_microphone_blocked))
+                failRecording(path, ShowErrorMessage(MR.string.chat_error_microphone_blocked))
             } catch (e: NoMicrophoneException) {
                 Logger.w("No microphone", e)
-                failRecording(ShowErrorMessage(MR.string.chat_error_no_microphone))
+                failRecording(path, ShowErrorMessage(MR.string.chat_error_no_microphone))
             } catch (e: Exception) {
                 Logger.e("Failed to start recording", e)
-                failRecording(ShowErrorMessage(MR.string.chat_error_start_recording, e.toString()))
+                failRecording(path, ShowErrorMessage(MR.string.chat_error_start_recording, e.toString()))
             }
         }
     }
 
-    private fun failRecording(event: ShowErrorMessage) {
+    private fun failRecording(path: String?, event: ShowErrorMessage) {
         sendEvent(event)
-        messagesUiState.update { it.copy(recordingData = null) }
+        messagesUiState.update {
+            if (it.recordingData?.path == path) it.copy(recordingData = it.recordingData?.copy(startFailed = true)) else it
+        }
+    }
+
+    // A slow stop must not clear the recording started after it.
+    private fun clearRecording(path: String?) {
+        messagesUiState.update { if (it.recordingData?.path == path) it.copy(recordingData = null) else it }
     }
 
     fun handleStopRecording(action: ConversationListUiAction.StopRecording) {
         scope.launch {
+            val recordingData = messagesUiState.value.recordingData
             try {
-                val recordingData = messagesUiState.value.recordingData
                 messagesUiState.update {
                     it.copy(recordingData = recordingData?.copy(isProcessing = true))
                 }
@@ -777,7 +785,7 @@ internal class AttachmentHandler(
                 Logger.e("Failed to send recording", e)
                 sendEvent(ShowErrorMessage(MR.string.chat_error_send_recording, e.message ?: ""))
             }
-            messagesUiState.update { it.copy(recordingData = null) }
+            clearRecording(recordingData?.path)
         }
     }
 

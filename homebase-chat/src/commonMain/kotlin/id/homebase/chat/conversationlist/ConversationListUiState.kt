@@ -547,4 +547,5 @@ data class RecordingData(
     val path: String,
     val conversationId: Uuid,
     val isProcessing: Boolean = false,
+    val startFailed: Boolean = false,
 )

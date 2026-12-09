@@ -699,9 +699,9 @@ fun MessageTextFieldCompact(
     LaunchedEffect(isRecordingActive) {
         onRecordingStateChanged?.invoke(isRecordingActive)
     }
-    // The handler clears recordingData when the mic won't open.
-    LaunchedEffect(recordingData == null) {
-        if (recordingData == null) isRecordingActive = false
+    // Keyed on the whole value: a failure in the same frame as its start must still end the bar.
+    LaunchedEffect(recordingData) {
+        if (recordingData?.startFailed == true) isRecordingActive = false
     }
 
     val recordAudioPermissionState = rememberRecordAudioPermissionState(
