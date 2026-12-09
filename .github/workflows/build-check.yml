@@ -151,17 +151,9 @@ jobs:
       # iOS simulator tests for homebase-api (and the NSE preview in homebase-notifshared): the AVFoundation video
       # compressor on real clips (IosVideoCompressorTest), and the full commonTest suite (sync/database/outbox/etc.).
       # Not homebase-common's: they can't link outside the app (Firebase), so its checks run in iosAppTests.
-      # Without a named simulator the Kotlin plugin takes the first one listed, whatever its iOS.
       - name: Run iOS simulator tests
         if: ${{ matrix.name == 'iOS' }}
-        run: |
-          if [ -n "$SIM_RUNTIME" ]; then
-            udid=$(python3 scripts/ci-pick-simulator.py)
-            # The plugin's standalone spawn boots the device itself: one left booted by iOS app tests would refuse it.
-            xcrun simctl shutdown "$udid" 2>/dev/null || true
-            export IOS_SIMULATOR_UDID=$udid
-          fi
-          ./gradlew --continue :homebase-api:iosSimulatorArm64Test :homebase-notifshared:iosSimulatorArm64Test
+        run: scripts/ci-ios-simulator-tests.sh
         env:
           JDK_21: ${{ env.JAVA_HOME }}
           SIM_RUNTIME: ${{ runner.environment == 'self-hosted' && 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' || '' }}
