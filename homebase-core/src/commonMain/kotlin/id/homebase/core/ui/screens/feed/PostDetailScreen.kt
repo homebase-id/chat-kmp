@@ -130,6 +130,7 @@ fun PostDetailScreen(
     val threadState = rememberCommentThreadState()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
     val composerFocus = remember { ComposerFocusRequest() }
+    LaunchedEffect(Unit) { ArticleOpenTrace.step("detail composed") }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->

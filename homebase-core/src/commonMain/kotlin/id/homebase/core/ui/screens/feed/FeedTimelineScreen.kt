@@ -475,9 +475,9 @@ internal fun FeedTimelineList(
                     onShare = shareLink?.let { post.shareAction(it) },
                     onOpenComments = { onOpenComments(post.id, true) },
                     onShowReactors = { onShowReactors(post) },
-                    onPostClick = { if (isArticle) onPostClick(post.id) else onOpenComments(post.id, false) },
+                    onPostClick = { if (isArticle) { ArticleOpenTrace.tap(); onPostClick(post.id) } else onOpenComments(post.id, false) },
                     onMediaClick = { index ->
-                        if (isArticle) onPostClick(post.id)
+                        if (isArticle) { ArticleOpenTrace.tap(); onPostClick(post.id) }
                         else onOpenMedia(post, index, displayName)
                     },
                     onAuthorClick = { if (author != null) onAuthorClick(author) },

@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
+import kotlin.concurrent.Volatile
+import kotlin.time.TimeSource
 
 /**
  * The feed web app's full-page article reader, served from the signed-in identity's host so the WebView's
@@ -43,6 +45,29 @@ internal fun articleWebUrl(
     val post = slug.ifBlank { postId }
     return "https://$ownDomain/apps/feed/read/" +
         "${identity.encodeURLPathPart()}/${channelId.encodeURLPathPart()}/${post.encodeURLPathPart()}"
+}
+
+/** Tap-to-content timings of one article open, in the log under ArticleOpen; quiet when no open is under way. */
+internal object ArticleOpenTrace {
+    @Volatile
+    private var tap: TimeSource.Monotonic.ValueTimeMark? = null
+
+    val active: Boolean get() = tap != null
+
+    fun tap() {
+        tap = TimeSource.Monotonic.markNow()
+        Logger.i(tag = "ArticleOpen") { "tap" }
+    }
+
+    fun step(name: String) {
+        val since = tap ?: return
+        Logger.i(tag = "ArticleOpen") { "$name +${since.elapsedNow().inWholeMilliseconds} ms" }
+    }
+
+    fun end(name: String) {
+        step(name)
+        tap = null
+    }
 }
 
 internal fun resolveIsDark(theme: ThemeState, isSystemDark: Boolean): Boolean = when (theme) {
@@ -73,6 +98,7 @@ class ArticleWebViewModel(
         _uiState.update { it.copy(isLoading = false, error = message) }
 
     internal fun load(post: FeedPostItem, isSystemDark: Boolean) {
+        ArticleOpenTrace.step("load start")
         viewModelScope.launch {
             try {
                 val credentials = credentialsManager.requireActiveCredentials()
@@ -93,6 +119,7 @@ class ArticleWebViewModel(
                         isDark = isDark,
                     ),
                 )
+                ArticleOpenTrace.step("url and credentials ready")
             } catch (e: Exception) {
                 Logger.e(e, tag = "ArticleWebViewModel") { "Failed to prepare the article page" }
                 val message = e.message?.takeIf { it.isNotBlank() } ?: "Failed to load the article."
@@ -113,6 +140,7 @@ internal fun ArticleWebContent(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
+    LaunchedEffect(Unit) { ArticleOpenTrace.step("article composed") }
     LaunchedEffect(post.id) { viewModel.load(post, isSystemDark) }
 
     val url = state.url

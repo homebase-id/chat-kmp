@@ -42,6 +42,7 @@ actual fun PlatformFeedWebView(
         modifier = modifier,
         navigator = handle.nativeNavigator,
         onCreated = { view: NativeWebView ->
+            ArticleOpenTrace.step("webview created")
             enableDomStorage(view)
             handle.attach(view)
         },

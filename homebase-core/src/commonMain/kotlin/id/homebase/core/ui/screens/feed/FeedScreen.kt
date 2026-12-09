@@ -217,14 +217,27 @@ internal fun FeedWebView(
 
     LaunchedEffect(webView.state.isLoading) {
         if (webView.state.isLoading) {
+            ArticleOpenTrace.step("navigation start")
             onAction(FeedUiAction.PageStarted)
         } else {
+            if (webView.state.lastLoadedUrl != null) ArticleOpenTrace.step("page finished")
             // With the start script, the first finished load was already signed in: that is the handoff.
             // Android finishes a failed load too; that one is left to the error reporting below.
             if (handoffPending && webView.state.lastLoadedUrl != null && webView.state.mainFrameErrors.isEmpty()) {
                 lastInjectedScript = startScript?.injectionScript
             }
             if (lastInjectedScript != null) onAction(FeedUiAction.PageFinished)
+        }
+    }
+
+    LaunchedEffect(isReady) {
+        if (!isReady || !ArticleOpenTrace.active) return@LaunchedEffect
+        ArticleOpenTrace.step("overlay gone")
+        while (ArticleOpenTrace.active) {
+            webView.controller.evaluateJavaScript("document.querySelector('article h1') ? 1 : 0") {
+                if (isJsOne(it)) ArticleOpenTrace.end("content visible")
+            }
+            delay(50)
         }
     }
 
