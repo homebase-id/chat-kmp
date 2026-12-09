@@ -113,6 +113,11 @@ jobs:
           java-version: "21"
           distribution: "temurin"
 
+      # The Mac mini's default Xcode stays 26.3 for the release build; PR checks build and test with 27.2.
+      - name: Pick Xcode 27.2 on the Mac mini
+        if: runner.environment == 'self-hosted'
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
+
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v5
         with:
