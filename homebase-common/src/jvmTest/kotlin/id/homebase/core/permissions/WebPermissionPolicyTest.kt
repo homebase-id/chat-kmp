@@ -13,16 +13,11 @@ class WebPermissionPolicyTest {
     }
 
     @Test
-    fun `record audio is denied because web has no recorder`() {
-        assertFalse(webPermissionGranted(PermissionType.RECORD_AUDIO, notificationGranted = true))
-        assertFalse(webPermissionGranted(PermissionType.RECORD_AUDIO, notificationGranted = false))
-    }
-
-    @Test
     fun `every other type stays granted regardless of the push bridge`() {
         val granted = listOf(
             PermissionType.GALLERY,
             PermissionType.GALLERY_LIMITED,
+            PermissionType.RECORD_AUDIO,
             PermissionType.CAMERA,
             PermissionType.LOCATION,
             PermissionType.LOCATION_ALWAYS,

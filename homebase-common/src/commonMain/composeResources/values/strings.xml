@@ -2849,6 +2849,8 @@
     <string name="chat_error_apply_drawing">Failed to apply drawing: %1$s</string>
     <string name="chat_error_start_recording">Failed to start recording: %1$s</string>
     <string name="chat_error_send_recording">Failed to send recording: %1$s</string>
+    <string name="chat_error_microphone_blocked">The microphone is blocked. Allow microphone access in your browser or system settings to record a voice message.</string>
+    <string name="chat_error_no_microphone">No microphone found. Connect one to record a voice message.</string>
     <string name="chat_error_edit_message">Failed to edit message: %1$s</string>
     <string name="chat_error_delete_message_everyone">Failed to delete message for everyone: %1$s</string>
     <string name="chat_error_delete_message_me">Failed to delete message for me: %1$s</string>

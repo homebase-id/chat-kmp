@@ -14,8 +14,8 @@ internal fun webPermissionGranted(
     // A file picker carries its own grant, so a gate here would only block a path that works.
     PermissionType.GALLERY, PermissionType.GALLERY_LIMITED -> true
 
-    // No browser recorder in this build, so "granted" opens a recording UI that can only fail.
-    PermissionType.RECORD_AUDIO -> false
+    // The browser asks when the recorder opens the mic; a refusal comes back as MicrophoneBlockedException.
+    PermissionType.RECORD_AUDIO -> true
 
     // Never asked of the browser: camera capture, geolocation and step counting are unimplemented
     // on web and already report their own unavailable state, so a gate would add a second one.

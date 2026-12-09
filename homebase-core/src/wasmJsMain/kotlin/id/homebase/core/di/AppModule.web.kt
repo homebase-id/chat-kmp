@@ -14,6 +14,8 @@ import id.homebase.chat.image.PlatformFileFetcher
 import id.homebase.core.audio.AudioPlayer
 import id.homebase.core.audio.AudioRecorder
 import id.homebase.core.audio.AudioWaveFormGenerator
+import id.homebase.core.audio.WebAudioRecorder
+import id.homebase.core.audio.WebWaveFormGenerator
 import id.homebase.core.audio.getAudioPlayer
 import id.homebase.core.diagnostics.DiagnosticsCrashTrigger
 import id.homebase.core.diagnostics.NoOpDiagnosticsCrashTrigger
@@ -52,7 +54,7 @@ actual fun platformModule(): Module = module {
     single<DiagnosticsCrashTrigger> { NoOpDiagnosticsCrashTrigger }
     single<AudioRecorder> { WebAudioRecorder() }
     single<AudioPlayer> { getAudioPlayer() }
-    single<AudioWaveFormGenerator> { WebAudioWaveFormGenerator() }
+    single<AudioWaveFormGenerator> { WebWaveFormGenerator() }
     single<DatabaseSizeProbe> { DefaultDatabaseSizeProbe(DatabaseDriverFactory()) }
     single<UpdateAppManager> { WebUpdateAppManager() }
     single<ShakeDetector> { WebShakeDetector() }

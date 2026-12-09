@@ -18,7 +18,7 @@ import kotlin.math.abs
 
 class IOSWaveFormGenerator : AudioWaveFormGenerator {
     @OptIn(ExperimentalForeignApi::class)
-    override fun generateWaveForm(file: PlatformFile): AudioFileInfo {
+    override suspend fun generateWaveForm(file: PlatformFile): AudioFileInfo {
         val url = nsFileUrl(file.toString())
 
         // Load the audio file

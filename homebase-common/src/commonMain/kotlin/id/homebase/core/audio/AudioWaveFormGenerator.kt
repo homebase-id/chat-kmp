@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import io.github.vinceglb.filekit.PlatformFile
 
 interface AudioWaveFormGenerator {
-    fun generateWaveForm(file: PlatformFile): AudioFileInfo
+    suspend fun generateWaveForm(file: PlatformFile): AudioFileInfo
     fun saveWaveformToPng(amplitudes: FloatArray, width: Int, height: Int): ByteArray
 
     companion object {

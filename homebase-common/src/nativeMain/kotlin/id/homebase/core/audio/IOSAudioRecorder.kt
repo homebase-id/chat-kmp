@@ -24,7 +24,7 @@ class IOSAudioRecorder: AudioRecorder {
     }
 
     @OptIn(ExperimentalForeignApi::class)
-    override fun startRecording(fileName: String) {
+    override suspend fun startRecording(fileName: String) {
         Logger.d { "Starting recording to $fileName" }
         val url = NSURL.fileURLWithPath(fileName)
 
